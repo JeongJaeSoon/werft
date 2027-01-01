@@ -107,7 +107,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
   github_mention_reads: "repository_id app_slug",
-  github_mentions: "repository_id source author_login state outcome answers",
+  github_mentions:
+    "repository_id source author_login state outcome answers head_sha told_attempt_id",
   github_work: "repository_id end_reason",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:

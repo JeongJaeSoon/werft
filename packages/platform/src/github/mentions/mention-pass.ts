@@ -144,6 +144,9 @@ type Chosen =
   | { is: "unknown" }
   | { is: "unclear"; rest: string };
 
+const atWork = ({ stands }: MentionHolder) =>
+  stands === "open" || stands === "busy";
+
 /** Whether what failed is GitHub's, and may well pass. */
 const passes = (error: unknown): boolean =>
   error instanceof GitHubUnavailableError ||
@@ -640,15 +643,22 @@ export function createMentionPass(deps: MentionPassDeps) {
     const agents = await agentsFor(found, all, there);
     const chosen = await choose(found, agents, holder);
     const agent = chosen.is === "agent" ? chosen.agent : null;
+    const only = chosen.is === "agent" && chosen.named ? chosen.agent.id : null;
+    const asksStop = chosen.is !== "unknown" && asksToStop(chosen.rest);
+    if (mention.state === "received") {
+      const asks = { asksStop, named: only, agentId: agent?.id ?? null };
+      if (!(await store.itsTurn(mention, asks))) {
+        return store.again(mention.id, soon(0));
+      }
+    }
     const task = there.find(({ agentId }) => agentId === agent?.id) ?? null;
-    if (task?.stands === "hidden") {
+    const meant = asksStop
+      ? there.filter(({ agentId }) => only === null || agentId === only)
+      : [];
+    if (task?.stands === "hidden" && !meant.some(atWork)) {
       return store.settle(mention, "session_hidden", { agentId: task.agentId });
     }
-    if (chosen.is !== "unknown" && asksToStop(chosen.rest)) {
-      const only =
-        chosen.is === "agent" && chosen.named ? chosen.agent.id : null;
-      return stop(found, task, agent, only);
-    }
+    if (asksStop) return stop(found, meant.filter(atWork), agent, only);
     const { words, writers } = found;
     const read: Read = {
       ...found,
@@ -686,11 +696,12 @@ export function createMentionPass(deps: MentionPassDeps) {
 
   /**
    * Stops what was asked for there before it, of the agent it means or, where
-   * it means none, of each; and what the agent that has the work is doing.
+   * it means none, of each; and what the sessions `there` are doing on it,
+   * wherever that was asked for.
    */
   async function stop(
     read: Omit<Read, "later">,
-    task: MentionHolder | null,
+    there: readonly MentionHolder[],
     agent: NamedAgent | null,
     only: string | null,
   ): Promise<void> {
@@ -709,10 +720,10 @@ export function createMentionPass(deps: MentionPassDeps) {
       done = true;
       earlier = await meant();
     }
-    const sessions = new Set(earlier.flatMap((one) => one.sessionId ?? []));
-    if (task?.stands === "open" || task?.stands === "busy") {
-      sessions.add(task.sessionId);
-    }
+    const sessions = new Set([
+      ...earlier.flatMap((one) => one.sessionId ?? []),
+      ...there.map(({ sessionId }) => sessionId),
+    ]);
     const { workspaceId, authorId } = mention;
     const writer = await store.linkedWriter(workspaceId, authorId);
     for (const sessionId of sessions) {
@@ -727,7 +738,12 @@ export function createMentionPass(deps: MentionPassDeps) {
     }
     const by = agent?.id ?? null;
     if (done || (await store.calledOff(mention, only))) {
-      return tell(read, "stopped", "stopped", by);
+      if (kept) return tell(read, "some_stopped", "stopped");
+      if (only !== null) return tell(read, "stopped", "stopped", by);
+      // Of no one agent, so none signs it.
+      const { onPullRequest } = read.words;
+      const all = onPullRequest ? "all_stopped" : "all_stopped_issue";
+      return tell(read, all, "stopped");
     }
     return kept
       ? tell(read, "not_stopped", "failed", by)

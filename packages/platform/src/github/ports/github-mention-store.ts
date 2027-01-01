@@ -214,9 +214,19 @@ export interface GitHubMentionStore {
   /**
    * Those due, each held for this pass for a while. Of one issue or pull
    * request they come in the order they were written, whatever replica asks:
-   * one waits while an earlier one is not decided on.
+   * one waits while an earlier one is not decided on. Each is given once
+   * before that, for `itsTurn`.
    */
   due(limit: number): Promise<GitHubMention[]>;
+  /**
+   * Notes what one not decided on asks for, and says whether it may be decided
+   * on now: a stop that names an agent waits for no call for another one.
+   * `named`: the agent it names; `agentId`: the one it would go to now.
+   */
+  itsTurn(
+    mention: GitHubMention,
+    asks: { asksStop: boolean; named: string | null; agentId: string | null },
+  ): Promise<boolean>;
   /**
    * Those written earlier on the same issue or pull request that wait for a
    * session or are worked on in one, but for a session kept out of sight.
@@ -313,6 +323,8 @@ export interface GitHubMentionStore {
     },
   ): Promise<void>;
   turnEnd(mention: GitHubMention): Promise<MentionTurnEnd>;
+  /** Whether a comment asked for the attempt's running turn, also once over. */
+  asked(call: { sessionId: string; attemptId: string }): Promise<boolean>;
   /** Null where the attempt's running turn answers no comment, or none now. */
   answering(call: {
     sessionId: string;

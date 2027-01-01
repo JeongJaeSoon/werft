@@ -32,6 +32,8 @@ CREATE TABLE "github_mentions" (
 	"next_try_at" timestamp with time zone DEFAULT now(),
 	"answer_id" bigint,
 	"answers" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"asks_stop" boolean,
+	"meant_agent_id" uuid,
 	"called_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"head_sha" text,
 	"late" boolean DEFAULT false NOT NULL,

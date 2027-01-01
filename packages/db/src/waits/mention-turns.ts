@@ -176,6 +176,30 @@ const turnFor = (id: string) =>
 /** What was asked for: a turn nobody asked for, `t`, answers no comment. */
 const asked = sql`(t.requester_auth ->> 'unasked') IS DISTINCT FROM 'true'`;
 
+/** The turn the attempt runs, where somebody asked for it. */
+async function runningTurn(
+  db: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+) {
+  const t = alias(turns, "t");
+  const [turn] = await db
+    .select({
+      sequence: t.sequence,
+      auth: t.requesterAuth,
+      woken: sql<boolean>`${t.requesterAuth} ->> 'method' = 'wait'`,
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.sessionId, sessionId),
+        eq(t.attemptId, attemptId),
+        eq(t.status, "running"),
+        asked,
+      ),
+    );
+  return turn;
+}
+
 /** How soon before a turn may start its mention's writer is asked of. */
 const SEEN_LATELY = sql`now() - interval '30 seconds'`;
 
@@ -495,23 +519,13 @@ export function createMentionStoreWith(
         : { outcome, sequence, key, posted: answers[key] ?? null };
     },
 
-    async answering({ sessionId, attemptId }) {
-      const t = alias(turns, "t");
-      const [turn] = await db
-        .select({
-          sequence: t.sequence,
-          auth: t.requesterAuth,
-          woken: sql<boolean>`${t.requesterAuth} ->> 'method' = 'wait'`,
-        })
-        .from(t)
-        .where(
-          and(
-            eq(t.sessionId, sessionId),
-            eq(t.attemptId, attemptId),
-            eq(t.status, "running"),
-            asked,
-          ),
-        );
+    async asked(call) {
+      return mentionIdOf((await runningTurn(db, call))?.auth) !== null;
+    },
+
+    async answering(call) {
+      const { sessionId } = call;
+      const turn = await runningTurn(db, call);
       const id = mentionIdOf(turn?.auth);
       if (turn === undefined || id === null) return null;
       const [found] = await db

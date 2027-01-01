@@ -8,7 +8,7 @@ PR과 issue에서 GitHub App의 이름을 부르면 에이전트가 그 자리�
 - 부를 때마다 모델을 쓰고, 그 비용은 에이전트의 월 예산에서 나간다. 누가 시킬 수 있는지는 [GitHub에서 부르기](/integrations/github-work#who-may-call)를 본다. 올리기 전에 적힌 글에는 움직이지 않는다.
 - 표 `github_mentions`와 `github_mention_reads`를 새로 만든다. 있는 행은 고치지 않는다.
 
-**`vPREVIOUS`로 되돌릴 때**는 이 판이 떠 있는 동안 아래를 먼저 실행한다. 부른 글로 새 일을 시작하지 않고, 차례를 기다리던 일은 빼고, 부른 일이 기다리던 리뷰와 CI와 시각을 끝낸다. 표는 그대로 둔다.
+**`vPREVIOUS`로 되돌릴 때**는 이 판이 떠 있는 동안 아래를 먼저 실행한다. 부른 글로 새 일을 시작하지 않고, 차례를 기다리던 일은 빼고, 부른 일이 기다리던 리뷰와 CI와 시각을 끝낸다. 표는 그대로 둔다. 부른 일이 리뷰와 CI를 따라가던 PR은 더 따라가지 않는다. 되돌리지 않기로 했거나 다시 올린 뒤에도 켜지지 않으므로, 이어서 따라가게 하려면 에이전트에게 다시 부탁한다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts --before-older-release
@@ -19,3 +19,5 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 3. `vPREVIOUS`로 되돌린다. 되돌린 동안에는 불러도 답하지 않는다. GitHub에서 불러 멈춘 일은 콘솔이나 Slack에서 이어서 하지 않고, 다시 올린 뒤에 한다.
 
 되돌리지 않기로 했거나 이 판으로 다시 올렸으면, 올린 뒤의 명령을 다시 실행한다. 남아 있던 글은 그때 처리된다.
+
+**위의 명령 없이 되돌렸다가 다시 올릴 때**는 `vPREVIOUS`의 `api`, `slack`, `scheduler`, `reconciler`를 모두 내린 뒤에 이 판을 띄운다. `scripts/test-ops.sh upgrade`로 올리면 스스로 그렇게 한다.

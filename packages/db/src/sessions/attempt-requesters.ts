@@ -322,19 +322,57 @@ async function voicesOf<Turn extends AskedTurn & { id?: number }>(
   ];
 }
 
-/** Who wrote the comment each of the turns goes on for, as an author. */
+/**
+ * What came back of work handed on from `giver`: which session wrote it and
+ * when, and when a turn was told of it. That turn is the last one stored
+ * before then, in the same transaction (`markTold`).
+ */
+const backFrom = (giver: SQL) => sql`
+  SELECT h.receiver_session_id AS session_id, h.ended_at AS written_at,
+    h.end_told_at AS told_at
+  FROM agent_handoffs h
+  WHERE h.giver_session_id = ${giver} AND h.end_told_at IS NOT NULL
+    AND h.receiver_session_id IS NOT NULL
+  UNION ALL
+  SELECT h.receiver_session_id, m.created_at, m.delivered_at
+  FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
+  WHERE h.giver_session_id = ${giver} AND m.kind = 'question'
+    AND m.delivered_at IS NOT NULL`;
+
+/**
+ * Who wrote the comment each of the turns goes on for, as an author, and those
+ * of the sessions whose work came back to the turns, as of when it did.
+ */
 const callersOf = (ids: readonly number[]) => sql`
+  (WITH RECURSIVE back AS (
+    SELECT b.session_id, b.written_at
+    FROM (SELECT DISTINCT session_id FROM turns
+      WHERE id = ANY(${sql.param(ids)}::bigint[])) giver
+    CROSS JOIN LATERAL (${backFrom(sql`giver.session_id`)}) b
+    WHERE (SELECT n.id FROM turns n
+      WHERE n.session_id = giver.session_id AND n.created_at <= b.told_at
+      ORDER BY n.sequence DESC LIMIT 1) = ANY(${sql.param(ids)}::bigint[])
+    UNION
+    SELECT b.session_id, b.written_at
+    FROM back CROSS JOIN LATERAL (${backFrom(sql`back.session_id`)}) b
+    WHERE b.told_at <= back.written_at
+  )
   SELECT CASE WHEN l.user_id IS NULL
       THEN ${JSON.stringify([UNKNOWN_AUTHOR])}::jsonb -> 0
       ELSE jsonb_build_object('kind', 'user', 'id', l.user_id) END,
     NULL::bigint
-  FROM turns t
+  FROM (
+    SELECT requester_auth FROM turns
+    WHERE id = ANY(${sql.param(ids)}::bigint[])
+    UNION ALL
+    SELECT r.requester_auth FROM back JOIN turns r
+      ON r.session_id = back.session_id AND r.started_at <= back.written_at
+  ) t
   JOIN github_mentions m
     ON m.id = (t.requester_auth -> 'root' ->> 'mention_id')::uuid
   LEFT JOIN linked_accounts l ON l.workspace_id = m.workspace_id
     AND l.provider = 'github' AND l.external_tenant = ${GITHUB_LINK_TENANT}
-    AND l.external_user_id = m.author_id::text AND l.status = 'active'
-  WHERE t.id = ANY(${sql.param(ids)}::bigint[])`;
+    AND l.external_user_id = m.author_id::text AND l.status = 'active')`;
 
 /** The posts the turns came from, each once a session. */
 async function postsOf(db: Database, ids: readonly number[]) {

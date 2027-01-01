@@ -101,15 +101,44 @@ describe("a text made to be slow to read", () => {
     ["calls", "@harbor-werft "],
     ["calls that name", "@harbor-werft/a"],
     ["stops", "!."],
-  ])("%s", (_, part) => {
+  ])("%s", (_, part) => read(part));
+
+  // Each way a line may end, and all of them mixed.
+  for (const end of ["\n", "\r", "\u2028", "\u2029", "\r\u2028\n\u2029\r\n"]) {
+    test.each([
+      "",
+      "[",
+      "[a]:",
+      " ",
+      "> ",
+      "- ",
+      "    a",
+      "![",
+      '](a "',
+      "```",
+    ])(`lines ended by ${JSON.stringify(end)} that open with %j`, (opens) =>
+      read([...end].map((one) => `${one}${opens}`).join("")),
+    );
+  }
+
+  function read(part: string) {
     const body = `${filled(part)}x`;
     const from = performance.now();
     callsApp(body, SLUG);
     namedAgent(body, SLUG, [{ name: "Docs" }]);
     localeOf(body);
     asksToStop(body);
-    expect(performance.now() - from).toBeLessThan(1000);
-  });
+    expect(performance.now() - from).toBeLessThan(400);
+  }
+});
+
+test("a line ends where Markdown ends one", () => {
+  expect(calls("> what it said\r\r@harbor-werft why?")).toBe(true);
+  expect(calls("[//]: # (fix it)\r@harbor-werft fix it")).toBe(true);
+  for (const space of ["\u2028", "\u2029"]) {
+    expect(calls(`> we said${space}${space}@harbor-werft fix it`)).toBe(false);
+    expect(calls(`so${space}[a]: @harbor-werft fix it`)).toBe(true);
+  }
 });
 
 describe("the agent it names", () => {

@@ -164,12 +164,18 @@ function withoutCodeSpans(text: string): string {
   );
 }
 
+/**
+ * Lines end in LF alone, as every pattern here reads them. Markdown ends a
+ * line at a CR too; the other two end one only in a pattern's `^` and `$`.
+ */
+const oneLineEnd = (text: string) =>
+  text.replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, " ");
+
 /** The text as GitHub shows it, near enough: nothing unseen is in it. */
 export function visibleText(markdown: string): string {
-  const shown = withoutHidden(markdown.replace(HTML_COMMENT, "")).replace(
-    LINK_DEFINITION,
-    "",
-  );
+  const shown = withoutHidden(
+    oneLineEnd(markdown).replace(HTML_COMMENT, ""),
+  ).replace(LINK_DEFINITION, "");
   return (
     withoutLinkTitles(withoutImages(shown))
       .replace(INVISIBLE, "")

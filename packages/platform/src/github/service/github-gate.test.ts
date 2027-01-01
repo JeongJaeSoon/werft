@@ -1871,7 +1871,7 @@ describe("merge", () => {
     );
 
     describe("asked for long before its turn began", () => {
-      const here = { repositoryId: "app", number: 7 };
+      const here = { repositoryId: "app", number: 7, headSha: MERGE.sha };
       const late = (unchanged: typeof here | null) => {
         const world = asked();
         world.state.mention = {
@@ -1886,7 +1886,10 @@ describe("merge", () => {
         number: number,
       ) => {
         const { api } =
-          (await world.grant({ purpose: "merge", merges: number })) ?? {};
+          (await world.grant({
+            purpose: "merge",
+            merges: { number, sha: MERGE.sha },
+          })) ?? {};
         if (api === undefined) throw new Error("no grant");
         return api.mergePullRequest(MERGE);
       };
@@ -1896,6 +1899,7 @@ describe("merge", () => {
         for (const [unchanged, number] of [
           [here, 8],
           [{ ...here, repositoryId: "docs-site" }, 7],
+          [{ ...here, headSha: "d".repeat(40) }, 7],
           [null, 7],
         ] as const) {
           expect((await refused(merges(late(unchanged), number))).reason).toBe(
@@ -1924,7 +1928,10 @@ describe("merge", () => {
       test("is judged again just before the merge is written", async () => {
         const world = late(here);
         const { api } =
-          (await world.grant({ purpose: "merge", merges: 7 })) ?? {};
+          (await world.grant({
+            purpose: "merge",
+            merges: { number: 7, sha: MERGE.sha },
+          })) ?? {};
         world.state.mention = {
           authorId: WRITER,
           permitted: true,

@@ -46,10 +46,12 @@ A session that has the pull request finishes what it is doing and goes on with y
 
 ### When it is late or called off [#late-calls]
 
-- Several calls on one pull request or issue are done in the order they were written. "Stop" also stops what was asked for before it.
+- Several calls on one pull request or issue are done in the order they were written.
+- "Stop" stops all work going on there: what was asked for before it, and work begun in Slack or the console that has the pull request. `/name stop` stops only that agent's, and does not wait for a comment that calls another agent.
 - What someone who can write to the repository calls off there before it starts is not done.
 - When the work starts, the caller's write access to the repository is checked again. Without it, the work does not start. While GitHub does not answer, it waits until it does.
-- What could not start within a day is not done, and the agent asks once to be called again. A merge that comes up more than an hour after the call is not done if a new commit was pushed in between, and the agent asks to be called again.
+- What could not start within a day is not done, and the agent asks once to be called again.
+- A merge that comes up more than an hour after the call is done only on the commit that was there when Werft read the comment. It reads a comment within a minute, and a commit pushed in that minute counts. If a new commit was pushed after that, it is not merged, and the agent asks to be called again.
 
 ### What it can and cannot do [#call-limits]
 

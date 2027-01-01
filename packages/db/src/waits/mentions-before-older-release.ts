@@ -6,7 +6,11 @@ import {
 import type { GitHubMentionStore } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
-import { mentionOf } from "../github/index.ts";
+import {
+  mentionOf,
+  sessionsLeftByMentions,
+  turnMentionRepliesOff,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { githubMentions, sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -24,10 +28,18 @@ export type MentionsLeft = {
 
 const forMention = sql`t.requester_auth -> 'root' ->> 'mention_id' IS NOT NULL`;
 
+const lockSession = (tx: Database, id: string) =>
+  tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.id, id))
+    .for("update");
+
 /**
- * Takes the calls that have not begun out of line and ends the waits armed for
- * calls, for an installation that goes back to an older release. What runs
- * goes on, and may arm a wait again: done once no session is at work.
+ * Takes the calls that have not begun out of line, ends the waits armed for
+ * calls and lets no more be armed for their pull requests, for an installation
+ * that goes back to an older release. What runs goes on, and may arm a wait
+ * again: done once no session is at work.
  */
 export async function clearMentions(
   db: Database,
@@ -72,11 +84,7 @@ export async function clearMentions(
   let waitsEnded = 0;
   for (const { id, workspace, session } of waits) {
     const ended = await db.transaction(async (tx) => {
-      await tx
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.id, session))
-        .for("update");
+      await lockSession(tx, session);
       const now = await dbNow(tx);
       const wait = await cancelWait(tx, workspace, id, "person", now);
       if (wait === null) return false;
@@ -84,6 +92,12 @@ export async function clearMentions(
       return true;
     });
     if (ended) waitsEnded += 1;
+  }
+  for (const session of await sessionsLeftByMentions(db)) {
+    await db.transaction(async (tx) => {
+      await lockSession(tx, session);
+      await turnMentionRepliesOff(tx, session, await dbNow(tx));
+    });
   }
 
   const atWork = rowsOf<{ session: string }>(

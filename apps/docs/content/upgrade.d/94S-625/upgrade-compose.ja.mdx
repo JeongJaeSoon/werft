@@ -8,7 +8,7 @@ PR や issue で GitHub App の名前を呼ぶと、エージェントがその�
 - 呼ぶたびにモデルを使い、その費用はエージェントの月間予算から出ます。誰が頼めるかは [GitHub で呼ぶ](/integrations/github-work#who-may-call)を参照してください。上げる前に書かれた文では動きません。
 - テーブル `github_mentions` と `github_mention_reads` を新しく作ります。既存の行は変えません。
 
-**`vPREVIOUS` に戻すとき**は、この版が動いている間に、まず次を実行します。呼び出しで新しい作業を始めず、順番を待っていた作業は外し、呼ばれた作業が待っていたレビュー、CI、時刻を終わらせます。テーブルはそのまま残します。
+**`vPREVIOUS` に戻すとき**は、この版が動いている間に、まず次を実行します。呼び出しで新しい作業を始めず、順番を待っていた作業は外し、呼ばれた作業が待っていたレビュー、CI、時刻を終わらせます。テーブルはそのまま残します。呼ばれた作業がレビューと CI を追っていた PR は、それ以上追いません。戻さないことにしたときも、もう一度上げた後もオンにならないため、続けて追わせるにはエージェントにもう一度頼みます。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts --before-older-release
@@ -19,3 +19,5 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 3. `vPREVIOUS` に戻します。戻している間は、呼んでも答えません。GitHub で呼ばれて止まった作業は、コンソールや Slack では続けず、もう一度上げた後に続けます。
 
 戻さないことにしたとき、またはこの版にもう一度上げたときは、上げた後のコマンドをもう一度実行します。残っていた呼び出しはそのときに処理されます。
+
+**上のコマンドを実行せずに戻し、もう一度上げるとき**は、`vPREVIOUS` の `api`、`slack`、`scheduler`、`reconciler` をすべて止めてから、この版を起動します。`scripts/test-ops.sh upgrade` で上げると、自動でそうします。

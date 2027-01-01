@@ -28,7 +28,7 @@ import {
 export type MentionAnswerDeps = Omit<MentionPostDeps, "store"> & {
   authorization: AuthorizationPolicy;
   store: MentionPostDeps["store"] &
-    Pick<GitHubMentionStore, "answering" | "posted">;
+    Pick<GitHubMentionStore, "asked" | "answering" | "posted">;
   receipts: Pick<GitHubGateStore, "recordReceipt">;
   checkText: WrittenTextCheck;
 };
@@ -44,8 +44,8 @@ export function createMentionAnswer(deps: MentionAnswerDeps) {
 
   return {
     /** Whether the attempt's running turn is one a comment asked for. */
-    asked: async (call: { sessionId: string; attemptId: string }) =>
-      (await store.answering(call)) !== null,
+    asked: (call: { sessionId: string; attemptId: string }) =>
+      store.asked(call),
 
     async answer(
       actor: PushActor,

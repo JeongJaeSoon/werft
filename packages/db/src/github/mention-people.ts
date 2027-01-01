@@ -83,7 +83,7 @@ export async function mentionWriterOf(
     .from(githubMentions)
     .where(eq(githubMentions.id, mentionId));
   if (mention === undefined) return null;
-  const { workspaceId, authorId, repositoryId, number } = mention;
+  const { workspaceId, authorId, repositoryId, number, headSha } = mention;
   const writer = await linkedWriterOf(db, workspaceId, authorId);
   return {
     authorId,
@@ -94,7 +94,7 @@ export async function mentionWriterOf(
       ? {
           late: {
             unchanged:
-              mention.headSha === null ? null : { repositoryId, number },
+              headSha === null ? null : { repositoryId, number, headSha },
           },
         }
       : {}),

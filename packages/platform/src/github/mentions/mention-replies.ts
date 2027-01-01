@@ -10,6 +10,9 @@ export type MentionReply =
   | "session_stopped"
   | "late"
   | "stopped"
+  | "all_stopped"
+  | "all_stopped_issue"
+  | "some_stopped"
   | "nothing_to_stop"
   | "not_stopped"
   | "no_answer"
@@ -29,6 +32,10 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "이 일을 맡은 세션은 지금 멈춰 있어 새 부탁을 받지 않습니다. Werft에서 세션을 다시 이어 간 뒤 불러 주세요.",
     late: "부르신 지 하루가 넘어 이 일을 하지 않았습니다. 지금도 필요하면 다시 불러 주세요.",
     stopped: "하던 일을 멈췄습니다.",
+    all_stopped: "이 PR에서 하던 일을 모두 멈췄습니다.",
+    all_stopped_issue: "이 이슈에서 하던 일을 모두 멈췄습니다.",
+    some_stopped:
+      "일부만 멈췄습니다. 여기서 멈추지 못한 일은 Werft의 세션에서 멈춰 주세요.",
     nothing_to_stop: "지금 이곳에서 하고 있는 일이 없습니다.",
     not_stopped:
       "여기서는 이 일을 멈추지 못했습니다. Werft의 세션에서 멈춰 주세요.",
@@ -51,6 +58,10 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "The session that has this work is stopped and takes no new request. Resume it in Werft, then call again.",
     late: "This was not done: more than a day had passed since you called. Call again if you still want it.",
     stopped: "The work here has been stopped.",
+    all_stopped: "All work on this pull request has been stopped.",
+    all_stopped_issue: "All work on this issue has been stopped.",
+    some_stopped:
+      "Only some of the work here has been stopped. Stop the rest in its session in Werft.",
     nothing_to_stop: "No work is going on here right now.",
     not_stopped:
       "This work could not be stopped from here. Stop it in its session in Werft.",
@@ -73,6 +84,10 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "この作業を担当しているセッションは停止中のため、新しい依頼を受けられません。Werft でセッションを再開してから呼んでください。",
     late: "呼ばれてから 1 日以上たっていたため、この作業は行いませんでした。今も必要であれば、もう一度呼んでください。",
     stopped: "作業を止めました。",
+    all_stopped: "このプルリクエストで進めていた作業をすべて止めました。",
+    all_stopped_issue: "この issue で進めていた作業をすべて止めました。",
+    some_stopped:
+      "一部の作業だけを止めました。ここから止められなかった作業は Werft のセッションで止めてください。",
     nothing_to_stop: "今ここで進めている作業はありません。",
     not_stopped:
       "ここからはこの作業を止められませんでした。Werft のセッションで止めてください。",

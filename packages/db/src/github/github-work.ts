@@ -293,6 +293,38 @@ export const turnSessionRepliesOff = (
       ),
     );
 
+const leftByMention = sql`${githubWork.armAt} IS NOT NULL AND EXISTS (
+  SELECT 1 FROM turns t
+  WHERE t.session_id = ${githubWork.sessionId}
+    AND t.sequence = ${githubWork.turnSequence}
+    AND t.requester_auth -> 'root' ->> 'mention_id' IS NOT NULL)`;
+
+/** The sessions of work a call on GitHub began that is yet to be followed. */
+export const sessionsLeftByMentions = async (db: Database) =>
+  (
+    await db
+      .selectDistinct({ id: githubWork.sessionId })
+      .from(githubWork)
+      .where(and(isNull(githubWork.endedAt), leftByMention))
+  ).map(({ id }) => id);
+
+/** As `turnRepliesOff`, for that work of the session. */
+export const turnMentionRepliesOff = (
+  tx: Database,
+  sessionId: string,
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ repliesOffAt: now, armAt: null, ciTellAt: null })
+    .where(
+      and(
+        eq(githubWork.sessionId, sessionId),
+        isNull(githubWork.endedAt),
+        leftByMention,
+      ),
+    );
+
 const ENDED = { armAt: null, ciTellAt: null, readingSince: null };
 
 export async function endWork(

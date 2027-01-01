@@ -55,8 +55,8 @@ export type GitHubWork = {
   pullRequestUrl?: string;
   /** A pull_request that closes one the session may not have opened. */
   closesOther?: true;
-  /** merge only: the pull request's number. */
-  merges?: number;
+  /** merge only: the pull request's number, and the commit it merges. */
+  merges?: { number: number; sha: string };
   /**
    * A workspace owner closes the pull request from the console, with a
    * reason: an owner's end of the session does not refuse it. A stop does.
@@ -333,12 +333,19 @@ export type GitHubSessionContext = {
    * wrote it, and whether they are linked and may use the agent now. A merge
    * or a close is theirs, whoever first asked for the session's work. `late`:
    * its turn began long after it was written, and it merges at most the pull
-   * request it is on, `unchanged` since then.
+   * request it is on, at the head it was written on. Null: not known, or
+   * moved on before the turn began.
    */
   mention?: {
     authorId: number;
     permitted: boolean;
-    late?: { unchanged: { repositoryId: string; number: number } | null };
+    late?: {
+      unchanged: {
+        repositoryId: string;
+        number: number;
+        headSha: string;
+      } | null;
+    };
   };
   ownerId: string;
   sessionId: string;

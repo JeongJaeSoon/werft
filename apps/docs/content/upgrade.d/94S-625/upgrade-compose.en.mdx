@@ -8,7 +8,7 @@ Call the GitHub App by name on a PR or an issue, and the agent answers there or 
 - Each call uses the model, and the cost comes out of the agent's monthly budget. For who may ask, see [Call an agent on GitHub](/integrations/github-work#who-may-call). Text written before the upgrade starts nothing.
 - It creates the tables `github_mentions` and `github_mention_reads`. Existing rows are not changed.
 
-**To roll back to `vPREVIOUS`**, first run the command below while this release is running. Calls start no new work, work in line is taken out, and the reviews, CI and times that called work was waiting for are ended. Leave the tables as they are.
+**To roll back to `vPREVIOUS`**, first run the command below while this release is running. Calls start no new work, work in line is taken out, and the reviews, CI and times that called work was waiting for are ended. Leave the tables as they are. Called work also stops following the reviews and CI of its pull requests. That stays off even if you do not roll back, and after you upgrade again, so ask the agent again to have it follow one.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts --before-older-release
@@ -19,3 +19,5 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 3. Roll back to `vPREVIOUS`. While rolled back, calls get no answer. Do not go on with stopped work that was called for on GitHub from the console or Slack. Do that after you upgrade again.
 
 If you decide not to roll back, or have upgraded to this release again, run the command for after the upgrade once more. The calls that were left are worked on then.
+
+**If you rolled back without the command above and now upgrade again**, take down `api`, `slack`, `scheduler` and `reconciler` of `vPREVIOUS` before you start this release. `scripts/test-ops.sh upgrade` does so by itself.

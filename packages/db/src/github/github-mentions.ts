@@ -80,6 +80,8 @@ export const mentionOf = (
     writerSeenAt: _writerSeenAt,
     toldAttemptId: _toldAttemptId,
     nextTryAt: _nextTryAt,
+    asksStop: _asksStop,
+    meantAgentId: _meantAgentId,
     receivedAt: _receivedAt,
     settledAt: _settledAt,
     ...mention
@@ -216,7 +218,8 @@ export const writingOrder = (m: SQL) =>
  * Whether `github_mentions` waits for an earlier one on its issue or pull
  * request: one nothing was decided of yet, or for one that waits for a
  * session itself, any that does. What a session has is not waited for, so a
- * stop reaches it.
+ * stop reaches it; nor does a stop that names an agent wait for a call for
+ * another one.
  */
 const afterAnother = sql`EXISTS (
   SELECT 1 FROM ${githubMentions} e
@@ -224,7 +227,9 @@ const afterAnother = sql`EXISTS (
     AND e.number = ${githubMentions.number}
     AND e.workspace_id = ${githubMentions.workspaceId}
     AND e.next_try_at IS NOT NULL
-    AND (e.state = 'received'
+    AND ((e.state = 'received'
+        AND NOT coalesce(${githubMentions.asksStop}
+          AND ${githubMentions.meantAgentId} <> e.meant_agent_id, false))
       OR (e.state = 'waiting' AND ${githubMentions.state} = 'waiting'))
     AND ${writingOrder(sql.raw("e"))} < ${writingOrder(sql.raw('"github_mentions"'))})`;
 
@@ -242,6 +247,7 @@ export function createMentionRows(
   | "startedSession"
   | "started"
   | "turnEnd"
+  | "asked"
   | "answering"
 > {
   return {
@@ -435,7 +441,9 @@ export function createMentionRows(
             and(
               sql`${githubMentions.nextTryAt} <= now()`,
               sql`NOT ${workspaceStoppedOf(sql`${githubMentions.workspaceId}`)}`,
-              sql`(${githubMentions.state} = 'working' OR NOT ${afterAnother})`,
+              // One nobody looked at yet is, to tell what its turn is after.
+              sql`(${githubMentions.state} = 'working' OR NOT ${afterAnother}
+                OR (${githubMentions.state} = 'received' AND ${githubMentions.asksStop} IS NULL))`,
               // One held back past its day is told so: it begins nothing.
               sql`(${githubMentions.state} = 'working' OR ${mentionsBegin}
                 OR ${githubMentions.calledAt} < now() - interval '1 day')`,
@@ -456,6 +464,28 @@ export function createMentionRows(
             );
         }
         return due.map(mentionOf);
+      }),
+
+    itsTurn: ({ id }, { asksStop, named, agentId }) =>
+      db.transaction(async (tx) => {
+        const mine = eq(githubMentions.id, id);
+        await tx
+          .update(githubMentions)
+          .set({ asksStop, meantAgentId: named })
+          .where(mine);
+        const [now] = await tx
+          .select({ free: sql<boolean>`NOT ${afterAnother}` })
+          .from(githubMentions)
+          .where(mine);
+        if (now?.free !== true) return false;
+        // With nothing before it undecided, whom it is for changes no more.
+        if (named === null && !asksStop) {
+          await tx
+            .update(githubMentions)
+            .set({ meantAgentId: agentId })
+            .where(mine);
+        }
+        return true;
       }),
 
     async again(id, at, failed) {

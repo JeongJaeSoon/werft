@@ -3,6 +3,7 @@
 // memory and the judgment is given; everything between is the api's own.
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   GITHUB_LINK_TENANT,
   type SessionId,
@@ -14,6 +15,7 @@ import {
   createPostgresAgentStore,
   createPostgresGitHubGateStore,
   createPostgresPullRequests,
+  createPostgresSessionAttributionStore,
   createPostgresSessionStops,
   createPostgresTurnInterrupts,
   type Database,
@@ -21,6 +23,7 @@ import {
   githubMentionReads,
   githubMentions,
   githubWork,
+  githubWorkspaceSettings,
   linkedAccounts,
   sessions as sessionRows,
   turns,
@@ -40,9 +43,11 @@ import {
   type GitHubWords,
   type GitHubWordsSource,
   type MentionJudged,
+  type SessionServiceError,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { wireMentionAnswer, wireMentions } from "../wiring/github-mentions.ts";
+import { wireGitHubWork } from "../wiring/github-work.ts";
 import { testCatalog } from "./catalog.ts";
 import {
   anotherAgent,
@@ -81,6 +86,8 @@ export function fakeGitHub() {
     if (failing.has(what)) throw new GitHubCallError(what, 502, null);
   };
   const pull = { headSha: "a".repeat(40) };
+  /** The commits merges were asked of GitHub for. */
+  const merges: string[] = [];
 
   const add = (
     words: Pick<GitHubWords, "source" | "number" | "body" | "author"> &
@@ -161,8 +168,21 @@ export function fakeGitHub() {
         head: "fix/login",
         headSha: pull.headSha,
         base: "main",
+        title: "Fix login timeout",
+        openedBy: "octocat",
+        url: `https://github.com/acme/api/pull/${number}`,
+        changedFiles: 0,
       },
     }),
+    findPullRequestForBranch: async () => null,
+    // GitHub merges the commit the request names, or nothing.
+    async mergePullRequest({ sha }: { sha: string }) {
+      merges.push(sha);
+      if (sha !== pull.headSha) {
+        throw new GitHubCallError("pull request merge", 409, null);
+      }
+      return { merged: true, sha: "c".repeat(40) };
+    },
     async permissionOfAccount(id: number) {
       answers("permissions");
       return permissions.get(id) ?? "none";
@@ -215,10 +235,24 @@ export function fakeGitHub() {
         return await api.replyToReviewComment(...of);
       },
     }),
+    /** As `writesAfter`, for a merge; `atLast` comes as GitHub is asked. */
+    mergesAfter: (
+      beforeWrite: () => Promise<void>,
+      atLast: () => void,
+    ): GitHubMentionApi => ({
+      ...api,
+      async mergePullRequest(input) {
+        await beforeWrite();
+        atLast();
+        return await api.mergePullRequest(input);
+      },
+    }),
     seen,
     posts,
+    merges,
     permissions,
     failing,
+    head: () => pull.headSha,
     /** A commit is pushed to each pull request's branch. */
     pushes() {
       pull.headSha = randomBytes(20).toString("hex");
@@ -349,6 +383,8 @@ export async function mentionWorld(db: Database) {
     apiBase: "https://api.github.com",
   });
 
+  /** What happens on GitHub as a merge is asked of it. */
+  let atLast = () => {};
   // The platform's own gate over the database, on one App of this GitHub.
   const connection = {
     kind: "app",
@@ -359,7 +395,8 @@ export async function mentionWorld(db: Database) {
     quotaKey: async () => "app",
     credential: async () => ({ credential: {}, fresh: false }),
     api: () => github.api,
-    writeApi: () => github.api,
+    writeApi: (beforeWrite: () => Promise<void>) =>
+      github.mergesAfter(beforeWrite, () => atLast()),
     mentionApi: github.writesAfter,
   };
   const gate = createGitHubGate({
@@ -574,6 +611,61 @@ export async function mentionWorld(db: Database) {
         { sessionId, attemptId },
         body,
       );
+    },
+    /** Merging is on, for the agent and in the workspace. */
+    async mayMerge() {
+      await db
+        .update(agentGitHubSettings)
+        .set({ features: { ...GITHUB_FEATURES_NONE, merge: true } })
+        .where(eq(agentGitHubSettings.agentId, agentId));
+      await db
+        .update(githubWorkspaceSettings)
+        .set({ ceiling: { ...GITHUB_CEILING_NONE, merge: true } })
+        .where(eq(githubWorkspaceSettings.workspaceId, workspaceId));
+    },
+    /**
+     * The session's agent merges the pull request on that commit with its
+     * tool; why not, where it is refused. `meanwhile` comes at the last moment.
+     */
+    async merges(
+      { caller }: { caller: Caller },
+      sessionId: string,
+      number: number,
+      sha: string,
+      meanwhile = () => {},
+    ): Promise<string> {
+      const { principal } = caller.subject;
+      if (!principal) throw new Error("nobody merges");
+      atLast = meanwhile;
+      const { pullRequestsFor } = wireGitHubWork(
+        db,
+        {
+          attribution: createPostgresSessionAttributionStore(db),
+          catalog,
+          consoleOrigin: null,
+        },
+        {
+          gate,
+          store: createPostgresGitHubGateStore(db),
+          checkText: async () => null,
+          logger: { info() {}, warn() {}, error() {} } as never,
+        },
+      );
+      return await pullRequestsFor(authorization)
+        .merge({ caller, principal, ownerId: workspaceId }, sessionId, number, {
+          readBody: async () => ({
+            title: "Fix login timeout",
+            opened_by: "octocat",
+            commit_sha: sha,
+          }),
+        })
+        .then(
+          () => "merged",
+          ({ details }: SessionServiceError) => {
+            const why = details as { reason_code?: string; refusal?: string };
+            return why.reason_code ?? why.refusal ?? "failed";
+          },
+        );
     },
     /** Whether a comment asked for the turn the session is in. */
     async isAsked(sessionId: string) {

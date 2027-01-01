@@ -52,6 +52,7 @@ import { closeSessionRow } from "../sessions/recovery-control.ts";
 import { unsavedMemoryLine } from "../sessions/turn-handoff.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
+  clearMentions,
   createPostgresCiStopStore,
   createPostgresMentionStore,
   createPostgresWorkTakeOver,
@@ -1280,6 +1281,7 @@ describe("another session goes on with it", () => {
 async function calledOn({
   asksChange = false,
   authorId = randomInt(1_000, 1_000_000),
+  sessionId = first,
 } = {}) {
   const store = createPostgresMentionStore(db);
   const comment = randomInt(1_000, 1_000_000);
@@ -1299,12 +1301,12 @@ async function calledOn({
   if (mention === undefined) throw new Error("no mention");
   expect(
     await store.hand(mention, {
-      sessionId: first,
+      sessionId,
       message: "A comment on GitHub called you.",
       asksChange,
     }),
   ).toMatchObject({ outcome: "queued" });
-  return { ...(await running(first)), mentionId: mention.id };
+  return { ...(await running(sessionId)), mentionId: mention.id };
 }
 
 describe("a turn a comment on GitHub asked for", () => {
@@ -1370,6 +1372,27 @@ describe("a turn a comment on GitHub asked for", () => {
     await ends(first);
     await says(first, "merge it");
     expect((await judged()).mention).toBeUndefined();
+  });
+
+  test("once cleared for an older release, no pull request of its is followed by itself later, and another's is", async () => {
+    await running(first);
+    await ends(first);
+    await calledOn();
+    await save(first, 7);
+    await ends(first);
+    await says(second, "open one of your own");
+    await save(second, 8);
+    await ends(second);
+    expect((await clearMentions(db)).sessionsAtWork).toEqual([]);
+    await db.execute(sql`UPDATE github_work SET arm_at = now() - interval '1 second'
+      WHERE arm_at IS NOT NULL`);
+    await reads().armLeftOver();
+    expect(await waitOf(first)).toBeUndefined();
+    expect(await waitOf(second)).toMatchObject({ followsReviews: true });
+    expect(await workNow()).toMatchObject({
+      armAt: null,
+      repliesOffAt: expect.any(Date),
+    });
   });
 
   describe("and the agent's memory", () => {
@@ -1472,6 +1495,93 @@ describe("a turn a comment on GitHub asked for", () => {
       await ends(first);
       expect(await outsiderBefore(db, first, null)).toBe(false);
       expect(await outsiderBefore(db, first, null, "for_memory")).toBe(true);
+    });
+
+    describe("where work it handed on comes back", () => {
+      let last = 0;
+      /** What `to` was handed comes back to `from`, whose next turn takes it. */
+      const comesBack = async (
+        from: SessionId,
+        to: SessionId,
+        kind: "result" | "question" = "result",
+      ) => {
+        const id = randomUUID();
+        last += 1;
+        // The two sessions are of one agent here, which no handoff is.
+        await client.exec("SET session_replication_role = replica");
+        await db.execute(sql`
+          INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+            receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+            asked_by_user_id, person_wrote_at, state, receiver_session_id,
+            opened_at, ended_at, end_reason)
+          VALUES (${id}::uuid, ${world.workspaceId}::uuid,
+            ${world.agentId}::uuid, ${randomUUID()}::uuid, ${from}::uuid, 1,
+            ${`handed-${last}`}, ${idOf(world.asker)}::uuid, now(),
+            ${kind === "result" ? "ended" : "asking"}, ${to}::uuid, now(),
+            ${kind === "result" ? sql`clock_timestamp()` : null},
+            ${kind === "result" ? "done" : null})`);
+        await db.execute(sql`
+          INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,
+            body, created_at)
+          VALUES (${id}::uuid, 1, ${kind}, ${kind}, 'It is 1,204.',
+            clock_timestamp())`);
+        await client.exec("SET session_replication_role = origin");
+        await says(from, "what came back");
+        await db.execute(sql`UPDATE handoff_messages
+          SET delivered_at = clock_timestamp() WHERE handoff_id = ${id}::uuid`);
+        await db.execute(sql`UPDATE agent_handoffs
+          SET end_told_at = clock_timestamp()
+          WHERE id = ${id}::uuid AND state = 'ended'`);
+        await (from === first ? handed() : ends(from));
+      };
+      const called = async (of = second, authorId?: number) => {
+        await running(of);
+        await ends(of);
+        await calledOn({
+          sessionId: of,
+          ...(authorId === undefined ? {} : { authorId }),
+        });
+        await ends(of);
+      };
+
+      test.each(["result", "question"] as const)(
+        "a %s from a session called before then by one with no linked account: nothing is saved from then on",
+        async (kind) => {
+          await called();
+          expect(await asks()).toEqual(saves);
+          await comesBack(first, second, kind);
+          expect(await asks()).toEqual(after);
+        },
+      );
+
+      test("by one whose account is linked, it is saved", async () => {
+        await links(41);
+        await called(second, 41);
+        await comesBack(first, second);
+        expect(await asks()).toEqual(saves);
+      });
+
+      test("what came back before the call is saved as ever", async () => {
+        await comesBack(first, second);
+        await called();
+        expect(await asks()).toEqual(saves);
+      });
+
+      test("through a session between them it is the same", async () => {
+        const third = await waitSession(db, world);
+        await called(third);
+        await running(second);
+        await ends(second);
+        await comesBack(second, third);
+        await comesBack(first, second);
+        expect(await asks()).toEqual(after);
+      });
+
+      test("what its tools are lent stays as it was", async () => {
+        await called();
+        await comesBack(first, second);
+        expect(await outsiderBefore(db, first, null)).toBe(false);
+      });
     });
   });
 

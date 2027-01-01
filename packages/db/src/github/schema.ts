@@ -543,6 +543,13 @@ export const githubMentions = pgTable(
     answerId: bigint("answer_id", { mode: "number" }),
     /** The comments the agent answered with, by the turn each is of. */
     answers: jsonb().$type<Record<string, number>>().notNull().default({}),
+    /** Whether it only asks to stop; null until it was looked at. */
+    asksStop: boolean("asks_stop"),
+    /**
+     * The agent it is for, as far as that is settled before it is decided on.
+     * For the order of an issue's calls alone: it is nobody's answer.
+     */
+    meantAgentId: uuid("meant_agent_id"),
     /** When its writer wrote it, or edited it last: GitHub's own time. */
     calledAt: timestamp("called_at", { withTimezone: true })
       .notNull()

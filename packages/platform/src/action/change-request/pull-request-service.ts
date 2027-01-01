@@ -418,7 +418,7 @@ export function createPullRequestService(
     refuse: Refuse,
     purpose: "pull_request" | "merge" = "pull_request",
     // The session's own closed: the gate checks that it opened it.
-    ending?: { url: string } | { merges: number } | "other",
+    ending?: { url: string } | Pick<GitHubWork, "merges"> | "other",
   ) {
     try {
       return await forgeOf(
@@ -431,9 +431,9 @@ export function createPullRequestService(
             ? {}
             : ending === "other"
               ? { closesOther: true as const }
-              : "merges" in ending
-                ? { merges: ending.merges }
-                : { pullRequestUrl: ending.url }),
+              : "url" in ending
+                ? { pullRequestUrl: ending.url }
+                : ending),
         },
         refuse,
       );
@@ -948,7 +948,7 @@ export function createPullRequestService(
         repositoryId,
         refuse,
         "merge",
-        { merges: number },
+        { merges: { number, sha: body.commit_sha } },
       );
       let before: ForgePullRequestDetail;
       try {

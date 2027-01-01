@@ -138,7 +138,10 @@ const mentionAsks = ({
   adminClose !== true &&
   (purpose === "merge" || pullRequestUrl !== undefined || closesOther === true);
 
-/** Whether a merge was asked for too long ago for what the pull request is now. */
+/**
+ * Whether a merge was asked for too long ago for what it would merge. GitHub
+ * merges the commit named to it or nothing, so a later push is not merged.
+ */
 const mergesLate = (
   mention: GitHubSessionContext["mention"],
   { purpose, merges }: GitHubWork,
@@ -148,7 +151,8 @@ const mergesLate = (
   const { unchanged } = mention.late;
   return (
     unchanged === null ||
-    unchanged.number !== merges ||
+    unchanged.number !== merges?.number ||
+    unchanged.headSha !== merges.sha ||
     unchanged.repositoryId !== repositoryId
   );
 };
