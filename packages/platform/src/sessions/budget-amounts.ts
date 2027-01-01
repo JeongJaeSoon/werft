@@ -54,13 +54,20 @@ export function withoutReceiptBudget(receipt: ReceiptRead): ReceiptRead {
   };
 }
 
-/** The payload of an event that keeps such amounts, else null. */
+// What a refusal says of an agent's budget: the cost, what was left, and of
+// which share of it.
+const EVENT_AMOUNTS: readonly string[] = [
+  "reserve_cost_usd",
+  "budget_left_usd",
+  "budget_line_percent",
+];
+
+/** The payload of an event that says any of it, else null. */
 function payloadWithAmounts(event: SseEvent): Record<string, unknown> | null {
   if (event.event !== "error") return null;
   const payload = event.data.data as Record<string, unknown> | null;
   return payload !== null &&
-    (payload.reserve_cost_usd !== undefined ||
-      payload.budget_left_usd !== undefined)
+    EVENT_AMOUNTS.some((field) => payload[field] !== undefined)
     ? payload
     : null;
 }
@@ -78,7 +85,9 @@ const stringOrNull = (value: unknown): string | null =>
 export function withoutBudgetAmounts(event: SseEvent): SseEvent {
   const payload = payloadWithAmounts(event);
   if (payload === null) return event;
-  const { reserve_cost_usd: _cost, budget_left_usd: _left, ...rest } = payload;
+  const rest = Object.fromEntries(
+    Object.entries(payload).filter(([field]) => !EVENT_AMOUNTS.includes(field)),
+  );
   return {
     ...event,
     data: {

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { BudgetAccountId, BudgetOwnerKind } from "@werft-ai/contracts";
 import type {
-  BudgetChoice,
   ProviderExchangeLedger,
   ProviderExchangeOpenResult,
 } from "../limits/index.ts";
@@ -46,7 +45,6 @@ async function refusedByAccount(
     budgetLeftUsd?: number;
   },
   turnId: string | null,
-  choice?: BudgetChoice,
 ) {
   const call = callOf();
   const kept: AccountRefusal[] = [];
@@ -60,7 +58,7 @@ async function refusedByAccount(
       }),
     } as unknown as ProviderExchangeLedger,
     logger,
-    budgetOf: async () => ({ choice, turnId }),
+    budgetOf: async () => ({ choice: undefined, turnId }),
     recordAccountRefusal: async (refusal) => {
       kept.push(refusal);
       return "kept";
@@ -92,23 +90,6 @@ describe("providerExchangesOf open, refused by a budget account", () => {
     ]);
     expect(error).toMatchObject({ status: 403, code: "BUDGET_EXCEEDED" });
   });
-
-  test.each([
-    ["none", 80],
-    ["user", 100],
-  ] as const)(
-    "keeps what share of the budget a call of root kind %s was held to beside what was left",
-    async (rootKind, percent) => {
-      const { kept } = await refusedByAccount(
-        { owner: "agent", reserveCostUsd: 2, budgetLeftUsd: 1 },
-        null,
-        { rootKind, owner: null },
-      );
-      expect(kept).toMatchObject([
-        { budgetLeftUsd: 1, budgetLinePercent: percent },
-      ]);
-    },
-  );
 
   describe("because other calls hold what it needs", () => {
     const amounts = { reserveUsd: 6, spentUsd: 1, heldUsd: 6, limitUsd: 10 };

@@ -8,7 +8,10 @@ import type { ProviderUsage } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createProviderExchangeLedger } from "./index.ts";
+import {
+  createPostgresSessionReader,
+  createProviderExchangeLedger,
+} from "./index.ts";
 import { saveBudgetLimit } from "./limits/budget-accounts.ts";
 import {
   budgetAccountRefused,
@@ -316,7 +319,7 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
       : { reserveCostUsd: opened.reserveCostUsd }),
     ...(opened.budgetLeftUsd === undefined
       ? {}
-      : { budgetLeftUsd: opened.budgetLeftUsd, budgetLinePercent: 100 }),
+      : { budgetLeftUsd: opened.budgetLeftUsd }),
     ...(opened.budgetHeld ? { budgetHeld: true } : {}),
   });
 }
@@ -518,7 +521,6 @@ describe("a budget account's refusal on its session", () => {
           budget_short: "true",
           reserve_cost_usd: "0.998040",
           budget_left_usd: "0.010000",
-          budget_line_percent: "100",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
         },
@@ -554,6 +556,48 @@ describe("a budget account's refusal on its session", () => {
       },
     ]);
   });
+
+  test.each([
+    ["a person's turn", "user", 100],
+    ["a routine's turn", "routine", 80],
+    ["no turn", null, undefined],
+  ] as const)(
+    "what was left is told of the share of the budget its turn may reach, and that is stored nowhere: %s",
+    async (_, requesterKind, percent) => {
+      const who = await threaded();
+      await who.run();
+      if (requesterKind !== null) {
+        await db
+          .update(turns)
+          .set({ requesterKind })
+          .where(eq(turns.sessionId, who.sessionId));
+      }
+      await recordBudgetAccountRefusal(db, {
+        sessionId: who.sessionId,
+        attemptId: who.attemptId,
+        turnId: requesterKind === null ? null : "1",
+        owner: "agent",
+        reserveCostUsd: 2,
+        budgetLeftUsd: 1,
+      });
+      const [stored] = await refusalEvents(who.sessionId);
+      expect(stored?.payload).not.toHaveProperty("budget_line_percent");
+      expect(
+        (await budgetAccountRefused(db, who.sessionId))?.budgetLinePercent,
+      ).toBe(percent);
+      const page = await createPostgresSessionReader(db).readEvents(
+        "owner-refusal",
+        who.sessionId,
+        { limit: 10, maxBytes: 1_000_000 },
+      );
+      expect(page?.items.map(({ data }) => data.data)).toEqual([
+        {
+          ...(stored?.payload as object),
+          ...(percent && { budget_line_percent: String(percent) }),
+        },
+      ]);
+    },
+  );
 
   test("a refusal only what other calls hold made says how much each was, tells the thread and the attention so, and raises no alert of a budget used up", async () => {
     const who = await threaded();

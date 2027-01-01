@@ -1,9 +1,8 @@
 import type { BudgetOwnerKind, SessionRefusedLimit } from "@werft-ai/contracts";
-import {
-  type BudgetChoice,
-  budgetLinePercent,
-  type ProviderExchangeInput,
-  type ProviderExchangeLedger,
+import type {
+  BudgetChoice,
+  ProviderExchangeInput,
+  ProviderExchangeLedger,
 } from "../limits/index.ts";
 import {
   exchangeBudgetRefusal,
@@ -44,9 +43,8 @@ export type ProviderExchangeDeps = {
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
-    /** Beside it: what was left of the budget, up to `budgetLinePercent` of it. */
+    /** Beside it: what was left of the budget. */
     budgetLeftUsd?: number;
-    budgetLinePercent?: number;
     /** The agent has no budget at all. */
     budgetZero?: true;
     /** Other calls held what the call needed until its wait ended. */
@@ -189,12 +187,7 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
                 : { reserveCostUsd: refusal.reserveCostUsd }),
               ...(refusal.budgetLeftUsd === undefined
                 ? {}
-                : {
-                    budgetLeftUsd: refusal.budgetLeftUsd,
-                    ...(budget && {
-                      budgetLinePercent: budgetLinePercent(budget.rootKind),
-                    }),
-                  }),
+                : { budgetLeftUsd: refusal.budgetLeftUsd }),
               ...(refusal.budgetZero ? { budgetZero: true } : {}),
               ...(refusal.budgetHeld ? { budgetHeld: true } : {}),
             })

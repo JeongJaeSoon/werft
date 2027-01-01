@@ -83,6 +83,7 @@ import {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
   recordSessionLimitRefusal,
+  withBudgetLines,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import { lockFolder, purgeAgentMemory } from "./memory/index.ts";
@@ -778,7 +779,11 @@ export const createPostgresSessionReader = (
     async readEvents(ownerId, sessionId, query, readBy) {
       const page = await reader.readEvents(ownerId, sessionId, query);
       if (!page) return page;
-      const items = await withoutWithheldCalls(db, sessionId, page.items);
+      const items = await withBudgetLines(
+        db,
+        sessionId,
+        await withoutWithheldCalls(db, sessionId, page.items),
+      );
       return {
         ...page,
         items: await withoutUnseenCalls(db, sessionId, items, readBy),

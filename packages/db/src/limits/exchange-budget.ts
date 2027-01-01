@@ -13,12 +13,14 @@ import {
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
+  type SseEvent,
   slackNoticeText,
 } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
   type BudgetOwner,
   type BudgetRoot,
+  budgetLinePercent,
   budgetRootOfTurn,
   chooseBudgetAccount,
 } from "@werft-ai/platform";
@@ -27,6 +29,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   isNull,
   type SQL,
   sql,
@@ -227,9 +230,8 @@ export async function recordBudgetAccountRefusal(
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
-    /** Beside it: what was left of the budget, up to `budgetLinePercent` of it. */
+    /** Beside it: what was left of the budget. */
     budgetLeftUsd?: number;
-    budgetLinePercent?: number;
     /** The agent has no budget at all: no month lifts it, so none is kept. */
     budgetZero?: true;
     /** Other calls held what the call needed until its wait ended. */
@@ -270,9 +272,6 @@ export async function recordBudgetAccountRefusal(
     ...(input.budgetLeftUsd === undefined
       ? {}
       : { budget_left_usd: input.budgetLeftUsd.toFixed(6) }),
-    ...(input.budgetLinePercent === undefined
-      ? {}
-      : { budget_line_percent: String(input.budgetLinePercent) }),
   });
 }
 
@@ -437,6 +436,67 @@ function lastCompletedTurnEventId(sessionId: string): SQL {
 
 const BUDGET_OWNERS: ReadonlySet<string> = new Set(BUDGET_OWNER_KIND_VALUES);
 
+const requesterColumns = {
+  requesterKind: turns.requesterKind,
+  requesterId: turns.requesterId,
+  requesterAuth: turns.requesterAuth,
+};
+
+/** The share of the budget a turn's calls may reach; undefined for none to tell. */
+function budgetLineOf(
+  turn: Parameters<typeof budgetRootOfTurn>[0],
+): number | undefined {
+  const root = budgetRootOfTurn(turn);
+  return root === null ? undefined : budgetLinePercent(root.kind);
+}
+
+/**
+ * `items` with each refusal that keeps what was left of the budget saying of
+ * what share of it: read from its turn, never stored. withoutBudgetAmounts
+ * leaves it out for who may not see the budget.
+ */
+export async function withBudgetLines(
+  db: Database,
+  sessionId: string,
+  items: SseEvent[],
+): Promise<SseEvent[]> {
+  const turnOf = ({ event, data }: SseEvent) => {
+    const kept = data.data as Record<string, unknown> | null;
+    return event === "error" && kept?.budget_left_usd !== undefined
+      ? data.turn_id
+      : null;
+  };
+  const sequences = new Set(items.flatMap((item) => turnOf(item) ?? []));
+  if (sequences.size === 0) return items;
+  const rows = await db
+    .select({ sequence: turns.sequence, ...requesterColumns })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        inArray(turns.sequence, [...sequences].map(Number)),
+      ),
+    );
+  const lines = new Map(
+    rows.map((row) => [String(row.sequence), budgetLineOf(row)]),
+  );
+  return items.map((item) => {
+    const line = lines.get(turnOf(item) ?? "");
+    return line === undefined
+      ? item
+      : ({
+          ...item,
+          data: {
+            ...item.data,
+            data: {
+              ...(item.data.data as object),
+              budget_line_percent: String(line),
+            },
+          },
+        } as SseEvent);
+  });
+}
+
 /**
  * Whose budget account refused the session's latest recorded call since its
  * last completed turn, or null: a completed turn shows its calls go through
@@ -451,7 +511,7 @@ export async function budgetAccountRefused(
   reserveCostUsd: number | null;
   /** Null as `reserveCostUsd` is, and for a refusal an older image kept. */
   budgetLeftUsd: number | null;
-  /** The share of the budget that was left of; none as the amount is. */
+  /** The share of the budget that was left of; absent where no turn tells it. */
   budgetLinePercent?: number;
   /** Null for a refusal an older image kept: it lifts in UTC. */
   timeZone: string | null;
@@ -467,15 +527,14 @@ export async function budgetAccountRefused(
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
       budgetLeft: sql<string | null>`${events.payload}->>'budget_left_usd'`,
-      linePercent: sql<
-        number | null
-      >`(${events.payload}->>'budget_line_percent')::int`,
+      ...requesterColumns,
       timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
       liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
       zero: sql<boolean>`${events.payload}->>'budget_zero' IS NOT DISTINCT FROM 'true'`,
       held: sql<boolean>`${events.payload}->>'budget_held' IS NOT DISTINCT FROM 'true'`,
     })
     .from(events)
+    .leftJoin(turns, eq(turns.id, events.turnId))
     .where(
       and(
         eq(events.sessionId, sessionId),
@@ -486,15 +545,17 @@ export async function budgetAccountRefused(
     .orderBy(desc(events.id))
     .limit(1);
   const owner = row?.owner ?? null;
+  const budgetLeftUsd = storedUsdOf(row?.budgetLeft ?? null);
+  const line = row && budgetLeftUsd !== null ? budgetLineOf(row) : undefined;
   return owner !== null && BUDGET_OWNERS.has(owner)
     ? {
         owner: owner as BudgetOwnerKind,
         reserveCostUsd: storedUsdOf(row?.reserveCost ?? null),
-        budgetLeftUsd: storedUsdOf(row?.budgetLeft ?? null),
+        budgetLeftUsd,
         timeZone: row?.timeZone ?? null,
         liftsOn: row?.liftsOn ?? null,
         zero: row?.zero ?? false,
-        ...(row?.linePercent ? { budgetLinePercent: row.linePercent } : {}),
+        ...(line === undefined ? {} : { budgetLinePercent: line }),
         ...(row?.held ? { held: true } : {}),
       }
     : null;
