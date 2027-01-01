@@ -70,6 +70,8 @@ On a single server (Docker Compose), up to `EXECUTION_SLOT_LIMIT` (default 10) w
 
 When every slot is taken, new work is not refused. It waits in line. The person, agent, or API key using the fewest slots goes first, and short work a person is waiting for goes before long work. When something is waiting, idle workers stop first. If that is not enough, background work left by an idle session is stopped, or long-running work is asked to give up its seat. Work that gives way saves, stops, and carries on by itself when its turn comes.
 
+For each waiting person, only one session's background work is stopped, and that person gets the seat. This also holds while more workers run than there are slots, after you lower the slot count or while warm seats are in use. The number of running workers does not grow, and it falls back to the slot count as work ends.
+
 An owner can change these under **Workspace settings > Runtime > Session rules**.
 
 | Setting | API name | What it decides |

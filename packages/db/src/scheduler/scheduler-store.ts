@@ -205,19 +205,15 @@ export function createPostgresSchedulerStore(
         awaitingLaunch(db, await budgetNow()),
         hasOpenLaunchPlan(sessions.id),
       ) as SQL;
-      const handedOver = await seatsHandedOver(db);
+      const back = await seatsHandedOver(db);
       const line = {
         limit,
         excluding,
         eligible,
         longWork,
-        personFirst: Math.max(personFirst ?? 0, handedOver + seats.warm),
+        personFirst: Math.max(personFirst ?? 0, back.handedOver + seats.warm),
       };
-      return {
-        ...seats,
-        ...(await readLineFacts(db, line)),
-        handedOver,
-      };
+      return { ...seats, ...(await readLineFacts(db, line)), ...back };
     },
 
     recordQueueSample: async (slotLimit) =>

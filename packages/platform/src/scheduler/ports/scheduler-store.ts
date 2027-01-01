@@ -96,6 +96,12 @@ export type SchedulerDemand = {
    */
   handedOver?: number;
   /**
+   * Those of `handedOver` no session took since. One is a waiting person's
+   * even while more run than the slot limit, where no slot is free. Left out,
+   * none.
+   */
+  handedOverLeft?: number;
+  /**
    * Warm seats this pass could give: workers started ahead of any session.
    * `planLaunches`' `personFirst` seats too, beside a handover's, and none
    * is kept empty: with nobody a person waits on they go by the line. Left
@@ -158,6 +164,12 @@ export type ReserveLaunchInput = ReserveLaunchRuntime & {
    * transaction so concurrent scheduler passes cannot both take the last slot.
    */
   slotLimit: number;
+  /**
+   * With no slot free under `slotLimit`, the session takes one a seat handover
+   * gave back and nobody took since (`SchedulerDemand.handedOverLeft`), checked
+   * in the same transaction: no more run than before that handover.
+   */
+  takesHandedOver?: boolean;
 };
 
 /**
