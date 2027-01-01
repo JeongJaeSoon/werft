@@ -298,13 +298,15 @@ async function npmSource(
       signal,
     });
     if (response.ok) return (await response.json()) as unknown;
-    const said = await response.text();
+    // An agent error as npm shows one: JSON in the text of `error`.
+    const said = (await response.text()).replaceAll("\\", "");
+    const [, code] = /"code":"(\w+)"/.exec(said) ?? [];
     throw new ToolUnavailable(
       response.status === 404
         ? "no_such_version"
-        : said.includes("RELEASE_TOO_NEW")
+        : code === "release_too_new"
           ? "too_new"
-          : said.includes("PACKAGE_MALICIOUS")
+          : code === "package_malicious"
             ? "refused"
             : response.status === 403
               ? "address_closed"
