@@ -386,6 +386,37 @@ test("a wait of the session is told until it ends, and never one of another", as
   expect(await store().waits(ask)).toEqual([]);
 });
 
+test("a server the agent's account is connected to is left out of a session without it, not one to sign in to", async () => {
+  const { ask } = await asked();
+  for (const [name, subject] of [
+    ["agents-own", `agent:${ask.agentId}`],
+    ["no-account", null],
+  ] as const) {
+    const id = randomUUID();
+    await db.insert(schema.workspaceMcpServers).values({
+      id,
+      workspaceId: ask.workspaceId,
+      name,
+      url: `https://${name}.example.com/mcp`,
+      authKind: "bearer",
+      network: "public",
+    });
+    if (subject !== null) {
+      await db.insert(schema.workspaceMcpConnections).values({
+        serverId: id,
+        subject,
+        authKind: "bearer",
+        state: "active",
+        connectedAt: new Date(),
+      });
+    }
+  }
+  const told = await store().connections(ask);
+  expect(
+    told?.mcpServers.map(({ name, state }) => `${name}: ${state}`),
+  ).toEqual(["agents-own: left_out", "no-account: sign_in_needed"]);
+});
+
 test("the status of an agent of another workspace is as of one that is not there", async () => {
   const [{ ask }, other] = [await asked(), await asked()];
   const astray = { ...ask, workspaceId: other.ask.workspaceId };

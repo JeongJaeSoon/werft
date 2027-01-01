@@ -9,7 +9,7 @@ import {
   type MemoryFolderKey,
   memoryFolderKeyText,
   sameMemoryFolder,
-} from "../../memory/index.ts";
+} from "../../memory/ports/memory-folders.ts";
 
 type Channel = { slackTeamId: string; channelId: string };
 

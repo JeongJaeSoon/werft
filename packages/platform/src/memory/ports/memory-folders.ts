@@ -1,4 +1,15 @@
-import type { MemoryFolderKind } from "@werft-ai/contracts";
+import {
+  MEMORY_ACCESS_VALUES,
+  type MemoryAccess,
+  type MemoryFolderKind,
+} from "@werft-ai/contracts";
+
+export const lowestMemoryAccess = (
+  ...levels: readonly MemoryAccess[]
+): MemoryAccess =>
+  MEMORY_ACCESS_VALUES[
+    Math.min(...levels.map((level) => MEMORY_ACCESS_VALUES.indexOf(level)))
+  ] as MemoryAccess;
 
 /** Whose memory a folder is. An agent has at most one folder of each key. */
 export type MemoryFolderKey =
