@@ -188,11 +188,10 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { withNoticeNow } from "./person-notices.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
-import { asTheyGoOut } from "./session-signals-notices.ts";
+import { asTheyAreEdited, asTheyGoOut } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -535,7 +534,7 @@ function createPostgresSlackCardSettleStore(
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
-      const claims = rows.map(
+      return (await asTheyAreEdited(db, rows)).map(
         (row): SurfaceCardClaim => ({
           id: row.id as string,
           claimToken: row.settle_claim_token as string,
@@ -562,16 +561,6 @@ function createPostgresSlackCardSettleStore(
             : { aiLabel: row.ai_label as SurfaceAiLabel }),
           conversationScope:
             (row.conversation_scope as SurfaceConversationScope | null) ?? null,
-        }),
-      );
-      return Promise.all(
-        claims.map(async (claim) => {
-          const { workspaceId, install, body } = claim;
-          if (!body.person_notice || !install) return claim;
-          const { installationId } = install;
-          // Slack is asked of no private channel's members for an edit.
-          const now = { workspaceId, installationId, sessionId: null, body };
-          return { ...claim, body: (await withNoticeNow(db, now, false)).body };
         }),
       );
     },

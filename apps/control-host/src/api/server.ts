@@ -33,7 +33,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
-  createPostgresOutsiderReads,
   createPostgresProfileStore,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
@@ -113,7 +112,6 @@ import {
   createWorkspaceMcpService,
   publicUpstreamJudge,
   registryCatalog,
-  requestJudges,
   searchPasses,
   settingsJudgeConnections,
   werftMcpToolNames,
@@ -266,6 +264,7 @@ import {
   mcpStoresFor,
   turnHandOut,
   workerAnswerLogs,
+  workerRequestJudges,
   workerStores,
 } from "./gateway-wiring.ts";
 import {
@@ -1687,13 +1686,10 @@ const workers = createWorkerGateway({
   checkpoints: checkpoints.verifier,
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
-  ...requestJudges(
+  ...workerRequestJudges(
+    db,
     githubMcpStore,
-    {
-      sessions: sessionShares,
-      channelMembers: slackChannelMembers,
-      outsiders: createPostgresOutsiderReads(db),
-    },
+    { sessions: sessionShares, channelMembers: slackChannelMembers },
     consoleOrigin,
     webReads.notAsked,
   ),

@@ -5,6 +5,7 @@ import {
   createPostgresImagePackages,
   createPostgresMcpImpactStore,
   createPostgresMcpTokenRevocationStore,
+  createPostgresOutsiderReads,
   createPostgresWorkerStartups,
   createPostgresWorkspaceMcpStore,
   type Database,
@@ -20,6 +21,7 @@ import type {
   SecretBox,
   SessionToolsGate,
 } from "@werft-ai/platform";
+import { requestJudges } from "@werft-ai/platform";
 import { skillSecretScanner } from "../wiring/secret-scan.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { attemptToolsRefusal } from "../wiring/slack-api.ts";
@@ -72,6 +74,21 @@ export function workerStores(
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
   };
 }
+
+type JudgeDeps = Parameters<typeof requestJudges>;
+
+/** What is judged of a worker's request before a person is asked. */
+export const workerRequestJudges = (
+  db: Database,
+  switches: JudgeDeps[0],
+  approvers: Omit<JudgeDeps[1], "outsiders">,
+  ...rest: [JudgeDeps[2], JudgeDeps[3]]
+) =>
+  requestJudges(
+    switches,
+    { ...approvers, outsiders: createPostgresOutsiderReads(db) },
+    ...rest,
+  );
 
 /** What a conversation turn is handed with as it is leased. */
 export function turnHandOut(

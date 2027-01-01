@@ -86,6 +86,27 @@ export async function asTheyGoOut<
   return going.sort((a, b) => a.seq - b.seq);
 }
 
+/** Raw rows of sent messages to be edited, their notices as they are now. */
+export const asTheyAreEdited = (
+  db: Database,
+  rows: readonly Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> =>
+  Promise.all(
+    rows.map(async (row) => {
+      const body = row.body as SurfaceOutboxEntry["body"];
+      const install = row.install as { installationId: string } | null;
+      if (!body.person_notice || !install) return row;
+      const now = {
+        workspaceId: row.workspace_id as string,
+        installationId: install.installationId,
+        sessionId: null,
+        body,
+      };
+      // Slack is asked of no private channel's members for an edit.
+      return { ...row, body: (await withNoticeNow(db, now, false)).body };
+    }),
+  );
+
 /**
  * The direct message to every manager of the session's agent that much was
  * refused or masked in one of its sessions. The session, and so the link to
