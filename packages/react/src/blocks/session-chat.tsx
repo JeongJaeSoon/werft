@@ -555,10 +555,8 @@ export function chatItems(
         });
       } else if (toolOutcomesOf(payload.data).length > 0) {
         // Every worker of the session tells its own: the same again is no news.
-        const text = turnSummaryText(
-          presentTurnEvent(payload).summary,
-          formatMessage,
-        );
+        const { summary } = presentTurnEvent(payload);
+        const text = turnSummaryText(summary, formatMessage);
         if (text === toolsSaid) continue;
         toolsSaid = text;
         items.push({

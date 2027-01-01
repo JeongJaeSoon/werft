@@ -643,12 +643,6 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   egress_report: egressTokenAuthSchema.optional(),
   egress_trust: egressTrustSchema.optional(),
   image_packages_wanted: z.literal(true).optional(),
-  // The repositories' folders the session's `extensions` were registered
-  // from: the worker leaves them out of what it lists of those repositories.
-  // Top-level so an older worker drops it.
-  registered_skills: z
-    .array(z.object({ repository_id: z.string().min(1), path: z.string() }))
-    .optional(),
 });
 
 export const nextInputRequestSchema = workerScopeSchema

@@ -64,6 +64,7 @@ import {
 import {
   currentInstructions,
   InstructionsPins,
+  instructionsPlan,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import type { SessionHistory } from "./capture-history.ts";
@@ -149,7 +150,6 @@ import {
 } from "./stale-volume.ts";
 import { withinUploadBudget } from "./upload-budget.ts";
 import {
-  committedInstructionsOf,
   storableRepositoryUrl,
   type WorkspacePreparer,
   workerScratch,
@@ -782,10 +782,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           signal,
         ));
       // Unset on a replaced base: the preparer read them from its clone.
-      const instructions = current && {
-        committedInstructions: () => committedInstructionsOf(current.file),
-        ...(current.pins.fetched && { instructionsPin: current.pins.fetched }),
-      };
+      const instructions = current && instructionsPlan(current);
       const cloned = replaced
         ? this.#options.instructionsCommit?.()
         : undefined;

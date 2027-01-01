@@ -4,4 +4,4 @@
 
 - **egress proxy が出ていくアドレスを絞ったなら、`nodejs.org`、`github.com`、`release-assets.githubusercontent.com`、`storage.googleapis.com` の `443` を開けます。** リポジトリに書かれた[ツールのバージョン](/sessions/repository-config#tool-versions)を取得する場所です。開けないと、セッションはイメージに入っているバージョンで動き、理由を会話に残します。
 - **`PACKAGE_ADVISORIES_URL` を社内のアドレスに変えたなら、同じフォルダーに `tool-versions-v1.gz` も置きます。** Werft リポジトリの `tool-version-data` ブランチにあります。置かないと、リリースに入った一覧を使います。
-- worker イメージが大きくなり（圧縮したサイズで約 80 MB）、新しいイメージを最初に取得する時間がその分延びます。
+- worker イメージが大きくなり（圧縮したサイズで約 90 MB）、新しいイメージを最初に取得する時間がその分延びます。

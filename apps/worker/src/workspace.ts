@@ -233,7 +233,7 @@ export class GitWorkspace implements WorkspacePreparer {
   committedInstructions(): string | null {
     if (this.instructions === null) {
       throw new Error(
-        "A restored workspace has no freshly fetched commit to read instructions from",
+        "A restored workspace has no freshly fetched commit that holds instructions",
       );
     }
     return committedInstructionsOf(this.instructions.file);

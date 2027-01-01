@@ -14,7 +14,6 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
-  TOOL_VERSIONS_SUBTYPE,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -71,6 +70,7 @@ import {
   turnStart,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { startTools } from "./tools/session-tools.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
@@ -1408,11 +1408,8 @@ export class WorkerHost {
     this.scope.turn_id = input.turn_id;
     // The same input must carry the same uuid on every delivery: that is what
     // lets the engine deduplicate a turn it already saw after a crash.
-    const uuid = inputUuid(
-      this.scope.session_id,
-      input.turn_id,
-      input.input_id,
-    );
+    const { session_id } = this.scope;
+    const uuid = inputUuid(session_id, input.turn_id, input.input_id);
     const turn = this.beginTurn(input.turn_id, uuid);
     turn.stallAfterSec = input.stall_after_sec;
     turn.refusedCalls = input.refused_calls;
@@ -1426,20 +1423,7 @@ export class WorkerHost {
       turn_id: input.turn_id,
       input_id: input.input_id,
     });
-    this.options.tools?.turnStarts(({ outcomes, note }) => {
-      if (note !== null) this.heartbeat?.notes.tell(note);
-      if (outcomes.length === 0) return;
-      this.publisher?.publish(
-        [
-          {
-            id: `tools:${input.turn_id}`,
-            event: "system",
-            data: { type: "system", subtype: TOOL_VERSIONS_SUBTYPE, outcomes },
-          },
-        ],
-        null,
-      );
-    });
+    startTools(this.options, input.turn_id, this.heartbeat, this.publisher);
     // Watched from before the send: an interrupt that comes while the input
     // is still being checked ends the turn before anything goes out.
     this.pending?.watch(true);

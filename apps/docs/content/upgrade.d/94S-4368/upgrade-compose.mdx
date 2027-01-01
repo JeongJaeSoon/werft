@@ -4,4 +4,4 @@
 
 - **egress proxy가 나가는 주소를 좁혔으면 `nodejs.org`, `github.com`, `release-assets.githubusercontent.com`, `storage.googleapis.com`의 `443`을 연다.** 저장소에 적힌 [도구 버전](/sessions/repository-config#tool-versions)을 받는 곳이다. 열지 않으면 세션은 이미지에 든 버전으로 돌고, 까닭을 대화에 남긴다.
 - **`PACKAGE_ADVISORIES_URL`을 사내 주소로 바꿨으면 같은 폴더에 `tool-versions-v1.gz`도 둔다.** Werft 저장소의 `tool-version-data` 브랜치에 있다. 두지 않으면 릴리스에 든 목록을 쓴다.
-- worker 이미지가 커져(압축한 크기로 약 80 MB) 새 이미지를 처음 받는 시간이 그만큼 는다.
+- worker 이미지가 커져(압축한 크기로 약 90 MB) 새 이미지를 처음 받는 시간이 그만큼 는다.

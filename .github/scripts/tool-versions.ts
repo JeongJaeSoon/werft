@@ -50,10 +50,12 @@ export type Maker = {
   files: Record<ToolPlatform, RegExp>;
   /**
    * The assets that may hold the file's SHA-256, the first there is being
-   * read; or that GitHub holds the maker's signature of it.
+   * read; or that GitHub holds a signature of it, by the workflow that
+   * `built` it or of a release whose files can no longer be `released` anew.
    */
-  vouched: ((file: string, tag: string) => readonly string[]) | "attested";
+  vouched: ((file: string, tag: string) => readonly string[]) | Signed;
 };
+type Signed = "built" | "released";
 
 const V = "(\\d+(?:\\.\\d+){1,3})";
 const tag = (before = "") => new RegExp(`^${before}${V}$`);
@@ -85,7 +87,7 @@ export const MAKERS: Readonly<Record<GitHubTool, Maker>> = {
       `ruby-${N}(?:-\\d+)?\\.x86_64_linux\\.tar\\.gz`,
       `ruby-${N}(?:-\\d+)?\\.arm64_linux\\.tar\\.gz`,
     ),
-    vouched: "attested",
+    vouched: "built",
   },
   bun: {
     tag: tag("bun-v"),
@@ -122,7 +124,7 @@ export const MAKERS: Readonly<Record<GitHubTool, Maker>> = {
       `fd-v${N}-x86_64-unknown-linux-musl\\.tar\\.gz`,
       `fd-v${N}-aarch64-unknown-linux-musl\\.tar\\.gz`,
     ),
-    vouched: "attested",
+    vouched: "built",
   },
   yq: {
     tag: tag("v"),
@@ -141,7 +143,7 @@ export const MAKERS: Readonly<Record<GitHubTool, Maker>> = {
   shfmt: {
     tag: tag("v"),
     files: files(`shfmt_v${N}_linux_amd64`, `shfmt_v${N}_linux_arm64`),
-    vouched: "attested",
+    vouched: "released",
   },
   hadolint: {
     tag: tag("v"),
@@ -308,8 +310,9 @@ export function merged(
   const tools: ToolVersionList["tools"] = { ...held.tools };
   for (const name of Object.keys(found.tools) as ToolName[]) {
     const was = held.tools[name];
+    const all = { ...was, ...found.tools[name], ...was };
     // In the order it was: a list with nothing new is the same file.
-    tools[name] = { ...was, ...found.tools[name], ...was };
+    if (Object.keys(all).length > 0) tools[name] = all;
   }
   const next = { generated_at: found.generated_at, tools };
   const changed = changedVersion(held, next);
@@ -372,8 +375,9 @@ async function releasesOf(repository: string): Promise<Release[]> {
   }
 }
 
-/** Whether GitHub holds the maker's attestation of a file, and its hash. */
+/** A file's hash, once the signature GitHub holds of it was verified. */
 async function attested(
+  signed: Signed,
   repository: string,
   tagName: string,
   file: string,
@@ -387,17 +391,27 @@ async function attested(
     const bytes = new Uint8Array(await response.arrayBuffer());
     const path = join(folder, "file");
     await Bun.write(path, bytes);
-    const verify = Bun.spawn(
-      ["gh", "attestation", "verify", path, "--repo", repository],
-      { stdout: "ignore", stderr: "pipe" },
-    );
-    const said = await new Response(verify.stderr).text();
-    if ((await verify.exited) === 0) {
-      return createHash("sha256").update(bytes).digest("hex");
+    const verify =
+      signed === "built"
+        ? ["attestation", "verify", path]
+        : ["release", "verify-asset", tagName, path];
+    for (let tried = 1; ; tried += 1) {
+      const gh = Bun.spawn(["gh", ...verify, "--repo", repository], {
+        stdout: "ignore",
+        stderr: "pipe",
+      });
+      const said = await new Response(gh.stderr).text();
+      if ((await gh.exited) === 0) {
+        return createHash("sha256").update(bytes).digest("hex");
+      }
+      // Anything but a plain no is a question to ask again: the keys it is
+      // verified with come over the network too.
+      if (/no attestations found|HTTP 404/i.test(said)) return null;
+      if (tried === 3) {
+        throw new Error(`gh ${verify[0]}: ${said.trim().slice(0, 300)}`);
+      }
+      await sleep(5_000 * tried);
     }
-    // Anything but a plain no is a question to ask again next time.
-    if (/no attestations found|HTTP 404/i.test(said)) return null;
-    throw new Error(`gh attestation verify: ${said.trim().slice(0, 300)}`);
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
@@ -436,7 +450,7 @@ async function githubVersions(
         continue;
       }
       let sha256: string | null = null;
-      if (maker.vouched === "attested") {
+      if (typeof maker.vouched === "string") {
         // Asked by GitHub's hash first, to download no file without one.
         const may =
           own === null ||
@@ -449,7 +463,7 @@ async function githubVersions(
         if (may) {
           if (budget.attested <= 0) return;
           budget.attested -= 1;
-          sha256 = await attested(repository, of, asset.name);
+          sha256 = await attested(maker.vouched, repository, of, asset.name);
         }
       } else {
         const from = maker

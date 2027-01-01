@@ -1,7 +1,3 @@
-import type {
-  HookCallback,
-  HookCallbackMatcher,
-} from "@anthropic-ai/claude-agent-sdk";
 import type { RepositoryGuide } from "@werft-ai/runtime-core";
 
 /**
@@ -175,12 +171,14 @@ export function guideHooks(
   read: () => readonly RepositoryGuide[],
   atStart: readonly RepositoryGuide[],
   attachTool: string,
-): { PostToolUse: HookCallbackMatcher; SessionStart: HookCallbackMatcher } {
+) {
   const parts = ["instructions", "skills"] as const;
-  const attached = ((part) => async (input) => {
-    if (input.hook_event_name !== "PostToolUse") return {};
-    const asked = (input.tool_input as { repository_id?: unknown })
-      ?.repository_id;
+  type Part = (typeof parts)[number];
+  const attached = (part: Part) => async (input: object) => {
+    const { tool_input } = input as {
+      tool_input?: { repository_id?: unknown };
+    };
+    const asked = tool_input?.repository_id;
     const text = guideTexts(
       read().filter(({ repositoryId }) => repositoryId === asked),
     )[part];
@@ -192,8 +190,8 @@ export function guideHooks(
             additionalContext: text,
           },
         };
-  }) satisfies (part: (typeof parts)[number]) => HookCallback;
-  const compacted = ((part) => async () => {
+  };
+  const compacted = (part: Part) => async () => {
     const text = guideTexts(read().filter((guide) => !atStart.includes(guide)))[
       part
     ];
@@ -205,7 +203,7 @@ export function guideHooks(
             additionalContext: text,
           },
         };
-  }) satisfies (part: (typeof parts)[number]) => HookCallback;
+  };
   return {
     PostToolUse: { matcher: attachTool, hooks: parts.map(attached) },
     SessionStart: { matcher: "compact", hooks: parts.map(compacted) },

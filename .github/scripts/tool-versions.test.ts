@@ -196,8 +196,8 @@ describe("the versions in a maker's releases", () => {
         files: { "linux-x64": { name: x64 }, "linux-arm64": { name: arm64 } },
       });
       const { vouched } = MAKERS[tool];
-      if (sums === undefined) expect(vouched).toBe("attested");
-      else if (vouched === "attested") throw new Error("it has checksums");
+      if (sums === undefined) expect(vouched).toBeString();
+      else if (typeof vouched === "string") throw new Error("it has checksums");
       else expect(vouched(x64, tag)).toContain(sums);
     },
   );
@@ -321,6 +321,8 @@ describe("a new list over the one published last", () => {
   test("is the same file when nothing is new, in whatever order it was read", () => {
     const held = list({ "1.0.0": "a", "1.1.0": "b" });
     const found = list({ "1.1.0": "b", "1.0.0": "a" });
+    expect(JSON.stringify(merged(held, found))).toBe(JSON.stringify(held));
+    found.tools.ruby = {};
     expect(JSON.stringify(merged(held, found))).toBe(JSON.stringify(held));
   });
 

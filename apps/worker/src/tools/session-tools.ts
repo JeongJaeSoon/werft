@@ -1,7 +1,9 @@
 import { mkdir, open, realpath, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ToolOutcome } from "@werft-ai/contracts";
+import { TOOL_VERSIONS_SUBTYPE, type ToolOutcome } from "@werft-ai/contracts";
 import { TOOLS, type ToolName } from "@werft-ai/system/tools";
+import type { EngineNotes } from "../engine-notes.ts";
+import type { EventPublisher } from "../event-publisher.ts";
 import { messageOf } from "../message-of.ts";
 import { runGit } from "../workspace.ts";
 import {
@@ -148,6 +150,25 @@ export function sessionTools(options: SessionToolsOptions): SessionTools {
     beforeCommand: () => settling,
     stop: () => stopped.abort(),
   };
+}
+
+/** Starts on a turn's tools, and hands what came of it to the agent and the conversation. */
+export function startTools(
+  { tools }: { tools?: SessionTools },
+  turnId: string,
+  heartbeat: { notes: Pick<EngineNotes, "tell"> } | undefined,
+  publisher: Pick<EventPublisher, "publish"> | undefined,
+): void {
+  tools?.turnStarts(({ outcomes, note }) => {
+    if (note !== null) heartbeat?.notes.tell(note);
+    if (outcomes.length === 0) return;
+    const type = "system" as const;
+    const data = { type, subtype: TOOL_VERSIONS_SUBTYPE, outcomes };
+    publisher?.publish(
+      [{ id: `tools:${turnId}`, event: "system", data }],
+      null,
+    );
+  });
 }
 
 /** The workspace's own files at its top; a link in place of one is not read. */

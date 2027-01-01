@@ -92,6 +92,14 @@ export type PackageSession = {
   registryAt(registry: string, path: string): Promise<RegistryAt | null>;
 };
 
+export type PackageReadOptions = {
+  goRetractionsTimeoutMs?: number;
+  /** The packages known to be malicious, as they are now; none when absent. */
+  packageAdvisories?: () => AdvisoryList | null;
+  /** The versions of tools a session may be given; none when absent. */
+  toolVersions?: () => ToolVersionList | null;
+};
+
 export type PackageExchange = {
   /** Where the registry has it, in place of the path the route was asked. */
   file?: string;
@@ -141,11 +149,7 @@ export function createPackageReads(
     reply: Reply;
     send: Send;
   },
-  options: {
-    goRetractionsTimeoutMs?: number;
-    advisories?: () => AdvisoryList | null;
-    toolVersions?: () => ToolVersionList | null;
-  },
+  options: PackageReadOptions,
 ) {
   const goRetractionsMs =
     options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
@@ -356,7 +360,7 @@ export function createPackageReads(
   ): Promise<PackageExchange | Response> {
     const { origin } = new URL(request.url);
     const judge = createPackageJudge({
-      advisories: options.advisories?.() ?? null,
+      advisories: options.packageAdvisories?.() ?? null,
       registry: read.registry,
       name: read.name,
       wait,

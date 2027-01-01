@@ -30,7 +30,7 @@ export const makeRepositoryGuidesDirectory = (home: string) =>
 /** What the session's repositories say to the agent, as each was taken. */
 export interface RepositoryGuides {
   /**
-   * Reads what is committed at `from` and lays it out for the agent, in place
+   * Reads what the pinned commit holds and lays it out for the agent, in place
    * of what was taken of that repository before. Never throws but for a stop:
    * the session goes on without what could not be read, and the guide says so.
    */
@@ -42,7 +42,7 @@ export interface RepositoryGuides {
       /** Its folders of skills the session was given as registered ones. */
       registered: readonly string[];
     },
-    from: InstructionsPin,
+    pin: InstructionsPin,
     signal: AbortSignal,
   ): Promise<void>;
   all(): readonly RepositoryGuide[];

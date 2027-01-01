@@ -1,6 +1,11 @@
 import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { TOOL_ORIGINS } from "@werft-ai/system/tools";
 import type { ProxyAsks } from "./private-upstream.ts";
+import {
+  WorkerGatewayError,
+  type WorkerGatewayStatus,
+} from "./worker-gateway-heartbeat.ts";
 
 /**
  * The public registries the egress proxy's packages route reaches, by the
@@ -95,6 +100,21 @@ export type PackageFetchAsked = ProxyAsks & {
   /** Whether the proxy asks the tools' origins for listed files alone. */
   toolFiles?: boolean | undefined;
 };
+
+/** Where a registry with no credential is; a tools' origin for no proxy that would relay any path there. */
+export function publicOriginOf({
+  registry,
+  toolFiles,
+}: PackageFetchAsked): string {
+  if (registry in TOOL_ORIGINS && toolFiles !== true) {
+    throw new WorkerGatewayError(
+      API_ERROR_DEFINITIONS.FORBIDDEN.status as WorkerGatewayStatus,
+      "FORBIDDEN",
+      "This egress proxy does not keep to the list of tool versions",
+    );
+  }
+  return PUBLIC_ROUTE_ORIGINS[registry as keyof typeof PUBLIC_ROUTE_ORIGINS];
+}
 
 export const PACKAGE_REGISTRY_NAMES = [
   ...Object.keys(PUBLIC_ROUTE_ORIGINS),

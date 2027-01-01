@@ -1,5 +1,3 @@
-import type { AdvisoryList } from "@werft-ai/system/package-advisories";
-import type { ToolVersionList } from "@werft-ai/system/tools";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -138,6 +136,7 @@ import type { PackageHold } from "./package-security/package-hold-report.ts";
 import type { PackageInstall } from "./package-security/package-install-report.ts";
 import {
   createPackageReads,
+  type PackageReadOptions,
   type PackageSession,
 } from "./package-security/package-reads.ts";
 import {
@@ -301,86 +300,84 @@ type AuthorizerClient = {
   timeoutMs?: number;
 };
 
-export type CredentialProxyOptions = McpReports & {
-  authorizer: AuthorizerClient;
-  /** How long one exchange may take, admission to last response byte. */
-  exchangeTimeoutMs?: number;
-  /**
-   * Starts one exchange's deadline; `AbortSignal.timeout` when absent.
-   * Tests pass their own signal so a deadline fires when they say, not when
-   * a loaded runner gets round to it.
-   */
-  exchangeDeadline?: (timeoutMs: number) => AbortSignal;
-  goRetractionsTimeoutMs?: number;
-  hostname?: string;
-  /**
-   * Bun's idle clock, in seconds, where nothing else sets it: before a
-   * request is authorized, and after an answer. 30 when unset.
-   */
-  idleSeconds?: number;
-  logger?: ProxyLogger;
-  maxExchanges?: number;
-  maxExchangesPerClient?: number;
-  /**
-   * Where exchanges waiting past their client's count are counted, from all
-   * clients: once it is full the next is answered 503 at once. Each holds a
-   * file descriptor, so main gives the forward proxy's room; unset, a room
-   * of the forward proxy's share (open-files.ts).
-   */
-  waitRoom?: number | WaitRoom;
-  /** Rooms in bytes, as main solves them from the container's memory. */
-  bodyRooms?: Partial<Record<BodyRoom, number>>;
-  policy: EgressPolicy;
-  /** Where a package refused is reported; nowhere when absent. */
-  reportPackageHold?: (hold: PackageHold) => void;
-  /** Where a package given to a session is reported; nowhere when absent. */
-  reportPackageInstall?: (install: PackageInstall) => void;
-  /** The packages known to be malicious, as they are now; none when absent. */
-  packageAdvisories?: () => AdvisoryList | null;
-  /** The versions of tools a session may be given; none when absent. */
-  toolVersions?: () => ToolVersionList | null;
-  /** What the lockfiles on a session's default branches hold. */
-  defaultBranchVersions?: DefaultBranchReader;
-  /** The refused versions an owner of the token's workspace let in. */
-  packageAllowances?: PackageAllowanceReader;
-  /** Counts what the repository and packages routes carry; nothing when absent. */
-  access?: AccessCounts;
-  /** Where the end of each model call that went out is reported; nowhere when absent. */
-  reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
-  /** Where what a route told an agent is kept; nowhere when absent. */
-  tellAgent?: TellAgent;
-  /** Where a model call refused for its web search tool is reported; nowhere when absent. */
-  reportDenial?: (denial: EgressDenial) => void;
-  port?: number;
-  regrantGraceMs?: number;
-  regrantIntervalMs?: number;
-  resolve?: EgressResolver;
-  /**
-   * This proxy's own addresses, which no registered private upstream may
-   * be; the host's interfaces when absent.
-   */
-  selfAddresses?: () => readonly string[];
-  /** How long an address the authorizer's name resolved to is remembered. */
-  authorizerAddressMemoryMs?: number;
-  /** Waits between tries of a usage report the authorizer could not take. */
-  usageReportBackoffMs?: readonly number[];
-  /**
-   * How a request the authorizer did not answer or could not decide is held:
-   * for how long and the waits between asks; however many are held at once.
-   */
-  undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
-  /** How long a request's body may stop arriving. */
-  bodyStallMs?: number;
-  /**
-   * How long a call is held for its turn, by grade (LINE_HOLD_MS); any
-   * exchange waits as long for its slot and its body's room.
-   */
-  lineHoldMs?: Readonly<Record<LineGrade, number>> & { conversation?: number };
-  /** How soon a call waiting for its budget asks again (budget-hold.ts). */
-  budgetAskAgainMs?: number;
-  /** Roots for https upstreams; tests name a private CA. */
-  upstreamCa?: string;
-};
+export type CredentialProxyOptions = McpReports &
+  PackageReadOptions & {
+    authorizer: AuthorizerClient;
+    /** How long one exchange may take, admission to last response byte. */
+    exchangeTimeoutMs?: number;
+    /**
+     * Starts one exchange's deadline; `AbortSignal.timeout` when absent.
+     * Tests pass their own signal so a deadline fires when they say, not when
+     * a loaded runner gets round to it.
+     */
+    exchangeDeadline?: (timeoutMs: number) => AbortSignal;
+    hostname?: string;
+    /**
+     * Bun's idle clock, in seconds, where nothing else sets it: before a
+     * request is authorized, and after an answer. 30 when unset.
+     */
+    idleSeconds?: number;
+    logger?: ProxyLogger;
+    maxExchanges?: number;
+    maxExchangesPerClient?: number;
+    /**
+     * Where exchanges waiting past their client's count are counted, from all
+     * clients: once it is full the next is answered 503 at once. Each holds a
+     * file descriptor, so main gives the forward proxy's room; unset, a room
+     * of the forward proxy's share (open-files.ts).
+     */
+    waitRoom?: number | WaitRoom;
+    /** Rooms in bytes, as main solves them from the container's memory. */
+    bodyRooms?: Partial<Record<BodyRoom, number>>;
+    policy: EgressPolicy;
+    /** Where a package refused is reported; nowhere when absent. */
+    reportPackageHold?: (hold: PackageHold) => void;
+    /** Where a package given to a session is reported; nowhere when absent. */
+    reportPackageInstall?: (install: PackageInstall) => void;
+    /** What the lockfiles on a session's default branches hold. */
+    defaultBranchVersions?: DefaultBranchReader;
+    /** The refused versions an owner of the token's workspace let in. */
+    packageAllowances?: PackageAllowanceReader;
+    /** Counts what the repository and packages routes carry; nothing when absent. */
+    access?: AccessCounts;
+    /** Where the end of each model call that went out is reported; nowhere when absent. */
+    reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
+    /** Where what a route told an agent is kept; nowhere when absent. */
+    tellAgent?: TellAgent;
+    /** Where a model call refused for its web search tool is reported; nowhere when absent. */
+    reportDenial?: (denial: EgressDenial) => void;
+    port?: number;
+    regrantGraceMs?: number;
+    regrantIntervalMs?: number;
+    resolve?: EgressResolver;
+    /**
+     * This proxy's own addresses, which no registered private upstream may
+     * be; the host's interfaces when absent.
+     */
+    selfAddresses?: () => readonly string[];
+    /** How long an address the authorizer's name resolved to is remembered. */
+    authorizerAddressMemoryMs?: number;
+    /** Waits between tries of a usage report the authorizer could not take. */
+    usageReportBackoffMs?: readonly number[];
+    /**
+     * How a request the authorizer did not answer or could not decide is held:
+     * for how long and the waits between asks; however many are held at once.
+     */
+    undecidedHold?: { ms?: number; backoffMs?: readonly number[] };
+    /** How long a request's body may stop arriving. */
+    bodyStallMs?: number;
+    /**
+     * How long a call is held for its turn, by grade (LINE_HOLD_MS); any
+     * exchange waits as long for its slot and its body's room.
+     */
+    lineHoldMs?: Readonly<Record<LineGrade, number>> & {
+      conversation?: number;
+    };
+    /** How soon a call waiting for its budget asks again (budget-hold.ts). */
+    budgetAskAgainMs?: number;
+    /** Roots for https upstreams; tests name a private CA. */
+    upstreamCa?: string;
+  };
 
 export type CredentialProxyServer = {
   readonly port: number;
@@ -530,17 +527,7 @@ export function startCredentialProxy(
   const mcpExchanges = createMcpExchanges(options);
   const packageReads = createPackageReads(
     { logger, releaseTimes: new ReleaseTimes(), reply, send },
-    {
-      ...(options.goRetractionsTimeoutMs === undefined
-        ? {}
-        : { goRetractionsTimeoutMs: options.goRetractionsTimeoutMs }),
-      ...(options.packageAdvisories === undefined
-        ? {}
-        : { advisories: options.packageAdvisories }),
-      ...(options.toolVersions === undefined
-        ? {}
-        : { toolVersions: options.toolVersions }),
-    },
+    options,
   );
 
   /** What the packages route asks and tells of the session a token is of. */

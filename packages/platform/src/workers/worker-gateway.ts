@@ -53,7 +53,6 @@ import {
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
-import { TOOL_ORIGINS } from "@werft-ai/system/tools";
 import {
   type AuthorizationPolicy,
   type CallerLimitDimension,
@@ -227,7 +226,7 @@ import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
   type PackageFetchAsked,
-  PUBLIC_ROUTE_ORIGINS,
+  publicOriginOf,
 } from "./package-registries.ts";
 import {
   allowCheckInputOf,
@@ -1989,17 +1988,8 @@ export function createWorkerGateway(
           { agent_id: packages.agentId, cause: packagesOffCause(packages) },
         );
       }
-      if (request.registry in TOOL_ORIGINS && request.toolFiles !== true) {
-        throw new WorkerGatewayError(
-          403,
-          "FORBIDDEN",
-          "This egress proxy does not keep to the list of tool versions",
-        );
-      }
       const upstream = await publicRegistry(
-        PUBLIC_ROUTE_ORIGINS[
-          request.registry as keyof typeof PUBLIC_ROUTE_ORIGINS
-        ],
+        publicOriginOf(request),
         proxyReads(request),
         deps.privateUpstream,
       );

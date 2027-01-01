@@ -10,6 +10,7 @@ import {
   agentErrorJson,
 } from "@werft-ai/contracts/agent-error";
 import type { ToolName } from "@werft-ai/system/tools";
+import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
 import type { Version } from "./choose.ts";
 import { type ToolInstaller, ToolUnavailable } from "./installer.ts";
 import { miseInstaller } from "./mise-installer.ts";
@@ -48,19 +49,15 @@ async function installer(
   script = "",
 ) {
   const asked: string[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(request) {
-      const path = new URL(request.url).pathname;
-      asked.push(path);
-      const answer = answers[path];
-      return answer === undefined
-        ? new Response("{}", { status: 404 })
-        : Response.json(answer.body, { status: answer.status ?? 200 });
-    },
+  const server = startLocalSite((request) => {
+    const path = new URL(request.url).pathname;
+    asked.push(path);
+    const answer = answers[path];
+    return answer === undefined
+      ? new Response("{}", { status: 404 })
+      : Response.json(answer.body, { status: answer.status ?? 200 });
   });
-  stops.push(() => void server.stop(true));
+  stops.push(server.stop);
   const root = join(folder, "root");
   const home = join(folder, "home");
   const kept = join(folder, "kept");

@@ -1,4 +1,5 @@
 import type { ToolUnavailable as Because } from "@werft-ai/contracts";
+import { CodedError } from "@werft-ai/runtime-core";
 import type { ToolName } from "@werft-ai/system/tools";
 import type { Version } from "./choose.ts";
 
@@ -19,11 +20,11 @@ export interface ToolInstaller {
   ): Promise<InstalledTool>;
 }
 
-export class ToolUnavailable extends Error {
+export class ToolUnavailable extends CodedError {
   constructor(
     readonly because: Because,
     message: string = because,
   ) {
-    super(message);
+    super("RUNTIME_UNAVAILABLE", message);
   }
 }
