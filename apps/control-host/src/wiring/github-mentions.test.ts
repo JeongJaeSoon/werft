@@ -880,6 +880,16 @@ describe("before a turn in line begins", () => {
     expect(await world.mentionsOf()).toMatchObject([{ outcome: "gone" }]);
   });
 
+  test("so is one its writer edited into no call", async () => {
+    world.judges(spawns());
+    const comment = world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.edits(comment, "Looks good to me.", teammate);
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "gone" }]);
+  });
+
   test("so is one that stood in line past its day, and its writer hears that it is late", async () => {
     world.judges(spawns());
     world.github.comments(PULL, teammate, `${CALL} look`);

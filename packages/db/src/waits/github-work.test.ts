@@ -20,6 +20,7 @@ import {
   createPostgresWaitArmStore,
   createPostgresWaitListStore,
   createPostgresWaitReadStore,
+  createPostgresWorkspaceEmergencyStopStore,
   runWaitWakes,
 } from "../index.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
@@ -1559,6 +1560,38 @@ describe("a turn a comment on GitHub asked for", () => {
         .set({ status: "running", terminalReason: null, endedAt: null })
         .where(before);
       expect(await turnsToAsk()).toEqual([]);
+    });
+
+    test("nor of one nobody asked for", async () => {
+      const { turnId } = await inLine();
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: sql`${turns.requesterAuth} || '{"unasked": true}'::jsonb`,
+        })
+        .where(eq(turns.id, turnId));
+      expect(await turnsToAsk()).toEqual([]);
+    });
+
+    test("nor while the workspace is stopped", async () => {
+      const { turnId } = await inLine();
+      const principal = await person(db, world.workspaceId, "owner");
+      const at = {
+        workspaceId: world.workspaceId,
+        principal,
+        actorUserId: idOf(principal),
+        reason: "Looking into it",
+      };
+      const stops = createPostgresWorkspaceEmergencyStopStore(db);
+      await stops.stop(at);
+      // As one that came into line while it stopped.
+      await db
+        .update(turns)
+        .set({ status: "queued", terminalReason: null, endedAt: null })
+        .where(eq(turns.id, turnId));
+      expect(await turnsToAsk()).toEqual([]);
+      await stops.reenable(at);
+      expect(await turnsToAsk()).toEqual([turnId]);
     });
 
     test("one that runs is not taken out of line", async () => {

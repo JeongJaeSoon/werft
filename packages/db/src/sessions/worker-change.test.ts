@@ -429,9 +429,16 @@ describe("a turn a comment on GitHub asked for", () => {
     db.update(githubMentions).set({ writerSeenAt });
 
   /** Queues it, its writer just seen; or one woken by a wait of such a turn. */
-  async function comment({ woken: byWait = false, unasked = false } = {}) {
+  async function comment({
+    woken: byWait = false,
+    unasked = false,
+    commentId = 1,
+  } = {}) {
     await queue("a member's wait");
-    const [mention] = await db.select().from(githubMentions);
+    const [mention] = await db
+      .select()
+      .from(githubMentions)
+      .where(eq(githubMentions.commentId, commentId));
     const mention_id = mention?.id ?? randomUUID();
     await db
       .insert(githubMentions)
@@ -442,7 +449,7 @@ describe("a turn a comment on GitHub asked for", () => {
         repositoryId: "sample-app",
         number: 7,
         source: "comment",
-        commentId: 1,
+        commentId,
         authorId: 41,
         authorLogin: "mina",
         state: "working",
@@ -515,6 +522,18 @@ describe("a turn a comment on GitHub asked for", () => {
     expect((await poll()).input?.turn_id).toBe("2");
     await finishTurn(gateway, worker, "2");
     await comment({ woken: true });
+    const answer = await poll();
+    expect(answer.draining).toBeUndefined();
+    expect(answer.input?.turn_id).toBe("3");
+  });
+
+  test("so does another comment's turn", async () => {
+    await ran("member");
+    await comment();
+    await nextWorker();
+    expect((await poll()).input?.turn_id).toBe("2");
+    await finishTurn(gateway, worker, "2");
+    await comment({ commentId: 2 });
     const answer = await poll();
     expect(answer.draining).toBeUndefined();
     expect(answer.input?.turn_id).toBe("3");
