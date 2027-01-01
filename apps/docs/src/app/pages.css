@@ -51,6 +51,10 @@
   ):lang(ko) {
   word-break: keep-all;
 }
+/* The home title only, whose space gives Japanese a place to break. */
+#nd-page .prose h1:lang(ja) {
+  word-break: keep-all;
+}
 
 /* Who may do what the page describes, under its title. */
 .page-roles {
