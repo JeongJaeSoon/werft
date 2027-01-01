@@ -10,8 +10,8 @@
 # runs sessions, the repository asking for Docker and not.
 #
 # Manual only, no schedule. A failure is a red run, nothing else reports it.
-# Exception to the ghcr mirror (ci-image-mirror.yml): the images come from Docker
-# Hub by digest, because this runs rarely by hand and the mirror needs a
+# Exception to the ghcr mirror (ci-image-mirror.yml): `check` takes its images
+# from Docker Hub by digest, because this runs rarely by hand and the mirror needs a
 # workflow with write access to change.
 name: Kata Docker check
 
@@ -91,10 +91,18 @@ jobs:
         with:
           restore-cache: "false"
       - run: scripts/bun-install.sh --frozen-lockfile
+      # It pulls more than Docker Hub gives a runner without a login, so as in
+      # k8s-smoke everything named there comes from mirror.gcr.io.
+      - uses: ./.github/actions/registry-mirror
+      - uses: ./.github/actions/image-cache
       - name: deploy/kata-check/install.sh
         env:
           HYPERVISOR: ${{ inputs.hypervisor }}
           CNI: ${{ inputs.cni }}
+          IMAGE_CACHE_ARCH: amd64
+          REGISTRY_IMAGE: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          BUN_IMAGE: oven/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+          BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           OUT_DIR: ${{ runner.temp }}/kata-install
         run: deploy/kata-check/install.sh
       # The kubeconfig of the gone cluster stays behind.

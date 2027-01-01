@@ -230,6 +230,12 @@ step_k3s() {
   tar -xzf "$work/helm.tgz" -C "$work/helm" --strip-components=1 linux-amd64/helm
   sudo install -m 0755 "$work/helm/helm" /usr/local/bin/helm
   if has_kind gvisor; then install_gvisor "$work"; fi
+  # .github/actions/registry-mirror, where the job used it.
+  if [ -n "${KIND_REGISTRY_MIRROR:-}" ]; then
+    sudo mkdir -p /etc/rancher/k3s
+    printf 'mirrors:\n  docker.io:\n    endpoint: ["%s"]\n' "$KIND_REGISTRY_MIRROR" |
+      sudo tee /etc/rancher/k3s/registries.yaml
+  fi
   # Flannel and the embedded NetworkPolicy controller are k3s defaults.
   local cni=()
   [ "$CNI" = calico ] && cni=(--flannel-backend=none --disable-network-policy)
