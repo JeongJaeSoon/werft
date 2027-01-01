@@ -1504,7 +1504,7 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(await box(/#product/));
     expect(dialog.textContent).toContain(joins);
     expect(dialog.textContent).toContain(
-      "다른 채널을 고르면 제안은 홈 채널 C0DEPLOY에 올라갑니다.",
+      "다른 채널을 고르면 제안은 홈 채널 Slack 채널에 올라갑니다.",
     );
     expect(dialog.textContent).not.toContain("이전 검색 결과");
     expect(api.calls.some((call) => call.path === PUT)).toBe(false);
