@@ -53,7 +53,11 @@ const bash = (
 ): Step => ({
   asks,
   id,
-  input: () => ({ command, description: id }),
+  // A call that runs leaves what it wrote in the scene's own folder.
+  input: (root) => ({
+    command: command.replaceAll("/tmp/", `${root}/`),
+    description: id,
+  }),
   name: "Bash",
   ...(output === undefined ? {} : { output }),
 });

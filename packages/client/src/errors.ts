@@ -25,25 +25,39 @@ export interface ApiErrorDetail {
  * server wrote it — a 403 says which scope was missing.
  */
 export class ApiError extends Error {
-  readonly requestId: string | null;
-  readonly retryable: boolean;
-  readonly details: unknown;
-  readonly retryAfterMs: number | undefined;
-  readonly mismatch: ContractMismatch | null;
+  // Declared only: the constructor sets each, and a bundle then carries no
+  // second list of their names.
+  declare readonly status: number;
+  declare readonly code: ClientErrorCode;
+  declare readonly requestId: string | null;
+  declare readonly retryable: boolean;
+  declare readonly details: unknown;
+  declare readonly retryAfterMs: number | undefined;
+  declare readonly mismatch: ContractMismatch | null;
 
   constructor(
-    readonly status: number,
-    readonly code: ClientErrorCode,
+    status: number,
+    code: ClientErrorCode,
     message: string,
-    detail: ApiErrorDetail = {},
+    {
+      requestId = null,
+      retryable = false,
+      details = null,
+      retryAfterMs,
+      mismatch = null,
+    }: ApiErrorDetail = {},
   ) {
     super(message);
-    this.name = "ApiError";
-    this.requestId = detail.requestId ?? null;
-    this.retryable = detail.retryable ?? false;
-    this.details = detail.details ?? null;
-    this.retryAfterMs = detail.retryAfterMs;
-    this.mismatch = detail.mismatch ?? null;
+    Object.assign(this, {
+      name: "ApiError",
+      status,
+      code,
+      requestId,
+      retryable,
+      details,
+      retryAfterMs,
+      mismatch,
+    });
   }
 }
 
@@ -60,40 +74,29 @@ interface ErrorBody {
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/** Missing fields stay undefined; the caller picks the fallback. */
-function readApiError(response: Response, body: unknown) {
-  const error = (body as ErrorBody | null | undefined)?.error;
-  const code = text(error?.code);
-  // Only the seconds form of Retry-After is supported, not HTTP dates.
-  const header = response.headers.get("retry-after");
-  const seconds =
-    header === null || header.trim() === "" ? Number.NaN : Number(header);
-  return {
-    code,
-    message: text(error?.message),
-    requestId: text(error?.request_id),
-    details: error?.details,
-    retryable: code !== undefined && error?.retryable === true,
-    retryAfterMs:
-      Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined,
-  };
-}
-
 export function retryHints(response: Response, body: unknown) {
-  const { retryable, retryAfterMs } = readApiError(response, body);
+  const { retryable, retryAfterMs } = errorFromResponse(response, body);
   return { retryable, retryAfterMs };
 }
 
 /** A non-2xx response and its parsed body, as one error shape. */
 export function errorFromResponse(response: Response, body: unknown): ApiError {
-  const { code, message, requestId, ...detail } = readApiError(response, body);
+  const error = (body as ErrorBody | null | undefined)?.error;
+  const code = text(error?.code);
+  // Only the seconds form of Retry-After is supported, not HTTP dates.
+  const header = response.headers.get("retry-after")?.trim();
+  const seconds = header ? Number(header) : Number.NaN;
   return new ApiError(
     response.status,
     (code as ApiErrorCode | undefined) ?? "UNKNOWN",
-    message ?? response.statusText,
+    text(error?.message) ?? response.statusText,
     {
-      ...detail,
-      requestId: requestId ?? response.headers.get("x-request-id"),
+      requestId:
+        text(error?.request_id) ?? response.headers.get("x-request-id"),
+      retryable: code !== undefined && error?.retryable === true,
+      details: error?.details,
+      retryAfterMs:
+        Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined,
     },
   );
 }
@@ -118,8 +121,7 @@ export async function unwrap<T>(
     result = await call;
   } catch (cause) {
     // A strict contract check throws from inside the call.
-    if (cause instanceof ApiError) throw cause;
-    throw networkError(cause);
+    throw isApiError(cause) ? cause : networkError(cause);
   }
   const { data, error, response } = result;
   if (response.ok) return data as T;

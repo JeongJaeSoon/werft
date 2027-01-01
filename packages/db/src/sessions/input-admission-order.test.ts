@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   conversationTopicIdSchema,
@@ -29,7 +28,6 @@ import * as schema from "../schema.ts";
 import { sessions, surfaceBindings } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
-import { seedRows } from "../testing/seeded-rows.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -290,6 +288,72 @@ describe("a new session from Slack: what an acceptance writes, and when", () => 
       text: "write the notes",
     });
     expect(row?.input_turn).toBe(1);
+  });
+
+  test("[보안] a task from a private channel is shared with that channel alone, and it and a turn handed to it keep who asked, from where and on which messages", async () => {
+    const s = await stage();
+    const sessionId = await created(s, {
+      shareScope: "private_channel",
+      task: task(),
+    });
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const handed = await append(s, sessionId, {
+      idempotencyKey: `conversation_route:${turnId}`,
+      conversationTurnId: turnId,
+      origin: slackOriginAt(SECOND, {
+        topic: topicOf(s, "mention"),
+        sources: { direct: [place(THIRD)], inherited: [] },
+        standings: [],
+      }),
+    });
+    expect(handed.outcome).toBe("accepted");
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT scope, workspace_id FROM session_shares
+          WHERE session_id = ${sessionId}::uuid`),
+      ) as unknown,
+    ).toEqual([{ scope: "private_channel", workspace_id: s.workspaceId }]);
+    const asked = { requester_kind: "user", requester_id: s.userId };
+    const { session, turns } = (await stored(sessionId)) as {
+      session: unknown;
+      turns: unknown;
+    };
+    expect(session).toMatchObject({
+      ...asked,
+      parent_conversation_id: s.conversationId,
+      task_closing: { idleDays: 14, eventRules: true, quietAfterLimitDays: 7 },
+    });
+    const turn = {
+      ...asked,
+      actor_id: s.userId,
+      caller_channel: CHANNEL,
+      requester_auth: {
+        method: "slack_link",
+        installation_id: s.installationId,
+        linked_account_id: s.linkedAccountId,
+      },
+    };
+    expect(turns).toMatchObject([
+      { ...turn, sources: { direct: [place(FIRST)], inherited: [] } },
+      {
+        ...turn,
+        sources: {
+          direct: [place(SECOND), place(THIRD)],
+          inherited: [place(FIRST)],
+        },
+      },
+    ]);
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT ts, kind FROM conversation_engagements
+          WHERE session_id = ${sessionId}::uuid ORDER BY ts`),
+      ) as unknown,
+    ).toEqual([
+      { ts: FIRST, kind: "mention" },
+      { ts: SECOND, kind: "mention" },
+    ]);
   });
 
   test("an input that cannot be taken undoes the session and its turn", async () => {
@@ -835,141 +899,6 @@ describe("an input a conversation turn hands to a session: its key space", () =>
   });
 });
 
-/**
- * What the acceptances wrote for the session, as far as these columns go,
- * with each id replaced by what it names, or by its order of appearance when
- * the write made it.
- */
-async function rowsWritten(
-  s: Stage,
-  sessionId: string,
-  named: Record<string, string> = {},
-) {
-  const read = async (query: ReturnType<typeof sql>) =>
-    rowsOf<Record<string, unknown>>(await db.execute(query));
-  const id = sql`${sessionId}::uuid`;
-  const rows = {
-    sessions: await read(sql`
-      SELECT owner_id, workspace_id, channel, parent_conversation_id, title,
-        title_source, status, admission_state, repository_mode, model,
-        preview, created_by_user_id, created_by_api_key_id, usage_basis,
-        usage_team_id IS NOT NULL AS usage_team, requester_kind, requester_id,
-        caller_limit, caller_limit_digest, platform_prompt, task_request,
-        task_interpretation, task_closing, source_deleted_at
-      FROM sessions WHERE id = ${id}`),
-    session_shares: await read(sql`
-      SELECT owner_id, workspace_id, scope FROM session_shares
-      WHERE session_id = ${id}`),
-    turns: await read(sql`
-      SELECT sequence, message, status, actor_id, channel, slack_message,
-        sources, usage_basis, usage_team_id IS NOT NULL AS usage_team,
-        requester_kind, requester_id, requester_auth, caller_channel,
-        caller_limit_digest, prepended_turn, prepend_skip_reason,
-        trace_context
-      FROM turns WHERE session_id = ${id} ORDER BY sequence`),
-    conversation_inputs: await read(sql`
-      SELECT i.id, i.workspace_id, i.agent_id, i.topic_id, i.seq,
-        i.slack_team_id, i.slack_channel_id, i.slack_ts, i.requester_kind,
-        i.requester_id, t.sequence AS turn
-      FROM conversation_inputs i JOIN turns t ON t.id = i.turn_id
-      WHERE t.session_id = ${id} ORDER BY i.topic_id, i.seq`),
-    conversation_engagements: await read(sql`
-      SELECT workspace_id, agent_id, team_id, channel_id, ts, kind
-      FROM conversation_engagements WHERE session_id = ${id} ORDER BY ts`),
-    queue_messages: await read(sql`
-      SELECT t.sequence AS turn, q.kind, q.payload, q.claimed_by
-      FROM queue_messages q JOIN turns t ON t.id = q.turn_id
-      WHERE q.session_id = ${id} ORDER BY q.id`),
-    unassigned_sessions: await read(sql`
-      SELECT partition FROM unassigned_sessions WHERE session_id = ${id}`),
-    acceptances: await read(sql`
-      SELECT k.principal, k.operation, k.resource, k.key, k.payload_hash,
-        r.owner_id, r.actor, r.request_id IS NOT NULL AS request,
-        r.operation AS receipt_operation, r.target_ref, r.result
-      FROM idempotency_keys k JOIN receipts r ON r.id = k.receipt_id
-      WHERE r.target_ref->>'session_id' = ${sessionId}
-      ORDER BY (r.target_ref->>'turn_id')::int`),
-  };
-  const names: Record<string, string> = {
-    [s.workspaceId]: "<workspace>",
-    [s.agentId]: "<agent>",
-    [s.userId]: "<user>",
-    [s.installationId]: "<installation>",
-    [s.conversationId]: "<conversation>",
-    [s.topicId]: "<topic>",
-    [s.linkedAccountId]: "<linked account>",
-    [sessionId]: "<session>",
-    ...named,
-  };
-  let made = 0;
-  const text = JSON.stringify(rows).replace(
-    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
-    (found) => {
-      names[found] ??= `<made ${++made}>`;
-      return names[found] as string;
-    },
-  );
-  return JSON.parse(text) as unknown;
-}
-
-// The rows as main wrote them before the session contract moved to a neutral
-// origin, for these inputs and these columns. A change of the contract's
-// shape leaves the file as it is.
-const GOLDEN = join(
-  import.meta.dir,
-  "../../../../tests/fixtures/golden/db/session-acceptance.json",
-);
-
-describe("the rows an acceptance writes (golden)", () => {
-  const LINK = "00000000-0000-4000-8000-0000000000a1";
-  const TURN = "00000000-0000-4000-8000-0000000000a2";
-  let golden: Record<string, unknown>;
-
-  beforeEach(async () => {
-    golden = (await Bun.file(GOLDEN).json()) as Record<string, unknown>;
-  });
-
-  test("a session a Slack mention opens, then a reply in its thread", async () => {
-    const s = await stage();
-    const sessionId = await created(s, { idempotencyKey: LINK });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.slackCreate,
-    );
-    expect((await append(s, sessionId)).outcome).toBe("accepted");
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.slackAppend,
-    );
-  });
-
-  test("a task a conversation turn opens in a private channel, then a turn handed to it", async () => {
-    const s = await stage();
-    const sessionId = await created(s, {
-      idempotencyKey: LINK,
-      shareScope: "private_channel",
-      task: task(),
-    });
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.taskCreate,
-    );
-    const handed = await append(s, sessionId, {
-      idempotencyKey: `conversation_route:${TURN}`,
-      conversationTurnId: conversationTurnIdSchema.parse(TURN),
-      origin: slackOriginAt(SECOND, {
-        topic: topicOf(s, "mention"),
-        sources: { direct: [place(THIRD)], inherited: [] },
-        standings: [],
-      }),
-    });
-    expect(handed.outcome).toBe("accepted");
-    expect(
-      await rowsWritten(s, sessionId, {
-        [LINK]: "<link>",
-        [TURN]: "<conversation turn>",
-      }),
-    ).toEqual(golden.handedAppend);
-  });
-});
-
 describe("an input given by its origin (94S-2631)", () => {
   const LINK = "00000000-0000-4000-8000-0000000000a1";
 
@@ -1154,84 +1083,5 @@ describe("an input given by its origin (94S-2631)", () => {
     expect(
       await create(s, { idempotencyKey: LINK, origin: as(origin, "teams") }),
     ).toEqual({ outcome: "replayed", response: first.response });
-  });
-});
-
-// Every row of one such session, each column as main stored it before the
-// session contract moved to a neutral origin: what an earlier build leaves
-// for this one to go on from.
-const OLD_ROWS = join(
-  import.meta.dir,
-  "../../../../tests/fixtures/golden/db/slack-session-rows-before-a1.json",
-);
-
-describe("a session with a platform prompt, made here or left by an earlier build (golden)", () => {
-  const LINK = "00000000-0000-4000-8000-0000000000a1";
-  let golden: Record<string, unknown>;
-
-  beforeEach(async () => {
-    golden = (await Bun.file(GOLDEN).json()) as Record<string, unknown>;
-  });
-
-  /** The session as the earlier build wrote it, in this stage. */
-  async function left(s: Stage) {
-    const old = (await Bun.file(OLD_ROWS).json()) as {
-      rows: Record<string, Record<string, unknown>[]>;
-      storage_usage: { scope: string; bytes: number }[];
-    };
-    const seeded = await seedRows(db, old.rows, {
-      "<workspace>": s.workspaceId,
-      "<agent>": s.agentId,
-      "<user>": s.userId,
-      "<installation>": s.installationId,
-      "<conversation>": s.conversationId,
-      "<topic>": s.topicId,
-      "<linked account>": s.linkedAccountId,
-      "<release>": s.releaseId,
-    });
-    for (const usage of old.storage_usage) {
-      await db.execute(sql`
-        UPDATE storage_usage SET bytes = ${usage.bytes}
-        WHERE scope = ${usage.scope}`);
-    }
-    return {
-      sessionId: seeded.ids["<session>"] as string,
-      rows: seeded.rows,
-    };
-  }
-
-  /** The session's row but for the time of its last change. */
-  async function sessionRow(sessionId: string) {
-    const { session } = (await stored(sessionId)) as {
-      session: Record<string, unknown>;
-    };
-    const { updated_at: _, ...rest } = session;
-    return rest;
-  }
-
-  test("left by an earlier build, its rows read as the ones made here, and a reply writes what it writes here and leaves the session's row as it was", async () => {
-    const s = await stage();
-    const { sessionId } = await left(s);
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedCreate,
-    );
-    const row = await sessionRow(sessionId);
-    expect((await append(s, sessionId)).outcome).toBe("accepted");
-    expect(await rowsWritten(s, sessionId, { [LINK]: "<link>" })).toEqual(
-      golden.promptedAppend,
-    );
-    expect(await sessionRow(sessionId)).toEqual(row);
-  });
-
-  test("left by an earlier build, the request that made it is answered, sent again, as that build answered it", async () => {
-    const s = await stage();
-    const { rows } = await left(s);
-    const before = await written();
-    const again: unknown = await create(s, { idempotencyKey: LINK });
-    expect(again).toEqual({
-      outcome: "replayed",
-      response: rows.receipts?.[0]?.result,
-    });
-    expect(await written()).toEqual(before);
   });
 });

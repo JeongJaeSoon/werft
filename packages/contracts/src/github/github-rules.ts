@@ -22,13 +22,11 @@ export function githubPermissionsMissing(
   asked: GitHubAppPermissions,
 ): string[] {
   return Object.entries(asked)
-    .filter(([name, level]) => {
-      const held = granted[name];
-      return (
-        held === undefined ||
-        GITHUB_PERMISSION_RANK[held] < GITHUB_PERMISSION_RANK[level]
-      );
-    })
+    .filter(
+      ([name, level]) =>
+        !granted[name] ||
+        GITHUB_PERMISSION_RANK[granted[name]] < GITHUB_PERMISSION_RANK[level],
+    )
     .map(([name]) => name)
     .sort();
 }
@@ -67,16 +65,13 @@ export function githubRefMatches(pattern: string, ref: string): boolean {
 
 /**
  * Whether an allow-list `ref` can match an `agent/` branch, which a dispatch
- * never runs: its part before the first `/` matches `agent`.
+ * never runs: its part up to the first `/`, which no `*` takes in, matches
+ * `agent/`.
  */
 export function githubRefNamesAgentBranch(pattern: string): boolean {
-  const slash = pattern.indexOf("/");
-  return (
-    slash >= 0 &&
-    githubRefMatches(
-      pattern.slice(0, slash),
-      GITHUB_AGENT_REF_PREFIX.slice(0, -1),
-    )
+  return githubRefMatches(
+    pattern.slice(0, pattern.indexOf("/") + 1),
+    GITHUB_AGENT_REF_PREFIX,
   );
 }
 

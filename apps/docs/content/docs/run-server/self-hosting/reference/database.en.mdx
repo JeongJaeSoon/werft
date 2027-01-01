@@ -142,6 +142,7 @@ The code sets these values. A parameter of the same name in `DATABASE_URL` does 
 - A statement may take 300 seconds, and the whole Helm migrate Job `migrate.activeDeadlineSeconds` (600 seconds by default). Release notes call out a migration that may exceed 300 seconds.
 - **Do not upgrade with an open `BEGIN` in `psql`.** A migration that builds an index waits for every transaction opened before it.
 - If two migrate runs overlap, the later one waits and applies only what is left.
+- **When migrate and a running server block each other (`deadlock detected`), migrate tries again on its own.** It waits 1, 2, 4, and 8 seconds, for 5 tries in all, and holds no locks while it waits. If all five end in a deadlock, it logs `The migration met a deadlock` and fails. No data is lost: the migrations that finished stay, and the next run applies the rest. Run the same command again. If it stops again, run it after long work on this database, such as a backup, has ended, or when few sessions are running. Do not change the database by hand.
 - v0.7.0 starts only on an empty database or one upgraded through v0.6.21. On any other it stops before changing anything and says what to do.
 
 <a id="db-서버의-주소를-읽는-함수" />
