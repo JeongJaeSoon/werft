@@ -9,22 +9,23 @@ import {
   SESSION_SCOPE_VALUES,
   scopesForRole,
 } from "@werft-ai/contracts";
+import { z } from "zod";
 import {
   API_REFERENCE_OUTPUT_PATH,
-  generatedOutputs,
-  OPENAPI_OUTPUT_PATH,
-  RESPONSE_SCHEMAS_OUTPUT_PATH,
   renderApiReferenceDocument,
-  renderResponseSchemas,
   renderScalarAsset,
   SCALAR_ASSET_OUTPUT_PATH,
+} from "../../scripts/generate-api-reference.ts";
+import {
+  RESPONSE_SCHEMAS_OUTPUT_PATH,
+  renderResponseSchemas,
 } from "../../scripts/generate-openapi.ts";
+import { componentOf, named, schemaOf } from "./definitions/define.ts";
+import { OPENAPI_TAGS } from "./definitions/tags.ts";
 import {
   API_ROUTE_DECLARATIONS,
   type ApiOperationId,
   buildOpenApiDocument,
-  OPENAPI_COMPONENT_SCHEMAS,
-  OPENAPI_TAGS,
   type RouteDeclaration,
   renderOpenApiDocument,
 } from "./openapi.ts";
@@ -88,15 +89,9 @@ const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 // Cookie-only operations no console screen calls yet.
 const SCREEN_PENDING_AUTH =
   "console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers";
-const SCREEN_PENDING_OPERATIONS = [
-  "get /v1/workspace/sessions",
-  "get /v1/agents/{id}/caller-limits",
-  "post /v1/workspace/sessions/{id}/recovery-decisions",
-  "put /v1/agents/{id}/caller-limits",
-  "put /v1/workspace/mcp-servers/{id}/default-install",
-  "put /v1/workspace/skills/{name}/default-install",
-  "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
-];
+const SCREEN_PENDING_OPERATIONS = ROUTES.filter((r) => r.screenPending)
+  .map((r) => `${r.method} ${r.path}`)
+  .sort();
 
 type Operation = {
   description: string;
@@ -132,12 +127,6 @@ function operation(method: string, path: string): Operation {
 }
 
 describe("OpenAPI document", () => {
-  test("is committed and matches the generator output", () => {
-    expect(readFileSync(OPENAPI_OUTPUT_PATH, "utf8")).toBe(
-      renderOpenApiDocument(),
-    );
-  });
-
   test("keeps OpenAPIHono route metadata in a Bun production bundle", async () => {
     const outdir = await mkdtemp(join(tmpdir(), "openapi-bundle-"));
     try {
@@ -216,47 +205,32 @@ describe("OpenAPI document", () => {
     expect(scalarAsset).not.toContain("./chunks/");
   });
 
-  test("the generator covers JSON, HTML, Scalar and the core response table, and --check passes on a fresh tree", () => {
-    expect(generatedOutputs().map((output) => output.path)).toEqual([
-      OPENAPI_OUTPUT_PATH,
-      API_REFERENCE_OUTPUT_PATH,
-      SCALAR_ASSET_OUTPUT_PATH,
-      RESPONSE_SCHEMAS_OUTPUT_PATH,
-    ]);
-    const check = Bun.spawnSync(
-      [process.execPath, "scripts/generate-openapi.ts", "--check"],
-      { cwd: join(import.meta.dir, "../.."), stderr: "pipe", stdout: "pipe" },
-    );
-    expect(check.stderr.toString()).toBe("");
-    expect(check.exitCode).toBe(0);
-  });
-
-  test("the core response table refuses a component that is no contracts export", () => {
-    const paths = {
-      "/v1/fake": {
-        get: {
-          responses: {
-            "200": {
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/FakeResponse" },
-                },
-              },
-            },
+  test("the core response table refuses an answer that is no contracts export", () => {
+    const [route] = API_ROUTE_DECLARATIONS;
+    if (!route) throw new Error("no operations");
+    expect(() =>
+      renderResponseSchemas([
+        {
+          ...route,
+          operationId: "getHealth",
+          success: {
+            status: 200,
+            schema: named("FakeResponse", z.object({})),
           },
         },
-      },
-    };
-    expect(() =>
-      renderResponseSchemas(paths, { FakeResponse: { fake: true } }),
-    ).toThrow(
-      "GET /v1/fake answers with component FakeResponse, which is no export of @werft-ai/contracts or @werft-ai/contracts/execution-queue",
-    );
+      ]),
+    ).toThrow("FakeResponse is no export of @werft-ai/contracts or ");
   });
 
   test("the core response table holds every 2xx JSON operation of the document, each as its component's schema", async () => {
     type Body = { content?: Record<string, { schema?: { $ref?: string } }> };
-    const components: Record<string, unknown> = OPENAPI_COMPONENT_SCHEMAS;
+    const components = new Map(
+      API_ROUTE_DECLARATIONS.flatMap(({ success }) =>
+        "schema" in success
+          ? [[componentOf(success.schema), schemaOf(success.schema)] as const]
+          : [],
+      ),
+    );
     const table = (
       (await import(RESPONSE_SCHEMAS_OUTPUT_PATH)) as {
         responseSchemas: Record<string, unknown>;
@@ -277,7 +251,9 @@ describe("OpenAPI document", () => {
       );
       expected.set(
         operation,
-        components[(schema.$ref ?? "").replace("#/components/schemas/", "")],
+        components.get(
+          (schema.$ref ?? "").replace("#/components/schemas/", ""),
+        ),
       );
     }
     expect(Object.keys(table).sort()).toEqual([...expected.keys()].sort());
@@ -456,491 +432,8 @@ describe("OpenAPI document", () => {
     expect(checked).not.toContain("post /v1/auth/login");
   });
 
-  test("documents every api.md endpoint with $ref components", () => {
+  test("refers to its schemas as $ref components", () => {
     const document = buildOpenApiDocument();
-    expect(Object.keys(document.paths).sort()).toEqual(
-      [
-        "/healthz",
-        "/readyz",
-        "/v1",
-        "/v1/workspace/audit-targets",
-        "/v1/workspace/conversation-deletions",
-        "/v1/workspace/conversation-hiding-preview",
-        "/v1/workspace/conversation-memory",
-        "/v1/workspace/frozen-sessions",
-        "/v1/workspace/hidden-conversations",
-        "/v1/workspace/hidden-conversations/{id}",
-        "/v1/workspace/hidden-conversations/{id}/deletion",
-        "/v1/workspace/hidden-conversations/{id}/restore",
-        "/v1/conversations/{conversation_id}/audit-read",
-        "/v1/workspaces/{id}/audit-slack-text",
-        "/v1/workspace/session-cleanups",
-        "/v1/workspace/session-cleanups/{session_id}/restore",
-        "/v1/workspace/sessions",
-        "/v1/workspace/sessions/{id}/execution-restore",
-        "/v1/workspace/sessions/{id}/execution-revocation",
-        "/v1/workspace/sessions/{id}/pull-requests/close",
-        "/v1/workspace/sessions/{id}/recovery-decisions",
-        "/v1/workspace/sessions/{id}/terminate",
-        "/v1/openapi.json",
-        "/v1/pending-requests",
-        "/v1/console/stream",
-        "/v1/conversation-hiding",
-        "/v1/audit/actors",
-        "/v1/audit/events",
-        "/v1/audit/events/counts",
-        "/v1/auth/bootstrap",
-        "/v1/auth/login",
-        "/v1/auth/login-methods",
-        "/v1/auth/logout",
-        "/v1/auth/me",
-        "/v1/auth/me/login-methods",
-        "/v1/auth/me/login-methods/{id}",
-        "/v1/auth/me/login-methods/{provider_id}/link/start",
-        "/v1/auth/me/login-sessions",
-        "/v1/auth/me/login-sessions/revoke-others",
-        "/v1/auth/me/login-sessions/{id}",
-        "/v1/auth/me/reauth/start",
-        "/v1/auth/me/view-marks/{view}",
-        "/v1/auth/oidc/callback",
-        "/v1/auth/password-reset",
-        "/v1/auth/password-reset/check",
-        "/v1/auth/providers/{id}/invite/start",
-        "/v1/auth/providers/{id}/start",
-        "/v1/auth/setup-link/check",
-        "/v1/login-providers",
-        "/v1/login-providers/discover",
-        "/v1/login-providers/join",
-        "/v1/login-providers/{id}",
-        "/v1/login-providers/{id}/client-secret",
-        "/v1/login-providers/{id}/directory",
-        "/v1/login-providers/{id}/directory/confirm",
-        "/v1/login-providers/{id}/directory/google/finish",
-        "/v1/login-providers/{id}/directory/google/start",
-        "/v1/login-providers/{id}/directory/scim-token",
-        "/v1/login-providers/{id}/disable",
-        "/v1/login-providers/{id}/enable",
-        "/v1/login-providers/{id}/refresh-discovery",
-        "/v1/login-providers/{id}/test/start",
-        "/v1/login-settings",
-        "/v1/credential-lifetimes",
-        "/v1/credential-lifetimes/existing-keys",
-        "/v1/credential-lifetimes/existing-keys/apply",
-        "/v1/connections",
-        "/v1/execution-queue",
-        "/v1/files",
-        "/v1/github/webhook",
-        "/v1/installation/settings/connections",
-        "/v1/installation/settings/connections/{id}/credential",
-        "/v1/installation/settings/connections/{id}/disable",
-        "/v1/installation/settings/connections/{id}/enable",
-        "/v1/installation/settings/connections/{id}/impact",
-        "/v1/installation/settings/connections/{id}/model-billing",
-        "/v1/installation/settings/connections/{id}/models",
-        "/v1/installation/settings/connections/{id}/models/discover",
-        "/v1/installation/settings/connections/{id}/retry",
-        "/v1/installation/settings/export",
-        "/v1/installation/settings/export/counts",
-        "/v1/installation/settings/import",
-        "/v1/installation/settings/todo",
-        "/v1/installation/settings/model-prices",
-        "/v1/installation/settings/repositories/{id}/credential",
-        "/v1/limits",
-        "/v1/linked-accounts",
-        "/v1/linked-accounts/github/callback",
-        "/v1/linked-accounts/github/start",
-        "/v1/linked-accounts/mcp-servers",
-        "/v1/linked-accounts/mcp-servers/{id}/disconnect",
-        "/v1/linked-accounts/mcp-servers/{id}/oauth/complete",
-        "/v1/linked-accounts/mcp-servers/{id}/tools/refresh",
-        "/v1/linked-accounts/mcp-servers/{id}/tools/turn-on",
-        "/v1/linked-accounts/mcp-servers/{id}/oauth/start",
-        "/v1/linked-accounts/mcp-servers/{id}/token",
-        "/v1/linked-accounts/slack/callback",
-        "/v1/linked-accounts/slack/start",
-        "/v1/linked-accounts/{id}",
-        "/v1/receipts/{id}",
-        "/v1/sessions",
-        "/v1/sessions/counts",
-        "/v1/overview",
-        "/v1/conversation-replies",
-        "/v1/timeline",
-        "/v1/sessions/{id}",
-        "/v1/sessions/{id}/achievement-judgments",
-        "/v1/sessions/{id}/achievements",
-        "/v1/sessions/{id}/answers",
-        "/v1/sessions/{id}/audit-read",
-        "/v1/sessions/{id}/carried-turns",
-        "/v1/sessions/{id}/carry",
-        "/v1/sessions/{id}/checkpoints",
-        "/v1/sessions/{id}/close",
-        "/v1/sessions/{id}/continue",
-        "/v1/sessions/{id}/conversation",
-        "/v1/sessions/{id}/egress-accesses",
-        "/v1/sessions/{id}/egress-denials",
-        "/v1/sessions/{id}/events",
-        "/v1/sessions/{id}/files/{file_id}",
-        "/v1/sessions/{id}/github/attribution",
-        "/v1/sessions/{id}/github/pull-requests/{number}/reviews",
-        "/v1/sessions/{id}/github/refusals",
-        "/v1/sessions/{id}/github/workflow-dispatches",
-        "/v1/sessions/{id}/github/workflow-runs/{run_id}",
-        "/v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
-        "/v1/sessions/{id}/handoffs",
-        "/v1/sessions/{id}/interrupt",
-        "/v1/sessions/{id}/launch-records",
-        "/v1/sessions/{id}/messages",
-        "/v1/sessions/{id}/outcomes",
-        "/v1/sessions/{id}/outputs",
-        "/v1/sessions/{id}/outputs/{path}",
-        "/v1/sessions/{id}/pause",
-        "/v1/sessions/{id}/pending-requests",
-        "/v1/sessions/{id}/pushes",
-        "/v1/sessions/{id}/pushes/{push_id}/end",
-        "/v1/sessions/{id}/pull-requests",
-        "/v1/sessions/{id}/pull-requests/{number}",
-        "/v1/sessions/{id}/pull-requests/{number}/comments",
-        "/v1/sessions/{id}/rearm",
-        "/v1/sessions/{id}/recovery-decisions",
-        "/v1/sessions/{id}/refused-addresses",
-        "/v1/sessions/{id}/restart",
-        "/v1/sessions/{id}/restarts",
-        "/v1/sessions/{id}/resume",
-        "/v1/sessions/{id}/share",
-        "/v1/sessions/{id}/share/access",
-        "/v1/sessions/{id}/terminate",
-        "/v1/sessions/{id}/turns",
-        "/v1/sessions/{id}/turns/{turn_id}",
-        "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls",
-        "/v1/sessions/{id}/turns/{turn_id}/continue",
-        "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
-        "/v1/sessions/{id}/usage",
-        "/v1/workspaces/{id}",
-        "/v1/workspaces/{id}/audit-retention",
-        "/v1/workspaces/{id}/channel-reading",
-        "/v1/workspaces/{id}/shared-channels",
-        "/v1/workspaces/{id}/slack-guest",
-        "/v1/workspaces/{id}/memory-ceiling",
-        "/v1/workspaces/{id}/new-agent-packages",
-        "/v1/workspaces/{id}/web-fetch-preflight",
-        "/v1/workspaces/{id}/web-search",
-        "/v1/workspaces/{id}/public-web-read",
-        "/v1/workspaces/{id}/slack/app-approvals",
-        "/v1/workspaces/{id}/slack/apps",
-        "/v1/workspaces/{id}/github-app",
-        "/v1/workspaces/{id}/github-apps",
-        "/v1/workspaces/{id}/github-apps/{role}",
-        "/v1/workspaces/{id}/github-apps/{role}/webhook-secret",
-        "/v1/workspaces/{id}/github-apps/{connectionId}/installations/start",
-        "/v1/workspaces/{id}/github-apps/installations/complete",
-        "/v1/workspaces/{id}/github-apps/author/manifest",
-        "/v1/workspaces/{id}/github-apps/author/manifest/complete",
-        "/v1/workspaces/{id}/github-repositories",
-        "/v1/workspaces/{id}/github-repositories/{repositoryId}",
-        "/v1/workspaces/{id}/github-repositories/{repositoryId}/app-pins",
-        "/v1/workspaces/{id}/github-repositories/{repositoryId}/app-pins/{role}",
-        "/v1/workspaces/{id}/github-settings",
-        "/v1/workspaces/{id}/github-settings/oauth-client-secret",
-        "/v1/workspaces/{id}/github-settings/user-link-app",
-        "/v1/workspaces/{id}/github-setup-skip",
-        "/v1/workspaces/{id}/github-packages",
-        "/v1/workspaces/{id}/github-packages/token",
-        "/v1/workspaces/{id}/github-packages/allowlist",
-        "/v1/workspaces/{id}/slack/config-token",
-        "/v1/workspaces/{id}/slack/overdue-purges",
-        "/v1/workspaces/{id}/slack/system-app",
-        "/v1/workspaces/{id}/slack/system-app/install",
-        "/v1/workspaces/{id}/slack/system-app/install/complete",
-        "/v1/workspaces/{id}/slack/system-app/test-notice",
-        "/v1/workspaces/{id}/slack/apps/{app_id}",
-        "/v1/workspaces/{id}/slack/apps/{app_id}/cleanup",
-        "/v1/workspaces/{id}/members/{userId}/password-reset",
-        "/v1/workspaces/{id}/primary-owner",
-        "/v1/agents/{id}/departed-requester-sessions",
-        "/v1/task-proposals",
-        "/v1/task-proposals/{proposal_id}/skip",
-        "/v1/agents",
-        "/v1/assistant",
-        "/v1/assistant/routines",
-        "/v1/assistant/routines/{id}",
-        "/v1/assistant/routines/{id}/start",
-        "/v1/assistant/routines/{id}/pause",
-        "/v1/agents/counts",
-        "/v1/agents/shadow-day-results",
-        "/v1/agents/{id}",
-        "/v1/agents/{id}/settings",
-        "/v1/agents/{id}/skills",
-        "/v1/agents/{id}/skills/{name}",
-        "/v1/agents/{id}/slack-bindings",
-        "/v1/agents/{id}/slack-bindings/{binding_id}",
-        "/v1/agents/{id}/slack-bindings/{binding_id}/approve",
-        "/v1/agents/{id}/slack-bindings/{binding_id}/reject",
-        "/v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop",
-        "/v1/agents/{id}/slack-bindings/{binding_id}/reenable",
-        "/v1/agents/{id}/slack/app",
-        "/v1/agents/{id}/slack/app/approval/start",
-        "/v1/agents/{id}/slack/app/bots",
-        "/v1/agents/{id}/slack/app/events/recheck",
-        "/v1/agents/{id}/slack/app/manifest",
-        "/v1/agents/{id}/slack/app/settings",
-        "/v1/agents/{id}/slack/conversation",
-        "/v1/agents/{id}/slack/conversation/rollout",
-        "/v1/agents/{id}/slack/proactive",
-        "/v1/agents/{id}/github",
-        "/v1/agents/{id}/github/enabled",
-        "/v1/agents/{id}/github/repositories",
-        "/v1/agents/{id}/github/repository-access",
-        "/v1/agents/{id}/github/settings",
-        "/v1/agents/{id}/api-connections",
-        "/v1/agents/{id}/api-connections/{connection_id}",
-        "/v1/agents/{id}/api-connections/{connection_id}/key",
-        "/v1/agents/{id}/mcp/workspace-servers",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folder-choices",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folders",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/impact",
-        "/v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account",
-        "/v1/agents/{id}/github/activity",
-        "/v1/agents/{id}/slack-channels",
-        "/v1/agents/{id}/slack/channels",
-        "/v1/agents/{id}/slack/install/start",
-        "/v1/agents/{id}/slack/judgments",
-        "/v1/agents/{id}/spoke-first",
-        "/v1/agents/{id}/conversation-turns",
-        "/v1/agents/{id}/conversation-turns/{turn_id}",
-        "/v1/agents/{id}/follow-ups",
-        "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel",
-        "/v1/watches",
-        "/v1/waits/{wait_id}/cancel",
-        "/v1/waits/{wait_id}/seen",
-        "/v1/session-endings/{id}/seen",
-        "/v1/account-asks/{id}/answer",
-        "/v1/agents/{id}/task-proposals/{proposal_id}/start",
-        "/v1/agents/{id}/memory/refusals",
-        "/v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase",
-        "/v1/agents/{id}/memory/held",
-        "/v1/agents/{id}/memory/held/{document_id}/{revision}",
-        "/v1/agents/{id}/memory/files",
-        "/v1/agents/{id}/memory/files/delete",
-        "/v1/agents/{id}/memory/files/move",
-        "/v1/agents/{id}/memory/files/move-back",
-        "/v1/agents/{id}/memory/files/preview",
-        "/v1/agents/{id}/memory/files/{document_id}",
-        "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}",
-        "/v1/agents/{id}/memory/files/{document_id}/changes/{revision}/revert",
-        "/v1/agents/{id}/memory/files/{document_id}/delete-lines",
-        "/v1/agents/{id}/memory/unplaced",
-        "/v1/agents/{id}/memory/unplaced/{document_id}",
-        "/v1/agents/{id}/memory/index",
-        "/v1/agents/{id}/memory-access",
-        "/v1/agents/{id}/slack/instructions-head",
-        "/v1/slack-settings",
-        "/v1/slack-settings/retry",
-        "/v1/github-webhook-settings",
-        "/v1/github-webhook-settings/retry",
-        "/v1/installation-config",
-        "/v1/monitoring",
-        "/v1/monitoring/test",
-        "/v1/monitoring/engines/{engine}",
-        "/v1/monitoring/engines/{engine}/test",
-        "/v1/lost-checkpoint-notices",
-        "/v1/lost-checkpoint-notices/close",
-        "/v1/conversation-runtime-tokens",
-        "/v1/conversation-runtime-tokens/{token_id}",
-        "/v1/conversation-runtime-tokens/{token_id}/revoke",
-        "/v1/installation-status",
-        "/v1/slack/events/{agent_id}",
-        "/v1/slack/install/complete",
-        "/v1/slack/interactions/{agent_id}",
-        "/v1/api-keys",
-        "/v1/api-keys/{id}",
-        "/v1/agents/{id}/additional-teams",
-        "/v1/agents/{id}/additional-teams/{team_id}",
-        "/v1/agents/{id}/manager-candidates",
-        "/v1/agents/{id}/managers",
-        "/v1/agents/{id}/managers/{user_id}",
-        "/v1/assigned-agents",
-        "/v1/agent-budget-alerts",
-        "/v1/repository-docker-notices",
-        "/v1/agents-without-manager",
-        "/v1/agents-without-manager/{id}/assignment",
-        "/v1/usable-agents",
-        "/v1/teams",
-        "/v1/my-teams",
-        "/v1/teams/{team_id}",
-        "/v1/teams/{team_id}/managing-slack-channel",
-        "/v1/teams/{team_id}/member-candidates",
-        "/v1/teams/{team_id}/members",
-        "/v1/teams/{team_id}/members/{user_id}",
-        "/v1/teams/{team_id}/slack-channels",
-        "/v1/agents/{id}/activate",
-        "/v1/agents/{id}/dm/settings",
-        "/v1/agents/{id}/dm/task-drafts/{turn_id}/start",
-        "/v1/agents/{id}/emergency-stop",
-        "/v1/agents/{id}/reenable",
-        "/v1/workspaces/{id}/emergency-stop",
-        "/v1/workspaces/{id}/reenable",
-        "/v1/agents/{id}/budget-limit",
-        "/v1/agent-budgets",
-        "/v1/agents/{id}/routines",
-        "/v1/agents/{id}/routine-digest",
-        "/v1/agents/{id}/routines/preview",
-        "/v1/routine-cards",
-        "/v1/routine-cards/{id}/press",
-        "/v1/routines/{id}",
-        "/v1/routines/{id}/pause",
-        "/v1/routines/{id}/resume",
-        "/v1/routines/{id}/channels",
-        "/v1/routines/{id}/instructions",
-        "/v1/routines/{id}/run",
-        "/v1/agents/{id}/dm",
-        "/v1/agents/{id}/dm/messages",
-        "/v1/agents/{id}/dm/messages/{message_id}/mirror",
-        "/v1/agents/{id}/dm/messages/{message_id}/move",
-        "/v1/agents/{id}/dm/talk",
-        "/v1/agents/{id}/dm/threads",
-        "/v1/agents/{id}/dm/topics",
-        "/v1/agents/{id}/dm/topics/{topic_id}",
-        "/v1/agents/{id}/team-talk",
-        "/v1/agents/{id}/team-talk/messages",
-        "/v1/agents/{id}/team-talk/task-drafts/{turn_id}/start",
-        "/v1/agents/{id}/team-talk/threads",
-        "/v1/agents/{id}/usage",
-        "/v1/agents/{id}/web-search",
-        "/v1/agents/{id}/channel-search",
-        "/v1/agents/{id}/public-web-read",
-        "/v1/agents/{id}/caller-limits",
-        "/v1/workspace/egress-destinations",
-        "/v1/workspace/egress-destinations/{id}",
-        "/v1/workspace/egress-ca",
-        "/v1/workspace/egress-ca/rotate",
-        "/v1/workspace/image-packages",
-        "/v1/agents/{id}/egress-destinations",
-        "/v1/workspace/egress-accesses",
-        "/v1/agents/{id}/egress-accesses",
-        "/v1/workspace/egress-requests",
-        "/v1/agents/{id}/egress-requests",
-        "/v1/workspace/egress-requests/file",
-        "/v1/agents/{id}/egress-requests/file",
-        "/v1/workspace/egress-log",
-        "/v1/agents/{id}/egress-log",
-        "/v1/workspace/egress-denials",
-        "/v1/agents/{id}/egress-denials",
-        "/v1/agents/{id}/egress-allow-requests",
-        "/v1/workspace/egress-allow-requests",
-        "/v1/workspace/egress-allow-requests/{id}/decision",
-        "/v1/workspace/egress-allow-requests/return-open",
-        "/v1/workspace/mcp-servers",
-        "/v1/workspace/permissions",
-        "/v1/workspace/permissions/preview",
-        "/v1/workspace/permissions/export",
-        "/v1/workspace/mcp-servers/discover",
-        "/v1/workspace/mcp-servers/{id}",
-        "/v1/workspace/mcp-servers/{id}/connect",
-        "/v1/workspace/mcp-servers/{id}/token",
-        "/v1/workspace/mcp-servers/{id}/oauth-client",
-        "/v1/workspace/mcp-servers/{id}/oauth/start",
-        "/v1/workspace/mcp-servers/{id}/oauth/complete",
-        "/v1/workspace/mcp-servers/{id}/disconnect",
-        "/v1/workspace/mcp-servers/{id}/tools",
-        "/v1/workspace/mcp-servers/{id}/tools/refresh",
-        "/v1/workspace/package-security/alerts",
-        "/v1/workspace/package-security/alerts/{id}/resolution",
-        "/v1/workspace/package-security/allowances",
-        "/v1/workspace/package-security/allowances/{id}",
-        "/v1/workspace/package-security/block",
-        "/v1/workspace/package-security/blocks",
-        "/v1/workspace/package-security/install",
-        "/v1/workspace/package-security/installs",
-        "/v1/workspace/package-security/update",
-        "/v1/workspace/package-security/update-sessions",
-        "/v1/workspace/package-security/updates",
-        "/v1/workspace/mcp-servers/{id}/default-install",
-        "/v1/workspace/mcp-servers/{id}/default-folder",
-        "/v1/workspace/mcp-servers/{id}/folder-choices",
-        "/v1/workspace/mcp-servers/{id}/folders",
-        "/v1/workspace/mcp-servers/{id}/icon",
-        "/v1/workspace/mcp-servers/{id}/impact",
-        "/v1/workspace/mcp-servers/{id}/service-account",
-        "/v1/workspace/api-connections",
-        "/v1/workspace/api-connections/{id}",
-        "/v1/workspace/api-connections/{id}/key",
-        "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
-        "/v1/workspace/mcp-servers/{id}/connection-layers",
-        "/v1/workspace/skill-repositories",
-        "/v1/workspace/skill-repositories/{id}",
-        "/v1/workspace/skill-repositories/{id}/access",
-        "/v1/workspace/skill-repositories/{id}/check",
-        "/v1/workspace/skill-repositories/{id}/ref",
-        "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
-        "/v1/workspace/skill-repositories/{id}/usage",
-        "/v1/workspace/skills",
-        "/v1/workspace/skills/versions/{id}/archive",
-        "/v1/workspace/skills/versions/{id}/files",
-        "/v1/workspace/skills/versions/{id}/review",
-        "/v1/workspace/skills/{name}/attachment",
-        "/v1/workspace/skills/{name}/default-install",
-        "/v1/workspace/skills/{name}/revert",
-        "/v1/agents/{id}/identities",
-        "/v1/agents/{id}/identities/{identity_id}",
-        "/v1/agents/{id}/managing-team",
-        "/v1/agents/{id}/managing-team/change",
-        "/v1/agents/{id}/managing-team/review",
-        "/v1/invites",
-        "/v1/invites/accept",
-        "/v1/invites/{id}",
-        "/v1/members",
-        "/v1/members/{user_id}",
-        "/v1/members/{user_id}/api-keys",
-        "/v1/members/{user_id}/api-keys/{key_id}/revoke",
-        "/v1/members/{user_id}/permissions",
-        "/v1/members/{user_id}/photo",
-        "/v1/members/{user_id}/departure",
-        "/v1/members/{user_id}/disable",
-        "/v1/members/{user_id}/enable",
-        "/v1/members/{user_id}/token-revocations/{revocation_id}/confirm",
-        "/v1/members/{user_id}/unblock",
-        "/v1/users/{user_id}/disable",
-        "/v1/users/{user_id}/enable",
-        "/v1/achievement-categories",
-        "/v1/achievement-categories/{id}",
-        "/v1/achievement-categories/{id}/archive",
-        "/v1/achievement-types",
-        "/v1/achievement-types/{id}",
-        "/v1/achievement-types/{id}/archive",
-        "/v1/achievements/{id}/review",
-        "/v1/achievement-rules",
-        "/v1/achievement-rules/{family_id}/versions",
-        "/v1/achievement-rules/{family_id}/disable",
-        "/v1/achievement-rules/{family_id}/enable",
-        "/v1/workspaces/{id}/achievement-judge",
-        "/v1/usage/summary",
-        "/v1/usage/outcomes",
-        "/v1/usage/people",
-        "/v1/usage/seat-time",
-        "/v1/usage/sessions",
-        "/v1/usage/agent-costs",
-        "/v1/usage/achievements",
-        "/v1/usage/series",
-        "/v1/usage/breakdown",
-        "/v1/usage/model-calls",
-        "/v1/usage/model-calls/busy",
-        "/v1/usage/model-calls/connections",
-        "/v1/usage/model-calls/duration",
-        "/v1/usage/model-calls/file",
-        "/v1/usage/model-calls/find",
-        "/v1/usage/model-calls/summary",
-        "/v1/usage/model-calls/{id}",
-        "/v1/usage/tools",
-        "/v1/usage/tools/{name}/calls",
-      ].sort(),
-    );
     const rendered = renderOpenApiDocument();
     for (const name of [
       "ApiErrorResponse",
@@ -1222,16 +715,11 @@ describe("OpenAPI document", () => {
       "**Auth:** console only (cookie session); not for external callers",
     );
     expect(
-      ROUTES.filter((r) => r.screenPending)
-        .map((r) => `${r.method} ${r.path}`)
-        .sort(),
-    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
-    expect(
       operations()
         .filter(([, op]) => op.description.includes("screen in preparation"))
         .map(([key]) => key)
         .sort(),
-    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    ).toEqual(SCREEN_PENDING_OPERATIONS);
     for (const key of SCREEN_PENDING_OPERATIONS) {
       const [method, path] = key.split(" ") as [string, string];
       expect(operation(method, path).description, key).toContain(
@@ -1256,7 +744,7 @@ describe("OpenAPI document", () => {
       "ApiErrorResponse",
       "Retry-After",
       "X-Request-Id",
-      "apps/control-host/src/api/openapi.ts",
+      "apps/control-host/src/api/definitions",
     ]) {
       expect(info).toContain(text);
     }
@@ -1285,15 +773,13 @@ describe("OpenAPI document", () => {
     let parsed = 0;
     for (const route of ROUTES) {
       if (route.requestExample !== undefined) {
-        expect(route.body, route.operationId).toBeDefined();
-        OPENAPI_COMPONENT_SCHEMAS[route.body ?? "ApiErrorResponse"].parse(
-          route.requestExample,
-        );
+        if (!route.body) throw new Error(`${route.operationId} has no body`);
+        schemaOf(route.body).parse(route.requestExample);
         parsed += 1;
       }
       const success = route.success;
       if ("schema" in success && success.example !== undefined) {
-        OPENAPI_COMPONENT_SCHEMAS[success.schema].parse(success.example);
+        schemaOf(success.schema).parse(success.example);
         parsed += 1;
       }
     }

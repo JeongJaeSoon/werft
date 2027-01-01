@@ -19,7 +19,6 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   events,
-  pullRequests,
   receipts,
   sessionOutcomes,
   sessionPushes,
@@ -245,15 +244,15 @@ test("a pull request found is recorded as the session's, and its stream and thre
   expect(
     await db
       .select()
-      .from(pullRequests)
-      .where(eq(pullRequests.sessionId, sessionId)),
-  ).toMatchObject([{ number: 8, url: FOUND.url, head: HEAD, base: "main" }]);
-  expect(
-    await db
-      .select()
       .from(sessionOutcomes)
       .where(eq(sessionOutcomes.sessionId, sessionId)),
-  ).toHaveLength(1);
+  ).toMatchObject([
+    {
+      externalId: "8",
+      url: FOUND.url,
+      metadata: { head: HEAD, base: "main" },
+    },
+  ]);
   const said = await db
     .select()
     .from(events)

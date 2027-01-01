@@ -24,15 +24,11 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { holdsRight } from "./api-keys.ts";
-import {
-  bindCredentialRef,
-  releaseCredentialRefs,
-} from "./credential-bindings.ts";
 import { lockedRole } from "./people-locks.ts";
 
 // Lock order: the actor's membership, the agent, the install, the identity
-// rows, the agent's surface bindings, then the credential name, as the api
-// key, surface binding and credential binding stores take theirs.
+// rows, then the agent's surface bindings, as the api key and surface binding
+// stores take theirs.
 
 const columns = {
   id: agentIdentities.id,
@@ -201,28 +197,28 @@ async function link(
         : { outcome: "taken" };
     }
     const id = randomUUID();
-    // The bot token's name is this identity's alone.
-    const bound = await bindCredentialRef(tx, {
-      workspaceId,
-      credentialRef: input.credentialRef,
-      identityId: id,
-      boundBy: userId,
-    });
-    if (bound === "ref_in_use") {
-      return { outcome: "credential_ref_in_use" };
-    }
+    // The bot token's name is this identity's alone: nothing is inserted while
+    // another live one of the workspace has it.
+    const inserted = await tx
+      .insert(agentIdentities)
+      .values({
+        id,
+        workspaceId,
+        agentId,
+        provider: "slack_bot",
+        installationId: installation.id,
+        externalPrincipalId: installation.botUserId,
+        credentialRef: input.credentialRef,
+        createdBy: userId,
+        createdAt: DB_NOW,
+      })
+      .onConflictDoNothing({
+        target: [agentIdentities.workspaceId, agentIdentities.credentialRef],
+        where: sql`status = 'active'`,
+      })
+      .returning({ id: agentIdentities.id });
+    if (inserted.length === 0) return { outcome: "credential_ref_in_use" };
     const turnedOff = await turnOffAccountIfRelinked(tx, agentId);
-    await tx.insert(agentIdentities).values({
-      id,
-      workspaceId,
-      agentId,
-      provider: "slack_bot",
-      installationId: installation.id,
-      externalPrincipalId: installation.botUserId,
-      credentialRef: input.credentialRef,
-      createdBy: userId,
-      createdAt: DB_NOW,
-    });
     const identity = await findIdentity(tx, eq(agentIdentities.id, id), false);
     if (!identity) throw new Error(`agent identity ${id} vanished in its tx`);
     const receiptId = await writeReceipt(
@@ -272,10 +268,6 @@ async function revokeIdentityRow(
       ),
     )
     .returning({ id: surfaceBindings.id });
-  await releaseCredentialRefs(tx, {
-    workspaceId: identity.workspaceId,
-    identityId: identity.id,
-  });
   return bindings.length;
 }
 
@@ -314,8 +306,7 @@ export async function revokeInstallationIdentities(
 }
 
 /**
- * Revokes the agent's active identities, with their bindings and bot token
- * names, for the agent's delete. The caller holds the agent row's lock.
+ * Revokes the agent's active identities, with their bindings, for the agent's delete. The caller holds the agent row's lock.
  */
 export async function revokeAgentIdentities(
   tx: Database,

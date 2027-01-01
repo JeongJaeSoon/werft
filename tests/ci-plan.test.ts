@@ -2388,7 +2388,6 @@ describe("the declared rules choose a pull request's integration domains when th
       expect(policy).toEqual(
         expect.arrayContaining([
           "apps/control-host/src/api/openapi.test.ts",
-          "packages/client/src/schema.gen.test.ts",
           "packages/core/src/bundle-budget.test.ts",
           "tests/architecture.test.ts",
         ]),

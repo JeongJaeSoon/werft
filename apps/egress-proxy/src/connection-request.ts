@@ -162,6 +162,8 @@ function refusalOf(
 export type ConnectionQuestion = {
   token: string;
   client: string;
+  /** The request's own id, the same while it is asked about again. */
+  exchangeId: string;
   request: {
     host: string;
     port: number;
@@ -240,6 +242,8 @@ export function createConnectionRequests(options: {
         headers: {
           authorization: `Bearer ${options.token}`,
           "content-type": "application/json",
+          // A header: an older API refuses a field it does not know.
+          "x-werft-exchange-id": question.exchangeId,
         },
         body: JSON.stringify({
           token,

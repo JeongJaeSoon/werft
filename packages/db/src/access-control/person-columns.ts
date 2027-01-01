@@ -26,6 +26,10 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   agent_github_settings: { updated_by: "record" },
   agent_handoffs: { asked_by_user_id: "record" },
   agent_identities: { created_by: "record", revoked_by: "record" },
+  agent_mcp_server_settings: {
+    state_by_user_id: "record",
+    blocked_by_user_id: "record",
+  },
   agent_releases: { created_by: "record", approved_by: "record" },
   agent_usage: { updated_by: "record" },
   agent_usage_targets: { user_id: "asked", created_by: "record" },

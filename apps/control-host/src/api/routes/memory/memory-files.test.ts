@@ -338,6 +338,31 @@ describe("the files of an agent's memory", () => {
     });
   });
 
+  describe("revertMemoryFile with a body that cannot be read", () => {
+    const broken = async (may: boolean) => {
+      const response = await app({
+        revertMemoryFile: async (_caller, _agent, document_id, _of, body) => {
+          if (!may) throw new SessionServiceError("FORBIDDEN", "refused");
+          await body();
+          return { document_id, revision: 4 };
+        },
+      }).request(`${base}/${DOCUMENT}/changes/2/revert`, {
+        method: "POST",
+        headers: { ...owner, "Content-Type": "application/json" },
+        body: '{"revision":',
+      });
+      return response.status;
+    };
+
+    test("is a 403 to whoever may not", async () => {
+      expect(await broken(false)).toBe(403);
+    });
+
+    test("is a 400 to whoever may", async () => {
+      expect(await broken(true)).toBe(400);
+    });
+  });
+
   test("a conversation's files are asked for by its name, and refused to whoever is no person", async () => {
     const path = "/v1/workspace/conversation-memory";
     expect((await app({}).request(path, { headers: owner })).status).toBe(400);

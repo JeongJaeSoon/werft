@@ -11,8 +11,6 @@ import {
   listMemoryFilesQuerySchema,
   listMemoryFilesResponseSchema,
   listMemoryUnplacedFilesResponseSchema,
-  memoryFileChangeParamsSchema,
-  memoryFileChangeResponseSchema,
   memoryFileParamsSchema,
   memoryFileResponseSchema,
   memoryUnplacedFileResponseSchema,
@@ -22,7 +20,6 @@ import {
   moveMemoryFilesResponseSchema,
   previewMemoryFilesRequestSchema,
   previewMemoryFilesResponseSchema,
-  revertMemoryFileRequestSchema,
 } from "@werft-ai/contracts";
 import type { MemoryFileService } from "@werft-ai/platform";
 import {
@@ -31,6 +28,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { memoryFilesApi } from "../../definitions/memory/memory-files.ts";
+import { serve } from "../../serve.ts";
 import { requireParams, requireQuery } from "../errors.ts";
 
 /** Every body is read once the caller may see the agent. */
@@ -87,33 +86,22 @@ export function registerMemoryFileRoutes(
     );
   });
 
-  apiRoute(router, "getMemoryFileChange", async (context) => {
-    const params = requireParams(context, memoryFileChangeParamsSchema);
-    return jsonWithSchema(
-      context,
-      memoryFileChangeResponseSchema,
-      await service.getMemoryFileChange(
-        context.get("caller"),
+  serve(router, memoryFilesApi, {
+    getMemoryFileChange: ({ caller, params }) =>
+      service.getMemoryFileChange(
+        caller,
         params.id,
         params.document_id,
         params.revision,
       ),
-    );
-  });
-
-  apiRoute(router, "revertMemoryFile", async (context) => {
-    const params = requireParams(context, memoryFileChangeParamsSchema);
-    return jsonWithSchema(
-      context,
-      editMemoryFileResponseSchema,
-      await service.revertMemoryFile(
-        context.get("caller"),
+    revertMemoryFile: ({ caller, params, readBody }) =>
+      service.revertMemoryFile(
+        caller,
         params.id,
         params.document_id,
         params.revision,
-        () => parseJsonBody(context, revertMemoryFileRequestSchema),
+        readBody,
       ),
-    );
   });
 
   apiRoute(router, "deleteMemoryFileLines", async (context) => {

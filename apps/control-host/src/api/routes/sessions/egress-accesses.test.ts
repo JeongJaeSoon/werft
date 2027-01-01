@@ -223,7 +223,8 @@ describe("the egress-accesses routes", () => {
       exportEgressRequests: async function* (_caller, agentId, query) {
         asked.push([agentId, query]);
         yield [LINE];
-        yield [{ ...LINE, agent_name: null, status: null, end_reason: null }];
+        const unnamed = { agent_name: null, status: null, end_reason: null };
+        yield [{ ...LINE, ...unnamed, recheck_of: crypto.randomUUID() }];
       },
     });
     for (const base of ["/v1/workspace", `/v1/agents/${AGENT}`]) {
@@ -243,9 +244,10 @@ describe("the egress-accesses routes", () => {
         .split("\r\n");
       expect(heading).toStartWith("\u{feff}보낸 시각 (UTC),에이전트,비밀 값");
       expect(first).toBe(
-        `2026-12-11 02:40:05,'=HYPERLINK(1),METRICS_TOKEN,에이전트,GET,metrics.example.com:443,/v1/query,200,끝남,4,9,"Kim, Minji",${SESSION}`,
+        `2026-12-11 02:40:05,'=HYPERLINK(1),METRICS_TOKEN,에이전트,GET,metrics.example.com:443,/v1/query,200,끝남,4,9,"Kim, Minji",${SESSION},`,
       );
       expect(second).toContain(`,${AGENT},`);
+      expect(second).toEndWith(`,${SESSION},다시 확인한 같은 요청`);
       expect(rest).toEqual([""]);
       for (const query of ["?limit=5", "?cursor=abc", "?key_level=person"]) {
         const bad = await server.request(

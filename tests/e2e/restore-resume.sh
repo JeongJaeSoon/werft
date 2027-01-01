@@ -21,8 +21,10 @@
 #    session: the resumed turn reads back what turns 1 and 2 wrote, exactly
 #    once; the fake Messages API sees only the new prompt asked, with the two
 #    earlier ones as history; and a second pause commits a checkpoint whose
-#    engine session id, transcript parts (as a prefix), workspace commit and
-#    untracked files match the source's.
+#    engine session id, transcript parts (as a prefix) and untracked files
+#    match the source's. The workspace volume then holds the files and links
+#    the source's did, each with the same bytes or target and still runnable
+#    or not (`.git` aside; of a file's mode only that is carried over).
 #
 # Everything lands in RR_OUT (default: a fresh temp dir): record.txt (tested
 # SHA, image ids, versions, the comparison table), each step's JSON, both
@@ -184,6 +186,39 @@ session_image() {
   docker inspect -f '{{.Image}}' "$id"
 }
 
+# `paused` commits while the worker is still releasing; give it time to exit.
+wait_workers_gone() {
+  for _ in $(seq 60); do
+    [ -n "$(docker ps -q --filter "label=${label}" --filter "name=ap-worker-")" ] || return 0
+    sleep 1
+  done
+  fail "a worker still runs 60s after its session paused"
+}
+
+# `workspace_files <out file>`: every file and link of the session's workspace
+# volume but `.git`: what it is, whether it runs, its digest or target, its path.
+workspace_files() {
+  local volume
+  volume="$(docker volume ls -q --filter "label=${volume_label}" --filter "name=${session}")"
+  [ -n "$volume" ] && [ "$(wc -l <<<"$volume")" -eq 1 ] \
+    || fail "not one workspace volume for ${session}: ${volume}"
+  docker run --rm --user 0 --network none -v "${volume}:/v:ro" --entrypoint bash "$WORKER_IMAGE" -c '
+    set -euo pipefail
+    cd /v
+    find . -name .git -prune -o ! -type d -print0 | sort -z | while IFS= read -r -d "" path; do
+      if [ -L "$path" ]; then
+        printf "link - %q %q\n" "$(readlink "$path")" "$path"
+      elif [ -f "$path" ]; then
+        runs=-
+        [ ! -x "$path" ] || runs=x
+        sum="$(sha256sum <"$path")"
+        printf "file %s %s %q\n" "$runs" "${sum%% *}" "$path"
+      else
+        printf "other - - %q\n" "$path"
+      fi
+    done' >"$1"
+}
+
 # --- 1. source: two turns, then pause ----------------------------------------
 note "== source project ${project} (installation ${EXECUTION_INSTALLATION_ID})"
 build=--build
@@ -288,13 +323,8 @@ diff "$out/calls-in-database.json" "$out/calls-moved.json" >&2 || fail "the old 
 
 # --- 2. backup, then remove the source --------------------------------------
 src stop api scheduler reconciler maintenance >/dev/null 2>&1
-# `paused` commits while the worker is still releasing; give it time to exit.
-for _ in $(seq 60); do
-  [ -n "$(docker ps -q --filter "label=${label}" --filter "name=ap-worker-")" ] || break
-  sleep 1
-done
-[ -z "$(docker ps -q --filter "label=${label}" --filter "name=ap-worker-")" ] \
-  || fail "a worker still runs 60s after pause and stop"
+wait_workers_gone
+workspace_files "$out/workspace-source.txt"
 backup_dir="$(bash scripts/backup.sh --project "$project" --out "$out/backup" 2>"$out/backup.log")" \
   || { cat "$out/backup.log" >&2; fail "backup"; }
 cp "$backup_dir/manifest.json" "$out/backup-manifest.json"
@@ -366,6 +396,8 @@ next="$(jq -r .paused.checkpoint_revision "$out/pause-restored.json")"
 session_row "$restored" "$session" >"$out/session-resumed.txt"
 checkpoint_rows "$restored" "$session" >"$out/checkpoints-resumed.txt"
 manifest "$restored" "$session" "$next" >"$out/manifest-resumed.json"
+wait_workers_gone
+workspace_files "$out/workspace-resumed.txt"
 grep -h -E 'worker\.(claimed|checkpoint\.restored|resume\.ready|checkpoint\.published)' \
   "$out"/workers/restored-*.log >"$out/worker-restored-events.log" || true
 
@@ -396,7 +428,8 @@ same "object versions re-pinned on restore (source ≠ restored)" \
   "true" "$(jq -n --slurpfile a "$m_src" --slurpfile b "$m_rst" \
     '[$a[0].transcripts.root.parts[].version] != [$b[0].transcripts.root.parts[].version]')"
 same "workspace commit (source = restored)" "$(field .workspace.gitCommit "$m_src")" "$(field .workspace.gitCommit "$m_rst")"
-same "workspace commit (source = resumed)" "$(field .workspace.gitCommit "$m_src")" "$(field .workspace.gitCommit "$m_new")"
+grep -q ' ./hello.txt$' "$out/workspace-source.txt" || fail "hello.txt is not in the source workspace"
+same "workspace files (source = resumed)" "$(cat "$out/workspace-source.txt")" "$(cat "$out/workspace-resumed.txt")"
 untracked='[.workspace.untracked[] | {path, sha256}] | sort_by(.path)'
 same "untracked files (source = resumed)" "$(field "$untracked" "$m_src")" "$(field "$untracked" "$m_new")"
 jq -e '.workspace.untracked | any(.path == "hello.txt")' "$m_src" >/dev/null \
@@ -406,6 +439,8 @@ restored_line="$(grep -m1 'worker.checkpoint.restored' "$out/worker-restored-eve
 note "restored worker: ${restored_line#* }"
 grep -q "\"revision\":${revision}[,}]" <<<"$restored_line" || fail "the new worker restored another revision"
 grep -q "$(jq -r .workspace.gitCommit "$m_src")" <<<"$restored_line" || fail "the new worker restored another commit"
+# A base commit the remote lost would move the work onto its branch instead.
+grep -q '"replaced_base":false' <<<"$restored_line" || fail "the new worker did not restore onto the source's base commit"
 grep -q "worker.resume.ready" "$out/worker-restored-events.log" || fail "the new worker never reported ready"
 pass "new worker restored r${revision} at the source commit and reported ready"
 same "worker image (backup manifest = source worker)" "$(jq -r .images.worker.id "$out/backup-manifest.json")" "$source_worker_image"

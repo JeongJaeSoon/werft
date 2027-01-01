@@ -15,15 +15,15 @@ outcome: "설치를 사용해도 되는지 판정한다"
 | --- | --- | --- | --- |
 | 1 | 첫 오너 로그인 | `/login` | [첫 오너 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | 모델 연결과 기본 모델 | `/settings/workspace/model-connections` | [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
-| 3 | 팀 생성과 멤버 초대·역할 | `/members/teams`, `/members` | [멤버](/members), [에이전트 관리자](/agents/managers) |
+| 3 | 팀 생성과 멤버 초대·역할 | `/teams`, `/members` | [멤버](/members), [에이전트 관리자](/agents/managers) |
 | 4 | 에이전트 생성·카드 편집·게시 | `/agents/new`, `/agents/<agent-id>?tab=general` | [에이전트 만들기](/agents/create), [지시와 역할](/agents/instructions-and-roles) |
 | 5 | Slack 연결·홈 채널 | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [첫 설치](/run-server/self-hosting/first-install) |
-| 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/account#linked-accounts` | [GitHub](/integrations/github) |
 | 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=mcp` | [워크스페이스 MCP 서버](/agents/mcp-servers#common-mcp-servers), [스킬](/agents/skills) |
 | 8 | 에이전트 월 예산과 실행 한도 | `/agents/<agent-id>?tab=budget`, `/settings/workspace/limits` | [예산과 사용량](/usage-and-limits) |
 | 9 | 기억(단계 선택 포함, 기본 `off`)·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/audit-log` | [기억](/agents/memory), [감사 기록](/audit#audit-log) |
 
-Slack 연결 뒤에는 `/settings/linked-accounts/slack`에서 본인 계정을 연결하고, 스레드 승인 카드와 채널 긴급 정지 동작까지 확인한다([Slack 사용](/integrations/slack-use)).
+Slack 연결 뒤에는 `/account#linked-accounts`에서 본인 계정을 연결하고, 스레드 승인 카드와 채널 긴급 정지 동작까지 확인한다([Slack 사용](/integrations/slack-use)).
 
 문제가 생겼을 때 모든 에이전트를 멈추는 법을 미리 알아 둔다. 워크스페이스 오너가 **워크스페이스 설정 > 기본 > 일반**에서 **모든 에이전트 긴급 정지**를 누르고, 같은 자리의 **풀기**로 푼다. **업그레이드하는 도중에는 옛 버전의 api가 일을 받을 수 있으므로, 끝난 뒤 정지가 막는지 다시 확인한다.**
 

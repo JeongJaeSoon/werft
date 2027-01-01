@@ -5,10 +5,10 @@ import {
   type UserId,
 } from "@werft-ai/contracts";
 import {
-  mcpAccountPlaceOf,
+  type McpPlace,
+  type McpPlaceChannel,
+  mcpConnectionServes,
   ownAccountMode,
-  type WorkspaceMcpAudience,
-  type WorkspaceMcpAudienceChannel,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -57,7 +57,6 @@ type Shown = {
 type TurnOfSession = {
   sessionId: string;
   agentId: string;
-  routine: boolean;
   /** Whose request the turn is (`causeOfTurn`). */
   cause: Pick<TurnCause, "kind" | "id"> | null;
   askedInside: () => Promise<boolean>;
@@ -66,26 +65,20 @@ type TurnOfSession = {
 /**
  * Who sees what a session's MCP calls bring back: the Slack channels it
  * answers in now, whatever its share says, else its share. A channel another
- * agent holds has no switch of this one's. A routine's turn is no person's,
- * so what only the session's owner sees is, for it, what the team sees.
- *
- * A web session is the team's, and a direct message or a session its owner
- * alone sees is inside the agent, only while whoever started it is, and
- * `askedInside`: its share says who reads it, not whose words its turns act
- * on.
+ * agent holds has no switch of this one's. Its share says who reads it, not
+ * whose words its turns act on: that is `askedInside`'s.
  */
-export async function sessionMcpAudience(
+export async function sessionMcpPlace(
   db: Database,
   answered: readonly SessionPlaceChannel[],
   input: TurnOfSession,
-): Promise<WorkspaceMcpAudience> {
+): Promise<McpPlace> {
   const channels = answered.filter((channel) => channel.surfaceKind !== "dm");
   if (channels.length > 0) {
     return {
       kind: "channels",
-      routine: input.routine,
       channels: channels.map(
-        (channel): WorkspaceMcpAudienceChannel => ({
+        (channel): McpPlaceChannel => ({
           installationId: channel.installationId,
           channelId: channel.channelId,
           agentAccount:
@@ -99,14 +92,12 @@ export async function sessionMcpAudience(
     return { kind: "wide_web" };
   }
   const asked = await input.askedInside();
-  const insideAgent = shown.to !== "wide_web" && shown.starterInside && asked;
-  const personal = shown.to === "personal" && !input.routine;
-  if (insideAgent) {
-    return personal ? { kind: "personal", insideAgent } : { kind: "team_web" };
-  }
-  const todo = await agentAccountTodo(db, asked, input);
+  const insideAgent = shown.starterInside && asked;
+  const todo = insideAgent ? null : await agentAccountTodo(db, asked, input);
   return {
-    ...(personal ? { kind: "personal", insideAgent } : { kind: "wide_web" }),
+    ...(shown.to === "wide_web"
+      ? { kind: shown.to }
+      : { kind: shown.to, insideAgent }),
     ...(todo === null ? {} : { todo }),
   };
 }
@@ -242,8 +233,8 @@ async function allInside(
  * member now, while every word its turns act on is theirs
  * (`attemptAskedOnlyBy`) and its engine has each call judged or asked of them
  * (`ownAccountMode`). Null for anyone else's, a preview, and when any of that
- * cannot be told. Whose the place is, the caller asks first
- * (`sessionMcpAudience`).
+ * cannot be told. Whether the place leaves it in, the caller asks first
+ * (`mcpConnectionServes`).
  */
 export async function ownAccountHolder(
   db: Database,
@@ -328,7 +319,7 @@ export type SessionPlaceNow = Pick<
 /**
  * Where the calls of the session's next turn are made and whether they may use
  * its holder's own account, for the tools it is listed: judged as a call in
- * that turn is (`sessionMcpAudience`, `ownAccountHolder`), with the turns the
+ * that turn is (`sessionMcpPlace`, `ownAccountHolder`), with the turns the
  * attempt that takes it has run (`attemptId`, none for a new one). Of a
  * channel's guests it goes by what was last heard, asking Slack nothing; not
  * known is a guest, as for a call.
@@ -398,7 +389,7 @@ function mcpTurn(
   const sessionId = session.id;
   return {
     holderId: session.createdByUserId,
-    async placeOf(agent) {
+    async situationOf(agent) {
       const turns = await next();
       const sequence = turns?.own.at(-1)?.sequence;
       const cause =
@@ -410,20 +401,25 @@ function mcpTurn(
         agentId: agent.agentId,
         parentConversationId: session.parentConversationId,
       });
-      const audience = await sessionMcpAudience(db, answered, {
+      const place = await sessionMcpPlace(db, answered, {
         sessionId,
         agentId: agent.agentId,
-        routine: cause?.kind === "routine",
         cause,
         askedInside: async () =>
           turns !== null &&
           (await attemptAskedInside(db, agent, sessionId, turns)),
       });
-      return mcpAccountPlaceOf(audience, async (channel) =>
-        (await participation.readByMembersOnly(db, channel))
-          ? "absent"
-          : "unknown",
+      const askedBy = cause?.kind ?? null;
+      const empty = { place, askedBy, guests: "absent" } as const;
+      if (place.kind !== "channels" || !mcpConnectionServes("agent", empty)) {
+        return { place, askedBy, guests: "unknown" };
+      }
+      const members = await Promise.all(
+        place.channels.map((one) => participation.readByMembersOnly(db, one)),
       );
+      return members.every((only) => only)
+        ? empty
+        : { place, askedBy, guests: "unknown" };
     },
     async ownAccountOn(agent, servers) {
       const turns = await next();

@@ -70,6 +70,7 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { PREPEND_SKIP_REASONS } from "./prepend-skip-reasons.ts";
+import { isPullRequestRow, UNREAD_PULL_REQUEST } from "./pull-request-rows.ts";
 import { receiptOperationIndexes } from "./receipt-operation-indexes.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
 import type { SaveHeld } from "./save-held.ts";
@@ -741,9 +742,9 @@ export const turns = pgTable(
   ],
 );
 
-// What a session made. Written by the server
-// only; a pull request's row shares (session_id, url) and receipt_id with its
-// pull_requests row, without a foreign key, as the table will hold more types.
+// What a session made, written by the server only. A pull request's branches
+// are its metadata's `head` and `base`; the first versions kept its URL alone,
+// so a row from then may have neither.
 export const sessionOutcomes = pgTable(
   "session_outcomes",
   {
@@ -755,7 +756,9 @@ export const sessionOutcomes = pgTable(
     agentReleaseId: text("agent_release_id"),
     // Copied from the release when written, so a sum never joins releases.
     agentId: uuid("agent_id"),
-    type: text().$type<SessionOutcomeType>().notNull(),
+    type: text()
+      .$type<SessionOutcomeType | typeof UNREAD_PULL_REQUEST>()
+      .notNull(),
     url: text().notNull(),
     repositoryId: text("repository_id"),
     externalId: text("external_id"),
@@ -793,11 +796,15 @@ export const sessionOutcomes = pgTable(
     index("session_outcomes_refresh_idx")
       .on(table.stateCheckedAt)
       .where(
-        sql`${table.type} = 'github_pull_request' AND ${table.state} <> 'merged'`,
+        sql`${isPullRequestRow(table.type)} AND ${table.state} <> 'merged'`,
       ),
+    // Which sessions opened a pull request GitHub sent an event of.
+    index("session_outcomes_pull_request_idx")
+      .on(table.repositoryId, table.externalId)
+      .where(isPullRequestRow(table.type)),
     check(
       "session_outcomes_type_check",
-      sql`${table.type} IN (${sql.raw(sqlList(SESSION_OUTCOME_TYPE_VALUES))})`,
+      sql`${table.type} IN (${sql.raw(sqlList([...SESSION_OUTCOME_TYPE_VALUES, UNREAD_PULL_REQUEST]))})`,
     ),
     check(
       "session_outcomes_pull_request_state_check",

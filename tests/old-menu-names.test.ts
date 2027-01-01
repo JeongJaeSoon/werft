@@ -54,6 +54,7 @@ test("no source outside the catalogs names a settings menu by its old name", () 
   )
     .stdout.toString()
     .split("\n")
+    .concat("docs/openapi.json") // Git does not hold it.
     .filter(
       (path) =>
         /\.(ts|tsx|sh|md|mdx|json|ya?ml)$/.test(path) &&

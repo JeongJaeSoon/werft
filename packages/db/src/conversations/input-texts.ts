@@ -11,9 +11,9 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * Reads inputs' text again from where it points: a web input's from its turn
- * row (or its own, for one taken before 0345 without a turn row), a buffered message's from
- * its row. The one place a reader of an input's text goes through; one it
- * cannot read is not in the map.
+ * row, a buffered message's from its own (as a web input's from before it had
+ * a turn row, until `moveWebInputTexts` gives it one). The one place a reader
+ * of an input's text goes through; one it cannot read is not in the map.
  */
 export async function inputTexts(
   tx: Database,

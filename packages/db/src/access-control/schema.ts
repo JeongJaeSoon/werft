@@ -1216,6 +1216,10 @@ export const agentIdentities = pgTable(
     uniqueIndex("agent_identities_installation_live_uniq")
       .on(table.installationId)
       .where(sql`${table.status} = 'active'`),
+    // One bot token's name is one live identity's in a workspace.
+    uniqueIndex("agent_identities_credential_ref_live_uniq")
+      .on(table.workspaceId, table.credentialRef)
+      .where(sql`${table.status} = 'active'`),
     index("agent_identities_agent_idx").on(table.agentId),
     check(
       "agent_identities_provider_check",
@@ -1236,8 +1240,9 @@ export const agentIdentities = pgTable(
   ],
 );
 
-// The name of a credential an agent identity runs on, never its value. A row is
-// revoked, not deleted, so who held the name stays.
+// Which identity holds a credential's name, which `agent_identities` says by
+// itself now. Only a release from before that reads or writes it: a trigger
+// keeps it the same until the table is dropped.
 export const credentialBindings = pgTable(
   "credential_bindings",
   {

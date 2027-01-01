@@ -1,6 +1,7 @@
 /**
- * The baselines in tests/architecture.baseline.ts and the UI allowlists
- * (tests/raw-ui-values-allowlist.ts, tests/web-ui-allowlist.ts) only shrink.
+ * The baselines in tests/architecture.baseline.ts, the UI allowlists
+ * (tests/raw-ui-values-allowlist.ts, tests/web-ui-allowlist.ts) and the API's
+ * old routes (apps/control-host/src/api/old-routes.ts) only shrink.
  * The tests compare the code with the file, so a PR that adds a violation
  * together with its entry passes them; this compares every list's size with
  * the PR's base (an allowlist per file) and fails when one grows.
@@ -27,13 +28,14 @@
  */
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const growLabel = "baseline-grows";
 
@@ -48,6 +50,7 @@ export const baselines = [
   { file: "tests/fake-servers.baseline.ts", exports: ["fakeServerFiles"] },
   { file: "tests/table-writes.baseline.ts", exports: ["tableWritesBaseline"] },
   { file: "tests/typecheck.baseline.ts", exports: ["testTypeErrors"] },
+  { file: "apps/control-host/src/api/old-routes.ts", exports: ["OLD_ROUTES"] },
 ] as const;
 
 export type Sizes = Record<string, number>;
@@ -236,7 +239,7 @@ function baseText(repo: string, base: string, file: string): string {
  * exports at all. A file `dir` lacks exports none.
  */
 async function sizesIn(dir: string, file: string, names: readonly string[]) {
-  const path = join(dir, basename(file));
+  const path = join(dir, file);
   const sizes: Sizes = {};
   if (!existsSync(path)) return { sizes, found: [] as string[] };
   const module = (await import(path)) as Record<string, unknown>;
@@ -266,7 +269,10 @@ async function main() {
     // every base file is written before any is imported.
     const present = baselines.filter(({ file }) => {
       const text = baseText(repo, base, file);
-      if (text) writeFileSync(join(dir, basename(file)), text);
+      if (text) {
+        mkdirSync(join(dir, dirname(file)), { recursive: true });
+        writeFileSync(join(dir, file), text);
+      }
       return text !== "";
     });
     const had = new Map<string, string[]>();
@@ -275,7 +281,7 @@ async function main() {
       Object.assign(was, read.sizes);
       had.set(file, read.found);
     }
-    const basePath = join(dir, "architecture.baseline.ts");
+    const basePath = join(dir, "tests/architecture.baseline.ts");
     if (existsSync(basePath))
       capsWere =
         (
@@ -286,7 +292,7 @@ async function main() {
     // A list the base had but the checkout cannot read (the file moved or
     // gone, the export renamed) is no list that stayed small: it fails.
     for (const { file, exports } of baselines) {
-      const read = await sizesIn(join(repo, "tests"), file, exports);
+      const read = await sizesIn(repo, file, exports);
       Object.assign(now, read.sizes);
       for (const name of had.get(file) ?? [])
         if (!read.found.includes(name))

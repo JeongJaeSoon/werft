@@ -7,6 +7,12 @@ export {
   requesterAt,
   turnNoApprover,
 } from "./approvers.ts";
+export {
+  type AttemptRequesterRefusal,
+  type AttemptRequesters,
+  attemptRequesterRefusal,
+  refusedCallActor,
+} from "./attempt-requesters.ts";
 export { hiddenFromAudit } from "./audit-text.ts";
 export {
   type CallerLimitDimension,
@@ -87,4 +93,13 @@ export {
   sharedChannelRefusal,
 } from "./shared-channel-use.ts";
 export type { ManagingChannels } from "./team-service.ts";
+export {
+  createMcpConnectionChoice,
+  createMcpConnections,
+  type McpConnectionAnswer,
+  type McpConnections,
+  type UsedMcpConnection,
+  usedConnectionMark,
+  usedConnectionResult,
+} from "./use/mcp-connection.ts";
 export { watchViewerOf } from "./watches.ts";

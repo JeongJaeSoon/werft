@@ -293,6 +293,11 @@ export const egressRequests = pgTable(
     bytesSent: bigint("bytes_sent", { mode: "number" }),
     bytesReceived: bigint("bytes_received", { mode: "number" }),
     endReason: text("end_reason"),
+    /**
+     * The proxy's id for the request. Rows that share one are one request it
+     * asked about again after an answer was lost. Null from a proxy before it.
+     */
+    exchangeId: uuid("exchange_id"),
   },
   (table) => [
     check(

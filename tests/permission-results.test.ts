@@ -140,7 +140,7 @@ test("so do they under every grant and denial that can be assigned", async () =>
 
 // Where an action's name is listed or described rather than asked for.
 const LISTS =
-  /\.test\.ts$|\/testing\/|\/(action-rules|permission-policy|openapi|schema-shared)\.ts$/;
+  /\.test\.ts$|\/(testing|api\/definitions)\/|\/(action-rules|permission-policy|schema-shared)\.ts$/;
 
 test("the server asks for every action", async () => {
   const uncalled = new Set<AuthorizationAction>(AUTHORIZATION_ACTION_VALUES);

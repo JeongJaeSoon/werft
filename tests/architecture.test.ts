@@ -217,7 +217,7 @@ function kindMentionAllowed(hit: string): boolean {
     // The RUNTIME_KIND_VALUES entry, where the value is defined.
     (path === "packages/contracts/src/shared/runtime-kind.ts" &&
       text.join(":") === '  "claude_agent_sdk",') ||
-    path === "apps/control-host/src/api/openapi.ts" ||
+    path.startsWith("apps/control-host/src/api/definitions/") ||
     path === "packages/client/src/schema.gen.ts" ||
     /\.test\.tsx?$/.test(path) ||
     /\/(test-support|fixtures)\//.test(path) ||
@@ -259,7 +259,7 @@ function engineShapeReadAllowed(hit: string): boolean {
     // The public schema describes the engine fields as opaque.
     (path === "packages/contracts/src/api/event.ts" &&
       text === "      native_type: opaque(z.unknown().optional()),") ||
-    path === "apps/control-host/src/api/openapi.ts" ||
+    path.startsWith("apps/control-host/src/api/definitions/") ||
     path === "packages/client/src/schema.gen.ts" ||
     // Tests feed stored v1 events to prove they still read.
     /\.test\.tsx?$/.test(path) ||
@@ -3130,7 +3130,7 @@ async function productLineCounts(): Promise<Record<string, number>> {
     if (basename(directory) === "testkit") continue;
     for (const file of await sourceFiles(join(directory, "src"))) {
       const path = slashed(relative(root, file));
-      if (/\.gen\.tsx?$|(^|\/)testing\/|\/openapi\.ts$/.test(path)) continue;
+      if (/\.gen\.tsx?$|(^|\/)testing\//.test(path)) continue;
       lines[path] = lineCount(await readFile(file, "utf8"));
     }
   }
@@ -5065,11 +5065,11 @@ describe("architecture", () => {
       "packages/db/src/github/mcp-egress.ts",
       "packages/db/src/sessions/workspace-stamp.ts",
       "packages/db/src/waits/wait-arm.ts",
+      "packages/platform/src/access-control/attempt-requesters.ts",
+      "packages/platform/src/access-control/use/mcp-connection.ts",
       "packages/platform/src/extensions/api-connections/request-service.ts",
-      "packages/platform/src/workers/attempt-requesters.ts",
       // Lends nothing: names a folder only where a call would be served.
       "packages/platform/src/workers/mcp-egress/document-places.ts",
-      "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
     expect(await callers("turnRequesterKindOf")).toEqual([
       "packages/db/src/access-control/guest-work.ts",
@@ -5099,6 +5099,33 @@ describe("architecture", () => {
       "packages/db/src/sessions/memory-turns.ts",
       // Lends nothing: what is kept of who called for a turn to be emptied.
       "packages/db/src/sessions/unknown-callers.ts",
+    ]);
+  });
+
+  // What signs a call in to a connected MCP server is handed to the module that
+  // chooses the connection, and to nothing else that makes calls.
+  test("what opens an MCP connection is handed to one module, where the connection is chosen", async () => {
+    const named: string[] = [];
+    for (const directory of await workspacePackages()) {
+      for (const file of await sourceFiles(join(directory, "src"))) {
+        const path = slashed(relative(root, file));
+        // Connecting a server, and reading its tools and folders as it is set.
+        if (path.startsWith("packages/platform/src/extensions/mcp/")) continue;
+        if (/\bcredentialFor\b/.test(await readFile(file, "utf8"))) {
+          named.push(path);
+        }
+      }
+    }
+    expect(named.sort()).toEqual([
+      // A monitoring destination's own credential.
+      "apps/control-host/src/monitoring/service.ts",
+      "apps/control-host/src/wiring/workspace-mcp.ts",
+      // The GitHub App's.
+      "packages/adapters/forge/github/src/forge-github.ts",
+      "packages/adapters/forge/github/src/installation-credentials.ts",
+      // A test fixture's gateway.
+      "packages/db/src/testing/assistant-calls.ts",
+      "packages/platform/src/access-control/use/mcp-connection.ts",
     ]);
   });
 

@@ -104,6 +104,11 @@ export const forgetToldOf = (
  * whether Slack deleted the post there.
  */
 export async function deleteInputs(tx: Database, inputs: SQL): Promise<void> {
+  // Locked first, in a statement of its own: the next one then sees the turn
+  // row `moveWebInputTexts` was giving to an input meanwhile.
+  await tx.execute(sql`
+    SELECT i.id FROM conversation_inputs i WHERE i.id IN (${inputs})
+    ORDER BY i.id FOR UPDATE`);
   await tx.execute(sql`
     WITH going AS MATERIALIZED (
       SELECT i.id, i.conversation_turn_id AS text_id,

@@ -261,16 +261,13 @@ if (import.meta.main) {
     newHead,
     base,
     regenerate: async () => {
-      const { generatedOutputs } = await import(
-        "../apps/control-host/scripts/generate-openapi.ts"
+      const { referenceOutputs } = await import(
+        "../apps/control-host/scripts/generate-api-reference.ts"
       );
-      const { GENERATED_SCHEMA, generateApiSchema } = await import(
-        "../packages/client/scripts/generate-api.ts"
-      );
-      return [
-        ...generatedOutputs(),
-        { path: GENERATED_SCHEMA, content: await generateApiSchema() },
-      ].map(({ path, content }) => ({ path: relative(root, path), content }));
+      return referenceOutputs().map(({ path, content }) => ({
+        path: relative(root, path),
+        content,
+      }));
     },
     migrationProblems: async () => {
       const { migrationFolderProblems } = await import(

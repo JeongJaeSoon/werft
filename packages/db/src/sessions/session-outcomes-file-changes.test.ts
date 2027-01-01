@@ -3,10 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionOutcomes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionOutcomes, sessions } from "../schema.ts";
-import { createPostgresSessionOutcomes } from "./session-outcomes.ts";
 
 describe("a session's pull request outcomes carry their merge's file changes", () => {
   let client: PGlite;

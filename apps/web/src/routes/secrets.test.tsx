@@ -757,6 +757,7 @@ describe("[보안] the requests that used the workspace's secrets", () => {
     method: "POST",
     path: "/hook",
     end_reason: "echo_cut",
+    recheck_of: crypto.randomUUID(),
   });
   const total = {
     connection_id: seen.connection_id,
@@ -802,7 +803,7 @@ describe("[보안] the requests that used the workspace's secrets", () => {
     expect(cells(second)).toEqual([
       "삭제한 에이전트",
       "삭제한 비밀 값에이전트",
-      "POST sentry.example.com/hook",
+      "POST sentry.example.com/hook다시 확인한 같은 요청",
       "200 · 응답에 값이 있어 끊음",
       "알 수 없음",
       "세션 열기",

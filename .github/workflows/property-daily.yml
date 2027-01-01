@@ -6,6 +6,10 @@ name: property daily
 # never draws is found. It is no required check and holds no merge: a red
 # scheduled run goes into an issue (main-failure.yml), and the job summary names
 # the seed, the path, the shrunk counterexample and the command that replays it.
+#
+# `restore-resume` rides on the same schedule: a backup restored into a new
+# stack, its session resumed (tests/e2e/restore-resume.sh). No pull request
+# runs it.
 on:
   schedule:
     - cron: '17 19 * * *'
@@ -81,3 +85,20 @@ jobs:
           echo "::stop-commands::$token"
           trap 'echo "::$token::"' EXIT
           bun .github/scripts/property-daily.ts summary "$SEED" "$RUNNER_TEMP/property.log" "$OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  restore-resume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - uses: ./.github/actions/registry-mirror
+      - run: tests/e2e/restore-resume.sh
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker

@@ -318,6 +318,23 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER workspace_mcp_connections_checked_server BEFORE INSERT OR UPDATE OF state ON public.workspace_mcp_connections FOR EACH ROW EXECUTE FUNCTION workspace_mcp_connections_checked_server() enabled=O",
   "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
   "trigger CREATE TRIGGER workspaces_put_off_deletions AFTER UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((old.primary_owner_user_id IS DISTINCT FROM new.primary_owner_user_id)) EXECUTE FUNCTION workspaces_put_off_deletions() enabled=O",
+  // One place for each fact: what the release before still reads and writes,
+  // kept the same as the place this one uses. They go with those tables and
+  // columns.
+  "function agent_mcp_server_settings_from_old() trigger language plpgsql volatility=v parallel=u body md5 0b108dc975f0a6d47a063c98d35c68b8",
+  "function agent_mcp_server_settings_to_old() trigger language plpgsql volatility=v parallel=u body md5 efa77bd01613321f286f74b7f89e1650",
+  "function credential_bindings_follow_identity() trigger language plpgsql volatility=v parallel=u body md5 e1dd3ab57608789bb7cec48b416bdb4b",
+  "function pull_requests_follow_outcome() trigger language plpgsql volatility=v parallel=u body md5 0b181d93335486d2de97a1adfc32a7b0",
+  "function skill_git_sources_follow_repository() trigger language plpgsql volatility=v parallel=u body md5 0dd1980fd0d757d5e59095cd89bacd5c",
+  "function skill_repositories_move_sources() trigger language plpgsql volatility=v parallel=u body md5 1e9b34769d2474e1a3766daa0cf28e51",
+  "trigger CREATE TRIGGER agent_identities_to_credential_bindings AFTER INSERT OR UPDATE OF status ON public.agent_identities FOR EACH ROW EXECUTE FUNCTION credential_bindings_follow_identity() enabled=O",
+  "trigger CREATE TRIGGER agent_mcp_server_settings_to_old AFTER INSERT OR DELETE OR UPDATE ON public.agent_mcp_server_settings FOR EACH ROW WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION agent_mcp_server_settings_to_old() enabled=O",
+  "trigger CREATE TRIGGER agent_workspace_mcp_server_tools_to_settings AFTER INSERT OR DELETE OR UPDATE ON public.agent_workspace_mcp_server_tools FOR EACH ROW WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION agent_mcp_server_settings_from_old() enabled=O",
+  "trigger CREATE TRIGGER agent_workspace_mcp_servers_off_to_settings AFTER INSERT OR DELETE OR UPDATE ON public.agent_workspace_mcp_servers_off FOR EACH ROW WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION agent_mcp_server_settings_from_old() enabled=O",
+  "trigger CREATE TRIGGER agent_workspace_mcp_servers_to_settings AFTER INSERT OR DELETE OR UPDATE ON public.agent_workspace_mcp_servers FOR EACH ROW WHEN ((pg_trigger_depth() = 0)) EXECUTE FUNCTION agent_mcp_server_settings_from_old() enabled=O",
+  "trigger CREATE TRIGGER session_outcomes_to_pull_requests AFTER INSERT ON public.session_outcomes FOR EACH ROW WHEN ((new.type = 'github_pull_request'::text)) EXECUTE FUNCTION pull_requests_follow_outcome() enabled=O",
+  "trigger CREATE TRIGGER skill_git_sources_from_repository BEFORE INSERT OR UPDATE ON public.skill_git_sources FOR EACH ROW EXECUTE FUNCTION skill_git_sources_follow_repository() enabled=O",
+  "trigger CREATE TRIGGER skill_repositories_move_sources AFTER UPDATE OF connection_id, installation_id, access ON public.skill_repositories FOR EACH ROW WHEN (((NOT (new.removed_at IS DISTINCT FROM old.removed_at)) AND (((new.connection_id IS DISTINCT FROM old.connection_id) OR (new.installation_id IS DISTINCT FROM old.installation_id)) OR (new.access IS DISTINCT FROM old.access)))) EXECUTE FUNCTION skill_repositories_move_sources() enabled=O",
 ];
 
 // Sorted as readCatalog returns its lines.
