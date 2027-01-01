@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { assertProperty, fc } from "./property.ts";
 
 const NAMES = [
@@ -117,6 +117,22 @@ describe("PROPERTY_TIME_LIMIT_MS", () => {
     );
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThan(1000);
+  });
+
+  test("a property may take its own limit, and says how many values ran", async () => {
+    process.env.PROPERTY_TIME_LIMIT_MS = "1";
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await assertProperty(
+        fc.asyncProperty(fc.integer(), () => Bun.sleep(1)),
+        { runs: 5, dailyTimeLimitMs: 60_000 },
+      );
+      expect(log.mock.calls).toEqual([
+        ["property: ran 5 of 5 values (time limit 60000 ms)"],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test("a value that is no positive integer is refused", () => {

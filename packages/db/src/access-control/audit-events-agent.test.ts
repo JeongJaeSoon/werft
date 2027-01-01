@@ -363,6 +363,10 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         own("disable_member", { via: "slack" }),
         own("disconnect_slack_system_app", { via: "slack" }),
         own("unblock_member", { via: "slack" }),
+        own("block_member", { via: "login_provider" }),
+        own("disable_member", { via: "login_provider" }),
+        own("enable_member", { via: "login_provider" }),
+        own("unblock_member", { via: "login_provider" }),
         own("set_primary_owner", { via: "upgrade" }),
         own("add_team_member", { reason_code: "team_without_manager" }),
         own("set_team_member_role", { reason_code: "team_without_manager" }),
@@ -378,13 +382,12 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     test.each(
       named([
         own("append_message"),
-        own("block_member", { via: "login_provider" }),
         own("close"),
         own("connect_monitoring", { from_environment: false }),
         own("delete_slack_app"),
-        own("disable_member", { via: "login_provider" }),
+        own("disable_member", { via: "manager" }),
         own("disconnect_slack_system_app"),
-        own("enable_member", { via: "login_provider" }),
+        own("enable_member"),
         own("interject_look_around"),
         own("interrupt"),
         own("issue_password_reset", { by: "operator_cli" }),
@@ -409,6 +412,112 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     )("%s does not say", async (_, one) => {
       expect(await marked(one)).toBeUndefined();
     });
+  });
+
+  test("a member turned off or on at another service's word says whose, in rows from before the service's name was kept too; the list, the count and the filter by person agree", async () => {
+    const ownerId = await workspace();
+    const reader = createPostgresAuditLogReader(db);
+    const person = randomUUID();
+    const turned = (
+      operation: string,
+      result: Record<string, unknown>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { user_id: person, workspace_id: ownerId },
+        result,
+        actor,
+      });
+    const company = { via: "login_provider", provider_id: randomUUID() };
+    const causes = new Map([
+      [
+        await turned("disable_member", { via: "slack" }),
+        { kind: "slack", name: null },
+      ],
+      [
+        await turned("enable_member", { ...company, provider_name: "Okta" }),
+        { kind: "login_provider", name: "Okta" },
+      ],
+      [
+        await turned("block_member", company),
+        { kind: "login_provider", name: null },
+      ],
+      // Nobody else's word: a person's own act, and the platform's upgrade.
+      [
+        await turned(
+          "disable_member",
+          { via: "slack" },
+          {
+            principal: { kind: "user", id: person },
+            actor_user_id: person,
+            agent_id: null,
+          },
+        ),
+        undefined,
+      ],
+      [await turned("set_primary_owner", { via: "upgrade" }), undefined],
+    ] as const);
+    const { items } = await reader.page(ownerId, {}, undefined, 10);
+    expect(new Map(items.map(({ id, cause }) => [id, cause]))).toEqual(causes);
+    expect((await reader.count(ownerId, {}, 10)).receipt).toBe(causes.size);
+    // Whose account it was did not do it.
+    const own = { actor_user_id: person };
+    const theirs = await reader.page(ownerId, own, undefined, 10);
+    expect(theirs.items.map(({ cause }) => cause)).toEqual([undefined]);
+    expect((await reader.count(ownerId, own, 10)).receipt).toBe(1);
+  });
+
+  test("a receipt of a request that was authorized again names the first one of it, and no other receipt names any", async () => {
+    const [ownerId, other] = [await workspace(), await workspace()];
+    const sessionId = randomUUID();
+    const exchange = randomUUID();
+    const start = Date.now() - 60 * 60_000;
+    const call = (
+      second: number,
+      exchangeId?: string,
+      over: { owner?: string; session?: string } = {},
+    ) =>
+      receipt(over.owner ?? ownerId, {
+        operation: "call_mcp",
+        status: "accepted",
+        targetRef: {
+          session_id: over.session ?? sessionId,
+          turn_id: "1",
+          request_id: null,
+        },
+        result: {
+          server_id: "linear",
+          tool: "create_issue",
+          ...(exchangeId && { exchange_id: exchangeId }),
+        },
+        createdAt: new Date(start + second * 1000),
+      });
+    // Before the first one, and another workspace's or session's.
+    await call(1, exchange, { owner: other });
+    const elsewhere = await call(2, exchange, { session: randomUUID() });
+    const first = await call(10, exchange);
+    const again = await call(20, exchange);
+    const third = await call(70, exchange);
+    const alike = await call(30, randomUUID());
+    const old = [await call(40), await call(50)];
+    const { items } = await createPostgresAuditLogReader(db).page(
+      ownerId,
+      {},
+      undefined,
+      20,
+    );
+    const named = new Map(items.map((row) => [row.id, row.recheck_of]));
+    expect(named).toEqual(
+      new Map<string, string | undefined>([
+        [elsewhere, undefined],
+        [first, undefined],
+        [again, first],
+        [third, first],
+        [alike, undefined],
+        ...old.map((id) => [id, undefined] as const),
+      ]),
+    );
   });
 
   const byAgent = (agentId: string) => ({

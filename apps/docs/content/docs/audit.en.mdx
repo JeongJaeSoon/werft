@@ -11,10 +11,13 @@ Filter by period, kind, person and agent in the console's **Audit log**. Click a
 
 - It shows refusals, management actions, approvals and Slack input. To include ordinary reads and messages, add `include_ordinary_allows=true` to the API call. Reads are grouped into one row an hour with a count.
 - A record that only Werft writes, and no person or operator, has "Werft" as who did it. What a command on the server did has "Server operator". Where the record does not tell, it says "Unknown". What a check of a skill repository changed is by the person who asked for the check (**Check now**, a changed ref, a skill turned on), and by "Werft" when a push or the daily check changed it.
+- When a member changed by itself because their account was deactivated or activated again in Slack or the company's sign-in service, "Werft" did it too. "Slack" or the name of that service stands under the action, and the row's details give the cause.
+- What an agent you cannot see did has "An agent you cannot see" as who did it. Its name and ID are not in the exported file either, and filtering by that ID finds nothing.
+- "Same request, checked again" marks a row written because no answer came for a request going out of a session and Werft checked the same request again. It is not another request. In the exported file, `recheck_of` is the `id` of the earlier row.
 - Consecutive reads by one person, and consecutive rows that are the same in everything, fold into one row with the first and last time. Refusals, failures and anything done with a reason on record stay apart.
 - "(name not shown)" beside a target means the target was deleted or you cannot see it.
 - Even with the list open to you, [the content of one record](/integrations/github-work#receipts) is read only by people who can see the session or setting it is about.
-- When someone connects or disconnects an MCP server or a Slack or GitHub account of their own, the list shows only who did what and when. It does not name the server or the outside account, and only that person reads the content of the record.
+- When someone connects or disconnects an MCP server or a Slack or GitHub account of their own, the list shows only who did what and when. It does not name the server or the outside account, and only that person reads the content of the record. A row of a tool a session called names the server and the tool, even when it was called with a personal account.
 - If the last line of an exported NDJSON file is not `{"kind":"end","rows":N}`, the file is incomplete. Continue from the `cursor` of the last line you received.
 - Records show for 90 days by default. The primary owner can set 30 to 3650 days. After that they only leave the screen and stay in the database. To let your company's SIEM read them, keep [a copy in a bucket](/run-server/self-hosting/reference/storage#감사-기록의-사본).
 - Rows of the audit log cannot be edited. While records cannot be written, requests are refused too (`503`).

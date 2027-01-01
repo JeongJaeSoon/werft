@@ -69,6 +69,12 @@ export const egressRequestSchema = z.object({
   bytes_sent: z.number().int().nonnegative().nullable(),
   bytes_received: z.number().int().nonnegative().nullable(),
   end_reason: z.enum(EGRESS_REQUEST_END_REASONS).nullable(),
+  recheck_of: z
+    .uuid()
+    .optional()
+    .describe(
+      "The first line of the same request, on a line written because its permission was asked for again after the answer was lost. Left out otherwise, and on lines from before it was kept.",
+    ),
 });
 
 export const listEgressRequestsQuerySchema = paginationQuerySchema.extend({
@@ -105,6 +111,7 @@ export const egressRequestUnseenSchema = z.object({
   connection_name: z.string().nullable(),
   host: z.string(),
   port: z.number().int().min(1).max(65535),
+  /** One whose permission was asked for again counts once, as below. */
   requests: z.number().int().min(1),
   /**
    * Answered 400 or higher, cut for an echoed key, or cut off or not reached

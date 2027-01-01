@@ -113,6 +113,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
+| `notices` | Wache | contracts | 한 사람에게 가는 알림의 정의: 사실, 세 언어의 글, 할 일, 아이콘, 여는 곳. 받을 사람을 정하고 보내는 코드와 표와 store, route는 `surface`에 있음. 자세한 것은 [slack-notices.md](slack-notices.md#한-사람에게-가는-알림) |
 | `inbound` | Wache | platform · db | 이벤트 박스의 공용 칸. 바깥에서 에이전트로 온 일과 그 결말을 남기는 표와 store. 낱말은 `waits`의 것을 쓴다 |
 | `routines` | Wache | contracts · platform · db · route | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). GitHub를 읽어 일이 생겼는지 보는 돌기(API 복제본)와, 생긴 일을 판정해 세션에 turn을 세우는 돌기(reconciler). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |

@@ -319,6 +319,9 @@ function Lines({
             const level =
               line.connection_id === null ? null : t(LEVEL[line.key_level]);
             const request = requestText(line);
+            const recheck = line.recheck_of
+              ? t("secrets.requests.recheck")
+              : null;
             const requester = line.requester_name ?? t("secrets.unknownPerson");
             return (
               <TableRow key={line.id}>
@@ -326,7 +329,14 @@ function Lines({
                   className="py-2 whitespace-normal"
                   summary={
                     <span className="wrap-anywhere whitespace-normal">
-                      {[agents && agent, secret, level, request, requester]
+                      {[
+                        agents && agent,
+                        secret,
+                        level,
+                        request,
+                        recheck,
+                        requester,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
@@ -345,6 +355,11 @@ function Lines({
                 </TableCell>
                 <TableCell className="py-2 whitespace-normal">
                   <Code className="wrap-anywhere">{request}</Code>
+                  {recheck === null ? null : (
+                    <span className="block text-caption text-muted-foreground">
+                      {recheck}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell className="py-2 whitespace-normal" keepOnPhone>
                   <Result line={line} />

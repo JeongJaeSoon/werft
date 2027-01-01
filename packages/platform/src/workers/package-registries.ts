@@ -1,4 +1,5 @@
 import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
+import type { ProxyAsks } from "./private-upstream.ts";
 
 /**
  * The public registries the egress proxy's packages route reaches, by the
@@ -70,6 +71,17 @@ export const GITHUB_PACKAGE_REGISTRIES = {
 export type PackageRegistry =
   | keyof typeof PUBLIC_PACKAGE_REGISTRIES
   | keyof typeof GITHUB_PACKAGE_REGISTRIES;
+
+/** A proxy asking about one package fetch, the first time or again. */
+export type PackageFetchAsked = ProxyAsks & {
+  token: string;
+  registry: PackageRegistry;
+  /** Path and query below the registry; required for GitHub's. */
+  path?: string | undefined;
+  regrant?: boolean | undefined;
+  /** The proxy's id for the fetch, the same while it asks again. */
+  exchangeId?: string | undefined;
+};
 
 export const PACKAGE_REGISTRY_NAMES = [
   ...Object.keys(PUBLIC_PACKAGE_REGISTRIES),
