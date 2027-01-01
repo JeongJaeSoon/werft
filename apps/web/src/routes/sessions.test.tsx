@@ -8303,16 +8303,6 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("저장 시각 딱지가 없는 옛 서버의 세션은 버전 번호를 대신 보이지 않고 릴리스 자리를 비운다", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}?tab=info`,
-      withSession({ agent: { ...AGENT, settings_label: null } }),
-    );
-    const { piece } = await agentPiece();
-    expect(piece.textContent).toBe("Release helper");
-    expect(settings()).toBeNull();
-  });
-
   // Why the active settings were not applied stands in for "not active".
   test.each([
     ["engine_changed", "엔진이 다름"],
@@ -8476,7 +8466,7 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("라벨이 없으면 릴리스를 그리지 않는다", async () => {
+  test("라벨이 없는 옛 서버의 세션은 릴리스를 그리지 않는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
       withSession({ agent: { ...AGENT, settings_label: null } }),
