@@ -59,9 +59,12 @@ function skillsOf(guide: RepositoryGuide, room: number): string | undefined {
         ? []
         : [
             "Not handed to you, so say so when one is asked for:",
-            ...skillsLeftOut.map(
-              ({ name, because }) => `- ${name}: ${because}`,
-            ),
+            ...skillsLeftOut
+              .slice(0, LEFT_OUT_SHOWN)
+              .map(({ name, because }) => `- ${name}: ${because}`),
+            ...(skillsLeftOut.length > LEFT_OUT_SHOWN
+              ? [`- and ${skillsLeftOut.length - LEFT_OUT_SHOWN} more`]
+              : []),
           ]),
     ].join("\n");
   const whole = written(DESCRIPTION_MAX);
@@ -73,6 +76,7 @@ function skillsOf(guide: RepositoryGuide, room: number): string | undefined {
   );
 }
 const DESCRIPTION_MAX = 1_024;
+const LEFT_OUT_SHOWN = 20;
 
 /** Every text that fits beside the others, the shortest first; of the rest, where to read it. */
 function instructionsWithin(
@@ -96,11 +100,16 @@ function instructionsWithin(
   return guides.flatMap((guide) => shown.get(guide) ?? []);
 }
 
+export type GuideTexts = {
+  instructions: string | undefined;
+  skills: string | undefined;
+};
+
 /** The guides' two texts, each to go in a hook of its own. */
 export function guideTexts(
   guides: readonly RepositoryGuide[],
   room: number = HOOK_TEXT_MAX,
-): { instructions: string | undefined; skills: string | undefined } {
+): GuideTexts {
   const files = instructionsWithin(guides, room - HOW_TO_FOLLOW.length - 2);
   const lists = guides.flatMap(
     (guide) => skillsOf(guide, listRoom(guides)) ?? [],
@@ -133,39 +142,87 @@ export function guidesPrompt(
 }
 
 /**
- * Ahead of a resumed run's first input. The engine replays the prompt it
- * recorded, which may hold none of these or earlier ones. The session's own
- * instruction file goes by `instructionsChangedNotice`, so a run told of no
- * change is not sent it again.
+ * For a resumed run's first input. The engine replays the prompt it recorded,
+ * which may hold none of these or earlier ones. The session's own instruction
+ * file is among them only when it `changed`: a run told of no change is not
+ * sent it again.
  */
-export function guidesResumed(guides: readonly RepositoryGuide[]): string {
-  const told = joined(
-    guideTexts(guides.map((g) => (g.own ? { ...g, instructions: null } : g))),
-  );
+export function guidesResumed(
+  guides: readonly RepositoryGuide[],
+  changed: boolean,
+): GuideTexts {
   const names = guides.map(at).join(", ");
-  const gone =
-    "The instruction file and skills you were given before of any other repository no longer apply: do not follow them.";
-  if (guides.length === 0) {
-    return `This session has no repository now. ${gone}`;
-  }
-  return [
-    `The repositories of this session now: ${names}. ${gone}`,
-    told === undefined
-      ? "These have no skills now."
-      : `This replaces what you were given of these before. One that is not named below has no skills now.\n\n${told}`,
+  const now =
+    guides.length === 0
+      ? "This session has no repository now."
+      : `The repositories of this session now: ${names}.`;
+  const own = changed ? guides.find((guide) => guide.own) : undefined;
+  const hasSkills = guideTexts(guides).skills !== undefined;
+  const head = [
+    `${now} The instruction file and skills you were given before of any other repository no longer apply: do not follow them.`,
+    ...(own === undefined
+      ? []
+      : [
+          instructionsOf(own) === undefined
+            ? `The instruction file of ${at(own)} was removed. Disregard the one you were given before.`
+            : `The instruction file of ${at(own)} changed. What is said of it below replaces the one you were given before.`,
+        ]),
+    ...(guides.length === 0
+      ? []
+      : [
+          hasSkills
+            ? "The list of skills you are given now replaces what you were given of these repositories before. One it does not name has no skills now."
+            : "These have no skills now.",
+        ]),
   ].join("\n\n");
+  const { instructions, skills } = guideTexts(
+    guides.map((g) => (g.own && !changed ? { ...g, instructions: null } : g)),
+    HOOK_TEXT_MAX - head.length - 2,
+  );
+  return {
+    instructions:
+      instructions === undefined ? head : `${head}\n\n${instructions}`,
+    skills,
+  };
 }
 
-const joined = ({ instructions, skills }: ReturnType<typeof guideTexts>) =>
+const joined = ({ instructions, skills }: GuideTexts) =>
   instructions === undefined && skills === undefined
     ? undefined
     : [instructions, skills].filter((part) => part !== undefined).join("\n\n");
 
 /**
+ * Hands over texts with a run's first input. What a repository wrote goes by
+ * a hook and never beside a person's words in their message: a hook's text
+ * the engine marks as the system's, and escapes what would end that mark.
+ */
+export function firstInputHooks(texts: readonly (string | undefined)[]) {
+  return {
+    hooks: texts
+      .filter((text) => text !== undefined)
+      .map((text) => {
+        let told = false;
+        return async () => {
+          if (told) return {};
+          told = true;
+          return {
+            hookSpecificOutput: {
+              hookEventName: "UserPromptSubmit" as const,
+              additionalContext: text,
+            },
+          };
+        };
+      }),
+  };
+}
+
+/**
  * The hooks that hand over what came after the start. Two callbacks each, as
  * the engine measures each one's text by itself. Once the conversation is
  * compacted the engine carries this run's system prompt again, so only what
- * was attached since is missing.
+ * was attached since is missing. A subagent has a prompt of its own, so it is
+ * handed every repository's as it starts, but for the skills only a person
+ * calls: no person speaks to it.
  */
 export function guideHooks(
   read: () => readonly RepositoryGuide[],
@@ -204,8 +261,25 @@ export function guideHooks(
           },
         };
   };
+  const delegated = (part: Part) => async () => {
+    const text = guideTexts(
+      read().map((guide) => ({
+        ...guide,
+        skills: guide.skills.filter(({ description }) => description !== null),
+      })),
+    )[part];
+    return text === undefined
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: "SubagentStart" as const,
+            additionalContext: text,
+          },
+        };
+  };
   return {
     PostToolUse: { matcher: attachTool, hooks: parts.map(attached) },
     SessionStart: { matcher: "compact", hooks: parts.map(compacted) },
+    SubagentStart: { hooks: parts.map(delegated) },
   };
 }

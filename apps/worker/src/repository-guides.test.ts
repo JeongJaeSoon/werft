@@ -247,6 +247,109 @@ test("what cannot be handed over is named with its reason, and the rest is there
   });
 });
 
+test("a heading that is no YAML is read all the same, a quoted key and one with a space before its colon too", async () => {
+  const people = "disable-model-invocation";
+  const guide = await guideOf({
+    ".claude/skills/a/SKILL.md": skill(`description: a: b\n"${people}": true`),
+    ".claude/skills/b/SKILL.md": skill(`description: a: b\n${people} : true`),
+    ".claude/skills/c/SKILL.md": skill(`description: a: b\n'${people}': false`),
+  });
+  expect(
+    guide.skills.map(({ name, description }) => [name, description]),
+  ).toEqual([
+    ["a", null],
+    ["b", null],
+    ["c", "a: b"],
+  ]);
+});
+
+test("the worker's other work goes on while headings of any shape are read", async () => {
+  const size = 250_000;
+  const fill = (text: string) => text.repeat(size / text.length);
+  const broken = "x: y: z\ndescription: d";
+  const heads = {
+    spaces: `${broken}${fill(" ")}e`,
+    tabs: `${broken}${fill("\t")}e`,
+    colons: `${broken}\n${fill(": ")}`,
+    words: `${broken}\n${fill("a")}`,
+    keys: `${broken}\n${fill("a: b\n")}`,
+    dashes: `${broken}\n${fill("---  \t x\n")}`,
+    yaml: `description: d${fill(" ")}e`,
+  };
+  const at = await commit(
+    Object.fromEntries(
+      Object.entries(heads).map(([name, head]) => [
+        `.claude/skills/${name}/SKILL.md`,
+        skill(head),
+      ]),
+    ),
+  );
+  let longest = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  const all = guides();
+  await all.take(
+    { id: "web", url: "/srv/web", own: true, registered: [] },
+    { commit: at },
+    new AbortController().signal,
+  );
+  await Bun.sleep(10);
+  clearInterval(beat);
+  // One such line took the pattern of old longer than a lease lasts.
+  expect(longest).toBeLessThan(2_000);
+  expect(all.all()[0]?.skills).toHaveLength(Object.keys(heads).length);
+}, 60_000);
+
+test("a repository that takes too long to read names what was left, and hands over the rest", async () => {
+  const files: Files = {
+    "AGENTS.md": "web rules\n",
+    "tools/one/SKILL.md": skill("description: d"),
+    ".claude/skills/here/SKILL.md": skill("description: here"),
+  };
+  for (let at = 0; at < 200; at += 1) {
+    files[`.claude/skills/l${at}`] = { link: "../../tools/one" };
+  }
+  const at = await commit(files);
+  const all = repositoryGuides({
+    home: isolated.home,
+    root: isolated.workspace,
+    instructionFiles: ["AGENTS.md"],
+    withinMs: 2_000,
+  });
+  const began = performance.now();
+  await all.take(
+    { id: "web", url: "/srv/web", own: true, registered: [] },
+    { commit: at },
+    new AbortController().signal,
+  );
+  expect(performance.now() - began).toBeLessThan(4_000);
+  const [guide] = all.all();
+  expect(guide?.instructions).toMatchObject({ text: "web rules\n" });
+  expect(guide?.skills.map(({ name }) => name)).toContain("here");
+  expect(guide?.skillsLeftOut.length).toBeGreaterThan(0);
+  expect(new Set(guide?.skillsLeftOut.map(({ because }) => because))).toEqual(
+    new Set(["there was no time left to read it"]),
+  );
+}, 60_000);
+
+test("the commit is read as it was made, whatever the session put in its place", async () => {
+  const real = await commit({ "AGENTS.md": "main rules" });
+  await git(isolated.workspace, "switch", "--quiet", "-c", "pr");
+  await writeFile(join(isolated.workspace, "AGENTS.md"), "pr rules");
+  const pr = await commit({});
+  await git(isolated.workspace, "replace", real, pr);
+  const all = guides();
+  await all.take(
+    { id: "web", url: "/srv/web", own: true, registered: [] },
+    { commit: real },
+    new AbortController().signal,
+  );
+  expect(all.all()[0]?.instructions).toMatchObject({ text: "main rules" });
+}, 30_000);
+
 test("of two skills in folders of one name, the one in .claude/skills is taken", async () => {
   const guide = await guideOf({
     ".agents/skills/deploy/SKILL.md": skill("description: of agents"),

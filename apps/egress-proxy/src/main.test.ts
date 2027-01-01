@@ -9,6 +9,9 @@ import { startEgressProxy } from "./proxy.ts";
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
 
+/** What the proxy asks for as it starts; 204 where the API has none yet. */
+const LISTS = ["/package-advisories", "/tool-versions"];
+
 const cleanups: Array<() => void> = [];
 // Newest first, and waited for: a reporter's last word goes to its own
 // authorizer before that closes, never to the next test's on the same port.
@@ -44,7 +47,7 @@ test("an upstream on credential lists left set is refused by its route without a
     async fetch(request) {
       if (request.headers.get("authorization") !== `Bearer ${AUTHORIZER_TOKEN}`)
         return new Response("no", { status: 401 });
-      if (new URL(request.url).pathname === "/package-advisories")
+      if (LISTS.includes(new URL(request.url).pathname))
         return new Response(null, { status: 204 });
       // A billed call waits for the exchange ledger to open it.
       if (new URL(request.url).pathname === "/exchanges")
@@ -242,7 +245,7 @@ test("a proxy waiting for its calls still says its addresses, and says it stoppe
         said.push(body.stopped === true);
         return new Response(null, { status: 204 });
       }
-      if (new URL(request.url).pathname === "/package-advisories")
+      if (LISTS.includes(new URL(request.url).pathname))
         return new Response(null, { status: 204 });
       asked.resolve();
       await answer.promise;
@@ -310,6 +313,60 @@ test("a proxy waiting for its calls still says its addresses, and says it stoppe
   expect(said.at(-1)).toBe(true);
   expect(rechecking).toBe(false);
 });
+
+// During an upgrade a new proxy runs beside the release before's API.
+test.each([
+  ["has no such path", () => new Response("no", { status: 404 })],
+  ["answers it with something else", () => Response.json({ state: "open" })],
+  ["fails on it", () => new Response("no", { status: 500 })],
+  ["never answers it", () => new Promise<Response>(() => {})],
+])(
+  "the proxy works with an API that %s when asked for the tool versions",
+  async (_, answer) => {
+    let asked = 0;
+    const authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/tool-versions") {
+          asked += 1;
+          return answer();
+        }
+        return pathname.endsWith("/messages") || request.method === "POST"
+          ? new Response("no", { status: 401 })
+          : new Response(null, { status: 204 });
+      },
+    });
+    cleanups.push(() => authorizer.stop(true));
+    const credentialPort = freePort();
+    const server = await main({
+      WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
+      EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+      EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+      EGRESS_CREDENTIAL_PORT: String(credentialPort),
+      EGRESS_PROXY_HOST: "127.0.0.1",
+      EGRESS_PROXY_PORT: String(freePort()),
+      LOG_LEVEL: "error",
+    });
+    cleanups.push(() => server.stop());
+    const deadline = Date.now() + 3_000;
+    while (asked === 0) {
+      if (Date.now() > deadline) throw new Error("not asked in 3s");
+      await Bun.sleep(5);
+    }
+    await Bun.sleep(20);
+    const base = `http://127.0.0.1:${credentialPort}`;
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
+    // Judged by the API, as every call is.
+    const call = await fetch(`${base}/provider/v1/messages`, {
+      method: "POST",
+      headers: { "x-api-key": WORKER_TOKEN },
+      body: "{}",
+    });
+    expect(call.status).toBe(401);
+  },
+);
 
 test("--drain-seconds sets how long a stop waits, and takes no other value", () => {
   expect(drainCapOf([])).toBeUndefined();

@@ -351,17 +351,18 @@ export function changedVersion(
 }
 
 /**
- * Whether `next` lost more than half of the versions of a tool, which is how
- * a source that failed looks. A handful may come and go.
+ * Every version either list holds, for two that `changedVersion` finds no
+ * difference in. One that was held is never forgotten: gone from a list and
+ * back in a later one, it would otherwise be free to be something else.
  */
-export function lostVersions(
+export function joinedVersions(
   held: ToolVersionList,
   next: ToolVersionList,
-): boolean {
-  const count = (list: ToolVersionList, name: ToolName) =>
-    Object.keys(list.tools[name] ?? {}).length;
-  return (Object.keys(held.tools) as ToolName[]).some(
-    (name) =>
-      count(held, name) >= 4 && count(next, name) * 2 < count(held, name),
-  );
+): ToolVersionList {
+  const tools: ToolVersionList["tools"] = { ...held.tools };
+  for (const name of Object.keys(next.tools) as ToolName[]) {
+    tools[name] = { ...held.tools[name], ...next.tools[name] };
+  }
+  const newer = Date.parse(next.generated_at) > Date.parse(held.generated_at);
+  return { generated_at: (newer ? next : held).generated_at, tools };
 }

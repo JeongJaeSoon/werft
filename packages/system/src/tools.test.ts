@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   changedVersion,
+  joinedVersions,
   type ListedVersion,
-  lostVersions,
   packToolVersions,
   readToolVersions,
   TOOL_VERSION,
@@ -124,11 +124,21 @@ describe("[보안] a newer list", () => {
     expect(changedVersion(listOf("1.0.0"), listOf("1.1.0"))).toBeNull();
   });
 
-  test("lost a tool's versions when more than half are gone, and only then", () => {
-    const held = listOf("1.0.0", "1.1.0", "1.2.0", "1.3.0");
-    expect(lostVersions(held, listOf("1.0.0", "1.1.0"))).toBe(false);
-    expect(lostVersions(held, listOf("1.0.0"))).toBe(true);
-    expect(lostVersions(held, { ...held, tools: {} })).toBe(true);
+  test("holds what the one before it did, with the later of their times", () => {
+    const held = listOf("1.0.0", "1.1.0");
+    const next = {
+      generated_at: "2026-12-21T00:00:00.000Z",
+      tools: { ...listOf("1.1.0", "1.2.0").tools, node: {} },
+    };
+    const both = {
+      generated_at: next.generated_at,
+      tools: { ...listOf("1.0.0", "1.1.0", "1.2.0").tools, node: {} },
+    };
+    expect(joinedVersions(held, next)).toEqual(both);
+    expect(joinedVersions(next, held)).toEqual(both);
+    expect(joinedVersions(held, { ...next, tools: {} }).tools).toEqual(
+      held.tools,
+    );
   });
 });
 

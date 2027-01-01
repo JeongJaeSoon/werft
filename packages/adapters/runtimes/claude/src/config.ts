@@ -209,8 +209,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   /**
    * A resume whose `repositoryClaudeMd` differs from the one the session
    * started with. The engine replays the system prompt it recorded
-   * (`snapshot`), so the new text reaches it only as `instructionsChangedNotice`
-   * ahead of the first input.
+   * (`snapshot`), so the new text reaches it only as `resumeTexts` with the
+   * first input.
    */
   instructionsChanged?: true;
   settingSources?: [] | ["project"];

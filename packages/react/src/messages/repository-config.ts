@@ -37,6 +37,7 @@ export const repositoryConfigKo = {
     "{file}의 {name}: 여러 버전 가운데 첫 번째만 씁니다",
   "session.event.toolSkipped.not_listed":
     "{file}의 {name}: Werft가 설치하는 도구가 아닙니다",
+  "session.event.toolMore": "그 밖에 쓰지 않는 도구 버전 {count}개",
   "session.event.commandsGiven":
     "{repository} 설정 파일의 명령을 에이전트에게 건넸습니다.",
   "session.event.commandResult.succeeded": "{repository}의 명령이 끝났습니다.",
@@ -96,6 +97,7 @@ export const repositoryConfigEn: Record<
     "{name} in {file}: only the first of several versions is used",
   "session.event.toolSkipped.not_listed":
     "{name} in {file} is not a tool Werft installs",
+  "session.event.toolMore": "Other tool versions not used: {count}",
   "session.event.commandsGiven":
     "Werft gave the agent the commands in the configuration of {repository}.",
   "session.event.commandResult.succeeded":
@@ -155,6 +157,7 @@ export const repositoryConfigJa: Record<
     "{file} の {name}: 複数のバージョンのうち最初のものだけを使います",
   "session.event.toolSkipped.not_listed":
     "{file} の {name}: Werft がインストールするツールではありません",
+  "session.event.toolMore": "ほかに使わないツールのバージョン: {count} 件",
   "session.event.commandsGiven":
     "{repository} の設定ファイルのコマンドをエージェントに渡しました。",
   "session.event.commandResult.succeeded":

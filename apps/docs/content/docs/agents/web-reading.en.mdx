@@ -69,7 +69,7 @@ In the same section a workspace owner can pick an **Allow list** or a **Block li
 
 ## Public package registries [#package-registries]
 
-The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. The [tool versions](/sessions/repository-config#tool-versions) a repository names are fetched under this setting too. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused.
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. The [tool versions](/sessions/repository-config#tool-versions) a repository names are fetched under this setting too, and only the files on Werft's list of tool versions. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused.
 
 A newly released version is fetched once the set period has passed ([versions that wait](#package-wait)). Files fetched from an address an owner opened directly do not go through these checks.
 

@@ -5,6 +5,7 @@ import {
   TOOL_VERSION,
   type ToolName,
 } from "@werft-ai/system/tools";
+import { repositoryWord } from "../repository-word.ts";
 import type { Asked, Unread } from "./version-files.ts";
 
 declare const checked: unique symbol;
@@ -32,12 +33,8 @@ export const FILES_IN_ORDER = [
 
 const isVersion = (text: string): text is Version => TOOL_VERSION.test(text);
 
-/** What a person wrote, short enough to be shown. */
-const shown = (text: string) =>
-  text
-    .replace(/[\p{C}\s]+/gu, " ")
-    .trim()
-    .slice(0, 64);
+/** What the repository wrote, fit to be shown. */
+const shown = (text: string) => repositoryWord(text, 64);
 
 /**
  * The one version of each tool the repository asks for, the tool and the

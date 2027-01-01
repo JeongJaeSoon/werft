@@ -716,6 +716,7 @@ describe("images.yml supply-chain", () => {
       ".github/scripts/npm-audit.ts",
       ".github/scripts/package-advisories-fetch.sh",
       ".github/scripts/tool-versions-fetch.sh",
+      ".github/scripts/tool-versions-published.sh",
       "apps/worker/Dockerfile",
       ".dockerignore",
       "bun.lock",

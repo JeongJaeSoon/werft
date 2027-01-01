@@ -14,6 +14,7 @@ on:
       - packages/system/src/tools.ts
       - .github/scripts/tool-versions.ts
       - .github/scripts/tool-versions.test.ts
+      - .github/scripts/tool-versions-published.sh
       - .github/workflows/tool-versions.yml
 
 permissions:
@@ -33,24 +34,21 @@ jobs:
     timeout-minutes: 45
     outputs:
       failed: ${{ steps.make.outputs.failed }}
+      # The commit whose list this one was made over; empty for the first.
+      over: ${{ steps.last.outputs.head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
       # The first run has no list before it.
-      - name: The list published last
+      - id: last
+        name: The list published last
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          code="$(curl -sSL --retry 3 --max-time 120 -o previous.gz -w '%{http_code}' \
-            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${BRANCH}/${FILE}")"
-          case "$code" in
-            200) ;;
-            404) rm -f previous.gz ;;
-            *)
-              echo "::error::the list published last could not be read (HTTP ${code})"
-              exit 1
-              ;;
-          esac
+          head="$(.github/scripts/tool-versions-published.sh previous.gz)"
+          echo "head=$head" >>"$GITHUB_OUTPUT"
       - id: make
         name: Make the list
         env:
@@ -81,6 +79,7 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          OVER: ${{ needs.make.outputs.over }}
           MESSAGE: |
             The tool versions Werft sessions may install
 
@@ -88,6 +87,17 @@ jobs:
             publishes, or of a file whose GitHub attestation was verified.
         run: |
           set -o pipefail
+          if ! head="$(gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --jq .object.sha 2>ref.err)"; then
+            if ! grep -q 'HTTP 404' ref.err; then
+              cat ref.err >&2
+              exit 1
+            fi
+            head=""
+          fi
+          if [ "$head" != "$OVER" ]; then
+            echo "::error::the branch is not at the list this one was made over"
+            exit 1
+          fi
           blob="$(base64 -w0 "$FILE" | jq -Rs '{encoding: "base64", content: .}' \
             | gh api "repos/${GH_REPO}/git/blobs" --input - --jq .sha)"
           tree="$(jq -n --arg path "$FILE" --arg sha "$blob" \
@@ -98,7 +108,7 @@ jobs:
               '{message: $message, tree: $tree, parents: $ARGS.positional}' "$@" \
               | gh api "repos/${GH_REPO}/git/commits" --input - --jq .sha
           }
-          if head="$(gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --jq .object.sha 2>ref.err)"; then
+          if [ -n "$head" ]; then
             held="$(gh api "repos/${GH_REPO}/git/commits/${head}" --jq .tree.sha)"
             if [ "$held" = "$tree" ]; then
               echo "nothing new"
@@ -107,13 +117,10 @@ jobs:
             new="$(commit "$head")"
             # Never forced: a branch that moved meanwhile fails this run.
             gh api -X PATCH "repos/${GH_REPO}/git/refs/heads/${BRANCH}" -f sha="$new" --silent
-          elif grep -q 'HTTP 404' ref.err; then
+          else
             new="$(commit)"
             gh api "repos/${GH_REPO}/git/refs" \
               -f ref="refs/heads/${BRANCH}" -f sha="$new" --silent
-          else
-            cat ref.err >&2
-            exit 1
           fi
 
   report:

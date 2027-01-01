@@ -9,9 +9,11 @@ import {
   type CommittedSkill,
   committedSkills,
   gitObjects,
+  NO_TIME_LEFT,
 } from "./committed-skills.ts";
 import { discard } from "./extension-bundles.ts";
 import { messageOf } from "./message-of.ts";
+import { repositoryWord } from "./repository-word.ts";
 import { gitTree, runGit } from "./workspace.ts";
 import type { InstructionsPin } from "./workspace-capture.ts";
 
@@ -26,6 +28,9 @@ export const repositoryGuidesDirectory = (home: string) =>
 /** Made before the engine starts: one told to read a folder looks for it then. */
 export const makeRepositoryGuidesDirectory = (home: string) =>
   mkdirSync(repositoryGuidesDirectory(home), { recursive: true, mode: 0o700 });
+
+/** The first answer waits on it. Most repositories take a tenth of a second. */
+const GUIDE_WITHIN_MS = 10_000;
 
 /** What the session's repositories say to the agent, as each was taken. */
 export interface RepositoryGuides {
@@ -53,17 +58,21 @@ export function repositoryGuides(options: {
   /** The workspace, whose git holds the commits. */
   root: string;
   instructionFiles: readonly string[];
+  withinMs?: number;
 }): RepositoryGuides {
   const { home, root, instructionFiles } = options;
+  const { withinMs = GUIDE_WITHIN_MS } = options;
   const taken = new Map<string, RepositoryGuide>();
   return {
     async take({ id, url, own, registered }, { commit, objects }, signal) {
+      const late = AbortSignal.timeout(withinMs);
       const git = {
         cwd: root,
         network: null,
-        overrides: [],
+        // The commit's own objects, not ones the session put in their place.
+        overrides: [["core.useReplaceRefs", "false"]] as [string, string][],
         redact: (text: string) => text,
-        signal,
+        signal: AbortSignal.any([signal, late]),
         ...(objects && {
           extra: { env: { GIT_ALTERNATE_OBJECT_DIRECTORIES: objects } },
         }),
@@ -75,11 +84,18 @@ export function repositoryGuides(options: {
             signal.throwIfAborted();
             return {
               file: instructionFiles[0] ?? null,
-              found: { kind: "refused" as const, reason: messageOf(error) },
+              found: {
+                kind: "refused" as const,
+                reason: late.aborted ? NO_TIME_LEFT : messageOf(error),
+              },
             };
           },
         ),
-        committedSkills(gitObjects(tree, git), registered),
+        committedSkills(
+          gitObjects(tree, git),
+          registered,
+          AbortSignal.timeout(withinMs / 2),
+        ),
       ]);
       signal.throwIfAborted();
       const folder = join(
@@ -121,11 +137,7 @@ export function repositoryGuides(options: {
   };
 }
 
-const oneLine = (text: string) =>
-  text
-    .replace(/[\p{C}\s]+/gu, " ")
-    .trim()
-    .slice(0, 200);
+const oneLine = (text: string) => repositoryWord(text, 200);
 
 const INSTRUCTIONS = "instructions.md";
 const SKILLS = "skills";

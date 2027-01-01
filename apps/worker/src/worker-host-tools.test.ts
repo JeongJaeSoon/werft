@@ -73,7 +73,7 @@ test("each message asks for its repository's versions, and both the agent and th
       turnStarts: (report) => {
         asked += 1;
         // The same words again are told again.
-        report({ outcomes, note: "node 26.15.1 runs instead." });
+        report({ outcomes, more: 2, note: "node 26.15.1 runs instead." });
       },
       beforeCommand: async () => {},
       stop: () => {
@@ -98,7 +98,7 @@ test("each message asks for its repository's versions, and both the agent and th
       (data as { subtype?: string }).subtype === "tool_versions",
   );
   expect(told.map(({ data }) => data)).toEqual([
-    { type: "system", subtype: "tool_versions", outcomes },
-    { type: "system", subtype: "tool_versions", outcomes },
+    { type: "system", subtype: "tool_versions", outcomes, more: 2 },
+    { type: "system", subtype: "tool_versions", outcomes, more: 2 },
   ] as never);
 });

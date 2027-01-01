@@ -69,7 +69,7 @@ description: "エージェントが Web ページを読み、Web を検索し、
 
 ## 公開パッケージレジストリ [#package-registries]
 
-オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。リポジトリに書かれた[ツールのバージョン](/sessions/repository-config#tool-versions)も、これがオンのときに取得します。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。
+オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。リポジトリに書かれた[ツールのバージョン](/sessions/repository-config#tool-versions)も、これがオンのときに取得し、取得するのは Werft のツールバージョン一覧にあるファイルだけです。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。
 
 公開されたばかりの版は、決めた期間が過ぎてから取得できます（[待つ版](#package-wait)）。オーナーが直接開いたアドレスから取得するファイルは、この検査を通りません。
 

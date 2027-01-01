@@ -231,14 +231,19 @@ describe("[보안] a tool's file", () => {
 });
 
 describe("the tool version list in use", () => {
-  async function source(bundled: ToolVersionList, served: ToolVersionList) {
+  /** What is in use once the server answered each of `served`, in turn. */
+  async function source(
+    bundled: ToolVersionList,
+    ...served: ToolVersionList[]
+  ) {
     const folder = await mkdtemp(join(tmpdir(), "tool-versions-"));
     const path = join(folder, "list.gz");
     await Bun.write(path, packToolVersions(bundled));
     let asked = 0;
     const server = startFakeEgressAuthorizer(() => {
+      const now = served[Math.min(asked, served.length - 1)];
       asked += 1;
-      return new Response(packToolVersions(served));
+      return new Response(now && packToolVersions(now));
     });
     const started = await startToolVersionSource({
       authorizerUrl: server.url,
@@ -251,7 +256,7 @@ describe("the tool version list in use", () => {
     stops.push(started.stop, server.stop, () =>
       rm(folder, { recursive: true }),
     );
-    while (asked < 3) await Bun.sleep(5);
+    while (asked < served.length + 2) await Bun.sleep(5);
     return started.current();
   }
   const later = (tools: ToolVersionList["tools"]): ToolVersionList => ({
@@ -274,5 +279,29 @@ describe("the tool version list in use", () => {
     const changed = { ...node, files: { "linux-x64": file("another") } };
     const next = later({ ...LIST.tools, node: { "22.20.0": changed } });
     expect(await source(LIST, next)).toEqual(LIST);
+  });
+
+  test("[보안] holds a version on through lists that are without it, and takes no other in its place", async () => {
+    if (node === undefined) throw new Error("no node in the list");
+    const second = { ...node, tag: "v24.0.0" };
+    const without = later({ node: { "24.0.0": second } });
+    const held = { ...LIST.tools, node: { "22.20.0": node, "24.0.0": second } };
+    const changed = { ...node, files: { "linux-x64": file("another") } };
+    const back = {
+      generated_at: new Date(
+        Date.parse(without.generated_at) + 1000,
+      ).toISOString(),
+      tools: { node: { "22.20.0": changed, "26.0.0": second } },
+    };
+    expect(await source(LIST, without, back)).toEqual({
+      generated_at: without.generated_at,
+      tools: held,
+    });
+    // And is not stopped by what one of them was without.
+    const on = { ...back, tools: { node: { "26.0.0": second } } };
+    expect(await source(LIST, without, on)).toEqual({
+      generated_at: on.generated_at,
+      tools: { ...held, node: { ...held.node, "26.0.0": second } },
+    });
   });
 });

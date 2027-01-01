@@ -67,8 +67,12 @@ import {
   relayedToolDescriptions,
   unlistedServers,
 } from "./remote-mcp.ts";
-import { guideHooks } from "./repository-guides.ts";
-import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
+import { firstInputHooks, guideHooks } from "./repository-guides.ts";
+import {
+  resumeNotice,
+  resumeTexts,
+  systemPromptAppend,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
@@ -321,7 +325,7 @@ export class ClaudeSdkRuntime {
         : { ...config, sessionStore: mirror.watch(config.sessionStore) },
     );
     const guides = hooks.repositoryGuides?.();
-    const input = new InputStream(resumeNotice(config, guides));
+    const input = new InputStream(resumeNotice(config));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
     const options = buildSdkOptions(
@@ -371,7 +375,18 @@ export class ClaudeSdkRuntime {
     if (hooks.repositoryGuides !== undefined && guides !== undefined) {
       const later = guideHooks(hooks.repositoryGuides, guides, ATTACH_TOOL);
       options.hooks?.PostToolUse?.push(later.PostToolUse);
-      options.hooks = { ...options.hooks, SessionStart: [later.SessionStart] };
+      options.hooks = {
+        ...options.hooks,
+        SessionStart: [later.SessionStart],
+        SubagentStart: [later.SubagentStart],
+      };
+    }
+    const resumed = firstInputHooks(resumeTexts(config, guides));
+    if (resumed.hooks.length > 0) {
+      options.hooks = {
+        ...options.hooks,
+        UserPromptSubmit: [...(options.hooks?.UserPromptSubmit ?? []), resumed],
+      };
     }
     const { autoMode } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;

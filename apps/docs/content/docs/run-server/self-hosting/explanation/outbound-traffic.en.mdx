@@ -69,7 +69,7 @@ With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If
 | Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
 | Public packages | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org` | On for new installs, off for installs upgraded from an earlier version | Turn off "Package downloads" under the agent's **Website access** |
-| [Tool versions](/sessions/repository-config#tool-versions) a repository names | `nodejs.org`, `github.com` and `release-assets.githubusercontent.com` it redirects to, `storage.googleapis.com` that `proxy.golang.org` redirects to. Download only, of the files on Werft's list of tool versions and of Go's files | Same as public packages | Turned off together with public packages |
+| [Tool versions](/sessions/repository-config#tool-versions) a repository names | `nodejs.org`, `github.com` and `release-assets.githubusercontent.com` it redirects to, `storage.googleapis.com` that `proxy.golang.org` redirects to. Nothing else at these addresses can be fetched: only the files on Werft's list of tool versions, and the Go files its mirror redirects to | Same as public packages | Turned off together with public packages |
 | GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the token or the allow list |
 | Container images | `ghcr.io`; Docker Hub for PostgreSQL on Compose | On | Change to an internal mirror |
 

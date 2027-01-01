@@ -186,7 +186,7 @@ test("a session set not to follow its repository's file is given none, at the st
     workspace: { repository: at("web"), additional_repositories: [at("docs")] },
     cloned: sha(),
     fetched: { docs: sha() },
-    attach: { id: "api", commit: sha() },
+    attach: { id: "docs", commit: sha() },
     off: true,
   });
   expect(steps).toEqual(["started"]);

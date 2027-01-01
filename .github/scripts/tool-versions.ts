@@ -322,11 +322,16 @@ export function merged(
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-async function get(url: string, api = false): Promise<Response> {
+async function get(
+  url: string,
+  api = false,
+  method: "GET" | "HEAD" = "GET",
+): Promise<Response> {
   const token = process.env.GH_TOKEN;
   for (let tried = 1; ; tried += 1) {
     try {
       const response = await fetch(url, {
+        method,
         headers:
           api && token !== undefined
             ? { authorization: `Bearer ${token}` }
@@ -417,7 +422,7 @@ async function attested(
   }
 }
 
-async function githubVersions(
+export async function githubVersions(
   name: GitHubTool,
   known: Readonly<Record<string, ListedVersion>>,
   budget: { attested: number },
@@ -494,8 +499,12 @@ async function githubVersions(
   return versions;
 }
 
-/** nodejs.org's own index; a day there is a date, taken to its end. */
-async function nodeVersions(
+/**
+ * nodejs.org's own index; a day there is a date, taken to its end. A version
+ * is as new as the last of its files was put there, which can be days after
+ * that date. One whose files do not say waits until they do.
+ */
+export async function nodeVersions(
   known: Readonly<Record<string, ListedVersion>>,
 ): Promise<Record<string, ListedVersion>> {
   const origin = TOOL_ORIGINS["tools-node"];
@@ -511,13 +520,23 @@ async function nodeVersions(
     if (!has.includes("linux-x64")) return;
     const sums = await text(`${origin}/${tagName}/SHASUMS256.txt`);
     const listed: ListedVersion["files"] = {};
+    let at = Date.parse(`${date}T23:59:59Z`);
     for (const platform of TOOL_PLATFORMS) {
       const file = `node-${tagName}-${platform}.tar.gz`;
       const sha256 = sums === null ? null : sha256In(sums, file);
-      if (sha256 !== null) listed[platform] = { file, sha256 };
+      if (sha256 === null) continue;
+      const { ok, headers } = await get(
+        `${origin}/${tagName}/${file}`,
+        false,
+        "HEAD",
+      );
+      const put = Date.parse(headers.get("last-modified") ?? "");
+      if (!ok || Number.isNaN(put)) return;
+      at = Math.max(at, put);
+      listed[platform] = { file, sha256 };
     }
     versions[version] = {
-      at: new Date(Date.parse(`${date}T23:59:59Z`)).toISOString(),
+      at: new Date(at).toISOString(),
       tag: tagName,
       files: listed,
     };

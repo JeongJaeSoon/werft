@@ -118,6 +118,7 @@ export type TurnEventMessageKey =
   | "session.event.toolImageRuns"
   | "session.event.toolNone"
   | `session.event.toolSkipped.${ToolSkipped}`
+  | "session.event.toolMore"
   | "session.event.commandsGiven"
   | `session.event.commandResult.${WerftConfigFailureReason | "succeeded"}`
   | "session.event.commandResult.refused.reason"
@@ -801,7 +802,14 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     }
     const tools = toolOutcomesOf(data);
     if (tools.length > 0) {
-      return { label, summary: tools.flatMap(toolOutcomeMessages) };
+      const more =
+        typeof data.more === "number" && data.more > 0
+          ? [message("session.event.toolMore", { count: String(data.more) })]
+          : [];
+      return {
+        label,
+        summary: [...tools.flatMap(toolOutcomeMessages), ...more],
+      };
     }
     if (
       data.subtype === "isolation_lowered" &&

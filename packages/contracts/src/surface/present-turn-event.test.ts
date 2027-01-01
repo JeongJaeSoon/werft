@@ -1138,6 +1138,18 @@ describe("presentTurnEvent", () => {
         params: { name: "node 22", file: ".nvmrc" },
       },
     ]);
+    const skipped = { ...of, kind: "skipped", because: "not_listed" };
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "tool_versions",
+          outcomes: [skipped],
+          more: 3,
+        },
+      }).summary.at(-1),
+    ).toEqual({ key: "session.event.toolMore", params: { count: "3" } });
     // A worker ahead of this reader may give a reason it has no words for.
     expect(
       shown({ ...kept, version: null, because: "later" }, null, "x"),

@@ -17,8 +17,9 @@ import {
 } from "@werft-ai/system/package-advisories";
 import {
   changedVersion,
-  lostVersions,
+  joinedVersions,
   MAX_TOOL_VERSIONS_BYTES,
+  packToolVersions,
   TOOL_VERSIONS_FILE,
   type ToolVersionList,
   unpackToolVersions,
@@ -87,8 +88,16 @@ type Kind<List> = {
   maxBytes: number;
   unpack(packed: Uint8Array): List | null;
   madeAt(list: List): string;
-  /** Why `next` may not take the place of `held`; null when it may. */
-  refuses(held: List, next: List): string | null;
+  /** Why a published one may not take the place of `held`; null when it may. */
+  refuses?(held: List, next: List): string | null;
+  /** Of a kind that forgets nothing it held, in use or in the image. */
+  keeps?: {
+    /** What the two disagree in; null when they do not. */
+    differs(held: List, next: List): string | null;
+    /** Both in one. */
+    joined(held: List, next: List): List;
+    pack(list: List): Uint8Array;
+  };
 };
 
 type Deps = {
@@ -128,12 +137,10 @@ export const startToolVersions = (deps: Deps) =>
       maxBytes: MAX_TOOL_VERSIONS_BYTES,
       unpack: unpackToolVersions,
       madeAt: (list) => list.generated_at,
-      refuses(held, next) {
-        const changed = changedVersion(held, next);
-        if (changed !== null) return `it says something else of ${changed}`;
-        return lostVersions(held, next)
-          ? "less than half of a tool's versions in the list in use"
-          : null;
+      keeps: {
+        differs: changedVersion,
+        joined: joinedVersions,
+        pack: packToolVersions,
       },
     },
     deps,
@@ -142,9 +149,9 @@ export const startToolVersions = (deps: Deps) =>
 /**
  * Keeps a list in use: the one this image came with, then the newest
  * published, looked for every six hours. One that cannot be had, cannot be
- * read, is older than the one in use or that `refuses` names a reason against
- * leaves that one in place. `stop` cuts a fetch short, and the next start
- * makes it again.
+ * read, is older than the one in use, that `refuses` names a reason against or
+ * that disagrees with what is kept leaves that one in place. `stop` cuts a
+ * fetch short, and the next start makes it again.
  */
 function startPublishedList<List>(
   kind: Kind<List>,
@@ -156,19 +163,31 @@ function startPublishedList<List>(
   const stopping = new AbortController();
   let bundledSeen = false;
 
+  async function listInUse(): Promise<List | null> {
+    const held = await rows.read(db);
+    return held === null || held === "unchanged"
+      ? null
+      : kind.unpack(held.content);
+  }
+
+  /** Null for a development build, which may come with none. */
+  async function listInImage(): Promise<Uint8Array | null> {
+    const image = Bun.file(deps.bundled ?? kind.bundled);
+    return (await image.exists()) ? image.bytes() : null;
+  }
+
   async function take(
-    content: Uint8Array,
+    given: Uint8Array,
     from: "image" | "published",
   ): Promise<void> {
-    const next = kind.unpack(content);
+    const next = kind.unpack(given);
     if (next === null) throw new Error(`not a ${what}`);
     const generatedAt = new Date(kind.madeAt(next));
+    const inUse =
+      from === "published" || kind.keeps !== undefined
+        ? await listInUse()
+        : null;
     if (from === "published") {
-      const held = await rows.read(db);
-      const inUse =
-        held === null || held === "unchanged"
-          ? null
-          : kind.unpack(held.content);
       // One dated ahead would make every list after it look like an old one.
       if (generatedAt.getTime() > Date.now() + CLOCKS_APART_MS) {
         throw new Error("dated in the future");
@@ -177,9 +196,29 @@ function startPublishedList<List>(
         if (generatedAt < new Date(kind.madeAt(inUse))) {
           throw new Error("older than the list in use");
         }
-        const refused = kind.refuses(inUse, next);
+        const refused = kind.refuses?.(inUse, next) ?? null;
         if (refused !== null) throw new Error(refused);
       }
+    }
+    let content = given;
+    if (kind.keeps !== undefined) {
+      const image = from === "published" ? await listInImage() : null;
+      let all: List = next;
+      for (const held of [image === null ? null : kind.unpack(image), inUse]) {
+        if (held === null) continue;
+        const differs = kind.keeps.differs(held, next);
+        if (differs !== null) {
+          const error = new Error(`it says something else of ${differs}`);
+          if (from === "published") throw error;
+          // Asking again changes nothing of it, and the published list waits.
+          logger.warn(`The image's ${what} not taken; the one held stays`, {
+            error,
+          });
+          return;
+        }
+        all = kind.keeps.joined(held, all);
+      }
+      content = kind.keeps.pack(all);
     }
     const sha256 = createHash("sha256").update(content).digest("hex");
     if (await rows.store(db, { content, sha256, generatedAt })) {
@@ -192,9 +231,8 @@ function startPublishedList<List>(
 
   async function pass(): Promise<void> {
     if (!bundledSeen) {
-      const image = Bun.file(deps.bundled ?? kind.bundled);
-      // A development build may come with none.
-      if (await image.exists()) await take(await image.bytes(), "image");
+      const image = await listInImage();
+      if (image !== null) await take(image, "image");
       bundledSeen = true;
     }
     if (!(await rows.claimFetch(db, EVERY))) return;

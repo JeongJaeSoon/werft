@@ -14,7 +14,7 @@ import {
   packAdvisoryList,
   writeAdvisoryList,
 } from "@werft-ai/system/package-advisories";
-import { packToolVersions } from "@werft-ai/system/tools";
+import { packToolVersions, unpackToolVersions } from "@werft-ai/system/tools";
 import { startFakeEndlessFile } from "@werft-ai/testkit/fakes/endless-file";
 import { startFakeSilentServer } from "@werft-ai/testkit/fakes/silent-server";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -229,10 +229,11 @@ describe("the tool version list", () => {
   const held = tools(2, every);
 
   /** The list in use once `published` was looked at. */
-  async function after(published: () => Uint8Array) {
+  async function after(published: () => Uint8Array, image = held) {
     const { logger, records } = recordingLogger();
     const bundled = join(folder, "tools.gz");
-    await Bun.write(bundled, held);
+    await Bun.write(bundled, image);
+    await db.execute(sql`UPDATE tool_version_list SET tried_at = NULL`);
     const polling = startToolVersions({
       db,
       logger,
@@ -262,16 +263,66 @@ describe("the tool version list", () => {
       "[보안] gives a version it holds another hash",
       () => tools(3, { ...every, "1.0.0": line("1.0.0", "other") }),
     ],
-    [
-      "lost more than half of a tool's versions",
-      () => tools(3, { "1.0.0": line("1.0.0") }),
-    ],
   ])(
     "stays the image's when the published one %s, with one warning",
     async (_, published) => {
       expect(await after(published)).toEqual({ at: DAY(2), warnings: 1 });
     },
   );
+
+  const versionsHeld = async () => {
+    const list = await toolVersions.read(db);
+    if (list === null || list === "unchanged") throw new Error("no list");
+    return unpackToolVersions(list.content)?.tools.just;
+  };
+  const other = line("1.0.0", "other");
+  const { "1.0.0": one, ...rest } = every;
+
+  test("[보안] holds a version on through lists that are without it, and takes no other in its place", async () => {
+    expect(await after(() => tools(3, rest))).toMatchObject({ at: DAY(3) });
+    expect(await versionsHeld()).toEqual(every);
+    // An image that never had it remembers nothing of it: the database does.
+    const without = tools(1, rest);
+    expect(
+      await after(() => tools(4, { ...rest, "1.0.0": other }), without),
+    ).toEqual({ at: DAY(3), warnings: 1 });
+    expect((await versionsHeld())?.["1.0.0"]).toEqual(one);
+  });
+
+  test("goes on to newer ones however many versions each is without", async () => {
+    for (const [at, version] of [
+      [3, "1.1.0"],
+      [4, "1.2.0"],
+      [5, "1.3.0"],
+    ] as const) {
+      expect(
+        await after(() => tools(at, { [version]: line(version) })),
+      ).toEqual({ at: DAY(at), warnings: 0 });
+    }
+    expect(Object.keys((await versionsHeld()) ?? {}).sort()).toEqual(
+      [...all, "1.1.0", "1.2.0", "1.3.0"].sort(),
+    );
+  });
+
+  test("[보안] is not a new image's that says something else than the one in use, with one warning", async () => {
+    const published = () => tools(3, every);
+    await after(published);
+    const image = tools(4, { ...rest, "1.0.0": other });
+    // One of the image's, and one of the published list that it disagrees with.
+    expect(await after(published, image)).toEqual({ at: DAY(3), warnings: 2 });
+    expect(await versionsHeld()).toEqual(every);
+  });
+
+  test("[보안] is held against the image's too, whatever is in use", async () => {
+    await after(() => tools(3, rest), tools(1, rest));
+    // Older than the one in use, so not stored; what it says counts.
+    expect(
+      await after(
+        () => tools(4, { ...rest, "1.0.0": other }),
+        tools(2, { ...rest, "1.0.0": line("1.0.0") }),
+      ),
+    ).toEqual({ at: DAY(3), warnings: 1 });
+  });
 
   test("is looked for beside the advisory list, wherever an installation has that one", () => {
     expect(toolVersionsUrlOf(packageAdvisoriesUrlFromEnv({}))).toBe(

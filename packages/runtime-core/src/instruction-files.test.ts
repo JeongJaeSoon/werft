@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   COMMITTED_INSTRUCTIONS_MAX_BYTES,
   type CommittedTree,
+  committedFolder,
   firstCommittedInstructions,
   namedCommittedInstructions,
 } from "./instruction-files.ts";
@@ -106,6 +107,23 @@ describe("firstCommittedInstructions", () => {
       kind: "refused",
       reason: "it links through too many symlinks",
     });
+  });
+
+  test("links that lead to each other end after a few reads, for a file and for a folder", async () => {
+    const tree = treeOf({
+      "AGENTS.md": { link: "a" },
+      a: { link: "b" },
+      b: { link: "a" },
+      skills: { link: "a/skills" },
+    });
+    const refused = {
+      kind: "refused",
+      reason: "it links through too many symlinks",
+    } as const;
+    expect(await firstCommittedInstructions(tree, FILES)).toEqual(refused);
+    expect(tree.reads.length).toBeLessThan(12);
+    expect(await committedFolder(tree, "skills")).toEqual(refused);
+    expect(tree.reads.length).toBeLessThan(24);
   });
 
   test("a file past the cap is refused before it is read, and a refused file is not passed over", async () => {

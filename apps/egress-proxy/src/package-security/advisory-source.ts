@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/system/package-advisories";
 import {
   changedVersion,
+  joinedVersions,
   MAX_TOOL_VERSIONS_BYTES,
   TOOL_VERSIONS_FILE,
   type ToolVersionList,
@@ -35,8 +36,8 @@ type Kind<List> = {
   maxBytes: number;
   unpack(packed: Uint8Array): List | null;
   madeAt(list: List): string;
-  /** Why `next` is not taken over the one in use; null when it is. */
-  refuses?(held: List, next: List): string | null;
+  /** What is in use once `next` came, of a kind that forgets nothing it held. */
+  joined?(held: List, next: List): List;
 };
 
 type SourceOptions = {
@@ -70,9 +71,10 @@ export const startToolVersionSource = (options: SourceOptions) =>
       maxBytes: MAX_TOOL_VERSIONS_BYTES,
       unpack: unpackToolVersions,
       madeAt: (list) => list.generated_at,
-      refuses(held, next) {
+      joined(held, next) {
         const changed = changedVersion(held, next);
-        return changed && `it says something else of ${changed}`;
+        if (changed === null) return joinedVersions(held, next);
+        throw new Error(`it says something else of ${changed}`);
       },
     },
     options,
@@ -124,13 +126,12 @@ async function startListSource<List>(
     const next = body === null ? null : kind.unpack(body);
     if (next === null) throw new Error("answered no list");
     const age = (list: List) => Date.parse(kind.madeAt(list));
-    if (current !== null) {
-      const refused = kind.refuses?.(current, next) ?? null;
-      if (refused !== null) throw new Error(refused);
-    }
+    const newer = current === null || age(next) > age(current);
+    if (current !== null && kind.joined !== undefined) {
+      current = kind.joined(current, next);
+    } else if (newer) current = next;
     etag = answer.headers.get("etag");
-    if (current !== null && age(next) <= age(current)) return;
-    current = next;
+    if (!newer) return;
     logger.info(`${What} taken`, { generated_at: kind.madeAt(next) });
   }
 

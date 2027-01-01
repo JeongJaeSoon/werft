@@ -111,24 +111,31 @@ export function gitObjects(
   };
 }
 
+export const NO_TIME_LEFT = "there was no time left to read it";
+const reasonOf = (error: unknown, looking: AbortSignal) =>
+  looking.aborted ? NO_TIME_LEFT : messageOf(error);
+
 /**
  * The skills committed in a repository's root, each with the regular files of
  * its folder. Nothing here fails: what cannot be read is named in `leftOut`.
- * One whose folder is among `registered` the session has already.
+ * One whose folder is among `registered` the session has already. Once
+ * `looking` is over no more are looked for, which leaves the time that
+ * `objects` still has for reading those that were found.
  */
 export async function committedSkills(
   objects: Objects,
-  registered: readonly string[] = [],
+  registered: readonly string[],
+  looking: AbortSignal,
 ): Promise<CommittedSkills> {
   const leftOut: CommittedSkills["leftOut"] = [];
   const found = new Map<string, Found>();
   for (const root of SKILL_FOLDERS) {
     try {
-      for (const skill of await skillsUnder(objects, root, leftOut)) {
+      for (const skill of await skillsUnder(objects, root, leftOut, looking)) {
         if (!found.has(skill.folder)) found.set(skill.folder, skill);
       }
     } catch (error) {
-      leftOut.push({ name: root, because: messageOf(error) });
+      leftOut.push({ name: root, because: reasonOf(error, looking) });
     }
   }
   const taken: Found[] = [];
@@ -156,7 +163,7 @@ export async function committedSkills(
       ),
     ]);
   } catch (error) {
-    const because = messageOf(error);
+    const because = reasonOf(error, looking);
     return {
       skills: [],
       leftOut: [
@@ -167,6 +174,8 @@ export async function committedSkills(
   }
   const skills = new Map<string, CommittedSkill>();
   for (const { folder, files } of taken) {
+    // The worker's heartbeat takes its turn between two headings.
+    await Bun.sleep(0);
     const read = files.flatMap(({ object, path, executable }) => {
       const bytes = contents.get(object);
       return bytes === undefined ? [] : [{ path, bytes, executable }];
@@ -198,6 +207,7 @@ async function skillsUnder(
   { tree, list }: Objects,
   root: string,
   leftOut: CommittedSkills["leftOut"],
+  looking: AbortSignal,
 ): Promise<Found[]> {
   const folder = await committedFolder(tree, root);
   if (folder.kind === "absent") return [];
@@ -207,6 +217,16 @@ async function skillsUnder(
   }
   const skills = new Map<string, Blob[]>();
   const linkedTo = new Map<string, string>();
+  const listed = new Map<string, Blob[]>();
+  // A link is a git process for each name on its way, and there can be any
+  // number of links.
+  const inTime: CommittedTree = {
+    ...tree,
+    entry: async (path) => {
+      looking.throwIfAborted();
+      return tree.entry(path);
+    },
+  };
   for (const { path, mode, object, size } of await list(folder.object)) {
     const slash = path.indexOf("/");
     if (slash !== -1) {
@@ -220,19 +240,24 @@ async function skillsUnder(
         leftOut.push({ name, because: "its SKILL.md is a link, not a file" });
       }
     } else if (mode === "120000") {
-      const linked = await committedFolder(tree, `${folder.path}/${path}`);
-      if (linked.kind === "refused") {
-        leftOut.push({ name: path, because: linked.reason });
-      } else if (linked.kind === "folder") {
-        linkedTo.set(path, linked.path);
-        skills.set(
-          path,
-          (await list(linked.object)).flatMap((file) =>
-            file.mode.startsWith("100")
-              ? [blob(file.path, file.mode, file.object, file.size)]
-              : [],
-          ),
-        );
+      try {
+        const linked = await committedFolder(inTime, `${folder.path}/${path}`);
+        if (linked.kind === "refused") {
+          leftOut.push({ name: path, because: linked.reason });
+        } else if (linked.kind === "folder") {
+          linkedTo.set(path, linked.path);
+          const files =
+            listed.get(linked.object) ??
+            (await list(linked.object)).flatMap((file) =>
+              file.mode.startsWith("100")
+                ? [blob(file.path, file.mode, file.object, file.size)]
+                : [],
+            );
+          listed.set(linked.object, files);
+          skills.set(path, files);
+        }
+      } catch (error) {
+        leftOut.push({ name: path, because: reasonOf(error, looking) });
       }
     }
   }
@@ -320,9 +345,14 @@ function keysOf(head: string): Record<string, unknown> {
     }
   } catch {}
   // A description with a colon in it is no YAML, and is written all the same.
-  return Object.fromEntries(
-    [...head.matchAll(/^([\w-]+):[ \t]*(.*?)[ \t]*$/gm)].map(
-      ([, key, value]) => [key, value],
-    ),
-  );
+  // Cut at the colon, not matched: a pattern can go over a long line of
+  // spaces once for each of them.
+  const keys: Record<string, unknown> = {};
+  for (const line of head.split(/\r?\n/)) {
+    const colon = line.indexOf(":");
+    const key = line.slice(0, Math.max(0, colon)).trimEnd();
+    const name = /^(["']?)([\w-]{1,64})\1$/.exec(key)?.[2];
+    if (name !== undefined) keys[name] = line.slice(colon + 1).trim();
+  }
+  return keys;
 }

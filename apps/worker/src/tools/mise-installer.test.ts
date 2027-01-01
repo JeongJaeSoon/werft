@@ -121,6 +121,9 @@ test("[보안] mise is given the one listed file and its hash, and nothing of th
     ["http-python/3.13.9/bin/python3"],
   );
   const got = await made.install("python", "3.13");
+  // It looks for settings of its own no higher than the folder it was given.
+  const given = (await made.kept("environment")).split("\n");
+  expect(given).toContain(`MISE_CEILING_PATHS=${join(folder, "home")}`);
   expect(got).toEqual({
     version: "3.13.9",
     bin: [join(made.root, "installs/http-python/3.13.9/bin")],
