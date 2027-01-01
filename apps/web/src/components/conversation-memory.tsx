@@ -46,6 +46,7 @@ export function ConversationMemoryRow({
   return (
     <>
       <SettingRow
+        danger
         title={t("hiddenConversations.memory")}
         description={t("hiddenConversations.memoryHint")}
         actions={

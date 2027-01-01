@@ -1293,6 +1293,45 @@ describe("chatItems for a repository's commands", () => {
     ).toEqual([["notice", "session.event.commandsStopped"]]);
   });
 
+  test("says what came of the repository's tool versions, once until it changes", () => {
+    const told = (id: string, because: string) =>
+      system(id, {
+        subtype: "tool_versions",
+        outcomes: [
+          {
+            kind: "kept",
+            tool: "node",
+            file: ".nvmrc",
+            asked: "22",
+            version: "26.15.1",
+            because,
+          },
+        ],
+      });
+    expect(
+      shape(
+        chatItems(
+          [
+            told("1", "too_slow"),
+            told("2", "too_slow"),
+            told("3", "no_such_version"),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual([
+      [
+        "notice",
+        "session.event.toolKept.too_slow · session.event.toolImageRuns",
+      ],
+      [
+        "notice",
+        "session.event.toolKept.no_such_version · session.event.toolImageRuns",
+      ],
+    ]);
+  });
+
   test("says when a session starts with other repository settings", () => {
     const reasons = [
       "config_previous",

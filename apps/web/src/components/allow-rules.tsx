@@ -15,6 +15,8 @@ import {
   focusBack,
   formatTableDateTime,
   MoreLink,
+  RowLines,
+  RowListItem,
   RowMenu,
   RowMenuItem,
   SettingRow,
@@ -116,12 +118,11 @@ export function AllowRules({
     const workspaces = place.kind === "agent" && from === "workspace";
     const changes = owns && !workspaces;
     return (
-      <SettingRow
-        key={rule.id}
-        title={
+      <RowListItem key={rule.id} className="flex-nowrap">
+        <RowLines>
           <button
             type="button"
-            className="line-clamp-1 cursor-pointer text-left font-normal wrap-anywhere hover:underline max-md:line-clamp-2"
+            className="line-clamp-1 cursor-pointer self-start text-left text-control wrap-anywhere hover:underline max-md:line-clamp-2"
             onClick={(event) => {
               setOpener(event.currentTarget);
               (changes ? setEditing : setReading)(rule);
@@ -129,50 +130,46 @@ export function AllowRules({
           >
             {rule.text}
           </button>
-        }
-        description={
-          <>
+          <Text as="span" variant="sub">
             {workspaces ? (
               <span className="md:hidden">{t("allowRules.workspace")} · </span>
             ) : null}
             {by(rule)}
-          </>
-        }
-        actions={
-          workspaces ? (
-            <Badge variant="gray" className="max-md:hidden">
-              {t("allowRules.workspace")}
-            </Badge>
-          ) : changes ? (
-            <RowMenu
-              label={t("allowRules.menuOf", { name: rule.text.slice(0, 40) })}
-              disabled={remove.isPending}
-            >
-              {(close) => (
-                <>
-                  <RowMenuItem
-                    onSelect={() => {
-                      setOpener(close());
-                      setEditing(rule);
-                    }}
-                  >
-                    {t("allowRules.edit")}
-                  </RowMenuItem>
-                  <RowMenuItem
-                    tone="danger"
-                    onSelect={() => {
-                      close()?.focus();
-                      deleteRule(rule);
-                    }}
-                  >
-                    {t("allowRules.delete")}
-                  </RowMenuItem>
-                </>
-              )}
-            </RowMenu>
-          ) : undefined
-        }
-      />
+          </Text>
+        </RowLines>
+        {workspaces ? (
+          <Badge variant="gray" className="max-md:hidden">
+            {t("allowRules.workspace")}
+          </Badge>
+        ) : changes ? (
+          <RowMenu
+            label={t("allowRules.menuOf", { name: rule.text.slice(0, 40) })}
+            disabled={remove.isPending}
+          >
+            {(close) => (
+              <>
+                <RowMenuItem
+                  onSelect={() => {
+                    setOpener(close());
+                    setEditing(rule);
+                  }}
+                >
+                  {t("allowRules.edit")}
+                </RowMenuItem>
+                <RowMenuItem
+                  tone="danger"
+                  onSelect={() => {
+                    close()?.focus();
+                    deleteRule(rule);
+                  }}
+                >
+                  {t("allowRules.delete")}
+                </RowMenuItem>
+              </>
+            )}
+          </RowMenu>
+        ) : null}
+      </RowListItem>
     );
   };
 
@@ -207,16 +204,20 @@ export function AllowRules({
           error && !data ? undefined : !data ? (
             <SettingRow title={<Skeleton decorative className="h-5 w-48" />} />
           ) : above.length + own.length === 0 ? (
-            <SettingRow
-              title={t("allowRules.none")}
-              description={
-                owns
-                  ? t("allowRules.noneHint", {
+            <RowListItem>
+              <RowLines>
+                <span className="font-medium text-control">
+                  {t("allowRules.none")}
+                </span>
+                {owns ? (
+                  <Text as="span" variant="sub">
+                    {t("allowRules.noneHint", {
                       example: t("allowRules.example"),
-                    })
-                  : undefined
-              }
-            />
+                    })}
+                  </Text>
+                ) : null}
+              </RowLines>
+            </RowListItem>
           ) : (
             <>
               {above.map((rule) => row(rule, "workspace"))}

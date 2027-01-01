@@ -10,7 +10,7 @@ import {
   LocalDockerBackend,
   networkNameFor,
 } from "@werft-ai/execution-local-docker";
-import type { ExecutionBackend } from "@werft-ai/platform";
+import type { ExecutionBackend, ReclaimOptions } from "@werft-ai/platform";
 import * as platformModule from "@werft-ai/platform";
 import type { PreflightContext } from "./backend.ts";
 import * as backendModule from "./backend.ts";
@@ -160,6 +160,70 @@ describe("the scheduler pass", () => {
       built.mockRestore();
     }
   });
+
+  /**
+   * What `main` takes of a closed session's workspace, two hours old and from
+   * a release that let an installation set the age, where a day was set: by
+   * the reclaim of a preflight that refused admission, or by the pass.
+   */
+  async function takenBy(step: "preflight" | "pass"): Promise<string[]> {
+    const removed: string[] = [];
+    const backend = {
+      listWorkspaces: async () => [
+        {
+          createdAt: new Date(Date.now() - 2 * 3_600_000),
+          id: "volume",
+          sessionId: "closed",
+        },
+      ],
+      removeWorkspace: async (id: string) => {
+        removed.push(id);
+        return { outcome: "removed" };
+      },
+    } as unknown as ExecutionBackend;
+    // Every session is closed, and no other pass runs.
+    const store = {
+      acquirePassLock: async () => ({
+        release: async () => undefined,
+        signal: new AbortController().signal,
+      }),
+      claimWorkspaceReclaim: async () => ({ kind: "unclaimed" }),
+      filterRetainedSessions: async () => [],
+      listPendingWorkspaceReclaims: async () => [],
+    } as unknown as ReclaimOptions["store"];
+    const reclaim = (given: Omit<ReclaimOptions, "backend">) =>
+      platformModule.reclaimWorkspaces({ ...given, backend, store });
+    const spies = [
+      spyOn(dbModule, "createPostgresInstallationConfigStore").mockReturnValue({
+        readAll: async () => ({ workspace_gc_min_age_sec: 86_400 }),
+      } as unknown as dbModule.InstallationConfigStore),
+      spyOn(backendModule, "schedulerBackendFor").mockResolvedValue({
+        backend,
+        preflight: async (context) => {
+          if (step === "preflight") await reclaim(context);
+        },
+      }),
+      spyOn(platformModule, "runScheduler").mockImplementation((given) => {
+        if (step === "preflight") throw new Error("stopped at the pass");
+        return reclaim(given);
+      }),
+    ];
+    try {
+      await main({ ...base, LOG_LEVEL: "error" }).catch((error: Error) => {
+        if (error.message !== "stopped at the pass") throw error;
+      });
+      return removed;
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  }
+
+  test.each(["preflight", "pass"] as const)(
+    "a workspace of a release that set its age stays as long as was set (%s)",
+    async (step) => {
+      expect(await takenBy(step)).toEqual([]);
+    },
+  );
 
   /** The levels a pass is handed under `environment`, with the backend stubbed. */
   async function installedUnder(environment: Record<string, string>) {

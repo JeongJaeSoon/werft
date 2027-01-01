@@ -1927,6 +1927,7 @@ const CLASS_ERROR_CODES = {
   RuntimeMismatch: "RUNTIME_UNAVAILABLE",
   SharedToolsError: "FORBIDDEN",
   SkillSetMismatchError: "EXTENSION_INVALID",
+  ToolUnavailable: "RUNTIME_UNAVAILABLE",
   UnidentifiedComponentError: "EXTENSION_INVALID",
   UnsupportedRuntime: "RUNTIME_UNAVAILABLE",
   WorkspaceClaimError: "WORKSPACE_STORAGE_FAILED",

@@ -710,6 +710,7 @@ describe("images.yml supply-chain", () => {
     });
     expect(taken).toContain("apps/worker/python-requirements.txt");
     expect(taken).toContain("package-advisories-v1.gz");
+    expect(taken).toContain("tool-versions-v1.gz");
     for (const input of [
       ...new Set(taken),
       "scripts/agent-sdk-compat/bun.lock",
@@ -717,6 +718,8 @@ describe("images.yml supply-chain", () => {
       ".github/scripts/image-tools-session.ts",
       ".github/scripts/npm-audit.ts",
       ".github/scripts/package-advisories-fetch.sh",
+      ".github/scripts/tool-versions-fetch.sh",
+      ".github/scripts/tool-versions-published.sh",
       "apps/worker/Dockerfile",
       ".dockerignore",
       "bun.lock",

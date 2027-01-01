@@ -6,7 +6,8 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/workspace/network-access";
+// Folded in [고급], which the address opens.
+const PAGE = "/settings/workspace/network-access#certificates";
 const READ = "/v1/workspace/egress-ca";
 const ROTATE = `${READ}/rotate`;
 const CERTIFICATE =

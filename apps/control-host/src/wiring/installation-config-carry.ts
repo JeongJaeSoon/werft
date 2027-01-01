@@ -1,7 +1,8 @@
 // Migrate runs this after the schema migration and before any role starts, to
 // mark the installation as carried and name the old env variables still set:
 // no role reads any of them. With --before-migrate, run before the migration,
-// it only checks the installation may take this release's schema.
+// it only checks the installation may take this release's schema, and names
+// the saved settings this release no longer has.
 //
 //   bun run apps/control-host/src/wiring/installation-config-carry.ts [--before-migrate]
 import {
@@ -11,6 +12,10 @@ import {
   snapshotCarryBeforeMigrate,
 } from "@werft-ai/db";
 import {
+  mergeSessionArchiving,
+  savedInstallationConfig,
+} from "@werft-ai/db/retired-config";
+import {
   createLogger,
   printError,
   startProcess,
@@ -18,6 +23,7 @@ import {
 import { withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 import { removedSettingsIn } from "./installation-config.ts";
+import { retiredSettingNote, retiredSettingsIn } from "./retired-settings.ts";
 
 /**
  * Stops migrate on an installation that skipped v0.6.15, whose migrate
@@ -48,9 +54,12 @@ export async function migrateStep(
 ): Promise<string[]> {
   if (beforeMigrate) {
     await requireSnapshotCarry(() => snapshotCarryBeforeMigrate(db));
-    return [];
+    return retiredSettingsIn(await savedInstallationConfig(db)).map(
+      retiredSettingNote,
+    );
   }
   await requireSnapshotCarry(() => markSnapshotCarry(db));
+  await mergeSessionArchiving(db);
   return removedSettingsIn(env);
 }
 

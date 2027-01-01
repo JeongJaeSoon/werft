@@ -17,6 +17,28 @@ const ELSEWHERE = packageUnchecked(
 );
 const LFS_ELSEWHERE = "the LFS object is on a host this route does not reach";
 
+/**
+ * The registries that answer a file from another host, by the route's name:
+ * the one place each may send it, over https and once. The grant's list says
+ * nothing of these, nor these of any other registry: an address one of them
+ * may send to stays closed to the rest. Null may send it nowhere.
+ */
+export const REGISTRY_FILES_AT: Readonly<
+  Record<string, { host: string; under: string } | null>
+> = {
+  go: { host: "storage.googleapis.com", under: "/proxy-golang-org-prod/" },
+  "tools-github": { host: "release-assets.githubusercontent.com", under: "/" },
+  "tools-node": null,
+};
+
+/** `next` has its dot segments resolved already: a parsed URL holds none. */
+const isBelow = (next: URL, at: { host: string; under: string } | null) =>
+  at !== null &&
+  next.protocol === "https:" &&
+  next.hostname === at.host &&
+  next.port === "" &&
+  next.pathname.startsWith(at.under);
+
 /** What the routes fetch from a host the grant did not name: redirects, LFS objects. */
 export function createRedirects({
   dialable,
@@ -44,7 +66,8 @@ export function createRedirects({
    * A registry's redirect, followed here rather than relayed, and only to a
    * host the grant's redirect list names: a relayed one would send the worker to
    * a host it cannot reach, and one followed anywhere would make the route an
-   * open fetcher. Nothing the grant added goes along, so a credential put on
+   * open fetcher. One of `REGISTRY_FILES_AT` is held to its own line there
+   * instead. Nothing the grant added goes along, so a credential put on
    * the registry request never reaches the host it redirected to.
    */
   async function followRedirects(
@@ -54,7 +77,12 @@ export function createRedirects({
     grant: EgressGrant,
     who: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
+    registry?: string,
   ): Promise<{ response: Response } | { refused: Response }> {
+    const only =
+      registry !== undefined && Object.hasOwn(REGISTRY_FILES_AT, registry)
+        ? REGISTRY_FILES_AT[registry]
+        : undefined;
     let response = first;
     let at = from;
     for (let hop = 0; REDIRECT_STATUSES.has(response.status); hop++) {
@@ -64,13 +92,15 @@ export function createRedirects({
       const unusable =
         next === null
           ? "no usable location"
-          : hop >= MAX_PACKAGE_REDIRECTS
+          : hop >= (only === undefined ? MAX_PACKAGE_REDIRECTS : 1)
             ? "too many redirects"
             : (next.protocol !== "https:" && next.protocol !== "http:") ||
                 next.username !== "" ||
                 next.password !== ""
               ? "the location is not a plain http(s) URL"
-              : null;
+              : only === undefined || isBelow(next, only)
+                ? null
+                : "the registry may not send its files there";
       if (next === null || unusable !== null) {
         logger.warn("Credential route redirect refused", {
           ...who,
@@ -81,7 +111,9 @@ export function createRedirects({
       }
       const judged = await dialable(
         next,
-        followedOf(grant),
+        only == null
+          ? followedOf(grant)
+          : { allow: [{ host: only.host, port: 443 }], allowPrivate: [] },
         "packages",
         { ...who, redirect: true },
         signal,

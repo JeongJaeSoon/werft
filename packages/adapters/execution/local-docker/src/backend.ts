@@ -110,11 +110,14 @@ export const LABELS = {
  * install whose volumes were made under another prefix names it instead of
  * losing sight of them. Only the configured prefix is ever read.
  */
-export function volumeLabelsOf(config: {
-  volumeLabelNamespace: string;
-}): VolumeLabelKeys {
+export function volumeLabelsOf(config: { volumeLabelNamespace: string }) {
   const ns = config.volumeLabelNamespace;
   return {
+    /**
+     * `fixed` on a workspace made since no installation sets how old one must
+     * be to be reclaimed. Not on a migration copy: what it copied may be older.
+     */
+    gcAge: `${ns}.gc-age`,
     installation: `${ns}.installation`,
     managed: `${ns}.managed`,
     /**
@@ -145,15 +148,7 @@ export function volumeLabelsOf(config: {
   };
 }
 
-export type VolumeLabelKeys = {
-  installation: string;
-  managed: string;
-  migratedFrom: string;
-  migrationSourceCreatedAt: string;
-  quotaProbe: string;
-  sessionId: string;
-  workspaceQuota: string;
-};
+export type VolumeLabelKeys = ReturnType<typeof volumeLabelsOf>;
 
 export { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 
@@ -586,6 +581,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       if (createdAt === null || Number.isNaN(createdAt.getTime())) continue;
       workspaces.push({
         createdAt,
+        ageFixed: volume.Labels?.[keys.gcAge] === "fixed",
         id: volume.Name,
         sessionId: volume.Labels?.[keys.sessionId] ?? null,
       });
@@ -1415,6 +1411,7 @@ export class LocalDockerBackend implements ExecutionBackend {
           ? { DriverOpts: { size: String(quota.sizeBytes) } }
           : {}),
         Labels: {
+          [keys.gcAge]: "fixed",
           [keys.installation]: config.installationId,
           [keys.managed]: "true",
           [keys.sessionId]: sessionId,

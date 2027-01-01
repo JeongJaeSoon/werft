@@ -71,8 +71,11 @@ test("the stored guest setting is read in one place, whose answer the closed lit
       "apps/control-host/src/api/definitions/access-control/workspaces.ts",
       "apps/control-host/src/api/definitions/shared.ts",
       "packages/client/src/schema.gen.ts",
-      // Defines the setting; it reads no stored value.
+      // These define the setting and say it has no row on a screen; they
+      // read no stored value.
+      "apps/web/src/menu/setting-places.ts",
       "packages/contracts/src/access-control/settings.ts",
+      "packages/contracts/src/shared/setting-value.ts",
       "packages/contracts/src/access-control/workspaces.ts",
     ].sort(),
   );

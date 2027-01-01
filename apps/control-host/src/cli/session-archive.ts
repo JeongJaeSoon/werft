@@ -1,3 +1,4 @@
+import type { SessionArchiving } from "@werft-ai/contracts";
 import {
   type ArchiveObjectStore,
   archiveModelCalls,
@@ -36,9 +37,8 @@ type Stores = {
  * One archiving pass, then exit, on the API image with the API's object
  * store settings: moves `events` of sessions idle longer than the console's
  * archive days into held objects under `session-archive/`, then the model
- * calls of days older than that under `model-call-archive/`. Both settings
- * come from one read at the start; the dry run, which only counts, is the
- * default.
+ * calls of days older than that under `model-call-archive/`. The setting is
+ * read once at the start; only counting is the default.
  *
  * `restore <session id>` puts that session's archived events back instead,
  * whatever the settings say.
@@ -97,12 +97,11 @@ export async function runSessionArchive(input: {
       });
       return 0;
     }
-    let afterDays: number;
-    let dryRun: boolean;
+    let setting: SessionArchiving;
     try {
-      const read = await installationConfigOf(stores.db, logger).read();
-      afterDays = read.get("session_archive_after_days");
-      dryRun = read.get("session_archive_dry_run");
+      setting = await installationConfigOf(stores.db, logger).get(
+        "session_archiving",
+      );
     } catch (error) {
       if (!(error instanceof InstallationConfigUnavailableError)) throw error;
       logger.error("Session archive refused: its settings cannot be read", {
@@ -111,12 +110,14 @@ export async function runSessionArchive(input: {
       });
       return 1;
     }
-    if (afterDays === 0) {
+    if (setting.mode === "off") {
       logger.info("Session archive skipped", {
-        reason: "session_archive_after_days is 0",
+        reason: "session_archiving is off",
       });
       return 0;
     }
+    const afterDays = setting.after_days;
+    const dryRun = setting.mode !== "move";
     // A restored database still shows sessions deleted since its backup.
     if (!(await deletionsReplayed(stores.db))) {
       logger.info("Session archive skipped", { reason: WAITING_REASON });

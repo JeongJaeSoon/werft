@@ -1540,6 +1540,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system secret-scrubber.ts",
     "system storable-json.ts",
     "system text-language.ts",
+    "system tools.ts",
     "system trace-id.ts",
     "system unseen-text.ts",
     "system values-after-names.ts",

@@ -161,7 +161,7 @@ function RepositorySource({
         <>
           <SettingRow
             title={t("skills.repoSkill.repository")}
-            meta={<Code className="wrap-anywhere">{git.repository}</Code>}
+            status={<Code className="wrap-anywhere">{git.repository}</Code>}
             actions={
               manages ? (
                 <Button asChild variant="outline">
@@ -177,7 +177,7 @@ function RepositorySource({
           />
           <SettingRow
             title={t("skills.repoSkill.path")}
-            meta={
+            status={
               <Code className="wrap-anywhere">
                 {git.path === "" ? t("skills.repos.skills.root") : git.path}
               </Code>
@@ -281,7 +281,7 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
       rows={
         <SettingRow
           title={t("skills.workspace.scope")}
-          meta={
+          status={
             attached === null
               ? t("skills.workspace.none")
               : t("skills.workspace.value", {

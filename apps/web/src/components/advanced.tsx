@@ -1,5 +1,5 @@
 import { useLocation } from "@tanstack/react-router";
-import { PART_TITLE } from "@werft-ai/ui";
+import { FOLD_HEAD, PART_TITLE } from "@werft-ai/ui";
 import { ChevronDown } from "lucide-react";
 import {
   createContext,
@@ -68,13 +68,15 @@ export function Advanced({
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen(!open)}
-          className="flex min-h-(--werft-row-lines-min-height) w-full cursor-pointer items-center gap-3 rounded-card bg-card px-4 py-(--werft-list-row-padding-y) text-left shadow-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring"
+          data-slot="fold-head"
+          data-lines=""
+          className={`${FOLD_HEAD} bg-card shadow-card`}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span id={titleId} className={PART_TITLE}>
               {t("connection.advanced")}
             </span>{" "}
-            <span className="font-normal text-description text-muted-foreground leading-5">
+            <span className="truncate font-normal text-description text-muted-foreground leading-5">
               {parts.join(" · ")}
             </span>
           </span>

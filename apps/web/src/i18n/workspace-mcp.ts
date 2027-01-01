@@ -372,8 +372,6 @@ export const workspaceMcpKo = {
   "agentAccountChannels.label": "모든 공개 채널에서 사용",
   "agentAccountChannels.hint":
     "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 화면에서 따로 켜고 끕니다.",
-  "agentAccountChannels.on": "켜짐",
-  "agentAccountChannels.off": "꺼짐",
   "agentAccountChannels.saved": "에이전트 계정 사용 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
@@ -789,8 +787,6 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label": "Use in all public channels",
   "agentAccountChannels.hint":
     "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off on the Slack page.",
-  "agentAccountChannels.on": "On",
-  "agentAccountChannels.off": "Off",
   "agentAccountChannels.saved":
     "Saved the channels that use the agent's account.",
   "agentMcpConnection.title": "Agent's own account",
@@ -1214,8 +1210,6 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentAccountChannels.label": "すべての公開チャンネルで使用",
   "agentAccountChannels.hint":
     "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack 画面で切り替えます。",
-  "agentAccountChannels.on": "オン",
-  "agentAccountChannels.off": "オフ",
   "agentAccountChannels.saved":
     "エージェントのアカウントを使うチャンネルを保存しました。",
   "agentMcpConnection.title": "エージェントのアカウント",

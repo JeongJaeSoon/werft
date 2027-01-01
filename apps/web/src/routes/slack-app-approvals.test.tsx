@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import type { SlackAppApproval } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { rowDetails, setupUser } from "@werft-ai/ui/test-support/dom";
 import { assignedAgents } from "../test-support/agent-admins.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
@@ -639,14 +639,17 @@ describe("에이전트 › Slack 앱 승인", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "배포 봇: 꺼진 기능",
     });
-    expect(
-      within(dialog)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      "부탁한 글에 상태 이모지 달기부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.reactions:write",
-      "앱의 DM으로 글 보내기알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.im:write",
+    const items = within(dialog).getAllByRole("listitem");
+    const scopes = ["reactions:write", "im:write"];
+    expect(items.map((item) => item.textContent)).toEqual([
+      "부탁한 글에 상태 이모지 달기부탁한 글에 👀, ✅ 같은 이모지로 일의 상태를 보입니다. 승인 전에는 이모지 없이 답합니다.자세히: 부탁한 글에 상태 이모지 달기",
+      "앱의 DM으로 글 보내기알림을 이 앱의 DM으로 보냅니다. 웹에서 먼저 말을 건 사람의 Slack DM에도 그 글을 남깁니다. 승인 전에는 알림이 Slack의 앱 목록 아래로 가고, 웹에서 쓴 글은 이미 열린 DM에만 남습니다.자세히: 앱의 DM으로 글 보내기",
     ]);
+    for (const [index, item] of items.entries()) {
+      const more = await rowDetails(user, item);
+      expect(more.textContent).toContain(scopes[index] as string);
+      await user.keyboard("{Escape}");
+    }
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(count("dialog")).toBe(0));
   });

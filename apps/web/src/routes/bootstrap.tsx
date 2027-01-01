@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
-import { useWerft } from "@werft-ai/react";
+import { useWerft, VALUES } from "@werft-ai/react";
 import {
   Button,
   buttonVariants,
@@ -19,7 +19,6 @@ import {
   EMAIL_MAX,
   PASSWORD_MIN_LENGTH,
   SETUP_LINK_TTL_HOURS,
-  WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
 import { AuthActions, AuthPage } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -65,7 +64,7 @@ const LENGTHS: Partial<
 > = {
   email: { maxLength: EMAIL_MAX },
   display_name: { maxLength: DISPLAY_NAME_MAX },
-  workspace_name: { maxLength: WORKSPACE_NAME_MAX },
+  workspace_name: { maxLength: VALUES.workspace_name.max },
 };
 
 const EMPTY: BootstrapForm = {

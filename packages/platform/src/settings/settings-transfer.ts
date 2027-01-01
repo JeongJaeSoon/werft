@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import {
   type AuthorizationAction,
   canonicalJsonOfJson,
+  OLD_SESSION_ARCHIVING_KEYS,
   type SettingDefinition,
   type SettingsPlan,
   type SettingsPlanAdd,
   type SettingsPlanLeave,
   type SettingsTodoItem,
+  sessionArchivingOfOld,
 } from "@werft-ai/contracts";
 import { needsOf } from "../access-control/index.ts";
 import { connectionNetworkOf, describeConfigError } from "../catalog/index.ts";
@@ -87,6 +89,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const same = (a: unknown, b: unknown) =>
   canonicalJsonOfJson(a ?? null) === canonicalJsonOfJson(b ?? null);
 
+/** A file exported before the two archive settings became one, as it is now. */
+function withSessionArchiving(settings: object): Record<string, unknown> {
+  const rest: Record<string, unknown> = { ...settings };
+  const archiving = sessionArchivingOfOld(rest);
+  for (const key of OLD_SESSION_ARCHIVING_KEYS) delete rest[key];
+  return archiving === null ? rest : { session_archiving: archiving, ...rest };
+}
+
 /** The file read whole; a shape it cannot have refuses it whole. */
 export function readSettingsFile(
   document: Record<string, unknown>,
@@ -94,7 +104,9 @@ export function readSettingsFile(
 ): SettingsFile {
   const values = new Map<string, unknown>();
   const unknown = new Map<string, unknown>();
-  for (const [id, value] of Object.entries(document.settings ?? {})) {
+  for (const [id, value] of Object.entries(
+    withSessionArchiving(document.settings ?? {}),
+  )) {
     const definition = definitions.values.get(id);
     if (definition === undefined) {
       unknown.set(id, value);

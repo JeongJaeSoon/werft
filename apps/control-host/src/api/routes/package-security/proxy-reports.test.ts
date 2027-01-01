@@ -44,6 +44,7 @@ function routes(deps: Partial<PackageSecurityDeps> = {}) {
       recordHold: keep,
       recordInstalls: keep,
       advisories: async () => null,
+      toolVersions: async () => null,
       defaultBranchVersions: async () => [],
       allowances: async () => [],
       blocked: () => {
@@ -208,23 +209,26 @@ describe("the versions a session took", () => {
 });
 
 describe("what the proxy asks for", () => {
-  test("the advisory list with its tag, nothing new to one that has it, and no content while there is none", async () => {
-    const content = randomBytes(64);
-    const sha256 = "ab".repeat(32);
-    const { ask } = routes({
-      advisories: async (held) =>
-        held === sha256 ? "unchanged" : { sha256, content },
-    });
-    const first = await ask(PATHS.advisories);
-    expect(first.status).toBe(200);
-    expect(Buffer.from(await first.arrayBuffer())).toEqual(content);
-    const tag = first.headers.get("etag") ?? "";
-    const again = await ask(PATHS.advisories, undefined, {
-      headers: { "if-none-match": tag },
-    });
-    expect(again.status).toBe(304);
-    expect((await routes().ask(PATHS.advisories)).status).toBe(204);
-  });
+  test.each(["advisories", "toolVersions"] as const)(
+    "the list of %s with its tag, nothing new to one that has it, and no content while there is none",
+    async (list) => {
+      const content = randomBytes(64);
+      const sha256 = "ab".repeat(32);
+      const { ask } = routes({
+        [list]: async (held: string | null) =>
+          held === sha256 ? "unchanged" : { sha256, content },
+      });
+      const first = await ask(PATHS[list]);
+      expect(first.status).toBe(200);
+      expect(Buffer.from(await first.arrayBuffer())).toEqual(content);
+      const tag = first.headers.get("etag") ?? "";
+      const again = await ask(PATHS[list], undefined, {
+        headers: { "if-none-match": tag },
+      });
+      expect(again.status).toBe(304);
+      expect((await routes().ask(PATHS[list])).status).toBe(204);
+    },
+  );
 
   test("the versions an owner let in, by the token's hash", async () => {
     const asked: Uint8Array[] = [];

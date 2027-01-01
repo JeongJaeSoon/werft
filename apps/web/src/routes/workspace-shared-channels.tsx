@@ -2,8 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { SharedChannelsSetting } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { SettingRow, SettingsSection, Switch, Text } from "@werft-ai/ui";
-import { useId } from "react";
+import { SettingRow, SettingsSection, Switch } from "@werft-ai/ui";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -17,21 +16,9 @@ import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
 const USES = [
-  {
-    setting: "shared_channel_calls",
-    title: "sharedChannels.calls",
-    hint: "sharedChannels.callsHint",
-  },
-  {
-    setting: "shared_channel_tools",
-    title: "sharedChannels.tools",
-    hint: "sharedChannels.toolsHint",
-  },
-  {
-    setting: "shared_channel_files",
-    title: "sharedChannels.files",
-    hint: "sharedChannels.filesHint",
-  },
+  { setting: "shared_channel_calls", hint: "sharedChannels.callsHint" },
+  { setting: "shared_channel_tools", hint: "sharedChannels.toolsHint" },
+  { setting: "shared_channel_files", hint: "sharedChannels.filesHint" },
 ] as const;
 
 /** What agents may do in Slack channels shared with another organization. */
@@ -43,7 +30,6 @@ export function SharedChannels({
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const reasonId = useId();
   const workspace = useMe()?.workspace;
   const role = useRole();
   const reason = useHasPermission("workspace.manage")
@@ -78,39 +64,23 @@ export function SharedChannels({
       {...sectionTarget("slack-shared")}
       titleAs="h3"
       title={t("sharedChannels.title")}
-      description={
-        <>
-          <p className="m-0">{t("sharedChannels.hint")}</p>
-          {reason ? (
-            <p className="m-0" id={reasonId}>
-              {reason}
-            </p>
-          ) : null}
-        </>
-      }
-      rows={USES.map(({ setting, title, hint }) => {
+      description={t("sharedChannels.hint")}
+      rows={USES.map(({ setting, hint }) => {
         // Neither of the others holds while agents cannot be called.
-        const locked =
+        const waits =
           setting !== "shared_channel_calls" && !stored.shared_channel_calls;
-        const on = stored[setting] && !locked;
         return (
           <SettingRow
             key={setting}
-            title={t(title)}
-            description={t(locked ? "sharedChannels.needsCalls" : hint)}
-            status={
-              <Text as="div" variant="meta" aria-hidden="true">
-                {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-              </Text>
-            }
+            id={setting}
+            title={t(`setting.${setting}.name`)}
+            description={t(waits ? "sharedChannels.needsCalls" : hint)}
+            locked={reason}
             control={
               <Switch
-                checked={on}
-                aria-describedby={reason ? reasonId : undefined}
+                checked={stored[setting] && !waits}
                 aria-disabled={save.isPending || undefined}
-                disabled={
-                  reason !== undefined || workspace === undefined || locked
-                }
+                disabled={workspace === undefined || waits}
                 onCheckedChange={(next) => save.mutate({ [setting]: next })}
               />
             }

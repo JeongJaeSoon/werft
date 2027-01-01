@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubWebhookSettings } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, rowDetails, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   GITHUB_SETTINGS,
@@ -62,17 +62,24 @@ const section = async () =>
   (await screen.findByRole("heading", { name: TITLE })).closest(
     "section",
   ) as HTMLElement;
+const change = { name: `${TITLE} 변경` };
 const field = (area: HTMLElement) =>
-  within(area).getByRole("textbox", {
-    name: "https 주소",
-  }) as HTMLInputElement;
+  within(area).getByRole("textbox", { name: TITLE }) as HTMLInputElement;
 
-describe("연동 › GitHub 알림을 받는 주소", () => {
+/** The section with its address being changed. */
+async function opened(user: Awaited<ReturnType<typeof setupUser>>) {
+  const area = await section();
+  await user.click(await within(area).findByRole("button", change));
+  expect(document.activeElement === field(area)).toBe(true);
+  return area;
+}
+
+describe("GitHub 설정의 수신 주소", () => {
   test("저장 전에 바꿀 App과 다른 워크스페이스의 App도 바뀐다는 것을 보인다", async () => {
     renderAt(PATH, routes());
     const user = await setupUser();
-    const area = await section();
-    await waitFor(() => expect(field(area).value).toBe(""));
+    const area = await opened(user);
+    expect(field(area).value).toBe("");
     expect(area.textContent).toContain(
       "주소가 없어 GitHub App은 webhook을 받지 않습니다.",
     );
@@ -119,8 +126,7 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
       }),
     );
     const user = await setupUser();
-    const area = await section();
-    await waitFor(() => expect(field(area).value).toBe(""));
+    const area = await opened(user);
     await user.type(field(area), ` ${BASE}/ `);
     await user.click(within(area).getByRole("button", { name: "저장" }));
     const failure = await within(area).findByRole("alert");
@@ -150,8 +156,9 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
     await waitFor(() =>
       expect(within(area).queryByRole("alert") === null).toBe(true),
     );
-    expect(field(area).value).toBe(BASE);
-    expect(document.activeElement === field(area)).toBe(true);
+    const button = within(area).getByRole("button", change);
+    expect(button.closest("li")?.textContent).toContain(BASE);
+    expect(document.activeElement === button).toBe(true);
   });
 
   test("the webhook shows its delivery state", async () => {
@@ -209,22 +216,26 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
       }),
     );
     const area = await section();
-    const rows = (await within(area).findAllByRole("listitem")).map((row) =>
-      // The whole date a relative time carries for screen readers.
-      row.textContent?.replaceAll(/\d{4}년 [^·]*?GMT\+\d+/g, ""),
-    );
-    expect(rows).toEqual([
-      "app-ok정상마지막 알림 12분 전 · push · acme/skills",
-      "app-failed실패마지막 알림 12분 전 · push · acme/skills이 서버에서 처리하지 못했습니다. GitHub의 App 설정에서 다시 보낼 수 있습니다.최근 24시간에 3번 실패했습니다.",
-      "app-mismatched실패최근 7일 동안 GitHub가 보낸 알림이 없습니다.서명이 맞지 않는 요청이 최근 24시간에 50번 이상 왔습니다. 평소보다 많습니다. GitHub App의 webhook secret이 여기에 저장된 값과 다르거나, GitHub가 아닌 곳에서 보낸 요청일 수 있습니다.서명이 맞지 않은 마지막 요청 12분 전",
+    // The whole date a relative time carries for screen readers left out.
+    const words = (element: HTMLElement) =>
+      element.textContent?.replaceAll(/\d{4}년 [^·]*?GMT\+\d+/g, "");
+    await within(area).findByText("app-ok");
+    const [, ...apps] = within(area).getAllByRole("listitem");
+    expect(apps.map(words)).toEqual([
+      "app-ok마지막 알림 12분 전 · push · acme/skills정상",
+      "app-failed마지막 알림 12분 전 · push · acme/skills · 이 서버에서 처리하지 못했습니다. GitHub의 App 설정에서 다시 보낼 수 있습니다. · 최근 24시간에 3번 실패했습니다.실패",
+      "app-mismatched경고최근 7일 동안 GitHub가 보낸 알림이 없습니다.자세히: app-mismatched실패",
     ]);
+    const more = await rowDetails(await setupUser(), apps[2] as HTMLElement);
+    expect(words(more)).toContain(
+      "서명이 맞지 않는 요청이 최근 24시간에 50번 이상 왔습니다. 평소보다 많습니다. GitHub App의 webhook secret이 여기에 저장된 값과 다르거나, GitHub가 아닌 곳에서 보낸 요청일 수 있습니다.서명이 맞지 않은 마지막 요청 12분 전",
+    );
   });
 
   test("http, query, 계정 정보는 보내기 전에 막는다", async () => {
     const { api } = renderAt(PATH, routes());
     const user = await setupUser();
-    const area = await section();
-    await waitFor(() => expect(field(area).value).toBe(""));
+    const area = await opened(user);
     for (const value of [
       "http://hooks.example.test",
       "https://hooks.example.test/?a=1",
@@ -239,7 +250,7 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
   });
 
-  test("서버가 주소를 거절하면 그 이유를 누른 버튼 곁에 보인다", async () => {
+  test("서버가 주소를 거절하면 그 이유를 주소 칸이 말한다", async () => {
     renderAt(
       PATH,
       routes({
@@ -250,14 +261,15 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
       }),
     );
     const user = await setupUser();
-    const area = await section();
-    await waitFor(() => expect(field(area).value).toBe(""));
+    const area = await opened(user);
     await user.type(field(area), BASE);
     await user.click(within(area).getByRole("button", { name: "저장" }));
-    expect((await refusalNote()).textContent).toContain(
+    await waitFor(() =>
+      expect(field(area).getAttribute("aria-invalid")).toBe("true"),
+    );
+    expect(reasonOf(field(area))).toContain(
       "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다.",
     );
-    expect(field(area).getAttribute("aria-invalid")).toBe("true");
   });
 
   test("비우기는 null을 보내고 App의 URL은 바꾸지 않았다고 말한다", async () => {
@@ -277,8 +289,8 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
       }),
     );
     const user = await setupUser();
-    const area = await section();
-    await waitFor(() => expect(field(area).value).toBe(BASE));
+    const area = await opened(user);
+    expect(field(area).value).toBe(BASE);
     await user.click(within(area).getByRole("button", { name: "저장" }));
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     await user.click(within(area).getByRole("button", { name: "비우기" }));
@@ -288,6 +300,7 @@ describe("연동 › GitHub 알림을 받는 주소", () => {
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       webhook_public_url: null,
     });
-    await waitFor(() => expect(field(area).value).toBe(""));
+    const row = within(area).getByRole("button", change).closest("li");
+    expect(row?.textContent).not.toContain(BASE);
   });
 });

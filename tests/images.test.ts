@@ -40,10 +40,16 @@ import {
   SHUTDOWN_FAREWELL_MS,
 } from "../apps/control-host/src/api/shutdown.ts";
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
-import { BUNDLED_LIST } from "../apps/control-host/src/wiring/package-advisories.ts";
+import {
+  BUNDLED_LIST,
+  BUNDLED_TOOL_VERSIONS as serverTools,
+} from "../apps/control-host/src/wiring/package-advisories.ts";
 import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
-import { BUNDLED_ADVISORIES } from "../apps/egress-proxy/src/package-security/advisory-source.ts";
+import {
+  BUNDLED_ADVISORIES,
+  BUNDLED_TOOL_VERSIONS as proxyTools,
+} from "../apps/egress-proxy/src/package-security/advisory-source.ts";
 import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
@@ -60,8 +66,10 @@ import {
   GIT_LFS_GO,
   GIT_LFS_VERSION,
   GIT_LFS_X_NET,
+  MISE_VERSION,
   NODE_VERSION,
   REMOVED_AFTER_INSTALL,
+  RIPGREP_VERSION,
   SARASA_VERSION,
   WORKER_GO,
 } from "../scripts/third-party-notices.ts";
@@ -303,7 +311,7 @@ describe("app Dockerfiles", () => {
     ]);
     expect(shipped.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] THIRD_PARTY_NOTICES.md ./",
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
@@ -327,17 +335,17 @@ describe("app Dockerfiles", () => {
 
   // The api runs the repository's tree at /app, the proxy its own folder.
   test.each([
-    ["control-host", ".", BUNDLED_LIST],
-    ["egress-proxy", "apps/egress-proxy", BUNDLED_ADVISORIES],
+    ["control-host", ".", BUNDLED_LIST, serverTools],
+    ["egress-proxy", "apps/egress-proxy", BUNDLED_ADVISORIES, proxyTools],
   ] as const)(
-    "%s reads the package advisory list where its image has it",
-    (app, folder, list) => {
+    "%s reads the lists of advisories and tool versions where its image has them",
+    (app, folder, advisories, tools) => {
       expect(basePins[app].source).toMatch(
-        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
+        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] tool-versions-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
       );
-      expect(list).toBe(
-        join(import.meta.dir, "..", folder, "package-advisories-v1.gz"),
-      );
+      const at = join(import.meta.dir, "..", folder);
+      expect(advisories).toBe(join(at, "package-advisories-v1.gz"));
+      expect(tools).toBe(join(at, "tool-versions-v1.gz"));
     },
   );
 
@@ -566,7 +574,7 @@ describe("app Dockerfiles", () => {
       "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}",
     );
     expect(source).not.toMatch(/ADD --checksum[^\n]*\n[^\n]*github\.com/);
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(5);
+    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(7);
     expect(source.match(/^COPY --from=gh .*$/gm)).toEqual([
       "COPY --from=gh /tmp/gh/bin/gh /usr/local/bin/gh",
       "COPY --from=gh /tmp/gh/LICENSE /usr/local/share/doc/gh/LICENSE",
@@ -608,6 +616,22 @@ describe("app Dockerfiles", () => {
     ]);
     expect(read(".github/scripts/image-smoke.sh")).toContain(
       '/image-tools.sh" "$image"',
+    );
+  });
+
+  // The image tools smoke installs the versions of a repository with it.
+  test("the worker carries mise off PATH and ripgrep, as the notices name them", () => {
+    const source = basePins.worker.source;
+    expect(source).toContain(`ARG MISE_VERSION=${MISE_VERSION}\n`);
+    expect(source).toContain(`ARG RIPGREP_VERSION=${RIPGREP_VERSION}\n`);
+    expect(source.match(/^COPY --from=tools .*$/gm)).toEqual([
+      "COPY --from=tools --chmod=0755 /tmp/mise/bin/mise /usr/local/lib/werft/mise",
+      "COPY --from=tools /tmp/mise/LICENSE /usr/local/share/doc/mise/LICENSE",
+      "COPY --from=tools --chmod=0755 /tmp/ripgrep/rg /usr/local/bin/rg",
+      "COPY --from=tools /tmp/ripgrep/COPYING /tmp/ripgrep/LICENSE-MIT /tmp/ripgrep/UNLICENSE /usr/local/share/doc/ripgrep/",
+    ]);
+    expect(read("apps/worker/src/tools/mise-installer.ts")).toContain(
+      'const IMAGE_MISE = "/usr/local/lib/werft/mise";',
     );
   });
 
@@ -1228,10 +1252,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
-  test("the GC age, the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
+  test("the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const [role, key] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
       ["scheduler", "WORKER_IDLE_TIMEOUT_SEC"],
       ["maintenance", "CHECKPOINT_GC_DRY_RUN"],
       ["slack", "SLACK_ROLE_CLOSE_LINKS"],

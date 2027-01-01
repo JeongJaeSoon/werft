@@ -89,10 +89,15 @@ export function TeamNote({
       <AlertDescription>
         {names.length === 0
           ? t("permissions.teamEmpty")
-          : t("permissions.teamPeople", {
-              count: names.length,
-              names: new Intl.ListFormat(locale).format(names),
-            })}
+          : t(
+              names.length === 1
+                ? "permissions.teamPerson"
+                : "permissions.teamPeople",
+              {
+                count: names.length,
+                names: new Intl.ListFormat(locale).format(names),
+              },
+            )}
       </AlertDescription>
       <AlertDescription>{t("permissions.teamOwnersOnly")}</AlertDescription>
     </Alert>

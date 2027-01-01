@@ -84,7 +84,7 @@ export function RowListItem({
       data-slot="row-list-item"
       data-opens={opens || undefined}
       className={cn(
-        "flex min-h-[var(--werft-row-min-height)] flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content],[data-slot=setting-row-below]]:min-h-[var(--werft-row-lines-min-height)]",
+        "flex min-h-[var(--werft-row-min-height)] flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content]]:min-h-[var(--werft-row-lines-min-height)]",
         opens && OPENS_ROW,
         className,
       )}
