@@ -85,7 +85,7 @@ forward_api() {
   done
   fail "the api does not answer through its forward"
 }
-get() { curl -sS --fail-with-body "$API$1" -H @"$auth"; }
+get() { curl -sS --fail-with-body "$API$1" -H @"$auth" "${@:2}"; }
 post() {
   curl -sS --fail-with-body "$API$1" -H @"$auth" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: $(openssl rand -hex 16)" -d "$2"
@@ -112,7 +112,7 @@ at=$(ms)
 mkdir many
 for i in $(seq 1 2000); do echo "$i" >"many/$i"; done
 git add many
-git -c user.name=check -c user.email=check@example.test commit -qm "Many files"
+git commit -qm "Many files"
 files=$(ms)
 for i in $(seq 1 300); do /bin/true; done
 processes=$(ms)
@@ -125,7 +125,7 @@ run_session() {
   local runtime="$1" id="$1-$2" body sid pod uid began first second took peak saved="" next kernel probed
   body="$(jq -nc --arg a "$KIND_AGENT_ID" --arg id "$id" --rawfile work "$OUT_DIR/work.sh" '
     {agent_id: $a, repository_id: "sample-app", message: ("GATE-SPEC " + ({id: $id, final: ($id + " has worked"), steps: [
-      {tool: "Bash", input: {description: "do the work", command: $work}}]} | tojson))}')"
+      {tool: "Bash", input: {description: "do the work", command: $work, timeout: 600000}}]} | tojson))}')"
   began="$(now_ms)"
   sid="$(post /v1/sessions "$body" | jq -r .session_id)"
   wait_turn "$sid" 1
@@ -141,7 +141,11 @@ run_session() {
   kernel="$(in_pod "$pod" cat /proc/sys/kernel/osrelease)"
   [ "$(kw get pod "$pod" -o 'jsonpath={.spec.runtimeClassName}')" = "${runtime_class}" ] ||
     fail "the ${runtime} session's Pod is not under '${runtime_class}'"
-  took="$(in_pod "$pod" cat took.txt)"
+  # A turn whose command was refused or failed completes too; its stream says why.
+  took="$(in_pod "$pod" cat took.txt)" || {
+    get "/v1/sessions/${sid}/events" --max-time 5 | grep -A 2 '^event: tool_result' >&2 || true
+    fail "the command of ${sid} did not finish"
+  }
   # The Pod's whole group, so gVisor's own processes count as well.
   uid="$(kw get pod "$pod" -o 'jsonpath={.metadata.uid}')"
   peak="$(docker exec "$node" sh -c "cat \$(find /sys/fs/cgroup -type d -name '*pod$(tr - _ <<<"$uid").slice')/memory.peak")"
