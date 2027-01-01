@@ -657,10 +657,10 @@ function RoutineView({
       ) : null}
       <RoutineHeld routine={routine} />
       <section>
-        {/* The label column is as wide as its longest label, or on a phone its longest word, so that the values keep their room. */}
+        {/* The label column is as wide as its longest label, each on one line. */}
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:grid-cols-[min-content_minmax(0,1fr)] max-md:gap-x-4 max-md:[&>dt]:break-keep"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:gap-x-4"
           items={[
             {
               label: t("agent.routines.detail.instructions"),
@@ -1287,7 +1287,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={`${PHONE_ROW} as-rows:px-0`}
+                className={PHONE_ROW}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
