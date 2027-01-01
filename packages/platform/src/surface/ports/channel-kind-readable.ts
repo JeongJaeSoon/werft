@@ -16,6 +16,16 @@ export interface ChannelKindReadable {
 }
 
 /**
+ * Whether Slack says now that a channel of the agent's install is archived.
+ * Rejects when it does not say: an unread channel is not an archived one.
+ */
+export type ChannelArchivedReadable = (
+  workspaceId: string,
+  agentId: string,
+  channelId: string,
+) => Promise<boolean>;
+
+/**
  * Whether another organization shares a channel of the agent's install;
  * null when the channel provider could not tell. Never throws for that.
  */

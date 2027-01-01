@@ -56,13 +56,19 @@ const as = (userId: string, role: "owner" | "member") =>
   );
 
 const remove = (
-  over: { userId?: string; role?: "owner" | "member"; agentId?: string } = {},
+  over: {
+    userId?: string;
+    role?: "owner" | "member";
+    agentId?: string;
+    archived?: boolean;
+  } = {},
 ) =>
   store().removeGone({
     principal: as(over.userId ?? admin, over.role ?? "owner"),
     workspaceId,
     agentId: over.agentId ?? agentId,
     bindingId,
+    ...(over.archived === undefined ? {} : { archived: over.archived }),
   });
 
 async function agentWithApp() {
@@ -115,6 +121,23 @@ async function post(key: string, status: "pending" | "sent") {
         `${key}:${agentId}`,
         status,
       ],
+    );
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+  }
+}
+
+/** A post of the channel the agent overheard and has not judged yet. */
+async function overheard() {
+  await client.query("SET session_replication_role = replica");
+  try {
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+         seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+         requester_id, body, received_at, buffer_expires_at)
+       VALUES ($1, $2, $3, $4, 1, 'T0GONE', $5, '300.000001', 'slack_user',
+         'U0PERSON', 'waiting', now(), now() + interval '9 minutes')`,
+      [randomUUID(), workspaceId, agentId, randomUUID(), CHANNEL],
     );
   } finally {
     await client.query("SET session_replication_role = DEFAULT");
@@ -298,9 +321,40 @@ describe("taking a deleted channel off the agent's list", () => {
   });
 
   test("a channel still in use stays", async () => {
-    expect(await remove()).toEqual({ outcome: "conflict" });
+    expect(await remove()).toEqual({
+      outcome: "conflict",
+      channelId: CHANNEL,
+    });
     expect(await listed()).toEqual([bindingId]);
     expect(await receiptsOf()).toEqual([]);
+  });
+
+  test("an archived channel leaves it too, the home included, and only for who may set the agent's channels", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET home = TRUE WHERE id = $1",
+      [bindingId],
+    );
+    await post("waits", "pending");
+    await overheard();
+    expect(
+      await remove({ userId: member, role: "member", archived: true }),
+    ).toEqual({ outcome: "outranked" });
+    expect(await remove({ archived: true })).toMatchObject({
+      outcome: "removed",
+      bindingId,
+    });
+    expect(await listed()).toEqual([]);
+    expect(await posts()).toEqual([{ key: "waits", status: "failed" }]);
+    const { rows } = await client.query(
+      "SELECT status, home FROM surface_bindings WHERE id = $1",
+      [bindingId],
+    );
+    expect(rows).toEqual([{ status: "revoked", home: false }]);
+    const buffered = await client.query(
+      "SELECT 1 FROM conversation_inputs WHERE agent_id = $1",
+      [agentId],
+    );
+    expect(buffered.rows).toHaveLength(0);
   });
 
   test("only who may set the agent's channels, and only by the agent it is bound to", async () => {

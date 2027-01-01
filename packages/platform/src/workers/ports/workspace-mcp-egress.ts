@@ -264,6 +264,8 @@ export type WorkspaceMcpCallRecord = {
     /** `answersIn` when the call went out. */
     place: readonly string[];
     recovered_by?: ReceiptActor | null;
+    /** On another receipt too when the proxy asked about the call again. */
+    exchange_id?: string;
   } & Partial<McpRoutine>;
 };
 

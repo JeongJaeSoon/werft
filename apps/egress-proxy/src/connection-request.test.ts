@@ -21,6 +21,7 @@ describe("a refusal by an API connection", () => {
       {
         token: crypto.randomUUID(),
         client: "10.0.0.2",
+        exchangeId: crypto.randomUUID(),
         request: {
           host,
           port: 443,

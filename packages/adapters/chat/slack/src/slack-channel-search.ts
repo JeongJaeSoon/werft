@@ -319,6 +319,16 @@ export function createSlackChannelSearchService(deps: {
   members: Pick<ChannelMemberCheckable, "isMember">;
   /** The channels the agent is connected to. */
   connected(workspaceId: string, agentId: string): Promise<ReadonlySet<string>>;
+  /**
+   * Slack did not find the channel when asked at `askedAt`, in microseconds:
+   * whether that makes a channel the agent is connected to a deleted one.
+   */
+  notFound?(
+    workspaceId: string,
+    agentId: string,
+    channelId: string,
+    askedAt: number,
+  ): Promise<boolean>;
   cache?: SlackChannelCache;
   /** Revokes the install when Slack says the bot token was revoked. */
   tokenRevoked?: SlackTokenRevoked;
@@ -330,6 +340,7 @@ export function createSlackChannelSearchService(deps: {
     name: string | null;
     isPrivate: boolean;
     isArchived?: boolean;
+    isDeleted?: boolean;
   };
   const names = new Map<string, { at: number; value: NamedChannel }>();
   const pendingNames = new Map<string, Promise<NamedChannel>>();
@@ -468,7 +479,19 @@ export function createSlackChannelSearchService(deps: {
                   { afterSeconds: 5 },
                 );
               }
-              value = { id, name: null, isPrivate: false };
+              value = {
+                id,
+                name: null,
+                isPrivate: false,
+                isDeleted:
+                  error.code === "channel_not_found" &&
+                  (await deps.notFound?.(
+                    app.workspaceId,
+                    agentId,
+                    id,
+                    startedAt.getTime() * 1000,
+                  )) === true,
+              };
             }
             names.delete(key);
             names.set(key, { at: Date.now(), value });
@@ -496,7 +519,12 @@ export function createSlackChannelSearchService(deps: {
                   state: "known" as const,
                   ...(channel.isArchived ? { archived: true } : {}),
                 }
-              : { id: channel.id, name: "unknown", state: "unknown" as const },
+              : {
+                  id: channel.id,
+                  name: "unknown",
+                  state: "unknown" as const,
+                  ...(channel.isDeleted ? { deleted: true } : {}),
+                },
           ),
         ),
       };
