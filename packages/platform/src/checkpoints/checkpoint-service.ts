@@ -1291,7 +1291,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
           bytes: tip.bytes,
           commit: gitCommit,
-          ...(await diffFromOf(changes, chain, readLink, files.length, left)),
+          ...(await diffFromOf(
+            changes,
+            workspace,
+            readLink,
+            files.length,
+            left,
+          )),
           key: tip.key,
           ...(workspace.remoteBase === undefined
             ? {}

@@ -39,6 +39,11 @@ export type ChangesFrom =
       readonly chain: readonly ObjectRef[];
       readonly commit: string;
       readonly needs?: readonly string[];
+      /**
+       * A candidate that builds on a repository is counted against that one:
+       * its parent does not, and would have all of it counted as changed.
+       */
+      readonly beforeRepository?: true;
     }
   | { readonly upstream: true };
 
@@ -98,9 +103,9 @@ export async function changesBasis(
           from: {
             chain: chainOf(manifest.workspace),
             commit: manifest.workspace.gitCommit,
-            ...(manifest.workspace.remoteBase === undefined
-              ? {}
-              : { needs: manifest.workspace.remoteBase.needs }),
+            ...(manifest.workspace.remoteBase !== undefined
+              ? { needs: manifest.workspace.remoteBase.needs }
+              : basis.attachedOnly && { beforeRepository: true }),
           },
         };
   } catch {
@@ -132,7 +137,7 @@ type LinkRead =
  */
 export async function diffFromOf(
   changes: ChangesRequest | undefined,
-  chain: readonly ObjectRef[],
+  workspace: CheckpointManifest["workspace"],
   read: (index: number, link: ObjectRef, room: number) => Promise<LinkRead>,
   spooled: number,
   room: number,
@@ -140,6 +145,10 @@ export async function diffFromOf(
   const from = changes?.from;
   if (from === undefined) return {};
   if (!("commit" in from)) return { diffFrom: from };
+  if (from.beforeRepository && workspace.remoteBase !== undefined) {
+    return { diffFrom: { upstream: true } };
+  }
+  const chain = chainOf(workspace);
   const parent = {
     commit: from.commit,
     ...(from.needs === undefined ? {} : { needs: from.needs }),
