@@ -277,8 +277,8 @@ import {
   githubPackagesOutbound,
 } from "./github-packages-config.ts";
 import {
-  carryOverGitHubWebhookSettings,
   createGitHubWebhookSettingsAdmin,
+  GITHUB_WEBHOOK_UNSET,
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
 import { createGooglePhotoSync } from "./google-photo.ts";
@@ -416,14 +416,15 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
+import { sayUnsetAddress } from "./say-unset-address.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { startSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
 import {
-  carryOverSlackSettings,
   createSlackSettingsAdmin,
+  SLACK_EVENTS_UNSET,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
 import { runStartPasses } from "./start-passes.ts";
@@ -846,11 +847,13 @@ if (consoleOrigin === null) {
 }
 const slackLinkOff = signInWithSlackOff(consoleOrigin, true);
 if (slackLinkOff !== null) logger.warn(slackLinkOff, {});
-const { store: slackSettingsStore } = carryOverSlackSettings({
-  env: process.env,
-  store: createPostgresSlackSettingsStore(db),
-  consoleOrigin,
-  warn: (message, fields) => logger.warn(message, fields ?? {}),
+const slackSettingsStore = createPostgresSlackSettingsStore(db);
+const slackEventsBase = slackEventsBaseOf(slackSettingsStore, consoleOrigin);
+void sayUnsetAddress({
+  read: slackEventsBase,
+  unset: () => logger.warn(SLACK_EVENTS_UNSET, {}),
+  failed: (fields) =>
+    logger.warn("Slack settings could not be read; retrying", fields),
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const installationConfigAdmin = createInstallationConfigAdmin({
@@ -902,7 +905,7 @@ const {
   installStates: slackStores.installs,
   approvals: createPostgresSlackAppApprovalStore(db),
   consoleOrigin,
-  eventsPublicUrl: slackEventsBaseOf(slackSettingsStore, consoleOrigin),
+  eventsPublicUrl: slackEventsBase,
   activeReleaseWarning: slackActiveReleaseWarning(db, agentStore, catalog),
 });
 const slackSystemApp = startSlackSystemApp({
@@ -1326,11 +1329,13 @@ const githubRepositories = createGitHubRepositoryService({
   changed: () => catalogRegistry.refresh(),
 });
 const githubInstallations = createPostgresGitHubInstallationStore(db);
-const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
-  env: process.env,
-  store: createPostgresGitHubWebhookSettingsStore(db),
-  warn: (message, fields) => logger.warn(message, fields ?? {}),
-  info: (message, fields) => logger.info(message, fields ?? {}),
+const githubWebhookSettingsStore = createPostgresGitHubWebhookSettingsStore(db);
+const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
+void sayUnsetAddress({
+  read: githubWebhookUrl,
+  unset: () => logger.info(GITHUB_WEBHOOK_UNSET, {}),
+  failed: (fields) =>
+    logger.warn("GitHub webhook settings could not be read; retrying", fields),
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
@@ -1347,7 +1352,7 @@ const githubApps = createGitHubAppService({
   store: githubAppStore,
   directory: githubAppDirectory,
   apiBase: githubAppApiBaseFrom(process.env),
-  webhookUrl: githubWebhookUrlFrom(githubWebhookSettingsStore),
+  webhookUrl: githubWebhookUrl,
   repositories: () =>
     Object.entries(catalog.repositories)
       .filter(

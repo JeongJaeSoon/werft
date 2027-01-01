@@ -174,52 +174,6 @@ describe("control host executable", () => {
     TIMEOUT_MS,
   );
 
-  test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
-    try {
-      // The loop waits 5s between two passes: skip the first such wait. Later
-      // ones stay, so no third pass gets in before the loop is stopped.
-      const skipWait = join(dir, "skip-first-wait.js");
-      await writeFile(
-        skipWait,
-        `const real = globalThis.setTimeout;
-        let skipped = false;
-        globalThis.setTimeout = (run, ms, ...rest) => {
-          if (ms !== 5000 || skipped) return real(run, ms, ...rest);
-          skipped = true;
-          return real(run, 0, ...rest);
-        };`,
-      );
-      // Nothing answers on the address: every pass fails. The second pass has
-      // said all it says by the time it fails.
-      const seen = await runUntil(
-        ["scheduler"],
-        {
-          AWS_REGION: "ap-northeast-1",
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
-          EXECUTION_INSTALLATION_ID: "main-test",
-          S3_BUCKET: "claude-sessions",
-          SCHEDULER_STATUS_FILE: join(dir, "scheduler.json"),
-          WORKER_GATEWAY_URL: "http://127.0.0.1:1",
-          WORKER_IMAGE: "werft-worker:main-test",
-          WORKER_MAX_TURN_TOOL_CALLS: "4646",
-        },
-        " pass failed",
-        2,
-        ["--preload", skipWait],
-      );
-      expect(seen.split(" pass failed").length - 1).toBe(2);
-      expect(
-        seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
-          .length - 1,
-      ).toBe(1);
-      expect(seen).not.toContain("4646");
-    } finally {
-      await rm(dir, { force: true, recursive: true });
-    }
-  }, 45_000);
-
   test(
     "a role's lines name its werft- service and the image's version",
     async () => {

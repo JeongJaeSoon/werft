@@ -106,8 +106,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 
 /**
- * The installation's Slack settings. No row until an owner saves one or an
- * upgrade carries SLACK_EVENTS_PUBLIC_URL in, which it does only then.
+ * The installation's Slack settings. No row until an owner saves one.
  */
 export const slackSettings = pgTable(
   "slack_settings",

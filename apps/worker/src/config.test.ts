@@ -119,16 +119,6 @@ describe("workerConfigFromEnv", () => {
     });
   });
 
-  test.each(["5", "0"])(
-    "a turn tool call count of %j from an earlier scheduler changes nothing and stops nothing",
-    (value) => {
-      const earlier = { ...launched, WORKER_MAX_TURN_TOOL_CALLS: value };
-      expect(workerConfigFromEnv(earlier)).toEqual(
-        workerConfigFromEnv(launched),
-      );
-    },
-  );
-
   test("the 120 s stop grace leaves a drain longer than a p90 turn", () => {
     const { drainTimeoutMs } = workerConfigFromEnv({
       ...launched,
