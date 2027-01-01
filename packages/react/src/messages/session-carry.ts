@@ -13,7 +13,8 @@ export const sessionCarryKo = {
 } as const;
 
 export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
-  "session.carry.from": "Conversation carried over from “{title}”",
+  // Short, for a phone keeps all of it and cuts the title.
+  "session.carry.from": "Carried over from “{title}”",
   "session.carry.fromHidden":
     "Conversation carried over from a session you can no longer see",
   "session.carry.count": "Messages: {count}",
@@ -31,7 +32,7 @@ export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
 export const sessionCarryJa: Record<keyof typeof sessionCarryKo, string> = {
   "session.carry.from": "「{title}」から引き継いだ会話",
   "session.carry.fromHidden": "今は見られないセッションから引き継いだ会話",
-  "session.carry.count": "メッセージ {count}件",
+  "session.carry.count": "{count}件",
   "session.carry.original": "元のセッションを見る",
   "session.carry.sinceRestart":
     "最初からやり直した後の会話だけを引き継ぎました。",

@@ -1,7 +1,12 @@
 import type { ModelCallResult } from "@werft-ai/contracts";
-import { cn, StatusDot, type StatusDotStatus, TOUCH_CLASS } from "@werft-ai/ui";
 import {
-  Box,
+  cn,
+  ModelMark,
+  StatusDot,
+  type StatusDotStatus,
+  TOUCH_CLASS,
+} from "@werft-ai/ui";
+import {
   Check,
   CircleHelp,
   CircleStop,
@@ -116,13 +121,6 @@ export function WorkMark({ work }: { readonly work: CallWork }): JSX.Element {
   );
 }
 
-/** No maker's own logo: one plain mark stands for every model. */
-export function ModelMark(): JSX.Element {
-  return (
-    <Box aria-hidden="true" className={cn(ICON, "text-subtle-foreground")} />
-  );
-}
-
 export function ConnectionDot({
   state,
 }: {
@@ -177,7 +175,10 @@ export function ModelName({
   readonly whole?: boolean;
 }): JSX.Element {
   return (
-    <Marked mark={<ModelMark />} className="font-mono text-caption">
+    <Marked
+      mark={<ModelMark model={model} />}
+      className="font-mono text-caption"
+    >
       <span title={model}>{whole ? model : shortModel(model)}</span>
     </Marked>
   );

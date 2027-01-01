@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import type { RepositoryConfigStatus } from "@werft-ai/contracts";
+import type {
+  AgentDetail,
+  RepositoryConfigStatus,
+  SecurityLevel,
+} from "@werft-ai/contracts";
 import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
 import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
@@ -23,15 +27,22 @@ function routes({
   fail = false,
   legacy = false,
   configs = [{ repository: "acme/web", read: ok }],
+  level = "standard",
+  installation = {},
+  policy: start = "repository",
 }: {
   member?: boolean;
   fail?: boolean;
   legacy?: boolean;
   configs?: RepositoryConfigStatus[];
+  level?: SecurityLevel;
+  /** What the server says this installation can run. */
+  installation?: Partial<AgentDetail>;
+  policy?: "repository" | "blocked";
 } = {}) {
   const server = agentServer(member ? { actions: [] } : {});
   const patches: unknown[] = [];
-  let policy = legacy ? undefined : "repository";
+  let policy = legacy ? undefined : start;
   return {
     patches,
     api: {
@@ -42,10 +53,15 @@ function routes({
         const detail = server.detail();
         return json(200, {
           ...detail,
-          agent: { ...detail.agent, docker_policy: policy },
+          agent: {
+            ...detail.agent,
+            docker_policy: policy,
+            security_level: level,
+          },
           ...(legacy
             ? {}
             : { docker_available: !fail, repository_configs: configs }),
+          ...installation,
         });
       },
       [`PATCH ${path}`]: async (request: Request) => {
@@ -68,8 +84,15 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
   const choices = await group();
   expect(screen.getByText("켜짐 (acme/web 저장소의 설정 파일)")).toBeTruthy();
   const credentials = () =>
-    screen.getByText(/그 세션의 도구는 세션 자격을 읽을 수 있습니다/);
-  expect(credentials().closest("details")?.open).toBe(false);
+    screen.queryAllByText(/그 세션의 도구는 세션 자격을 읽을 수 있습니다/);
+  // Once it is on, the guide beside the description says it instead.
+  expect(credentials()).toHaveLength(0);
+  expect(
+    screen
+      .getByRole("link", { name: /^자세히/ })
+      .getAttribute("href")
+      ?.endsWith("#docker-session"),
+  ).toBe(true);
   const follow = choices.getByRole("button", { name: "저장소 설정을 따름" });
   const block = choices.getByRole("button", { name: "막음" });
   const user = await setupUser();
@@ -91,7 +114,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     }),
   );
   await screen.findByText("꺼짐 (에이전트 관리자나 오너가 막음)");
-  expect(credentials().closest("details")).toBeNull();
+  expect(credentials()).toHaveLength(1);
   expect(block.getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);
@@ -101,6 +124,148 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     { docker_policy: "repository" },
   ]);
 });
+
+const NO_VM = {
+  level: "highest",
+  reason: "isolation_level_unavailable",
+} as const;
+const BELOW = {
+  level: "reduced",
+  reason: "isolation_level_below_lowest",
+} as const;
+const LIGHT = "가벼움 · 컨테이너";
+const STANDARD = "표준 · gVisor";
+const VM = "전용 VM · Kata";
+const WAITS = "시작하지 않고 기다림";
+
+test.each<
+  [
+    string,
+    Parameters<typeof routes>[0] & object,
+    /** The repository whose file turns Docker on, and one that has no file. */
+    [string, string],
+  ]
+>([
+  [
+    "Docker works",
+    { installation: { docker_available: true } },
+    [VM, STANDARD],
+  ],
+  [
+    "Docker works and is blocked for the agent",
+    { policy: "blocked", installation: { docker_available: true } },
+    [STANDARD, STANDARD],
+  ],
+  [
+    "no Docker",
+    { installation: { docker_available: false } },
+    [STANDARD, STANDARD],
+  ],
+  [
+    "no Docker and no VM, for an agent set to a VM",
+    {
+      level: "highest",
+      installation: {
+        docker_available: false,
+        standard_runtime_available: true,
+        unavailable_security_levels: [NO_VM],
+      },
+    },
+    [STANDARD, STANDARD],
+  ],
+  [
+    "no Docker and no gVisor",
+    {
+      installation: {
+        docker_available: false,
+        standard_runtime_available: false,
+        unavailable_security_levels: [NO_VM],
+      },
+    },
+    [LIGHT, LIGHT],
+  ],
+  [
+    "neither, for an agent set to a VM",
+    {
+      level: "highest",
+      installation: {
+        docker_available: false,
+        standard_runtime_available: false,
+        unavailable_security_levels: [NO_VM],
+      },
+    },
+    [WAITS, WAITS],
+  ],
+  [
+    "an agent below the lowest level",
+    {
+      level: "reduced",
+      installation: {
+        docker_available: false,
+        standard_runtime_available: true,
+        unavailable_security_levels: [BELOW, NO_VM],
+      },
+    },
+    [STANDARD, STANDARD],
+  ],
+  [
+    "a lowest level the installation cannot run",
+    {
+      installation: {
+        docker_available: false,
+        standard_runtime_available: false,
+        unavailable_security_levels: [BELOW, NO_VM],
+      },
+    },
+    [WAITS, WAITS],
+  ],
+])(
+  "each repository says the level it really runs at: %s",
+  async (_, over, levels) => {
+    const { api } = routes({
+      ...over,
+      configs: [
+        { repository: "acme/web", read: ok },
+        { repository: "acme/api", read: null },
+      ],
+    });
+    renderAt(page, api);
+    const table = await screen.findByRole("table", { name: "저장소별 설정" });
+    within(table).getByRole("columnheader", { name: "격리 수준" });
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[2]?.textContent),
+    ).toEqual(levels);
+  },
+);
+
+test.each([
+  [
+    "ko",
+    "저장소의 .werft/config.yaml이 Docker를 켜면, 그 저장소만 위의 기본값 대신 전용 VM · Kata에서 실행합니다.",
+    "Docker 사용",
+  ],
+  [
+    "en",
+    "When a repository's .werft/config.yaml turns Docker on, only that repository runs in a Dedicated VM · Kata instead of the default above.",
+    "Use Docker",
+  ],
+  [
+    "ja",
+    "リポジトリの .werft/config.yaml が Docker を有効にすると、そのリポジトリだけ上の既定ではなく専用VM · Kata で実行します。",
+    "Docker の使用",
+  ],
+] as const)(
+  "%s: the section says in a line what a repository's file changes, and its row has a name",
+  async (locale, line, name) => {
+    renderAt(page, routes({ fail: true }).api, locale);
+    await group();
+    expect(document.body.textContent).toContain(line);
+    screen.getByText(name);
+  },
+);
 
 test("a repository names the env lines no session can take", async () => {
   const { api } = routes({

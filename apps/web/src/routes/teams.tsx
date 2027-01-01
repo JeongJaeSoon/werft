@@ -56,6 +56,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamChannel } from "./team-channel.tsx";
+import { agentsOfTeam } from "./team-directory.tsx";
 import { TeamMembers } from "./team-members.tsx";
 
 function ListError({
@@ -82,20 +83,14 @@ export function TeamsLayout() {
   );
 }
 
-/**
- * The agents each team manages, archived ones left out as the server does when
- * it decides whether a team may be deleted. Undefined until they are read.
- */
+/** The agents each team manages; undefined until they are read. */
 function useManagedAgents() {
   const { client } = useWerft();
   const agents = useQuery(agentsQuery(client));
   return {
     agents,
     managedBy: (teamId: string) =>
-      agents.data?.items.filter(
-        (agent) =>
-          agent.managing_team_id === teamId && agent.status !== "archived",
-      ),
+      agents.data && agentsOfTeam(teamId, agents.data.items),
   };
 }
 

@@ -5,6 +5,7 @@ import type {
   WorkspacePermissions,
 } from "@werft-ai/contracts";
 import {
+  Button,
   Checkbox,
   DetailLayout,
   DetailPanel,
@@ -26,6 +27,7 @@ import {
   Text,
   useDetailPanelColumn,
 } from "@werft-ai/ui";
+import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { LockedNote } from "../../components/locked-note.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -97,17 +99,17 @@ export function EntryTable({
   label,
   heads,
   rows,
-  status,
   picked,
   onPick,
+  wrap = false,
 }: {
+  /** The words after the name take a second line instead of being cut. */
+  readonly wrap?: boolean;
   /** Off where the list is what the page is about. */
   readonly framed?: boolean;
   readonly label: string;
   readonly heads: readonly EntryHead[];
   readonly rows: readonly EntryRow[];
-  /** A last cell that stays beside the name on a phone. */
-  readonly status?: (key: string) => ReactNode;
   readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
 }) {
@@ -141,7 +143,15 @@ export function EntryTable({
               }}
             >
               <TableCell
-                summary={row.cells.filter((cell) => cell !== "—").join(" · ")}
+                summary={
+                  wrap ? (
+                    <span className="block whitespace-normal">
+                      {row.cells[0]}
+                    </span>
+                  ) : (
+                    row.cells.filter((cell) => cell !== "—").join(" · ")
+                  )
+                }
               >
                 <button
                   type="button"
@@ -152,11 +162,17 @@ export function EntryTable({
                 </button>
               </TableCell>
               {row.cells.map((cell, index) => (
-                <TableCell key={heads[index + 1]?.name}>{cell}</TableCell>
+                <TableCell key={heads[index + 1]?.name}>
+                  {wrap && index === 0 ? (
+                    // Not padding: the line cut off would show through it.
+                    <span className="my-2 line-clamp-2 whitespace-normal">
+                      {cell}
+                    </span>
+                  ) : (
+                    cell
+                  )}
+                </TableCell>
               ))}
-              {status ? (
-                <TableCell keepOnPhone>{status(row.key)}</TableCell>
-              ) : null}
             </TableRow>
           ))}
         </TableBody>
@@ -275,6 +291,34 @@ export function Rules({
           ))}
       </div>
     </FieldSet>
+  );
+}
+
+/** A list opened from one of the tabs, with the way back to that tab. */
+export function Back({
+  to,
+  onBack,
+  children,
+}: {
+  readonly to: string;
+  readonly onBack: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <Button
+        type="button"
+        variant="ghost"
+        className="-ml-2 self-start"
+        // The button that opened this is gone.
+        autoFocus
+        onClick={onBack}
+      >
+        <ChevronLeft aria-hidden="true" />
+        {to}
+      </Button>
+      {children}
+    </div>
   );
 }
 

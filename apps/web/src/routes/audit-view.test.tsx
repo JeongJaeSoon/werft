@@ -178,7 +178,9 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
     "security_incident",
   );
   const text = within(dialog).getByRole("textbox", { name: "사유" });
-  const reference = within(dialog).getByRole("textbox", { name: "근거 번호" });
+  const reference = within(dialog).getByRole("textbox", {
+    name: "관련 문서 번호",
+  });
   await user.type(text, "유출");
   expect(off()).toBe("true");
   // Zero-width characters are no reference.
@@ -259,7 +261,7 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   expect(
     (
       within(again).getByRole("textbox", {
-        name: "근거 번호",
+        name: "관련 문서 번호",
       }) as HTMLInputElement
     ).value,
   ).toBe("");
@@ -523,7 +525,7 @@ test("hiding Slack originals is confirmed first", async () => {
   const { api } = open();
   const user = await setupUser();
   const toggle = await screen.findByRole("switch", {
-    name: "열람할 때 Slack 원문 보이기",
+    name: "Slack 원문 표시",
   });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   await user.click(toggle);
@@ -553,7 +555,7 @@ test("a switch that could not be saved keeps its value and says why", async () =
   );
   const user = await setupUser();
   const toggle = await screen.findByRole("switch", {
-    name: "열람할 때 Slack 원문 보이기",
+    name: "Slack 원문 표시",
   });
   await user.click(toggle);
   await user.click(

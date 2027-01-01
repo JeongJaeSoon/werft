@@ -24,6 +24,7 @@ import {
   KeyValueList,
   LinkTab,
   LinkTabs,
+  ModelMark,
   Page,
   RelativeTime,
   Skeleton,
@@ -495,7 +496,12 @@ function AgentPanel({
           {
             label: t("roster.model"),
             value: summary?.settings_model ? (
-              <span className="font-mono">{summary.settings_model}</span>
+              <span className="inline-flex min-w-0 items-center gap-2 font-mono">
+                <ModelMark model={summary.settings_model} />
+                <span className="min-w-0 wrap-anywhere">
+                  {summary.settings_model}
+                </span>
+              </span>
             ) : (
               dash
             ),

@@ -12,6 +12,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  ModelMark,
   NativeSelect,
   NativeSelectOption,
   Skeleton,
@@ -282,6 +283,7 @@ export function ModelSelect({
       <FieldLabel>{t("agentCard.model")}</FieldLabel>
       <NativeSelect
         required
+        mark={value && <ModelMark model={value} />}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >
@@ -330,6 +332,7 @@ function JudgmentModelSelect({
     <Field>
       <FieldLabel>{t("agentCard.judgmentModel")}</FieldLabel>
       <NativeSelect
+        mark={value && <ModelMark model={value} />}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       >

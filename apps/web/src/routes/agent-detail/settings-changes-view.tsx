@@ -189,7 +189,12 @@ export function SettingsChangesSummary({
       <DialogContent
         phone="page"
         backLabel={t("agent.settingsHistory.changesClose")}
-        className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]"
+        className="max-h-[85vh] overflow-y-auto outline-none sm:max-w-[var(--werft-layout-reading-width)]"
+        // The first thing to focus is the time, whose note would open with it.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
       >
         <DialogHeader>
           <DialogTitle>

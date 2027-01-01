@@ -264,6 +264,7 @@ export {
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
+  CHAT_SCROLL,
   useFollowEnd,
 } from "./session/follow-end.ts";
 export { Markdown, type MarkdownProps } from "./session/markdown.tsx";

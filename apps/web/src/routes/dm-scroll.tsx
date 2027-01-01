@@ -1,6 +1,6 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
-import { useFollowEnd } from "@werft-ai/react/components";
-import { Button } from "@werft-ai/ui";
+import { CHAT_SCROLL, useFollowEnd } from "@werft-ai/react/components";
+import { Button, cn } from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
@@ -107,7 +107,10 @@ export function DmScroll({
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]"
+        className={cn(
+          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]",
+          CHAT_SCROLL,
+        )}
       >
         {head}
         {read.hasNextPage ? (
