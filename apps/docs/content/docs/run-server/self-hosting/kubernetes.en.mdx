@@ -336,6 +336,12 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
+Set `disable_guest_seccomp = false` in the Kata Containers configuration file (`configuration-qemu.toml` for `kata-qemu`). Every session in a dedicated VM needs it, and it applies to Pods started afterwards. Werft's installation check does not look at this setting. Start one session at the Dedicated VM level and check that the number after `Seccomp:` in its worker Pod is `2`. The namespace in the command is the one workers start in.
+
+```bash
+kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self/status
+```
+
 Use different names for the two values. If they are the same, or break the Kubernetes naming rules, the install command fails.
 
 On EKS, gVisor needs containerd 2.0 or later on the nodes and cannot be used on Fargate. Kata Containers needs instances with nested virtualization turned on or bare metal (`.metal`) instances. Nested virtualization is turned on when you launch the instance.
@@ -381,7 +387,15 @@ Turning it on or off recreates running workers. We have not yet tested real clus
 
 <a id="docker-gate" />
 
-On an install that has it on, the isolation check for docker sessions appears in the console under **Workspace settings > Runtime > Session rules**. No install passes it today. Each check creates and deletes one Kata Pod and a disk of about 8GiB, and can bring up a new node when none is free.
+On an install that has it on, the isolation check for docker sessions appears in the console under **Workspace settings > Runtime > Session rules**. No install passes it today, because the check does not cover everything yet. Sessions start without Docker because this version works that way, not because of this result.
+
+- **What it tries**: root in the VM empties the VM's firewall, then connects three times each to the API server, the outbound traffic authorizer, the internal API, the database, cluster DNS, another worker Pod, cloud metadata, ports `10250` and `22` of its node, and the internet. A single answer means it does not pass.
+- **IPv4-only Pods**: a cluster whose Pods get IPv6 addresses does not pass.
+- **Pod Security**: when Pod Security in the worker namespace refuses the privileged Pod first, that counts as refused. If you exempt a RuntimeClass or an account, this check does not show the exemption.
+- **When it runs again**: when the Docker settings change, and once a day. After the scheduler starts anew, an earlier pass is not used until the check has run again.
+- **What it uses**: each check creates and deletes one Kata Pod, one ordinary worker Pod, and a disk of about 8GiB. It can bring up a new node when none is free.
+
+We have not verified this on EKS.
 
 ## Verify [#확인]
 

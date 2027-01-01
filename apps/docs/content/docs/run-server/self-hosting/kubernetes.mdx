@@ -336,6 +336,12 @@ worker:
     runtimeClassName: kata-qemu
 ```
 
+Kata Containers 설정 파일(`kata-qemu`는 `configuration-qemu.toml`)에는 `disable_guest_seccomp = false`를 적는다. 전용 VM에서 도는 모든 세션에 필요한 값이고, 그 뒤에 뜨는 Pod부터 적용된다. Werft의 설치 확인은 이 설정을 보지 않는다. 전용 VM 수준의 세션을 하나 띄우고 그 worker Pod에서 `Seccomp:` 뒤의 수가 `2`인지 확인한다. 명령의 namespace는 worker가 뜨는 곳이다.
+
+```bash
+kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self/status
+```
+
 두 값에는 서로 다른 이름을 적는다. 이름이 같거나 Kubernetes 이름 규칙에 맞지 않으면 설치 명령이 실패한다.
 
 EKS에서 gVisor를 쓰려면 노드에 containerd 2.0 이상이 필요하고, Fargate에서는 쓸 수 없다. Kata Containers에는 중첩 가상화를 켠 인스턴스나 bare metal(`.metal`) 인스턴스가 필요하다. 중첩 가상화는 인스턴스를 띄울 때 켠다.
@@ -381,7 +387,15 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 
 <a id="docker-gate" />
 
-켜 둔 설치에서는 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에 docker 세션의 격리 확인 결과가 나온다. 지금은 통과하는 설치가 없다. 확인할 때마다 Kata Pod 하나와 약 8GiB 디스크를 만들었다 지우며, 빈 노드가 없으면 노드가 새로 뜰 수 있다.
+켜 둔 설치에서는 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에 docker 세션의 격리 확인 결과가 나온다. 지금은 확인이 모든 항목을 재지 않아 통과하는 설치가 없다. 세션이 Docker 없이 뜨는 것은 이 결과 때문이 아니라 이 버전이 그렇게 움직이기 때문이다.
+
+- **시험하는 곳**: VM 안의 root가 VM의 방화벽을 비운 뒤 API 서버, 바깥 통신 인가 서버, 내부 API, 데이터베이스, 클러스터 DNS, 다른 worker Pod, 클라우드 메타데이터, 자기 노드의 포트 `10250`과 `22`, 인터넷에 세 번씩 연결해 본다. 한 번이라도 답이 오면 통과하지 못한다.
+- **IPv4만 쓰는 Pod**: Pod가 IPv6 주소를 받는 클러스터는 통과하지 못한다.
+- **Pod Security**: worker namespace의 Pod Security가 privileged Pod를 먼저 거부해도 막힌 것으로 본다. 특정 RuntimeClass나 계정을 예외로 두면 그 예외는 이 확인에 나오지 않는다.
+- **다시 확인하는 때**: Docker 설정이 바뀔 때와 하루에 한 번이다. 통과한 결과는 scheduler가 새로 뜨면 다시 확인할 때까지 쓰지 않는다.
+- **쓰는 자원**: 확인할 때마다 Kata Pod 하나와 보통 worker Pod 하나, 약 8GiB 디스크를 만들었다 지운다. 빈 노드가 없으면 노드가 새로 뜰 수 있다.
+
+EKS에서는 확인하지 않았다.
 
 ## 확인
 

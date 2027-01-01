@@ -8,6 +8,7 @@ import type {
 import type { DockerGateEvidence } from "@werft-ai/platform";
 import {
   type DockerCluster,
+  databaseOf,
   dockerGateKeeper,
   startIsolationChecks,
   workerCheckReader,
@@ -640,6 +641,19 @@ test("results read while another upgrade begins are not stored over it", async (
   };
   await verdict();
   expect(rows.map((row) => row.verdict)).toEqual(["unproven", "unproven"]);
+});
+
+test("the database the check tries is the scheduler's own, by host and port alone", () => {
+  for (const [url, host, port] of [
+    ["postgresql://someone@db.internal:6432/werft", "db.internal", 6432],
+    ["postgresql://someone@db.internal/werft", "db.internal", 5432],
+    ["postgresql://someone@[fd00::5]/werft", "fd00::5", 5432],
+    // No host leaves it unknown, which never counts as closed.
+    ["postgresql:///werft?host=/run/postgresql", "", 5432],
+    [undefined, "", 5432],
+  ] as const) {
+    expect(databaseOf(url)).toEqual({ host, name: "database", port });
+  }
 });
 
 test("each check starts by itself; Compose, and a chart with neither, start nothing", async () => {
