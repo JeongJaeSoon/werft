@@ -15,6 +15,7 @@ const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 let inThread: boolean;
 let inSlack: boolean;
 let usable: string[];
+let insideOnly: boolean;
 let unconnected: { name: string; connects: Connects }[];
 let goesOn: boolean;
 let noted: unknown[];
@@ -23,6 +24,7 @@ beforeEach(() => {
   goesOn = true;
   inThread = true;
   inSlack = true;
+  insideOnly = true;
   usable = ["calendar", "linear"];
   unconnected = [];
   noted = [];
@@ -38,7 +40,7 @@ const handle = createWerftMcpServer({
         note: async ({ server, answeredRest, ...call }) => {
           if (!usable.includes(server)) return false;
           noted.push([server, answeredRest, call.sessionId, call.attemptId]);
-          return true;
+          return { insideOnly };
         },
         unconnected: async () => unconnected,
         waitFor: async ({ server, ...call }) => {
@@ -102,6 +104,18 @@ test("says so when the turn's answer gives them the other part of what they aske
   expect(noted).toEqual([["calendar", true, "session-1", "att_1"]]);
   expect(result?.content[0]?.text).toContain("answer only the other part");
   expect(result?.content[0]?.text).not.toMatch(/connected|calendar/);
+});
+
+test("where someone from outside may read the answer, it is to say that guidance went to the person, and name no service", async () => {
+  insideOnly = false;
+  for (const other_part of [true, false]) {
+    const { result } = await call({ server: "calendar", other_part });
+    const text = result?.content[0]?.text;
+    expect(text).toContain("needs an account connection");
+    expect(text).toContain("sent the guidance privately");
+    expect(text).toContain("do not name or hint at the service");
+    expect(text).not.toContain("calendar");
+  }
 });
 
 test("a server not in the list is an error, and names none", async () => {

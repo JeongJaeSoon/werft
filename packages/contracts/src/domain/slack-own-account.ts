@@ -11,6 +11,7 @@ const KO = {
   waiting: "{name} 님의 확인을 기다립니다",
   stopped: "이 일은 여기서 멈췄습니다.",
   used: "{name} 님의 {server} 계정을 씀",
+  usedUnnamed: "{name} 님의 계정을 씀",
   // The question, to its person alone.
   head: "이 스레드에서 내 {server} 계정을 쓸까요?",
   // What [Use it] starts: work from before, where the talk went on since.
@@ -77,6 +78,7 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     waiting: "Waiting for {name} to decide",
     stopped: "This task stopped here.",
     used: "Used {name}'s {server} account",
+    usedUnnamed: "Used {name}'s account",
     head: "Use your {server} account in this thread?",
     asked: "Task: {asked}",
     earlier: "This goes on with what was asked earlier.",
@@ -130,6 +132,7 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     waiting: "{name}さんの確認を待っています",
     stopped: "この作業はここで止まりました。",
     used: "{name}さんの{server}アカウントを使用",
+    usedUnnamed: "{name}さんのアカウントを使用",
     head: "このスレッドで自分の{server}アカウントを使いますか？",
     asked: "依頼した作業: {asked}",
     earlier: "前に依頼した作業の続きをします。",
@@ -212,13 +215,14 @@ const escaped = (text: string) =>
 
 /**
  * Under a result posted to the thread: whose account of which servers it was
- * made with. Names in the order given, each once.
+ * made with. Names in the order given, each once; with none given, no service
+ * is named, as where someone from outside reads it.
  */
 export const slackAccountUsedLine = (
   locale: UserLocale,
-  used: { slackUserId: string; servers: readonly string[] },
+  used: { slackUserId: string; servers?: readonly string[] },
 ): string =>
-  slackOwnAccountText(locale, "used", {
+  slackOwnAccountText(locale, used.servers ? "used" : "usedUnnamed", {
     name: `<@${used.slackUserId}>`,
     server: [...new Set(used.servers)].map(escaped).join(", "),
   });

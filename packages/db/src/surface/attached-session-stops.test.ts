@@ -329,7 +329,7 @@ test.each([
   ["failed", "not_member", "not_in_channel"],
   ["failed", "member_unconfirmed", "not_checked"],
   ["failed", "channel_not_found", undefined],
-])(
+] as const)(
   "a post %s as %s is marked %s on its turn, and its person is told of it once",
   async (status, errorCode, held) => {
     const { id } = await threadPost({ status, errorCode });
@@ -341,7 +341,7 @@ test.each([
           { limit: 10 },
         )
       )?.items.map((turn) => turn.thread_post_held);
-    expect(await read()).toEqual([held as never]);
+    expect(await read()).toEqual([held]);
     expect(await marksOf(sessionId)).toEqual([undefined]);
     expect(await untold()).toEqual([held ?? "failed"]);
     await place.post("notice", {

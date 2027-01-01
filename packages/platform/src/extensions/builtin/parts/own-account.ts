@@ -35,7 +35,7 @@ const askedAgain = (connects: Connects) =>
 const DESCRIPTION = [
   "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
   "Call it without `server` to see which ones, then again with the one you need. After this turn Werft asks that person privately, does the work with their account and shows them the answer. Do not call it for work you can do with the tools you have.",
-  "Everyone in the channel reads your answer. Never name the service there or say that an account, a connection or a confirmation is needed: Werft tells the thread whom it waits for.",
+  "Everyone in the channel reads your answer. Never name the service there, and say that an account, a connection or a confirmation is needed only when this tool tells you to: Werft tells the thread whom it waits for.",
 ].join("\n\n");
 
 // What the model is told. The same whether or not the person has connected an
@@ -47,6 +47,14 @@ const FINISH = {
   alone:
     "Now finish the turn with one short line, in their language, that this goes on separately. The thread is told whom it waits for in place of your answer.",
 };
+// Where someone from outside the company may read the answer, or nobody knows
+// who does: that much may be said there, and never which service it is.
+const FINISH_OUTSIDE = {
+  rest: "Now finish the turn: answer the other part of what they asked, and",
+  alone: "Now finish the turn:",
+};
+const SAY_OUTSIDE =
+  "say in one short line, in their language, that the rest needs an account connection and that they have been sent the guidance privately. People from outside the company may read this: do not name or hint at the service, even if they named it themselves.";
 const NONE = "No MCP server can be used that way in this turn.";
 const NOT_ONE_OF_THEM = agentError("NOT_FOUND", {
   fill: {
@@ -94,9 +102,18 @@ export function ownAccountPart(deps: {
           }),
           async call({ server, other_part: answeredRest }, call) {
             if (server !== undefined) {
-              return (await deps.needs.note({ ...call, server, answeredRest }))
-                ? said(`${NOTED} ${answeredRest ? FINISH.rest : FINISH.alone}`)
-                : errorResult(NOT_ONE_OF_THEM);
+              const noted = await deps.needs.note({
+                ...call,
+                server,
+                answeredRest,
+              });
+              if (noted === false) return errorResult(NOT_ONE_OF_THEM);
+              const part = answeredRest ? "rest" : "alone";
+              return said(
+                noted.insideOnly
+                  ? `${NOTED} ${FINISH[part]}`
+                  : `${NOTED} ${FINISH_OUTSIDE[part]} ${SAY_OUTSIDE}`,
+              );
             }
             const names = await deps.needs.servers(call);
             return names.length === 0

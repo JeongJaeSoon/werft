@@ -192,19 +192,17 @@ async function madeOf(
     ownerId: to.ownerId,
     since: to.attachedAt,
   });
+  const used = (named: { servers?: string[] }) =>
+    slackAccountUsedLine(to.locale ?? DEFAULT_USER_LOCALE, {
+      slackUserId: to.requesterSlackUserId,
+      ...named,
+    });
   return {
     sources: (turn?.sources ?? null) as StoredSourceSet | null,
     foot:
       servers.length === 0
         ? {}
-        : {
-            foot: {
-              text: slackAccountUsedLine(to.locale ?? DEFAULT_USER_LOCALE, {
-                slackUserId: to.requesterSlackUserId,
-                servers,
-              }),
-            },
-          },
+        : { foot: { text: used({}), for_members: used({ servers }) } },
   };
 }
 

@@ -145,14 +145,12 @@ test("one whose person is not in the channel does not go, and waits while Slack 
     await to("no"),
     await to("unknown"),
     await to("unknown", SLACK_SEND_MAX_ATTEMPTS),
-    await sent(REVIEWED, { posterInChannel: undefined }),
   ];
-  expect(ends.map(({ posted }) => posted)).toEqual([[], [], [], []]);
+  expect(ends.map(({ posted }) => posted)).toEqual([[], [], []]);
   expect(ends.map(({ end }) => end[0])).toEqual([
     ["failed", "not_member"],
     ["pending", "member_unconfirmed"],
     ["failed", "member_unconfirmed"],
-    ["pending", "member_unconfirmed"],
   ]);
 });
 

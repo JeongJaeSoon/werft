@@ -326,8 +326,8 @@ describe("what a turn says it needs", () => {
     const of = await threadSession();
     expect(await needs().inChannelThread(of.sessionId)).toBe(true);
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
-    expect(await needs().note({ ...of, server: "linear" })).toBe(true);
-    expect(await needs().note({ ...of, server: "linear" })).toBe(true);
+    expect(await needs().note({ ...of, server: "linear" })).not.toBe(false);
+    expect(await needs().note({ ...of, server: "linear" })).not.toBe(false);
     expect(await rows()).toMatchObject([
       {
         state: "needed",
@@ -346,8 +346,39 @@ describe("what a turn says it needs", () => {
     const before = await needs().servers(of);
     await connect();
     expect(await needs().servers(of)).toEqual(before);
-    expect(await needs().note({ ...of, server: "linear" })).toBe(true);
+    expect(await needs().note({ ...of, server: "linear" })).not.toBe(false);
   });
+
+  test.each([
+    ["nobody knows who reads", null, false],
+    ["a guest reads", "guest", false],
+    ["members alone read", "member", true],
+  ] as const)(
+    "[보안] tells the turn whether it may be read from outside, and asks its person, where %s the channel",
+    async (_name, other, insideOnly) => {
+      if (other !== null) {
+        for (const text of [
+          "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, 'C0ROOM', ARRAY['U0MINJI','U0OTHER'], now())",
+          `INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', 'member', now()), ($1, 'U0OTHER', '${other}', now())`,
+          "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+        ]) {
+          await run(text, [INSTALL]);
+        }
+      }
+      try {
+        const of = await threadSession();
+        expect(await needs().note({ ...of, server: "linear" })).toEqual({
+          insideOnly,
+        });
+        await answered(of);
+        expect(await dueOne()).toMatchObject({ serverName: "linear" });
+      } finally {
+        await client.exec(
+          "DELETE FROM slack_channel_member_cache; DELETE FROM slack_people_kinds; DELETE FROM slack_people_reads",
+        );
+      }
+    },
+  );
 
   test("a name not in the list keeps nothing", async () => {
     const of = await threadSession();
@@ -496,7 +527,7 @@ describe("work moved to a code channel", () => {
       await askedIn(of, channel);
       const linkId = await move(of, minutes);
       expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
-      expect(await needs().note({ ...of, server: "linear" })).toBe(true);
+      expect(await needs().note({ ...of, server: "linear" })).not.toBe(false);
       await answered({ ...of, linkId });
       const due = await dueOne();
       expect(due).toMatchObject({ ...place, sessionLinkId: linkId });

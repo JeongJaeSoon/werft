@@ -372,7 +372,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           serverId: found.id,
           answeredRest,
         });
-        return true;
+        return { insideOnly: await readInsideOnly(tx, call.sessionId) };
       }),
 
     async unconnected(call) {
