@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -11,6 +10,7 @@ import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import { DNS_NAME } from "./egress-denials.ts";
 import { exchangeIdOf } from "./headers.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 
 /**
  * Where the egress proxy asks about one request to an API connection's
@@ -42,10 +42,10 @@ const questionSchema = z
 export function createEgressConnectionRequestHandler(deps: {
   answer: ReturnType<typeof createApiConnectionRequestService>;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const problem = (status: number, code: ApiErrorCode, message: string) =>
     listenerProblem(deps.logger, status, code, message);
 
@@ -53,13 +53,7 @@ export function createEgressConnectionRequestHandler(deps: {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     const text = await request.text();

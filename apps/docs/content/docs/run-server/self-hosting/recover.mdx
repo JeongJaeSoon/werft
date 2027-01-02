@@ -272,6 +272,53 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Werft가 만든 Slack 앱의 봇 토큰 | 에이전트의 Slack 화면에서 앱을 다시 설치한다 |
 | Werft가 만든 Slack 앱의 서명 비밀이나 클라이언트 비밀 | 콘솔에서 앱을 지우고 다시 만들어 설치한다. 봇 토큰도 함께 고장 났으면 그 토큰은 Slack 앱 설정(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회한다 |
 
+### api와 egress proxy의 토큰 바꾸기 [#proxy-token]
+
+`EGRESS_AUTHORIZER_TOKEN`은 api와 egress proxy가 서로를 확인하는 값이다. 바꾸는 동안 api에 앞의 값(`EGRESS_AUTHORIZER_TOKEN_PREVIOUS`)도 두면, 아직 앞의 값을 쓰는 proxy의 요청도 거절되지 않는다. 마스터 키와 달리 api를 멈추지 않는다.
+
+<Callout type="warn" title="업그레이드나 되돌리기와 겹쳐 하지 않는다">
+  앞의 값을 모르는 버전의 api가 함께 뜨면 한쪽 proxy의 요청이 거절된다. 아래를 끝까지 마친 뒤에 버전을 바꾼다.
+</Callout>
+
+Kubernetes에서는 이 차례로 한다. External Secrets를 쓰면 1번과 4번의 값은 원본 저장소에서 바꾸고, Secret에 들어온 것을 확인한 뒤 다음으로 간다.
+
+1. 새 값을 만들어 넣고, 지금 값은 앞의 값으로 옮긴다. 값은 화면에 나오지 않는다. 앞의 값이 이미 있으면 바꾸지 않고 멈춘다.
+
+```bash
+kubectl -n werft get secret werft -o json \
+  | jq --rawfile new <(openssl rand -hex 24) 'if .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS then error("a change is under way") else
+      .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS = .data.EGRESS_AUTHORIZER_TOKEN
+      | .data.EGRESS_AUTHORIZER_TOKEN = ($new | rtrimstr("\n") | @base64) end' \
+  | kubectl replace -f -
+```
+
+2. 바로 api를 다시 띄우고, 모두 새로 뜰 때까지 기다린다.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+3. egress proxy를 다시 띄우고, 모두 새로 뜰 때까지 기다린다.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-egress-proxy
+kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
+```
+
+4. 앞의 값을 지우고 api를 다시 띄운다. **이때까지는 앞의 값도 통하므로 빠뜨리지 않는다.**
+
+```bash
+kubectl -n werft patch secret werft --type=json \
+  -p '[{"op":"remove","path":"/data/EGRESS_AUTHORIZER_TOKEN_PREVIOUS"}]'
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+단일 서버에서는 env 파일의 지금 값을 `EGRESS_AUTHORIZER_TOKEN_PREVIOUS`로 옮겨 적고, `EGRESS_AUTHORIZER_TOKEN`에 `openssl rand -hex 24`로 만든 값을 넣은 뒤 `scripts/test-ops.sh start`를 실행한다. 끝나면 `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` 줄을 지우고 한 번 더 실행한다. api와 egress proxy가 하나씩이라 다시 뜨는 동안 요청이 잠깐 멈춘다. 일하는 세션이 없을 때 한다.
+
+마친 뒤 egress proxy 로그에 `Egress authorizer refused this proxy's bearer`가 나오면 그 proxy의 값이 api와 다르다. 그 proxy를 다시 띄운다.
+
 ## 4. 느린 DB 찾기 [#slow-database]
 
 연결이 꽉 찼는지, 느린 문장이 있는지, 잠금을 기다리는지를 차례로 본다.

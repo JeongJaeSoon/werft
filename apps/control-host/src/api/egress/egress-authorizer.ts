@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
   mcpServerIdSchema,
@@ -6,7 +5,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   GITHUB_MCP_UPSTREAM_PATH,
-  hashToken,
   InstallationConfigUnavailableError,
   PACKAGE_REGISTRY_NAMES,
   type SecretBox,
@@ -51,6 +49,7 @@ import {
 import { answerModelCall, EGRESS_MODEL_CALLS_PATH } from "./model-calls.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 import { noteRefusal } from "./refusal.ts";
 import { noteThrottle } from "./throttle.ts";
 import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
@@ -123,13 +122,14 @@ const MIN_TOKEN_LENGTH = 32;
 export type EgressAuthorizerConfig = {
   hostname: string;
   port: number;
-  token: string;
+  token: ProxyToken;
 };
 
 /**
  * Both variables or neither. Neither leaves the listener off, and then no
  * worker can reach its provider or repository: the claim carries no
- * credential of its own to fall back on.
+ * credential of its own to fall back on. `EGRESS_AUTHORIZER_TOKEN_PREVIOUS`
+ * is set beside them only while the token is being changed.
  */
 export function egressAuthorizerConfigFromEnv(
   env: Record<string, string | undefined>,
@@ -146,15 +146,22 @@ export function egressAuthorizerConfigFromEnv(
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65_535) {
     throw new Error(`EGRESS_AUTHORIZER_PORT ${port} is not a port`);
   }
-  if (token.length < MIN_TOKEN_LENGTH) {
-    throw new Error(
-      `EGRESS_AUTHORIZER_TOKEN must be at least ${MIN_TOKEN_LENGTH} characters`,
-    );
+  // Compose passes an unset variable on as empty.
+  const previous = env.EGRESS_AUTHORIZER_TOKEN_PREVIOUS || undefined;
+  for (const [name, value] of [
+    ["EGRESS_AUTHORIZER_TOKEN", token],
+    ["EGRESS_AUTHORIZER_TOKEN_PREVIOUS", previous],
+  ] as const) {
+    if (value !== undefined && value.length < MIN_TOKEN_LENGTH) {
+      throw new Error(
+        `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
+      );
+    }
   }
   return {
     hostname: env.EGRESS_AUTHORIZER_HOST ?? "0.0.0.0",
     port: parsed,
-    token,
+    token: previous === undefined ? token : [token, previous],
   };
 }
 
@@ -297,7 +304,7 @@ export function sessionTitleEgressUrlFromEnv(
 export function createEgressAuthorizer(
   deps: EgressAuthorizerDeps,
 ): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
   const lineFailed = lineFailedFor(deps.logger);
   const answerWithin = (
@@ -339,14 +346,7 @@ export function createEgressAuthorizer(
     ) {
       return problem(404, "NOT_FOUND", "Not found");
     }
-    // Compared as digests so neither the length nor a prefix of the secret
-    // leaks through timing.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       // Named, so the proxy tells it from a refusal of the worker's token.
       return problemResponse(
         401,

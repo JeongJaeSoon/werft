@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -11,6 +10,7 @@ import {
   type PackedAdvisoryList,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { type ProxyToken, proxyBearer } from "../../egress/proxy-bearer.ts";
 import { listenerProblem } from "../../listener-problem.ts";
 
 /**
@@ -96,7 +96,7 @@ export type PackageSecurityDeps = {
   /** Told of each download of a known-malicious version kept as refused. */
   blocked(): void;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
 };
 
 /** The authorizer's listener, with these paths taken off the front. */
@@ -105,7 +105,7 @@ export function routePackageSecurity(
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
   const { logger } = deps;
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const problem = (status: number, code: ApiErrorCode, message: string) =>
     listenerProblem(logger, status, code, message);
 
@@ -248,12 +248,7 @@ export function routePackageSecurity(
     if (request.method !== route.method) {
       return problem(405, "BAD_REQUEST", `Only ${route.method} is served here`);
     }
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     try {

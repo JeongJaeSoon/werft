@@ -237,6 +237,7 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | `DATABASE_URL` | migrate, upgrade-check | Required. The role that owns the tables |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook (each as its `DATABASE_URL`), migrate (the password) | Required. Role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars). The api refuses to start on the compose file's local-stack default (except with `INSTALLATION_PROFILE=test`) |
+| `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` | api | Optional. The value before it, kept only [while you change the token](/run-server/self-hosting/recover#proxy-token). The same length and default rules apply |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | Only when `secrets.objectStoreKeys: true` (`false` uses IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | Required `64`-char hex master key (must match if both set) |
 

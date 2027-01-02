@@ -432,6 +432,8 @@ const ADDED: Readonly<Record<string, string>> = {
   CLAUDE_CODE_TMPDIR:
     "a fact of the host, not a behavior switch: the engine's own variable for the folder it keeps its files in, handed on to the engine when it is set. The tests set it, so that an engine they start leaves nothing in /tmp. No operator sets it",
   CURL_CA_BUNDLE: TOOL_TRUST,
+  EGRESS_AUTHORIZER_TOKEN_PREVIOUS:
+    "a secret the api needs before it can read settings, beside EGRESS_AUTHORIZER_TOKEN and kept where that is: the value before it, set by the operator only while the token is being changed and removed after",
   EXECUTION_K8S_DOCKER_CPUS: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_DISK_MB: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_GATE_TARGETS:

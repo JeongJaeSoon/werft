@@ -237,6 +237,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `DATABASE_URL` | migrate, upgrade-check | 必須。表の所有者のrole |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook（それぞれの `DATABASE_URL` として）、migrate（パスワード） | 必須。role `werft_app`（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット。Compose ファイルのローカルスタック用既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外） |
+| `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` | api | 任意。[トークンを変える間](/run-server/self-hosting/recover#proxy-token)だけ置く前の値。長さと既定値の規則は上と同じです |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true` 時のみ（`false` は IRSA） |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 必須 `64` 文字 hex master key（両方指定時は一致必須） |
 
