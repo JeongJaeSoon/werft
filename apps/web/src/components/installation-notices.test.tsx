@@ -547,6 +547,121 @@ describe("the note for a key service that does not open stored credentials", () 
   });
 });
 
+describe("how much is left of the disk the workspaces are on", () => {
+  const GIB = 1024 ** 3;
+  const measured = (state: "enough" | "low", free: number) => ({
+    state,
+    free_bytes: free * GIB,
+    total_bytes: 60 * GIB,
+    low_below_bytes: 9 * GIB,
+  });
+  const open = (disk: () => unknown, locale?: "en" | "ja") =>
+    renderAt(
+      "/settings/workspace/limits",
+      {
+        [ME]: () => json(200, me()),
+        [NOTICES]: () => json(200, { notices: [] }),
+        [STATUS]: () =>
+          json(200, {
+            profile: "production",
+            no_disk_quota: false,
+            workspace_disk: disk(),
+          }),
+        "GET /v1/installation-config": () => json(200, CONFIG),
+      },
+      locale,
+    );
+  const row = () => document.getElementById("workspace_disk");
+  const warning = () =>
+    document.querySelector<HTMLElement>("[data-slot=low-disk]");
+  const DOCS =
+    "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/reference/storage/";
+
+  test("the warning comes with little left and goes with more, and both sizes always show", async () => {
+    let disk = measured("enough", 20);
+    const { services } = open(() => disk);
+    const again = () => services.queryClient.refetchQueries({ type: "active" });
+    await waitFor(() =>
+      expect(row()?.textContent ?? "").toContain("20GB / 60GB"),
+    );
+    expect(warning() === null).toBe(true);
+    expect(row()?.textContent).not.toContain("얼마 남지 않음");
+    disk = measured("low", 8.5);
+    await again();
+    await waitFor(() => expect(warning() === null).toBe(false));
+    expect(warning()?.textContent).toContain(
+      "디스크가 얼마 남지 않았습니다. 전체 60GB 중 8.5GB가 남았습니다.",
+    );
+    expect(
+      within(warning() as HTMLElement)
+        .getByRole("link", { name: /확인하는 법/ })
+        .getAttribute("href"),
+    ).toBe(`${DOCS}#disk-warning`);
+    expect(row()?.textContent).toContain("8.5GB / 60GB (얼마 남지 않음)");
+    disk = measured("enough", 20);
+    await again();
+    await waitFor(() => expect(warning() === null).toBe(true));
+  });
+
+  test.each([
+    [
+      "unreadable",
+      "남은 디스크를 재지 못했습니다. 서버에서 직접 확인하세요.",
+      "재지 못함",
+      1,
+      "#disk-warning",
+    ],
+    [
+      "cluster",
+      "Werft가 재지 않습니다. 클러스터에서 확인하세요.",
+      "재지 않음",
+      0,
+      "#kubernetes-storage",
+    ],
+  ])(
+    "not measured (%s), it says so, with no size and a way to check",
+    async (reason, says, value, marks, anchor) => {
+      open(() => ({ state: "unmeasured", reason }));
+      const user = await setupUser();
+      await waitFor(() => expect(row()?.textContent ?? "").toContain(says));
+      const text = row()?.textContent ?? "";
+      expect(text).toContain(value);
+      expect(text).not.toContain("GB");
+      // Only what should have been measured is marked as a warning.
+      expect(
+        row()?.querySelectorAll("[data-slot=setting-row-end] svg").length,
+      ).toBe(marks);
+      expect(warning() === null).toBe(true);
+      await user.click(
+        within(row() as HTMLElement).getByRole("button", {
+          name: /남은 디스크/,
+        }),
+      );
+      expect(
+        (await screen.findByRole("link", { name: /확인하는 법/ })).getAttribute(
+          "href",
+        ),
+      ).toBe(`${DOCS}${anchor}`);
+    },
+  );
+
+  test("an API that does not say leaves no row", async () => {
+    const { services } = open(() => undefined);
+    await screen.findByRole("heading", { name: "보관과 삭제" });
+    await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
+    expect([row() === null, warning() === null]).toEqual([true, true]);
+  });
+
+  test.each([
+    ["en", "Little disk space is left: 8.5 GB of 60 GB.", "Free disk space"],
+    ["ja", "ディスクの残りが少なくなっています。", "ディスクの残り"],
+  ] as const)("it reads in %s", async (locale, text, title) => {
+    open(() => measured("low", 8.5), locale);
+    await waitFor(() => expect(warning()?.textContent ?? "").toContain(text));
+    expect(row()?.textContent).toContain(title);
+  });
+});
+
 describe("the note for an installation without a disk quota", () => {
   const SETTINGS = "/settings/workspace/limits";
   const answers = (profile: "test" | "production", signedInAs = me()) => ({

@@ -49,6 +49,50 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 Change every time except the `14` days in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도). When a session starts again before that, it may use the files left behind (`node_modules`, build caches) as they are. This is not always so; do not rely on it.
 
+### The low disk warning [#disk-warning]
+
+The workspace of a session at rest stays on disk until it is reclaimed. On a single server, Werft measures what is left of that disk (the Docker data root) every minute. Owners see the free and total size under **Workspace settings > Runtime > Session rules**, in **Retention and deletion**.
+
+When less is left than the smaller of `15`% of the disk and ten workspaces (`EXECUTION_WORKSPACE_QUOTA_MB` × 10, `40` GiB by default), a warning appears on that screen, on the owners' home and in the `api` log. It goes away once there is more room. The threshold cannot be changed. It only warns: sessions start, run and resume as before.
+
+| On screen | What it means | What to do |
+| --- | --- | --- |
+| Little disk space is left | On a full disk, working sessions cannot write files. In the default setup PostgreSQL is on the same disk, so all of Werft can stop | See what takes the space with the commands below. If it is workspaces, shorten their retention under **Advanced** or grow the disk |
+| The free disk space could not be measured | How much is left is not known. It does not mean there is enough | Find the reason in the `Workspace disk` lines of the `api` log, and check with `df` on the server |
+| Werft does not measure this | The installation runs on Kubernetes | [Check in the cluster](#kubernetes-storage) |
+
+```bash
+df -h "$(docker info -f '{{.DockerRootDir}}')"
+docker system df
+API_CONTAINER='<this-installation-api-container-id>'
+docker logs "$API_CONTAINER" 2>&1 | grep 'Workspace disk'
+```
+
+<Callout type="warn" title="A separate disk for Docker images is not seen">
+  Docker 29 and later can keep images in `/var/lib/containerd`. Check what is left of that disk with `df -h /var/lib/containerd`.
+</Callout>
+
+#### Checking on Kubernetes [#kubernetes-storage]
+
+Each workspace has a PVC of its own, and what is left depends on the storage behind it, so Werft does not measure it. See the requested sizes with [the PVC command above](#backend별-workspace), and keep storage alerts in the cluster's monitoring. To cap the total, create a ResourceQuota in the worker namespace (`werft-workers` on a new installation).
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: werft-workspaces
+  namespace: werft-workers
+spec:
+  hard:
+    requests.storage: 200Gi
+```
+
+```bash
+kubectl -n werft-workers describe resourcequota werft-workspaces
+```
+
+At the cap no new PVC is made, so a session without a workspace cannot start. Leave more than the number of sessions at rest together × `worker.workspace.quotaMb`.
+
 <a id="80-경고" />
 <a id="상한을-넘으면" />
 ## Transcript limits [#transcript-상한]

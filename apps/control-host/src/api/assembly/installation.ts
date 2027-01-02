@@ -35,6 +35,7 @@ import {
   proxyAddressesEndpoint,
   reportingHostComponents,
   sayingHeld,
+  watchWorkspaceDisk,
   writtenAddresses,
 } from "../installation/index.ts";
 import { createLostCheckpointNoticesAdmin } from "../lost-checkpoint-notices.ts";
@@ -67,12 +68,15 @@ export function watchInstallation(parts: Environment & Databases & Access) {
       close: (input) => closeLostCheckpointNotices(db, input),
     },
   });
+  const workspaceDisk = watchWorkspaceDisk(logger, process.env);
+  workspaceDisk.start();
   const installationStatusReader = createInstallationStatusReader({
     authorization,
     status: { profile: installationProfile, no_disk_quota: noDiskQuota },
     // Declared with the hosts below; read only once a request comes.
     installationHosts: () => hostsHealth.state(),
     keyServiceTrouble,
+    workspaceDisk: workspaceDisk.read,
   });
   for (const note of credentialListNotes(process.env)) logger.warn(note);
   // The egress proxy's authorizer, on a port of its own that no worker

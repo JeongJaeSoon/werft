@@ -49,6 +49,50 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 `14` 日以外の時間は[セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)で変えます。回収前にセッションが再び起動すると、残ったファイル（`node_modules`、ビルドキャッシュ）をそのまま使うことがあります。いつもそうとは限らないため、残っていると当てにしません。
 
+### ディスクの残りが少ないという警告 [#disk-warning]
+
+待機中のセッションの作業領域は、回収するまでディスクに残ります。単一サーバーでは、Werft がそのディスク（Docker データルート）の残りを 1 分ごとに測ります。オーナーは **ワークスペース設定 > 実行環境 > セッションルール** の **保管と削除** で、残りと全体を確認できます。
+
+残りが、全体の `15`% と作業領域 10 個分（`EXECUTION_WORKSPACE_QUOTA_MB` × 10、既定 `40` GiB）のうち小さい方より少ないと、その画面とオーナーのホーム、`api` のログに警告が出ます。残りが増えると消えます。この基準は変えられません。警告するだけで、セッションの開始、実行、再開は止めません。
+
+| 画面の文 | 意味 | すること |
+| --- | --- | --- |
+| ディスクの残りが少なくなっています | ディスクがいっぱいになると、作業中のセッションがファイルを書けません。既定の構成では PostgreSQL も同じディスクにあるため、Werft 全体が止まることがあります | 下のコマンドで何が使っているかを確認します。作業領域なら **詳細設定** の保管期間を短くするか、ディスクを増やします |
+| ディスクの残りを測れませんでした | 残りが分かりません。十分にあるという意味ではありません | `api` ログの `Workspace disk` の行で理由を確認し、サーバーで `df` を実行します |
+| Werft は測りません | Kubernetes のインストールです | [クラスターで確認します](#kubernetes-storage) |
+
+```bash
+df -h "$(docker info -f '{{.DockerRootDir}}')"
+docker system df
+API_CONTAINER='<this-installation-api-container-id>'
+docker logs "$API_CONTAINER" 2>&1 | grep 'Workspace disk'
+```
+
+<Callout type="warn" title="Docker イメージを別のディスクに置くと、そのディスクは見えません">
+  Docker 29 以降は、イメージを `/var/lib/containerd` に置くことがあります。そのディスクの残りは `df -h /var/lib/containerd` で別に確認します。
+</Callout>
+
+#### Kubernetes で確認する [#kubernetes-storage]
+
+作業領域ごとに PVC が別にあり、残りはストレージによって異なるため、Werft は測りません。[上の PVC の一覧コマンド](#backend별-workspace)で要求したサイズを確認し、ストレージのアラートはクラスターの監視に置きます。合計に上限を設けるには、worker namespace（新しいインストールでは `werft-workers`）に ResourceQuota を作ります。
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: werft-workspaces
+  namespace: werft-workers
+spec:
+  hard:
+    requests.storage: 200Gi
+```
+
+```bash
+kubectl -n werft-workers describe resourcequota werft-workspaces
+```
+
+上限に達すると新しい PVC が作られず、作業領域のないセッションは開始できません。同時に待機するセッションの数 × `worker.workspace.quotaMb` より余裕を持たせます。
+
 <a id="80-경고" />
 <a id="상한을-넘으면" />
 ## transcript 上限 [#transcript-상한]

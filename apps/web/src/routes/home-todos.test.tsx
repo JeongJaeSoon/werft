@@ -618,6 +618,51 @@ describe("a model connection", () => {
     },
   );
 
+  test.each([
+    ["ko", "할 일", "디스크가 얼마 남지 않았습니다", "전체 60GB 중 8.5GB 남음"],
+    ["en", "To do", "Little disk space is left", "8.5 GB of 60 GB left"],
+    [
+      "ja",
+      "やること",
+      "ディスクの残りが少なくなっています",
+      "全体 60 GB のうち残り 8.5 GB",
+    ],
+  ] as const)(
+    "a disk with little left is a to-do that opens the session rules, in %s",
+    async (locale, name, title, note) => {
+      let state: "low" | "enough" = "low";
+      const { services } = renderAt(
+        "/",
+        {
+          ...routes(),
+          "GET /v1/installation-status": () =>
+            json(200, {
+              profile: "production",
+              no_disk_quota: false,
+              workspace_disk: {
+                state,
+                free_bytes: 8.5 * 1024 ** 3,
+                total_bytes: 60 * 1024 ** 3,
+                low_below_bytes: 9 * 1024 ** 3,
+              },
+            }),
+        },
+        locale,
+      );
+      const list = await screen.findByRole("list", { name });
+      const link = await within(list).findByRole("link");
+      const [said, sizes] = [...link.children].map((part) => part.textContent);
+      expect(said).toEndWith(` ${title}`);
+      expect(sizes).toBe(note);
+      expect(link.getAttribute("href")).toBe("/settings/workspace/limits");
+      state = "enough";
+      await act(() => services.queryClient.invalidateQueries());
+      await waitFor(() =>
+        expect(document.body.textContent).not.toContain(title),
+      );
+    },
+  );
+
   test("[보안] an owner who becomes a member is no longer told of the key service", async () => {
     let signedIn = me(undefined, "owner");
     const { services } = renderAt("/", {

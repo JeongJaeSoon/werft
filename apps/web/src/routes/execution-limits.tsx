@@ -13,7 +13,11 @@ import {
 } from "@werft-ai/ui";
 import { useHasPermission } from "../auth/guard.tsx";
 import { Advanced } from "../components/advanced.tsx";
-import { DiskQuotaNotice } from "../components/installation-notices.tsx";
+import {
+  DiskQuotaNotice,
+  LowDiskNotice,
+  WorkspaceDiskRow,
+} from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
@@ -88,6 +92,7 @@ function SessionRules() {
       ]}
     >
       <LandOnHash />
+      <LowDiskNotice />
       <DiskQuotaNotice />
       {unusable.length > 0 ? (
         <Alert variant="amber" role="status">
@@ -107,7 +112,12 @@ function SessionRules() {
           rows={
             <>
               <LimitRows ids={limitsIn("limits", id)} config={config} />
-              {id === "keep" ? <OutputRetention /> : null}
+              {id === "keep" ? (
+                <>
+                  <OutputRetention />
+                  <WorkspaceDiskRow />
+                </>
+              ) : null}
             </>
           }
         />

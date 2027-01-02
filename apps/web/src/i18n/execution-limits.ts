@@ -71,6 +71,17 @@ export const executionLimitsKo = {
   "limits.noDiskQuota.test":
     "시험용 설치라 작업 공간의 용량이 강제로 막히지 않습니다. 운영에는 쓰지 마세요.",
   "limits.noDiskQuota.guide": "준비하는 법",
+  "limits.disk.title": "남은 디스크",
+  "limits.disk.hint": "세션의 작업 공간이 있는 디스크입니다.",
+  "limits.disk.little": "얼마 남지 않음",
+  "limits.disk.low":
+    "디스크가 얼마 남지 않았습니다. 전체 {total} 중 {free}가 남았습니다. 다 차면 세션이 파일을 쓰지 못하고, Werft 전체가 멈출 수 있습니다.",
+  "limits.disk.unknown": "재지 못함",
+  "limits.disk.unreadable":
+    "남은 디스크를 재지 못했습니다. 서버에서 직접 확인하세요.",
+  "limits.disk.notMeasured": "재지 않음",
+  "limits.disk.cluster": "Werft가 재지 않습니다. 클러스터에서 확인하세요.",
+  "limits.disk.guide": "확인하는 법",
   "limits.archive.unavailable.object_store_disabled":
     "파일 저장소가 꺼져 있어(CHECKPOINT_OBJECT_STORE=disabled) 지금은 기록을 옮기지 않습니다. 값은 저장해 둘 수 있고, 옮길 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.archive.unavailable.unversioned":
@@ -180,6 +191,18 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.noDiskQuota.test":
       "This is a test installation, so workspace size is not enforced. Do not use it in production.",
     "limits.noDiskQuota.guide": "How to prepare it",
+    "limits.disk.title": "Free disk space",
+    "limits.disk.hint": "The disk that holds the sessions' workspaces.",
+    "limits.disk.little": "running low",
+    "limits.disk.low":
+      "Little disk space is left: {free} of {total}. On a full disk, sessions cannot write files and all of Werft can stop.",
+    "limits.disk.unknown": "Not known",
+    "limits.disk.unreadable":
+      "The free disk space could not be measured. Check it on the server.",
+    "limits.disk.notMeasured": "Not measured",
+    "limits.disk.cluster":
+      "Werft does not measure this. Check it in the cluster.",
+    "limits.disk.guide": "How to check",
     "limits.archive.unavailable.object_store_disabled":
       "File storage is off (CHECKPOINT_OBJECT_STORE=disabled), so no history is moved now. The values can still be saved, and apply from the first run after moving becomes possible.",
     "limits.archive.unavailable.unversioned":
@@ -292,6 +315,17 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.noDiskQuota.test":
       "試験用のインストールのため、作業スペースの容量が強制されていません。運用には使わないでください。",
     "limits.noDiskQuota.guide": "準備の方法",
+    "limits.disk.title": "ディスクの残り",
+    "limits.disk.hint": "セッションの作業スペースがあるディスクです。",
+    "limits.disk.little": "残りわずか",
+    "limits.disk.low":
+      "ディスクの残りが少なくなっています。全体 {total} のうち残りは {free} です。いっぱいになるとセッションがファイルを書けず、Werft 全体が止まることがあります。",
+    "limits.disk.unknown": "不明",
+    "limits.disk.unreadable":
+      "ディスクの残りを測れませんでした。サーバーで確認してください。",
+    "limits.disk.notMeasured": "測定なし",
+    "limits.disk.cluster": "Werft は測りません。クラスターで確認してください。",
+    "limits.disk.guide": "確認の方法",
     "limits.archive.unavailable.object_store_disabled":
       "ファイル保存先がオフ (CHECKPOINT_OBJECT_STORE=disabled) のため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
     "limits.archive.unavailable.unversioned":

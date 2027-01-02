@@ -135,6 +135,30 @@ test("what keeps the key service from being used is told while it does, to an ow
   expect(asked).toBe(2);
 });
 
+test("the disk is measured for each owner's read, and for no one else's", async () => {
+  let measured = 0;
+  const watching = createInstallationStatusReader({
+    authorization: createAuthorizationPolicy({
+      agents: { agentOf: async () => null, relationTo: async () => null },
+      decisions: { record: async () => {} },
+    }),
+    status: { profile: "production", no_disk_quota: false },
+    workspaceDisk: async () => {
+      measured += 1;
+      return { state: "unmeasured", reason: "cluster" };
+    },
+  });
+  for (const times of [1, 2]) {
+    expect((await watching.read(person("owner"))).workspace_disk).toEqual({
+      state: "unmeasured",
+      reason: "cluster",
+    });
+    expect(measured).toBe(times);
+  }
+  expect(await outcome(watching.read(person("member")))).toBe("FORBIDDEN");
+  expect(measured).toBe(2);
+});
+
 test("only the exact off the scheduler accepts means no disk quota", () => {
   expect(noDiskQuotaFromEnv({ EXECUTION_WORKSPACE_QUOTA: "off" })).toBe(true);
   for (const value of [undefined, "on", "", "OFF"])
