@@ -13,6 +13,7 @@ import {
   agents,
   agentVersions,
 } from "../schema.ts";
+import { deletedBy } from "../soft-delete.ts";
 import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresAgentHistory } from "./agent-history.ts";
@@ -23,6 +24,7 @@ const COUNT = 120;
 let client: PGlite;
 let db: Database;
 let workspaceId: string;
+let ownerUserId: string;
 let agentId: string;
 /** Oldest first, as they were saved. */
 let versionIds: string[];
@@ -33,6 +35,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema }) as unknown as Database;
   const owner = await newWorkspaceAdmin(db);
   workspaceId = owner.ownerId;
+  ownerUserId = idOf(owner);
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
@@ -188,12 +191,20 @@ test("the active settings and the draft are in the answer however old they are, 
   expect(read.versions).toHaveLength(52);
 });
 
-test("another workspace's agent has no pages, and a cursor of another list is refused", async () => {
+test("another workspace's agent and a deleted one have no pages, and a cursor of another list is refused", async () => {
   const history = createPostgresAgentHistory(db);
-  for (const read of [history.versions, history.settingsHistory]) {
+  const reads = [history.versions, history.settingsHistory];
+  for (const read of reads) {
     expect(await read(randomUUID(), agentId, { limit: 50 })).toBeNull();
     await expect(
       read(workspaceId, agentId, { limit: 50, cursor: "nonsense" }),
     ).rejects.toThrow(InvalidCursorError);
+  }
+  await db
+    .update(agents)
+    .set({ status: "archived", ...deletedBy(ownerUserId) })
+    .where(eq(agents.id, agentId));
+  for (const read of reads) {
+    expect(await read(workspaceId, agentId, { limit: 50 })).toBeNull();
   }
 });

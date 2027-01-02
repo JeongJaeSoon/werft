@@ -827,11 +827,6 @@ export function createPostgresExtensionBundleStore(
     return row;
   }
 
-  /**
-   * How a review or an archive opens: the manager, the skill's lock when the
-   * bundle is a version, then the row FOR UPDATE, which an attach of the
-   * version holds FOR SHARE.
-   */
   /** A transaction that keeps the request's decision, when one is handed in. */
   const writing =
     <Result extends { outcome: string }>(
@@ -843,6 +838,11 @@ export function createPostgresExtensionBundleStore(
         ? db.transaction(body)
         : decidedTransaction<Result>(db, decision, refusalOf)(body);
 
+  /**
+   * How a review or an archive opens: the manager, the skill's lock when the
+   * bundle is a version, then the row FOR UPDATE, which an attach of the
+   * version holds FOR SHARE.
+   */
   async function lockBundleForManager(
     tx: Database,
     input: {

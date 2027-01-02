@@ -1463,6 +1463,18 @@ describe("createGitHubAppDirectory", () => {
     ).toBeNull();
   });
 
+  test("says whether a repository has a branch of that very name, and nothing of one the App does not reach", async () => {
+    expect(await directory.branchExists(app(), repo, "main")).toBe(true);
+    expect(await directory.branchExists(app(), repo, "mai")).toBe(false);
+    expect(
+      await directory.branchExists(
+        app(),
+        { owner: "acme", name: "absent" },
+        "main",
+      ),
+    ).toBeNull();
+  });
+
   test("a key GitHub does not know for the id is rejected; no answer is unreachable", async () => {
     const other = generateKeyPairSync("rsa", { modulusLength: 2048 })
       .privateKey.export({ type: "pkcs1", format: "pem" })

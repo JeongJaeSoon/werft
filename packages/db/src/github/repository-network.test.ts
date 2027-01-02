@@ -102,6 +102,19 @@ test("a repository is tied to GitHub's number once, by its name in any case, and
     githubId: 7,
   });
   await numberRepository(database, { owner: "org", name: "gone", githubId: 9 });
+  // One read without the console's App is not that App's to number.
+  const authKind = (kind: string) =>
+    client.query(
+      "UPDATE catalog_repositories SET auth_kind = $1 WHERE id = $2",
+      [kind, "dotcom"],
+    );
+  await authKind("none");
+  await numberRepository(database, {
+    owner: "org",
+    name: "dotcom",
+    githubId: 10,
+  });
+  await authKind("github_app");
   expect(await numbers()).toEqual({
     dotcom: null,
     ghe: null,
