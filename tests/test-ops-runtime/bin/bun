@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The bun that scripts/test-ops.sh finds in upgrade.sh, which copies it beside
+# the target's release-manifest.json. The target is no published release, so
+# its earlier builds cannot be read by its tag: they are read from that file,
+# by the code that reads a release's. Everything else is the real one.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+bun="$(PATH="${PATH//"${here}:"/}" command -v bun)"
+if [ "${3:-}" = release-runtime ] && [ "${6:-}" = "$(jq -r .commit "$here/release-manifest.json")" ]; then
+  set -- "${@:1:6}" --file "$here/release-manifest.json"
+fi
+exec "$bun" "$@"

@@ -86,6 +86,17 @@ BUNDLE_REGISTRY="$project-registry" "$target/tests/test-ops-runtime/bundle.sh" v
 wait "$fetching" || { tail -n 50 "$out/release.log" >&2; exit 1; }
 tar -xzf "$work/target/werft-test-ops-v0.0.0-rehearsal.tar.gz" -C "$work/target" --strip-components=1 \
   werft-test-ops-v0.0.0-rehearsal/release-manifest.json
+# As a release's manifest says it: what the worker image prints, and the build
+# of $from as one it resumes. A release names it once its resume test passed
+# (.github/scripts/restorable-runtimes.sh); here the scenes show it.
+target_worker="$(jq -r '.images.worker | "\(.image)@\(.digest)"' "$work/target/release-manifest.json")"
+docker run --rm -i --network none --entrypoint bun "$target_worker" run apps/worker/src/image-runtime.ts <<<'{}' |
+  jq --slurpfile target "$work/target/release-manifest.json" --slurpfile from "$bundle/release-manifest.json" '
+    del(.profiles) as $own | ($from[0].workerRuntime | {sdkVersion, cliVersion}) as $earlier
+    | $target[0] | .workerRuntime = $own + {restorableRuntimes:
+        (if $earlier == ($own | {sdkVersion, cliVersion}) then [] else [$earlier] end)}' \
+    >"$work/bin/release-manifest.json"
+cp "$here/bin/bun" "$work/bin/"
 
 step "install $from from its bundle"
 current="$bundle/scripts/test-ops.sh"
@@ -144,6 +155,9 @@ asked() {
   local lists=("$TEST_OPS_STATE_DIR"/upgrade-*.sessions)
   affected="${lists[${#lists[@]} - 1]}"
   echo "the gate asks to approve $(grep -c . "$affected") session(s): $(grep -E 'have checkpoints it cannot restore|upgrade impact:|could not classify' "$out/gate.log" | tail -n 1)"
+  jq -r --rawfile ids "$affected" '.sessions | {"report, GitHub on": .report.id, "resting, GitHub off": .resting.id,
+      "untouched, GitHub on": .untouched[0].id, "untouched, GitHub off": .untouched[1].id}
+    | to_entries[] | select(.value as $id | $ids | contains($id)) | "  \(.key): \(.value)"' "$UPGRADE_STATE"
 }
 # gated <command...>: runs it, and keeps what it said for asked.
 gated() {
