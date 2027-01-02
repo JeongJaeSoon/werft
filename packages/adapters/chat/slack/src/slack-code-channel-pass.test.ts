@@ -479,16 +479,24 @@ describe("telling what became of it", () => {
     expect(queued).toEqual([]);
   });
 
+  const open = (onProgress: boolean): CodeChannelToTell => ({
+    ...PLACE,
+    linkId: "link-2",
+    state: "open",
+    channelId: "C0CODE",
+    openedAt: new Date("2026-12-26T01:00:00Z"),
+    onProgress,
+  });
+
+  test("a thread whose progress message says where the work went gets no line besides", async () => {
+    toTell = [open(true)];
+    await run();
+    expect(queued.map(({ channelId }) => channelId)).toEqual(["C0CODE"]);
+    expect(did.at(-1)).toEqual(["told", ID]);
+  });
+
   test("the channel hears whose ask it was and that the result goes back; the thread, when and where", async () => {
-    toTell = [
-      {
-        ...PLACE,
-        linkId: "link-2",
-        state: "open",
-        channelId: "C0CODE",
-        openedAt: new Date("2026-12-26T01:00:00Z"),
-      },
-    ];
+    toTell = [open(false)];
     await run();
     const [channel, thread] = queued;
     expect(channel).toMatchObject({

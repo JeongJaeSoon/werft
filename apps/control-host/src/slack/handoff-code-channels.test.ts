@@ -143,6 +143,23 @@ describe("[보안] with someone in the code channel who is not in the private on
     }
   });
 
+  test("the channel is told once while answers are held, and again once one went up in between", async () => {
+    await world("private_channel");
+    const { sessionId } = await moved();
+    const answers = async (text: string) => {
+      await c.writes(sessionId, CODE);
+      await c.ends(sessionId, text);
+      return (await c.soon()).map((post) => post.text);
+    };
+    await c.membersNow(CODE, WITH_ANOTHER);
+    expect(await answers("First.")).toEqual([HELD]);
+    expect(await answers("Second.")).toEqual([]);
+    await c.membersNow(CODE, BOTH);
+    expect(await answers("Third.")).toEqual(["Third."]);
+    await c.membersNow(CODE, WITH_ANOTHER);
+    expect(await answers("Fourth.")).toEqual([HELD]);
+  });
+
   test("a line that stands is left with nothing of the work, and comes back with the next that happens", async () => {
     await world("private_channel");
     const { sessionId, id, post } = await standing();

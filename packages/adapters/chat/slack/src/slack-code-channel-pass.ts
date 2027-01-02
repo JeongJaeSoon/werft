@@ -324,19 +324,21 @@ export function createSlackCodeChannelPass(
         opened,
         `<@${row.requestedSlackUserId}> ${slackNoticeText(row.locale, opened)} <${origin}|${ORIGIN[row.locale]}>`,
       );
-      const moved: SlackNotice = {
-        message: "codeChannelMoved",
-        channel: row.channelId,
-        time: row.openedAt,
-      };
-      // Of no link: the thread's own closed as the work moved.
-      await line(
-        row,
-        inOrigin(row, null),
-        codeChannelKeys.moved(row.id),
-        moved,
-        slackNoticeText(row.locale, moved),
-      );
+      if (!row.onProgress) {
+        const moved: SlackNotice = {
+          message: "codeChannelMoved",
+          channel: row.channelId,
+          time: row.openedAt,
+        };
+        // Of no link: the thread's own closed as the work moved.
+        await line(
+          row,
+          inOrigin(row, null),
+          codeChannelKeys.moved(row.id),
+          moved,
+          slackNoticeText(row.locale, moved),
+        );
+      }
     }
     await store.told(row.id);
   }

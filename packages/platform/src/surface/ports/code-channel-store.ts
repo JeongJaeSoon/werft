@@ -59,7 +59,13 @@ export type CodeChannelToTell = CodeChannelPlace & {
   /** The `session_links` row the work is under now. */
   linkId: string | null;
 } & (
-    | { state: "open"; channelId: string; openedAt: Date }
+    | {
+        state: "open";
+        channelId: string;
+        openedAt: Date;
+        /** The thread's progress message says where the work went. */
+        onProgress: boolean;
+      }
     | { state: "refused"; reason: CodeChannelRefusal }
     | { state: "returned" }
   );
@@ -106,6 +112,11 @@ export type CodeChannelAudience = {
   originChannelId: string;
   /** Whether the row goes to the origin thread, not to the code channel. */
   toOrigin: boolean;
+};
+
+export type CodeChannelRowAudience = CodeChannelAudience & {
+  /** The last of the session's words that went to the row's place, if any. */
+  lastWent: string | null;
 };
 
 type PullRequestLink = { url: string; repository: string; number: number };
@@ -223,7 +234,7 @@ export interface CodeChannelStore {
    */
   allInOrigin(id: CodeChannelId): Promise<boolean>;
   /** What decides whether an outbox row may go; null for one nothing holds. */
-  audienceOfRow(rowId: string): Promise<CodeChannelAudience | null>;
+  audienceOfRow(rowId: string): Promise<CodeChannelRowAudience | null>;
   /** The open code channel under a link; null for any other link. */
   audienceOfLink(linkId: string): Promise<CodeChannelAudience | null>;
   /** Pull requests whose tab does not show what they are now. */
@@ -244,9 +255,21 @@ export const codeChannelKeys = {
     `code_channel_pull_request:${id}:${url}`,
   /** The end as the origin thread is told it; `n` counts its tries. */
   end: (id: CodeChannelId, n: number) => `${CODE_CHANNEL_END_PREFIX}${id}:${n}`,
-  /** The fixed line in place of the row `dedupeKey`. */
-  held: (id: CodeChannelId, dedupeKey: string) =>
-    `${dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX) ? CODE_CHANNEL_END_PREFIX : "code_channel_held:"}${id}:held:${dedupeKey}`,
+  /**
+   * The fixed line in place of the row `dedupeKey`: one for all that is held
+   * since words last went there, and one for an end, which is told on its own.
+   */
+  held: (
+    {
+      id,
+      toOrigin,
+      lastWent,
+    }: Pick<CodeChannelRowAudience, "id" | "toOrigin" | "lastWent">,
+    dedupeKey: string,
+  ) =>
+    dedupeKey.startsWith(CODE_CHANNEL_END_PREFIX)
+      ? `${CODE_CHANNEL_END_PREFIX}${id}:held:${dedupeKey}`
+      : `code_channel_held:${id}:${toOrigin ? "thread" : "channel"}:${lastWent ?? "first"}`,
 } as const;
 
 /** Whether a closed link's row is the end its origin thread is told. */

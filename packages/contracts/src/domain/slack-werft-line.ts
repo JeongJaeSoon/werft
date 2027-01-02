@@ -51,6 +51,7 @@ export type SlackWerftWord =
   | "cancelled"
   | "closed"
   | "moved"
+  | "openChannel"
   | "decided"
   | "decidedBy"
   | "answeredInWords"
@@ -116,6 +117,7 @@ const ko = {
   cancelled: "취소함",
   closed: "닫힘",
   moved: "코드 채널로 옮김",
+  openChannel: "채널 열기",
   // `{answer}`: the choices a person made of a question's; `{to}` its particle.
   decided: "‘{answer}’{to} 정함",
   decidedBy: "{name} 님이 ‘{answer}’{to} 정함",
@@ -181,6 +183,7 @@ export const SLACK_WERFT_LINE: Readonly<
     cancelled: "キャンセル",
     closed: "クローズ済み",
     moved: "コードチャンネルに移動",
+    openChannel: "チャンネルを開く",
     decided: "「{answer}」に決定",
     decidedBy: "{name} さんが「{answer}」に決定",
     answeredInWords: "文章で回答済み",
@@ -239,6 +242,7 @@ export const SLACK_WERFT_LINE: Readonly<
     cancelled: "Cancelled",
     closed: "Closed",
     moved: "Moved to a code channel",
+    openChannel: "Open the channel",
     decided: "“{answer}” chosen",
     decidedBy: "{name} chose “{answer}”",
     answeredInWords: "Answered in words",
