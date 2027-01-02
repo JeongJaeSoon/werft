@@ -139,6 +139,272 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 
 <NextRelease />
 
+<a id="v0100-다음-판으로-올릴-때" />
+### Upgrading past `v0.10.0`
+
+#### Release that shares a session as view only [#세션을-보기만으로-공유하는-릴리스]
+
+When you share a session, pick **Can continue** or **View only** for each person and team ([Share scope](/sessions/start#공유-범위)). Everyone a session is shared with now stays **Can continue**, and there is nothing to do for the upgrade. It adds the column `view_only` to the table `session_share_targets`.
+
+**If you roll back to `v0.10.0`**, that release does not know the column, so people a session is shared with as **View only** can send messages, stop it and end it. Take anyone who must not out of the share before you roll back. The choices come back when you upgrade again, but a session whose sharing was changed in the meantime has everyone as **Can continue**.
+
+#### Release that moves the database to a network of its own [#db를-따로-둔-네트워크로-옮기는-릴리스]
+
+The `postgres` container leaves the `default` network for the `postgres` network. Only the Werft services that read the database share it; `egress-proxy` does not. The data and the port opened on `127.0.0.1` stay as they are. You can roll back to `v0.10.0`, and the networks go back with it.
+
+- **Upgrade when no turns, or few, are running.** This time `postgres` is recreated once. The database is unavailable from then until the new api is ready, so turns can be cut. A cut turn can be continued in its session.
+- **If a container you attached to the `default` network yourself reads the database**, attach it to the `postgres` network as well after upgrading. Otherwise it cannot find the name `postgres`. The Agent in `infra/compose.datadog.yml` needs nothing.
+- **If you use a compose file you edited yourself**, carry over the `networks` of the new `infra/compose.core.yml`: `[default, postgres]` for the services that read the database, and `[postgres]` for `postgres`. If you set the address range of `default`, set one for the `postgres` network too.
+
+#### Release that looks up when a Maven version was published [#maven-버전이-공개된-때를-사본에서-확인하는-릴리스]
+
+The wait on new package versions now counts from publication for Maven too. The egress proxy looks that time up at `maven-central.storage-download.googleapis.com:443`.
+
+**If a firewall narrows where your installation may connect, add this address before you upgrade.** When it cannot be reached, agents cannot get Maven and Gradle packages, and they say why and name the address. It is not asked when package downloads are off, or when the wait on new package versions is `0`.
+
+After a rollback to `v0.10.0`, the address is not used.
+
+#### Release that removes unused settings and APIs [#쓰지-않는-설정과-api를-지운-릴리스]
+
+If you use only the console and Slack, nothing has to be done. You can go back as far as `v0.8.0`.
+
+- If **a program calls the API directly**, check the removed addresses and fields under the incompatible changes in the changelog, and change the program before you upgrade.
+- Remove these names from your **env file**. Werft starts with them still there, and does not read them.
+
+| Name | After the removal |
+| --- | --- |
+| `AUTH_MODE` | The API authenticates as before. Without a key or a login it answers `401` |
+| `GITHUB_WEBHOOK_BASE_URL`, `SLACK_EVENTS_PUBLIC_URL` | `v0.6.21` moved them to the console. See the addresses under **GitHub** and **Slack** in the workspace settings |
+| `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `PROVIDER_MAX_RETRIES`, `WORKER_IDLE_TIMEOUT_SEC`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `SLACK_ROLE_CLOSE_LINKS`, `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`, `PACKAGES_MIN_RELEASE_AGE_DAYS` | The value saved in the console applies, or the default when none was saved |
+
+- **`task_proposals_closed_per_pass`** is no longer a setting and is fixed at 50. If another value was saved, the upgrade check names it under `retired_settings` with the values before and after. Nothing has to be done.
+- For an agent with text in the `rules` of its card, that text stays in the change history. Move what you still need to the instructions.
+- Reload any console that was open during the upgrade.
+
+#### Release that removes nine settings and merges two into one [#설정-아홉을-없애고-둘을-하나로-합친-릴리스]
+
+The nine below are gone from the console and the API, and every installation runs on the same value. An installation that kept the defaults has nothing to do.
+
+| Removed setting | Value used now |
+| --- | --- |
+| `queue_slot_hold_sec` | 120 seconds |
+| `queue_long_turn_sec` | 300 seconds |
+| `workspace_gc_min_age_sec` | 3600 seconds |
+| `event_replay_batch_bytes` | 1048576 bytes |
+| `trace_ingest_request_bytes` | 4194304 bytes |
+| `trace_ingest_bytes_per_minute` | 33554432 bytes |
+| `slack_input_hold_sec` | 3600 seconds |
+| `slack_task_reply_wait_sec` | 30 seconds |
+| `slack_channel_kind_check_utc_minute` | 240 (04:00 UTC) |
+
+**Before you upgrade**, look at what is saved. No rows means the installation never changed one.
+
+```sql
+SELECT key, value
+FROM installation_config
+WHERE key IN (
+  'queue_slot_hold_sec', 'queue_long_turn_sec', 'workspace_gc_min_age_sec',
+  'event_replay_batch_bytes', 'trace_ingest_request_bytes',
+  'trace_ingest_bytes_per_minute', 'slack_input_hold_sec',
+  'slack_task_reply_wait_sec', 'slack_channel_kind_check_utc_minute',
+  'session_archive_after_days', 'session_archive_dry_run'
+)
+ORDER BY key;
+```
+
+- **If you kept the trace limits low**, after the upgrade one request may be 4 MiB and each worker may send 32 MiB a minute. First check that the server collecting your traces can take that much.
+- **If you protected workspaces for longer than 1 hour**, the workspaces an older release made, also while you were rolled back, are still kept for the time you set. Those this release makes get 1 hour. To keep sessions' workspaces longer, use the retention settings left in the session rules, such as **Workspace retention: stopped sessions**.
+- `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` is no longer read. The upgrade goes through with it set, so just remove it.
+
+**Record archiving** is now one setting, `session_archiving`, in place of `session_archive_after_days` and `session_archive_dry_run`. Migrate carries the saved values over: 0 days becomes "Not moved", counting becomes "Count only", and moving becomes "Move". A program that reads or writes the two through the API has to use the new name.
+
+Settings files you exported before can still be imported. The removed settings are not taken, and the import names them.
+
+**If you roll back to `v0.10.0`**, the nine run on the values saved before. Record archiving runs on its defaults (180 days, count only) while you are rolled back. When you upgrade again, the value you had chosen goes on as it was: if it was "Move", records start moving again. If you saved the days or whether to move in the older release meanwhile, only what you saved there changes. Two cases stay as they were: if it was "Move" and you saved only fewer days, the earlier number of days stays, and if it was "Not moved" and you saved only whether to move, records are still not moved.
+
+#### Release that runs the tool versions a repository names [#저장소에-적힌-도구-버전을-쓰는-릴리스]
+
+Nothing has to be done unless you narrowed outbound addresses. You can roll back to `v0.10.0`. The one new table stays, and while rolled back, sessions run the versions in the image as before.
+
+- **If you narrowed where the egress proxy may connect, open `443` on `nodejs.org`, `github.com`, `release-assets.githubusercontent.com` and `storage.googleapis.com`.** The [tool versions](/sessions/repository-config#tool-versions) a repository names come from there. Of what is there, agents can fetch only the files on Werft's list of tool versions and Go's files. If they stay closed, sessions run the versions in the image and the conversation says why.
+- **If you set `PACKAGE_ADVISORIES_URL` to an internal address, put `tool-versions-v1.gz` in the same folder too.** It is on the `tool-version-data` branch of the Werft repository. Without it, the list shipped with the release is used.
+- The worker image is larger (about 90 MB compressed), so the first pull of the new image takes that much longer.
+
+#### Release with one rule for hiding and deleting [#숨기기와-삭제를-한-규칙으로-맞추는-릴리스]
+
+Hidden conversations and scheduled deletions carry on as they are, and the time a deletion is due does not change. The exception is an installation where **Delete unused sessions** is off: sessions scheduled for deletion for not being used are no longer scheduled after the upgrade. There is nothing you have to do.
+
+- The migrate step moves sessions hidden for not being used into **Hidden conversations** as scheduled deletions. It compares the counts before and after, and if any differ it stops and leaves the database as it was. If that happens, [report the error on GitHub](https://github.com/JeongJaeSoon/werft/issues).
+- A session that was told it would be hidden soon stays as an unused one. On the set day it is scheduled for deletion, and told again then.
+- Conversations deleted in an earlier release follow the same rule. The job that runs once a day handles them after the upgrade and logs how many it deleted. To run it now, use [this command](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리).
+- You can go back to `v0.10.0`. Sessions going to be deleted stay out of sight while you are back, and are deleted when due. Until then, cancel on that release's unused sessions screen.
+
+#### Release where auto mode judges by Claude Code's default rules [#자동-모드가-claude-code의-기본-규칙으로-판정하는-릴리스]
+
+Auto mode judges only by Claude Code's default rules and the [allow rules](/agents/permissions#allow-rules) owners wrote. Werft adds no blocking rules. The database does not change, and you can roll back to `v0.10.0`.
+
+If any agent uses a Claude model, do the following **before upgrading**.
+
+1. For each branch that matters, use a [GitHub ruleset](/integrations/github#default-branch-protection) to block force pushes and deletions and to require a review before merging. Set **Required approvals** to 1 or more.
+2. Leave MCP tools that write where other people read, such as a wiki, an issue or a message, off, or [block](/agents/mcp-servers#per-tool-permissions) them for that agent only.
+
+What the default rules lean toward blocking is in [What `auto` blocks](/agents/permissions#auto-blocks).
+
+#### Release that leaves a receipt of pushes that ended [#끝난-push의-기록을-영수증에-남기는-릴리스]
+
+Earlier releases had a person approve an agent's push. Where a record from then had no receipt, migrate writes one: for a push that ended before it was sent, and for a pull request that was not opened after its push. It holds who asked, the repository and the branch, when it ended and the code of why, and none of the text. An installation with no such records gets none.
+
+If you export the audit records, these receipts are exported too. Their time is when the push or the pull request ended.
+
+There is nothing to do, and you can go back to `v0.10.0`. The receipts stay when you do.
+
+#### Release that starts a returning person with a new account [#돌아온-사람이-새-계정으로-시작하는-릴리스]
+
+Someone you disabled starts with a new account when you invite the same email again. The earlier account stays disabled. See [When someone you disabled comes back](/members#return).
+
+**While rolled back to `v0.10.0`**, do not re-enable the earlier account of someone who came back with a new one.
+
+**After you upgrade to this release again**, look on the Members screen for earlier accounts that say **A new account uses this email** or **A new account uses this company account**, and disable any that is active. They are not disabled by themselves. If you follow a company list, be sure to check: an earlier account may have been turned on by itself while you were rolled back.
+
+#### Release that writes each fact in one place [#같은-사실을-한-곳에만-적는-릴리스]
+
+This release brings five facts that were written in two or three places into one place each: the pull requests a session opened, where a skill comes from, what was written on the web, the name of a Slack bot token, and an agent's MCP server settings. Migrate moves the old values. The API moves very old messages written on the web in the background after it starts. The screens and the API stay the same.
+
+If migrate stops part way through the move, run it again. It leaves what it already moved and goes on.
+
+You can roll back to `v0.10.0`. The old places stay, and what changes in this release is written there too. For this change, you have nothing to do when you roll back.
+
+**Migrate stops when two agents share one bot token.** From this release, a bot token belongs to one agent alone. The console and the API could never link two, so you have nothing to do unless you changed the database by hand. To check, save the following as `shared-slack.sql` and run it before you upgrade. It prints neither the name nor the value of a token.
+
+```sql
+SELECT w.name AS workspace, a.name AS agent, a.id AS agent_id, i.id AS identity_id,
+  dense_rank() OVER (ORDER BY i.workspace_id, i.credential_ref) AS shared
+FROM agent_identities i
+JOIN agents a ON a.id = i.agent_id
+JOIN workspaces w ON w.id = i.workspace_id
+WHERE i.status = 'active' AND EXISTS (
+  SELECT 1 FROM agent_identities other
+  WHERE other.workspace_id = i.workspace_id AND other.credential_ref = i.credential_ref
+    AND other.status = 'active' AND other.id <> i.id)
+ORDER BY shared, i.created_at, i.id;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < shared-slack.sql
+```
+
+If it prints no line, you have nothing to do. If it prints lines, the agents with the same number in `shared` share one token.
+
+- On `v0.10.0`, disconnect all but one of them. On the agent's page in the console, press **Disconnect** under **Slack**, or call `DELETE /v1/agents/<agent_id>/identities/<identity_id>`.
+- The agent you leave connected goes on answering in Slack. Disconnecting does not delete the token. Do not delete the Slack app: that deletes the app's token too.
+- The agent you disconnect loses its links to Slack channels. After the upgrade, connect it with a Slack app of its own and choose its channels again.
+- If you upgrade without checking, migrate stops before it changes anything, with `Refusing to migrate, nothing was changed`, and says which agents of which workspace.
+
+When it stops this way, the services are stopped and `pending.json` is left, so `start` and an `upgrade` to `v0.10.0` are refused. Upgrading again with the same release stops again. Get out of it in this order.
+
+1. Check out the `source_commit` of `v0.10.0` and run `bun install --frozen-lockfile`.
+2. Replace `pending.json` with the release file you used to start `v0.10.0` (`release-old.json` below), and start `v0.10.0` again.
+3. Disconnect all but one of them, as above. Run `shared-slack.sql` again and see that it prints no line.
+4. Check out the `source_commit` of this release, run `bun install --frozen-lockfile`, and upgrade again with `scripts/test-ops.sh upgrade release-new.json`.
+
+These are the commands of step 2.
+
+```bash
+cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
+scripts/test-ops.sh upgrade release-old.json
+```
+
+#### Release that restores memory changes [#기억의-변경을-되돌리는-릴리스]
+
+From this release, you can [see a memory change and restore it](/agents/memory#revert-change), and Werft finds [lines that look like a secret](/agents/memory#secret-lines) in saved memory and tells you. Nothing has to be done when you upgrade.
+
+- If you serve the console (web) separately, upgrade the api before the web. The new console cannot open memory files against an earlier api.
+- After the upgrade, Werft first looks through all the memory you already have. When it is done, people who can edit that memory may get a DM from the Werft Notifications app.
+- Cancelling a conversation deletion scheduled before the upgrade puts the conversation back to how it was before. When Werft cannot tell how it was, it stays hidden, and you show it again under **Hidden conversations**.
+- You can go back to `v0.10.0`. While rolled back, cancelling a conversation deletion leaves the conversation hidden. The new tables and columns can stay. Restored text stays too. While rolled back, lines that look like a secret are not marked or told.
+
+#### Release that lets you choose how long output files are kept [#결과물-보존-기간을-고를-수-있는-릴리스]
+
+The primary owner can choose [how long output files are kept](/run-server/self-hosting/reference/storage#결과물-보존-기간). After the upgrade it is still "Not deleted", so nothing is deleted and there is nothing to do. If no period was chosen, or no output file was deleted yet, you can go back to `v0.10.0` as usual.
+
+**If you go back after output files were deleted, a session with even one deleted output file may continue from an earlier saved state. The conversation and work after that state do not come back, even once you upgrade again.** An earlier release takes a deleted output file for a lost one. This was verified on `v0.8.0` and `v0.10.0`.
+
+- Choose a period once you no longer expect to go back. After output files were deleted, it is safest not to go back.
+- If you still have to, look for such sessions right before you do. This command only reads, and prints one session id per line. If it prints nothing, you can go back as usual. But if the database was ever restored to an earlier point, output files already deleted after that point may not show. Then stop the agents as below even if it prints nothing.
+
+```bash
+docker exec '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT DISTINCT session_id FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL"'
+```
+
+- If it prints any session, a workspace owner presses [**Emergency-stop every agent**](/run-server/self-hosting/after-install#console-settings) under **Workspace settings > Basics > General** before you go back, and nobody lifts it while you are on the earlier release. Without the stop, a session may continue even if nobody writes in it: when the CI it waited for finishes, when the time it waited for comes, when a pull request its agent opened gets a review or a CI failure, or when a waiting turn gets its place. With the stop, none of these continues it, and neither does a message from a person. This was verified in the code of `v0.8.0` and `v0.10.0`.
+- The emergency stop stops every agent of that workspace. Running turns stop where they are and keep nothing done after the last save, and waiting messages, approvals and questions are cancelled. If you lift it while you are on the earlier release, the sessions printed may continue from an earlier saved state and lose the conversation and work after it.
+- Lift it once you have upgraded again. Stopped sessions do not continue by themselves, so press **Resume** in each one to continue it.
+- If every saved state left names a deleted output file, the session stops with `CHECKPOINT_UNAVAILABLE`. Once you have upgraded again, [send `retry_restore`](/run-server/self-hosting/recover#recovery-decision), and it continues from its last state.
+
+Back up and restore with the scripts of the release you upgraded to. Those of the earlier release fail because the deleted output files are not there.
+
+#### Release that moves the engine to 2.1.358 [#엔진을-21358로-올린-릴리스]
+
+**Upgrade to this release before `2027-02-16` `18:00` UTC.** From then on auto mode requires Claude Code `2.1.345` or later, and the engine in `v0.10.0` is `2.1.334`.
+
+**Before you upgrade, check that your model connections can call Opus 5.6 and Sonnet 5.6.** The engine sends a model alias as a full name. In `v0.10.0`, `opus` was `claude-opus-5-5` and `sonnet` was `claude-sonnet-5-5`; in this release they are `claude-opus-5-6` and `claude-sonnet-5-6`. If your gateway or account does not have that model, the call fails. Werft's price table has the same prices for 5.5 and 5.6, but what your gateway charges and how many tokens are used can differ. `haiku` and `fable` stay as they were.
+
+- **Agents set to an alias**: this applies to connections whose model list has an alias, as LiteLLM's can. The **Model** column of the **Agents** list shows `opus` or `sonnet` (the same goes for one ending in `[1m]`). To stay on 5.5, go to **Workspace settings > Basics > AI models**, add the full name, such as `claude-opus-5-5`, to that connection's **Models in use**, then choose that model on the agent's **Model and instructions** screen. Where you create sessions through the API with an alias in `model`, send the full name too.
+- **Subagents an agent hands work to**: this applies to every connection. When an agent chooses a model for a subagent, it can only use an alias, and no setting pins it to a full name. If it chooses none, or one of the same family as the session's model, the subagent runs on the session's model. No settings screen shows this, so look in **Model calls** under **Usage** for Opus or Sonnet calls that differ from the model the agent is set to.
+
+You can roll back to `v0.10.0`. But if a session of an agent with GitHub turned on finished a turn on this release, it may not resume on the release you roll back to and may stop in `recovery_required`, even with no repository attached. A session stopped this way keeps its conversation and its work. It resumes only after you upgrade to this release again and an owner presses **Open again** in that session. This was checked by rolling back to `v0.8.0` and `v0.10.0`.
+
+#### Release that makes GitHub Packages tokens secrets [#github-packages-토큰을-비밀-값으로-옮긴-릴리스]
+
+The separate feature that held a GitHub Packages token and an allowlist is gone. The token is now a [secret](/agents/secrets#github-packages) like any other key. **The upgrade deletes the saved token and does not move it.** Until you register it again, private npm packages and gems cannot be installed.
+
+**Before you upgrade**, check whether this applies to you. If the answer is 0, there is nothing to do.
+
+```sql
+SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
+```
+
+**After the upgrade**, do these in order.
+
+1. Under **Workspace settings > Runtime > Website access**, remove `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` from "Extra package file addresses". They are no longer used there.
+2. Follow [Use GitHub Packages](/agents/secrets#github-packages) to register the token as a secret. The two addresses the files are downloaded from open along with it, so do not add them to the allowed addresses. If you use both npm and RubyGems, register the token once for each.
+3. The old guide told you to remove the `@<owner>:registry` line from the repository's `.npmrc`. Put the lines for `.npmrc`, `.yarnrc.yml`, and `Gemfile` from the same page back in the repository.
+
+More that changes:
+
+- There is no list of allowed packages. Every package the token can read can be installed. To narrow it, use the token of an account that can see only those packages.
+- Werft no longer checks the token's scopes or its expiry date. Check on GitHub that it has `read:packages` only.
+- `GITHUB_PACKAGES_API_URL`, `GITHUB_PACKAGES_NPM_URL`, and `GITHUB_PACKAGES_RUBYGEMS_URL` are no longer read. The upgrade goes through with them set, so just remove them. With GitHub Enterprise Server, enter that server's package address as the secret's address. Only `https` works.
+- The `/v1/workspaces/{id}/github-packages` API and the `token` and `allowlist` operations under it are gone.
+
+**If you roll back to `v0.10.0`**, the allowlist is still there and the token is not. Enter the token again to install as before. A token entered while rolled back is not deleted by the next upgrade, so delete it on that screen before you upgrade again.
+
+#### Release that lets people call an agent on GitHub [#github에서-에이전트를-부를-수-있는-릴리스]
+
+Call the GitHub App by name on a PR or an issue, and the agent answers there or takes the work on.
+
+**After you upgrade**, check that every container runs the new release and [write the cut-off turn retry time](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기). Calls wait until you run that command and are then worked on in order. One that waited more than a day is asked to call again. A new installation does not need the command.
+
+- An App you made before answers a call only once its **Issues** permission is **Read and write** and an owner of the organization has accepted it. Until then everything else works as before. With the events on it moves within seconds, and without them after about a minute. See how to [add the permissions and events to the App](/integrations/github#follow-events).
+- Each call uses the model, and the cost comes out of the agent's monthly budget. For who may ask, see [Call an agent on GitHub](/integrations/github-work#who-may-call). Text written before the upgrade starts nothing.
+- It creates the tables `github_mentions` and `github_mention_reads`. Existing rows are not changed.
+
+**To roll back to `v0.10.0`**, first run the command below while this release is running. Calls start no new work, work in line is taken out, and the reviews, CI and times that called work was waiting for are ended. Leave the tables as they are. Called work also stops following the reviews and CI of its pull requests. That stays off even if you do not roll back, and after you upgrade again, so ask the agent again to have it follow one.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts --before-older-release
+```
+
+1. For each session in `sessions_at_work` of the output, wait until its work ends or stop it in the console.
+2. Run the command above again until `sessions_at_work` is `[]`.
+3. Roll back to `v0.10.0`. While rolled back, calls get no answer. Do not go on with stopped work that was called for on GitHub from the console or Slack. Do that after you upgrade again.
+
+If you decide not to roll back, or have upgraded to this release again, run the command for after the upgrade once more. The calls that were left are worked on then.
+
+**If you rolled back without the command above and now upgrade again**, take down `api`, `slack`, `scheduler` and `reconciler` of `v0.10.0` before you start this release. `scripts/test-ops.sh upgrade` does so by itself.
+
 <a id="v090-다음-판으로-올릴-때" />
 ### Upgrading past `v0.9.0`
 
