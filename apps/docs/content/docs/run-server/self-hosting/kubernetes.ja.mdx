@@ -50,7 +50,8 @@ chart は worker、egress proxy、応答サーバー、hook Job、CronJob、イ�
 
 api を mesh の中に置く場合は、次も確認します。
 
-- **mTLS STRICT**: egress proxy から api の `3100`、`3200`、`config.tracing.ingestPort`（既定 `4319`）への平文の接続が拒否されます。下の例のように、その三つのポートだけを PERMISSIVE にします。三つのポートは NetworkPolicy が egress proxy からだけ受け付けます。- **AuthorizationPolicy**: 上のポートを許可するルールに `principals` 条件を付けません。proxy のリクエストには mesh の ID がありません。
+- **mTLS STRICT**: egress proxy から api の `3100`、`3200`、`config.tracing.ingestPort`（既定 `4319`）への平文の接続が拒否されます。下の例のように、その三つのポートだけを PERMISSIVE にします。三つのポートは NetworkPolicy が egress proxy からだけ受け付けます。
+- **AuthorizationPolicy**: 上のポートを許可するルールに `principals` 条件を付けません。proxy のリクエストには mesh の ID がありません。
 - **DestinationRule**: egress proxy の Service に `ISTIO_MUTUAL` を強制しません。強制すると、api から proxy の `3129` への接続が失敗します。
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: クラスター外の DB、object store、Slack、OIDC を呼ぶには ServiceEntry が必要です。
 

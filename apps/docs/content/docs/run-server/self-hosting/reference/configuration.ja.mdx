@@ -42,7 +42,8 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 - **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
 - **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。
-- **受信アドレス**: オーナーがコンソールの **ワークスペース設定 > 接続 > GitHub** で決めます。- **DB のアドレス**: scheduler と reconciler は `DATABASE_URL` が空なら `QUEUE_DATABASE_URL` を使います。
+- **受信アドレス**: オーナーがコンソールの **ワークスペース設定 > 接続 > GitHub** で決めます。
+- **DB のアドレス**: scheduler と reconciler は `DATABASE_URL` が空なら `QUEUE_DATABASE_URL` を使います。
 - **object store のアドレス**: `AWS_ENDPOINT_URL` が空なら `AWS_ENDPOINT_URL_S3` を使います。
 - **ローカルの Web 開発**: `VITE_API_TARGET`（既定 `http://127.0.0.1:3000`）が API のアドレスです。
 

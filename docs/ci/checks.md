@@ -42,6 +42,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=e2e`나 `everything=true`를 준 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`, 문서 사이트의 첫 세션 안내(`getting-started/quickstart.mdx`), API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=quickstart`나 `everything=true`를 준 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
+
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
 - PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 본문을 읽는 검사에만 둔다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.

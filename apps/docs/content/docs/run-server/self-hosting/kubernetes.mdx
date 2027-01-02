@@ -50,7 +50,8 @@ chart는 worker, egress proxy, 응답 서버, hook Job, CronJob, 이미지 미�
 
 api를 mesh 안에 두면 아래도 확인한다.
 
-- **mTLS STRICT**: egress proxy가 api의 `3100`, `3200`, `config.tracing.ingestPort`(기본 `4319`)로 보내는 평문 연결이 거절된다. 아래 예시처럼 그 세 포트만 PERMISSIVE로 둔다. 세 포트는 NetworkPolicy가 egress proxy만 받게 막는다.- **AuthorizationPolicy**: 위 포트를 허용하는 규칙에 `principals` 조건을 두지 않는다. proxy의 요청에는 mesh 신원이 없다.
+- **mTLS STRICT**: egress proxy가 api의 `3100`, `3200`, `config.tracing.ingestPort`(기본 `4319`)로 보내는 평문 연결이 거절된다. 아래 예시처럼 그 세 포트만 PERMISSIVE로 둔다. 세 포트는 NetworkPolicy가 egress proxy만 받게 막는다.
+- **AuthorizationPolicy**: 위 포트를 허용하는 규칙에 `principals` 조건을 두지 않는다. proxy의 요청에는 mesh 신원이 없다.
 - **DestinationRule**: egress proxy Service에 `ISTIO_MUTUAL`을 강제하지 않는다. 강제하면 api에서 proxy `3129`로 가는 연결이 실패한다.
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: 클러스터 밖의 DB, object store, Slack, OIDC를 부르려면 ServiceEntry가 필요하다.
 

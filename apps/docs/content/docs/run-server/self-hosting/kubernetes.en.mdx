@@ -50,7 +50,8 @@ The chart uses labels to keep the workers, egress proxy, response server, hook J
 
 If the api is inside the mesh, check these too.
 
-- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them.- **AuthorizationPolicy**: give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
+- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them.
+- **AuthorizationPolicy**: give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
 - **DestinationRule**: do not force `ISTIO_MUTUAL` on the egress proxy Service. If you do, connections from the api to proxy port `3129` fail.
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: calling a database, object store, Slack, or OIDC outside the cluster needs a ServiceEntry.
 
