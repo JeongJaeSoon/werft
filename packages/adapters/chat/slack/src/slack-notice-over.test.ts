@@ -127,7 +127,7 @@ test("work that goes on reads the same whatever had cut it", async () => {
 });
 
 test.each([
-  ["ko", "이어서 했어요", "이어서 하다가 멈췄어요"],
+  ["ko", "이어서 했습니다", "이어서 하다가 멈췄습니다"],
   ["en", "Carried on and finished", "Carried on, then stopped partway"],
   ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
 ] as const)(

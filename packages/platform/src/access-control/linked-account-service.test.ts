@@ -265,7 +265,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "not_installed" },
       error(
         "SLACK_NOT_INSTALLED",
-        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요",
+        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 오너에게 문의하세요.",
         409,
       ),
     ],
@@ -274,7 +274,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "team_mismatch", workspaceName: "Acme" },
       error(
         "LINK_TEAM_MISMATCH",
-        "이 Slack 워크스페이스는 연결된 곳이 아닙니다. Acme 워크스페이스 계정으로 다시 시도하세요",
+        "이 Slack 워크스페이스는 연결된 곳이 아닙니다. Acme 워크스페이스 계정으로 다시 시도하세요.",
         409,
       ),
     ],
@@ -283,7 +283,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "taken" },
       error(
         "LINK_TAKEN",
-        "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
+        "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요.",
         409,
       ),
     ],
@@ -292,7 +292,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "exists" },
       error(
         "LINK_EXISTS",
-        "이미 연결된 Slack 계정이 있습니다. 해제한 뒤 다시 연결하세요",
+        "이미 연결된 Slack 계정이 있습니다. 해제한 뒤 다시 연결하세요.",
         409,
       ),
     ],
@@ -310,7 +310,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "taken" },
       error(
         "LINK_TAKEN",
-        "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요",
+        "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 오너에게 문의하세요.",
         409,
       ),
     ],
@@ -319,7 +319,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "exists" },
       error(
         "LINK_EXISTS",
-        "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요",
+        "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요.",
         409,
       ),
     ],

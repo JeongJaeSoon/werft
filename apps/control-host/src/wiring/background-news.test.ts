@@ -693,7 +693,7 @@ describe("work that ends with no word of its end", () => {
     expect(await progress(at)).toBe(`${GOING} · ${RUNNING}`);
     await saved(at);
     expect(await passes()).toEqual([]);
-    expect(await shown(at)).toContain("멈췄어요");
+    expect(await shown(at)).toContain("멈췄습니다");
   });
 
   test("a person's stop that came once all of it had ended by itself is not said", async () => {

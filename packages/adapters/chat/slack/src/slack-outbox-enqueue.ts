@@ -15,6 +15,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   type SlackSaid,
+  slackLineText,
   slackMirrorCorrelationIdSchema,
   slackNoticeMayFallToThread,
   slackNoticeSaid,
@@ -850,7 +851,7 @@ export async function enqueueSlackTurnAnswers(deps: {
           ? null
           : {
               tells: "answer.empty",
-              text: SLACK_OUTBOX_MESSAGES[locale].emptyReply,
+              text: slackLineText(locale, "answer.empty", {}),
             }
         : card !== null
           ? { tells: card.tells, text: card.text }

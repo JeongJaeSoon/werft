@@ -23,7 +23,7 @@ const DEEP =
   "<!channel[<#<!subteam^](a<#".repeat(SLACK_GUARD_CLOSES_MAX) +
   "<C08AWAY22>" +
   ">)>>](2)>".repeat(SLACK_GUARD_CLOSES_MAX);
-const DONE = "The answer is done. See it on the web";
+const DONE = "I finished answering. See it on the web.";
 
 type Call = { method: string; input: Record<string, unknown> };
 

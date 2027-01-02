@@ -158,8 +158,8 @@ test.each([
     );
     if (after === "keep") throw new Error("the notice was left as it was");
     expect(after.text).toContain(SLACK_NOTICE_MESSAGES.ko[said]);
-    expect(after.text).toEndWith("이어서 하고 있어요");
-    expect(texts(after.blocks).at(-1)).toBe("context: 이어서 하고 있어요");
+    expect(after.text).toEndWith("이어서 하고 있습니다");
+    expect(texts(after.blocks).at(-1)).toBe("context: 이어서 하고 있습니다");
     expect(buttons(after.blocks)).toEqual([]);
   },
 );

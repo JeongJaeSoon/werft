@@ -58,33 +58,22 @@ export const SLACK_TEXT_MAX = 40_000;
 export const SLACK_OUTBOX_MESSAGES: Readonly<
   Record<
     UserLocale,
-    Readonly<
-      Record<
-        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
-        string
-      >
-    >
+    Readonly<Record<"link" | "web" | "api" | "afterTurn", string>>
   >
 > = {
   ko: {
-    emptyReply: "답변을 마쳤어요. 내용은 웹에서 확인해 주세요",
-    uncertain: "답을 보냈는지 확인하지 못했어요. 웹에서 확인해 주세요",
     link: "웹에서 열기",
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
   },
   ja: {
-    emptyReply: "回答が完了しました。内容はWebで確認してください",
-    uncertain: "回答を送信できたか確認できませんでした。Webで確認してください",
     link: "Webで開く",
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
   },
   en: {
-    emptyReply: "The answer is done. See it on the web",
-    uncertain: "We couldn't confirm the answer was sent. Check it on the web",
     link: "Open on the web",
     web: "Web console",
     api: "API",

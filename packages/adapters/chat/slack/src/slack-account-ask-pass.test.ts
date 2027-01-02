@@ -286,7 +286,7 @@ describe("asking a turn's requester about their own account", () => {
   test.each([
     ["failed", "Slack didn't take the answer"],
     ["unreviewed", "How answers are posted has changed"],
-    ["unconfirmed", "We couldn't confirm the answer was sent."],
+    ["unconfirmed", "I couldn't confirm whether the answer was sent."],
   ] as const)(
     "one whose post ended %s is told so alone, once for the post",
     async (end, says) => {

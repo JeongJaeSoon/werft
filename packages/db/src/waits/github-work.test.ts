@@ -2094,7 +2094,7 @@ describe("failed checks", () => {
     expect(await checked(failedOn(await pushes(first)))).toBe(3);
     expect(await stops.ciStopsToTell(10)).toEqual([]);
     const told = (await db.select().from(slackOutbox)).filter(({ body }) =>
-      /고치기를 멈췄어요|stopped fixing it/.test(JSON.stringify(body)),
+      /고치기를 멈췄습니다|stopped fixing it/.test(JSON.stringify(body)),
     );
     expect(told).toHaveLength(1);
 

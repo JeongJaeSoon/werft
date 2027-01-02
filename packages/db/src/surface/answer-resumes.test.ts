@@ -1401,7 +1401,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   test("the channel's own line goes out late while it holds, and not once it has ended", async () => {
     const own =
       kind === "the channel"
-        ? [["", expect.stringMatching(/멈췄어요|stopped|停止/)]]
+        ? [["", expect.stringMatching(/멈췄습니다|stopped|停止/)]]
         : [];
     await halt.stop();
     await client.query(

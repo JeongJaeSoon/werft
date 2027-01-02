@@ -429,7 +429,7 @@ describe("the outbox sends the guarded text", () => {
         claim({ body: { text, locale: "en" } }),
       );
       expect(outcome.kind).toBe("sent");
-      expect(posted).toEqual(["The answer is done. See it on the web"]);
+      expect(posted).toEqual(["I finished answering. See it on the web."]);
     }
   });
 

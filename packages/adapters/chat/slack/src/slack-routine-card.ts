@@ -60,8 +60,8 @@ const COPY: Readonly<
     there: "{channel}에 회차마다 새 스레드",
     thereInThread: "{channel}의 정해 둔 스레드",
     tooLong:
-      "작업 내용이 길어서 여기에 다 보일 수 없어요. 웹 콘솔에서 이 대화를 열어 전체를 보고 눌러 주세요",
-    unpressed: "누르기 전에는 아무것도 바뀌지 않아요",
+      "작업 내용이 길어서 여기에 다 보일 수 없습니다. 웹 콘솔에서 이 대화를 열어 전체를 보고 눌러 주세요.",
+    unpressed: "누르기 전에는 아무것도 바뀌지 않습니다.",
     press: {
       make: "시작",
       change: "바꾸기",
@@ -70,11 +70,11 @@ const COPY: Readonly<
       resume: "다시 켜기",
     },
     done: {
-      make: "루틴을 시작했어요",
-      change: "루틴을 바꿨어요",
-      stop: "루틴을 멈췄어요",
-      run_now: "루틴을 한 번 돌렸어요",
-      resume: "루틴을 다시 켰어요",
+      make: "루틴을 시작했습니다.",
+      change: "루틴을 바꿨습니다.",
+      stop: "루틴을 멈췄습니다.",
+      run_now: "루틴을 한 번 돌렸습니다.",
+      resume: "루틴을 다시 켰습니다.",
     },
   },
   ja: {
@@ -89,8 +89,8 @@ const COPY: Readonly<
     there: "{channel} に実行ごとに新しいスレッド",
     thereInThread: "{channel} の決まったスレッド",
     tooLong:
-      "作業内容が長いため、ここにはすべて表示できません。Webコンソールでこの会話を開き、全文を確認してから押してください",
-    unpressed: "押すまで何も変わりません",
+      "作業内容が長いため、ここにはすべて表示できません。Webコンソールでこの会話を開き、全文を確認してから押してください。",
+    unpressed: "押すまで何も変わりません。",
     press: {
       make: "開始",
       change: "変更",
@@ -99,11 +99,11 @@ const COPY: Readonly<
       resume: "再開",
     },
     done: {
-      make: "ルーティンを開始しました",
-      change: "ルーティンを変更しました",
-      stop: "ルーティンを停止しました",
-      run_now: "ルーティンを1回実行しました",
-      resume: "ルーティンを再開しました",
+      make: "ルーティンを開始しました。",
+      change: "ルーティンを変更しました。",
+      stop: "ルーティンを停止しました。",
+      run_now: "ルーティンを1回実行しました。",
+      resume: "ルーティンを再開しました。",
     },
   },
   en: {
@@ -118,8 +118,8 @@ const COPY: Readonly<
     there: "A new thread in {channel} each run",
     thereInThread: "A set thread in {channel}",
     tooLong:
-      "The task is too long to show here in full. Open this conversation in the web console, read all of it and press there",
-    unpressed: "Nothing changes until someone presses",
+      "The task is too long to show here in full. Open this conversation in the web console, read all of it and press there.",
+    unpressed: "Nothing changes until someone presses.",
     press: {
       make: "Start",
       change: "Change it",
@@ -128,11 +128,11 @@ const COPY: Readonly<
       resume: "Turn it on",
     },
     done: {
-      make: "The routine was started",
-      change: "The routine was changed",
-      stop: "The routine was paused",
-      run_now: "The routine was run once",
-      resume: "The routine is back on",
+      make: "The routine was started.",
+      change: "The routine was changed.",
+      stop: "The routine was paused.",
+      run_now: "The routine was run once.",
+      resume: "The routine is back on.",
     },
   },
 };

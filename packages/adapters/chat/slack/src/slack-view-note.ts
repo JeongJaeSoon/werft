@@ -6,9 +6,9 @@ type Views = Required<Pick<SlackBotApi, "updateView">>;
 
 /** Said in a window whose note is not one Werft signed for it. */
 export const SLACK_VIEW_UNREADABLE: Readonly<Record<UserLocale, string>> = {
-  ko: "이 창은 이제 쓸 수 없습니다. 창을 닫고 다시 열어 주세요",
-  ja: "このウィンドウは使えなくなりました。閉じてから、もう一度開いてください",
-  en: "This window can't be used anymore. Close it and open it again",
+  ko: "이 창은 이제 쓸 수 없습니다. 창을 닫고 다시 열어 주세요.",
+  ja: "このウィンドウは使えなくなりました。閉じてから、もう一度開いてください。",
+  en: "This window can't be used anymore. Close it and open it again.",
 };
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");

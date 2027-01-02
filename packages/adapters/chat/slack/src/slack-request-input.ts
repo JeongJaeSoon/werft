@@ -29,16 +29,16 @@ export const SLACK_REQUEST_INPUT_MESSAGES: Readonly<
   ko: {
     raw: "입력 원본",
     rest: "나머지 입력",
-    cut: "내용이 길어 일부만 보여요",
+    cut: "내용이 길어 일부만 보입니다.",
     seeAll: "전체 보기",
-    tooLong: "내용이 길어 여기에는 다 들어가지 않아요.",
+    tooLong: "내용이 길어 여기에는 다 들어가지 않습니다.",
     seeOnWeb: "웹에서 전체 보기",
     windowTitle: "요청 전체 보기",
   },
   en: {
     raw: "Raw input",
     rest: "Rest of the input",
-    cut: "This is long, so only part of it is shown",
+    cut: "This is long, so only part of it is shown.",
     seeAll: "See all",
     tooLong: "This is too long to show in full here.",
     seeOnWeb: "See all of it on the web",
@@ -47,7 +47,7 @@ export const SLACK_REQUEST_INPUT_MESSAGES: Readonly<
   ja: {
     raw: "入力の原文",
     rest: "残りの入力",
-    cut: "内容が長いため、一部だけを表示しています",
+    cut: "内容が長いため、一部だけを表示しています。",
     seeAll: "すべて表示",
     tooLong: "内容が長いため、ここにはすべて表示できません。",
     seeOnWeb: "Webですべて表示",

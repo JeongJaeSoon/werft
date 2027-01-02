@@ -50,7 +50,7 @@ export const assistantKo = {
   "assistant.routines.paused": "멈췄습니다.",
   "assistant.routines.deleted": "삭제했습니다.",
   "assistant.routines.changed":
-    "그사이 내용이 바뀌어 시작하지 않았습니다. 지금 보이는 내용을 읽고 다시 눌러 주십시오.",
+    "그사이 내용이 바뀌어 시작하지 않았습니다. 지금 보이는 내용을 읽고 다시 눌러 주세요.",
   "assistant.routines.pausedWhy.person": "멈춰 달라고 해서 멈췄습니다.",
   "assistant.routines.pausedWhy.misses": "이어서 돌지 못해 스스로 멈췄습니다.",
   "assistant.routines.pausedWhy.unable":

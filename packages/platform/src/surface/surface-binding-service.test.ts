@@ -1190,7 +1190,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
   );
   const NOT_PENDING = error(
     "REVISION_CONFLICT",
-    "이 채널은 승인을 기다리고 있지 않거나, 그 사이에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
+    "이 채널은 승인을 기다리고 있지 않거나, 그 사이에 바뀌었습니다. 목록을 새로 읽고 다시 시도하세요.",
     409,
     { reason_code: "not_pending" },
   );
@@ -1236,7 +1236,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "not_installed" },
       error(
         "SLACK_NOT_INSTALLED",
-        "이 에이전트는 Slack 앱에 연결돼 있지 않아요. 앱을 연결한 뒤 채널을 설정하세요",
+        "이 에이전트는 Slack 앱에 연결돼 있지 않습니다. 앱을 연결한 뒤 채널을 설정하세요.",
         409,
         { reason_code: "not_installed" },
       ),
@@ -1246,7 +1246,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "conflict" },
       error(
         "REVISION_CONFLICT",
-        "같은 채널 설정이 동시에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
+        "같은 채널 설정이 동시에 바뀌었습니다. 목록을 새로 읽고 다시 시도하세요.",
         409,
         { reason_code: "conflict" },
       ),
@@ -1256,7 +1256,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "pending_home" },
       error(
         "BAD_REQUEST",
-        "승인을 기다리는 비공개 채널은 홈으로 정할 수 없어요. 먼저 승인하세요",
+        "승인을 기다리는 비공개 채널은 홈으로 정할 수 없습니다. 먼저 승인하세요.",
         400,
         { reason_code: "pending_home" },
       ),
@@ -1266,7 +1266,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "reason_required" },
       error(
         "BAD_REQUEST",
-        "채널의 긴급 정지를 풀려면 이유를 적어야 해요",
+        "채널의 긴급 정지를 풀려면 이유를 적어야 합니다.",
         400,
         { reason_code: "reason_required" },
       ),
@@ -1276,7 +1276,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "external_shared" },
       error(
         "BAD_REQUEST",
-        "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없어요",
+        "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없습니다.",
         400,
         { reason_code: "agent_account_external_shared" },
       ),
@@ -1295,7 +1295,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "not_channel" },
       error(
         "BAD_REQUEST",
-        "긴급 정지는 채널에서만 할 수 있어요. DM은 DM 설정을 off로 정하세요",
+        "긴급 정지는 채널에서만 할 수 있습니다. DM은 DM 설정을 off로 정하세요.",
         400,
         { reason_code: "not_channel" },
       ),
@@ -1305,7 +1305,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "already_stopped" },
       error(
         "REVISION_CONFLICT",
-        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 풀려면 이유를 적으세요",
+        "이 채널의 에이전트는 이미 긴급 정지돼 있습니다. 풀려면 이유를 적으세요.",
         409,
         { reason_code: "already_emergency_stopped" },
       ),
@@ -1342,7 +1342,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "conflict" },
       error(
         "REVISION_CONFLICT",
-        "Slack에서 삭제하거나 보관한 채널만 목록에서 뺄 수 있어요. 목록을 새로 읽고 다시 시도하세요",
+        "Slack에서 삭제하거나 보관한 채널만 목록에서 뺄 수 있습니다. 목록을 새로 읽고 다시 시도하세요.",
         409,
         { reason_code: "not_gone" },
       ),

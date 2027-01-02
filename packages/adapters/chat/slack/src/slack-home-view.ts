@@ -230,11 +230,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     dm: "1:1 대화",
     web: "웹",
     untitled: "제목 없는 작업",
-    permissionFor: (title) => `‘${title}’ 작업이 허락을 기다려요`,
+    permissionFor: (title) => `‘${title}’ 작업이 허용을 기다립니다`,
     account: {
       choose: (server) => `이 일에 내 ${server} 계정을 쓸까요?`,
-      connect: (server) => `이 일에는 ${server} 연결이 필요해요`,
-      reconnect: (server) => `이 일을 하려면 ${server}에 다시 연결해야 해요`,
+      connect: (server) => `이 일에는 ${server} 연결이 필요합니다`,
+      reconnect: (server) => `이 일을 하려면 ${server}에 다시 연결해야 합니다`,
     },
     lookBack: "리마인드",
     turnOff: "끄기",
@@ -242,15 +242,16 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     everyHours: (hours) => `${hours}시간마다`,
     everyHoursFrom: (day, time, hours) => `${day} ${time}부터 ${hours}시간마다`,
     elapsed: {
-      now: () => "방금 시작했어요",
+      now: () => "방금 시작",
       minutes: (count) => `${count}분째`,
       hours: (count) => `${count}시간째`,
       days: (count) => `${count}일째`,
     },
-    moreOnWeb: (count) => `${count}개가 더 있어요. 웹에서 모두 볼 수 있어요.`,
-    empty: "이제 남은 것이 없어요.",
+    moreOnWeb: (count) =>
+      `${count}개가 더 있습니다. 웹에서 모두 볼 수 있습니다.`,
+    empty: "이제 남은 것이 없습니다.",
     unread:
-      "비공개 채널에서 맡긴 일 가운데 지금 확인하지 못해 보여 주지 못한 것이 있어요. 잠시 뒤 홈 탭을 다시 열어 주세요.",
+      "비공개 채널에서 맡긴 일 가운데 지금 확인하지 못해 보여 주지 못한 것이 있습니다. 잠시 뒤 홈 탭을 다시 열어 주세요.",
     accounts: "연동 계정",
     manage: "관리",
     linked: "연결됨",
@@ -258,11 +259,11 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     link: "연결",
     names: { slack: "Slack 계정", github: "GitHub 계정" },
     linkedToWerft: "Werft와 연결됨",
-    githubUse: "연결하면 커밋에 내 이름도 함께 남아요.",
-    githubOff: "오너가 사용자 연결을 켜야 해요.",
-    otherAccounts: "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제해요.",
+    githubUse: "연결하면 커밋에 내 이름도 함께 남습니다.",
+    githubOff: "오너가 사용자 연결을 켜야 합니다.",
+    otherAccounts: "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제합니다.",
     oneLink:
-      "모든 에이전트가 같은 연결을 써요. 여기서 해제하면 다른 에이전트에서도 해제돼요.",
+      "모든 에이전트가 같은 연결을 씁니다. 여기서 해제하면 다른 에이전트에서도 해제됩니다.",
     unlink: "연결 해제",
     cancel: "취소",
     unlinking: {
@@ -270,38 +271,41 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
       slack: {
         ask: "Slack 계정과 Werft의 연결을 해제할까요?",
         stops:
-          "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
-        routines: "내가 만든 루틴은 멈추지 않고 계속돼요.",
+          "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절됩니다.",
+        routines: "내가 만든 루틴은 멈추지 않고 계속됩니다.",
         looksBack:
-          "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소돼요.",
-        again: "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
+          "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소됩니다.",
+        again:
+          "모든 에이전트에서 해제됩니다. 다시 연결하면 새로 맡길 수 있습니다.",
       },
       github: {
         ask: "GitHub 계정과 Werft의 연결을 해제할까요?",
-        stops: "내가 부탁한 일의 커밋에 내 이름이 더는 함께 남지 않아요.",
-        again: "모든 에이전트에서 해제돼요. 다시 연결하면 새 커밋부터 남아요.",
+        stops: "내가 부탁한 일의 커밋에 내 이름이 더는 함께 남지 않습니다.",
+        again:
+          "모든 에이전트에서 해제됩니다. 다시 연결하면 새 커밋부터 남습니다.",
       },
     },
     linkSlack:
-      "아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
+      "아직 Werft와 연결되지 않았습니다. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있습니다.",
     linkSlackAgain:
-      "Werft와의 연결을 다시 확인해야 해요. 다시 연결해 주세요. 연결하면 맡긴 일을 여기서 볼 수 있어요.",
+      "Werft와의 연결을 다시 확인해야 합니다. 다시 연결해 주세요. 연결하면 맡긴 일을 여기서 볼 수 있습니다.",
     call: "부르는 법",
     callHow: (bot) =>
-      `채널 글에 ${bot} 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.`,
+      `채널 글에 ${bot} 멘션을 넣으면 답합니다. 위쪽 메시지 탭에서 바로 말을 걸어도 됩니다.`,
     channels: "연결된 채널",
-    noChannels: "아직 연결된 공개 채널이 없어요.",
+    noChannels: "아직 연결된 공개 채널이 없습니다.",
     more: (count) => `외 ${count}개`,
     add: "채널에 추가",
     notice: "안내",
     close: "닫기",
-    loading: "불러오고 있어요…",
+    loading: "불러오고 있습니다…",
     refused: {
-      move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없어요.",
-      unlink: "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았어요.",
-      link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있어요.",
+      move: "권한이 없거나 이미 끝난 일이라 바꿀 수 없습니다.",
+      unlink:
+        "이미 해제됐거나 다른 계정으로 바뀐 연결이라 해제하지 않았습니다.",
+      link: "Slack 계정을 Werft와 연결한 뒤에 할 수 있습니다.",
       unconfirmed:
-        "워크스페이스 멤버인지 확인하지 못해서 할 수 없어요. 멤버라면 잠시 뒤 다시 시도해 주세요.",
+        "워크스페이스 멤버인지 확인하지 못해서 할 수 없습니다. 멤버라면 잠시 뒤 다시 시도해 주세요.",
     },
   },
   ja: {

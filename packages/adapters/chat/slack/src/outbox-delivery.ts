@@ -5,6 +5,7 @@ import {
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
   type SlackSaid,
+  slackLineText,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -43,7 +44,6 @@ import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
-  SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
   slackOutboxAiLabel,
@@ -264,8 +264,11 @@ async function guardedRow(
     return kept;
   };
   const emptied = (text: string) => changed && isBlank(text);
-  const empty =
-    SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
+  const empty = slackLineText(
+    row.body.locale ?? DEFAULT_USER_LOCALE,
+    "answer.empty",
+    {},
+  );
   const orEmpty = (body: SurfaceOutboxBody, text: string) =>
     emptied(text)
       ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })

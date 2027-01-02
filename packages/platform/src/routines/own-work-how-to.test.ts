@@ -46,9 +46,9 @@ describe("how a person makes a task of their own in Slack", () => {
   test("a daily one, whole: where, what to paste, when it starts, and what to do with no such tab", () => {
     expect(answerOf({ kind: "daily", time: "09:00" })).toBe(
       [
-        "나만 받으려면 Slack에서 저와의 DM 위쪽 ‘작업’ 탭에서 새 작업을 만드세요. 아래 글을 프롬프트에 붙여 넣고, 일정에서 [대신 특정 시간 설정]을 눌러 오전 9시로, 빈도는 매일로 바꾸면 돼요. 9시에서 9시 15분 사이에 시작돼요. 끝나는 날은 넣지 않았으니, 끝낼 날이 있으면 그날 작업을 직접 멈추세요.",
+        "나만 받으려면 Slack에서 저와의 DM 위쪽 ‘작업’ 탭에서 새 작업을 만드세요. 아래 글을 프롬프트에 붙여 넣고, 일정에서 [대신 특정 시간 설정]을 눌러 오전 9시로, 빈도는 매일로 바꾸면 됩니다. 9시에서 9시 15분 사이에 시작됩니다. 끝나는 날은 넣지 않았으니, 끝낼 날이 있으면 그날 작업을 직접 멈추세요.",
         `\`\`\`\n지금 이 일을 한 번만 해 주세요. 새로 예약하지 말고 결과만 알려 주세요.\n${WORDS.ko}\n\`\`\``,
-        "‘작업’ 탭이 보이지 않으면 Werft 비서에게 부탁하세요. 팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
+        "‘작업’ 탭이 보이지 않으면 Werft 비서에게 부탁하세요. 팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들겠습니다.",
       ].join("\n\n"),
     );
   });
@@ -83,7 +83,7 @@ describe("how a person makes a task of their own in Slack", () => {
   ] as [Schedule, string][])(
     "the time and how often are as the person said: %p",
     (schedule, words) => {
-      expect(answerOf(schedule)).toContain(`${words} 바꾸면 돼요.`);
+      expect(answerOf(schedule)).toContain(`${words} 바꾸면 됩니다.`);
     },
   );
 
@@ -129,14 +129,14 @@ describe("how a person makes a task of their own in Slack", () => {
     test("of one Slack has no choice for, the first time is told", () => {
       const at = every(36, "2026-12-26");
       for (const [words, first] of [
-        [WORDS.ko, "첫 시각은 12월 27일 오후 9시예요."],
+        [WORDS.ko, "첫 시각은 12월 27일 오후 9시입니다."],
         [WORDS.en, "The first time is December 27 at 9:00 PM."],
         [WORDS.ja, "最初は12月27日午後9時です。"],
       ] as const) {
         expect(answerOf(at, { words, now: evening })).toContain(first);
       }
       expect(answerOf(at, { now: evening, zone: "UTC" })).toContain(
-        "첫 시각은 12월 27일 오후 9시예요. 시간대는 UTC 기준으로 고르세요.",
+        "첫 시각은 12월 27일 오후 9시입니다. 시간대는 UTC 기준으로 고르세요.",
       );
     });
   });

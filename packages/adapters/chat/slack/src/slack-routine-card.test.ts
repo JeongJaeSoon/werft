@@ -74,7 +74,7 @@ describe("a routine's card in Slack", () => {
         "때: 매일 09:00 (Asia/Seoul)\n  → 바뀐 뒤: 매일 10:00 (Asia/Seoul)",
         "결과가 올라갈 곳: 이 채널에 회차마다 새 스레드",
         `작업 내용\n${words.instructions}`,
-        "누르기 전에는 아무것도 바뀌지 않아요",
+        "누르기 전에는 아무것도 바뀌지 않습니다",
       ],
       "바꾸기",
     ],

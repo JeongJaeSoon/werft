@@ -754,24 +754,11 @@ describe("Slack payload fixtures: cards", () => {
         metadata,
         "ko",
       ),
-      // What the press answers with: loading, unavailable, already settled.
       "interaction-modals": Object.fromEntries(
-        LOCALES.map((locale) => {
-          const copy = SLACK_PROMPT_MESSAGES[locale];
-          return [
-            locale,
-            {
-              loading: slackNoticeView(copy.loading, locale),
-              unavailable: slackNoticeView(copy.unavailable, locale),
-              already: Object.fromEntries(
-                Object.entries(copy.already).map(([result, text]) => [
-                  result,
-                  slackNoticeView(text, locale),
-                ]),
-              ),
-            },
-          ];
-        }),
+        LOCALES.map((locale) => [
+          locale,
+          slackNoticeView(SLACK_PROMPT_MESSAGES[locale].loading, locale),
+        ]),
       ),
       // The submit's answer: the blocks to fix, or the answers it accepts.
       "submit-answers": Object.fromEntries(

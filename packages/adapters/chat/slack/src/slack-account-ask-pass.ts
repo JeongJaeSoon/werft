@@ -3,6 +3,7 @@ import {
   isChannelThread,
   type SlackNoticeName,
   type SlackSaid,
+  slackLineText,
   slackMcpRefusalSaid,
   slackOwnAccountText,
   type UserLocale,
@@ -22,7 +23,7 @@ import {
   slackMcpAskCard,
 } from "./slack-account-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
@@ -96,7 +97,10 @@ export function createSlackAccountAskPass(deps: {
           : (["account.dropped", "notSent"] as const);
     const said =
       turn.post?.end === "unconfirmed"
-        ? lineOf("answer.unconfirmed", SLACK_OUTBOX_MESSAGES[locale].uncertain)
+        ? lineOf(
+            "answer.unconfirmed",
+            slackLineText(locale, "answer.unconfirmed", {}),
+          )
         : lineOf(
             tells,
             slackOwnAccountText(

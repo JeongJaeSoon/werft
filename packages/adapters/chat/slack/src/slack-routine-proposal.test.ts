@@ -198,7 +198,7 @@ describe("a routine's draft card", () => {
     expect(
       contextOf(card({ counts: { on: 1200, runsWithinDay: 30000 } })),
     ).toEqual([
-      "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+      "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
       "이 에이전트에 켜진 루틴 1,200개, 하루 예상 30,000번 (이것을 켜면)",
     ]);
     expect(
@@ -210,10 +210,10 @@ describe("a routine's draft card", () => {
   test("a per-run token maximum gets its line only when the person gave one", () => {
     expect(contextOf(card())).toHaveLength(2);
     expect(contextOf(card({ runTokenMax: 2_000_000 }))[2]).toBe(
-      "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춰요",
+      "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춥니다.",
     );
     expect(contextOf(card({ runTokenMax: 2_000_000 }, "ja"))[2]).toBe(
-      "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
+      "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します。",
     );
   });
 
@@ -222,24 +222,24 @@ describe("a routine's draft card", () => {
       "ko",
       "이 채널에 새 스레드",
       "이 스레드",
-      "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
-      "최대 토큰 5,000. 넘기면 하던 턴을 마치고 멈춰요",
+      "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행합니다.",
+      "최대 토큰 5,000. 넘기면 하던 턴을 마치고 멈춥니다.",
       "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
     ],
     [
       "ja",
       "このチャンネルに新しいスレッド",
       "このスレッド",
-      "開始すると、決めた時刻に確認せず1回だけ実行します",
-      "最大トークン 5,000。超えると実行中のターンを終えて停止します",
+      "開始すると、決めた時刻に確認せず1回だけ実行します。",
+      "最大トークン 5,000。超えると実行中のターンを終えて停止します。",
       "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
     ],
     [
       "en",
       "A new thread in this channel",
       "This thread",
-      "Once started, it runs one time at the set time, without asking again",
-      "Up to 5,000 tokens. Past that, it finishes its turn and stops",
+      "Once started, it runs one time at the set time, without asking again.",
+      "Up to 5,000 tokens. Past that, it finishes its turn and stops.",
       "A new post in this channel, not this thread, only when it finds work worth doing",
     ],
   ] as const)(
@@ -292,7 +292,7 @@ describe("a routine's draft card", () => {
       emoji: false,
     } as never);
     expect(contextOf(message)[0]).toBe(
-      "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
+      "읽기만 합니다. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작합니다.",
     );
     // Its row is drawn with the places it keeps.
     const { runTokenMax, nextRunAt, timeZone, ...shown } = draft({ sources });
@@ -345,21 +345,21 @@ describe("a routine's draft card", () => {
   test.each([
     [
       "ko",
-      "  ↳ 지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: Issues, Pull requests",
-      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
-      "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+      "  ↳ 지금은 볼 수 없습니다. GitHub App에 읽기 권한이 없습니다: Issues, Pull requests",
+      "지금은 볼 수 있는 곳이 하나도 없습니다. 이대로 켜면 아무 일도 찾지 못합니다.",
+      "지금은 볼 수 없는 곳이 있습니다. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있습니다.",
     ],
     [
       "en",
       "  ↳ It cannot be read now. The GitHub App lacks read permission: Issues, Pull requests",
-      "None of these places can be read now. If you start it like this, it will find nothing",
-      "Some places cannot be read now. Once started, its runs in the console show which ones",
+      "None of these places can be read now. If you start it like this, it will find nothing.",
+      "Some places cannot be read now. Once started, its runs in the console show which ones.",
     ],
     [
       "ja",
       "  ↳ いまは確認できません。GitHub App に読み取り権限がありません: Issues, Pull requests",
-      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
-      "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません。",
+      "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます。",
     ],
   ] as const)(
     "a look-around's says to members under each place why it cannot be read now, and that none can, to others one line under the whole list, and keeps its [Start]: %s",
@@ -451,25 +451,25 @@ describe("a routine's draft card", () => {
       "ko",
       "이 채널",
       "다른 채널",
-      "  ↳ 아직 보지 않아요. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봐요",
-      "  ↳ 비공개 채널은 볼 곳으로 고를 수 없어요",
-      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+      "  ↳ 아직 보지 않습니다. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봅니다.",
+      "  ↳ 비공개 채널은 볼 곳으로 고를 수 없습니다.",
+      "지금은 볼 수 있는 곳이 하나도 없습니다. 이대로 켜면 아무 일도 찾지 못합니다.",
     ],
     [
       "en",
       "This channel",
       "Another channel",
-      "  ↳ Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
-      "  ↳ A private channel can't be picked as a place to look at",
-      "None of these places can be read now. If you start it like this, it will find nothing",
+      "  ↳ Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console.",
+      "  ↳ A private channel can't be picked as a place to look at.",
+      "None of these places can be read now. If you start it like this, it will find nothing.",
     ],
     [
       "ja",
       "このチャンネル",
       "ほかのチャンネル",
-      "  ↳ まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります",
-      "  ↳ 非公開チャンネルは見る場所に選べません",
-      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+      "  ↳ まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります。",
+      "  ↳ 非公開チャンネルは見る場所に選べません。",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません。",
     ],
   ] as const)(
     "a look-around's says of each channel it was asked to watch that it does not yet, and who picks it where, before its [Start]: %s",
