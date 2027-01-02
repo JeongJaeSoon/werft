@@ -82,6 +82,14 @@ export const CLAUDE_TOOL_CATALOGS: readonly BuiltinToolCatalog[] = [
     tools: TOOLS_2_1,
     aliases: ALIASES_2_1,
   },
+  {
+    id: "claude_agent_sdk@0.3.358+claude-code@2.1.358",
+    runtimeKind: CLAUDE_RUNTIME_KIND,
+    sdkVersion: "0.3.358",
+    engineVersion: "2.1.358",
+    tools: TOOLS_2_1,
+    aliases: ALIASES_2_1,
+  },
 ];
 
 /** The catalog of the build this package pins, which the engine harness runs against. */

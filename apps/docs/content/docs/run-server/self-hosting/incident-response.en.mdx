@@ -88,7 +88,7 @@ Closing the session does not delete the records below. But proxy logs exist only
 | Each connection | egress proxy log | Host, port, time, and the reason for a refusal |
 | Permission decisions | [**Audit log**](/audit#audit-log), `GET /v1/audit/events` | Refused decisions, and allowed admin actions and approvals |
 
-Everything except `turns` is read only with a signed-in session.
+Everything except `turns` is read only with a signed-in session. [Before you start](/reference/api-guide#before-you-start) in the API guide says what goes in `API`, `KEY`, and `WERFT_COOKIE`.
 
 ```sh
 # KEY: an API key with the sessions:read scope; WERFT_COOKIE: the cookie of a signed-in person

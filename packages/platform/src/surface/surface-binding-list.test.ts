@@ -54,7 +54,6 @@ const row = (
   reportMode: null,
   ceiling: { actions: [], disclosure: "full" },
   home: id === "in",
-  memoryWritePolicy: "deny",
   agentAccount: false,
   agentAccountGuestPausedAt: null,
   sharedTools: false,

@@ -77,6 +77,7 @@ function stage(
     },
     files: {
       upToTurn: async () => [],
+      erased: async () => [],
       reader: async (session, fileId) =>
         session === SESSION && fileId === "F1" && has()
           ? { ...OWNER, held: options.held ?? null }

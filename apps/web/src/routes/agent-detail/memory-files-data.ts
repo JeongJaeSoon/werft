@@ -119,7 +119,6 @@ export const memoryFilesQuery = (
         }),
       ) as Promise<ListMemoryFilesResponse>,
     enabled,
-    retry: false,
   });
 
 /** The files with `q` in their path or text; the texts are the server's to search. */
@@ -137,7 +136,6 @@ export const memorySearchQuery = (
         }),
       ) as Promise<ListMemoryFilesResponse>,
     enabled: q !== "",
-    retry: false,
     placeholderData: keepPreviousData,
   });
 
@@ -155,7 +153,6 @@ export const unplacedQuery = (
         }),
       ) as Promise<ListMemoryUnplacedFilesResponse>,
     enabled,
-    retry: false,
   });
 
 /** One file's text; a placed one's with its changes. */
@@ -199,7 +196,6 @@ export const memoryTextQuery = (
       )) as MemoryFileResponse;
       return { body, revision, secret_lines, changes };
     },
-    retry: false,
   });
 
 /** What a change made of the file, asked again with every opening. */
@@ -227,7 +223,6 @@ export const memoryChangeQuery = (
           },
         ),
       ) as Promise<MemoryFileChangeResponse>,
-    retry: false,
     staleTime: 0,
     gcTime: 0,
   });
@@ -253,7 +248,6 @@ export const memoryPreviewQuery = (
           body: { document_ids: documentIds },
         }),
       ) as Promise<PreviewMemoryFilesResponse>,
-    retry: false,
     staleTime: 0,
     gcTime: 0,
   });

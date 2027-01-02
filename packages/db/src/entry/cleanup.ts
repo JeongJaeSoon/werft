@@ -1,7 +1,5 @@
 import type { DeletionRecords } from "@werft-ai/platform";
-import { conversationSessionSourceParticipation as sessionSources } from "../conversations/session-source-participation.ts";
 import type { Database } from "../queries.ts";
-import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "../sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "../sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "../sessions/cleanup-sweep.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
@@ -19,6 +17,7 @@ export type {
 } from "../sessions/archive-objects.ts";
 export { LOST_VERSION } from "../sessions/archive-objects.ts";
 export { SESSION_DEFER_REASON_SQL } from "../sessions/cleanup-sweep.ts";
+export { purgeEndedWorkerCredentials } from "../sessions/ended-worker-credentials.ts";
 export {
   archiveSessionEvents,
   restoreSessionEvents,
@@ -33,10 +32,6 @@ export const createPostgresSessionCleanup = (db: Database) =>
     slackSessionCloseParticipation,
     slackSessionCleanupNotices,
   );
-
-/** The owner's list and restore of the sessions the cleanup told or hid. */
-export const createPostgresSessionCleanupAdmin = (db: Database) =>
-  createSessionCleanupAdminWith(db, sessionSources);
 
 /** The purge of deleted sessions, with what Slack holds of them. */
 export const createPostgresSessionPurge = (

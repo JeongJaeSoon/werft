@@ -11,7 +11,7 @@ import type {
 } from "@werft-ai/contracts";
 import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { budgetLineOf, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   EmptyState,
@@ -37,7 +37,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import {
@@ -137,25 +136,22 @@ function turnPagesQuery(client: ApiClient, agentId: string, show: Show) {
   const initiator = show === "all" ? undefined : show;
   return infiniteQueryOptions({
     queryKey: scopedKey(client, "agent-conversation-turns", agentId, show),
-    queryFn: async ({ pageParam }) =>
-      shownOnly(
-        (await unwrap(
-          client.GET("/v1/agents/{id}/conversation-turns", {
-            params: {
-              path: { id: agentId },
-              query: {
-                limit: LIST_READ,
-                ...(initiator ? { initiator } : {}),
-                ...(pageParam ? { cursor: pageParam } : {}),
-              },
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/agents/{id}/conversation-turns", {
+          params: {
+            path: { id: agentId },
+            query: {
+              limit: LIST_READ,
+              ...(initiator ? { initiator } : {}),
+              ...(pageParam ? { cursor: pageParam } : {}),
             },
-          }),
-        )) as ListConversationTurnsResponse,
-      ),
+          },
+        }),
+      ) as Promise<ListConversationTurnsResponse>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 
@@ -513,12 +509,6 @@ function Asked({ turn }: { readonly turn: Turn }) {
 const outcomeText = (t: Translate, row: Turn) =>
   t(row.decision ? DECISION_LABEL[row.decision] : STATE_LABEL[row.state]);
 
-const BUDGET_RESERVE_LABEL = {
-  asked: "agent.conversations.refusal.budgetReserveAsked",
-  ownWork: "agent.conversations.refusal.budgetReserveOwnWork",
-  unknown: "agent.conversations.refusal.budgetReserve",
-} as const;
-
 /** What more there is to say of how it ended, a line each. */
 function outcomeNotes(
   t: Translate,
@@ -543,10 +533,9 @@ function outcomeNotes(
           ? t("agent.conversations.refusal.budgetHeld")
           : row.budget_left_usd == null
             ? t("agent.conversations.refusal.budgetShort")
-            : t(BUDGET_RESERVE_LABEL[budgetLineOf(row.budget_line_percent)], {
+            : t("agent.conversations.refusal.budgetReserve", {
                 cost: usd(row.refusal_reserve_cost_usd),
                 left: usd(row.budget_left_usd),
-                percent: row.budget_line_percent ?? "",
               }),
     );
   }

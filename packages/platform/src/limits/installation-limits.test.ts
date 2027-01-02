@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   budgetExceeded,
   InstallationConfigError,
-  installationLimitProblems,
   installationLimitsFromEnv,
 } from "./installation-limits.ts";
 
@@ -23,7 +22,7 @@ describe("installationLimitsFromEnv", () => {
 
   test("no longer reads the limits the console keeps", () => {
     expect(
-      installationLimitProblems({
+      installationLimitsFromEnv({
         ...complete,
         QUEUED_INPUT_LIMIT_PER_SESSION: "0",
         STORAGE_LIMIT_BYTES: "0",
@@ -32,7 +31,7 @@ describe("installationLimitsFromEnv", () => {
         MAX_TURN_SECONDS: "0",
         PROVIDER_MAX_RETRIES: "11",
       }),
-    ).toEqual([]);
+    ).toEqual(installationLimitsFromEnv(complete));
   });
 
   test("an unset slot count is the default 10", () => {
@@ -55,18 +54,11 @@ describe("installationLimitsFromEnv", () => {
   });
 
   test("rejects values outside each limit's range", () => {
-    const rejected: Record<string, string[]> = {
-      EXECUTION_SLOT_LIMIT: ["-1", "1.5", "10001", "ten"],
-    };
-    for (const [name, values] of Object.entries(rejected)) {
-      for (const value of values) {
-        const problems = installationLimitProblems({
-          ...complete,
-          [name]: value,
-        });
-        expect(problems, `${name}=${value}`).toHaveLength(1);
-        expect(problems[0], `${name}=${value}`).toStartWith(name);
-      }
+    for (const value of ["-1", "1.5", "10001", "ten"]) {
+      expect(
+        () => installationLimitsFromEnv({ EXECUTION_SLOT_LIMIT: value }),
+        value,
+      ).toThrow("Invalid installation limits: EXECUTION_SLOT_LIMIT must be");
     }
   });
 

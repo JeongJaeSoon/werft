@@ -111,6 +111,11 @@ export {
 } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
+export {
+  budgetEndOfWokenTurn,
+  type FollowUpMissed,
+  followUpMissed,
+} from "./follow-up-missed.ts";
 export { followUpWorkStopped } from "./follow-up-rest.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -139,13 +144,20 @@ export {
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
+  advanceUnusedDeletion,
   clearHiddenDeletion,
+  deletedBefore,
   deleteHiddenConversation,
+  dropUnusedDeletions,
   hiddenByBooking,
   hiddenInSlack,
   insertHiddenConversation,
+  insertUnusedDeletion,
   keepHiddenApart,
+  markCleared,
+  matchUnusedDeletions,
   putOffHiddenDeletions,
+  restartHiddenDeletion,
   setHiddenDeletion,
   topicInSlack,
 } from "./hidden-conversation-rows.ts";

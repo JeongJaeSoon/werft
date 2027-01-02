@@ -4560,7 +4560,6 @@ exit 0
         ports: [{ host_ip: "0.0.0.0", published: "5432", target: 5432 }],
       };
       services["fake-git"] = { image: "ghcr.io/x/control-host:v1" };
-      env("api").AUTH_MODE = "none";
       env("api").CHECKPOINT_OBJECT_PROTECTION = "unversioned";
       env("postgres").POSTGRES_PASSWORD = "a/b@c";
       env("migrate").POSTGRES_APP_PASSWORD = "it's";
@@ -4582,7 +4581,6 @@ exit 0
         "service worker runs ghcr.io/x/worker:v1, not an image by digest",
         "service postgres publishes 5432 on 0.0.0.0",
         "service fake-git is local-only",
-        "api AUTH_MODE must be api-key",
         "api CHECKPOINT_OBJECT_PROTECTION must be locked",
         "POSTGRES_PASSWORD may hold only letters, digits and . _ ~ -",
         "POSTGRES_APP_PASSWORD may hold only letters, digits and . _ ~ -",

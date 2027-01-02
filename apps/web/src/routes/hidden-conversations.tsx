@@ -10,8 +10,8 @@ import type { HiddenConversationView } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
-  Badge,
   Button,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -58,14 +58,6 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { SessionTabs, useSessionTabCounts } from "./sessions.tsx";
-import {
-  RestoreUnusedDialog,
-  SoonHidden,
-  UnusedRow,
-  type UnusedSession,
-  unusedSessionsQuery,
-  unusedWords,
-} from "./unused-sessions.tsx";
 
 export interface DeleteConversationSearch {
   /** An id or a link that names it. */
@@ -79,8 +71,8 @@ export const deleteConversationSearch = ({
 });
 
 /**
- * The sessions page's last tab: what is hidden, whoever or whatever hid it,
- * and what is next. Anyone but an owner sees their own conversations.
+ * The sessions page's last tab: what is hidden, and what is going to be deleted.
+ * Anyone but an owner sees their own conversations.
  */
 export function HiddenConversationsScreen() {
   const { t } = useI18n();
@@ -123,25 +115,11 @@ function HiddenConversations() {
   const { client } = useWerft();
   const navigate = useNavigate();
   const notify = useNotify();
-  const cleanups = useHasPermission("session.workspace_list");
   const sessions = useSessionTabCounts();
   const listed = useQuery(hiddenConversationsQuery(client));
-  const unused = useQuery({
-    ...unusedSessionsQuery(client, "deleted"),
-    enabled: cleanups,
-  });
-  const soon = useQuery({
-    ...unusedSessionsQuery(client, "notified"),
-    enabled: cleanups,
-  });
   const names = useConversationNames(
     (listed.data ?? []).map((row) => row.conversation),
-    [
-      ...(listed.data ?? []).map((row) => row.hidden_by_user_id),
-      ...[...(unused.data ?? []), ...(soon.data ?? [])].map(
-        (one) => one.requested_by_user_id,
-      ),
-    ],
+    (listed.data ?? []).map((row) => row.hidden_by_user_id),
   );
   const news = useLocation({
     select: ({ state: { hiddenConversations: one } }) =>
@@ -171,7 +149,6 @@ function HiddenConversations() {
         }
       />
       <Hidden names={names} />
-      <SoonHidden names={names} />
     </div>
   );
 }
@@ -280,24 +257,14 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
   const [restoring, setRestoring] = useState<HiddenConversationView | null>(
     null,
   );
-  const [bringing, setBringing] = useState<UnusedSession | null>(null);
   const deletes = useHasPermission("conversation.delete");
   const cleanups = useHasPermission("session.workspace_list");
-  const byPerson = useQuery(hiddenConversationsQuery(client));
-  const byCleanup = useQuery({
-    ...unusedSessionsQuery(client, "deleted"),
-    enabled: cleanups,
-  });
-  const asked = [byPerson, ...(cleanups ? [byCleanup] : [])];
-  const failed = asked.find(({ error }) => error);
-  const all = [...(byPerson.data ?? []), ...(byCleanup.data ?? [])];
+  const listed = useQuery(hiddenConversationsQuery(client));
+  const all = listed.data ?? [];
   const words = query.trim().toLocaleLowerCase(locale);
   const named = (texts: readonly string[]) =>
     texts.some((text) => text.toLocaleLowerCase(locale).includes(words));
-  const unused = (byCleanup.data ?? []).filter((one) =>
-    named(unusedWords(t, one, names)),
-  );
-  const rows = (byPerson.data ?? []).filter((row) => {
+  const rows = all.filter((row) => {
     const { conversation } = row;
     return named([
       row.name_id,
@@ -340,12 +307,12 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
         ) : undefined
       }
     >
-      {failed?.error ? (
+      {listed.error ? (
         <LoadFailure
-          error={failed.error}
-          onRetry={() => void failed.refetch()}
+          error={listed.error}
+          onRetry={() => void listed.refetch()}
         />
-      ) : asked.some(({ isPending }) => isPending) ? (
+      ) : listed.isPending ? (
         <StatusScreen kind="loading" />
       ) : all.length === 0 ? (
         <EmptyState title={t("hiddenConversations.none")} />
@@ -361,7 +328,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
               onChange={(event) => setQuery(event.target.value)}
             />
           </FilterBar>
-          {rows.length + unused.length === 0 ? (
+          {rows.length === 0 ? (
             <Text role="status" variant="meta">
               {t("hiddenConversations.noMatch")}
             </Text>
@@ -395,14 +362,6 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
                       onRestore={() => setRestoring(row)}
                     />
                   ))}
-                  {unused.map((one) => (
-                    <UnusedRow
-                      key={one.session_id}
-                      one={one}
-                      names={names}
-                      onRestore={() => setBringing(one)}
-                    />
-                  ))}
                 </TableBody>
               </Table>
             </TableContainer>
@@ -413,11 +372,6 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
         row={restoring}
         names={names}
         onClose={() => setRestoring(null)}
-      />
-      <RestoreUnusedDialog
-        one={bringing}
-        names={names}
-        onClose={() => setBringing(null)}
       />
       <FindDialog open={finding} onOpenChange={setFinding} />
     </Section>
@@ -444,41 +398,38 @@ function HiddenRow({
     row.state === "delete_scheduled" && row.delete_after
       ? t("hiddenConversations.deleteTag", {
           at: formatTableDateTime(row.delete_after, locale, {
-            dateAlone: true,
+            now: Date.now(),
           }),
         })
-      : row.state === "deleting"
-        ? t("hiddenConversations.deleting")
-        : t("hiddenConversations.hiddenTag", {
-            at: formatTableDateTime(row.hidden_at, locale, {
-              now: Date.now(),
-            }),
-          });
-  const released =
-    row.state === "hidden" && row.deletion_released_at ? (
-      <Badge variant="amber">{t("hiddenConversations.releasedTag")}</Badge>
-    ) : null;
+      : t("hiddenConversations.hiddenTag", {
+          at: formatTableDateTime(row.hidden_at, locale, { now: Date.now() }),
+        });
   return (
     <TableRow>
       <TableCell
         summary={
-          <span className="block truncate">
+          <span
+            className={cn(
+              "block",
+              // Until when it can be cancelled is said whole.
+              row.state === "delete_scheduled"
+                ? "whitespace-normal wrap-break-word"
+                : "truncate",
+            )}
+          >
             {conversation ? `${agent} · ${status}` : status}
           </span>
         }
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <TextLink asChild variant="table">
-            <Link
-              className="min-w-0 truncate"
-              to="/sessions/hidden/$id"
-              params={{ id: row.id }}
-            >
-              {place}
-            </Link>
-          </TextLink>
-          {released}
-        </span>
+        <TextLink asChild variant="table">
+          <Link
+            className="block min-w-0 truncate"
+            to="/sessions/hidden/$id"
+            params={{ id: row.id }}
+          >
+            {place}
+          </Link>
+        </TextLink>
       </TableCell>
       <TableCell>{agent}</TableCell>
       <TableCell variant="nowrap" className="text-muted-foreground">

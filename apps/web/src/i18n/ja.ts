@@ -89,7 +89,6 @@ import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackApprovalsJa } from "./slack-approvals.ts";
 import { teamsJa } from "./teams.ts";
-import { unusedSessionsJa } from "./unused-sessions.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
 import { watchedWaitsJa } from "./watched-waits.ts";
@@ -395,6 +394,7 @@ export const slackJa = {
   "slack.channelId": "チャンネル ID: {id}",
   "slack.privateChannel": "非公開チャンネル",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
+  "slack.archivedPrivateChannel": "非公開チャンネル(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
   "slack.public": "公開",
@@ -559,7 +559,6 @@ export const ja: Record<MessageKey, string> = {
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
   ...sessionEmergencyStopJa,
-  ...unusedSessionsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,
   ...allowRulesJa,

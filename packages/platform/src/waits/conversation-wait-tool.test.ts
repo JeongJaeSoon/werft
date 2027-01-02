@@ -51,7 +51,7 @@ const NOT_YET: WaitAnswer = {
 };
 const TAKES = {
   limit: { costUsd: 100 },
-  usage: { costUsd: { agentStopped: false } },
+  usage: { costUsd: { stopped: false } },
 };
 
 function rig(

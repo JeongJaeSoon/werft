@@ -23,11 +23,8 @@ import {
   turns,
   workspaces,
 } from "../../schema.ts";
+import { retireColumns } from "../../schema-shared.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
-
-export const API_CONNECTION_SUBJECT_KINDS = ["workspace", "agent"] as const;
-export type ApiConnectionSubjectKind =
-  (typeof API_CONNECTION_SUBJECT_KINDS)[number];
 
 /**
  * Where the egress proxy puts a key: a header the owner names, after
@@ -61,12 +58,7 @@ export const apiConnections = pgTable(
      * owner set them. Otherwise a key goes only to an address allowed apart.
      */
     opensHosts: boolean("opens_hosts").notNull().default(true),
-    /** Unused: a connection's level is its `agentId`. */
-    subjectKinds: text("subject_kinds")
-      .array()
-      .$type<ApiConnectionSubjectKind[]>()
-      .notNull()
-      .default([]),
+    subjectKinds: text("subject_kinds").array().notNull().default([]),
     /** Null: every method. */
     methods: text().array().$type<(typeof EGRESS_ENTRY_METHODS)[number][]>(),
     /** Regular expressions; none: every path. */
@@ -106,10 +98,11 @@ export const apiConnections = pgTable(
     ),
     check(
       "api_connections_value_check",
-      sql`${table.name} = btrim(${table.name}) AND char_length(${table.name}) BETWEEN 1 AND 64 AND ${table.subjectKinds} <@ ARRAY[${sqlLiterals(API_CONNECTION_SUBJECT_KINDS)}]::text[] AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY[${sqlLiterals(EGRESS_ENTRY_METHODS)}]::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
+      sql`${table.name} = btrim(${table.name}) AND char_length(${table.name}) BETWEEN 1 AND 64 AND ${table.subjectKinds} <@ ARRAY['workspace', 'agent']::text[] AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY[${sqlLiterals(EGRESS_ENTRY_METHODS)}]::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
     ),
   ],
 );
+retireColumns(apiConnections, "subjectKinds");
 
 // An exact host:port a connection's keys are sent to, over HTTPS only.
 export const apiConnectionHosts = pgTable(
@@ -219,9 +212,9 @@ export const apiConnectionKeys = pgTable(
   ],
 );
 
-// Unused: every agent uses the workspace's connections. Deleting an agent
-// deletes its rows, as the agent's own row stays and cascades to none. It can
-// go two releases after the last one that does.
+// contract: every agent uses the workspace's connections. Empty since
+// push_records_on_receipts, and no code names it. It can go two releases after
+// the last one that does.
 export const agentApiConnections = pgTable(
   "agent_api_connections",
   {

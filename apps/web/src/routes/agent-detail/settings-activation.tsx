@@ -64,7 +64,7 @@ export function useSettingsActivation({
     const options = agentQuery(client, agent.id);
     await queryClient.cancelQueries({ queryKey: options.queryKey });
     return queryClient
-      .fetchQuery({ ...options, staleTime: 0, retry: false })
+      .fetchQuery({ ...options, staleTime: 0 })
       .catch(() => null);
   };
 

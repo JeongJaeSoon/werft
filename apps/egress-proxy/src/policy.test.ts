@@ -7,7 +7,6 @@ import {
   type EgressPolicy,
   NOT_ALLOWLISTED,
   parseDestination,
-  parseDestinations,
 } from "./policy.ts";
 
 describe("parseDestination", () => {
@@ -33,14 +32,6 @@ describe("parseDestination", () => {
       "list",
     );
     expect(() => parseDestination(":443", "list")).toThrow("list");
-  });
-
-  test("a list splits on commas and ignores blanks", () => {
-    expect(parseDestinations("a.test:80, b.test:443 ,", "list")).toEqual([
-      { host: "a.test", port: 80 },
-      { host: "b.test", port: 443 },
-    ]);
-    expect(parseDestinations("", "list")).toEqual([]);
   });
 });
 

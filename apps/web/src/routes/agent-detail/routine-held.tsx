@@ -92,11 +92,7 @@ function InstructionsDialog({
       unwrap(
         client.PUT("/v1/routines/{id}/instructions", {
           params: { path: { id: routine.id } },
-          // An older server gives no revision, and refuses a body with one.
-          body: {
-            instructions: saved,
-            ...(revision === undefined ? {} : { revision }),
-          },
+          body: { instructions: saved, revision },
         }),
       ),
     onClose,

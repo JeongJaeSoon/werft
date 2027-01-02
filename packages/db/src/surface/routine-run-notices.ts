@@ -1,4 +1,5 @@
 import {
+  budgetMissedSaid,
   DEFAULT_USER_LOCALE,
   type RoutineNotice,
   routineNoticeSaid,
@@ -8,6 +9,7 @@ import {
   ROUTINE_STOP_AFTER,
   type RoutinePassDeps,
   type RoutineRecord,
+  type RoutineRunRecord,
   type SurfaceOutboxStatus,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -16,7 +18,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { hasAgentRelation } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, memberships, users } from "../schema.ts";
+import { type BudgetEnd, budgetEndOfTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { budgetMissedWhy } from "./budget-missed.ts";
 import { noticeLocale } from "./notice-locale.ts";
 
 /** One line per run: the run's row keys it. */
@@ -28,7 +32,7 @@ export const routineRunDownKey = (runId: string) => `routine-run-down:${runId}`;
 /** One line per run that was kept from its thread's work. */
 export const routineRunHeldKey = (runId: string) => `routine-run-held:${runId}`;
 
-/** One line per run that began a stretch the budget took none of. */
+/** One line per run the budget did not take, of those that say so. */
 export const routineBudgetShortKey = (runId: string) =>
   `routine-budget-short:${runId}`;
 
@@ -47,17 +51,18 @@ const pauseMember = alias(memberships, "pause_member");
 const pauseUser = alias(users, "pause_user");
 
 /**
- * Whom a routine's pause calls, by Slack user id: the one who made it and
- * every manager of its agent, its managing team's members among them, once
- * each. Only live members of the workspace with a Slack account linked, and
- * active, in the routine's Slack team; anyone else is left out.
+ * Whom a routine's line calls, by Slack user id: the one who made it and, for
+ * its pause, every manager of its agent, its managing team's members among
+ * them, once each. Only live members of the workspace with a Slack account
+ * linked, and active, in the routine's Slack team; anyone else is left out.
  */
-export async function routinePauseMentions(
+export async function routineMentions(
   db: Database,
   routine: Pick<
     RoutineRecord,
     "workspaceId" | "agentId" | "installationId" | "createdByUserId"
   >,
+  { managers }: { managers: boolean },
 ): Promise<string[]> {
   const rows = await db
     .selectDistinct({ slackUserId: linkedAccounts.externalUserId })
@@ -85,16 +90,17 @@ export async function routinePauseMentions(
         eq(pauseMember.workspaceId, routine.workspaceId),
         isNull(pauseMember.disabledAt),
         or(
-          routine.createdByUserId === null
-            ? undefined
-            : eq(pauseMember.userId, routine.createdByUserId),
-          hasAgentRelation(
-            db,
-            routine.workspaceId,
-            pauseMember.userId,
-            routine.agentId,
-            "manager",
-          ),
+          // With no maker it is null, and calls no one.
+          sql`${pauseMember.userId} = ${routine.createdByUserId}::uuid`,
+          managers
+            ? hasAgentRelation(
+                db,
+                routine.workspaceId,
+                pauseMember.userId,
+                routine.agentId,
+                "manager",
+              )
+            : undefined,
         ),
       ),
     )
@@ -102,14 +108,18 @@ export async function routinePauseMentions(
   return rows.map((row) => row.slackUserId);
 }
 
-/** The agent's Slack app where the routine posts, and the line's language. */
+/** The agent and its Slack app where the routine posts, and the line's language. */
 async function lineWriter(
   db: Database,
   routine: RoutineRecord,
-): Promise<{ appId: string; locale: UserLocale }> {
-  const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
+): Promise<{ appId: string; agentName: string; locale: UserLocale }> {
+  const [where] = rowsOf<{
+    app_id: string;
+    agent_name: string;
+    locale: UserLocale | null;
+  }>(
     await db.execute(sql`
-      SELECT sa.id AS app_id, ${noticeLocale(
+      SELECT sa.id AS app_id, a.name AS agent_name, ${noticeLocale(
         sql`a.active_release_id`,
         sql`(SELECT u.locale FROM users u
           WHERE u.id = ${routine.createdByUserId}::uuid)`,
@@ -123,33 +133,114 @@ async function lineWriter(
   if (where === undefined) {
     throw new Error("routine line: the agent has no Slack app there");
   }
-  return { appId: where.app_id, locale: where.locale ?? DEFAULT_USER_LOCALE };
+  return {
+    appId: where.app_id,
+    agentName: where.agent_name,
+    locale: where.locale ?? DEFAULT_USER_LOCALE,
+  };
 }
 
 /**
- * The line of a run the budget did not take, where the routine's runs go. The
- * runs after it say nothing until one gets past the budget: it did work, or
- * was let pass for what is only read once the budget has room.
+ * How the budget ended the last of the run's turns it refused; null where
+ * none was. As `runBudgetRefused` looks for them.
+ */
+async function budgetEndOfRun(
+  db: Database,
+  run: RoutineRunRecord,
+): Promise<BudgetEnd | null> {
+  const [row] = rowsOf<{ budget_end: BudgetEnd | null }>(
+    await db.execute(sql`
+      SELECT of_turn.budget_end FROM turns t,
+        LATERAL (SELECT ${budgetEndOfTurn(sql`t.session_id`, sql`t.id`)}
+          AS budget_end) of_turn
+      WHERE t.session_id = ${run.sessionId}::uuid
+        AND t.requester_kind = 'routine'
+        AND t.requester_id = ${run.routineId}::text
+        AND t.sequence >= ${run.turnSequence}
+        AND of_turn.budget_end IS NOT NULL
+      ORDER BY t.sequence DESC LIMIT 1`),
+  );
+  return row?.budget_end ?? null;
+}
+
+/**
+ * Whether a line in the same place already says that the agent's routines
+ * rest there: none of them has got past the budget since. One did that ran,
+ * or was let pass for what is only read once the budget has room.
+ */
+async function restToldOf(
+  db: Database,
+  routine: RoutineRecord,
+  run: RoutineRunRecord,
+): Promise<boolean> {
+  // A routine of the agent in the routine's channel.
+  const there = (name: "told" | "past") => {
+    const r = sql.raw(name);
+    return sql`${r}.agent_id = ${routine.agentId}::uuid
+      AND ${r}.installation_id = ${routine.installationId}::uuid
+      AND ${r}.channel_id = ${routine.channelId}`;
+  };
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM routine_runs b
+      JOIN routines told ON told.id = b.routine_id
+      JOIN slack_outbox o
+        ON o.dedupe_key = ${routineBudgetShortKey("")}::text || b.id
+      WHERE ${there("told")}
+        AND told.thread_ts IS NOT DISTINCT FROM ${routine.threadTs}::text
+        AND told.schedule ->> 'kind' <> 'once' AND b.id <> ${run.id}::uuid
+        AND NOT EXISTS (
+          SELECT 1 FROM routine_runs g
+          JOIN routines past ON past.id = g.routine_id
+          WHERE ${there("past")} AND g.created_at > b.created_at
+            AND (g.state = 'ended'
+              OR (g.state = 'failed' AND coalesce(
+                g.reason NOT IN ('budget_refused', 'budget_zero'), true))
+              OR (g.state = 'skipped' AND g.reason IN (
+                'provider_refused', 'source_unreadable', 'unchanged'))))
+      LIMIT 1`),
+  );
+  return rows.length > 0;
+}
+
+/**
+ * The line of a run the budget did not take, where the routine's runs go. One
+ * that runs once calls its maker, as it does not come again; one that runs
+ * again says for all the agent's routines there that they rest, and is silent
+ * while an earlier line says so.
  */
 export function createPostgresRoutineBudgetLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): RoutinePassDeps["budgetShort"] {
   return async (routine, run) => {
-    const [before] = rowsOf<{ short: boolean }>(
-      await db.execute(sql`
-        SELECT coalesce(b.reason IN ('budget_refused', 'budget_zero'), false)
-          AS short
-        FROM routine_runs b, routine_runs r
-        WHERE r.id = ${run.id}::uuid AND b.routine_id = r.routine_id
-          AND b.id <> r.id AND b.created_at <= r.created_at
-          AND (b.state IN ('ended', 'failed') OR b.reason IN (
-            'budget_refused', 'budget_zero', 'provider_refused',
-            'source_unreadable', 'unchanged'))
-        ORDER BY b.created_at DESC, b.scheduled_at DESC LIMIT 1`),
-    );
-    if (before?.short) return;
-    const { appId, locale } = await lineWriter(db, routine);
+    const end = run.sessionId === null ? null : await budgetEndOfRun(db, run);
+    // What its own session may spend, a price not known and what other calls
+    // hold are none of the month's budget running out.
+    if (
+      run.sessionId !== null &&
+      end !== "no_budget" &&
+      end !== "budget_too_small" &&
+      end !== "budget_zero"
+    ) {
+      return;
+    }
+    const once = routine.schedule.kind === "once";
+    if (!once && (await restToldOf(db, routine, run))) return;
+    const { appId, locale, agentName } = await lineWriter(db, routine);
+    const [maker] = once
+      ? await routineMentions(db, routine, { managers: false })
+      : [];
+    const said = budgetMissedSaid(locale, {
+      work: once ? "once" : "routine",
+      name: routine.name,
+      why: await budgetMissedWhy(
+        db,
+        routine,
+        end === null ? undefined : end === "no_budget" ? "spent" : "short",
+      ),
+      agentName,
+    });
     await outbox.enqueue({
       workspaceId: routine.workspaceId,
       agentId: routine.agentId.toLowerCase(),
@@ -162,12 +253,12 @@ export function createPostgresRoutineBudgetLines(
       sessionLinkId: null,
       sessionId: null,
       body: {
-        ...routineNoticeSaid(locale, {
-          kind: "budget_short",
-          name: routine.name,
-          once: routine.schedule.kind === "once",
-        }),
+        ...said,
         locale,
+        ...(maker !== undefined && {
+          text: `<@${maker}> ${said.text}`,
+          mention_user_ids: [maker],
+        }),
         ...membersOnlyLine(routine),
       },
       dedupeKey: routineBudgetShortKey(run.id),
@@ -189,7 +280,9 @@ export function createPostgresRoutinePausedLines(
 ): RoutinePassDeps["pausedMissed"] {
   return async (routine, run, cause) => {
     const { appId, locale } = await lineWriter(db, routine);
-    const mentionUserIds = await routinePauseMentions(db, routine);
+    const mentionUserIds = await routineMentions(db, routine, {
+      managers: true,
+    });
     await outbox.enqueue({
       workspaceId: routine.workspaceId,
       agentId: routine.agentId.toLowerCase(),

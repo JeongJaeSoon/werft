@@ -129,7 +129,11 @@ function fileAddress(query: Record<string, string | readonly string[]>) {
   return `/v1/usage/model-calls/file?${params}`;
 }
 
-/** The pages under one figure each: what is shown, asked for on its own. */
+/**
+ * The pages under one figure each: what is shown, asked for on its own. A read
+ * that is shown no more, as of a text typed on, is called off: a month of one
+ * is long.
+ */
 function useCalls(search: ModelCallsSearch, all: boolean) {
   const { client } = useWerft();
   const { period = DEFAULT_PERIOD, view = "calls", sort = "recent" } = search;
@@ -139,18 +143,19 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const limit = useMediaQuery(APP_NAV_BESIDE, true) ? PAGE : PHONE_PAGE;
   const key = (...parts: readonly unknown[]) =>
     scopedKey(client, "model-calls", ...parts);
-  const read = { retry: false, staleTime: STALE_MS } as const;
+  const read = { staleTime: STALE_MS } as const;
   const shape = pastedAs(picks.text);
   const findQuery = { number: picks.text, limit };
   const day = dayAround(range);
   const find = useInfiniteQuery({
     ...read,
     queryKey: key("find", findQuery, day?.from),
-    queryFn: async ({ pageParam }): Promise<Found> => {
+    queryFn: async ({ pageParam, signal }): Promise<Found> => {
       const ask = (more: FindMore) =>
         unwrap(
           client.GET("/v1/usage/model-calls/find", {
             params: { query: { ...findQuery, ...more } },
+            signal,
           }),
         ) as Promise<ModelCallFindResponse>;
       const told = await ask(pageParam);
@@ -180,9 +185,12 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
     return {
       ...read,
       queryKey: key("summary", query),
-      queryFn: () =>
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
         unwrap(
-          client.GET("/v1/usage/model-calls/summary", { params: { query } }),
+          client.GET("/v1/usage/model-calls/summary", {
+            params: { query },
+            signal,
+          }),
         ) as Promise<ModelCallSummaryResponse>,
       placeholderData: keepPreviousData,
     };
@@ -201,10 +209,11 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const duration = useQuery({
     ...read,
     queryKey: key("duration", picked),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       unwrap(
         client.GET("/v1/usage/model-calls/duration", {
           params: { query: picked },
+          signal,
         }),
       ) as Promise<ModelCallDurationResponse>,
     enabled: view === "speed",
@@ -213,10 +222,11 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const connections = useQuery({
     ...read,
     queryKey: key("connections", stateQuery),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       unwrap(
         client.GET("/v1/usage/model-calls/connections", {
           params: { query: stateQuery },
+          signal,
         }),
       ) as Promise<ModelCallConnectionsResponse>,
   });
@@ -225,10 +235,11 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const busy = useQuery({
     ...read,
     queryKey: key("busy", busyQuery),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       unwrap(
         client.GET("/v1/usage/model-calls/busy", {
           params: { query: busyQuery },
+          signal,
         }),
       ) as Promise<ModelCallBusyResponse>,
   });
@@ -236,12 +247,13 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const list = useInfiniteQuery({
     ...read,
     queryKey: key("list", listed),
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       unwrap(
         client.GET("/v1/usage/model-calls", {
           params: {
             query: { ...listed, ...(pageParam ? { cursor: pageParam } : {}) },
           },
+          signal,
         }),
       ) as Promise<ModelCallListResponse>,
     initialPageParam: "",

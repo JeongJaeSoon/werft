@@ -92,7 +92,6 @@ const FEATURES = {
   workflows: false,
   actions: true,
   checks: false,
-  issues: false,
   review: true,
 };
 const SETTINGS = {
@@ -240,6 +239,8 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
       name: "tracker",
       url: "https://mcp.example.com/v1/mcp",
       auth_kind: "bearer",
+      accepted_auth_kinds: ["bearer"],
+      connection_layers: ["workspace"],
       redirect_uri: null,
       oauth: null,
       bearer: { last4: "abcd" },

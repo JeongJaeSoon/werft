@@ -457,8 +457,7 @@ export function PublishDialog({
   const set = useSetTeamManagingChannel(teamId);
   const [pick, setPick] = useState<ChannelPick>(pickOf(""));
   const [failure, setFailure] = useState<string | null>(null);
-  // Only a null asks: a server older than the field sends none, and could
-  // not take the channel either.
+  // Only a null asks: the field is left out for a channel the reader may not see.
   const asks = read.data?.managing_slack_channel_id === null;
   const reading = read.isPending || read.isError;
   const channel = pick.channelId;

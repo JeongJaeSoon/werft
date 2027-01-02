@@ -68,6 +68,9 @@ export const sessionCleanups = pgTable(
     purgeAfter: timestamp("purge_after", { withTimezone: true }),
     purgeClaimedAt: timestamp("purge_claimed_at", { withTimezone: true }),
     purgedAt: timestamp("purged_at", { withTimezone: true }),
+    // When its purge was gone over to its end. The daily purge goes once over
+    // a purged one that has none.
+    clearedAt: timestamp("cleared_at", { withTimezone: true }),
     restoredAt: timestamp("restored_at", { withTimezone: true }),
     restoredByUserId: uuid("restored_by_user_id"),
     // Set when the cleanup put it back itself, its restore days out with a

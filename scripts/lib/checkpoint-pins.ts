@@ -103,21 +103,16 @@ export const UNRESTORABLE_SESSIONS_SQL = `SELECT k.session_id FROM session_clean
      ORDER BY 1`;
 
 /**
- * Run once on a restored database, after its re-pin: every other session the
- * cleanup had told or hidden starts over, as nobody was told since the
- * backup. One no restore brings back is left to the purge for good, so that
- * nothing shows it without its objects.
+ * Run once on a restored database, after its re-pin: a session no restore
+ * brings back is left to the purge for good, so that nothing shows it without
+ * its objects. Every other deletion that is scheduled stays so, and the API
+ * counts its days anew as it starts (packages/db booked-deletions.ts).
  */
-export const RESTORED_CLEANUPS_SQL = `WITH unrestorable AS (
-       SELECT k.session_id FROM session_cleanups k
+export const LEAVE_TO_PURGE_SQL = `UPDATE session_cleanups
+     SET state = 'purging', purge_claimed_at = 'epoch'
+     WHERE session_id IN (SELECT k.session_id FROM session_cleanups k
        JOIN sessions s ON s.id = k.session_id
-       WHERE ${UNRESTORABLE_CLEANUP}),
-     purged AS (
-       UPDATE session_cleanups SET state = 'purging', purge_claimed_at = 'epoch'
-       WHERE session_id IN (SELECT session_id FROM unrestorable))
-     DELETE FROM session_cleanups
-     WHERE state IN ('notified', 'deleted')
-       AND session_id NOT IN (SELECT session_id FROM unrestorable)`;
+       WHERE ${UNRESTORABLE_CLEANUP})`;
 
 /** What a restore leaves out for `UNRESTORABLE_SESSIONS_SQL`, as counted on its line. */
 export function unrestorableRows(

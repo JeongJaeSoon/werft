@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { MODEL_OF_FAMILY } from "@werft-ai/contracts";
 import {
   hasListPrice,
   modelBillingOf,
   modelBillingRefusal,
+  modelHasPrice,
   operatorUnmetered,
   paidModelsZeroed,
   storedModelBillings,
@@ -56,6 +58,77 @@ describe("how a model of a connection is charged, and why", () => {
       billing: "per_token",
       basis: "table",
     });
+  });
+
+  test.each(
+    Object.entries(MODEL_OF_FAMILY).flatMap(([family, model]) => [
+      [family, model],
+      [`${model}[1m]`, model],
+    ]) as [string, string][],
+  )(
+    "%s is priced, and charged as the operator set it, as the %s its calls reach",
+    (name, model) => {
+      expect(modelHasPrice(name, undefined)).toBe(true);
+      for (const connection of [PUBLIC, PRIVATE]) {
+        expect(modelBillingOf(name, connection)).toEqual(
+          modelBillingOf(model, connection),
+        );
+      }
+      const connection = {
+        ...PRIVATE,
+        billingOverrides: { [model]: "none" as const },
+      };
+      for (const called of [name, model]) {
+        expect(operatorUnmetered(called, connection)).toBe(true);
+        expect(modelBillingOf(called, connection).basis).toBe("admin");
+        expect(paidModelsZeroed([called], connection)).toEqual([called]);
+      }
+      expect(operatorUnmetered("claude-opus-5", connection)).toBe(false);
+    },
+  );
+
+  test.each(
+    Object.entries(MODEL_OF_FAMILY).flatMap(([family, model]) => [
+      [family, model],
+      [`${model}[1m]`, model],
+    ]) as [string, string][],
+  )(
+    "what is kept under %s itself sets nothing, for it or for %s",
+    (name, model) => {
+      for (const called of [name, model]) {
+        const free = { ...PRIVATE, billingOverrides: { [name]: "none" } };
+        expect(operatorUnmetered(called, free as never)).toBe(false);
+        expect(modelBillingOf(called, free as never)).toEqual({
+          billing: "per_token",
+          basis: "table",
+        });
+        expect(paidModelsZeroed([called], free as never)).toEqual([]);
+        // The connection's own word still holds for it.
+        expect(
+          operatorUnmetered(called, {
+            billing: "none",
+            billingOverrides: { [name]: "per_token" },
+          }),
+        ).toBe(true);
+      }
+    },
+  );
+
+  test("the operator's rates are read under the name a call reaches the model by, and a name ending in [1m] takes them from there", () => {
+    const set = {
+      billing: "per_token",
+      rates: { input: "1", output: "2" },
+      changed_at: "2026-12-18T00:00:00.000Z",
+    };
+    const long = `${UNLISTED}[1m]`;
+    for (const name of [UNLISTED, long]) {
+      expect(
+        modelHasPrice(name, storedModelRates({ [UNLISTED]: set }) ?? undefined),
+      ).toBe(true);
+      expect(
+        modelHasPrice(name, storedModelRates({ [long]: set }) ?? undefined),
+      ).toBe(false);
+    }
   });
 });
 

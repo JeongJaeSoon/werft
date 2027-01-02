@@ -102,13 +102,6 @@ export class InstallationConfigError extends Error {
   }
 }
 
-/** Every problem at once, so an operator fixes the file in one pass. */
-export function installationLimitProblems(
-  environment: InstallationLimitsEnvironment,
-): string[] {
-  return parseAll(environment).problems;
-}
-
 export function installationLimitsFromEnv(
   environment: InstallationLimitsEnvironment,
 ): InstallationLimits {

@@ -34,7 +34,6 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { Fragment, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -84,7 +83,6 @@ export const routineRunsQuery = (client: ApiClient, routineId: string) =>
       query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
         ? OPEN_RUN_REFETCH_MS
         : false,
-    retry: false,
   });
 
 export interface StateView {
@@ -242,7 +240,6 @@ export function RoutinesTab({
           params: { path: { id: agentId } },
         }),
       ) as Promise<ListRoutines>,
-    retry: false,
   });
   const rows = list.data?.items ?? [];
   const channelOf = useChannelNames(
@@ -334,18 +331,16 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       let cursor: string | null = null;
       do {
         const page: components["schemas"]["ListTaskProposalsResponse"] =
-          shownOnly(
-            await unwrap(
-              client.GET("/v1/task-proposals", {
-                params: {
-                  query: {
-                    agent_id: agentId,
-                    limit: LIST_READ,
-                    ...(cursor === null ? {} : { cursor }),
-                  },
+          await unwrap(
+            client.GET("/v1/task-proposals", {
+              params: {
+                query: {
+                  agent_id: agentId,
+                  limit: LIST_READ,
+                  ...(cursor === null ? {} : { cursor }),
                 },
-              }),
-            ),
+              },
+            }),
           );
         for (const { routine } of page.items) {
           if (routine !== null)
@@ -356,7 +351,6 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       return counts;
     },
     enabled,
-    retry: false,
   });
   return (routineId: string) => open.data?.get(routineId) ?? 0;
 }

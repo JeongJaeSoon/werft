@@ -39,7 +39,6 @@ describe("runTaskProposalExpiry", () => {
     const result = await runTaskProposalExpiry({
       logger,
       dryRun: false,
-      closedPerPass: async () => 7,
       stopIgnored: async () => {},
       expire: async (options) => {
         asked.push(options);
@@ -49,7 +48,7 @@ describe("runTaskProposalExpiry", () => {
         };
       },
     });
-    expect(asked).toEqual([{ limit: 7, dryRun: false }]);
+    expect(asked).toEqual([{ limit: 50, dryRun: false }]);
     expect(result.expired).toEqual([closed, unclosed]);
     expect(lines).toEqual([
       {
@@ -76,7 +75,6 @@ describe("runTaskProposalExpiry", () => {
     await runTaskProposalExpiry({
       logger,
       dryRun: true,
-      closedPerPass: async () => 50,
       expire: async (options) => {
         asked.push(options);
         return {
@@ -106,7 +104,6 @@ describe("runTaskProposalExpiry", () => {
       runTaskProposalExpiry({
         logger,
         dryRun: false,
-        closedPerPass: async () => 5,
         expire: async () => ({
           expired: [proposal(), { ...proposal(), routineRunId: run }],
           unclosed: [],
@@ -140,7 +137,6 @@ describe("runTaskProposalExpiry", () => {
     await runTaskProposalExpiry({
       logger,
       dryRun: false,
-      closedPerPass: async () => 5,
       expire: async () => ({ expired: [proposal()], unclosed: [] }),
       stopIgnored: async () => {
         called = true;

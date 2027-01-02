@@ -58,7 +58,7 @@ const allowed: Record<string, { count: number; why: string }> = {
     why: `${IN_PLACE}; ${STATE}`,
   },
   "apps/web/src/routes/hidden-conversation-detail.tsx": {
-    count: 2,
+    count: 1,
     why: STATE,
   },
   "apps/web/src/routes/inbox.tsx": { count: 1, why: READ },
@@ -97,10 +97,6 @@ const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/workspace-slack.tsx": { count: 1, why: READ },
   "packages/react/src/blocks/session-chat.tsx": { count: 1, why: STATE },
   "packages/react/src/blocks/session-detail.tsx": { count: 1, why: READ },
-  "packages/react/src/components/feedback/api-error-state.tsx": {
-    count: 1,
-    why: READ,
-  },
   "packages/react/src/components/feedback/outcome-line.tsx": {
     count: 2,
     why: "FormError itself and ResultLine",
@@ -143,7 +139,6 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
-  "apps/web/src/routes/unused-sessions.tsx": { count: 1, why: MOVED },
 };
 
 /**

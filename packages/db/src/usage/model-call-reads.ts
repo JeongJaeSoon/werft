@@ -243,7 +243,8 @@ export async function modelCallSummary(
   const both = (cube: SQL, waits: SQL) =>
     sql`cube AS MATERIALIZED (${cube}), waits AS MATERIALIZED (${waits})`;
   // Of what nothing is left once the hidden calls are taken away, not even
-  // the name is; a count below zero is kept, to be found out.
+  // the name is; a count below zero is kept, to be found out. So is what a
+  // text took all of, for the days to be checked whole: `counted` leaves it out.
   const fromDays = ({ apart, kept, sums, waits }: AddedDays) => {
     const waited = { period, by: bucketOfDay, where: and(all, kept) ?? all };
     return sql`
@@ -258,8 +259,10 @@ export async function modelCallSummary(
         COALESCE(sum(c.calls) FILTER (WHERE c.added IS NOT FALSE), 0) AS of_days
       FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
+        OR sum(c.calls) FILTER (WHERE c.added IS NOT FALSE) <> 0
     ), waits AS MATERIALIZED (${waits(waited)})`;
   };
+  const counted = sql`c.kept AND c.calls <> 0`;
   const figures = async (tx: Database, source: SQL, days?: AddedDays) => {
     const rows = await planned<SummaryRow>(
       tx,
@@ -268,11 +271,11 @@ export async function modelCallSummary(
       SELECT c.bucket, c.ended_as, c.http_status, sum(c.calls) AS calls,
         sum(c.input) AS input, sum(c.output) AS output,
         sum(c.created) AS created, sum(c.read) AS read
-      FROM cube c WHERE c.kept AND ${all} GROUP BY 1, 2, 3
+      FROM cube c WHERE ${counted} AND ${all} GROUP BY 1, 2, 3
     ), whole AS MATERIALIZED (
       SELECT c.ended_as, c.http_status, c.model, c.agent_id, c.connection_id,
         c.kind, c.slow, sum(c.calls) AS calls
-      FROM cube c WHERE c.kept GROUP BY 1, 2, 3, 4, 5, 6, 7
+      FROM cube c WHERE ${counted} GROUP BY 1, 2, 3, 4, 5, 6, 7
     )
     SELECT 'bucket' AS part, bucket, ended_as, http_status, NULL::text AS key,
       calls, NULL::integer AS p50, NULL::integer AS p95
@@ -840,15 +843,23 @@ export async function modelCallPage(
     // For one who sees little, a look at each call of the period is long.
     const rows = await oneMoment(db, async (tx) => {
       const seen = await seenInDays(tx, reader, period, wantedOf(filter));
-      return (
-        seen &&
+      if (seen === null) return null;
+      const others = readOf(keptByOthers(reader, filter));
+      const rowsIn = (calls: SQL, shared: boolean) =>
         planned<ModelCallRow>(
           tx,
-          sql`SELECT ${COLUMNS} FROM ${seen.from}
-            WHERE ${seen.where} AND ${readOf(keptByOthers(reader, filter))}
-            ${first(page.limit)}`,
-        )
-      );
+          sql`SELECT ${COLUMNS} FROM ${calls}
+            WHERE ${seen.where} AND ${others} ${first(page.limit)}`,
+          shared,
+        );
+      if (page.sort === "recent" && seen.newest) {
+        const rows = await rowsIn(
+          sql`(SELECT * FROM ${modelCalls} c WHERE ${others} ${first(NEWEST)}) c`,
+          false,
+        );
+        if (rows.length === page.limit) return rows;
+      }
+      return rowsIn(seen.from, true);
     });
     if (rows !== null) return rows;
   }

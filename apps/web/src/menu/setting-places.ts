@@ -232,7 +232,6 @@ export const OFF_SCREEN: Readonly<
   slack_events_agent_per_minute: "operator",
   slack_events_bot_per_minute: "operator",
   task_proposal_open_sec: "operator",
-  task_proposals_closed_per_pass: "operator",
   github_setup_skipped: "start_step",
 };
 
@@ -338,8 +337,7 @@ export const FORMER_SETTING_NAMES: Partial<Record<SettingId, string>> = {
     "이만큼 쉰 세션의 기록을 옮김 / 옮기는 작업이 할 일 / Move history of sessions idle for / What the move job does / この期間動きのないセッションの記録を移す / 移動処理の動作",
   audit_export_enabled:
     "감사 기록의 사본을 파일 저장소에 두기 / Keep a copy of the audit log in file storage / 監査記録のコピーをファイル保存先に置く",
-  session_cleanup_after_days:
-    "안 쓰는 세션 삭제 / 使っていないセッションの削除",
+  session_cleanup_after_days: "미사용 세션 삭제 / 未使用セッションの削除",
   slack_close_links:
     "끝난 세션의 Slack 스레드 연결 끊기 / Unlink Slack threads of closed sessions / 終了したセッションの Slack スレッドの接続を切る",
   packages_min_release_age_days:

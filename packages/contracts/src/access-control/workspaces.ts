@@ -274,11 +274,6 @@ export const achievementJudgeChangeResponseSchema = z
   })
   .strict();
 
-export const slackGuestRequestSchema = z
-  .object({ slack_guest_enabled: z.boolean() })
-  .strict();
-export const slackGuestResponseSchema = slackGuestRequestSchema;
-
 export const webFetchPreflightRequestSchema = z
   .object({ web_fetch_preflight: z.boolean() })
   .strict();
@@ -675,13 +670,8 @@ export const memberRowSchema = memberViewSchema
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
-    /**
-     * The teams the member is in, by name, archived ones left out. Absent from
-     * a server older than the field.
-     */
-    teams: z
-      .array(z.object({ id: z.uuid(), name: z.string() }).strict())
-      .exactOptional(),
+    /** The teams the member is in, by name, archived ones left out. */
+    teams: z.array(z.object({ id: z.uuid(), name: z.string() }).strict()),
     last_active_at: timestampSchema.nullable().meta({
       description:
         "When the member last used the web console: a web sign-in, or a web request, recorded at most once an hour. API key calls, Slack and session activity do not count. It stays after the web session expires, is signed out or revoked: only the member's next sign-in removes old sessions, and that sign-in is newer. Null when the member has never signed in to the web console.",
@@ -881,7 +871,6 @@ export const listInvitesResponseSchema = z
   .strict();
 
 export type AuditRetentionRequest = z.infer<typeof auditRetentionRequestSchema>;
-export type SlackGuestRequest = z.infer<typeof slackGuestRequestSchema>;
 export type WebFetchPreflightRequest = z.infer<
   typeof webFetchPreflightRequestSchema
 >;

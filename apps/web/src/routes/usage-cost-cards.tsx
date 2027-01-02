@@ -104,7 +104,6 @@ export function CostliestSessions({
     placeholderData: keepPreviousData,
     // The card and the cost's details show one answer.
     staleTime: USAGE_STALE_MS,
-    retry: false,
   });
   return (
     <View
@@ -130,7 +129,6 @@ export function OwnSessionLimits() {
       unwrap(
         client.GET("/v1/limits", { params: { query: { scope: "me" } } }),
       ) as Promise<MemberLimitsResponse>,
-    retry: false,
   });
   return (
     <SessionLimitsCard
@@ -162,7 +160,6 @@ export function SeatTime({ since, until, narrow }: PeriodProps) {
         }),
       ) as Promise<UsageSeatTimeResponse>,
     placeholderData: keepPreviousData,
-    retry: false,
   });
   return (
     <UsageCell span={12}>

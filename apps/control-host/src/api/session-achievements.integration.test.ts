@@ -143,7 +143,6 @@ integration("a session's achievement reviews on PostgreSQL", () => {
           type_id: type.id,
           definition: "Counts as it appears.",
           judge: "always",
-          agent_ids: null,
         },
       });
       if (made.outcome !== "created") throw new Error(made.outcome);
@@ -319,7 +318,8 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       trigger: "manual",
       status: "succeeded",
     });
-    expect(after.judgment_count).toBe(2);
+    // Its rules count at once: neither judgment called the judge.
+    expect(after.judgment_count).toBe(0);
     expect(
       after.items.map((item) => [item.id, item.review_state]).sort(),
     ).toEqual(

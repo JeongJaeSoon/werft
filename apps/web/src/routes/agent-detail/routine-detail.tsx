@@ -61,7 +61,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { channelText } from "../../components/channel-text.ts";
@@ -288,7 +287,7 @@ function RoutineView({
   readonly agent: Agent;
   readonly routine: Routine;
   readonly people: RoutineDetail["people"];
-  /** None for a `task` routine, nor from an older server. */
+  /** None for a `task` routine. */
   readonly month: RoutineDetail["this_month"];
   readonly runs: readonly RoutineRun[];
   readonly runsTotal: number | undefined;
@@ -881,23 +880,20 @@ function OpenProposals({
   const pages = useInfiniteQuery({
     // Under the agent's, so a [Start] anywhere on it reads these again.
     queryKey: [...proposalsKey(client, agentId), routineId],
-    queryFn: async ({ pageParam }) =>
-      shownOnly(
-        await unwrap(
-          client.GET("/v1/task-proposals", {
-            params: {
-              query: {
-                routine_id: routineId,
-                ...(pageParam ? { cursor: pageParam } : {}),
-              },
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/task-proposals", {
+          params: {
+            query: {
+              routine_id: routineId,
+              ...(pageParam ? { cursor: pageParam } : {}),
             },
-          }),
-        ),
+          },
+        }),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
@@ -1040,8 +1036,8 @@ function UnpostedProposals({
   const { client } = useWerft();
   const pages = useInfiniteQuery({
     queryKey: [...proposalsKey(client, agentId), routineId, "unposted"],
-    queryFn: async ({ pageParam }) => {
-      const page = await unwrap(
+    queryFn: ({ pageParam }) =>
+      unwrap(
         client.GET("/v1/task-proposals", {
           params: {
             query: {
@@ -1051,17 +1047,10 @@ function UnpostedProposals({
             },
           },
         }),
-      );
-      // An older server does not know the question, and lists the open ones.
-      return {
-        ...page,
-        items: page.items.filter((item) => item.unposted_reason),
-      };
-    },
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   if (items.length === 0 && !pages.error) return null;
@@ -1285,7 +1274,7 @@ function RunTable({
               (run.reason === "server_down" ||
                 run.reason === "unchanged" ||
                 run.reason === "no_sources");
-            // None on a `task` routine's run, nor from an older server.
+            // None on a `task` routine's run.
             const made = run.proposals
               ? proposalsMade(t, run.proposals)
               : undefined;
@@ -1410,8 +1399,8 @@ function RunTable({
                     </Link>
                   ) : null}
                 </TableCell>
-                {/* None for a reader without the agent's usage, for work shared
-                    with other runs, and from an API from before the field. */}
+                {/* None for a reader without the agent's usage and for work
+                    shared with other runs. */}
                 <TableCell
                   keepOnPhone={run.cost_usd != null}
                   variant="numeric"

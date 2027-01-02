@@ -10,11 +10,11 @@ import {
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  linkAgentIdentityResponseSchema,
   listAgentIdentitiesResponseSchema,
   listSlackBindingsResponseSchema,
   putSlackBindingResponseSchema,
   revokeAgentIdentityResponseSchema,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   agentIdentities,
@@ -42,6 +42,7 @@ import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type AuthorizationPolicy,
+  callerFor,
   createAgentIdentityService,
   createAuthorizationPolicy,
   createSurfaceBindingService,
@@ -121,6 +122,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
             secrets: { get: async () => null },
             members: { isMember: async () => false },
             connected: async () => new Set<string>(),
+            homeOf: async () => null,
             api: createSlackBotApi({ apiUrl: "http://127.0.0.1:9/api" }),
           }),
         });
@@ -198,12 +200,25 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     return id;
   }
 
-  const LINK = {
-    provider: "slack_bot",
-    app_id: APP.appId,
-    team_id: APP.teamId,
-    credential_ref: "slack/research-bot-token",
-  };
+  /** What the end of the app's install does, as a member who manages the agent. */
+  const linkAs = (userId: string, agentId: string, key: typeof APP) =>
+    store().link({
+      principal: callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: workspaceId,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      workspaceId,
+      agentId,
+      key,
+      credentialRef: `slack/${key.appId.toLowerCase()}`,
+    });
 
   test("setup: an owner and a verified install of the agent's app", async () => {
     const boot = await app.request("/v1/auth/bootstrap", {
@@ -237,29 +252,15 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       reason: "unidentified",
     });
 
-    const linked = await send(
-      "POST",
-      `/v1/agents/${agentId}/identities`,
-      manager,
-      LINK,
-    );
-    expect(linked.status).toBe(201);
-    const body = linkAgentIdentityResponseSchema.parse(await linked.json());
-    expect(body.agent_identity).toMatchObject({
-      agent_id: agentId,
-      app_id: APP.appId,
-      team_id: APP.teamId,
-      bot_user_id: "B0RESEARCH",
-      credential_ref: "slack/research-bot-token",
-      status: "active",
-      created_by: managerId,
-    });
+    const linked = await linkAs(managerId, agentId, APP);
+    if (linked.outcome !== "linked") throw new Error(linked.outcome);
+    const identityId = linked.identity.id;
 
     expect(await agentForSlackEvent(store(), APP)).toMatchObject({
       status: "resolved",
       workspaceId,
       agentId,
-      identity: { id: body.agent_identity.id, revision: 1 },
+      identity: { id: identityId, revision: 1 },
       botUserId: "B0RESEARCH",
     });
     // An event from another app, or one routed to another agent, is dropped.
@@ -269,16 +270,6 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     expect(
       await agentForSlackEvent(store(), { ...APP, agentId: other }),
     ).toEqual({ status: "dropped", reason: "agent_mismatch" });
-
-    // The same app cannot be pinned to another agent while this one holds it.
-    const taken = await send(
-      "POST",
-      `/v1/agents/${other}/identities`,
-      ownerCookie,
-      LINK,
-    );
-    expect(taken.status).toBe(409);
-    expect((await errorOf(taken)).code).toBe("AGENT_IDENTITY_TAKEN");
 
     const listed = await send(
       "GET",
@@ -291,7 +282,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
 
     const revoked = await send(
       "DELETE",
-      `/v1/agents/${agentId}/identities/${body.agent_identity.id}`,
+      `/v1/agents/${agentId}/identities/${identityId}`,
       manager,
     );
     expect(revoked.status).toBe(200);
@@ -309,7 +300,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
 
     const again = await send(
       "DELETE",
-      `/v1/agents/${agentId}/identities/${body.agent_identity.id}`,
+      `/v1/agents/${agentId}/identities/${identityId}`,
       manager,
     );
     expect(
@@ -327,16 +318,15 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("another member, and a missing or unverified install, are refused", async () => {
+  test("another member may not revoke, and the refusal is recorded", async () => {
     await addMember("other@example.com");
     const stranger = await login("other@example.com");
     const agentId = await newAgent("support");
 
     const refused = await send(
-      "POST",
-      `/v1/agents/${agentId}/identities`,
+      "DELETE",
+      `/v1/agents/${agentId}/identities/${crypto.randomUUID()}`,
       stranger,
-      LINK,
     );
     expect(refused.status).toBe(403);
     expect(await errorOf(refused)).toMatchObject({
@@ -353,23 +343,6 @@ integration("agent identities over HTTP on PostgreSQL", () => {
         ),
       );
     expect(decision?.outcome).toBe("deny");
-
-    const missing = await send(
-      "POST",
-      `/v1/agents/${agentId}/identities`,
-      ownerCookie,
-      { ...LINK, app_id: "A0NOWHERE" },
-    );
-    expect(missing.status).toBe(409);
-    expect((await errorOf(missing)).code).toBe("SLACK_NOT_INSTALLED");
-
-    const noAgent = await send(
-      "POST",
-      `/v1/agents/${crypto.randomUUID()}/identities`,
-      ownerCookie,
-      LINK,
-    );
-    expect(noAgent.status).toBe(404);
   });
 
   test("the workspace's own Slack app is refused as an agent's, with nothing stored", async () => {
@@ -386,16 +359,12 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       clientId: "1.own",
       redirectUrl: "https://example.invalid/slack/callback",
     });
-    const agentId = await newAgent("own-app");
+    const managerId = await addMember("own-app@example.com");
+    const agentId = await newAgent("own-app", managerId);
 
-    const refused = await send(
-      "POST",
-      `/v1/agents/${agentId}/identities`,
-      ownerCookie,
-      { ...LINK, app_id: OWN.appId },
+    expect((await linkAs(managerId, agentId, OWN)).outcome).toBe(
+      "not_installed",
     );
-    expect(refused.status).toBe(409);
-    expect((await errorOf(refused)).code).toBe("SLACK_NOT_INSTALLED");
     expect(
       await db
         .select({ id: agentIdentities.id })
@@ -403,7 +372,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
         .where(eq(agentIdentities.agentId, agentId)),
     ).toEqual([]);
 
-    // Past the service, the database holds the same line.
+    // Past the store, the database holds the same line.
     const [install] = await db
       .select({ id: slackInstallations.id })
       .from(slackInstallations)
@@ -415,7 +384,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
       provider: "slack_bot",
       installationId: install?.id ?? "",
       externalPrincipalId: "B0OWN",
-      credentialRef: LINK.credential_ref,
+      credentialRef: "slack/own-bot-token",
     });
     await expect(direct.then(() => "stored")).rejects.toMatchObject({
       cause: { code: "23514" },
@@ -431,17 +400,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
     const admin = await login("ops-admin@example.com");
     const agentId = await newAgent("ops", adminId);
     const unlinked = await newAgent("ops-unlinked", adminId);
-    const linked = await send(
-      "POST",
-      `/v1/agents/${agentId}/identities`,
-      admin,
-      {
-        ...LINK,
-        app_id: OPS.appId,
-        credential_ref: "slack/ops-bot-token",
-      },
-    );
-    expect(linked.status).toBe(201);
+    expect((await linkAs(adminId, agentId, OPS)).outcome).toBe("linked");
     const bindingsOf = `/v1/agents/${agentId}/slack-bindings`;
 
     const put = await send("PUT", bindingsOf, admin, {

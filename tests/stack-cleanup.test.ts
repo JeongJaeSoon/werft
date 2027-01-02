@@ -16,8 +16,10 @@ import {
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   ARMED_FILE,
+  arm,
   cleanUp,
   type DockerCall,
+  KEEP_DIR,
   refusal,
   stackStart,
   type Target,
@@ -200,20 +202,6 @@ describe("stack-cleanup start guard", () => {
       "an id Docker labels refuse",
       { STACK_PROJECT: "a b", EXECUTION_INSTALLATION_ID: "a b" },
     ],
-    [
-      "the 4620 demo",
-      {
-        STACK_PROJECT: "verify-ap-20261031-094644-90075",
-        EXECUTION_INSTALLATION_ID: "verify-ap-20261031-094644-90075",
-      },
-    ],
-    [
-      "werft-fresh",
-      {
-        STACK_PROJECT: "werft-fresh",
-        EXECUTION_INSTALLATION_ID: "werft-fresh",
-      },
-    ],
   ])("refuses %s", (_, environment) => {
     expect(refusal(environment)).not.toBeNull();
   });
@@ -229,6 +217,122 @@ describe("stack-cleanup start guard", () => {
     expect(volumeNamespaceOf(undefined)).toBe("werft");
     expect(volumeNamespaceOf("")).toBe("werft");
     expect(volumeNamespaceOf(" acme ")).toBe("acme");
+  });
+});
+
+describe("stack-cleanup and this machine's keep list", () => {
+  // The service as compose runs it in the stack's project, from its start to
+  // its stop: a new stack's, or the cleanup overlay laid on one already up.
+  async function serve(list: string | null) {
+    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-keep-"));
+    const write = (text: string) => writeFileSync(join(dir, "keep"), text);
+    if (list !== null) write(list);
+    const { docker, calls } = fakeDocker(stack);
+    const lines: string[] = [];
+    const start = (keepDir = dir) =>
+      arm({
+        environment: {
+          STACK_PROJECT: PROJECT,
+          EXECUTION_INSTALLATION_ID: PROJECT,
+        },
+        keepDir,
+        docker,
+        log: (line) => lines.push(line),
+      });
+    return { dir, write, calls, lines, start };
+  }
+
+  test.each([
+    ["by its project", PROJECT],
+    ["by a part of it", "123456789"],
+    ["after a comment, with no last newline", `# kept\n\n  ${PROJECT}`],
+  ])("a stack listed %s never starts it", async (_, list) => {
+    const { dir, calls, lines, start } = await serve(list);
+    try {
+      expect(await start()).toBeNull();
+      expect(calls).toEqual([]);
+      expect(lines.join("\n")).toContain("is on this machine's keep list");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a stack listed after its start loses nothing at the stop", async () => {
+    const { dir, write, calls, lines, start } = await serve("another-stack\n");
+    try {
+      const stop = await start();
+      write(`another-stack\n${PROJECT}\n`);
+      expect(await stop?.()).toBe(1);
+      expect(calls).toEqual([]);
+      expect(lines.join("\n")).toContain("nothing removed");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a folder that is not mounted or a list that cannot be read refuses every stack", async () => {
+    const { dir, calls, start } = await serve(null);
+    try {
+      expect(await start(join(dir, "gone"))).toBeNull();
+      mkdirSync(join(dir, "keep"));
+      expect(await start()).toBeNull();
+      expect(calls).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("a stack no list names is cleaned, and a missing list is said", async () => {
+    for (const list of [null, "another-stack\n"]) {
+      const { dir, calls, lines, start } = await serve(list);
+      try {
+        const stop = await start();
+        expect(await stop?.()).toBe(0);
+        expect(changesOf(calls)).toContain("DELETE /volumes/werft-ws-1");
+        expect(lines.join("\n").includes("no keep list")).toBe(list === null);
+      } finally {
+        rmSync(dir, { recursive: true });
+      }
+    }
+  });
+
+  test("compose mounts the list's folder read-only and never makes it", () => {
+    const { services } = Bun.YAML.parse(
+      read("scripts/stack-cleanup/compose.yml"),
+    ) as { services: Record<string, { volumes: unknown[] }> };
+    expect(services["stack-cleanup"]?.volumes).toContainEqual({
+      type: "bind",
+      source: "${HOME}/.config/werft-verify",
+      target: KEEP_DIR,
+      read_only: true,
+      bind: { create_host_path: false },
+    });
+    // No overlay that adds the service gives it another mount or entrypoint.
+    for (const path of [
+      "scripts/d2-gate/compose.yml",
+      "scripts/verify/compose.cleanup.yml",
+      "tests/e2e/compose.cleanup.yml",
+    ]) {
+      const overlay = Bun.YAML.parse(read(path)) as {
+        services: Record<string, object>;
+      };
+      expect(Object.keys(overlay.services["stack-cleanup"] ?? {})).toEqual([
+        "extends",
+        "depends_on",
+      ]);
+    }
+  });
+
+  test("each script that starts a stack with the service makes the folder first", () => {
+    for (const path of [
+      "scripts/verify/up.sh",
+      "scripts/d2-gate/run.sh",
+      "tests/e2e/run.sh",
+      "tests/compat/run.sh",
+    ])
+      expect(read(path)).toMatch(
+        /^mkdir -p (~|"\$HOME)\/\.config\/werft-verify"?$/m,
+      );
   });
 });
 
@@ -326,7 +430,7 @@ describe("stack-cleanup on stop", () => {
           Id: "theirs",
           Names: ["/theirs"],
           Labels: {
-            "com.docker.compose.project": "verify-ap-20261031-094644-90075",
+            "com.docker.compose.project": "verify-ap-20260101-000000-90",
             "werft.installation": PROJECT,
           },
           Created: later,
@@ -557,7 +661,7 @@ describe("stack-cleanup on stop", () => {
     ).toBeNull();
   });
 
-  test("the 4620 demo's and werft-fresh's resources are never touched", async () => {
+  test("other stacks' resources are never touched", async () => {
     type Item = {
       kind: "container" | "network" | "volume";
       Id: string;
@@ -598,8 +702,8 @@ describe("stack-cleanup on stop", () => {
       },
     ];
     const world = [
-      ...ofStack("verify-ap-20261031-094644-90075", Date.parse(LATER)),
-      ...ofStack("werft-fresh", Date.parse(LATER)),
+      ...ofStack("verify-ap-20260101-000000-90", Date.parse(LATER)),
+      ...ofStack("hand-made", Date.parse(LATER)),
       ...ofStack(PROJECT, Date.parse(LATER)),
     ];
     const calls: string[] = [];
@@ -656,7 +760,7 @@ describe("stack-cleanup on stop", () => {
       `DELETE /networks/werft-net-${PROJECT}`,
       `DELETE /volumes/werft-ws-${PROJECT}`,
     ]);
-    for (const name of ["20261031-094644-90075", "werft-fresh"])
+    for (const name of ["20260101-000000-90", "hand-made"])
       expect(changes.join("\n")).not.toContain(name);
   });
 
@@ -984,11 +1088,11 @@ describe("installation id = project name", () => {
 
 describe("stack-cleanup on any Docker inventory", () => {
   // Projects one daemon may also hold: a name that only adds a letter to this
-  // one, the 4620 demo, the werft-fresh machine.
+  // one, a verify stack, a stack named by hand.
   const OTHERS = [
     `${PROJECT}r`,
-    "verify-ap-20261031-094644-90075",
-    "werft-fresh",
+    "verify-ap-20260101-000000-90",
+    "hand-made",
   ] as const;
   const rarely = fc.oneof(
     { arbitrary: fc.constant(false), weight: 5 },
@@ -1334,15 +1438,15 @@ describe("stack-cleanup on any Docker inventory", () => {
     );
   });
 
-  test("(d) every call is one of the seven routes, and no change names the 4620 demo or werft-fresh", async () => {
+  test("(d) every call is one of the seven routes, and no change names another stack", async () => {
     await assertProperty(
       fc.asyncProperty(inventory, async (inv) => {
         const { calls, changes } = await run(inv);
         for (const call of calls)
           expect(ALLOWED.some((route) => route.test(call))).toBe(true);
         for (const change of changes) {
-          expect(change).not.toContain("20261031-094644-90075");
-          expect(change).not.toContain("werft-fresh");
+          expect(change).not.toContain("20260101-000000-90");
+          expect(change).not.toContain("hand-made");
         }
       }),
     );
@@ -1374,17 +1478,16 @@ describe("stack-cleanup on any Docker inventory", () => {
         inv.networks.some((n) => n.kind === "own" && n.ms === -1),
       ),
       startMidSecond: count((inv) => inv.startMs > 0),
-      demo4620: count((inv) =>
+      verifyStack: count((inv) =>
         [...inv.containers, ...inv.networks, ...inv.volumes].some(
           (item) =>
             item.kind.startsWith("other") &&
-            item.other === "verify-ap-20261031-094644-90075",
+            item.other === "verify-ap-20260101-000000-90",
         ),
       ),
-      werftFresh: count((inv) =>
+      handMade: count((inv) =>
         [...inv.containers, ...inv.networks, ...inv.volumes].some(
-          (item) =>
-            item.kind.startsWith("other") && item.other === "werft-fresh",
+          (item) => item.kind.startsWith("other") && item.other === "hand-made",
         ),
       ),
       schedulerRunning: count((inv) => inv.schedulerRunning),

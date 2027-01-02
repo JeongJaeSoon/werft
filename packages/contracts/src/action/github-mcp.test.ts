@@ -58,7 +58,6 @@ const off: AgentGitHub["features"] = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: false,
 };
 const settings = (features: Partial<AgentGitHub["features"]>): AgentGitHub => ({
@@ -188,9 +187,9 @@ describe("githubMcpTools", () => {
     expect(githubMcpTools(settings({}))).toEqual(always);
     // The switch for reading CI adds the log; running a workflow is its own.
     expect(
-      githubMcpTools(
-        settings({ workflows: true, checks: true, issues: true }),
-      ).filter((tool) => !always.includes(tool)),
+      githubMcpTools(settings({ workflows: true, checks: true })).filter(
+        (tool) => !always.includes(tool),
+      ),
     ).toEqual(["read_ci_log"]);
     expect<string[]>(
       githubMcpTools(

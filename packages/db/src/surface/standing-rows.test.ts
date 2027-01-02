@@ -309,11 +309,13 @@ const lookBack = (state: "pending" | "held" | "cancelled") => () =>
     state,
   );
 
-const cleanup = (state: "notified" | "restored") => () =>
+const cleanup = (state: "deleted" | "restored") => () =>
   run(
     `INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
-       last_used_at, notified_at, slack_notice, restored_at)
+       last_used_at, notified_at, slack_notice, deleted_at, purge_after,
+       restored_at)
      VALUES ($1, $2, $3, 30, now(), now(), 'sent',
+       now(), now() + interval '7 days',
        CASE WHEN $2 = 'restored' THEN now() END)
      ON CONFLICT (session_id) DO UPDATE SET state = EXCLUDED.state,
        restored_at = EXCLUDED.restored_at`,
@@ -659,9 +661,9 @@ const SCENES: [string, Scene][] = [
     { ...looksBack, after: lookBack("held"), comes: "held", back: true },
   ],
   [
-    "a session's up for cleanup, kept",
+    "an unused session's, in use again",
     {
-      before: cleanup("notified"),
+      before: cleanup("deleted"),
       tells: "cleanupNoticeSession",
       key: () => `session_cleanup_notice:${CLEANUP}`,
       after: cleanup("restored"),

@@ -13,7 +13,7 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import { dataBlock } from "../data-block.ts";
-import { budgetTakesAskedWork } from "../limits/index.ts";
+import { budgetTakesWork } from "../limits/index.ts";
 import { type Polling, startPolling } from "../polling.ts";
 import { agentMark, type SessionService } from "../sessions/index.ts";
 import type { EndingWork } from "../sessions/ports/session-endings.ts";
@@ -472,7 +472,7 @@ export function createHandoffPass(deps: {
     );
     const readers = await store.readersOf(due.sessionId);
     // What the budget keeps comes however late there is room for it.
-    const budgetShort = !budgetTakesAskedWork(
+    const budgetShort = !budgetTakesWork(
       await deps.budgets.get(due.workspaceId, due.giverAgentId),
     );
     if (readers !== "company") {

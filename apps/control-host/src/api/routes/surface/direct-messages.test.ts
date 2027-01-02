@@ -47,6 +47,7 @@ const PAGE = listDmTopicsResponseSchema.parse({
   ],
   next_cursor: "eyJ4IjoxfQ",
   dm_enabled: true,
+  rollout_on: true,
 });
 
 const TOPIC_READ = readDmTopicResponseSchema.parse({
@@ -72,6 +73,7 @@ const TOPIC_READ = readDmTopicResponseSchema.parse({
   ],
   next_cursor: null,
   dm_enabled: false,
+  rollout_on: true,
 });
 
 const MESSAGES = listDmMessagesResponseSchema.parse({

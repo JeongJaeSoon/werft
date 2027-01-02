@@ -123,7 +123,6 @@
 | `warm_seats` | 숫자 | 0 seat ~ 100 seat | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `turn_yield_enabled` | 켜고 끄기 |  | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `task_proposal_open_sec` | 숫자 | 1 min ~ 30 day | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
-| `task_proposals_closed_per_pass` | 숫자 | 1 item ~ 10000 item | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `packages_redirect_hosts` | 여러 줄 | 256줄까지 | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `packages_min_release_age_days` | 숫자 | 0 day ~ 3650 day | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `budget_time_zone` | 시간대 |  | `installation_config` | `installation.settings.manage` | `next_month` | `update_installation_config` | ○ |

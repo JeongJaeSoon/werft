@@ -1,5 +1,6 @@
 // Test fixtures only: a session as the cleanup of unused sessions left it.
 import { sql } from "drizzle-orm";
+import { matchUnusedDeletions } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 
 export type CleanupState =
@@ -45,6 +46,7 @@ export async function seedSessionCleanup(
       deleted_at = EXCLUDED.deleted_at, purge_after = EXCLUDED.purge_after,
       purge_claimed_at = EXCLUDED.purge_claimed_at,
       purged_at = EXCLUDED.purged_at, restored_at = EXCLUDED.restored_at`);
+  await matchUnusedDeletions(db);
 }
 
 /** Takes the session out of the cleanup, as if never told. */
@@ -52,4 +54,5 @@ export async function clearSessionCleanup(db: Database, sessionId: string) {
   await db.execute(
     sql`DELETE FROM session_cleanups WHERE session_id = ${sessionId}::uuid`,
   );
+  await matchUnusedDeletions(db);
 }

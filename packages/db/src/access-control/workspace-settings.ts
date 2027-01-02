@@ -12,7 +12,6 @@ import type {
   Seen,
   SharedChannelsSettingStore,
   SlackGuestSetting,
-  SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
   WorkspaceNameStore,
@@ -25,7 +24,6 @@ import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { changedValues, writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
-import { notifyPermissionChange } from "./permission-store.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -81,25 +79,10 @@ const guestsEnabled = readEach(
 
 export function createPostgresSlackGuestSetting(
   db: Database,
-): SlackGuestSetting & SlackGuestSettingStore {
+): SlackGuestSetting {
   return {
     async enabled(workspaceId) {
       return guestUse.open && (await guestsEnabled(db, workspaceId));
-    },
-
-    async setSlackGuestEnabled({ workspaceId, actorUserId, enabled }) {
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, workspaceId, actorUserId))) return false;
-        const rows = await tx
-          .update(workspaces)
-          .set({
-            settings: sql`jsonb_set(${workspaces.settings}, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean), ${enabled}::boolean)`,
-          })
-          .where(eq(workspaces.id, workspaceId))
-          .returning({ id: workspaces.id });
-        if (rows.length > 0) await notifyPermissionChange(tx, workspaceId);
-        return rows.length > 0;
-      });
     },
   };
 }
@@ -424,21 +407,3 @@ export const createPostgresSharedChannelsSetting = (
     }),
   ),
 });
-
-/**
- * Keeps how many booked deletions Werft itself let go and when, for the
- * console to say. Answers the primary owner, who is told.
- */
-export async function noteDeletionsReleased(
-  tx: Database,
-  workspaceId: string,
-  count: number,
-  at: Date,
-): Promise<string | null> {
-  const [row] = await tx
-    .update(workspaces)
-    .set({ deletionsReleased: count, deletionsReleasedAt: at })
-    .where(eq(workspaces.id, workspaceId))
-    .returning({ owner: workspaces.primaryOwnerUserId });
-  return row?.owner ?? null;
-}

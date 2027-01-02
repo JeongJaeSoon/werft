@@ -543,6 +543,50 @@ describe("the controls a session is shown", () => {
   });
 });
 
+test.each(["RESTORE_FAILED", "STARTUP_FAILED"] as const)(
+  "one that waits for a worker that can take it on says so, and can be stopped or started over (%s)",
+  async (code) => {
+    let given = false;
+    const { services } = show(() =>
+      session({
+        admission_state: given ? "recovery_required" : "active",
+        status: given ? "failed" : "queued",
+        attention: {
+          code,
+          reason: "worker_outdated",
+          failures: 1,
+          retry_at: given ? null : "2026-12-24T05:25:00.000Z",
+        },
+        stopped_before_answer: null,
+        available_actions: given
+          ? ["terminate", "start_fresh"]
+          : ["message", "pause", "restart", "terminate"],
+      }),
+    );
+    const said = () => document.body.textContent ?? "";
+    await waitFor(() =>
+      expect(said()).toContain(
+        "이 세션을 이을 수 있는 작업 이미지가 아직 없습니다. 생기면 저절로 이어집니다.",
+      ),
+    );
+    expect(said()).not.toContain("작업 환경을 시작하지 못했습니다");
+    await screen.findByRole("button", { name: "일시 정지" });
+    await sessionCommand("새로 시작");
+    await sessionCommand("세션 종료");
+
+    given = true;
+    await services.queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(said()).toContain(
+        code === "RESTORE_FAILED"
+          ? "지금 설치된 작업 이미지가 이 저장본을 열 수 없습니다. 저장본은 그대로 있습니다."
+          : "이 세션을 이을 수 있는 작업 이미지가 아직 없습니다. 오너의 복구 결정을 기다립니다.",
+      ),
+    );
+    expect(said()).not.toContain("생기면 저절로 이어집니다");
+  },
+);
+
 describe("a session a person ended", () => {
   const closed = (over: Partial<SessionDetail> = {}) =>
     session({

@@ -1353,12 +1353,6 @@ export function createConversationRuntimeTurns(deps: {
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
       /**
-       * The runtime process's first poll: the runtime before it is gone, so
-       * the turns another runtime holds end before this lease. An older
-       * runtime never says so, and those turns wait out their leases.
-       */
-      firstPoll?: boolean;
-      /**
        * The turn fields the runtime said it reads (`CONVERSATION_TURN_TAKES`);
        * an older runtime says none, and a name not known here is passed over.
        */
@@ -1374,22 +1368,6 @@ export function createConversationRuntimeTurns(deps: {
         turnsAtOnce: input.turnsAtOnce ?? null,
         reportedAt: now(),
       });
-      if (input.firstPoll === true) {
-        const holders = await deps.queue.endHeldByOthers({
-          runtimeId: input.runtimeId,
-          now: now(),
-          ...tokenOf(input),
-        });
-        if (holders.length > 0) {
-          deps.logger?.info(
-            "Turns of a runtime gone ended on a new one's poll",
-            {
-              turns: holders.length,
-              runtime_ids: [...new Set(holders)],
-            },
-          );
-        }
-      }
       const beatsAtOnce =
         input.takes?.includes(
           "beats_at_once" satisfies ConversationTurnTake,

@@ -3,13 +3,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type Caller,
   createConversationHidingService,
-  createSessionCleanupAdminService,
-  SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionCleanupAdmin } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
@@ -27,10 +24,8 @@ import {
 } from "../testing/session-cleanups.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 
-// What each kind of viewer is answered of what is hidden: the rows, how many
-// there are and each one's deadline, over both lists the console shows as one.
-// It reads only what a release before the two became one answers too, so the
-// same file compares the two.
+// What each kind of viewer is answered of what is hidden and of the sessions
+// whose deletion is booked as unused: the rows and each one's deadline.
 
 const DAY = 86_400_000;
 let client: PGlite;
@@ -116,86 +111,40 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => client.close());
 
-/** The refusal's code, or what `read` answers. */
-const answer = <T>(read: Promise<T>) =>
-  read.catch((error: unknown) => {
-    if (error instanceof SessionServiceError) return error.code;
-    throw error;
-  });
-
 const inDays = (at: string | null) =>
   at === null ? null : Math.round((Date.parse(at) - Date.now()) / DAY);
 
 async function seenBy(caller: Caller) {
-  const cleanups = createSessionCleanupAdminService({
-    authorization: databasePolicy(db),
-    store: createPostgresSessionCleanupAdmin(db),
-  });
-  const list = (state: "notified" | "deleted") =>
-    answer(
-      cleanups
-        .list(caller, { state, limit: 100 })
-        .then(({ counts, items }) => ({
-          count: counts[state],
-          rows: items.map((item) => [
-            names.get(item.session_id),
-            inDays(state === "notified" ? item.delete_after : item.purge_after),
-            item.restorable,
-          ]),
-        })),
-    );
-  return {
-    soon: await list("notified"),
-    cleaned: await list("deleted"),
-    hidden: await answer(
-      hidingOf()
-        .list(caller, { limit: 100 })
-        .then(({ items }) =>
-          items.map((item) => [
-            names.get(item.conversation?.session_id ?? ""),
-            inDays(item.delete_after),
-            item.restorable,
-          ]),
-        ),
-    ),
-  };
+  const { items } = await hidingOf().list(caller, { limit: 100 });
+  return items
+    .map((item) => [
+      names.get(item.conversation?.session_id ?? ""),
+      item.state,
+      inDays(item.delete_after),
+      item.unused ?? false,
+    ])
+    .sort(([a], [b]) => String(a).localeCompare(String(b)));
 }
 
-test("each viewer is answered the rows, the count and the deadlines that are theirs", async () => {
+test("each viewer is answered the rows and the deadlines that are theirs, and none past its deadline", async () => {
   const seen: Record<string, unknown> = {};
   for (const [viewer, caller] of Object.entries(viewers)) {
     seen[viewer] = await seenBy(caller);
   }
-  const nothing = {
-    soon: "FORBIDDEN",
-    cleaned: "FORBIDDEN",
-    hidden: [],
-  };
   expect(seen).toEqual({
-    owner: {
-      soon: { count: 1, rows: [["told", -3, false]] },
-      cleaned: {
-        // One being purged is counted under its own word.
-        count: 3,
-        rows: [
-          ["cleaned up, days out", -1, false],
-          ["being purged", -1, false],
-          ["cleaned up", 4, true],
-          ["cleaned up, a DM", 5, true],
-        ],
-      },
-      hidden: [
-        ["hidden, and cleaned up", null, true],
-        ["hidden", null, true],
-      ],
-    },
-    member: nothing,
-    "the 1:1's person": {
-      ...nothing,
-      hidden: [["hidden by its person", null, true]],
-    },
-    "team manager": nothing,
-    "agent manager": nothing,
-    "agent member": nothing,
+    owner: [
+      ["cleaned up", "delete_scheduled", 4, true],
+      // The 1:1 is not among them: an owner does not see it.
+      ["hidden", "hidden", null, false],
+      ["hidden, and cleaned up", "hidden", null, false],
+    ],
+    member: [],
+    "the 1:1's person": [
+      ["cleaned up, a DM", "delete_scheduled", 5, true],
+      ["hidden by its person", "hidden", null, false],
+    ],
+    "team manager": [],
+    "agent manager": [],
+    "agent member": [],
   });
 });

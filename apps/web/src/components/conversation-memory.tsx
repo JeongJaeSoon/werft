@@ -98,7 +98,6 @@ function MemoryFiles({ conversation }: { readonly conversation: string }) {
           params: { query: { conversation } },
         }),
       ) as Promise<ListConversationMemoryResponse>,
-    retry: false,
     staleTime: 0,
   });
   if (read.data === undefined)

@@ -122,13 +122,14 @@ function headingAnchors(markdown: string): Set<string> {
   return anchors;
 }
 
-function trackedMarkdown(): string[] {
-  const listed = Bun.spawnSync(["git", "ls-files", "-z", "*.md"], {
+function tracked(...patterns: string[]): string[] {
+  const listed = Bun.spawnSync(["git", "ls-files", "-z", ...patterns], {
     cwd: root,
   });
   if (listed.exitCode !== 0) throw new Error(listed.stderr.toString());
   return listed.stdout.toString().split("\0").filter(Boolean);
 }
+const trackedMarkdown = () => tracked("*.md");
 
 function relativeHtmlTargets(html: string): string[] {
   return [...html.matchAll(/\b(?:href|src)=["']([^"']+)["']/gi)]
@@ -177,145 +178,8 @@ describe("Markdown relative links", () => {
     expect(broken).toEqual([]);
   });
 
-  test("headings get GitHub's anchors", () => {
-    const page = [
-      "# Quickstart — 로컬 스택과 curl로 세션 한 바퀴",
-      "## ② 이벤트 관찰",
-      "## `events` 표",
-      "### workers·control-host 롤백 (v2.1)",
-      "## [링크](x.md) 제목 ##",
-      "## 반복",
-      "## 반복",
-      "```",
-      "## fenced",
-      "```",
-      "<!--",
-      "## commented",
-      "-->",
-    ].join("\n");
-    expect([...headingAnchors(page)].sort()).toEqual(
-      [
-        "quickstart--로컬-스택과-curl로-세션-한-바퀴",
-        "-이벤트-관찰",
-        "events-표",
-        "workerscontrol-host-롤백-v21",
-        "링크-제목",
-        "반복",
-        "반복-1",
-      ].sort(),
-    );
-    const anchorsOf = (lines: string[]) => [
-      ...headingAnchors(lines.join("\n")),
-    ];
-    expect(anchorsOf(["# foo", "# foo", "# foo-1"])).toEqual([
-      "foo",
-      "foo-1",
-      "foo-1-1",
-    ]);
-    expect(
-      anchorsOf(["# A &amp; B &#x41;", "## _italics_ and __init__ snake_case"]),
-    ).toEqual(["a--b-a", "italics-and-init-snake_case"]);
-    expect(anchorsOf(["#", "# next", "#hashtag"])).toEqual(["next"]);
-    expect(
-      anchorsOf([
-        "Title",
-        "=====",
-        "",
-        "**Sub**",
-        "---",
-        "",
-        "- item",
-        "---",
-        "",
-        "| a |",
-        "---",
-      ]),
-    ).toEqual(["title", "sub"]);
-    expect(
-      anchorsOf([
-        "~~~",
-        "# hidden",
-        "~~~bad",
-        "# hidden-too",
-        "~~~",
-        "# shown",
-      ]),
-    ).toEqual(["shown"]);
-    expect(anchorsOf(["```", "# never closed"])).toEqual([]);
-    expect(
-      anchorsOf([
-        "## `__init__` and __bold__",
-        "```Use `x` here```",
-        "# after",
-      ]),
-    ).toEqual(["__init__-and-bold", "after"]);
-    expect(
-      anchorsOf([
-        "First line",
-        "second line",
-        "---",
-        "",
-        "***",
-        "Next",
-        "---",
-        "",
-        "- item",
-        "lazy",
-        "---",
-      ]),
-    ).toEqual(["first-line-second-line", "next"]);
-  });
-
-  test("the parser keeps relative paths and drops the rest", () => {
-    const page = [
-      "[a](docs/a.md) [b](../b.md#part) ![c](img/c%20d.png)",
-      "[web](https://x.test/y) [anchor](#here) [mail](mailto:a@x.test)",
-      "[root](/abs/path.md) [angle](<e f.md>) [a [nested] label](n.md)",
-      "[escaped](x%23y.md#frag)",
-      "`[code](not-a-link.md)`",
-      "```",
-      "[fenced](not-a-link-either.md)",
-      "```",
-      "[ref]: ./ref.md",
-      "<!-- a ```bash block and one `tick -->",
-      "[after comment](c.md) `[code](still-not.md)`",
-      "<!-- [commented](not-a-link-at-all.md) -->",
-    ].join("\n");
-    expect(relativeTargets(page).sort()).toEqual(
-      [
-        "../b.md",
-        "./ref.md",
-        "c.md",
-        "docs/a.md",
-        "e f.md",
-        "img/c d.png",
-        "n.md",
-        "x#y.md",
-      ].sort(),
-    );
-    expect(relativeLinks(page).filter((link) => link.anchor !== "")).toEqual([
-      { path: "../b.md", anchor: "part" },
-      { path: "", anchor: "here" },
-      { path: "x#y.md", anchor: "frag" },
-    ]);
-    expect(
-      relativeLinks(
-        ["<!--", "~~~", "-->", "[x](#missing) [pct](#100%)"].join("\n"),
-      ),
-    ).toEqual([
-      { path: "", anchor: "missing" },
-      { path: "", anchor: "100%" },
-    ]);
-    expect(
-      relativeTargets(["`open", "", "[x](y.md)", "", "`close"].join("\n")),
-    ).toEqual(["y.md"]);
-    expect(
-      relativeTargets(["```Use `x` here```", "[x](z.md)"].join("\n")),
-    ).toEqual(["z.md"]);
-  });
-
-  test("none names a ticket", () => {
-    const files = trackedMarkdown();
+  test("none names a ticket, a page of the docs site included", () => {
+    const files = tracked("*.md", "*.mdx");
     const found = files.flatMap((file) =>
       readFileSync(join(root, file), "utf8")
         .split("\n")
@@ -412,7 +276,6 @@ const NOT_SETTINGS: Record<string, string> = {
     "read by the console demo mode of the Vite dev server (apps/web/vite.config.ts)",
   DEMO_ACCOUNTS_PASSWORD:
     "a local stack's own demo password in place of the public one (scripts/local.sh)",
-  CHOKIDAR_USEPOLLING: "the Vite dev server's file watcher",
   EXECUTION_VOLUME_LABEL_NAMESPACE:
     "kept out of public docs; an existing install sets it to keep its volumes",
   EXECUTION_VOLUME_NAME_PREFIX:

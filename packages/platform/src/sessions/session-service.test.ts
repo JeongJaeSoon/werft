@@ -670,7 +670,7 @@ const ROWS: Row[] = [
     { outcome: "not_restore_failed", admissionState: "stopped" },
     error(
       "REQUEST_STALE",
-      "Session is stopped and was not stopped by failed checkpoint restores; retry_restore applies only to a recovery_required session whose resume failed or whose RESTORE_FAILED attention reached its limit, reports incompatible_checkpoint or runtime_retired, or reports an engine that does not support the session's settings",
+      "Session is stopped and was not stopped by failed checkpoint restores; retry_restore applies only to a recovery_required session whose resume failed or whose RESTORE_FAILED attention reached its limit, reports incompatible_checkpoint, runtime_retired or worker_outdated, or reports an engine that does not support the session's settings",
       409,
     ),
   ],

@@ -234,14 +234,9 @@ describe("승인 버튼", () => {
     const server = slowServer();
     const view = renderWith(
       server.client,
-      <PendingAnswers
-        sessionId={SESSION_ID}
-        items={[PERMISSION]}
-        answerable
-        layout="summary"
-      />,
+      <PendingAnswers sessionId={SESSION_ID} items={[PERMISSION]} answerable />,
     );
-    fireEvent.click(view.getByRole("button", { name: /^Allow/ }));
+    fireEvent.click(view.getByRole("button", { name: "Allow" }));
     await flush();
     return { server, view };
   }

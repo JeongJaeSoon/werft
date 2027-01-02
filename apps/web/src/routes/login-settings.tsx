@@ -73,7 +73,6 @@ export function credentialLifetimesQuery(client: ApiClient, enabled = true) {
         client.GET("/v1/credential-lifetimes"),
       ) as Promise<CredentialLifetimesResponse>,
     enabled,
-    retry: false,
   });
 }
 
@@ -88,7 +87,6 @@ export function loginSettingsQuery(client: ApiClient, enabled = true) {
         client.GET("/v1/login-settings"),
       ) as Promise<LoginSettingsResponse>,
     enabled,
-    retry: false,
   });
 }
 
@@ -340,7 +338,6 @@ export function CredentialLifetimeSettings() {
         unwrap(
           client.GET("/v1/credential-lifetimes/existing-keys"),
         ) as Promise<CredentialLifetimeApplyPreview>,
-      retry: false,
     }),
   );
   const [editing, setEditing] = useState<LifetimeKind | "apply" | null>(null);

@@ -56,6 +56,7 @@ const data = JSON.parse(
  */
 const EMPTIED_ON_PURPOSE: Record<string, string> = {
   setup_links: "a link was issued for the owner it would make",
+  agent_api_connections: "every agent uses the workspace's connections",
   ...Object.fromEntries(
     DROPPED_TABLES.map((table) => [table, "nothing used it any more"]),
   ),

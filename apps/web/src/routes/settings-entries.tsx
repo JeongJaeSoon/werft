@@ -65,7 +65,6 @@ export function settingsConnectionsQuery(client: ApiClient, enabled = true) {
         client.GET("/v1/installation/settings/connections"),
       ) as Promise<ListSettingsConnectionsResponse>,
     enabled,
-    retry: false,
   });
 }
 
@@ -121,7 +120,6 @@ function settingsConnectionImpactQuery(
         ),
       ),
     enabled,
-    retry: false,
     staleTime: 0,
     gcTime: 0,
   });

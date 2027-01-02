@@ -450,7 +450,6 @@ function deps(): SlackInteractionDeps {
             disclosure: "full",
           },
           home: false,
-          memoryWritePolicy: "deny",
           agentAccount: false,
           agentAccountGuestPausedAt: null,
           status: "ready",
@@ -3610,23 +3609,6 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     );
     expect((outcome as { result: string }).result).toBe("mcp_ask:chosen");
     expect(called("ephemeral")).toEqual([]);
-  });
-
-  test("a press of a hide button an earlier release sent hides nothing and says where it is done now", async () => {
-    for (const action of [
-      SLACK_INTERACTION_ACTIONS.hideRequest,
-      SLACK_INTERACTION_ACTIONS.hideWithdraw,
-    ]) {
-      const outcome = await sendAlone(alone(action, { t: THREAD_TS }));
-      expect((outcome as { result: string }).result).toBe("hide:hideInConsole");
-    }
-    const told = called("ephemeral");
-    expect(told).toHaveLength(2);
-    expect(told[0]?.args[1]).toMatchObject({
-      channelId: CHANNEL,
-      userId: LINKED,
-    });
-    expect(JSON.stringify(told)).not.toContain("action_id");
   });
 
   test.each([

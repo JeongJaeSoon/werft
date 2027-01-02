@@ -170,14 +170,12 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   const oauth = server.auth_kind === "oauth";
   const noCredential = server.auth_kind === "none";
   const supported = oauth || noCredential || server.auth_kind === "bearer";
-  // An API from before the field: the server takes its own kind alone.
-  const accepted = server.accepted_auth_kinds ?? [server.auth_kind];
+  const accepted = server.accepted_auth_kinds;
   const takesOauth = accepted.includes("oauth");
   const takesBearer = accepted.includes("bearer");
   const manualClient = server.oauth?.client_registration === "manual";
-  // An API from before the field sends none, and takes the workspace's.
   const layers = server.connection_layers;
-  const workspaceOn = layers?.includes("workspace") ?? true;
+  const workspaceOn = layers.includes("workspace");
   const needsClient =
     takesOauth &&
     server.oauth?.dcr_supported === false &&
@@ -348,7 +346,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                   }
                 />
               ) : null}
-              {layers && !unchecked ? (
+              {!unchecked ? (
                 <SettingRow
                   title={t("workspaceMcp.layers")}
                   description={layersText(t, layers)}

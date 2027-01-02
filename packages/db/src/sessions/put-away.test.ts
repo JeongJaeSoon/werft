@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import {
   deliverTurn,
   runNextTurn,
@@ -22,6 +23,7 @@ import {
 import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { sessionHidingOf } from "./cleanup-hidden.ts";
 import { bringBack, putAway, removalCause } from "./put-away.ts";
+import { turnClock } from "./task-close.ts";
 
 let client: PGlite;
 let db: Database;
@@ -43,6 +45,15 @@ const causeOf = async (sessionId: string) =>
       FROM session_cleanups c WHERE c.session_id = ${sessionId}::uuid`),
   )[0];
 
+const unused = (sessionId: string) =>
+  putAway(db, {
+    cause: "unused",
+    sessionId,
+    noticeId: randomUUID(),
+    periodDays: 30,
+    clock: turnClock(slackSessionCloseParticipation, "any"),
+  });
+
 describe("a session put away and brought back", () => {
   const hiddenId = randomUUID();
   test.each([
@@ -58,14 +69,7 @@ describe("a session put away and brought back", () => {
     ],
     [
       "as unused",
-      async (sessionId: string) => {
-        await seedSessionCleanup(db, {
-          sessionId,
-          workspaceId,
-          state: "notified",
-        });
-        await putAway(db, { cause: "unused", sessionId });
-      },
+      (sessionId: string) => unused(sessionId),
       (sessionId: string) =>
         bringBack(db, {
           cause: "unused",
@@ -122,17 +126,20 @@ describe("what put a session away", () => {
       workspaceId,
       state: "notified",
     });
-    await putAway(db, { cause: "unused", sessionId });
+    await unused(sessionId);
     await putAway(db, { cause: "recorded", sessionId });
     expect((await causeOf(sessionId))?.stored).toBe("unused");
   });
 
-  test("a session brought back is not hidden as unused before it is told of again", async () => {
-    const sessionId = await session();
-    await seedSessionCleanup(db, { sessionId, workspaceId, state: "restored" });
-    expect(await putAway(db, { cause: "unused", sessionId })).toBeNull();
-    expect((await causeOf(sessionId))?.state).toBe("restored");
-  });
+  test.each(["deleted", "purging", "purged"] as const)(
+    "a session already %s is not booked as unused again",
+    async (state) => {
+      const sessionId = await session();
+      await seedSessionCleanup(db, { sessionId, workspaceId, state });
+      expect(await unused(sessionId)).toBeNull();
+      expect((await causeOf(sessionId))?.state).toBe(state);
+    },
+  );
 
   test("an owner's deletion of one hidden as unused too is theirs", async () => {
     const sessionId = await session();

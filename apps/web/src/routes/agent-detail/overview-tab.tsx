@@ -62,6 +62,7 @@ import {
   slackIdentitiesQuery,
   useSlackBindings,
   useSlackChannelNames,
+  useSlackHome,
 } from "./slack/queries.ts";
 import { agentUsageQuery } from "./usable-by.tsx";
 
@@ -283,7 +284,6 @@ function SpokeFirst({ agentId }: { readonly agentId: string }) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
   if (!data?.counts) return null;
   const { spoke_first, answered, quieted } = data.counts;
@@ -510,12 +510,14 @@ function Connections({ agentId }: { readonly agentId: string }) {
     homeId ? [homeId] : [],
     installed,
   );
+  const homeSaid = useSlackHome(agentId, home, installed);
   const homeText =
     homeId &&
     channels.data &&
     homeChannelText(t, channels.data.items, {
       id: homeId,
       isPrivate: home.surface_kind === "private_channel",
+      archived: homeSaid?.archived === true,
     }).join(" ");
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;

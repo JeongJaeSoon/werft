@@ -13,11 +13,13 @@ import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   type ConversationRuntimeTurn,
+  calledModel,
   conversationInstructions,
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  MODEL_OF_FAMILY,
   scopeKeyOf,
 } from "@werft-ai/contracts";
 import {
@@ -106,8 +108,17 @@ afterEach(async () => {
 
 async function stack(
   replies: ReplyResolver,
-  options: { calls?: number; limitMs?: number; runnerLimits?: boolean } = {},
+  options: {
+    calls?: number;
+    limitMs?: number;
+    runnerLimits?: boolean;
+    /** What the engine is told to run. */
+    model?: string;
+    /** What the turn's calls are granted for; the same when left out. */
+    granted?: string;
+  } = {},
 ) {
+  const { model = MODEL, granted: grantedModel = model } = options;
   root = await realpath(await mkdtemp(join(tmpdir(), "conversation-flow-")));
   provider = startFakeAnthropicServer(replies);
   const upstreamPort = Number(new URL(provider.url).port);
@@ -152,7 +163,7 @@ async function stack(
         },
         request_limits: {
           path: "/v1/messages",
-          model: MODEL,
+          model: grantedModel,
           max_tokens: MAX_TOKENS,
           max_request_bytes: grant.maxRequestBytes,
         },
@@ -221,7 +232,7 @@ async function stack(
           conversation_id: crypto.randomUUID(),
           topic_id: topicId,
         },
-        model: MODEL,
+        model,
         provider: {
           kind: "anthropic",
           endpoint: "https://api.anthropic.com",
@@ -345,6 +356,31 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(report.conversation_call_id).toBe(
       [...(s.grants.get(turn.token)?.calls.values() ?? [])][0],
     );
+  }, 60_000);
+
+  // Red once the engine moves a family's name on: MODEL_OF_FAMILY moves with it.
+  test.each([...Object.keys(MODEL_OF_FAMILY), "opus[1m]", `${MODEL}[1m]`])(
+    "the engine calls the model `calledModel` says for %s",
+    async (written) => {
+      const s = await stack(() => textReply("the answer"), {
+        model: written,
+        granted: calledModel(written),
+      });
+      const turn = s.turn(crypto.randomUUID(), "what is the status?");
+      expect((await s.runner.run(turn, s.live)).outcome).toBe("completed");
+      expect(s.provider.requests[0]?.body.model).toBe(calledModel(written));
+    },
+    60_000,
+  );
+
+  test("a call for a model the turn was not granted never reaches the provider", async () => {
+    const s = await stack(() => textReply("unreachable"), {
+      model: calledModel("sonnet"),
+      granted: calledModel("opus"),
+    });
+    const turn = s.turn(crypto.randomUUID(), "what is the status?");
+    expect((await s.runner.run(turn, s.live)).outcome).toBe("failed");
+    expect(s.provider.requests).toHaveLength(0);
   }, 60_000);
 
   test("a turn whose token the control host does not grant never reaches the provider", async () => {

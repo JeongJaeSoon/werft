@@ -33,8 +33,12 @@ const BUILTIN_POLICY_REFUSALS: Record<BuiltinMcpServerName, string> = {
   werft: "which every session has and no policy changes",
 };
 
+/**
+ * A card without the retired `rules` hashes as the empty list every card held
+ * before, so saving an unchanged card makes no new version.
+ */
 export function cardContentSha256(card: AgentCard): string {
-  return sha256Hex(canonicalJsonOfJson(card));
+  return sha256Hex(canonicalJsonOfJson({ rules: [], ...card }));
 }
 
 export type ReleaseIdentity = Pick<

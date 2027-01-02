@@ -135,7 +135,6 @@ export function AddressRequests({
       ) as Promise<ListEgressAllowRequestsResponse>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    retry: false,
   });
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   const openCount = pages.data?.pages[0]?.open_count ?? 0;

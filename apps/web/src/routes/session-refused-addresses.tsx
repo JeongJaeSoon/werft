@@ -52,7 +52,6 @@ export function useRefusedAddresses(sessionId: string | undefined) {
       state.data?.items.some(({ request }) => request?.state === "open")
         ? OPEN_REQUEST_REREAD_MS
         : false,
-    retry: false,
   });
 }
 

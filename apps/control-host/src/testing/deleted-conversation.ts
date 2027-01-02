@@ -5,7 +5,6 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import * as schema from "@werft-ai/db";
 import {
   archiveModelCalls,
-  createPostgresConversationDeletion,
   createPostgresMessageFiles,
   createPostgresSlackSourceMarkStore,
   createWithheldFilesReader,
@@ -179,7 +178,7 @@ async function movedModelCall(
   if (parts !== 1) throw new Error("the model call was not moved");
 }
 
-type Records = Parameters<typeof createPostgresConversationDeletion>[1];
+type Records = Parameters<typeof createPostgresSlackSourceMarkStore>[1];
 
 const FILE = "out/report.md";
 
@@ -262,18 +261,8 @@ export async function bookedByAnOwner(
   return booked;
 }
 
-/** The reconciler, the daily job, and the reconciler again. */
-export async function carriedOut(
-  db: Database,
-  records: Records,
-  purge: () => Promise<number>,
-): Promise<void> {
-  const step = () =>
-    createPostgresConversationDeletion(db, records).run((error) => {
-      throw error;
-    });
-  await step();
+/** The daily job carries the booked deletions out. */
+export async function carriedOut(purge: () => Promise<number>): Promise<void> {
   const code = await purge();
   if (code !== 0) throw new Error(`the purge job exited ${code}`);
-  await step();
 }

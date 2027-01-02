@@ -236,9 +236,8 @@ export const sessions = pgTable(
     workspaceRetainedUntil: timestamp("workspace_retained_until", {
       withTimezone: true,
     }),
-    // When a task's time rules set it aside: open, its link kept, out of the
-    // open-task count, its volume reclaimable once a restore point covers it.
-    // Cleared when a turn is queued for it; a close leaves it as it was.
+    // When an earlier release set the task aside for its time rules. Nothing
+    // writes or reads it any more.
     dormantSince: timestamp("dormant_since", { withTimezone: true }),
     // Set by a checkpoint collection pass that found the session closed for
     // a day with no open push request: nothing it could collect again, so
@@ -343,6 +342,11 @@ export const sessions = pgTable(
     // trigger (migration paused_at) sets it on entering and clears it on
     // leaving, on every write path; null means the workspace is kept.
     pausedAt: timestamp("paused_at", { withTimezone: true }),
+    // When an active or stopped session was left with no worker, the clock of
+    // its workspace TTL. A trigger (migration rested_at) sets it then and
+    // clears it while the session has one, on every write path; null on one
+    // that came to rest before the column, which goes by updated_at.
+    restedAt: timestamp("rested_at", { withTimezone: true }),
     // The session's own park and expiry waits, as given at create. Resolved
     // against the installation's values and cap whenever a request is
     // registered; null means none given.
@@ -1027,7 +1031,9 @@ export const toolCallProgress = pgTable(
  * `filled_through` carries the engine-neutral fields its session's codec
  * gives it, where one could be told. `history_through` is the newest event
  * stored before the control plane wrote those fields itself; until the fill
- * passes it, `projectToolCalls` reads no further than the fill. One row.
+ * passes it, `projectToolCalls` reads no further than the fill. Once
+ * everything is filled, `finishNeutralFill` puts `filled_through` past every
+ * id. One row.
  */
 export const neutralFieldProgress = pgTable(
   "neutral_field_progress",

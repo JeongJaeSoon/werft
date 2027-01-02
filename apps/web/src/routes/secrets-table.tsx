@@ -59,7 +59,7 @@ export function SecretsTable({
   requests,
 }: {
   readonly rows: readonly SecretRow[];
-  /** Which requests a secret goes with, where the list tells it. */
+  /** Which requests a secret goes with, for a list with that column. */
   readonly requests?: ((secret: Secret) => string) | undefined;
 }) {
   const { t, locale } = useI18n();

@@ -57,7 +57,6 @@ import {
   type CreateApiConnectionInput,
   createApiConnection,
   deleteApiConnection,
-  dropAgentApiConnections,
   dropApiConnectionKeysOf,
   putApiConnectionKey,
   readApiConnectionKey,
@@ -1132,7 +1131,7 @@ describe("API connections as stored", () => {
     ).rejects.toThrow();
   });
 
-  test("deleting an agent drops its keys, values and switches in the delete's transaction, and nothing else", async () => {
+  test("deleting an agent drops its keys and values in the delete's transaction, and nothing else", async () => {
     const { ws, admin } = await world();
     const conn = await connection(ws);
     const gone = await agent(ws, admin);
@@ -1140,10 +1139,6 @@ describe("API connections as stored", () => {
     await put(ws, conn, WORKSPACE);
     await put(ws, conn, agentOf(gone));
     await put(ws, conn, agentOf(stays));
-    await db.insert(agentApiConnections).values([
-      { agentId: gone, workspaceId: ws, connectionId: conn },
-      { agentId: stays, workspaceId: ws, connectionId: conn },
-    ]);
 
     const archived = await createPostgresAgentStore(db).archive({
       principal: admin,
@@ -1162,7 +1157,6 @@ describe("API connections as stored", () => {
         `api_connection:${conn}:workspace:2`,
       ].sort(),
     );
-    expect(await switchesOf(conn)).toEqual([stays]);
   });
 
   test("dropping an agent's keys in every workspace leaves the rest", async () => {
@@ -1824,26 +1818,6 @@ describe("API connections as stored", () => {
         CONNECTION,
       ],
       [
-        "every level",
-        connectionRow({ subjectKinds: ["workspace", "agent"] }),
-        OK,
-      ],
-      [
-        "the person level alone",
-        connectionRow({ subjectKinds: ["user" as never] }),
-        CONNECTION,
-      ],
-      [
-        "the agent and person levels",
-        connectionRow({ subjectKinds: ["agent", "user"] as never }),
-        CONNECTION,
-      ],
-      [
-        "a level that is none of the two",
-        connectionRow({ subjectKinds: ["team" as never] }),
-        CONNECTION,
-      ],
-      [
         "every method",
         connectionRow({
           methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -2144,7 +2118,6 @@ describe("API connections as stored", () => {
         NOT_NULL,
       ],
       ["connection's name", connectionRow({ name: empty }), NOT_NULL],
-      ["connection's levels", connectionRow({ subjectKinds: empty }), NOT_NULL],
       ["connection's paths", connectionRow({ pathPatterns: empty }), NOT_NULL],
       ["connection's creation", connectionRow({ createdAt: empty }), NOT_NULL],
       [
@@ -2244,25 +2217,6 @@ describe("API connections as stored", () => {
       return createApiConnection(tx, inputOf(ws, { fields: [high, low] }));
     });
     expect(result).toEqual({ outcome: "env_name_taken", envName: low });
-  });
-
-  test("an agent's switches go with a drop in their own workspace only", async () => {
-    const { ws, admin } = await world();
-    const other = await world();
-    const conn = await connection(ws);
-    const held = await agent(ws, admin);
-    await db
-      .insert(agentApiConnections)
-      .values({ agentId: held, workspaceId: ws, connectionId: conn });
-
-    await db.transaction((tx) =>
-      dropAgentApiConnections(tx, other.ws, parseAgentId(held)),
-    );
-    expect(await switchesOf(conn)).toEqual([held]);
-    await db.transaction((tx) =>
-      dropAgentApiConnections(tx, ws, parseAgentId(held)),
-    );
-    expect(await switchesOf(conn)).toEqual([]);
   });
 
   test("an agent row's delete takes its switches", async () => {

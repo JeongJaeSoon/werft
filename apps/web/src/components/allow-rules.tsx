@@ -31,9 +31,9 @@ import { AUTO_MODE_ALLOW_RULE_LIMITS } from "../auth/limits.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import type { sectionTarget } from "../routes/section-target.ts";
 import { FormDialog } from "../routes/settings-entries.tsx";
-import { ceilingAbsent as absent } from "../routes/workspace-memory-ceiling.tsx";
 import {
   type AllowRulePlace,
+  allowRulesAbsent,
   useAllowRules,
   useDeleteAllowRule,
   useSaveAllowRule,
@@ -70,8 +70,7 @@ export function AllowRules({
   const adder = useRef<HTMLButtonElement>(null);
   const own = data?.own ?? [];
   const above = data?.above ?? [];
-  // An api from before the rules answers 404 for their path.
-  if (absent(error)) return null;
+  if (allowRulesAbsent(error)) return null;
 
   const by = (rule: AutoModeAllowRule) =>
     t("allowRules.by", {

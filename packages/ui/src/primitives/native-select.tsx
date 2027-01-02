@@ -65,16 +65,3 @@ export function NativeSelectOption({
     />
   );
 }
-
-export function NativeSelectOptGroup({
-  className,
-  ...props
-}: ComponentProps<"optgroup">): JSX.Element {
-  return (
-    <optgroup
-      data-slot="native-select-optgroup"
-      className={cn("bg-[Canvas] text-[CanvasText]", className)}
-      {...props}
-    />
-  );
-}

@@ -1,8 +1,10 @@
 import {
+  type BudgetMissed,
+  budgetMissedSaid,
   type ConversationTopicId,
   DEFAULT_USER_LOCALE,
   type SlackNoticeMessage,
-  slackNoticeText,
+  slackNoticeSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { FollowUpChainHold } from "@werft-ai/contracts/follow-ups";
@@ -14,15 +16,20 @@ import {
   type FollowUpStore,
   type FollowUpWake,
   type FollowUpWakeInput,
+  type StoredSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
+  budgetEndOfWokenTurn,
   createPostgresFollowUpStore,
+  type FollowUpMissed,
+  followUpMissed,
   lockFollowUpThread,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cancelTimeOfThread, threadTimeOpen } from "../waits/index.ts";
+import { budgetMissedWhy } from "./budget-missed.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./mention-turn-retries.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -46,6 +53,10 @@ export const followUpCancelledKey = (followUpId: string) =>
 export const followUpHeldKey = (armedTurnId: string) =>
   `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-held:${armedTurnId}`;
 
+/** One "not done, for the budget" line per follow-up, under the same prefix. */
+export const followUpMissedKey = (followUpId: string) =>
+  `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-missed:${followUpId}`;
+
 const HELD_LINES = {
   thread_quiet: "followUpHeldQuiet",
   waits_for_person: "followUpHeldSame",
@@ -54,20 +65,25 @@ const HELD_LINES = {
 type Followed = Pick<
   FollowUpRecord,
   "workspaceId" | "agentId" | "topicId" | "armedTurnId"
->;
+> & {
+  /** Whose language the line takes where the agent has none of its own. */
+  askedBy?: FollowUpAskedBy;
+};
 
-type Said = {
-  message: SlackNoticeMessage;
+type Said = ({ message: SlackNoticeMessage } | { missed: BudgetMissed }) & {
   dedupeKey: string;
   /** The Slack user it calls; none when left out. */
   calls?: string | null;
+  /** What its words rest on, when they are not all Werft's own. */
+  sources?: StoredSourceSet | null;
 };
 
 /**
  * The follow-ups as their thread hears of them: each cancel by its agent's
- * turn, each held for a person and each the server let pass leaves its grey
- * line there with the change, both or neither, as no turn may say it. A set
- * takes the place of the time the thread's session has for the same person.
+ * turn, each held for a person and each the server let pass or the agent's
+ * budget did not take leaves its grey line there with the change, both or
+ * neither, as no turn may say it. A set takes the place of the time the
+ * thread's session has for the same person.
  */
 export function createPostgresToldFollowUps(db: Database): FollowUpStore & {
   /** Ends the time the thread's session has for `askedBy`; false for none. */
@@ -119,7 +135,19 @@ export function createPostgresToldFollowUps(db: Database): FollowUpStore & {
     wakeAtomic: (input) =>
       db.transaction(async (tx) => {
         const store = createPostgresFollowUpStore(tx);
+        const missed =
+          input.dryRun || input.block !== "budget_refused"
+            ? null
+            : await followUpMissed(tx, input.id);
         const woke = await store.wakeAtomic(input);
+        if (
+          missed !== null &&
+          woke.outcome === "dropped" &&
+          woke.reason === "budget_refused"
+        ) {
+          await tellMissed(tx, missed);
+          return woke;
+        }
         if (
           input.dryRun ||
           (woke.outcome !== "dropped" && woke.outcome !== "held") ||
@@ -138,6 +166,16 @@ export function createPostgresToldFollowUps(db: Database): FollowUpStore & {
           });
         }
         return woke;
+      }),
+    wokenAtomic: (input) =>
+      db.transaction(async (tx) => {
+        const end = await budgetEndOfWokenTurn(tx, input.turnId);
+        const missed = end === null ? null : await followUpMissed(tx, input.id);
+        const woken = await createPostgresFollowUpStore(tx).wokenAtomic(input);
+        if (woken && end !== null && missed !== null) {
+          await tellMissed(tx, missed, end);
+        }
+        return woken;
       }),
   };
 }
@@ -209,10 +247,34 @@ const held = async (
   });
 
 /**
+ * Says that a follow-up was not done for the agent's budget, as it stands or
+ * as it `ended` the turn it woke. Calls the one who asked for it; one the
+ * agent set itself calls no one.
+ */
+async function tellMissed(
+  tx: Database,
+  { followUp, name, asked, sources }: FollowUpMissed,
+  ended?: "spent" | "short",
+): Promise<void> {
+  const line = await lineOfThread(tx, followUp);
+  if (line === null) return;
+  await tell(tx, followUp, line, {
+    missed: {
+      work: asked ? "reminder" : "own_reminder",
+      name,
+      why: await budgetMissedWhy(tx, { ...followUp, ...line }, ended),
+    },
+    dedupeKey: followUpMissedKey(followUp.id),
+    calls: asked ? await slackUserOf(tx, followUp, line.installationId) : null,
+    sources,
+  });
+}
+
+/**
  * The grey line a follow-up leaves in its thread, once for its key, in the
- * language the agent's notices take: Werft's own words, never its note and
- * never at the top of the channel. Named by its arming turn, whose
- * conversation it is of.
+ * language the agent's notices take, else the one who asked's: Werft's own
+ * words, with its note in the line of one not done alone, and never at the
+ * top of the channel. Named by its arming turn, whose conversation it is of.
  */
 async function tell(
   tx: Database,
@@ -231,13 +293,19 @@ async function tell(
             AND sa.agent_id = ${followUp.agentId}::uuid) AS slack_app_id,
         ${noticeLocale(
           sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${followUp.agentId}::uuid)`,
-          sql`NULL`,
+          followUp.askedBy?.kind === "user"
+            ? sql`(SELECT u.locale FROM users u
+                WHERE u.id = ${followUp.askedBy.id}::uuid)`
+            : sql`NULL`,
         )} AS locale`),
   );
   // The agent's app is gone: there is no one to say it as.
   if (as?.slack_app_id == null) return;
   const locale = as.locale ?? DEFAULT_USER_LOCALE;
-  const text = slackNoticeText(locale, { message: said.message });
+  const { tells, text } =
+    "missed" in said
+      ? budgetMissedSaid(locale, said.missed)
+      : slackNoticeSaid(locale, { message: said.message });
   await createPostgresSlackOutboxStore(tx).enqueue({
     workspaceId: followUp.workspaceId,
     agentId: followUp.agentId,
@@ -250,12 +318,13 @@ async function tell(
     sessionLinkId: null,
     sessionId: null,
     body: asWerftNotice({
-      tells: said.message,
+      tells,
       text: said.calls ? `<@${said.calls}> ${text}` : text,
       locale,
       ...(said.calls ? { mention_user_ids: [said.calls] } : {}),
     }),
     dedupeKey: said.dedupeKey,
+    sources: said.sources ?? null,
     conversationTurnId: followUp.armedTurnId,
   });
 }

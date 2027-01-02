@@ -19,7 +19,6 @@ import {
   imagePackagesSchema,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
-import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   DEFAULT_LEASE_TTL_MS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -893,19 +892,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
-  test("no service is handed a setting that is a code value now", () => {
-    for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
-      const passed = Object.entries(
-        layeredServices<ComposeService>(files),
-      ).flatMap(([name, service]) =>
-        REMOVED_TIMER_SETTINGS.filter(
-          (setting) => service.environment?.[setting] !== undefined,
-        ).map((setting) => `${name} ${setting}`),
-      );
-      expect(passed).toEqual([]);
-    }
-  });
-
   test.each(["scheduler", "reconciler", "slack"] as const)(
     "the %s runs as its role's supervised pass loop",
     (role) => {
@@ -927,12 +913,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ]);
       // Unhealthy alone never restarts a container; the loop exits instead.
       expect(service?.restart).toBe("unless-stopped");
-      // The loop's timers are code values: compose passes none of them.
-      expect(
-        REMOVED_TIMER_SETTINGS.filter(
-          (name) => service?.environment?.[name] !== undefined,
-        ),
-      ).toEqual([]);
       // Docker waits for the pass in flight to stop before killing the loop.
       const graceSeconds = Number(
         String(service?.stop_grace_period).match(/^(\d+)s$/)?.[1],
@@ -954,42 +934,16 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("no layer, example, gate or chart hands the egress proxy a list: its credential routes open by their grants", () => {
-    // Read by the proxy no more: the worker gateway is its one destination
-    // of its own, and a credential route's upstream opens by its grant.
-    const lists = [
-      "EGRESS_CREDENTIAL_ALLOWLIST",
-      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-    ];
+  test("the worker gateway is the egress proxy's one destination of its own, in every stack", () => {
     const stack = localStack();
-    const proxy = stack["egress-proxy"];
     const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
       ?.environment;
-    for (const name of lists) {
-      expect(proxy?.environment?.[name]).toBeUndefined();
-      expect(gate?.[name]).toBeUndefined();
-    }
-    for (const path of [
-      EXAMPLE_ENV_PATH,
-      "infra/test-ops.env.example",
-      "deploy/helm/werft/values-aws.example.yaml",
-      "deploy/helm/werft/examples/values-test.yaml",
-    ]) {
-      expect(read(path), path).not.toMatch(
-        /^\s*(credentialAllowlist|credentialPrivateAllowlist|EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST)\s*[:=]/m,
-      );
-    }
-    expect(read("deploy/helm/werft/templates/egress-proxy.yaml")).not.toMatch(
-      /EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST/,
-    );
-    // The API reads the private one a release more, only to keep the local
-    // stack's fake servers private; the public one not at all.
+    // The API alone reads it, to keep the local stack's fake servers private.
     expect(stack.api?.environment?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBe(
       "$" +
         "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}",
     );
-    expect(stack.api?.environment?.EGRESS_CREDENTIAL_ALLOWLIST).toBeUndefined();
-    expect(proxy?.environment?.WORKER_GATEWAY_URL).toBe(
+    expect(stack["egress-proxy"]?.environment?.WORKER_GATEWAY_URL).toBe(
       "$" + "{WORKER_GATEWAY_URL:-http://api:3200}",
     );
 
@@ -1007,11 +961,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(gate?.WORKER_GATEWAY_URL).toBe("http://gate-gateway:3000");
   });
 
-  test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
-    for (const file of readdirSync(join(root, "infra"))) {
-      if (file.endsWith(".yml"))
-        expect(read(`infra/${file}`)).not.toMatch(/gitea\/gitea|GITEA__/);
-    }
+  test("only the local stack has a git host", () => {
     expect(servicesOf(CORE)["fake-git"]).toBeUndefined();
     expect(layeredServices(TEST_OPS_LAYERS)["fake-git"]).toBeUndefined();
     expect(localStack()["fake-git"]).toBeDefined();
@@ -1215,14 +1165,13 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(script).toContain("$$(( 86400 - $$(date +%s) % 86400 ))");
     expect(script).toContain('if [ "$$(( $$(date +%s) / 86400 % 7 ))" = 0 ];');
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
-    // The archive's days and dry run are the console's; migrate only names
-    // a value set the old way as ignored.
+    // The archive's days and dry run are the console's.
     for (const key of [
       "SESSION_ARCHIVE_AFTER_DAYS",
       "SESSION_ARCHIVE_DRY_RUN",
     ] as const) {
       expect(maintenance?.environment).not.toHaveProperty(key);
-      expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+      expect(migrate?.environment).not.toHaveProperty(key);
     }
     // The bucket settings it reads are the api's, so both see one store.
     for (const key of [
@@ -1238,49 +1187,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(maintenance?.ports).toBeUndefined();
     const testOps = layeredServices<ComposeService>(TEST_OPS_LAYERS);
     expect(testOps.maintenance?.image).toBe(testOps.api?.image);
-  });
-
-  test("the workspace TTLs are the console's: they reach migrate alone, to be named as ignored", () => {
-    const { migrate, scheduler } =
-      layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const key of [
-      "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-      "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-    ] as const) {
-      expect(scheduler?.environment).not.toHaveProperty(key);
-      expect(migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-    }
-  });
-
-  test("the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
-    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key] of [
-      ["scheduler", "WORKER_IDLE_TIMEOUT_SEC"],
-      ["maintenance", "CHECKPOINT_GC_DRY_RUN"],
-      ["slack", "SLACK_ROLE_CLOSE_LINKS"],
-    ] as const) {
-      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment).not.toHaveProperty(key);
-    }
-    // No compose service ever handed the reconciler a dry run, so an env
-    // file's value is no setting anyone made.
-    expect(services.migrate?.environment).not.toHaveProperty(
-      "RECONCILER_DRY_RUN",
-    );
-  });
-
-  test("the package age reaches migrate alone, to be named as ignored", () => {
-    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    const key = "PACKAGES_MIN_RELEASE_AGE_DAYS";
-    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-    expect(services.api?.environment).not.toHaveProperty(key);
-  });
-
-  test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
-    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-    expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
-    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
   test("every role that sends telemetry is told the api's ingest, and the api alone where it is sent on to and with which headers", () => {
@@ -4372,11 +4278,15 @@ esac
     });
   });
 
-  test("the API is bound to loopback and authenticated in compose", () => {
+  test("compose gives the API the fixed AUTH_MODE older releases are not ready without", () => {
+    const services = servicesOf(CORE) as Record<string, ComposeService>;
+    expect(services.api?.environment?.AUTH_MODE).toBe("api-key");
+  });
+
+  test("the API is bound to loopback in compose", () => {
     expect(compose).toContain(
       '- "127.0.0.1:$' + '{TEST_OPS_API_PORT:-3000}:3000"',
     );
-    expect(compose).toContain("AUTH_MODE: $" + "{AUTH_MODE:-api-key}");
     // `up` runs migrate, so no service may take an ambient DATABASE_URL.
     for (const file of [
       CORE,
@@ -5768,15 +5678,11 @@ describe("compose layers", () => {
         });
       // The console's, saved as the owner by the script that started the
       // stack: no service is handed it.
-      for (const [name, cost] of [
-        ["migrate", ""],
-        ["api", undefined],
-        ["scheduler", undefined],
-      ] as const)
+      for (const name of ["migrate", "api", "scheduler"])
         expect({
           name,
           cost: services[name]?.environment?.SESSION_COST_LIMIT_USD,
-        }).toEqual({ name, cost });
+        }).toEqual({ name, cost: undefined });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

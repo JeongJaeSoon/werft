@@ -4,7 +4,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type {
   AgentAutoModeAllowRules,
   AutoModeAllowRule,
@@ -23,6 +28,10 @@ export type AllowRulePlace =
       readonly settingsId: string | null;
     };
 
+/** An api from before the rules answers 404 for their path. */
+export const allowRulesAbsent = (error: unknown) =>
+  isApiError(error) && error.status === 404;
+
 const allowRulesKey = (client: ApiClient) =>
   scopedKey(client, "auto-mode-allow-rules");
 
@@ -36,7 +45,6 @@ export function workspaceAllowRulesQuery(client: ApiClient, id: string) {
         }),
       ) as Promise<WorkspaceAutoModeAllowRules>,
     enabled: id !== "",
-    retry: false,
   });
 }
 
@@ -61,7 +69,6 @@ export function useAllowRules(place: AllowRulePlace) {
         }),
       ) as Promise<AgentAutoModeAllowRules>,
     enabled: place.kind === "agent",
-    retry: false,
   });
   const read = place.kind === "workspace" ? workspace : agent;
   return {
@@ -88,7 +95,6 @@ export function useAllowRuleChanges(agentId: string, enabled: boolean) {
         }),
       ),
     enabled,
-    retry: false,
   });
 }
 

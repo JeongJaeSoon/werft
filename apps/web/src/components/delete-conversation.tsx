@@ -72,7 +72,6 @@ function useNamed(name: string) {
         }),
       ) as Promise<PreviewConversationHidingResponse>,
     enabled: name !== "",
-    retry: false,
     // What there is to delete is read again for each deletion.
     staleTime: 0,
     gcTime: 0,
@@ -119,8 +118,9 @@ function useNamed(name: string) {
 }
 
 /**
- * Books the deletion of one conversation, hidden already or not. What is so
- * for this one is said in the open; what is so for each is under a fold.
+ * Books the deletion of one conversation, hidden already or not. Until when it
+ * can be cancelled, what other sessions and the agent's memory keep, and what
+ * is so for this one alone are said in the open; the rest is under a fold.
  */
 export function DeleteConversationDialog({
   conversation: name,
@@ -150,14 +150,18 @@ export function DeleteConversationDialog({
   const justification = written.trim();
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
-  const refused = (error: ApiError) => setFailed(hiddenRefusalKey(error));
+  const refused = (error: ApiError) =>
+    setFailed(hiddenRefusalKey(error, "delete"));
   useEffect(() => {
     if (failed) failure.current?.focus();
   }, [failed]);
   const inDays = () =>
     new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000).toISOString();
 
-  const hide = useHide({ onError: refused, onHidden: onClose });
+  const hide = useHide({
+    onError: (error) => setFailed(hiddenRefusalKey(error)),
+    onHidden: onClose,
+  });
   const book = useMutation<
     HiddenConversationView,
     ApiError,
@@ -212,7 +216,13 @@ export function DeleteConversationDialog({
         if (!open && !busy) onClose();
       }}
       title={t("hiddenConversations.delete")}
-      consequence={over ? null : t("hiddenConversations.deleteBody")}
+      consequence={
+        over
+          ? null
+          : t("hiddenConversations.deleteBody", {
+              at: formatTableDateTime(inDays(), locale, { now: Date.now() }),
+            })
+      }
       confirmLabel={t(
         over ? "common.close" : "hiddenConversations.deleteAction",
       )}
@@ -261,6 +271,11 @@ export function DeleteConversationDialog({
           {found.refusal ? null : (
             <>
               <OfThisOne conversation={conversation} />
+              <Text>{t("hiddenConversations.copiedStays")}</Text>
+              {/* Cut at its corners, it would give its height away in a long window. */}
+              <RowList variant="joined" className="shrink-0">
+                <ConversationMemoryRow conversation={name} />
+              </RowList>
               {found.writes ? (
                 <WrittenReason
                   value={written}
@@ -287,13 +302,9 @@ export function DeleteConversationDialog({
               <Fold label={t("hiddenConversations.lostAndStays")}>
                 <div className="flex flex-col gap-4">
                   <Lost conversation={conversation} names={names} />
-                  <Stays name={name} conversation={conversation} />
+                  <Stays conversation={conversation} />
                   <Text variant="meta">
-                    {t("hiddenConversations.when", {
-                      at: formatTableDateTime(inDays(), locale, {
-                        now: Date.now(),
-                      }),
-                    })}{" "}
+                    {t("hiddenConversations.when")}{" "}
                     {t(
                       archive && archive.reason !== "object_store_disabled"
                         ? "hiddenConversations.backupDeletes"
@@ -452,10 +463,8 @@ function Lost({
 }
 
 function Stays({
-  name,
   conversation,
 }: {
-  readonly name: string;
   readonly conversation: HidingConversationView | null;
 }) {
   const { t, locale } = useI18n();
@@ -471,7 +480,6 @@ function Stays({
             description={t("hiddenConversations.slackUnseenHint")}
           />
         )}
-        <ConversationMemoryRow conversation={name} />
         <SettingRow
           danger
           title={t("hiddenConversations.copied")}

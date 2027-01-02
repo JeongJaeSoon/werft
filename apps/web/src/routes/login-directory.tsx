@@ -102,7 +102,6 @@ export const toConnectQuery = (client: ApiClient, id: string) =>
       // An older server does not say.
       return read.to_connect ?? [];
     },
-    retry: false,
     gcTime: 0,
   });
 
@@ -169,7 +168,6 @@ export function AutomaticDeactivation({
       unwrap(
         client.GET("/v1/login-providers/{id}/directory", id),
       ) as Promise<LoginDirectoryResponse>,
-    retry: false,
     refetchInterval: (query) =>
       query.state.data?.directory?.state === "checking" && FIRST_CHECK_POLL_MS,
   });

@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   INBOUND_KIND_VALUES,
-  INBOUND_STATE_VALUES,
-  type InboundState,
   WAIT_STATE_VALUES,
   WAIT_TARGET_KIND_VALUES,
   type WaitState,
@@ -19,12 +17,8 @@ import {
   expiresAtOnArm,
   type InboundSeen,
   inboundDedupeKey,
-  inboundMoveAllowed,
-  mentionsAskedBy,
   nextFailureShapes,
   outcomeSeenIn,
-  WAIT_NOTICE_VALUES,
-  type WaitNotice,
   type WaitOutcomeSeen,
   type WaitRefusal,
   type WaitVerdict,
@@ -43,7 +37,7 @@ const open = {
   now: new Date(ARMED.getTime() + DAY_MS),
   expiresAt: EXPIRES,
   place: "open" as const,
-  budgetTakesAgentWork: true,
+  budgetTakesWork: true,
   refusedBy: null as WaitRefusal | null,
   failureShapes: [] as readonly string[],
   turnsFailed: 0,
@@ -55,8 +49,8 @@ const UNIT = ciFailureShape(["unit"]);
 
 /**
  * A wait's chain as the wait pass would run it, from the pure rules alone:
- * each thing that happens is judged, a wake queues one turn and tells the
- * thread unmentioned, and a hold or an end stops the chain with one notice.
+ * each thing that happens is judged, a wake queues one turn, and a hold or an
+ * end stops the chain.
  */
 function chain(
   seen: readonly WaitOutcomeSeen[],
@@ -64,38 +58,27 @@ function chain(
 ) {
   let shapes: readonly string[] = [];
   let turns = 0;
-  const notices: WaitNotice[] = [];
   let last: WaitVerdict = { outcome: "wake" };
   for (const outcome of seen) {
     shapes = nextFailureShapes(shapes, outcome);
     // A person's message is no thing the wait waits for.
     if (outcome.kind === "person_wrote") continue;
     last = wakeVerdict({ ...open, ...facts, failureShapes: shapes });
-    if (last.outcome === "wake") {
-      turns += 1;
-      notices.push("woke");
-      continue;
-    }
-    notices.push(last.outcome === "hold" ? "held" : "ended");
-    break;
+    if (last.outcome !== "wake") break;
+    turns += 1;
   }
-  return {
-    turns,
-    last,
-    mentions: notices.filter(mentionsAskedBy).length,
-  };
+  return { turns, last };
 }
 
 const failed = (shape: string): WaitOutcomeSeen => ({ kind: "failed", shape });
 
 describe("the same failure three times", () => {
-  test("lint and unit failing the same way three times: two turns, held for same_failure, one mention", () => {
+  test("lint and unit failing the same way three times: two turns, held for same_failure", () => {
     expect(
       chain([failed(LINT_UNIT), failed(LINT_UNIT), failed(LINT_UNIT)]),
     ).toEqual({
       turns: 2,
       last: { outcome: "hold", reason: "same_failure" },
-      mentions: 1,
     });
   });
 
@@ -111,7 +94,6 @@ describe("the same failure three times", () => {
     ).toEqual({
       turns: 4,
       last: { outcome: "hold", reason: "same_failure" },
-      mentions: 1,
     });
   });
 
@@ -125,7 +107,6 @@ describe("the same failure three times", () => {
     expect(result).toEqual({
       turns: 3,
       last: { outcome: "wake" },
-      mentions: 0,
     });
   });
 
@@ -210,16 +191,15 @@ describe("the same failure three times", () => {
   });
 });
 
-describe("the agent's budget for its own work", () => {
-  test("closed when the thing happens: no turn, held for budget, one mention", () => {
-    expect(chain([failed(LINT)], { budgetTakesAgentWork: false })).toEqual({
+describe("the agent's budget", () => {
+  test("closed when the thing happens: no turn, held for budget", () => {
+    expect(chain([failed(LINT)], { budgetTakesWork: false })).toEqual({
       turns: 0,
       last: { outcome: "hold", reason: "budget" },
-      mentions: 1,
     });
   });
 
-  test("a woken turn's call that takes the month to 80% is refused; a person's turn's call at the same time is not", () => {
+  test("a woken turn's call is taken past 80% of the month and refused at the whole of it, as a person's is", () => {
     const person = {
       requester_kind: "user",
       requester_id: randomUUID(),
@@ -236,18 +216,20 @@ describe("the agent's budget for its own work", () => {
       requesterId: person.requester_id,
       requesterAuth: person.requester_auth,
     });
-    const at79 = {
+    const at = (spent: number) => ({
       limit: { costUsd: 100, tokens: null },
       held: {
-        spent: { costUsd: 79, tokens: 0 },
+        spent: { costUsd: spent, tokens: 0 },
         reserved: { costUsd: 0, tokens: 0 },
       },
       reserve: { costUsd: 1, tokens: 0 },
-    };
+    });
     expect(woken?.kind).toBe("none");
     expect(persons?.kind).toBe("user");
-    expect(admitsBudgetReserve({ ...at79, rootKind: "none" })).toBe(false);
-    expect(admitsBudgetReserve({ ...at79, rootKind: "user" })).toBe(true);
+    for (const rootKind of ["none", "user"] as const) {
+      expect(admitsBudgetReserve({ ...at(90), rootKind })).toBe(true);
+      expect(admitsBudgetReserve({ ...at(99), rootKind })).toBe(false);
+    }
   });
 
   test("held for the budget, it is looked at next on the budget month's first moment, not before", () => {
@@ -277,29 +259,27 @@ describe("the agent's budget for its own work", () => {
     ).toEqual(EXPIRES);
   });
 
-  test("the month turns within the end date and the checks failed meanwhile: back to waiting, one turn, the notice mentions no one", () => {
+  test("the month turns within the end date and the checks failed meanwhile: back to waiting, one turn", () => {
     const now = new Date(EXPIRES.getTime() - DAY_MS);
     expect(
       budgetHeldVerdict({
         now,
         expiresAt: EXPIRES,
-        budgetTakesAgentWork: true,
+        budgetTakesWork: true,
       }),
     ).toEqual({ outcome: "resume" });
-    expect(mentionsAskedBy("resumed")).toBe(false);
     expect(chain([failed(LINT)], { now })).toEqual({
       turns: 1,
       last: { outcome: "wake" },
-      mentions: 0,
     });
   });
 
-  test("raised but still at 80%: stays held and tells no one again", () => {
+  test("raised but still used up: stays held and tells no one again", () => {
     expect(
       budgetHeldVerdict({
         now: open.now,
         expiresAt: EXPIRES,
-        budgetTakesAgentWork: false,
+        budgetTakesWork: false,
       }),
     ).toEqual({ outcome: "stay_held" });
   });
@@ -310,28 +290,10 @@ describe("the agent's budget for its own work", () => {
         budgetHeldVerdict({
           now,
           expiresAt: EXPIRES,
-          budgetTakesAgentWork: true,
+          budgetTakesWork: true,
         }),
       ).toEqual({ outcome: "end", reason: "expired" });
     }
-    expect(mentionsAskedBy("ended")).toBe(true);
-  });
-});
-
-describe("whom a notice mentions", () => {
-  test("only the end and a stop mention the person who asked", () => {
-    expect(
-      WAIT_NOTICE_VALUES.filter((notice) => mentionsAskedBy(notice)),
-    ).toEqual(["held", "ended"]);
-  });
-
-  test("a check fixed twice, then passing: one mention, at the end", () => {
-    const notices: WaitNotice[] = ["armed", "woke", "woke", "ended"];
-    expect(notices.filter(mentionsAskedBy)).toEqual(["ended"]);
-  });
-
-  test("going on after the budget opened mentions no one", () => {
-    expect(mentionsAskedBy("resumed")).toBe(false);
   });
 });
 
@@ -380,7 +342,6 @@ describe("the end date", () => {
     ).toEqual({
       turns: 0,
       last: { outcome: "end", reason: "expired" },
-      mentions: 1,
     });
     expect(
       chain([failed(LINT)], { now: new Date(EXPIRES.getTime() - 1) }).turns,
@@ -395,7 +356,7 @@ describe("the order a wake is judged in", () => {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
       place: "closed" as const,
-      budgetTakesAgentWork: false,
+      budgetTakesWork: false,
       refusedBy: "session_limit" as const,
       failureShapes: three,
     };
@@ -421,7 +382,7 @@ describe("the order a wake is judged in", () => {
       ...all,
       now: open.now,
       place: "open",
-      budgetTakesAgentWork: true,
+      budgetTakesWork: true,
     } as const;
     expect(wakeVerdict(paid)).toEqual({
       outcome: "hold",
@@ -503,39 +464,6 @@ describe("the moves a wait's state makes", () => {
     expect(waitMoveAllowed("held", "waking")).toBe(false);
     for (const to of WAIT_STATE_VALUES) {
       expect(waitMoveAllowed("ended", to)).toBe(false);
-    }
-  });
-});
-
-describe("the moves an inbound event's state makes", () => {
-  const allowed: readonly (readonly [InboundState, InboundState])[] = [
-    ["received", "delivered"],
-    ["received", "dropped"],
-    ["received", "failed"],
-  ];
-  const pairs = INBOUND_STATE_VALUES.flatMap((from) =>
-    INBOUND_STATE_VALUES.map((to) => [from, to] as const),
-  );
-
-  for (const [from, to] of allowed) {
-    test(`${from} → ${to} is allowed`, () => {
-      expect(inboundMoveAllowed(from, to)).toBe(true);
-    });
-  }
-
-  for (const [from, to] of pairs.filter(
-    ([from, to]) => !allowed.some(([a, b]) => a === from && b === to),
-  )) {
-    test(`${from} → ${to} is refused`, () => {
-      expect(inboundMoveAllowed(from, to)).toBe(false);
-    });
-  }
-
-  test("an event that reached its end never moves again: a failed one is only shown", () => {
-    for (const end of ["delivered", "dropped", "failed"] as const) {
-      for (const to of INBOUND_STATE_VALUES) {
-        expect(inboundMoveAllowed(end, to)).toBe(false);
-      }
     }
   });
 });

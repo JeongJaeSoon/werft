@@ -6,7 +6,6 @@ import {
   parseSettingsDocument,
   SecretKey,
   type SettingsEntries,
-  settingsDocumentDigest,
   settingsDocumentOf,
   type TeamActor,
 } from "@werft-ai/platform";
@@ -191,11 +190,9 @@ integration("settings document import and export", () => {
       rows: await rowCounts(),
     }).toEqual(before);
     const reexported = await exportedEntries(db);
-    expect(
-      settingsDocumentDigest(
-        settingsDocumentOf(reexported.entries, reexported.last4),
-      ),
-    ).toBe(settingsDocumentDigest(document));
+    expect(settingsDocumentOf(reexported.entries, reexported.last4)).toEqual(
+      document,
+    );
   });
 
   test("rows are shaped as the S1 readers expect: kinds, sources, owner and name", async () => {

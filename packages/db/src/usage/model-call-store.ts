@@ -105,14 +105,21 @@ export async function modelCallBusy(
   const starts = spells.map(({ since }) => since.getTime());
   if (starts.length === 0) return [];
   const connections = [...new Set(spells.flatMap((of) => of.connectionIds))];
-  const read = await seenOnly(
+  const ofSpells = sql`${await inReach(db, reader)}
+    AND ${inPeriod({ since: new Date(Math.min(...starts)), until })}
+    AND c.connection_id = ANY(${sql.param(connections)}::text[])`;
+  // No index finds a text, so who sees each place is asked without it: looked
+  // for once in the calls, not twice.
+  const { text, channelsNamed = [], ...others } = filter;
+  const seen = await seenOnly(
     db,
     reader,
-    sql`${await inReach(db, reader)}
-      AND ${inPeriod({ since: new Date(Math.min(...starts)), until })}
-      AND c.connection_id = ANY(${sql.param(connections)}::text[])
-      AND ${keptBy(db, reader, filter)}`,
+    sql`${ofSpells} AND ${keptBy(db, reader, others)}`,
   );
+  const read =
+    text === undefined
+      ? seen
+      : sql`${seen} AND ${keptBy(db, reader, { text, channelsNamed })}`;
   const listed = sql.join(
     spells.map(
       (of, nth) =>

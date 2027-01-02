@@ -14,7 +14,6 @@ import {
   type ConversationTurnId,
   conversationCallIdSchema,
   conversationCallKeySchema,
-  conversationRuntimeIdSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
   inBudgetTimeZone,
@@ -1423,19 +1422,6 @@ describe.each(ENGINES)(
             }),
           ).toEqual({ lost: [], expired: [] });
           return new Date(beatAt.getTime() + CONVERSATION_TURN_BEAT_LEASE_MS);
-        },
-      ],
-      [
-        "a new runtime's first poll ended it",
-        async () => {
-          const endedAt = new Date();
-          expect(
-            await queue().endHeldByOthers({
-              runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
-              now: endedAt,
-            }),
-          ).toEqual([RUNTIME]);
-          return endedAt;
         },
       ],
     ];

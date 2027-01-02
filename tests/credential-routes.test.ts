@@ -54,7 +54,6 @@ import {
 } from "@werft-ai/testkit/workspace";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { GRANT_BILLING_REF } from "../apps/control-host/src/api/egress/billing-ref.ts";
 import {
   AUTHORIZE_DEADLINE_MS,
   createEgressAuthorizer,
@@ -236,12 +235,6 @@ function relayTo(port: number, features: "kept" | "dropped"): number {
 async function topology(
   /** Between the proxy and the authorizer; absent, they speak directly. */
   relayFeatures?: "kept" | "dropped",
-  /**
-   * The API's pods: all as this release ships, all granting refs as the
-   * release that turns GRANT_BILLING_REF on, or that release granting while
-   * one as shipped hears every report and ledger call, as in its rollout.
-   */
-  pods: "shipped" | "granting" | "granting, heard by shipped" = "shipped",
 ): Promise<Topology> {
   if (client === undefined) throw new Error("no database");
   const db = drizzle(client, { schema });
@@ -318,26 +311,22 @@ async function topology(
       leaseTtlMs: 60_000,
     },
   });
-  const podOf = (grantBillingRef: boolean) =>
-    createEgressAuthorizer({
-      grantBillingRef,
-      gateway,
-      // As server.ts wires it: a billed call waits for its open.
-      exchanges: providerExchangesOf({
-        ledger: createProviderExchangeLedger(db, {
-          admits: async () =>
-            admitsReservations({
-              costUsd: SESSION_COST_LIMIT_USD,
-              tokens: null,
-            }),
-        }),
-        logger: createLogger({ sinks: [] }),
+  const authorize = createEgressAuthorizer({
+    gateway,
+    // As server.ts wires it: a billed call waits for its open.
+    exchanges: providerExchangesOf({
+      ledger: createProviderExchangeLedger(db, {
+        admits: async () =>
+          admitsReservations({
+            costUsd: SESSION_COST_LIMIT_USD,
+            tokens: null,
+          }),
       }),
       logger: createLogger({ sinks: [] }),
-      token: AUTHORIZER_BEARER,
-    });
-  const shipped = podOf(GRANT_BILLING_REF);
-  const granting = podOf(true);
+    }),
+    logger: createLogger({ sinks: [] }),
+    token: AUTHORIZER_BEARER,
+  });
   authorizer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -347,13 +336,7 @@ async function topology(
         grantKey: gitPushGrantKey,
         logger: createLogger({ sinks: [] }),
       },
-      (request) =>
-        pods === "shipped"
-          ? shipped(request)
-          : pods === "granting" ||
-              new URL(request.url).pathname === EGRESS_AUTHORIZER_PATH
-            ? granting(request)
-            : shipped(request),
+      authorize,
     ),
   });
   const upstreams = [
@@ -750,11 +733,8 @@ describe("credential routes end to end", () => {
   }, 60_000);
 
   /** An engine turn's billed calls as the relay saw them asked, opened and reported. */
-  async function billedTurn(
-    features: "kept" | "dropped",
-    pods?: Parameters<typeof topology>[1],
-  ) {
-    const { claim, credentialUrl } = await topology(features, pods);
+  async function billedTurn(features: "kept" | "dropped") {
+    const { claim, credentialUrl } = await topology(features);
     if (messages === undefined) throw new Error("no Messages server");
     await engineTurn(claim, credentialUrl);
     const calls = messages.requests.filter((request) =>
@@ -779,84 +759,66 @@ describe("credential routes end to end", () => {
     };
   }
 
-  test.each([
-    ["a proxy the API hears no billing-ref from", "dropped"],
-    ["as this release ships, a proxy that says billing-ref", "kept"],
-  ] as const)(
-    "%s is granted and heard in the id fields, and the session's cost is what it metered",
-    async (_, features) => {
-      const { claim, calls, cost, grants, opens, reports } =
-        await billedTurn(features);
-      expect(calls).toBeGreaterThan(0);
-      expect(cost.metered).toBeGreaterThan(0);
-      expect(cost.session).toBe(cost.metered);
-      const charged = {
-        session_id: claim.session_id,
-        attempt_id: claim.attempt_id,
-      };
-      expect(grants.length).toBeGreaterThan(0);
-      for (const said of [...grants, ...opens, ...reports]) {
-        expect(said).toMatchObject(charged);
-        expect(said).not.toHaveProperty("billing_ref");
-      }
-      expect(opens).toHaveLength(calls);
-      expect(reports).toHaveLength(calls);
-    },
-    60_000,
-  );
+  // As an API from before this release answers every proxy, and hears it.
+  test("a grant in the id fields is heard in them, and the session's cost is what it metered", async () => {
+    const { claim, calls, cost, grants, opens, reports } =
+      await billedTurn("dropped");
+    expect(calls).toBeGreaterThan(0);
+    expect(cost.metered).toBeGreaterThan(0);
+    expect(cost.session).toBe(cost.metered);
+    const charged = {
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+    };
+    expect(grants.length).toBeGreaterThan(0);
+    for (const said of [...grants, ...opens, ...reports]) {
+      expect(said).toMatchObject(charged);
+      expect(said).not.toHaveProperty("billing_ref");
+    }
+    expect(opens).toHaveLength(calls);
+    expect(reports).toHaveLength(calls);
+  }, 60_000);
 
-  test.each([
-    ["by an API that grants refs", "granting"],
-    [
-      "by a pod that grants refs, with its reports and ledger calls heard by a pod as this release ships",
-      "granting, heard by shipped",
-    ],
-  ] as const)(
-    "a proxy that says billing-ref, granted %s, is granted a ref and hands it back, with no id field either way, and the session's cost is what it metered",
-    async (_, pods) => {
-      const { claim, calls, cost, grants, opens, reports } = await billedTurn(
-        "kept",
-        pods,
-      );
-      expect(calls).toBeGreaterThan(0);
-      expect(cost.metered).toBeGreaterThan(0);
-      expect(cost.session).toBe(cost.metered);
-      expect(grants.length).toBeGreaterThan(0);
-      const [{ billing_ref: ref } = { billing_ref: undefined }] = grants;
-      expect(ref).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/));
-      for (const grant of grants) {
-        expect(grant).toMatchObject({
-          billing_ref: ref,
-          log_fields: {
-            session_id: claim.session_id,
-            attempt_id: claim.attempt_id,
-          },
-          ledger: true,
-        });
-      }
-      expect(opens.map((open) => Object.keys(open).sort())).toEqual(
-        Array.from({ length: calls }, () => [
-          "billing_ref",
-          "exchange_id",
-          "op",
-          "reserve",
-        ]),
-      );
-      expect(reports.map((report) => Object.keys(report).sort())).toEqual(
-        Array.from({ length: calls }, () => [
-          "billing_ref",
-          "exchange_id",
-          "usage",
-        ]),
-      );
-      for (const said of [...grants, ...opens, ...reports]) {
-        expect(said.billing_ref).toBe(ref as string);
-        expect(said).not.toHaveProperty("session_id");
-        expect(said).not.toHaveProperty("attempt_id");
-      }
-    },
-    60_000,
-  );
+  test("the proxy is granted a ref and hands it back, with no id field either way, and the session's cost is what it metered", async () => {
+    const { claim, calls, cost, grants, opens, reports } =
+      await billedTurn("kept");
+    expect(calls).toBeGreaterThan(0);
+    expect(cost.metered).toBeGreaterThan(0);
+    expect(cost.session).toBe(cost.metered);
+    expect(grants.length).toBeGreaterThan(0);
+    const [{ billing_ref: ref } = { billing_ref: undefined }] = grants;
+    expect(ref).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/));
+    for (const grant of grants) {
+      expect(grant).toMatchObject({
+        billing_ref: ref,
+        log_fields: {
+          session_id: claim.session_id,
+          attempt_id: claim.attempt_id,
+        },
+        ledger: true,
+      });
+    }
+    expect(opens.map((open) => Object.keys(open).sort())).toEqual(
+      Array.from({ length: calls }, () => [
+        "billing_ref",
+        "exchange_id",
+        "op",
+        "reserve",
+      ]),
+    );
+    expect(reports.map((report) => Object.keys(report).sort())).toEqual(
+      Array.from({ length: calls }, () => [
+        "billing_ref",
+        "exchange_id",
+        "usage",
+      ]),
+    );
+    for (const said of [...grants, ...opens, ...reports]) {
+      expect(said.billing_ref).toBe(ref as string);
+      expect(said).not.toHaveProperty("session_id");
+      expect(said).not.toHaveProperty("attempt_id");
+    }
+  }, 60_000);
 
   test("an engine turn is counted once: the session's cost is what the proxy metered, and finalize adds nothing", async () => {
     const { claim, gateway, credentialUrl } = await topology();

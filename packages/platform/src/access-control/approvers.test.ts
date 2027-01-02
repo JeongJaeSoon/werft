@@ -16,7 +16,7 @@ import {
   approval,
   approverRule,
   approves,
-  turnHasApprover,
+  turnNoApprover,
 } from "./approvers.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -616,8 +616,8 @@ describe("whether anyone may answer, before the turn waits", () => {
   });
 
   test("a turn the store cannot place, or one from before workspaces, is left to the registration", async () => {
-    const has = (at: RequestPlace | null, people: ApproverCandidate[]) =>
-      turnHasApprover(
+    const none = (at: RequestPlace | null, people: ApproverCandidate[]) =>
+      turnNoApprover(
         {
           sessions: {
             turnPlace: async () => at,
@@ -633,11 +633,10 @@ describe("whether anyone may answer, before the turn waits", () => {
         },
         { sessionId: "s", attemptId: "a", turnId: "1", kind: "permission" },
       );
-    expect(await has(null, [])).toBe(true);
-    expect(await has({ ...placeAt("console"), workspaceId: null }, [])).toBe(
-      true,
-    );
-    expect(await has(placeAt("console"), [])).toBe(false);
-    expect(await has(placeAt("console"), [candidate("requester")])).toBe(true);
+    const console = placeAt("console");
+    expect(await none(null, [])).toBeNull();
+    expect(await none({ ...console, workspaceId: null }, [])).toBeNull();
+    expect(await none(console, [])).toEqual({ place: console.place });
+    expect(await none(console, [candidate("requester")])).toBeNull();
   });
 });

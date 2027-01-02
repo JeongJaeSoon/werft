@@ -301,6 +301,65 @@ describe("시작한 쪽 카드", () => {
     ).toBeNull();
   });
 
+  test("단가 미상 대화 호출은 시킨 쪽과 종류의 줄에 적고, 금액이 없으면 금액 미상이다", () => {
+    const rows = (
+      conversation: typeof SPLIT_TOTALS.conversation,
+      sessions: { person_usd: string; agent_usd: string },
+    ) => {
+      const view = withPlatform(
+        <UsageInitiatorSplit
+          totals={{
+            ...SPLIT_TOTALS,
+            session_by_requester: sessions,
+            conversation: {
+              ...conversation,
+              unknown_price_calls: {
+                call_count: 6,
+                by_class: { judgment: 0, turn: 3, summary: 2, other: 1 },
+                by_requester: { person: 4, agent: 2 },
+              },
+            },
+          }}
+        />,
+      );
+      const read = ["시작한 쪽", "대화 호출 비용의 종류"].map((name) =>
+        tableRows(view.getByRole("table", { name })).map((cells) => [
+          cells[0],
+          cells[2],
+          cells[3],
+        ]),
+      );
+      view.unmount();
+      return read;
+    };
+    expect(
+      rows(SPLIT_TOTALS.conversation, SPLIT_TOTALS.session_by_requester),
+    ).toEqual([
+      [
+        ["사람이 시작", "$13.50+ 단가 미상 4건", "75%"],
+        ["에이전트 스스로 (루틴, 타이머)", "$4.50+ 단가 미상 2건", "25%"],
+      ],
+      [
+        ["대화 턴", "$1.20+ 단가 미상 3건", "60%"],
+        ["대화 참여 판단", "$0.60", "30%"],
+        ["채널 요약", "$0.20+ 단가 미상 2건", "10%"],
+        ["기타", "금액 미상단가 미상 1건", "—"],
+      ],
+    ]);
+    expect(rows(NO_TALK, { person_usd: "16.000000", agent_usd: "0" })).toEqual([
+      [
+        ["사람이 시작", "$16.00+ 단가 미상 4건", "100%"],
+        ["에이전트 스스로 (루틴, 타이머)", "금액 미상단가 미상 2건", "—"],
+      ],
+      [
+        ["대화 턴", "금액 미상단가 미상 3건", "—"],
+        ["대화 참여 판단", "$0.00", "0%"],
+        ["채널 요약", "금액 미상단가 미상 2건", "—"],
+        ["기타", "금액 미상단가 미상 1건", "—"],
+      ],
+    ]);
+  });
+
   test("단가 미상 호출은 어느 쪽인지 몰라 두 줄 아래 한 줄로 적는다", () => {
     const view = withPlatform(
       <UsageInitiatorSplit

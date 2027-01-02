@@ -4,7 +4,8 @@ import {
   deletionRecordNotWritten,
   deletionsReplayed,
   markDeletionsReplayed,
-  releaseBookedDeletions,
+  matchUnusedDeletions,
+  restartBookedDeletions,
   servedBy,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -144,9 +145,9 @@ const SKIPPED = {
 } as const;
 
 /**
- * Carries out every recorded deletion that the database lacks, lets go of the
- * booked ones that may have been called off since, then says so in it, which
- * the slack, scheduler and reconciler roles wait for.
+ * Carries out every recorded deletion that the database lacks, counts the days
+ * of the booked ones that may have been called off since anew, then says so in
+ * it, which the slack, scheduler and reconciler roles wait for.
  */
 async function replayDeletions(
   db: Database,
@@ -168,11 +169,12 @@ async function replayDeletions(
       );
     }
   }
-  const released = await releaseBookedDeletions(db, keys);
-  if (released > 0) {
+  await db.transaction((tx) => matchUnusedDeletions(tx));
+  const restarted = await restartBookedDeletions(db, keys);
+  if (restarted > 0) {
     logger.warn(
-      "Booked deletions of hidden conversations were let go, as this database may have been restored from an older backup; the conversations are as they were before, and their workspaces' primary owners are told",
-      { conversations: released },
+      "The seven days of booked deletions are counted from now, as this database may have been restored from an older backup; their workspaces' primary owners are told",
+      { deletions: restarted },
     );
   }
   await markDeletionsReplayed(db, since);

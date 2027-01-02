@@ -23,19 +23,6 @@ import {
 import { defineApi } from "../define.ts";
 import { EXAMPLE_RECEIPT_ID, EXAMPLE_USER_ID } from "../shared.ts";
 
-const EXAMPLE_AUTHOR_GITHUB_APP = {
-  app_id: 123456,
-  slug: "acme-agents",
-  name: "Acme agents",
-  html_url: "https://github.com/apps/acme-agents",
-  private_key: {
-    updated_at: "2026-10-30T09:00:00Z",
-    updated_by: { user_id: EXAMPLE_USER_ID, display_name: "Jae" },
-  },
-  created_at: "2026-10-30T09:00:00Z",
-  updated_at: "2026-10-30T09:00:00Z",
-};
-
 const EXAMPLE_REVIEWER_GITHUB_APP = {
   role: "reviewer",
   app_id: 234567,
@@ -61,92 +48,6 @@ const GITHUB_APPS_ROLE_PARAMETER =
   "A GitHub App role, or the id of one connection of a role.";
 
 export const githubAppApi = defineApi({
-  getGitHubApp: {
-    method: "get",
-    path: "/v1/workspaces/{id}/github-app",
-    params: workspaceParamsSchema,
-    tag: "Workspace settings",
-    summary: "The workspace's GitHub App and where it is installed (owner)",
-    description:
-      "The App registered in the console (its id, name and page, and when and by whom the private key was last set; never the key), then GitHub's answer for it now, asked with the App's own JWT: its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it (null when the App is not installed there). `check` is null with no App registered, and `failed` when GitHub did not answer (`github_unreachable`) or refused the App (`github_rejected`: a revoked key or a deleted App). API keys are refused.",
-    auth: "session",
-    success: {
-      status: 200,
-      schema: getGitHubAppResponseSchema,
-      description: "The App and its installations; never the private key.",
-      example: {
-        github_app: EXAMPLE_AUTHOR_GITHUB_APP,
-        check: { state: "ok" },
-        installations: [
-          {
-            id: 7654321,
-            account: "acme",
-            repository_selection: "selected",
-            html_url:
-              "https://github.com/organizations/acme/settings/installations/7654321",
-          },
-        ],
-        repositories: [
-          {
-            id: "app",
-            url: "https://github.com/acme/app.git",
-            installation_id: 7654321,
-          },
-        ],
-      },
-    },
-    errors: [401, 403, 404, 503],
-  },
-  putGitHubApp: {
-    method: "put",
-    path: "/v1/workspaces/{id}/github-app",
-    params: workspaceParamsSchema,
-    tag: "Workspace settings",
-    summary: "Register or replace the workspace's GitHub App (owner)",
-    description:
-      "The author App's route; `…/github-apps/author` is the same. Takes the App's id and the private key GitHub issued for it (the PEM file's text). The key must be an RSA private key (400 `invalid_private_key`), and GitHub must accept a JWT signed with it for that id (400 `github_app_rejected`); only then is it stored, encrypted under the master key, with the App's name and page as GitHub reports them. A workspace has one author App: this replaces the one before, and repositories written as `auth: { kind: github_app }` use the new one from their next token. Writes a `set_github_app` receipt naming the App id. The key is in no response, receipt, log or error. API keys are refused.",
-    auth: "session",
-    body: putGitHubAppRequestSchema,
-    requestExample: {
-      app_id: 123456,
-      private_key: "<the .pem file GitHub downloaded>",
-    },
-    success: {
-      status: 200,
-      schema: putGitHubAppResponseSchema,
-      description: "Stored; the App as GET now answers it, and the receipt.",
-      example: {
-        github_app: EXAMPLE_AUTHOR_GITHUB_APP,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["GITHUB_APP_CONFLICT"] },
-    errorNotes: {
-      BACKEND_UNAVAILABLE:
-        "Also when GitHub could not be reached (`github_unreachable`); nothing stored changed.",
-      GITHUB_APP_CONFLICT: "Here: `same_app`, the reviewer App is this App.",
-    },
-    idempotent: false,
-  },
-  deleteGitHubApp: {
-    method: "delete",
-    path: "/v1/workspaces/{id}/github-app",
-    params: workspaceParamsSchema,
-    tag: "Workspace settings",
-    summary: "Remove the workspace's GitHub App (owner)",
-    description:
-      "Deletes the App and its private key and writes a `delete_github_app` receipt. Repositories written as `auth: { kind: github_app }` can no longer be cloned, pushed to or get pull requests until an App is registered again. The App stays on GitHub. 404 when none is registered. API keys are refused.",
-    auth: "session",
-    success: {
-      status: 200,
-      schema: deleteGitHubAppResponseSchema,
-      description: "Deleted; the receipt.",
-      example: { receipt_id: EXAMPLE_RECEIPT_ID },
-    },
-    errors: [401, 403, 404, 503],
-    idempotent: false,
-  },
   getWorkspaceGitHubApp: {
     method: "get",
     path: "/v1/workspaces/{id}/github-apps/{role}",
@@ -156,7 +57,7 @@ export const githubAppApi = defineApi({
     summary:
       "One of the workspace's GitHub Apps and where it is installed (owner)",
     description:
-      "`role` is `author` (the App that clones, pushes and opens pull requests; `…/github-app` is the same) or `reviewer` (an optional second App that only submits pull request reviews, since GitHub refuses an approval from the App that opened the pull request), served while the role has at most one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id (`GET …/github-apps` lists them; 404 for one not the workspace's). `usage` says what removing it affects: repositories pinned to it, agents with GitHub on whose active settings name one, sessions not ended on one, and whether people link their accounts with it. Answers as `GET …/github-app` does for that role's App: the App as registered, its permissions as GitHub reports them now, its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it and what that installation grants (`installation_permissions`; it trails the App's own permissions until an owner approves a raise on GitHub). API keys are refused.",
+      "`role` is `author` (the App that clones, pushes and opens pull requests) or `reviewer` (an optional second App that only submits pull request reviews, since GitHub refuses an approval from the App that opened the pull request), served while the role has at most one connection (else 409 `GITHUB_APP_CONFLICT` `ambiguous_role`), or a connection id (`GET …/github-apps` lists them; 404 for one not the workspace's). `usage` says what removing it affects: repositories pinned to it, agents with GitHub on whose active settings name one, sessions not ended on one, and whether people link their accounts with it. Answers the App as registered (its id, name and page, and when and by whom the private key was last set; never the key), then GitHub's answer for it now, asked with the App's own JWT: its permissions as GitHub reports them now, its installations, and for each catalog repository written as `auth: { kind: github_app }` the installation that covers it and what that installation grants (`installation_permissions`; it trails the App's own permissions until an owner approves a raise on GitHub). `check` is null with no App registered, and `failed` when GitHub did not answer (`github_unreachable`) or refused the App (`github_rejected`: a revoked key or a deleted App). API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -199,7 +100,7 @@ export const githubAppApi = defineApi({
     tag: "Workspace settings",
     summary: "Register or replace one of the workspace's GitHub Apps (owner)",
     description:
-      "Takes the App's id and private key as `PUT …/github-app` does, checks the key with GitHub the same way, and stores it. `role` is a role or a connection id. A role registers the role's first connection, or replaces it while the role has exactly one; with several it is 409 `GITHUB_APP_CONFLICT` `ambiguous_role` (name one by id, or add with `POST …/github-apps`). Replacing it with another App drops the repository pins it held (`pins_cleared`). A connection id rotates that connection's key: the `app_id` must be its App (400 `app_id_mismatch`). Each connection has its own key: changing one never touches another. One App is one connection in a workspace, whatever the role (409 `same_app`), and a reviewer App needs an author App first (409 `no_author_app`); both are decided under the workspace's lock. A reviewer App needs `pull_requests: write` and `contents`, `metadata` read; wider permissions are kept and listed in `warnings`. Writes a `set_github_app` receipt naming the App id and role. The key is in no response, receipt, log or error. API keys are refused.",
+      "Takes the App's id and the private key GitHub issued for it (the PEM file's text). The key must be an RSA private key (400 `invalid_private_key`), and GitHub must accept a JWT signed with it for that id (400 `github_app_rejected`); only then is it stored, encrypted under the master key, with the App's name and page as GitHub reports them. `role` is a role or a connection id. A role registers the role's first connection, or replaces it while the role has exactly one; with several it is 409 `GITHUB_APP_CONFLICT` `ambiguous_role` (name one by id, or add with `POST …/github-apps`). Replacing it with another App drops the repository pins it held (`pins_cleared`). A connection id rotates that connection's key: the `app_id` must be its App (400 `app_id_mismatch`). Each connection has its own key: changing one never touches another. One App is one connection in a workspace, whatever the role (409 `same_app`), and a reviewer App needs an author App first (409 `no_author_app`); both are decided under the workspace's lock. A reviewer App needs `pull_requests: write` and `contents`, `metadata` read; wider permissions are kept and listed in `warnings`. Writes a `set_github_app` receipt naming the App id and role. The key is in no response, receipt, log or error. API keys are refused.",
     auth: "session",
     body: putGitHubAppRequestSchema,
     requestExample: {

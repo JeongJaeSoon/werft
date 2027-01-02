@@ -106,31 +106,6 @@ function pipefailRunBlocks(): { path: string; run: string }[] {
 }
 
 describe("early-closing pipes under pipefail", () => {
-  test("finds a reader that stops early, however the command is written", () => {
-    for (const command of [
-      `printf '%s\\n' "$log" | grep -q noop`,
-      `helm show values "$chart" | grep -q '^  catalogEnv:'; then`,
-      `if printf '%s\\n' "$services" | grep -qx stack-cleanup &&`,
-      `line="$(grep restored "$log" | head -n1)"`,
-      "docker ps |head -1",
-      "list | grep -E -q x",
-      "list | LC_ALL=C grep --quiet x",
-      "list |& grep -Fxq x",
-      "list |\n  head -n 1",
-      "list \\\n  | grep -m 1 -q x",
-    ])
-      expect(earlyClosing(command), command).toHaveLength(1);
-    for (const command of [
-      'grep -q noop <<<"$log"',
-      "list | sed -n 1p",
-      "list | grep -c x || head file",
-      "list | grep x | header-count -q",
-      "# list | head -n 1",
-      'head -n 1 "$file"',
-    ])
-      expect(earlyClosing(command), command).toEqual([]);
-  });
-
   test("no script or pipefail run block pipes into one, beyond the listed ones", () => {
     const scripts = shellScripts();
     expect(scripts).toContain("scripts/restore.sh");

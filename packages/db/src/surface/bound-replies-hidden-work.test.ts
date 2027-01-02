@@ -105,3 +105,58 @@ describe("the work a thread's last link hides", () => {
     ).toMatchObject({ sessionId: open.sessionId, sessionLinkId: open.linkId });
   });
 });
+
+describe("a post in the thread of one booked as unused", () => {
+  const booked = async (days: number, state: "deleted" | "purging") => {
+    const thread = await threaded();
+    await hide(thread.sessionId, state);
+    await db.execute(sql`
+      UPDATE session_cleanups
+      SET purge_after = now() + make_interval(days => ${days}::int)`);
+    return thread;
+  };
+  const poster = {
+    workspaceId: randomUUID(),
+    teamId: "T1",
+    slackUserId: "U0NOBODY",
+  };
+
+  const releases = () =>
+    db
+      .select()
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "restore_inactive_session"));
+
+  test("uses it again, once, by whoever wrote it", async () => {
+    const { sessionId, installationId, surfaceRef } = await booked(
+      1,
+      "deleted",
+    );
+    const replies = createPostgresBoundReplyStore(db);
+    const work = () => replies.hiddenWork(installationId, surfaceRef);
+    expect(await work()).toMatchObject({ returnable: true });
+    expect(await replies.useAgain(sessionId, poster)).toBe(true);
+    expect(await work()).toBeNull();
+    expect(await replies.useAgain(sessionId, poster)).toBe(false);
+    expect(await releases()).toMatchObject([
+      {
+        status: "succeeded",
+        actor: null,
+        result: { by: "thread_post", user_id: null },
+      },
+    ]);
+  });
+
+  test.each([
+    [-1, "deleted"],
+    [-1, "purging"],
+  ] as const)("%d day past its end, %s, does not", async (days, state) => {
+    const { sessionId, installationId, surfaceRef } = await booked(days, state);
+    const replies = createPostgresBoundReplyStore(db);
+    expect(await replies.hiddenWork(installationId, surfaceRef)).toMatchObject({
+      returnable: false,
+    });
+    expect(await replies.useAgain(sessionId, poster)).toBe(false);
+    expect(await releases()).toEqual([]);
+  });
+});

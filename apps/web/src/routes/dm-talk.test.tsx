@@ -998,6 +998,7 @@ describe("화면을 연 채로", () => {
               messages,
               next_cursor: null,
               dm_enabled: true,
+              rollout_on: true,
             }),
           ),
         "GET /v1/console/stream": stream.route,

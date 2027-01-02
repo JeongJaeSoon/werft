@@ -4,12 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  type ApiClient,
-  type ApiError,
-  isApiError,
-  unwrap,
-} from "@werft-ai/client";
+import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type { MemoryAccess, MemoryCeiling } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -44,13 +39,8 @@ export function ceilingQuery(client: ApiClient, workspaceId: string) {
         }),
       ) as Promise<MemoryCeiling>,
     enabled: workspaceId !== "",
-    retry: false,
   });
 }
-
-/** An api from before the ceiling answers 404 for its path. */
-export const ceilingAbsent = (error: unknown) =>
-  isApiError(error) && error.status === 404;
 
 /**
  * The highest memory setting any agent works by, saved as it is picked.
@@ -78,7 +68,6 @@ export function MemoryCeilingSetting() {
     onError: () => queryClient.invalidateQueries({ queryKey: query.queryKey }),
   });
 
-  if (ceilingAbsent(read.error)) return null;
   const current = read.data?.access_ceiling;
   const value = save.isPending ? save.variables : current;
   const does = value && DOES[value];

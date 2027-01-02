@@ -14,7 +14,7 @@ import {
   type FollowUpToolArgs,
 } from "@werft-ai/contracts/follow-ups";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
-import { budgetTakesAgentWork } from "../limits/index.ts";
+import { budgetTakesWork } from "../limits/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import { zonedTimeText } from "../routines/index.ts";
 import type { TurnChannelSharingNow } from "./conversation-repository-reads.ts";
@@ -182,7 +182,7 @@ export function createFollowUpTool(deps: {
         place: turn.place.kind,
         sharing: sharing === "unbound" ? null : sharing,
         author,
-        agentBudgetTakes: budgetTakesAgentWork(
+        agentBudgetTakes: budgetTakesWork(
           await deps.budgets.get(turn.workspaceId, turn.agentId),
         ),
         thread: chain.thread,

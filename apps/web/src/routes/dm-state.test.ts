@@ -53,10 +53,9 @@ const waiting = (over: Partial<DmTurn> = {}) =>
   });
 
 describe("웹 DM 상태 읽기", () => {
-  test("개인 대화는 서버가 false라고 할 때만 꺼짐이고, 칸이 없으면 켜짐이다", () => {
+  test("개인 대화는 서버가 false라고 할 때만 꺼짐이고, 읽기 전에는 켜짐이다", () => {
     expect(dmOn({ dm_enabled: true })).toBe(true);
     expect(dmOn({ dm_enabled: false })).toBe(false);
-    expect(dmOn({})).toBe(true);
     expect(dmOn(undefined)).toBe(true);
   });
 
@@ -180,12 +179,11 @@ describe("웹 DM 상태 읽기", () => {
         budget_short: true,
         refusal_reserve_cost_usd: "2.871234",
         budget_left_usd: "0.990000",
-        budget_line_percent: 100,
       }),
     ).toEqual({
       kind: "ended",
       reason: "budget",
-      short: { cost: "2.871234", left: "0.990000", percent: 100 },
+      short: { cost: "2.871234", left: "0.990000" },
     });
     // Held by other work: neither too little nor used up.
     expect(
@@ -206,12 +204,12 @@ describe("웹 DM 상태 읽기", () => {
     ).toEqual({
       kind: "ended",
       reason: "budget",
-      short: { cost: null, left: null, percent: null },
+      short: { cost: null, left: null },
     });
     expect(ended({ refusal_reserve_cost_usd: "2.871234" })).toEqual({
       kind: "ended",
       reason: "budget",
-      short: { cost: "2.871234", left: null, percent: null },
+      short: { cost: "2.871234", left: null },
     });
     expect(
       ended({ refusal_reserve_cost_usd: null, budget_left_usd: null }),

@@ -20,7 +20,6 @@ import {
   type ConversationRuntimeToken,
   type ConversationRuntimeTokenStore,
   holdsLease,
-  succeedsHolder,
 } from "./ports/runtime-token-store.ts";
 import {
   holderGoesFirst,
@@ -387,25 +386,6 @@ export function createMemoryConversationTurnQueue(
         lease_id: lease.id,
         lease_expires_at: givenEnd.toISOString(),
       };
-    },
-
-    async endHeldByOthers({ runtimeId, now, token }) {
-      const holders: string[] = [];
-      for (const [id, entry] of entries) {
-        if (
-          entry.state !== "leased" ||
-          entry.lease.runtimeId === runtimeId ||
-          !succeedsHolder(entry.lease.token, token)
-        )
-          continue;
-        holders.push(entry.lease.runtimeId);
-        settle(
-          id,
-          { ...entry, lease: { ...entry.lease, expiresAt: now } },
-          now,
-        );
-      }
-      return holders;
     },
 
     async endHeldByToken({ tokenId, now }) {

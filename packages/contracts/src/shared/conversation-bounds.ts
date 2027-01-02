@@ -10,6 +10,12 @@ export const CONVERSATION_TURN_FRESH_TEXT_MAX = 32_000;
  * assembler's cap. A request of its turn may be as large.
  */
 export const CONVERSATION_TOPIC_SESSION_MAX_BYTES = 4 * 24_576;
+// What one model call of a conversation's turn may use at most. The engine's
+// own request (its system prompt, with no tools) is about 16 KiB before the
+// input. What its agent's instructions add is allowed as a runtime takes the
+// turn (createTopicSessionChecks).
+export const TURN_MAX_TOKENS = 4_096;
+export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 /**
  * The most an agent's instructions add to each of those bounds, in UTF-8
  * bytes as a request carries them: 40,000 Korean or Japanese characters.

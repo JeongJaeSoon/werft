@@ -317,6 +317,19 @@ describe("HttpWorkerGatewayClient", () => {
     expect(isOwnershipLost(error)).toBe(false);
   });
 
+  test("a 429 past the server's pace is asked again, whether or not the body says so", async () => {
+    for (const body of [
+      () => apiError(429, "RATE_LIMITED", true),
+      () => new Response("", { status: 429 }),
+    ]) {
+      const { gateway } = client(body);
+      const error = await gateway
+        .nextInput({ ...scope })
+        .catch((caught: unknown) => caught);
+      expect(isRetryable(error)).toBe(true);
+    }
+  });
+
   test("reports a socket that never answered as retryable", async () => {
     const { gateway } = client(() => {
       throw new Error("connect ECONNREFUSED");

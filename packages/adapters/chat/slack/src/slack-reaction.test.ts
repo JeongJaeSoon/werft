@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { SlackApiError, type SlackSendResponse } from "./slack-config-api.ts";
-import { slackReactionDedupeKey } from "./slack-reaction.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 const row = (attempts: number): SurfaceOutboxClaim => ({
@@ -110,15 +109,5 @@ describe("a reaction row", () => {
         retryAfterMs: 120_000,
       });
     }
-  });
-
-  test("one key per Slack team, channel and message", () => {
-    expect(
-      slackReactionDedupeKey({
-        teamId: "T0ACME",
-        channelId: "C0OPS",
-        ts: "100.000200",
-      }),
-    ).toBe("reaction:T0ACME:C0OPS:100.000200");
   });
 });

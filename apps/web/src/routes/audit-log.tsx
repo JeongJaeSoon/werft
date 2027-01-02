@@ -231,7 +231,6 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
     getNextPageParam: (page) => page.next_cursor,
     // Every read is itself recorded; a list left behind is read afresh.
     gcTime: 0,
-    retry: false,
   });
 }
 
@@ -247,7 +246,6 @@ function auditCountQuery(client: ApiClient, filter: Filter) {
         )) as CountAuditEventsResponse
       ).total,
     gcTime: 0,
-    retry: false,
   };
 }
 
@@ -256,7 +254,6 @@ function auditActorsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "audit-actors"),
     queryFn: async () => (await unwrap(client.GET("/v1/audit/actors"))).items,
-    retry: false,
   };
 }
 

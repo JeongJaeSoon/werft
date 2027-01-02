@@ -184,7 +184,6 @@ async function agentInSlack(
     releasedUnder?: (catalog: SessionCatalog) => SessionCatalog;
     activate?: boolean;
     mode?: "off" | "on";
-    mentionOnly?: boolean;
     channelKind?: "public_channel" | "private_channel";
     /** Another app makes another agent in the same Slack team and channel. */
     appId?: string;
@@ -334,13 +333,6 @@ async function agentInSlack(
     ceiling: DEFAULT_SURFACE_CEILING,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
-  // Set after the channel was connected: it covers that channel too.
-  if (options.mentionOnly === false) {
-    await db
-      .update(agents)
-      .set({ slackMentionOnly: false })
-      .where(eq(agents.id, agentId));
-  }
   if (options.rollout !== undefined) {
     await db
       .update(agents)

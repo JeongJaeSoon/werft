@@ -15,16 +15,6 @@ export type EgressProxyEnvironment = {
   EGRESS_AUTHORIZER_TOKEN?: string | undefined;
   EGRESS_AUTHORIZER_URL?: string | undefined;
   EGRESS_CREDENTIAL_PORT?: string | undefined;
-  /**
-   * Read no more, each only named, when set, as removed: the packages
-   * redirect hosts are the console's now, sent on each packages and
-   * repository grant; and a credential route's upstream is opened by the
-   * mark its grant carries, from the connection, repository or object store
-   * setting.
-   */
-  EGRESS_CREDENTIAL_ALLOWLIST?: string | undefined;
-  EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST?: string | undefined;
-  EGRESS_PACKAGES_REDIRECT_ALLOWLIST?: string | undefined;
   EGRESS_PROXY_HOST?: string | undefined;
   EGRESS_PROXY_PORT?: string | undefined;
   /** Request body rooms in MiB, each over what the container's memory gives. */
@@ -64,8 +54,6 @@ export type EgressProxyConfig = {
   logFormat: LogFormat;
   logLevel: LogLevel;
   port: number;
-  /** Variables still set that this proxy reads no more, by name. */
-  removed: string[];
 };
 
 type EgressCredentialConfig = {
@@ -106,24 +94,6 @@ export function egressProxyConfigFromEnv(
       DEFAULT_PROXY_PORT,
       "EGRESS_PROXY_PORT",
     ),
-    removed: (
-      [
-        [
-          "EGRESS_CREDENTIAL_ALLOWLIST",
-          environment.EGRESS_CREDENTIAL_ALLOWLIST,
-        ],
-        [
-          "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-          environment.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST,
-        ],
-        [
-          "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-          environment.EGRESS_PACKAGES_REDIRECT_ALLOWLIST,
-        ],
-      ] as const
-    )
-      .filter(([, value]) => (value ?? "").trim() !== "")
-      .map(([name]) => name),
   };
 }
 

@@ -100,7 +100,6 @@ export const oneHiddenQuery = (client: ApiClient, id: string) =>
           params: { path: { id } },
         }),
       )) as HiddenConversationView,
-    retry: false,
   });
 
 /** What the caller may do to one conversation, and whether it is hidden. */
@@ -113,7 +112,6 @@ export const hidingQuery = (client: ApiClient, conversationId: string) =>
           params: { query: { conversation_id: conversationId } },
         }),
       )) as ConversationHidingResponse,
-    retry: false,
   });
 
 export function HiddenListCrumb() {
@@ -491,10 +489,72 @@ export const REFUSED = {
   channel_unknown: "hiddenConversations.refused.channel_unknown",
 } as const satisfies Record<HidingRefusalReason, MessageKey>;
 
+/** What it is now, where someone else was first. */
+const MOVED = {
+  shown: "hiddenConversations.movedShown",
+  hidden: "hiddenConversations.movedHidden",
+  delete_scheduled: "hiddenConversations.movedBooked",
+  deleting: "hiddenConversations.movedDeleted",
+  deleted: "hiddenConversations.movedDeleted",
+} as const satisfies Record<string, MessageKey>;
+
+/** Where what was asked for says more of it. */
+const MOVED_FOR = {
+  delete: {
+    ...MOVED,
+    delete_scheduled: "hiddenConversations.movedBookedByOther",
+  },
+  cancel: {
+    ...MOVED,
+    shown: "hiddenConversations.movedCancelled",
+    hidden: "hiddenConversations.movedCancelled",
+  },
+} as const satisfies Record<string, typeof MOVED | Record<string, MessageKey>>;
+
 /** What a change of a hidden conversation was refused for. */
-export const hiddenRefusalKey = (error: ApiError): MessageKey =>
-  reasonKey(error, REFUSED) ??
-  (hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code));
+export function hiddenRefusalKey(
+  error: ApiError,
+  asked?: keyof typeof MOVED_FOR,
+): MessageKey {
+  const reason = reasonKey(error, REFUSED);
+  if (reason) return reason;
+  if (!hasMoved(error)) return errorKey(error.code);
+  const words: Readonly<Record<string, MessageKey>> = asked
+    ? MOVED_FOR[asked]
+    : MOVED;
+  const state = (error.details as { state?: unknown } | null)?.state;
+  // A newer server can name a state these words lack.
+  return typeof state === "string" && Object.hasOwn(words, state)
+    ? (words[state] as MessageKey)
+    : "hiddenConversations.moved";
+}
+
+/**
+ * What becomes of one going to be deleted, past the time to cancel it, and of
+ * a cancelled one; `cancels`: the viewer may.
+ */
+export function bookedWords(
+  t: Translate,
+  row: Pick<HiddenConversationView, "unused" | "returns_when_cancelled">,
+  cancels: boolean,
+): string {
+  if (row.unused)
+    return [
+      t("hiddenConversations.bookedUnused"),
+      t("hiddenConversations.bookedUnusedUndo"),
+    ].join(" ");
+  if (cancels)
+    return t(
+      row.returns_when_cancelled
+        ? "hiddenConversations.bookedHintReturns"
+        : "hiddenConversations.bookedHint",
+    );
+  return t(
+    row.returns_when_cancelled
+      ? "hiddenConversations.bookedOwnerReturns"
+      : "hiddenConversations.bookedOwner",
+  );
+}
 
 /**
  * Hides a conversation where it stands: it is out of sight at once and a notice
@@ -571,7 +631,7 @@ export function useHide({
   });
 }
 
-/** When its words are deleted, and the way to where that is called off. */
+/** Until when its deletion can be cancelled, and the way to where that is done. */
 export function JustBooked({
   id,
   at,
@@ -787,7 +847,7 @@ export function UndoDeletionButton({
     },
     onError: (error) => {
       if (hasMoved(error))
-        notify(t(hiddenRefusalKey(error)), { tone: "error" });
+        notify(t(hiddenRefusalKey(error, "cancel")), { tone: "error" });
     },
     onSettled: () => void reread(),
   });

@@ -87,7 +87,6 @@ export function agentWorkspaceMcpQuery(client: ApiClient, agentId: string) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
 }
 

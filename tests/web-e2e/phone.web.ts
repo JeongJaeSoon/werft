@@ -23,8 +23,7 @@ import {
 /*
  * The console held in a hand: every screen measured at 390 and 360 wide in
  * the three languages, and its windows opened to see where they stand.
- * apps/web/src/phone-windows.test.ts names every window there is; this opens those
- * the demo's answers can reach.
+ * This opens the windows the demo's answers can reach.
  */
 
 const AGENT = "00000000-0000-4000-8000-000200000001";
@@ -214,10 +213,17 @@ function withOneOfEach(): typeof DEMO_FIXTURES {
 }
 
 const agentTab = (tab: string) => `/agents/${AGENT}?tab=${tab}`;
-/** Lists whose rows say all of it: why an address needs care, and what was asked of one. */
+/**
+ * Lists whose rows say all of it: why an address needs care, what was asked of
+ * one, and until when a deletion can be cancelled.
+ */
 const TALL_ROWS = new Set([
   agentTab("network"),
   agentTab("secrets#con-secret-log"),
+  "/sessions/cleanups",
+  "/sessions/hidden",
+  `/sessions/hidden/new?conversation=${HIDDEN}`,
+  `/sessions/hidden/new?conversation=${UNSEEN}`,
 ]);
 const settings = (screen: string) => `/settings/workspace/${screen}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";

@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { type AgentGitHub, GITHUB_MCP_FIXED_TOOLS } from "@werft-ai/contracts";
 import { verifyBuiltinMcpGrant } from "../../action/github/github-mcp-server.ts";
 import type { GitHubMcpSessionState } from "../../github/ports/github-mcp.ts";
+import { createBuiltinMcpEgress } from "./builtin-mcp-egress.ts";
 import {
-  createGitHubMcpEgress,
   GITHUB_MCP_UPSTREAM_PATH,
+  githubMcpEgress,
 } from "./github-mcp-egress.ts";
 
 const KEY = new Uint8Array(32).fill(3);
@@ -16,7 +17,6 @@ const settings: AgentGitHub = {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: true,
   },
   actions_allow: [],
@@ -45,17 +45,19 @@ const call = (tool: string | null, method: string | null = "tools/call") => ({
 });
 
 function egress(current: Partial<GitHubMcpSessionState> | null = {}) {
-  return createGitHubMcpEgress({
-    store: {
-      sessionState: async () =>
-        current === null ? null : { ...state, ...current },
-    },
-    grantKey: async () => KEY,
-    now: () => NOW,
-  });
+  return createBuiltinMcpEgress(
+    githubMcpEgress({
+      store: {
+        sessionState: async () =>
+          current === null ? null : { ...state, ...current },
+      },
+      grantKey: async () => KEY,
+      now: () => NOW,
+    }),
+  );
 }
 
-describe("createGitHubMcpEgress", () => {
+describe("the github MCP route's decision", () => {
   test("grants the authorizer's own route with a grant for the fenced session", async () => {
     const decision = await egress()(fenced, call("submit_review"));
     expect(decision.kind).toBe("granted");
