@@ -93,9 +93,8 @@ jobs:
     # release-auto.sh k8s-upgrade reads the pass by this name.
     name: ${{ matrix.from == 'none' && 'upgrade' || format('upgrade from {0}', matrix.from) }}
     runs-on: ubuntu-24.04
-    # Sessions are started all through an upgrade from a release and its rollback,
-    # on the one node the servers roll on, which comes close to 45.
-    timeout-minutes: 60
+    # The run with no release upgrades the chart many times and passes 30.
+    timeout-minutes: 45
     env:
       HELM_VERSION: v4.3.0
       HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
