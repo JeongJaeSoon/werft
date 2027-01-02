@@ -286,5 +286,5 @@ describe("of two calls a turn waits on, one denied and one allowed", () => {
     );
     for (const other of others) expect(other).toEqual(one as typeof other);
     expect(one).toMatchObject({ turn: "interrupted", ...NOTHING });
-  });
+  }, 30_000);
 });

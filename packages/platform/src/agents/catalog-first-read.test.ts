@@ -12,7 +12,7 @@ import {
   testConnection,
   testToolCatalogs,
 } from "../testing/catalog-fakes.ts";
-import { createAgentService } from "./agent-service.ts";
+import { createAgentService, resolveAgentRelease } from "./agent-service.ts";
 import type { AgentStore } from "./ports/agent-store.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -81,6 +81,47 @@ describe("an agent written before this process has read its catalog", () => {
     const made = await service.createRelease(owner, AGENT, release);
     expect(made.created).toBe(true);
     expect(made.settings.connection_id).toBe("conn-1");
+  });
+
+  test("starts a session on settings saved before, once the read brings their connection", async () => {
+    let saved: object = {};
+    const service = serviceOver(
+      {},
+      {
+        ...store,
+        insertRelease: async ({ release: made }: { release: object }) => {
+          saved = { ...made, label: "2026-10-11_09:00:00" };
+          return { outcome: "created", release: saved };
+        },
+      },
+    );
+    const { settings } = await service.createRelease(owner, AGENT, release);
+    const start = (catalog: Pick<SessionCatalog, "connections" | "ready">) =>
+      resolveAgentRelease(
+        {
+          store: { findRelease: async () => saved } as unknown as AgentStore,
+          catalog,
+        },
+        WORKSPACE,
+        settings.id,
+      );
+    const connections: SessionCatalog["connections"] = {};
+    const resolved = await start({
+      connections,
+      ready: async () => {
+        Object.assign(connections, whole.connections);
+      },
+    });
+    expect(resolved.connection_id).toBe("conn-1");
+
+    const late = new SessionServiceError("BACKEND_UNAVAILABLE", "not yet");
+    const starting = start({
+      connections: {},
+      ready: async () => {
+        throw late;
+      },
+    });
+    await expect(starting).rejects.toBe(late);
   });
 
   test("writes nothing when the read does not come, and says to try again", async () => {

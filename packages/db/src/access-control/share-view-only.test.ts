@@ -256,6 +256,13 @@ describe("[보안] whoever a session is shared with to view reads it and does no
     await share(id, { scope: "people", userIds, viewOnlyUserIds: userIds });
     await share(other, { scope: "people", userIds });
     expect(await doing(id, maker)).toEqual(goesOn("member"));
+    // Nor does a team of theirs that only views it keep them to that.
+    const team = await session();
+    const theirs = await newTeam(db, founder);
+    await joinTeam(db, founder, theirs, maker);
+    const teamIds = [theirs];
+    await share(team, { scope: "team", teamIds, viewOnlyTeamIds: teamIds });
+    expect(await doing(team, maker)).toEqual(goesOn("member"));
     const viewer = { userId: idOf(others.member), apiKeyId: null };
     expect([
       ...(await submittedSessionsInShare(db, workspaceId, [id, other], viewer)),
