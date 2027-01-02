@@ -1178,11 +1178,12 @@ describe("connectionsOf", () => {
     const connections = connectionsOf(changing, {
       numbered: ({ githubId }) => told.push(githubId),
     });
-    const ask = (githubId?: number) => {
-      changing.repositories = { app: { ...entry, githubId } };
+    const ask = (number?: number) => {
+      const known = number === undefined ? {} : { githubId: number };
+      changing.repositories = { app: { ...entry, ...known } };
       const connection = fixedOf(connections("app", "author"));
       if (connection === null) throw new Error("no connection");
-      return connection.credential({ ...repo, githubId }, READ, "session");
+      return connection.credential({ ...repo, ...known }, READ, "session");
     };
     expect((await ask()).fresh).toBe(true);
     const [number = 0] = told;
