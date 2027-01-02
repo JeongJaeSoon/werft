@@ -255,86 +255,94 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
       {listEmpty ? (
         <EmptyState title={t("teams.noMembers")} />
       ) : (
-        <div className="flex flex-col gap-3">
-          <ListToolbar
-            filter={
-              <SegmentedControl
-                aria-label={t("teams.filter.label")}
-                value={roleFilter}
-                onValueChange={(next) => setRoleFilter(next as TeamRoleFilter)}
-              >
-                <SegmentedControlItem value="all" count={countOf("all")}>
-                  {t("members.filter.all")}
-                </SegmentedControlItem>
-                {TEAM_ROLES.map((value) => (
-                  <SegmentedControlItem
-                    key={value}
-                    value={value}
-                    count={countOf(value)}
-                  >
-                    {t(TEAM_ROLE_LABEL[value])}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            }
-            search={{
-              ref: search,
-              type: "search",
-              "aria-label": searchLabel,
-              placeholder: searchLabel,
-              maxLength: SEARCH_MAX,
-              value: query,
-              onChange: (event) => setQuery(event.target.value),
-            }}
-          />
-          {changes && choosable.length > 0 ? (
-            <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
-              <Field orientation="horizontal" className="w-auto">
-                <Checkbox
-                  checked={
-                    picked.length === 0
-                      ? false
-                      : picked.length === choosable.length
-                        ? true
-                        : "indeterminate"
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <ListToolbar
+              filter={
+                <SegmentedControl
+                  aria-label={t("teams.filter.label")}
+                  value={roleFilter}
+                  onValueChange={(next) =>
+                    setRoleFilter(next as TeamRoleFilter)
                   }
-                  onCheckedChange={(on) => choose(choosable, on === true)}
-                />
-                <FieldLabel>
-                  {/* As wide as before a choice, so the buttons stay. */}
-                  <span
-                    data-label={t("teams.chooseAll")}
-                    className="inline-grid before:invisible before:h-0 before:content-[attr(data-label)]"
-                  >
-                    {picked.length === 0
-                      ? t("teams.chooseAll")
-                      : t("teams.chosen", { count: picked.length })}
-                  </span>
-                </FieldLabel>
-              </Field>
-              {/* There before anyone is chosen: on a phone they take a line. */}
-              {TEAM_ROLES.map((to) => {
-                const members = picked.filter((member) => member.role !== to);
-                return (
-                  <Button
-                    key={to}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-disabled={
-                      members.length === 0 || apply.isPending || undefined
+                >
+                  <SegmentedControlItem value="all" count={countOf("all")}>
+                    {t("members.filter.all")}
+                  </SegmentedControlItem>
+                  {TEAM_ROLES.map((value) => (
+                    <SegmentedControlItem
+                      key={value}
+                      value={value}
+                      count={countOf(value)}
+                    >
+                      {t(TEAM_ROLE_LABEL[value])}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+              }
+              search={{
+                ref: search,
+                type: "search",
+                "aria-label": searchLabel,
+                placeholder: searchLabel,
+                maxLength: SEARCH_MAX,
+                value: query,
+                onChange: (event) => setQuery(event.target.value),
+              }}
+            />
+            {changes && choosable.length > 0 ? (
+              <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 max-md:gap-x-2">
+                <Field
+                  orientation="horizontal"
+                  className="w-auto max-md:basis-full"
+                >
+                  <Checkbox
+                    checked={
+                      picked.length === 0
+                        ? false
+                        : picked.length === choosable.length
+                          ? true
+                          : "indeterminate"
                     }
-                    onClick={() => {
-                      if (members.length > 0 && !apply.isPending)
-                        ask({ members, to });
-                    }}
-                  >
-                    {t(ROLE_ACTION[to])}
-                  </Button>
-                );
-              })}
-            </div>
-          ) : null}
+                    onCheckedChange={(on) => choose(choosable, on === true)}
+                  />
+                  <FieldLabel>
+                    {/* As wide as before a choice, so the buttons stay. */}
+                    <span
+                      data-label={t("teams.chooseAll")}
+                      className="inline-grid before:invisible before:h-0 before:content-[attr(data-label)]"
+                    >
+                      {picked.length === 0
+                        ? t("teams.chooseAll")
+                        : t("teams.chosen", { count: picked.length })}
+                    </span>
+                  </FieldLabel>
+                </Field>
+                {/* There before anyone is chosen: on a phone they take a line. */}
+                {TEAM_ROLES.map((to) => {
+                  const members = picked.filter((member) => member.role !== to);
+                  return (
+                    <Button
+                      key={to}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="max-md:flex-1"
+                      aria-disabled={
+                        members.length === 0 || apply.isPending || undefined
+                      }
+                      onClick={() => {
+                        if (members.length > 0 && !apply.isPending)
+                          ask({ members, to });
+                      }}
+                    >
+                      {t(ROLE_ACTION[to])}
+                    </Button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
           {shown.length === 0 ? (
             found.length === 0 ? (
               <EmptyState

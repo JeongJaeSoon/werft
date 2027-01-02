@@ -261,22 +261,32 @@ export function DetailPanel({
   useEffect(() => {
     setDrawer(drawer);
   }, [drawer, setDrawer]);
-  if (root.page && tablet)
+  // A conversation's panel brings its own tabs, so its sheet heads with the
+  // close button alone.
+  const sheet = (
+    <SheetContent
+      title={label}
+      closeLabel={closeLabel}
+      side={drawer ? "right" : "bottom"}
+      phone="page"
+      showTitle={!chat}
+    >
+      {children}
+    </SheetContent>
+  );
+  if (root.inPlace)
     return (
-      <>
-        {root.inPlace ? (
-          <PanelPageContext.Provider value={{ close: root.close }}>
-            <section
-              data-slot="detail-panel-page"
-              aria-label={label}
-              className="min-w-0"
-            >
-              {children}
-            </section>
-          </PanelPageContext.Provider>
-        ) : null}
-      </>
+      <PanelPageContext.Provider value={{ close: root.close }}>
+        <section
+          data-slot="detail-panel-page"
+          aria-label={label}
+          className="min-w-0"
+        >
+          {children}
+        </section>
+      </PanelPageContext.Provider>
     );
+  if (root.page) return sheet;
   return (
     <>
       {/* One copy of the contents at a time, so what is typed in them is not
@@ -286,11 +296,9 @@ export function DetailPanel({
         data-slot="detail-panel"
         aria-label={label}
         className={cn(
-          root.page
-            ? "hidden"
-            : reading
-              ? "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-card px-4 pt-4 pb-4 shadow-card @min-[70rem]:block"
-              : "werft-side hidden talk-beside:block",
+          reading
+            ? "sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card bg-card px-4 pt-4 pb-4 shadow-card @min-[70rem]:block"
+            : "werft-side hidden talk-beside:block",
           className,
         )}
         data-reading={reading ? "" : undefined}
@@ -309,16 +317,7 @@ export function DetailPanel({
           </div>
         )}
       </aside>
-      {/* A conversation's panel brings its own tabs, so its sheet heads with the close button alone. */}
-      <SheetContent
-        title={label}
-        closeLabel={closeLabel}
-        side={drawer ? "right" : "bottom"}
-        phone="page"
-        showTitle={!chat}
-      >
-        {children}
-      </SheetContent>
+      {sheet}
     </>
   );
 }

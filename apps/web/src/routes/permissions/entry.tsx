@@ -25,11 +25,11 @@ import {
   TableHeader,
   TableRow,
   Text,
-  useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { LockedNote } from "../../components/locked-note.tsx";
+import { PanelTitle } from "../../components/panel-title.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { actionName, EFFECT, entryName, type Matrix } from "./names.tsx";
 
@@ -39,7 +39,7 @@ export interface EditProps {
   readonly update: (next: PermissionPolicy) => void;
 }
 
-/** The picked entry; `open` asks for its sheet where there is no column. */
+/** The picked entry; `open` shows it in the list's place, or in a sheet. */
 export interface Pick {
   readonly id?: string | undefined;
   readonly open: boolean;
@@ -60,7 +60,7 @@ interface EntryHead {
   readonly ratio: number;
 }
 
-/** A list with the picked entry beside it, or in a sheet. */
+/** A list, and in its place or in a sheet the entry picked from it. */
 export function EntrySplit({
   label,
   list,
@@ -78,6 +78,7 @@ export function EntrySplit({
   const { t } = useI18n();
   return (
     <DetailPanelRoot
+      page
       open={picked.open && !!children}
       onOpenChange={(open) => onPick({ ...picked, open })}
     >
@@ -97,28 +98,21 @@ export function EntrySplit({
 
 /** Entries by name; pressing one picks it. */
 export function EntryTable({
-  framed = true,
   label,
   heads,
   rows,
-  picked,
   onPick,
   wrap = false,
 }: {
   /** The words after the name take a second line instead of being cut. */
   readonly wrap?: boolean;
-  /** Off where the list is what the page is about. */
-  readonly framed?: boolean;
   readonly label: string;
   readonly heads: readonly EntryHead[];
   readonly rows: readonly EntryRow[];
-  readonly picked: Pick;
   readonly onPick: (next: Pick) => void;
 }) {
-  // The pick is marked only where the column shows what it holds.
-  const column = useDetailPanelColumn();
   return (
-    <TableContainer label={label} framed={framed}>
+    <TableContainer label={label}>
       <Table aria-label={label} stackOnPhone>
         <TableHeader>
           <TableRow>
@@ -133,14 +127,10 @@ export function EntryTable({
           {rows.map((row) => (
             <TableRow
               key={row.key}
-              aria-current={
-                column && row.key === picked.id ? "true" : undefined
-              }
-              selected={row.key === picked.id}
               className="cursor-pointer"
               onClick={(event) => {
                 onPick({ id: row.key, open: true });
-                // The sheet hands the keyboard back to what held it.
+                // What opens hands the keyboard back to what held it.
                 event.currentTarget.querySelector("button")?.focus();
               }}
             >
@@ -327,9 +317,5 @@ export function Back({
 
 /** The picked entry's name over its editor. */
 export function EntryTitle({ children }: { readonly children: ReactNode }) {
-  return (
-    <h2 className="m-0 min-w-0 font-semibold text-body [overflow-wrap:anywhere]">
-      {children}
-    </h2>
-  );
+  return <PanelTitle under="menu.roles">{children}</PanelTitle>;
 }

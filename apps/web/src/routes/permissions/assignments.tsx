@@ -262,7 +262,6 @@ export function Assignments({
             )
           ) : (
             <EntryTable
-              framed={false}
               label={t(words.name)}
               heads={[
                 { name: t(words.head), ratio: 2 },
@@ -297,7 +296,6 @@ export function Assignments({
                   exceptionsText(t, entry.permissions),
                 ],
               }))}
-              picked={shownPick}
               onPick={onPick}
             />
           )

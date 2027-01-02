@@ -11,12 +11,9 @@ import {
   ConfirmDialog,
   formatTimestamp,
   RefusalNote,
-  RowLines,
   RowList,
-  RowListItem,
   Section,
-  SegmentedControl,
-  SegmentedControlItem,
+  SettingRow,
   StatusText,
   Table,
   TableBody,
@@ -165,52 +162,31 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
       )}
       <div className={SECTION_BODY}>
         <RowList variant="joined" aria-label={title}>
-          <RowListItem>
-            <RowLines className="basis-auto wrap-anywhere">
-              <Text as="span" weight="medium">
-                {t("agent.docker.use")}
-              </Text>
-              <StatusText
-                status={enabled ? "done" : "idle"}
-                className="whitespace-normal"
-              >
-                {summary}
-              </StatusText>
-              {!available ? (
-                <Text as="span" variant="sub">
-                  {t("agent.docker.unavailable")}
-                </Text>
-              ) : null}
-              {names && !enabled ? (
-                <Text as="span" variant="sub">
-                  {t("agent.docker.requested", { names })}
-                </Text>
-              ) : null}
-            </RowLines>
-            <SegmentedControl
-              aria-label={title}
-              value={policy}
-              onValueChange={(next) => {
+          <SettingRow
+            title={t("agent.docker.use")}
+            description={[
+              summary,
+              available ? null : t("agent.docker.unavailable"),
+              names && !enabled ? t("agent.docker.requested", { names }) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            choice={{
+              side: true,
+              value: policy,
+              options: [
+                { value: "repository", label: t("agent.docker.repository") },
+                { value: "blocked", label: t("agent.docker.blocked") },
+              ],
+              onChange: (next) => {
                 if (next === policy) return;
                 if (next === "blocked") setConfirming(true);
-                else if (next === "repository") save.mutate(next);
-              }}
-            >
-              {(["repository", "blocked"] as const).map((value) => (
-                <SegmentedControlItem
-                  key={value}
-                  value={value}
-                  disabled={!manages || save.isPending}
-                >
-                  {t(
-                    value === "blocked"
-                      ? "agent.docker.blocked"
-                      : "agent.docker.repository",
-                  )}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </RowListItem>
+                else save.mutate("repository");
+              },
+              disabled: !manages,
+              busy: save.isPending,
+            }}
+          />
         </RowList>
         <RefusalNote>
           {save.error ? agentRefusal(t, save.error, role) : null}

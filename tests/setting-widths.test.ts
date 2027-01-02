@@ -55,6 +55,10 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: "a list's filter",
   },
+  "apps/web/src/routes/team-members.tsx": {
+    count: 1,
+    why: "the checkbox that picks everyone shown, on a phone a line over its buttons",
+  },
 };
 
 const files = (

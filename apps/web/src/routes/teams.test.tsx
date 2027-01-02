@@ -467,7 +467,7 @@ describe("팀 화면", () => {
     ).toBe(true);
   });
 
-  test("팀 표의 행을 누르면 옆에 그 팀이 보이고, 거기서 팀 설정을 연다", async () => {
+  test("팀을 바꿀 수 있는 사람이 팀 표의 행을 누르면 팀 설정이 열린다", async () => {
     const server = teamServer({
       members: [
         {
@@ -489,9 +489,6 @@ describe("팀 화면", () => {
         selector: "td",
       }),
     );
-    const panel = screen.getByRole("complementary", { name: "팀 정보" });
-    await within(panel).findByText("Mate");
-    await user.click(within(panel).getByRole("link", { name: "팀 설정" }));
     await screen.findByRole("table", { name: "팀에 있는 사람" });
     expect(history.location.pathname).toBe(`/teams/${TEAM_ID}`);
   });
@@ -500,7 +497,7 @@ describe("팀 화면", () => {
     const server = teamServer();
     const { api } = renderAt("/teams", server.routes);
     const link = await screen.findByRole("link", { name: "결제팀" });
-    expect(link.getAttribute("href")).toBe(`/teams?team=${TEAM_ID}`);
+    expect(link.getAttribute("href")).toBe(`/teams/${TEAM_ID}`);
     // Same table as 멤버: a header row, and one link per row.
     const table = screen.getByRole("table", { name: "모든 팀" });
     expect(

@@ -79,6 +79,7 @@ describe("the team page's head", () => {
       });
     const member = renderAt("/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/my-teams": mine,
     });
     expect(await screen.findByText(/오너: Ada, 이름 없음/)).toBeDefined();
@@ -313,9 +314,9 @@ describe("the team page", () => {
       "1",
       "—이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 오너에게만 보입니다.",
     ]);
-    const panel = screen.getByRole("complementary", { name: "팀 정보" });
+    const panel = screen.getByRole("region", { name: "팀 정보" });
     expect(said(panel)).toBe(
-      "문서 팀멤버 1이서준담당 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 오너에게만 보입니다.",
+      "팀문서 팀멤버 1이서준담당 에이전트이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 오너에게만 보입니다.",
     );
     expect(within(panel).queryByRole("link", { name: "팀 설정" })).toBeNull();
     const page = document.body.textContent ?? "";
@@ -326,7 +327,7 @@ describe("the team page", () => {
 
   test("my team's detail names its people, the team managers, me, and its agents with their state", async () => {
     open(`/teams?team=${platform.id}`);
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     await within(panel).findByText("박하린");
     const people = [...panel.querySelectorAll("ul")][0] as HTMLElement;
     expect([...people.querySelectorAll("li")].map(said)).toEqual([
@@ -368,7 +369,7 @@ describe("the team page", () => {
       "GET /v1/agents": () => apiError(500, "INTERNAL", "down"),
       [`GET /v1/teams/${platform.id}`]: () => json(200, DETAILS[platform.id]),
     });
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     await within(panel).findByRole("button", { name: "다시 시도" });
     expect(cells(await rowOf("플랫폼 팀"))[3]).toBe("");
     expect(within(panel).queryByText("맡은 에이전트가 없습니다.")).toBeNull();
@@ -406,9 +407,6 @@ describe("the team page", () => {
     expect(screen.queryByRole("table") === null).toBe(true);
     expect(screen.getAllByText("불러오는 중입니다").length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "플랫폼 팀" })).toBeNull();
-    expect(
-      screen.queryByText("팀을 고르면 멤버와 맡은 에이전트가 보입니다."),
-    ).toBeNull();
   });
 
   describe("more teams than one page holds", () => {
@@ -514,6 +512,7 @@ describe("the team page", () => {
       const HIDDEN =
         "이 팀이 맡은 에이전트는 그 팀 사람, 그 에이전트의 관리자, 오너에게만 보입니다.";
       expect(await agentsOf("나 01 팀")).toBe(`—${HIDDEN}`);
+      await user.click(await rowOf("나 01 팀"));
       await screen.findByText(HIDDEN, { selector: "p" });
       expect(screen.queryByText("남의 에이전트")).toBeNull();
       // By name then, mine among them and still marked as mine.
@@ -537,19 +536,11 @@ describe("the team page", () => {
       });
     });
 
-    test("the list, the panel beside it and the team's settings count the same agents", async () => {
+    test("the list and the team's settings, which a press opens for whoever may change it, count the same agents", async () => {
       openMany(me());
       await waitFor(async () => expect(await agentsOf("하 팀")).toBe("1"));
       const user = await setupUser();
       await user.click(await rowOf("하 팀"));
-      await waitFor(() =>
-        expect(
-          screen
-            .getAllByRole("heading", { name: /^담당 에이전트/ })
-            .map((heading) => heading.textContent),
-        ).toEqual(["담당 에이전트 1"]),
-      );
-      await user.click(screen.getByRole("link", { name: "팀 설정" }));
       const held = await screen.findByRole("table", { name: "담당 에이전트" });
       within(held).getByRole("link", { name: "일하는 에이전트" });
       const settings = screen
@@ -564,7 +555,7 @@ describe("the team page", () => {
     });
   });
 
-  test("a team named in the address opens as a sheet where there is no column", () =>
+  test("a team named in the address opens as a sheet on a phone", () =>
     atWidth(400, async () => {
       open(`/teams?team=${platform.id}`);
       expect(await screen.findByRole("dialog")).toBeDefined();
@@ -578,52 +569,48 @@ describe("the team page", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     }));
 
-  test("where there is no column a pressed row opens its sheet, and no row reads as picked", () =>
-    atWidth(400, async () => {
-      open("/teams");
-      const link = await screen.findByRole("link", { name: "플랫폼 팀" });
+  test("a team someone may not change opens in the list's place, and the way back leads to the list", () =>
+    atWidth(1200, async () => {
+      const { history } = open("/teams");
+      const link = await screen.findByRole("link", { name: "고객지원 팀" });
+      // A new-tab press on a name does not move this page.
+      fireEvent.click(link, { metaKey: true });
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(document.querySelector("tr[aria-current]")).toBeNull();
+      expect(history.location.search).toBe("");
       const user = await setupUser();
       await user.click(link);
-      const sheet = await screen.findByRole("dialog");
-      await within(sheet).findByText("박하린");
-      await user.click(within(sheet).getByRole("button", { name: "닫기" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      expect(document.querySelector("tr[aria-current]")).toBeNull();
+      const page = await screen.findByRole("region", { name: "팀 정보" });
+      expect(document.activeElement?.textContent).toBe("고객지원 팀");
+      await within(page).findByText("한지우");
+      await user.click(within(page).getByRole("button", { name: "팀" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("region", { name: "팀 정보" }) === null).toBe(
+          true,
+        ),
+      );
     }));
 
-  test("beside the column the picked team's row alone is marked and painted", () =>
-    atWidth(1200, async () => {
-      const { history } = open(`/teams?team=${platform.id}`);
-      const picked = await rowOf("플랫폼 팀");
-      await waitFor(() =>
-        expect(picked.getAttribute("aria-current")).toBe("true"),
-      );
-      expect(picked.getAttribute("data-selected")).toBe("true");
-      const other = await rowOf("문서 팀");
-      expect(other.getAttribute("aria-current")).toBeNull();
-      expect(other.getAttribute("data-selected")).toBeNull();
-      // A new-tab press on another name does not move this page.
-      fireEvent.click(screen.getByRole("link", { name: "문서 팀" }), {
-        metaKey: true,
-      });
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(history.location.search).toBe(`?team=${platform.id}`);
-    }));
+  test("a team its manager presses opens its settings at once", async () => {
+    const { history } = open("/teams");
+    const link = await screen.findByRole("link", { name: "플랫폼 팀" });
+    expect(link.getAttribute("href")).toBe(`/teams/${platform.id}`);
+    await (await setupUser()).click(link);
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/teams/${platform.id}`),
+    );
+  });
 
   test("a press anywhere on a row opens it, and closing hands the keyboard to its name", () =>
     atWidth(400, async () => {
       const { history } = open("/teams");
-      const link = await screen.findByRole("link", { name: "플랫폼 팀" });
+      const link = await screen.findByRole("link", { name: "고객지원 팀" });
       const user = await setupUser();
       await user.click(
-        (await rowOf("플랫폼 팀")).querySelectorAll("td")[2] as HTMLElement,
+        (await rowOf("고객지원 팀")).querySelectorAll("td")[2] as HTMLElement,
       );
       const sheet = await screen.findByRole("dialog");
-      await within(sheet).findByText("박하린");
-      expect(history.location.search).toBe(`?team=${platform.id}`);
+      await within(sheet).findByText("한지우");
+      expect(history.location.search).toBe(`?team=${support.id}`);
       await user.click(within(sheet).getByRole("button", { name: "닫기" }));
       await waitFor(() => expect(document.activeElement).toBe(link));
     }));
@@ -636,7 +623,7 @@ describe("the team page", () => {
       "GET /v1/agents": () => new Promise<Response>(() => {}),
       [`GET /v1/teams/${platform.id}`]: () => new Promise<Response>(() => {}),
     });
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     await waitFor(() =>
       expect(within(panel).getAllByRole("status")).toHaveLength(2),
     );
@@ -658,7 +645,7 @@ describe("the team page", () => {
           ? apiError(500, "INTERNAL", "down")
           : json(200, DETAILS[platform.id]),
     });
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     const retry = await within(panel).findByRole("button", {
       name: "다시 시도",
     });
@@ -687,14 +674,14 @@ describe("the team page", () => {
           ],
         }),
     });
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     await within(panel).findByText("김도현");
     expect(within(panel).queryByText("한지우")).toBeNull();
   });
 
   test("whoever manages teams sees another team's agents", async () => {
     open(`/teams?team=${docs.id}`, me());
-    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const panel = await screen.findByRole("region", { name: "팀 정보" });
     await within(panel).findByRole("link", { name: "정산 도우미" });
     expect(
       within(panel).getByRole("link", { name: "문서 지기" }),

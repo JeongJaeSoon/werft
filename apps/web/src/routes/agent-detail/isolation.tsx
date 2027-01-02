@@ -8,12 +8,15 @@ import {
   FieldContent,
   FieldDescription,
   FieldLabel,
+  PHONE_QUERY,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
   RowList,
   RowListItem,
   Section,
+  SettingRow,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import {
@@ -154,44 +157,72 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
   });
   const title = t("agent.isolation.title");
   const refusal = save.error ? reasonKey(save.error, REFUSALS) : null;
+  const phone = useMediaQuery(PHONE_QUERY, false);
+  const levels = LEVELS.map((level) => {
+    const refused = refusalOf(detail, level);
+    const hint = hintOf(detail, level);
+    return {
+      level,
+      // The level the agent already has is never refused.
+      disabled: refused !== undefined && level !== current,
+      says: (
+        <>
+          {hint ? t(hint) : null}
+          {refused ? (
+            <span className="block">{t(REFUSALS[refused])}</span>
+          ) : null}
+        </>
+      ),
+    };
+  });
+  const pick = (value: string) => {
+    const next = value as SecurityLevel;
+    if (lowers(current, next)) setLowering(next);
+    else save.mutate({ level: next });
+  };
   return (
     <Section title={title} description={t("agent.isolation.description")}>
       <div className={SECTION_BODY}>
-        <RadioGroup
-          aria-label={title}
-          value={current}
-          disabled={!manages || save.isPending}
-          onValueChange={(value) => {
-            const next = value as SecurityLevel;
-            if (lowers(current, next)) setLowering(next);
-            else save.mutate({ level: next });
-          }}
-        >
+        {phone ? (
           <RowList variant="joined">
-            {LEVELS.map((level) => {
-              const refused = refusalOf(detail, level);
-              const hint = hintOf(detail, level);
-              // The level the agent already has is never refused.
-              const disabled = refused !== undefined && level !== current;
-              return (
+            <SettingRow
+              title={t("agent.docker.column.level")}
+              choice={{
+                value: current,
+                options: levels.map(({ level, says, disabled }) => ({
+                  value: level,
+                  label: t(WORDS[level].name),
+                  hint: says,
+                  disabled,
+                })),
+                onChange: pick,
+                disabled: !manages,
+                busy: save.isPending,
+              }}
+            />
+          </RowList>
+        ) : (
+          <RadioGroup
+            aria-label={title}
+            value={current}
+            disabled={!manages || save.isPending}
+            onValueChange={pick}
+          >
+            <RowList variant="joined">
+              {levels.map(({ level, says, disabled }) => (
                 <RowListItem key={level} className="max-lg:pt-3">
                   <Field orientation="horizontal" data-disabled={disabled}>
                     <RadioGroupItem value={level} disabled={disabled} />
                     <FieldContent className="gap-1">
                       <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
-                      <FieldDescription>
-                        {hint ? t(hint) : null}
-                        {refused ? (
-                          <span className="block">{t(REFUSALS[refused])}</span>
-                        ) : null}
-                      </FieldDescription>
+                      <FieldDescription>{says}</FieldDescription>
                     </FieldContent>
                   </Field>
                 </RowListItem>
-              );
-            })}
-          </RowList>
-        </RadioGroup>
+              ))}
+            </RowList>
+          </RadioGroup>
+        )}
         <RefusalNote>
           {refusal
             ? t(refusal)

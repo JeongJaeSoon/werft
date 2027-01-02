@@ -133,7 +133,6 @@ export const teamsKo = {
     "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
   "teams.directory.admins": "오너: {names}",
   "teams.directory.settings": "팀 설정",
-  "teams.directory.pick": "팀을 고르면 멤버와 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
   "teams.directory.agentCount": "담당 에이전트 {count}",
   "teams.directory.close": "닫기",
@@ -279,8 +278,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "Owners create teams. Owners and a team's own managers add or remove its people.",
   "teams.directory.admins": "Owners: {names}",
   "teams.directory.settings": "Team settings",
-  "teams.directory.pick":
-    "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
   "teams.directory.agentCount": "Managed agents: {count}",
   "teams.directory.close": "Close",
@@ -428,8 +425,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "チームはオーナーが作成します。人の追加・削除は、オーナーとそのチームのチーム管理者が行います。",
   "teams.directory.admins": "オーナー: {names}",
   "teams.directory.settings": "チームの設定",
-  "teams.directory.pick":
-    "チームを選ぶと、メンバーと担当エージェントが表示されます。",
   "teams.directory.detailLabel": "チーム情報",
   "teams.directory.agentCount": "担当エージェント {count}",
   "teams.directory.close": "閉じる",

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueries, useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -17,7 +17,6 @@ import {
   DetailPanelRoot,
   EmptyState,
   FilterBar,
-  Heading,
   Page,
   SearchInput,
   Skeleton,
@@ -30,7 +29,6 @@ import {
   TableHeader,
   TableRow,
   Text,
-  useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
@@ -55,6 +53,7 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { PanelTitle } from "../components/panel-title.tsx";
 import { isPlainClick } from "../components/row-link.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { managerNames, TeamManagers } from "../components/team-managers.tsx";
@@ -97,23 +96,46 @@ export function TeamDirectoryScreen() {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  // A team named in the address (from the account menu) opens where there is
-  // no column for it; the panel root drops the ask where there is.
-  const opened = useOpened("team", true);
-  const { teams, listed, above, mine, agents, managesTeams, rows, named } =
-    useTeamDirectory(useSearchTerm(query), opened.id);
+  const opened = useOpened("team", "open");
+  const navigate = useNavigate();
+  const {
+    teams,
+    listed,
+    above,
+    mine,
+    agents,
+    managesTeams,
+    rows,
+    named: picked,
+  } = useTeamDirectory(useSearchTerm(query), opened.id);
   const failed = mine.isError
     ? mine
     : teams.isError && listed.items.length === 0
       ? teams
       : null;
-  // Unpicked, the panel shows the first row: my first team when I have one.
-  const picked = named ?? rows[0];
   const find = (next: string) => {
     setQuery(next);
     if (listed.start > 1) listed.goTo(1, { replace: true });
   };
   const none = teams.isSuccess && mine.isSuccess && rows.length === 0;
+  // The team's settings hold all its details do, so they open at once.
+  const changes = (row: Row) => managesTeams || manages({ role: row.myRole });
+  const note = managesTeams ? (
+    <Text as="p" variant="meta">
+      {t("teams.membersHint")}
+    </Text>
+  ) : (
+    <Text as="p" variant="meta">
+      {t("teams.directory.adminNote")}
+      {mine.data?.owners?.length
+        ? ` ${t("teams.directory.admins", {
+            names: mine.data.owners
+              .map((admin) => admin.display_name ?? t("teams.directory.noName"))
+              .join(", "),
+          })}`
+        : null}
+    </Text>
+  );
   return (
     <Page
       title={t("menu.teams")}
@@ -123,10 +145,14 @@ export function TeamDirectoryScreen() {
       {failed ? (
         <LoadFailure error={failed.error} onRetry={() => failed.refetch()} />
       ) : none && query.trim() === "" && !listed.busy ? (
-        <EmptyState framed title={t("teams.empty")} />
+        <>
+          <EmptyState framed title={t("teams.empty")} />
+          {note}
+        </>
       ) : (
         <DetailPanelRoot
-          open={opened.open && picked?.id === opened.id}
+          page
+          open={opened.open && !!picked}
           onOpenChange={opened.setOpen}
         >
           <DetailLayout>
@@ -166,8 +192,15 @@ export function TeamDirectoryScreen() {
                   {rows.length > 0 ? (
                     <TeamTable
                       rows={rows}
-                      pickedId={picked?.id}
-                      onPick={opened.show}
+                      changes={changes}
+                      onPick={(row) => {
+                        if (changes(row))
+                          void navigate({
+                            to: "/teams/$teamId",
+                            params: { teamId: row.id },
+                          });
+                        else opened.show(row.id);
+                      }}
                     />
                   ) : (
                     <Skeleton lines={3} label={t("status.loading.title")} />
@@ -176,42 +209,16 @@ export function TeamDirectoryScreen() {
                   <ListPagination list={listed} lead={above} />
                 </ListFrame>
               )}
+              {note}
             </div>
             <DetailPanel
               label={t("teams.directory.detailLabel")}
               closeLabel={t("teams.directory.close")}
             >
-              {picked ? (
-                <TeamDetail row={picked} agentsRead={agents} />
-              ) : (
-                <Text as="p" variant="meta">
-                  {teams.isPending || mine.isPending
-                    ? null
-                    : t("teams.directory.pick")}
-                </Text>
-              )}
+              {picked ? <TeamDetail row={picked} agentsRead={agents} /> : null}
             </DetailPanel>
           </DetailLayout>
         </DetailPanelRoot>
-      )}
-      {managesTeams ? (
-        <Text as="p" variant="meta">
-          {t("teams.membersHint")}
-        </Text>
-      ) : (
-        <Text as="p" variant="meta">
-          {t("teams.directory.adminNote")}
-          {mine.data?.owners?.length
-            ? ` ${t("teams.directory.admins", {
-                names: mine.data.owners
-                  .map(
-                    (admin) =>
-                      admin.display_name ?? t("teams.directory.noName"),
-                  )
-                  .join(", "),
-              })}`
-            : null}
-        </Text>
       )}
     </Page>
   );
@@ -221,16 +228,15 @@ type Row = ReturnType<typeof useTeamDirectory>["rows"][number];
 
 function TeamTable({
   rows,
-  pickedId,
+  changes,
   onPick,
 }: {
   readonly rows: readonly Row[];
-  readonly pickedId: string | undefined;
-  readonly onPick: (id: string) => void;
+  /** Whether the reader may change the team. */
+  readonly changes: (row: Row) => boolean;
+  readonly onPick: (row: Row) => void;
 }) {
   const { t } = useI18n();
-  // The pick is marked only where the column shows what it holds.
-  const column = useDetailPanelColumn();
   return (
     <TableContainer label={t("teams.directory.listLabel")}>
       <Table stackOnPhone aria-label={t("teams.directory.listLabel")}>
@@ -254,12 +260,10 @@ function TeamTable({
           {rows.map((row) => (
             <TableRow
               key={row.id}
-              aria-current={column && row.id === pickedId ? "true" : undefined}
-              selected={row.id === pickedId}
               className="cursor-pointer"
               onClick={(event) => {
-                onPick(row.id);
-                // The sheet hands the keyboard back to what held it.
+                onPick(row);
+                // What opens hands the keyboard back to what held it.
                 event.currentTarget.querySelector("a")?.focus();
               }}
             >
@@ -284,14 +288,15 @@ function TeamTable({
               >
                 <span className="inline-flex max-w-full items-center gap-2">
                   <RouterLink
-                    to="/teams"
-                    search={{ team: row.id }}
+                    {...(changes(row)
+                      ? { to: "/teams/$teamId", params: { teamId: row.id } }
+                      : { to: "/teams", search: { team: row.id } })}
                     // A new-tab press must not move this page too.
                     onClick={(event) => {
                       event.stopPropagation();
                       if (!isPlainClick(event)) return;
                       event.preventDefault();
-                      onPick(row.id);
+                      onPick(row);
                     }}
                     className="truncate font-medium text-foreground"
                   >
@@ -362,12 +367,12 @@ function TeamDetail({
   return (
     <div className="grid gap-4">
       <div className="grid gap-1">
-        <div className="flex items-center gap-2">
-          <Heading level={2} className="min-w-0 [overflow-wrap:anywhere]">
-            {row.name}
-          </Heading>
-          {row.myRole ? <Badge>{t("teams.directory.mine")}</Badge> : null}
-        </div>
+        <PanelTitle
+          under="menu.teams"
+          aside={row.myRole ? <Badge>{t("teams.directory.mine")}</Badge> : null}
+        >
+          {row.name}
+        </PanelTitle>
         {row.myRole ? (
           <Text as="p" variant="meta">
             {t("teams.directory.myRole", {
@@ -500,7 +505,7 @@ type TeamFacts = Pick<
   "id" | "name" | "member_count" | "managers"
 >;
 
-const manages = (person: GetTeamResponse["members"][number]) =>
+const manages = (person: { readonly role: TeamMemberRole | null }) =>
   person.role === "manager";
 
 function factsOf({
