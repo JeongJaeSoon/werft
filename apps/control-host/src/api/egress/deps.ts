@@ -47,7 +47,8 @@ export type EgressAuthorizerDeps = {
       request: { method: string; target: string };
     }): ReturnType<WorkerGateway["authorizeObjectAccess"]>;
   } & Partial<
-      // an older API does. // Absent, a report of an MCP server's refusal or its tools answers 404 as
+      // Absent, a report of an MCP server's refusal or its tools answers 404
+      // as an older API does.
       Pick<WorkerGateway, "recordMcpServerRefusal" | "recordMcpToolList">
     >;
   logger: StructuredLogger;

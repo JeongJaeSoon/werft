@@ -25,6 +25,7 @@ let base: string;
 let proxy: Server;
 let bindStatus: number;
 let upstream: GitHttpServer;
+let bare: string;
 let commit: string;
 let commands: string[];
 /** What the server closed: `/fetched` ends the repository for the token. */
@@ -78,7 +79,7 @@ beforeEach(async () => {
       });
     },
   });
-  const bare = await createServedRepository(upstream, "repository/", {
+  bare = await createServedRepository(upstream, "repository/", {
     ".gitignore": "out/\n",
     "README.md": "read by the server",
   });
@@ -134,6 +135,23 @@ describe("preparing a repository", () => {
     const [[path, bytes]] = [...stored] as [[string, Uint8Array]];
     expect(path).toEndWith(`/${KEY}`);
     expect(made?.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+  });
+
+  test("runs them on the commit the server named, wherever the branch is now", async () => {
+    const identity = [
+      "-c",
+      "user.name=a",
+      "-c",
+      "user.email=a@example.invalid",
+    ];
+    const since = await runTestGit(
+      [...identity, "commit-tree", "main^{tree}", "-p", "main", "-m", "since"],
+      bare,
+    );
+    await runTestGit(["update-ref", "refs/heads/main", since.trim()], bare);
+    commands = ["git rev-parse HEAD"];
+    await prepare();
+    expect(outcome().log).toBe(`$ git rev-parse HEAD\n${commit}`);
   });
 
   test("gives the commands nothing to read the repository with", async () => {

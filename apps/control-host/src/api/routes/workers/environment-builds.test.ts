@@ -11,6 +11,7 @@ import { createLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 import { createApiApp } from "../../app.ts";
 import { routeEnvironmentWitnesses } from "../../egress/environment-witnesses.ts";
@@ -162,6 +163,23 @@ test("a preparation is kept once its worker is done and its proxy answered the q
   expect(await stateOf()).toBe("running");
   expect((await proxy(at, witness)).status).toBe(204);
   expect(await stateOf()).toBe("ready");
+});
+
+test("what its commands printed is kept without what looks like a secret", async () => {
+  const { nonce } = await started();
+  const claim = await (await post("claim", nonce)).json();
+  const runs = createPostgresEnvironmentRunStore(db);
+  await runs.bind(hashToken(claim.egress_trace_id), WORKER);
+  await post("fetched", claim.token);
+  const secret = fakeSecret("github-pat");
+  const log = `signed in with ${secret}`;
+  expect((await post("finish", claim.token, { ...MADE, log })).status).toBe(
+    200,
+  );
+  const [build] = await db.select().from(schema.environmentBuilds);
+  const kept = unsaid(build?.log ?? "", secret);
+  expect(kept).toStartWith("signed in with ");
+  expect(kept).not.toContain("still there");
 });
 
 test("the launch nonce claims once, and a session's token opens nothing here", async () => {

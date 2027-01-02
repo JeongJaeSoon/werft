@@ -22,19 +22,26 @@ const OF = {
 };
 
 function starting(
-  of: { malicious?: boolean; allowed?: string; found?: boolean } = {},
+  of: {
+    malicious?: boolean;
+    allowed?: string | Partial<PackageAllowance>;
+    found?: boolean;
+  } = {},
 ) {
   const seen: string[] = [];
-  const allowance = (version: string): PackageAllowance => ({
+  const allowance: PackageAllowance = {
     registry: "npm",
     package: "evil",
-    version,
+    version: "1.0.0",
     reason: "known_malware",
-  });
+    ...(typeof of.allowed === "string" ? { version: of.allowed } : of.allowed),
+  };
   const environments = createSessionEnvironments({
     store: {
       find: async () => (of.found === false ? null : MADE),
-      repositoryOf: async (id) => (id === MADE.id ? "web" : null),
+      // Another workspace prepared the same repository.
+      repositoryOf: async (id) =>
+        [MADE.id, "theirs"].includes(id) ? "web" : null,
       wanted: async () => void seen.push("wanted"),
       used: async () => void seen.push("used"),
     },
@@ -43,8 +50,7 @@ function starting(
         malicious: () => (of.malicious ? { id: "MAL-1" } : null),
       } as unknown as AdvisoryList,
     }),
-    allowances: async () =>
-      of.allowed === undefined ? [] : [allowance(of.allowed)],
+    allowances: async () => (of.allowed === undefined ? [] : [allowance]),
     minReleaseAgeDays: async () => 7,
     tookPackages: () => void seen.push("took"),
   });
@@ -74,7 +80,32 @@ test("a malicious version is let in only where an owner let that version in", as
   const start = (allowed: string) =>
     starting({ malicious: true, allowed }).environments.start(OF);
   expect(await start("1.0.0")).not.toBeNull();
+  expect(await start("*")).not.toBeNull();
   expect(await start("2.0.0")).toBeNull();
+});
+
+test.each([
+  { reason: "release_too_new" },
+  { registry: "pypi" },
+  { package: "evil-too" },
+] as Partial<PackageAllowance>[])(
+  "nor by what an owner let in otherwise: %j",
+  async (allowed) => {
+    const { environments } = starting({ malicious: true, allowed });
+    expect(await environments.start(OF)).toBeNull();
+    expect(await environments.mayRead({ ...OF, environmentId: "build" })).toBe(
+      false,
+    );
+  },
+);
+
+test("a session reads the one it would start from, and no other of the repository", async () => {
+  const { environments } = starting();
+  const reads = (environmentId: string) =>
+    environments.mayRead({ ...OF, environmentId });
+  expect(await reads("build")).toBe(true);
+  expect(await reads("theirs")).toBe(false);
+  expect(await reads("unknown")).toBe(false);
 });
 
 test("a repository with nothing prepared stays in use", async () => {
