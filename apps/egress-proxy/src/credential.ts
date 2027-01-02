@@ -1422,8 +1422,7 @@ export function startCredentialProxy(
         const encoding = request.headers.get("content-encoding");
         const heldTo = (grant: EgressGrant) =>
           heldToTheGrant(grant, exchangeId, route, came, token, encoding);
-        // From here, as a grant with limits waits for the whole body below.
-        watchGrant(authorized.grant);
+        watchGrant(authorized.grant); // before the wait for the whole body
         const held = await heldTo(authorized.grant);
         if (held instanceof Response) {
           release();
