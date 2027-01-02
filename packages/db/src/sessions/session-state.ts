@@ -285,6 +285,7 @@ export const SESSION_COLUMN_ITEM = {
   pauseReason: "lifecycle",
   pausedAt: "lifecycle",
   restedAt: "lifecycle",
+  recoverySince: "lifecycle",
   permissionWaitOverride: "agent_settings",
   githubPolicySource: "agent_settings",
   usageBasis: "requester",

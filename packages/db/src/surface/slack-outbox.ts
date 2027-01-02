@@ -1513,8 +1513,8 @@ export function createPostgresSlackOutboxStore(
 
     async workReportsDue(limit) {
       // The keys the adapter's slackWorkReportDedupeKey makes, spelled in
-      // SQL: work_start:<link>, needs_person:<link>:<report>:<turn>, and
-      // for a wait on input :<round>, the requests the turn has asked.
+      // SQL: work_start:<link>, needs_person:<link>:<report>:<turn> and
+      // :<round>, the requests the turn has asked or when the hold began.
       const session = expression(sql`session_links.session_id`);
       const rows = rowsOf<WorkReportRow>(
         await db.execute(sql`
@@ -1575,10 +1575,11 @@ export function createPostgresSlackOutboxStore(
                 AND NOT ${postsPrompts(sql.raw('"session_links"'))}
               UNION ALL
               -- Waiting on a person's recovery decision: no card asks it.
-              -- Once per turn: nothing in the schema marks a second hold on
-              -- the same turn apart from the first.
+              -- Once a hold, by when it began; a hold begun before that was
+              -- kept, once per turn.
               SELECT 'recovery', (
-                ${lastTurnSequence(session, "rt")}), NULL::int
+                ${lastTurnSequence(session, "rt")}),
+                floor(extract(epoch FROM ${sessionAlias("sessions")}.recovery_since) * 1000)::bigint
               WHERE ${sessionAwaitsRecovery(sessionAlias("sessions"))}
                 AND NOT ${waitsAtSave(sessionAlias("sessions"))}
             ) r

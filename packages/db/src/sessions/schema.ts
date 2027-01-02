@@ -347,6 +347,11 @@ export const sessions = pgTable(
     // clears it while the session has one, on every write path; null on one
     // that came to rest before the column, which goes by updated_at.
     restedAt: timestamp("rested_at", { withTimezone: true }),
+    // When the session began to wait on a person's recovery decision, which
+    // tells two such waits of one turn apart. A trigger (migration
+    // recovery_since) sets it on entering and clears it on leaving, on every
+    // write path; null on a wait begun before the column.
+    recoverySince: timestamp("recovery_since", { withTimezone: true }),
     // The session's own park and expiry waits, as given at create. Resolved
     // against the installation's values and cap whenever a request is
     // registered; null means none given.

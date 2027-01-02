@@ -351,7 +351,7 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
     ).toEqual(["failure_notice:2", "reply:1"]);
   });
 
-  test("a task that needs a person to recover says so once per turn, per_step not", async () => {
+  test("a task that needs a person to recover says so once a wait, its turn's second wait too, per_step not", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -382,22 +382,28 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
         // Its only turn never answered, so the next message starts over.
         message.text.includes(SLACK_NOTICE_MESSAGES.ko.startFresh),
       );
-    expect(await said()).toEqual(["recovery:1"]);
+    const first = await said();
+    expect(first).toEqual([expect.stringMatching(/^recovery:1:\d{13}$/)]);
     expect(told()).toHaveLength(1);
 
     // A rename copies the admission into a status event; an archive takes
-    // the stream's rows away. Neither is a new hold.
+    // the stream's rows away. Neither is a new hold, and nor is the state
+    // written again.
     await db.insert(events).values({
       sessionId,
       type: "status",
       payload: { phase: "failed", admission_state: "recovery_required" },
     });
     await outboxPass();
+    await db
+      .update(sessions)
+      .set({ title: "Renamed", admissionState: "recovery_required" })
+      .where(eq(sessions.id, sessionId));
+    await outboxPass();
     await db.delete(events).where(eq(events.sessionId, sessionId));
     await outboxPass();
-    // retry_restore lets it go on with the same turns, and it fails again:
-    // nothing marks this hold apart from the first, so the thread is not
-    // told again.
+    expect(await said()).toEqual(first);
+    // retry_restore lets it go on with the same turns, and it fails again.
     await db
       .update(sessions)
       .set({ admissionState: "active" })
@@ -405,8 +411,20 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
     await outboxPass();
     await hold();
     await outboxPass();
+    await outboxPass();
+    const both = await said();
+    expect(both).toHaveLength(2);
+    expect(both).toEqual(expect.arrayContaining(first));
+    expect(told()).toHaveLength(2);
+
+    // A wait begun before its time was kept: told by its turn alone.
+    await db.delete(slackOutbox);
+    await db
+      .update(sessions)
+      .set({ recoverySince: null })
+      .where(eq(sessions.id, sessionId));
+    await outboxPass();
     expect(await said()).toEqual(["recovery:1"]);
-    expect(told()).toHaveLength(1);
 
     await db.update(sessionLinks).set({ reportMode: "per_step" });
     await db.delete(slackOutbox);
