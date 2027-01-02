@@ -76,6 +76,7 @@ spec:
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             {{- if $check.handoff }}
             # Optional: with no ConfigMap or key (the hook failed) the Pod still
             # starts, and the script says so; a missing one would hold the Pod

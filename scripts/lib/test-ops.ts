@@ -10,6 +10,7 @@
  *   bun run scripts/lib/test-ops.ts upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output>
  *   bun run scripts/lib/test-ops.ts upgrade-gate <from-worker> <to-worker> <verify-output> <affected> [<approved>]
  *   bun run scripts/lib/test-ops.ts release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>
+ *   bun run scripts/lib/test-ops.ts release-version <source-commit> --file <release-manifest> | --tag <tag>
  *
  * rendered.json is `docker compose config --format json` of the test-ops
  * installation: what its containers get, read from the env file by compose
@@ -732,6 +733,37 @@ export async function releaseRuntime(input: {
   };
 }
 
+/**
+ * The version a release manifest gives its control-host and egress-proxy
+ * images, by digest. An image was built as its commit, before its release had
+ * a name. Refused when the manifest is not that of `sourceCommit`.
+ */
+export function releaseVersions(
+  text: string,
+  sourceCommit: string,
+): Record<string, string> {
+  const manifest = JSON.parse(text) as {
+    tag?: unknown;
+    commit?: unknown;
+    images?: Record<string, { digest?: unknown } | undefined>;
+  } | null;
+  const { tag, commit, images } = manifest ?? {};
+  if (commit !== sourceCommit)
+    throw new Error(
+      `the release manifest is of commit ${commit}, not ${sourceCommit}`,
+    );
+  if (typeof tag !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(tag))
+    throw new Error("the release manifest has no tag");
+  return Object.fromEntries(
+    ["control-host", "egress-proxy"].map((app) => {
+      const digest = images?.[app]?.digest;
+      if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest))
+        throw new Error(`the release manifest has no digest for ${app}`);
+      return [digest, tag];
+    }),
+  );
+}
+
 const RELEASE_DOWNLOAD =
   "https://github.com/JeongJaeSoon/werft/releases/download";
 const RELEASE_FETCH_TIMEOUT_MS = 30_000;
@@ -751,6 +783,10 @@ export async function fetchReleaseManifest(
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return response.text();
 }
+
+/** A release manifest as `--file <path>` or `--tag <tag>` names it. */
+const manifestFrom = (from: "--file" | "--tag", source: string) =>
+  from === "--file" ? readFile(source, "utf8") : fetchReleaseManifest(source);
 
 const lines = async (path: string) =>
   (await readFile(path, "utf8"))
@@ -898,12 +934,22 @@ async function main(argv: readonly string[]): Promise<number> {
         imageRuntime: await readFile(runtimeFile, "utf8"),
         workerImage,
         sourceCommit,
-        manifest: () =>
-          from === "--file"
-            ? readFile(source, "utf8")
-            : fetchReleaseManifest(source),
+        manifest: () => manifestFrom(from, source),
       });
       console.log(`${merged.runtime}\n${merged.note}`);
+      return 0;
+    }
+    case "release-version": {
+      const [sourceCommit, from, source] = args;
+      if (
+        !sourceCommit ||
+        (from !== "--file" && from !== "--tag") ||
+        source === undefined ||
+        args.length !== 3
+      )
+        return usage();
+      const text = await manifestFrom(from, source);
+      console.log(JSON.stringify(releaseVersions(text, sourceCommit)));
       return 0;
     }
     case "upgrade-gate": {
@@ -942,7 +988,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <verify-output> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>",
+    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <verify-output> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag> | release-version <source-commit> --file <release-manifest> | --tag <tag>",
   );
   return 2;
 }

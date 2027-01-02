@@ -251,7 +251,7 @@ const NOT_SETTINGS: Record<string, string> = {
   EXECUTION_K8S_PREVIOUS_NAMESPACE:
     "set by the Helm chart from the deployed scheduler while workers move out of a namespace, not an operator setting",
   WERFT_VERSION:
-    "baked into each image by its Dockerfile from the release build, not set by an operator",
+    "baked into each image by its Dockerfile, or given by the chart and scripts/test-ops.sh from the release, not set by an operator",
   K8S_BACKEND_TEST: "tests only",
   K8S_BACKEND_TEST_IMAGE: "tests only",
   K8S_BACKEND_TEST_KEEP: "tests only",
@@ -409,6 +409,9 @@ describe("Operator settings", () => {
       "RESTORE_GIT_HOST_PORT",
       "RESTORE_LOCALSTACK_PORT",
       "RESTORE_POSTGRES_PORT",
+      // scripts/test-ops.sh gives these to compose, from the release.
+      "CONTROL_HOST_VERSION",
+      "EGRESS_PROXY_VERSION",
       // Bun's own variable: scripts/bun-install.sh sets it for CI and image builds.
       "BUN_CONFIG_HTTP_IDLE_TIMEOUT",
     ]);

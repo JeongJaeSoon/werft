@@ -1,0 +1,13 @@
+# What the control-host image says its version is. The image was built as its
+# commit, before its release had a name; scripts/test-ops.sh lays this over an
+# installation whose control-host digest a release names, and leaves it out for
+# any other image, which then says its commit: an empty value would hide that.
+services:
+  migrate: &version
+    environment:
+      WERFT_VERSION: ${CONTROL_HOST_VERSION:?CONTROL_HOST_VERSION must name the release of the control-host image}
+  api: *version
+  scheduler: *version
+  reconciler: *version
+  maintenance: *version
+  slack: *version

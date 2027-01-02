@@ -64,6 +64,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             {{- include "ap.telemetryIngestEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND

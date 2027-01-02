@@ -67,6 +67,8 @@ import {
 } from "../scripts/lib/test-ops.ts";
 import {
   COMPOSE_RENDER_TIMEOUT_MS,
+  layeredServices,
+  servicesOf,
   TEST_OPS_LAYERS,
   TEST_OPS_STORE_LAYERS,
 } from "./compose-layers.ts";
@@ -3731,6 +3733,7 @@ exit 0
       const stubFiles: Record<string, string> = {
         docker: `#!/bin/bash
 echo "$*" >> "${calls}"
+echo "\${CONTROL_HOST_VERSION-none} \${EGRESS_PROXY_VERSION-none} $*" >> "${world}/told"
 args=("$@")
 for i in "\${!args[@]}"; do
   case "\${args[i]}" in
@@ -3847,8 +3850,9 @@ exec "${process.execPath}" "\${args[@]}"
             { sdkVersion: "0.3.319", cliVersion: "2.1.319" },
           ],
         });
+        // For its version, and for its earlier builds.
         expect(await readFile(join(world, "tags"), "utf8")).toBe(
-          "tag v0.7.0\n",
+          "tag v0.7.0\ntag v0.7.0\n",
         );
         // The gate asks twice (writers up, then stopped); each time the
         // target image with its own list, then the replaced image with its.
@@ -3869,6 +3873,161 @@ exec "${process.execPath}" "\${args[@]}"
       },
       30_000,
     );
+
+    describe("the version the release gives its images", () => {
+      const VERSIONS = () => join(dir, "state", "release-versions.json");
+      const digest = (digit: string) => `sha256:${digit.repeat(64)}`;
+      const CONTROL_HOST = digest("1");
+      const EGRESS_PROXY = digest("3");
+      // What the last `up` of the apps was given: each image's version and
+      // the overlay that hands it on, "none" without either.
+      const told = async () => {
+        const line = (await readFile(join(world, "told"), "utf8"))
+          .split("\n")
+          .filter((call) => / up .* api /.test(call))
+          .at(-1);
+        const [controlHost, egressProxy] = line?.split(" ") ?? [];
+        for (const [version, app] of [
+          [controlHost, "control-host"],
+          [egressProxy, "egress-proxy"],
+        ]) {
+          const overlay = `-f ${repoRoot}/infra/compose.version.${app}.yml`;
+          expect(line?.includes(overlay)).toBe(version !== "none");
+        }
+        return [controlHost, egressProxy];
+      };
+      const start = async () => {
+        await writeFile(join(world, "told"), "");
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain("start: done");
+        expect(result.exitCode).toBe(0);
+        return told();
+      };
+
+      test("is kept beside the manifest, which an earlier release's script still reads, and reaches the two images", async () => {
+        await deployedOnOld("s3");
+        expect((await upgrade()).stderr).toContain("upgrade: done");
+        expect(await told()).toEqual(["v0.7.0", "v0.7.0"]);
+        expect(JSON.parse(await readFile(VERSIONS(), "utf8"))).toEqual({
+          [CONTROL_HOST]: "v0.7.0",
+          [EGRESS_PROXY]: "v0.7.0",
+        });
+        // Every release so far refuses a manifest with any other field.
+        const fields = ["images", "settings_digest", "source_commit"];
+        const current = await readFile(
+          join(dir, "state", "current.json"),
+          "utf8",
+        );
+        expect(Object.keys(JSON.parse(current)).sort()).toEqual(fields);
+        const made = await run(
+          [
+            "manifest",
+            join(world, "release-manifest.json"),
+            join(world, "release-manifest.json"),
+          ],
+          env,
+        );
+        expect(Object.keys(JSON.parse(made.stdout)).sort()).toEqual(fields);
+      }, 30_000);
+
+      test("an upgrade that stops half way leaves a manifest of the same fields, and the version is there when it is run again", async () => {
+        await deployedOnOld("s3");
+        const docker = join(dir, "bin", "docker");
+        const whole = await readFile(docker, "utf8");
+        await writeFile(
+          docker,
+          whole.replace(
+            'case "$*" in\n  version*)',
+            'case "$*" in\n  *" up "*" api "*) exit 1 ;;\n  version*)',
+          ),
+        );
+        expect((await upgrade()).exitCode).toBe(1);
+        expect(await readFile(join(dir, "state", "pending.json"), "utf8")).toBe(
+          await readFile(join(dir, "release.json"), "utf8"),
+        );
+        await writeFile(docker, whole);
+        expect((await upgrade()).stderr).toContain("upgrade: done");
+        expect(await told()).toEqual(["v0.7.0", "v0.7.0"]);
+      }, 30_000);
+
+      test.each<[string, string | null, string[]]>([
+        ["no file", null, ["none", "none"]],
+        ["a file cut short", '{"sha256:1', ["none", "none"]],
+        ["a file that is no object", "[]", ["none", "none"]],
+        [
+          "a version that is no name",
+          JSON.stringify({ [CONTROL_HOST]: "", [EGRESS_PROXY]: "v1 x" }),
+          ["none", "none"],
+        ],
+        [
+          "the versions of other digests",
+          JSON.stringify({ [digest("8")]: "v0.7.0", [digest("9")]: "v0.7.0" }),
+          ["none", "none"],
+        ],
+        [
+          "one image of the release beside another",
+          JSON.stringify({ [CONTROL_HOST]: "v0.7.0" }),
+          ["v0.7.0", "none"],
+        ],
+      ])(
+        "%s stops nothing, and an image without one is told none, not an empty one",
+        async (_name, file, versions) => {
+          await deployedOnOld("s3");
+          if (file !== null) await writeFile(VERSIONS(), file);
+          expect(await start()).toEqual(versions);
+        },
+        30_000,
+      );
+
+      test.each([
+        ["cannot be read", "{"],
+        ["is of another commit", JSON.stringify({ commit: "0" })],
+      ])(
+        "a release whose manifest %s is upgraded to without one",
+        async (_why, manifest) => {
+          await deployedOnOld("s3");
+          await writeFile(join(world, "release-manifest.json"), manifest);
+          const result = await upgrade();
+          expect(result.stderr).toContain("upgrade: done");
+          expect(result.stderr).toContain(
+            "upgrade: the release's version could not be read (above); the images say the commit they were built from",
+          );
+          expect(await told()).toEqual(["none", "none"]);
+        },
+        30_000,
+      );
+
+      test("a damaged file does not keep the next release's version out", async () => {
+        await deployedOnOld("s3");
+        await writeFile(VERSIONS(), "{");
+        expect((await upgrade()).stderr).toContain("upgrade: done");
+        expect(await told()).toEqual(["v0.7.0", "v0.7.0"]);
+      }, 30_000);
+
+      test("the overlays name the services on the two images and nothing else", () => {
+        const services = layeredServices<{ image?: string }>(TEST_OPS_LAYERS);
+        for (const [app, variable, version] of [
+          ["control-host", "API_IMAGE", "CONTROL_HOST_VERSION"],
+          ["egress-proxy", "EGRESS_PROXY_IMAGE", "EGRESS_PROXY_VERSION"],
+        ] as const) {
+          const named = servicesOf(`infra/compose.version.${app}.yml`);
+          expect(Object.keys(named).sort()).toEqual(
+            Object.keys(services)
+              .filter((name) =>
+                services[name]?.image?.startsWith(`\${${variable}:?`),
+              )
+              .sort(),
+          );
+          for (const service of Object.values(named)) {
+            expect(service).toEqual({
+              environment: {
+                WERFT_VERSION: expect.stringContaining(`\${${version}:?`),
+              },
+            });
+          }
+        }
+      });
+    });
 
     test("an upgrade on S3 looks for no lost file and takes no approval of them", async () => {
       await deployedOnOld("s3");

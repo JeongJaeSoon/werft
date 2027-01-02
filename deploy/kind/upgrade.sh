@@ -492,6 +492,16 @@ next_workers() {
 if [ -n "$FROM_RELEASE" ]; then
   step "upgrade from ${FROM_RELEASE}"
   image_of() { k get "deploy/${fullname}-$1" -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+  # named <control host's version> <egress proxy's>: what the two say they are.
+  named() {
+    local component want="$1" says
+    for component in api egress-proxy; do
+      says="$(k exec "deploy/${fullname}-${component}" -- printenv WERFT_VERSION || true)"
+      echo "the ${component} says it is ${says:-nothing}"
+      [ "$says" = "$want" ] || fail "the ${component} says it is '${says}', not ${want}"
+      want="$2"
+    done
+  }
   rows() {
     k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
       'select (select count(*) from sessions) || chr(32) || (select count(*) from checkpoints)'
@@ -768,6 +778,11 @@ if [ -n "$FROM_RELEASE" ]; then
     [ "$(image_of "$component")" = "${target_repo}-control-host@${control_host_new}" ] ||
       fail "the ${component} runs $(image_of "$component") after the control phase"
   done
+  if [ -n "${TARGET_CHART:-}" ]; then
+    # A build of this checkout names no version; a package does.
+    version_new="$(sed -n 's/^appVersion: "\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$work/target/Chart.yaml")"
+    named "$version_new" "$version_new"
+  fi
   [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the control phase changed the workers to $(env_of scheduler WORKER_IMAGES)"
   # The scheduler reads the check only by what the migrate Job stored here.
   due="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
@@ -1105,6 +1120,7 @@ if [ -n "$FROM_RELEASE" ]; then
     [ "$(image_of "$component")" = "$old_api" ] || fail "the ${component} runs $(image_of "$component") after the rollback"
   done
   [ "$(image_of egress-proxy)" = "$old_proxy" ] || fail "the egress proxy runs $(image_of egress-proxy) after the rollback"
+  named "$FROM_RELEASE" "$FROM_RELEASE"
   [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the rollback left the workers at $(env_of scheduler WORKER_IMAGES)"
   [ "$(rows)" = "$rows_before" ] || fail "the rollback left $(rows) session and checkpoint rows, not ${rows_before}"
   # Waits for /readyz, which the release answers only on migrations it accepts.

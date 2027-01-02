@@ -225,12 +225,26 @@ phase() {
   [ "$status" = 0 ] || exit "$status"
   current="$target/scripts/test-ops.sh"
 }
+container() { docker ps -q --filter "label=com.docker.compose.project=${project}" --filter "label=com.docker.compose.service=$1"; }
+# named <control host's version> <egress proxy's>: what the two say they are.
+named() {
+  local service want="$1" says
+  for service in api egress-proxy; do
+    says="$(docker exec "$(container "$service")" printenv WERFT_VERSION || true)"
+    echo "the ${service} says it is ${says:-nothing}"
+    [ "$says" = "$want" ] || { echo "not ${want}" >&2; exit 1; }
+    want="$2"
+  done
+}
+tag="$(jq -r .tag "$manifest")"
+named "$from" "$from"
 phase "control_host"
+named "$tag" "$from"
 scene first
 phase "control_host egress_proxy"
 phase "control_host egress_proxy worker"
-api="$(docker ps -q --filter "label=com.docker.compose.project=${project}" --filter "label=com.docker.compose.service=api")"
-docker exec "$api" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+named "$tag" "$tag"
+docker exec "$(container api)" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 scene upgraded
 
 step "backup --stop --before-rollback, from the target's checkout"
@@ -252,5 +266,6 @@ elif [ "$status" != 0 ]; then
   exit "$status"
 fi
 current="$work/from/scripts/test-ops.sh"
+named "$from" "$from"
 scene back
 step "done"

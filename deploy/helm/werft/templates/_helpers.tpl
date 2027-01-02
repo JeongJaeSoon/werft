@@ -67,6 +67,23 @@ kubernetes backend refuses a bare tag, and so does this chart for every image.
 {{- end -}}
 {{- end -}}
 
+{{/*
+The version the image says it is, as an env entry. The image itself was built
+as its commit, before its release had a name; the package knows the name, and
+the digests it is the name of (files/release-digests.json, chart-package.ts).
+Any other image, and a chart that is no package, get no entry: the image then
+says its own commit, where an empty value would hide that.
+dict "root" $ "name" <controlHost or egressProxy>
+*/}}
+{{- define "ap.releaseVersionEnv" -}}
+{{- with .root.Files.Get "files/release-digests.json" -}}
+{{- if eq (get (fromJson .) $.name | toString) (index $.root.Values.images $.name "digest" | toString) -}}
+- name: WERFT_VERSION
+  value: {{ $.root.Chart.AppVersion | quote }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "ap.installationId" -}}
 {{- $id := toString .Values.installationId -}}
 {{- if not (regexMatch "^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$" $id) -}}

@@ -44,6 +44,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 | フィールド | 値 |
 |---|---|
 | `tag`、`commit` | リリースタグとその commit（40 文字の hex） |
+| `imagesCommit` | イメージをビルドした `main` の commit。タグの commit は、この commit に変更履歴とアップグレード文書だけをまとめたものなので、互いに異なります |
 | `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`。`<app>` は `control-host`、`worker`、`egress-proxy` |
 | `images.<app>.digest` | 両アーキテクチャを含む index の digest。デプロイはこの値で固定します |
 | `images.<app>.platforms.amd64`、`.arm64` | そのアーキテクチャの manifest digest |
@@ -72,6 +73,7 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
 
 - **証明がなければコマンドは失敗します。** その digest は、このリポジトリがビルドした証拠がないものとして扱います。
 - `SIGNER` は、`main` か `v*` タグで動いた workflow の署名だけを受け付けます。PR ブランチで作った署名は通りません。
+- 証明とイメージの label にある commit は、タグの commit ではなく `imagesCommit` です。リリースは、`main` でテストに合格したイメージをビルドし直さずにそのまま公開します。
 - 自分の registry にコピーしたイメージも、そのアドレスを `oci://` の後に入れて確認します。
 
 <a id="checkout-없이-설치하기-릴리스-번들" />

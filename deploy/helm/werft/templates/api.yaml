@@ -64,6 +64,7 @@ spec:
               containerPort: {{ .Values.api.metrics.port }}
             {{- end }}
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             - name: TRACE_INGEST_PORT
               value: {{ .Values.config.tracing.ingestPort | quote }}
             {{- include "ap.telemetryIngestEnv" . | nindent 12 }}

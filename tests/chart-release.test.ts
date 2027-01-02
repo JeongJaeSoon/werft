@@ -42,6 +42,7 @@ metadata:
 data:
   version: {{ .Chart.AppVersion | quote }}
   replicas: {{ .Values.replicas | quote }}
+  random: {{ randAlphaNum 64 | quote }}
 `;
 
 /** An unpacked chart `<dir>/<name>`, with files over it or taken from it. */
@@ -96,11 +97,21 @@ describe("the release's chart against main's", () => {
     const text = (versions: typeof MAIN, replicas: number) =>
       `chart: werft-${versions.version}\nversion: ${versions.appVersion}\nreplicas: ${replicas}`;
     const against = (after: string) =>
-      renderDifferences(text(MAIN, 1), after, MAIN, RELEASE);
+      renderDifferences(text(MAIN, 1), text(MAIN, 1), after, MAIN, RELEASE);
     expect(against(text(RELEASE, 1))).toEqual([]);
     expect(against(text(RELEASE, 2))).toEqual(["3: replicas: 2"]);
     expect(against(`${text(RELEASE, 1)}\nmore: 1`)).toEqual(["4: more: 1"]);
     expect(against(text(MAIN, 1))).toHaveLength(2);
+  });
+
+  test("a line main's own chart never renders twice alike is not compared, and the rest is", () => {
+    const text = (random: string, replicas = 1) =>
+      `key: ${random}\nreplicas: ${replicas}`;
+    const against = (after: string) =>
+      renderDifferences(text("a"), text("b"), after, MAIN, RELEASE);
+    expect(against(text("c"))).toEqual([]);
+    expect(against(text("c", 2))).toEqual(["2: replicas: 2"]);
+    expect(against("")).toEqual(["2: (no line)"]);
   });
 });
 

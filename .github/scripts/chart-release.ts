@@ -64,9 +64,15 @@ export function chartDifferences(main: string, released: string): string[] {
   ];
 }
 
-/** The lines `after` renders that `before` does not once it is renamed. */
+/**
+ * The lines `after` renders that `before` does not once it is renamed.
+ * `again` is a second render of what rendered `before`: a line the two do not
+ * share is made at random (audit-export-key.yaml's key), and no render of it
+ * says anything of the chart.
+ */
 export function renderDifferences(
   before: string,
+  again: string,
   after: string,
   from: Versions,
   to: Versions,
@@ -76,11 +82,15 @@ export function renderDifferences(
     .replaceAll(from.version, to.version)
     .replaceAll(from.appVersion, to.appVersion)
     .split("\n");
+  const [steady, first] = [again.split("\n"), before.split("\n")];
   const lines = after.split("\n");
   return Array.from(
     { length: Math.max(renamed.length, lines.length) },
     (_, i) =>
-      renamed[i] === lines[i] ? [] : [`${i + 1}: ${lines[i] ?? "(no line)"}`],
+      renamed[i] === lines[i] ||
+      (steady[i] !== first[i] && lines[i] !== undefined)
+        ? []
+        : [`${i + 1}: ${lines[i] ?? "(no line)"}`],
   ).flat();
 }
 
@@ -130,7 +140,13 @@ function main(chartDir: string, outDir: string, values: string, ref: string) {
   if (files.length > 0) {
     throw new Error(`the release's chart differs in ${files.join(", ")}`);
   }
-  const lines = renderDifferences(render(before), render(after), from, to);
+  const lines = renderDifferences(
+    render(before),
+    render(before),
+    render(after),
+    from,
+    to,
+  );
   if (lines.length > 0) {
     throw new Error(
       `the release's chart renders other lines:\n${lines.join("\n")}`,

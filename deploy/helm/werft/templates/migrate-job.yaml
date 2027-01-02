@@ -53,6 +53,7 @@ spec:
               fi
               {{- end }}
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             # The apps' URL, read for its password. Optional here so that a
             # Secret without it fails the upgrade with the role step's own

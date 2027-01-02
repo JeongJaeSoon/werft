@@ -50,6 +50,8 @@ const EXPECTED_FILES = [
   "infra/compose.test-ops.localstack.yml",
   "infra/compose.test-ops.s3.yml",
   "infra/compose.test-ops.yml",
+  "infra/compose.version.control-host.yml",
+  "infra/compose.version.egress-proxy.yml",
   "infra/localstack/init/10-create-resources.sh",
   "infra/test-ops.env.example",
   "infra/test-ops.release.example.json",

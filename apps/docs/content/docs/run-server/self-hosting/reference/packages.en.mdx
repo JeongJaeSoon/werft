@@ -44,6 +44,7 @@ Because the repository is public, you can also download without `gh`: `mkdir -p 
 | Field | Value |
 |---|---|
 | `tag`, `commit` | Release tag and its commit (40-character hex) |
+| `imagesCommit` | The commit of `main` the images were built from. The tag's commit differs: it is this commit with only the changelog and upgrade guides collected |
 | `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, or `egress-proxy` |
 | `images.<app>.digest` | Digest of the index containing both architectures. Pin deployment to it |
 | `images.<app>.platforms.amd64`, `.arm64` | Manifest digest for that architecture |
@@ -72,6 +73,7 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
 
 - **The command fails when there is no attestation.** Treat that digest as having no evidence that this repository built it.
 - `SIGNER` accepts only signatures of the workflow run on `main` or a `v*` tag. A signature made on a pull request branch does not pass.
+- The commit named in the attestation and in the image labels is `imagesCommit`, not the tag's commit. A release publishes the images that passed the tests on `main` as they are, without building them again.
 - To check an image you copied to your own registry, put its address after `oci://`.
 
 <a id="checkout-없이-설치하기-릴리스-번들" />

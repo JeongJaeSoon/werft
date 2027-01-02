@@ -39,6 +39,7 @@ spec:
             - name: metrics
               containerPort: {{ .Values.metrics.port }}
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: METRICS_PORT
               value: {{ .Values.metrics.port | quote }}

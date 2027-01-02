@@ -38,6 +38,7 @@ spec:
               imagePullPolicy: {{ .root.Values.images.pullPolicy }}
               args: ["bun", "run", "apps/control-host/src/cli/{{ .name }}.ts"]
               env:
+                {{- include "ap.releaseVersionEnv" (dict "root" .root "name" "controlHost") | nindent 16 }}
                 {{- include "ap.appDatabaseEnv" .root | nindent 16 }}
                 - name: LOG_FORMAT
                   value: {{ .root.Values.config.logFormat | quote }}

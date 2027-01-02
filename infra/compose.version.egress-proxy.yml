@@ -1,0 +1,7 @@
+# What the egress-proxy image says its version is, as
+# compose.version.control-host.yml: an upgrade may move one image and not the
+# other, so each has its own.
+services:
+  egress-proxy:
+    environment:
+      WERFT_VERSION: ${EGRESS_PROXY_VERSION:?EGRESS_PROXY_VERSION must name the release of the egress-proxy image}

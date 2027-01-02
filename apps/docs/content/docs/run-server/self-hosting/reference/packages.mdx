@@ -43,6 +43,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 | 필드 | 값 |
 |---|---|
 | `tag`, `commit` | 릴리스 태그와 그 commit(40자 hex) |
+| `imagesCommit` | 이미지를 빌드한 `main`의 commit. 태그의 commit은 이 commit에 변경 기록과 업그레이드 문서만 모은 것이라 서로 다르다 |
 | `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`. `<app>`은 `control-host`, `worker`, `egress-proxy` |
 | `images.<app>.digest` | 두 아키텍처를 담는 index의 digest. 배포는 이 값으로 고정한다 |
 | `images.<app>.platforms.amd64`, `.arm64` | 그 아키텍처의 manifest digest |
@@ -70,6 +71,7 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
 
 - **증명이 없으면 명령이 실패한다.** 그 digest는 이 저장소가 빌드했다는 증거가 없는 것으로 본다.
 - `SIGNER`는 `main`이나 `v*` 태그에서 돈 workflow의 서명만 받는다. PR 브랜치에서 만든 서명은 통과하지 못한다.
+- 증명과 이미지의 label에 적힌 commit은 태그의 commit이 아니라 `imagesCommit`이다. 릴리스는 `main`에서 시험을 통과한 이미지를 다시 빌드하지 않고 그대로 내보낸다.
 - 자기 레지스트리로 복사한 이미지도 그 주소를 `oci://` 뒤에 넣어 확인한다.
 
 ## checkout 없이 설치하기: 릴리스 번들

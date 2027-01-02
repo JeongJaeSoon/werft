@@ -35,6 +35,7 @@ spec:
             - name: credential
               containerPort: 3129
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "egressProxy") | nindent 12 }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
             # The address workers are handed, and the one destination they
             # reach without a workspace allowing it: calls to it stand in the

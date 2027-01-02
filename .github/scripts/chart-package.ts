@@ -40,6 +40,9 @@ export type ChartImages = {
 /** The images.workers entries of a package, read by files/next-workers.jq. */
 export const RELEASE_IMAGES_FILE = "files/release-images.json";
 
+/** The digests the package's appVersion names, read by ap.releaseVersionEnv. */
+const RELEASE_DIGESTS_FILE = "files/release-digests.json";
+
 const APPS = {
   "control-host": "controlHost",
   "egress-proxy": "egressProxy",
@@ -263,6 +266,11 @@ export function packageChart(input: {
   writeFileSync(
     join(copy, RELEASE_IMAGES_FILE),
     `${JSON.stringify(releaseImages(images), null, 2)}\n`,
+  );
+  const { controlHost, egressProxy } = images;
+  writeFileSync(
+    join(copy, RELEASE_DIGESTS_FILE),
+    `${JSON.stringify({ controlHost: controlHost.digest, egressProxy: egressProxy.digest }, null, 2)}\n`,
   );
   mkdirSync(outDir, { recursive: true });
   const result = spawnSync(

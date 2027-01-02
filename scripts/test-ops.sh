@@ -143,6 +143,10 @@ PREVIOUS_WORKER="${STATE_DIR}/previous-worker"
 CARRY="${STATE_DIR}/upgrade-objects"
 # Each worker image's runtime combination, by digest.
 RUNTIMES_DIR="${STATE_DIR}/worker-runtimes"
+# The version a release gives each control-host and egress-proxy digest it
+# names. Beside current.json and not in it: an earlier release's script, which a
+# rollback runs, refuses a manifest with a field it does not know.
+VERSIONS="${STATE_DIR}/release-versions.json"
 # Kept while the installation was told --no-conversation-runtime.
 CONVERSATION_RUNTIME_OFF="${STATE_DIR}/no-conversation-runtime"
 HELPER="${REPO_ROOT}/scripts/lib/test-ops.ts"
@@ -420,26 +424,49 @@ worker_images() {
   [ -z "$WORKER_IMAGE_PREVIOUS_RUNTIME" ] || WORKER_IMAGE_PREVIOUS="$previous"
 }
 
+# Where the loaded release's own manifest is, in RELEASE_SOURCE: a bundle
+# carries it; a checkout fetches that of the v* tag at source_commit from the
+# GitHub Release.
+release_source() {
+  if [ "$MODE" = bundle ]; then
+    RELEASE_SOURCE=(--file "$RELEASE_MANIFEST")
+  else
+    RELEASE_SOURCE=(--tag "$(git -C "$REPO_ROOT" tag --points-at "$SOURCE_COMMIT" --list 'v*' --sort=-version:refname | sed -n 1p)") || RELEASE_SOURCE=(--tag "")
+  fi
+}
+
+# Keeps the version the release gives its images, for image_version. What
+# cannot be read adds nothing and stops nothing, and one line says so.
+release_version() {
+  local out known
+  release_source
+  if ! out="$(run_helper release-version "$SOURCE_COMMIT" "${RELEASE_SOURCE[@]}")"; then
+    log "${VERB}: the release's version could not be read (above); the images say the commit they were built from"
+    return 0
+  fi
+  known="$(jq -ce 'objects' "$VERSIONS" 2>/dev/null)" || known='{}'
+  { jq -n --argjson known "$known" --argjson release "$out" '$known + $release' > "${VERSIONS}.new" && mv "${VERSIONS}.new" "$VERSIONS"; } \
+    || log "${VERB}: the release's version could not be kept in $VERSIONS; the images say the commit they were built from"
+}
+
+# The version a release gave an image, by its digest; empty when none did, or
+# the file is missing or damaged.
+image_version() {
+  jq -r --arg digest "${1##*@}" '.[$digest] | strings | select(test("^[A-Za-z0-9][A-Za-z0-9._-]*$"))' "$VERSIONS" 2>/dev/null || true
+}
+
 # Adds to the release's worker image's cached runtime the earlier builds the
 # release names (restorableRuntimes of its manifest's workerRuntime), which
-# the scheduler and the upgrade gate then resume on it. A bundle reads its
-# own release-manifest.json; a checkout fetches the manifest of the v* tag
-# at source_commit from the GitHub Release. Whatever cannot be read or is
-# not this release's adds nothing and stops nothing: the image resumes only
-# its own build, as before, and one line says why.
+# the scheduler and the upgrade gate then resume on it. Whatever cannot be read
+# or is not this release's adds nothing and stops nothing: the image resumes
+# only its own build, as before, and one line says why.
 release_runtime() {
-  local runtime cache from source out
+  local runtime cache out
   runtime="$(worker_runtime "$WORKER_IMAGE")"
   [ -n "$runtime" ] || return 0
   cache="${RUNTIMES_DIR}/${WORKER_IMAGE##*@}.json"
-  if [ "$MODE" = bundle ]; then
-    from=--file
-    source="$RELEASE_MANIFEST"
-  else
-    from=--tag
-    source="$(git -C "$REPO_ROOT" tag --points-at "$SOURCE_COMMIT" --list 'v*' --sort=-version:refname | sed -n 1p)" || source=""
-  fi
-  if out="$(run_helper release-runtime "$cache" "$WORKER_IMAGE" "$SOURCE_COMMIT" "$from" "$source")"; then
+  release_source
+  if out="$(run_helper release-runtime "$cache" "$WORKER_IMAGE" "$SOURCE_COMMIT" "${RELEASE_SOURCE[@]}")"; then
     printf '%s\n' "${out%%$'\n'*}" > "${cache}.new" && mv "${cache}.new" "$cache"
     log "${VERB}: ${out#*$'\n'}"
   else
@@ -505,13 +532,17 @@ runtime_memory() {
 # the release's images, and nothing else from the caller's environment,
 # which compose would otherwise prefer to the env file.
 ops_compose() {
-  local pass=(PATH="$PATH" HOME="$HOME") name overlay=()
+  local pass=(PATH="$PATH" HOME="$HOME") name overlay=() version
   for name in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
     [ -z "${!name:-}" ] || pass+=("${name}=${!name}")
   done
   worker_images
   ! { conversation_runtime_wanted && claude_runtime "$WORKER_IMAGE_RUNTIME"; } \
     || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
+  version="$(image_version "$API_IMAGE")"
+  [ -z "$version" ] || { pass+=(CONTROL_HOST_VERSION="$version"); overlay+=(-f "${REPO_ROOT}/infra/compose.version.control-host.yml"); }
+  version="$(image_version "$EGRESS_PROXY_IMAGE")"
+  [ -z "$version" ] || { pass+=(EGRESS_PROXY_VERSION="$version"); overlay+=(-f "${REPO_ROOT}/infra/compose.version.egress-proxy.yml"); }
   env -i "${pass[@]}" API_IMAGE="$API_IMAGE" WORKER_IMAGE="$WORKER_IMAGE" EGRESS_PROXY_IMAGE="$EGRESS_PROXY_IMAGE" \
     WORKER_IMAGE_RUNTIME="$WORKER_IMAGE_RUNTIME" WORKER_IMAGE_PREVIOUS="$WORKER_IMAGE_PREVIOUS" \
     WORKER_IMAGE_PREVIOUS_RUNTIME="$WORKER_IMAGE_PREVIOUS_RUNTIME" \
@@ -1093,6 +1124,7 @@ deploy() {
   preflight
   in_use_by_others
   identity > "$IDENTITY"
+  release_version
   release_runtime
   # Before the apps: a start that fails leaves containers, and the next command
   # has to read the choice they were started under.
@@ -1377,6 +1409,7 @@ upgrade() {
   load_manifest "$MANIFEST"
   [ -r "$IDENTITY" ] || die "$IDENTITY is missing; it is written by deploy"
   preflight
+  release_version
   release_runtime
   if [ "$STORE" = localstack ]; then
     bucket="$(rendered api S3_BUCKET)"

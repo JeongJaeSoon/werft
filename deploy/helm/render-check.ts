@@ -3667,6 +3667,84 @@ errors.push(
     );
   }
 }
+{
+  // A container is told the package's version only while it runs the image the
+  // package names by it, and never told an empty one: it then says the commit
+  // its image was built as. The worker is not told.
+  const every = [
+    "--set",
+    "metrics.enabled=true",
+    "--set",
+    "conversationRuntime.enabled=true",
+    "--set",
+    "worker.vm.runtimeClassName=werft-vm-standin",
+    "--set",
+    "worker.namespace.name=werft-workers",
+  ];
+  const own = JSON.parse(packagedFile("files/release-digests.json")) as {
+    controlHost: string;
+    egressProxy: string;
+  };
+  const other = `sha256:${"d".repeat(64)}`;
+  const told = (args: string[], source = packaged) =>
+    render([...every, ...args], source).flatMap((m) =>
+      (podSpecOf(m)?.containers ?? []).flatMap((c: Container) =>
+        // It only holds the worker images on its node, and says nothing.
+        componentOf(m) === "worker-prepull"
+          ? []
+          : [
+              {
+                name: c.name,
+                digest: `${c.image}`.split("@")[1],
+                versions: (c.env ?? [])
+                  .filter((v: EnvVar) => v.name === "WERFT_VERSION")
+                  .map((v: EnvVar) => v.value),
+              },
+            ],
+      ),
+    );
+  const cases: [string, string[], string | undefined, string[]][] = [
+    ["its own images", [], packaged, [own.controlHost, own.egressProxy]],
+    [
+      "another control host",
+      ["--set", `images.controlHost.digest=${other}`],
+      packaged,
+      [own.egressProxy],
+    ],
+    [
+      "another egress proxy",
+      ["--set", `images.egressProxy.digest=${other}`],
+      packaged,
+      [own.controlHost],
+    ],
+    ["the repository's chart", ["-f", ciDigests], undefined, []],
+  ];
+  for (const [label, args, source, named] of cases) {
+    const containers = told(args, source ?? chart);
+    for (const { name, digest, versions } of containers) {
+      const want = named.includes(digest ?? "") ? ["main-0123456789ab"] : [];
+      if (JSON.stringify(versions) !== JSON.stringify(want)) {
+        errors.push(
+          `package version, ${label}: ${name} is told ${JSON.stringify(versions)}, not ${JSON.stringify(want)}`,
+        );
+      }
+    }
+    for (const name of [
+      "api",
+      "egress-proxy",
+      "isolation-check",
+      "isolation-check-targets",
+      "isolation-check-vm",
+      "metrics",
+      "migrate",
+      "upgrade-check",
+    ]) {
+      if (!containers.some((c) => c.name === name)) {
+        errors.push(`package version, ${label}: no container ${name}`);
+      }
+    }
+  }
+}
 
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control

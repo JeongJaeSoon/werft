@@ -116,6 +116,7 @@ spec:
             - {{ $name }}
           # The Services' variables, as the kubelet fills them in when this Pod starts.
           env:
+            {{- include "ap.releaseVersionEnv" (dict "root" . "name" "controlHost") | nindent 12 }}
             - name: WERFT_HANDOFF_PROXY
               value: {{ $check.proxy | quote }}
             - name: WERFT_HANDOFF_CLOSED
