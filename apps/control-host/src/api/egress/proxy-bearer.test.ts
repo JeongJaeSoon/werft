@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { fakeRandom } from "@werft-ai/testkit/secret-shapes";
 import {
   apiInstallationProfile,
@@ -110,28 +111,20 @@ const HANDLERS: readonly [string, (token: ProxyToken) => Handler][] = [
   ],
 ];
 
-/** Each of `bearers` answered by a real listener: refused for it, or not. */
-async function refused(
-  handler: Handler,
-  path: string,
-  bearers: readonly string[],
-): Promise<boolean[]> {
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: handler });
-  try {
-    return await Promise.all(
-      bearers.map(async (bearer) => {
-        const response = await fetch(new URL(path, server.url), {
+/** Each of `bearers` as `handler` answers it: refused for it, or not. */
+const refused = (handler: Handler, path: string, bearers: readonly string[]) =>
+  Promise.all(
+    bearers.map(async (bearer) => {
+      const response = await handler(
+        new Request(new URL(path, "http://api.example"), {
           method: "POST",
           headers: { authorization: `Bearer ${bearer}` },
           body: "not a question",
-        });
-        return response.status === 401;
-      }),
-    );
-  } finally {
-    await server.stop(true);
-  }
-}
+        }),
+      );
+      return response.status === 401;
+    }),
+  );
 
 describe("[보안] the egress proxy's token while it is changed", () => {
   test.each(HANDLERS)(
@@ -223,31 +216,27 @@ describe("asking a proxy for its addresses while the token is changed", () => {
   /** A proxy that knows one value, and how often each was offered. */
   async function asking(token: ProxyToken, known: string) {
     const offered: string[] = [];
-    const server = Bun.serve({
-      hostname: ADDRESS,
-      port: 0,
-      fetch(request) {
-        const bearer = request.headers.get("authorization");
-        offered.push(
-          bearer === `Bearer ${present}`
-            ? "present"
-            : bearer === `Bearer ${previous}`
-              ? "previous"
-              : "other",
-        );
-        return bearer === `Bearer ${known}`
-          ? Response.json({ addresses: [ADDRESS] })
-          : new Response(null, { status: 401 });
-      },
+    const proxy = startFakeEgressAuthorizer(({ headers }) => {
+      const bearer = headers.get("authorization");
+      offered.push(
+        bearer === `Bearer ${present}`
+          ? "present"
+          : bearer === `Bearer ${previous}`
+            ? "previous"
+            : "other",
+      );
+      return bearer === `Bearer ${known}`
+        ? Response.json({ addresses: [ADDRESS] })
+        : new Response(null, { status: 401 });
     });
     try {
       const read = createProxyAddressReader({
-        port: server.port as number,
+        port: Number(new URL(proxy.url).port),
         token,
       });
       return { said: await read([ADDRESS]), offered };
     } finally {
-      await server.stop(true);
+      proxy.stop();
     }
   }
 

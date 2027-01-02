@@ -636,7 +636,7 @@ scripts/local.sh down
 ```
 */}
 
-- 一覧の項目ごとに `path`、`bytes`、`sha256` が返ります。大きすぎて外れたファイルは `omitted: "too_large"` です。
+- 一覧の項目ごとに `path`、`bytes`、`sha256` が返ります。大きすぎて外れたファイルは `omitted: "too_large"` です。[保存期間](/run-server/self-hosting/reference/storage#결과물-보존-기간)が過ぎたファイルは `expired: true` で `sha256` が `null` になり、ダウンロードすると `404` です。
 - 受け取ったファイルの `sha256` を一覧と比べれば、欠けずに受け取れたかが分かります。
 - 途中で切れたら、最初から受け取り直します。
 - `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。

@@ -4,10 +4,10 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAuditRetention } from "../access-control/authz-decisions.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { idOf, newWorkspaceAdmin, person } from "../testing/people.ts";
-import { createPostgresAuditRetention } from "./authz-decisions.ts";
 import { createPostgresOutputRetentionSetting } from "./output-retention.ts";
 
 let client: PGlite;

@@ -58,6 +58,7 @@ import {
   captureCheckpointObjects,
   carryUnrestorableManifests,
   claimedSessionOf,
+  DELETED_OUTPUTS_SQL,
   describeMismatches,
   type ImageRuntime,
   LEAVE_TO_PURGE_SQL,
@@ -172,14 +173,28 @@ async function readRows(): Promise<CheckpointRow[]> {
   }));
 }
 
+/** Whether the database, of an earlier release maybe, has the table. */
+async function hasTable(name: string): Promise<boolean> {
+  const { rows } = await pool.query<{ there: boolean }>(
+    "SELECT to_regclass($1) IS NOT NULL AS there",
+    [name],
+  );
+  return rows[0]?.there === true;
+}
+
+async function readDeletedOutputs(): Promise<ReadonlySet<string>> {
+  if (!(await hasTable("checkpoint_output_expiries"))) return new Set();
+  const { rows } = await pool.query<{ object_key: string }>(
+    DELETED_OUTPUTS_SQL,
+  );
+  return new Set(rows.map((row) => row.object_key));
+}
+
 async function readArchiveRows(): Promise<ArchiveRow[]> {
   const { rows: sessions } = await pool.query<ArchiveRow>(
     SESSION_ARCHIVE_ROWS_SQL,
   );
-  const { rows: found } = await pool.query<{ there: boolean }>(
-    "SELECT to_regclass('model_call_archives') IS NOT NULL AS there",
-  );
-  if (!found[0]?.there) return sessions;
+  if (!(await hasTable("model_call_archives"))) return sessions;
   const { rows: calls } = await pool.query<ArchiveRow>(
     MODEL_CALL_ARCHIVE_ROWS_SQL,
   );
@@ -198,6 +213,7 @@ async function capture(dir: string) {
   const archiveRows = await readArchiveRows();
   const { replaced } = await captureCheckpointObjects({
     codecs,
+    deletedOutputs: await readDeletedOutputs(),
     objects,
     objectsDir: dir,
     rows,
@@ -239,8 +255,10 @@ async function repin(dir: string, recorded: string | undefined) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
   const unrestorable = await readUnrestorable();
+  const deletedOutputs = await readDeletedOutputs();
   const planned = await planRepin({
     codecs,
+    deletedOutputs,
     objects,
     objectsDir: dir,
     ...(recorded === undefined ? {} : { recorded }),
@@ -253,7 +271,7 @@ async function repin(dir: string, recorded: string | undefined) {
     unrestorable,
   });
   if (recorded !== undefined) await recordRepinned(recorded, planned);
-  const repinned = await applyRepin({ objects, planned });
+  const repinned = await applyRepin({ deletedOutputs, objects, planned });
   await applyArchiveRepin({ objects, planned: archives });
   await carryUnrestorableManifests({
     objects,
@@ -572,6 +590,7 @@ async function plans(
       : await ReadObjects.open(readFileName, () =>
           listVersions(client, bucket),
         );
+  const deletedOutputs = await readDeletedOutputs();
   const judged = await severalAtOnce("plans", pointers, async (pointer) => {
     const lines: string[] = [];
     const fail = (message: string) => {
@@ -704,6 +723,7 @@ async function plans(
       plan,
       claudeCheckpointCodec.decode(manifestBytes),
       manifestBytes,
+      deletedOutputs,
     );
     problems.push(...(await planProblems(objects, pinned, read)));
     if (problems.length === 0) {

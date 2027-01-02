@@ -154,6 +154,17 @@ SKIPPED="$(psql_in "$PROJECT" -Atc "SELECT count(*) FROM sessions s WHERE $UNRES
 ROWS_TEXT="$(psql_in "$PROJECT" -Atc "$QUERY")" || die "could not read checkpoints from project '$PROJECT'"
 ROWS="$(printf '%s' "$ROWS_TEXT" | grep -c . || true)"
 printf '%s\n' "$ROWS_TEXT" > "$WORK/rows"
+# The output files deleted once their days were over, which a manifest still
+# names: DELETED_OUTPUTS_SQL in scripts/lib/checkpoint-pins.ts as it reads. A
+# database of an earlier release has no such table.
+DELETED_OUTPUTS="SELECT DISTINCT object_key FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL ORDER BY 1"
+: > "$WORK/deleted-outputs"
+HAS_ENDS="$(psql_in "$PROJECT" -Atc "SELECT to_regclass('checkpoint_output_expiries') IS NOT NULL")" \
+  || die "could not look for the ends of output files in project '$PROJECT'"
+if [ "$HAS_ENDS" = t ]; then
+  psql_in "$PROJECT" -Atc "$DELETED_OUTPUTS" > "$WORK/deleted-outputs" \
+    || die "could not read the deleted output files from project '$PROJECT'"
+fi
 
 # The FAIL lines of a step count, and a step that stopped partway fails
 # whatever it printed before. An exit of <own verdict> with a FAIL line is the
@@ -169,7 +180,7 @@ count_step() {
 }
 
 ROWS_STATUS=0
-ROWS_OUTPUT="$(with_object_store "$PROJECT" "$BUCKET" bun_script "$REPO_ROOT/scripts/lib/verify-rows.ts" "$WORK/rows" "$READ")" || ROWS_STATUS=$?
+ROWS_OUTPUT="$(with_object_store "$PROJECT" "$BUCKET" bun_script "$REPO_ROOT/scripts/lib/verify-rows.ts" "$WORK/rows" "$READ" "$WORK/deleted-outputs")" || ROWS_STATUS=$?
 count_step "checkpoint check" "$ROWS_OUTPUT" "$ROWS_STATUS"
 PASSED="$(printf '%s\n' "$ROWS_OUTPUT" | grep -c '^PASS' || true)"
 

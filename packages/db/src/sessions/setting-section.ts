@@ -4,6 +4,7 @@ import {
   calledModel,
   INSTALLATION_CONFIG,
   type ModelRates,
+  outputRetentionDaysSchema,
   parseEgressDestinationId,
   type SettingsPlanLeave,
   WORKSPACE_SETTINGS,
@@ -42,6 +43,7 @@ import {
   savedRedirectHosts,
 } from "./egress-destinations.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
+import { createPostgresOutputRetentionSetting } from "./output-retention.ts";
 import { sealedLast4 } from "./sealed-last4.ts";
 
 // The model connection list as the settings file moves it: how a row reads
@@ -306,6 +308,37 @@ export const egressSection: SettingListSection<Database> = {
       receipts.push(receiptId);
     }
     return receipts;
+  },
+};
+
+const OUTPUT_RETENTION: string = WORKSPACE_SETTINGS.output_retention_days.id;
+
+export const outputRetentionSection: SettingValueSection<Database> = {
+  values: [OUTPUT_RETENTION],
+  async read(tx, workspaceId) {
+    const [row] = await tx
+      .select({ settings: workspaces.settings })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    const stored = (row?.settings ?? {}) as Record<string, unknown>;
+    // Null is a choice of its own: never.
+    return new Map(
+      OUTPUT_RETENTION in stored
+        ? [[OUTPUT_RETENTION, stored[OUTPUT_RETENTION]]]
+        : [],
+    );
+  },
+  async write(tx, { principal, workspaceId, userId }, values) {
+    const receipt = await createPostgresOutputRetentionSetting(
+      tx,
+    ).setOutputRetentionDays({
+      workspaceId,
+      actorUserId: userId,
+      principal,
+      days: outputRetentionDaysSchema.parse(values.get(OUTPUT_RETENTION)),
+    });
+    if (receipt === null) throw settingsStale();
+    return [receipt];
   },
 };
 

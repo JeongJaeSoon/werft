@@ -11,7 +11,6 @@ import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { createPostgresAuditRetention } from "./authz-decisions.ts";
 import { createPostgresLoginSettingsStore } from "./login-settings.ts";
-import { createPostgresOutputRetentionSetting } from "./output-retention.ts";
 import { requestAuditOf } from "./request-audit.ts";
 import {
   createPostgresAuditSlackTextSetting,
@@ -46,9 +45,11 @@ function written(receipt: string | null): string {
   return receipt;
 }
 
-/** The achievement judge is `sessions`' to write. */
+/** The achievement judge and the outputs' retention are `sessions`' to write. */
 const workspaceIds = movable(WORKSPACE_SETTINGS).filter(
-  (id) => id !== WORKSPACE_SETTINGS.achievement_judge.id,
+  (id) =>
+    id !== WORKSPACE_SETTINGS.achievement_judge.id &&
+    id !== WORKSPACE_SETTINGS.output_retention_days.id,
 );
 
 export const workspaceSettingsSection: SettingValueSection<Database> = {
@@ -154,15 +155,6 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
         written(
           await createPostgresAuditSlackTextSetting(tx).setAuditSlackTextHidden(
             { ...by, hidden: after.audit_slack_text_hidden },
-          ),
-        ),
-      );
-    }
-    if (any("output_retention_days")) {
-      receipts.push(
-        written(
-          await createPostgresOutputRetentionSetting(tx).setOutputRetentionDays(
-            { ...by, days: after.output_retention_days },
           ),
         ),
       );

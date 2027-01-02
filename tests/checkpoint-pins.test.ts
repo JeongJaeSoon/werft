@@ -86,6 +86,7 @@ import {
   captureCheckpointObjects,
   carryUnrestorableManifests,
   claimedSessionOf,
+  DELETED_OUTPUTS_SQL,
   describeMismatches,
   LEAVE_TO_PURGE_SQL,
   legacyConfigKey,
@@ -331,12 +332,15 @@ async function restorePlan(
   seeded: Seeded,
   runtime = seeded.manifest.runtime,
   alternateProfileSha256s?: readonly string[],
+  deletedOutputs: ReadonlySet<string> = new Set(),
 ) {
   const service = createCheckpointService({
     codecs,
     objectProtection: "locked",
     objects,
     store: {
+      endedOutputs: async () =>
+        new Map([...deletedOutputs].map((key) => [key, true])),
       listCheckpoints: async () => [],
       readPointer: async () => pointer,
     },
@@ -901,6 +905,87 @@ describe("backup → restore re-pin", () => {
       );
       expect(result.status).toBe("ready");
     });
+  });
+
+  test("an output deleted for its age is neither captured, re-pinned nor checked, and the checkpoint is whole without it", async () => {
+    await withDir(async (dir) => {
+      const source = createMemoryCheckpointObjectStore({ versioned: true });
+      const seeded = await seed(source, [], undefined, undefined, [
+        { path: "out/old.md", text: "# old" },
+        { path: "out/new.md", text: "# new" },
+      ]);
+      const [old, kept] = storedOutputs(seeded.manifest.outputs);
+      if (old?.version === undefined || kept === undefined) {
+        throw new Error("no stored outputs");
+      }
+      source.purgeVersion(old.key, old.version);
+      const deletedOutputs = new Set([old.key]);
+      const backup = {
+        codecs,
+        objects: source,
+        objectsDir: dir,
+        rows: [seeded.row],
+      };
+      await syncDown(source, dir);
+      // Not known to be deleted, it is an object the backup lost.
+      await expect(captureCheckpointObjects(backup)).rejects.toThrow(old.key);
+      await captureCheckpointObjects({ ...backup, deletedOutputs });
+
+      const restored = await restoredBucket();
+      await syncUp(dir, restored, new Set([seeded.row.manifestRef]));
+      const restore = { ...backup, objects: restored };
+      await expect(planRepin(restore)).rejects.toThrow(old.key);
+      const planned = await planRepin({ ...restore, deletedOutputs });
+      const [row] = await applyRepin({
+        deletedOutputs,
+        objects: restored,
+        planned,
+      });
+      const bytes = await restored.get(
+        seeded.row.manifestRef,
+        row?.manifestVersion,
+      );
+      if (row === undefined || bytes === undefined) throw new Error("no row");
+      const manifest = claudeCheckpointCodec.decode(bytes);
+      // Its name and size are still listed.
+      expect(storedOutputs(manifest.outputs)[0]).toEqual(old);
+      expect(refsOf(manifest, deletedOutputs).map(({ key }) => key)).toContain(
+        kept.key,
+      );
+
+      const verified = {
+        objects: restored,
+        read: ReadObjects.none(),
+        rows: parseRows(
+          `${row.sessionId}|${row.revision}|${seeded.row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+        ),
+      };
+      expect((await verifyRows(verified)).lines).toEqual([
+        expect.stringContaining(old.key),
+      ]);
+      expect((await verifyRows({ ...verified, deletedOutputs })).lines).toEqual(
+        [expect.stringMatching(/^PASS /)],
+      );
+
+      const result = await restorePlan(
+        restored,
+        pointerOf({ ...seeded.row, ...row }),
+        seeded,
+        undefined,
+        undefined,
+        deletedOutputs,
+      );
+      if (result.status !== "ready") throw new Error(result.status);
+      expect(
+        await planProblems(
+          restored,
+          pinnedObjectsOf(result.plan, manifest, bytes, deletedOutputs),
+        ),
+      ).toEqual([]);
+    });
+    expect(await verifyRestoreVariable("DELETED_OUTPUTS")).toBe(
+      DELETED_OUTPUTS_SQL,
+    );
   });
 
   test("verify-restore's plan check reads back and holds a stored output like a transcript part", async () => {

@@ -4,7 +4,6 @@ import type { WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresOutputRetentionSetting } from "../access-control/output-retention.ts";
 import { createPostgresCheckpointStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -19,6 +18,7 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { createPostgresOutputRetentionSetting } from "./output-retention.ts";
 
 const CATALOG = testSessionCatalog({
   repositories: {

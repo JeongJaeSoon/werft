@@ -4,11 +4,11 @@ import {
   roleHolds,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
+import { lockedRole } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
-import { lockOutputRetention, takeOffOutputEnds } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { lockedRole } from "./people-locks.ts";
+import { lockOutputRetention, takeOffOutputEnds } from "./output-expiry.ts";
 
 export function createPostgresOutputRetentionSetting(
   db: Database,

@@ -5,13 +5,16 @@
  * `PASS` or `FAIL` lines in the order of the rows, and on stderr how many are
  * done.
  *
- *   bun run scripts/lib/verify-rows.ts <rows-file> [<read-file>]
+ *   bun run scripts/lib/verify-rows.ts <rows-file> [<read-file> [<deleted-outputs-file>]]
  *
  * <rows-file> is what the script's query printed, one row a line:
  * session|revision|manifest key|manifest sha256|manifest version|held (t or f)|pointer (1 or 0)
  *
  * <read-file> keeps what was read (scripts/lib/read-objects.ts). A row judged
  * before whose objects are all listed as they were then passes unread.
+ *
+ * <deleted-outputs-file> names, one object key a line, the output files that
+ * were deleted once their days were over. No row is asked for them.
  *
  * Environment: S3_BUCKET and the AWS_* settings, as object-store-cli.ts.
  * Exit 0 when every row was judged, whatever the verdicts, 2 on usage.
@@ -26,12 +29,12 @@ import {
   type CheckpointObjectStore,
   messageOf,
   type ObjectRef,
-  storedOutputs,
 } from "@werft-ai/runtime-core";
 import {
   createCheckpointObjectStore,
   createStorageS3Client,
 } from "@werft-ai/storage";
+import { keptOutputs } from "./checkpoint-pins.ts";
 import { s3SettingsFromEnv } from "./object-store-cli.ts";
 import {
   digestVersion,
@@ -161,6 +164,7 @@ async function rowProblems(
   objects: CheckpointObjectStore,
   read: ReadObjects,
   dir: string,
+  deletedOutputs: ReadonlySet<string> | undefined,
 ): Promise<string[]> {
   if (row.manifestRef === "") {
     return [
@@ -212,7 +216,7 @@ async function rowProblems(
   const parts = [
     ...[root, ...Object.values(subagents)].flatMap(({ parts }) => parts),
     ...manifest.workspace.untracked,
-    ...storedOutputs(manifest.outputs),
+    ...keptOutputs(manifest, deletedOutputs),
   ];
   for (const ref of parts) {
     const problem = await objectProblem(objects, read, ref);
@@ -263,11 +267,12 @@ const rowId = (row: VerifyRow) =>
 
 /** One entry a row: its `PASS` line, or a `FAIL` line for each problem. */
 export async function verifyRows(input: {
+  deletedOutputs?: ReadonlySet<string>;
   objects: CheckpointObjectStore;
   read: ReadObjects;
   rows: readonly VerifyRow[];
 }): Promise<{ lines: string[]; unchanged: number }> {
-  const { objects, read, rows } = input;
+  const { deletedOutputs, objects, read, rows } = input;
   const work = await mkdtemp(join(tmpdir(), "verify-rows-"));
   let unchanged = 0;
   try {
@@ -279,7 +284,14 @@ export async function verifyRows(input: {
         problems = [];
       } else {
         const dir = await mkdtemp(join(work, "row-"));
-        problems = await rowProblems(row, tag, objects, read, dir);
+        problems = await rowProblems(
+          row,
+          tag,
+          objects,
+          read,
+          dir,
+          deletedOutputs,
+        );
         await rm(dir, { force: true, recursive: true });
       }
       return problems.length === 0
@@ -293,12 +305,19 @@ export async function verifyRows(input: {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-  const [rowsFile, readFileName, ...extra] = argv;
+  const [rowsFile, readFileName, deletedFile, ...extra] = argv;
   if (!rowsFile || extra.length > 0) {
-    console.error("usage: verify-rows.ts <rows-file> [<read-file>]");
+    console.error(
+      "usage: verify-rows.ts <rows-file> [<read-file> [<deleted-outputs-file>]]",
+    );
     return 2;
   }
   const rows = parseRows(await readFile(rowsFile, "utf8"));
+  const deletedOutputs = new Set(
+    deletedFile === undefined
+      ? []
+      : (await readFile(deletedFile, "utf8")).split("\n").filter(Boolean),
+  );
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error("S3_BUCKET is required");
   const client = createStorageS3Client({ s3: s3SettingsFromEnv() });
@@ -310,6 +329,7 @@ async function main(argv: readonly string[]): Promise<number> {
             listVersions(client, bucket),
           );
     const { lines, unchanged } = await verifyRows({
+      deletedOutputs,
       objects: createCheckpointObjectStore({ bucket, client }),
       read,
       rows,

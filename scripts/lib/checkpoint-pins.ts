@@ -558,8 +558,28 @@ export function manifestBindingProblem(
     : `manifest bytes hash to ${actual}, the row records ${recordedSha256}`;
 }
 
-/** Every object a manifest pins besides itself, in restore-plan order. */
-export function refsOf(manifest: CheckpointManifest): ObjectRef[] {
+/**
+ * The output files deleted because their days were over, by object key. A
+ * manifest still names them, and a backup, a restore and a check go without.
+ * Run where the table is: an upgrade captures the release before's database.
+ */
+export const DELETED_OUTPUTS_SQL =
+  "SELECT DISTINCT object_key FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL ORDER BY 1";
+
+type Deleted = ReadonlySet<string> | undefined;
+
+/** The outputs of a manifest that are stored still. */
+export const keptOutputs = (manifest: CheckpointManifest, deleted: Deleted) =>
+  storedOutputs(manifest.outputs).filter(({ key }) => !deleted?.has(key));
+
+/**
+ * Every object a manifest pins besides itself, in restore-plan order, without
+ * the outputs `deleted` for their age.
+ */
+export function refsOf(
+  manifest: CheckpointManifest,
+  deleted?: Deleted,
+): ObjectRef[] {
   return [
     ...manifest.transcripts.root.parts,
     ...Object.keys(manifest.transcripts.subagents)
@@ -572,7 +592,7 @@ export function refsOf(manifest: CheckpointManifest): ObjectRef[] {
     ...(manifest.workspace.baseBundles ?? []),
     manifest.workspace.bundle,
     ...manifest.workspace.untracked,
-    ...storedOutputs(manifest.outputs),
+    ...keptOutputs(manifest, deleted),
   ];
 }
 
@@ -590,12 +610,13 @@ type PinnedObject = Omit<ObjectRef, "version"> & {
  * What verify-restore reads back for one ready restore plan: the manifest, the
  * plan's artifacts, and the stored outputs. A restore plan carries no outputs
  * (they are not restored into the workspace), but the manifest pins them and
- * the sessions API serves them by that version.
+ * the sessions API serves them by that version, but for those `deleted`.
  */
 export function pinnedObjectsOf(
   plan: PlannedObjects,
   manifest: CheckpointManifest,
   manifestBytes: Uint8Array,
+  deleted?: Deleted,
 ): PinnedObject[] {
   return [
     {
@@ -605,7 +626,7 @@ export function pinnedObjectsOf(
       version: plan.manifestVersion,
     },
     ...plan.artifacts.flatMap((artifact) => artifact.objects),
-    ...storedOutputs(manifest.outputs),
+    ...keptOutputs(manifest, deleted),
   ];
 }
 
@@ -770,11 +791,12 @@ async function writeAtomically(path: string, bytes: Uint8Array) {
  */
 export async function captureCheckpointObjects(input: {
   codecs: Codecs;
+  deletedOutputs?: ReadonlySet<string>;
   objects: CheckpointObjectStore;
   objectsDir: string;
   rows: readonly CheckpointRow[];
 }): Promise<{ replaced: string[] }> {
-  const { codecs, objects, objectsDir, rows } = input;
+  const { codecs, deletedOutputs, objects, objectsDir, rows } = input;
   const problems: string[] = [];
   const inventory = new Inventory(problems);
   const manifests = new Map<string, string>();
@@ -822,7 +844,7 @@ export async function captureCheckpointObjects(input: {
         continue;
       }
       await keep(row.manifestRef, bytes);
-      for (const ref of refsOf(manifest)) {
+      for (const ref of refsOf(manifest, deletedOutputs)) {
         pinnedRefs.push([owner, ref.key]);
         if (!inventory.claim(owner, ref.key, ref.sha256, ref.bytes)) continue;
         const token = `${ref.key}\u0000${ref.version ?? ""}`;
@@ -888,10 +910,13 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * backup's, and is planned again from it.
  *
  * Rows of an `unrestorable` session are left out; every other row still
- * refuses the whole plan when one of its objects is missing.
+ * refuses the whole plan when one of its objects is missing. An output of
+ * `deletedOutputs` is no such object: it stays named as it was, at a version
+ * nothing reads.
  */
 export async function planRepin(input: {
   codecs: Codecs;
+  deletedOutputs?: ReadonlySet<string>;
   objects: CheckpointObjectStore;
   objectsDir: string;
   recorded?: string;
@@ -1010,7 +1035,9 @@ export async function planRepin(input: {
               outputs: await sequential(
                 manifest.outputs,
                 async (output): Promise<CheckpointOutput> =>
-                  "omitted" in output ? output : pin(output),
+                  "omitted" in output || input.deletedOutputs?.has(output.key)
+                    ? output
+                    : pin(output),
               ),
             }),
         transcripts: {
@@ -1138,10 +1165,11 @@ export type RepinnedRow = {
  * target, since neither uploads nor holds can be undone.
  */
 export async function applyRepin(input: {
+  deletedOutputs?: ReadonlySet<string>;
   objects: CheckpointObjectStore;
   planned: readonly RepinnedCheckpoint[];
 }): Promise<RepinnedRow[]> {
-  const { objects, planned } = input;
+  const { deletedOutputs, objects, planned } = input;
   const hold = objects.hold?.bind(objects);
   if (hold === undefined) {
     throw new Error("the restored object store cannot hold versions");
@@ -1178,7 +1206,7 @@ export async function applyRepin(input: {
         `${label(row)}: ${row.manifestRef} (version ${version}) does not read back as written`,
       );
     }
-    for (const ref of refsOf(checkpoint.manifest)) {
+    for (const ref of refsOf(checkpoint.manifest, deletedOutputs)) {
       if (ref.version === undefined) {
         throw new Error(`${label(row)}: ${ref.key} was left without a version`);
       }

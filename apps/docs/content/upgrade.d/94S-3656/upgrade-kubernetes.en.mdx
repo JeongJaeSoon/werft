@@ -1,0 +1,5 @@
+### Release that lets you choose how long output files are kept [#결과물-보존-기간을-고를-수-있는-릴리스]
+
+The primary owner can choose [how long output files are kept](/run-server/self-hosting/reference/storage#결과물-보존-기간). After the upgrade it is still "Not deleted", so nothing is deleted and there is nothing to do.
+
+Choose a period once you no longer expect to go back to `vPREVIOUS`. That release takes an output file deleted after its period for a lost one. A session with such a file may stop with `CHECKPOINT_UNAVAILABLE` while you are back on it. Once you have upgraded again, [send `retry_restore`](/run-server/self-hosting/recover#recovery-decision) for a session that stopped. If no period was chosen, or nothing was deleted yet, you can go back as usual.
