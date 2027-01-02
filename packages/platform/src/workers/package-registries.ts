@@ -72,6 +72,9 @@ export const PUBLIC_PACKAGE_HOSTS: readonly string[] = [
 export const PUBLIC_ROUTE_ORIGINS = {
   ...PUBLIC_PACKAGE_REGISTRIES,
   ...TOOL_ORIGINS,
+  // Google's copy of Maven Central: only the proxy itself asks it, when it
+  // first had a file, which whoever published the file does not choose.
+  "maven-copy": "https://maven-central.storage-download.googleapis.com/maven2",
 };
 
 export type PackageRegistry = keyof typeof PUBLIC_ROUTE_ORIGINS;
@@ -82,6 +85,7 @@ export type PackageFetchAsked = ProxyAsks & {
   registry: PackageRegistry;
   /** Path and query below the registry, as the proxy tells it. */
   path?: string | undefined;
+  /** Never on a session's own request: the proxy goes on with a grant it has. */
   regrant?: boolean | undefined;
   /** Whether the proxy asks the tools' origins for listed files alone. */
   toolFiles?: boolean | undefined;
@@ -91,13 +95,21 @@ export type PackageFetchAsked = ProxyAsks & {
 export function publicOriginOf({
   registry,
   toolFiles,
+  regrant,
 }: PackageFetchAsked): string {
-  if (registry in TOOL_ORIGINS && toolFiles !== true) {
-    throw new WorkerGatewayError(
+  const refused = (message: string) =>
+    new WorkerGatewayError(
       API_ERROR_DEFINITIONS.FORBIDDEN.status as WorkerGatewayStatus,
       "FORBIDDEN",
+      message,
+    );
+  if (registry in TOOL_ORIGINS && toolFiles !== true) {
+    throw refused(
       "This egress proxy does not keep to the list of tool versions",
     );
+  }
+  if (registry === "maven-copy" && regrant !== true) {
+    throw refused("Only the egress proxy itself reads this copy");
   }
   return PUBLIC_ROUTE_ORIGINS[registry];
 }

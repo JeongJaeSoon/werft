@@ -4,7 +4,10 @@ import {
 } from "@werft-ai/system/package-advisories";
 import type { ToolVersionList } from "@werft-ai/system/tools";
 import { readWhole } from "../credential-bodies.ts";
-import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "../credential-constants.ts";
+import {
+  DEFAULT_GO_RETRACTIONS_TIMEOUT_MS,
+  DEFAULT_MAVEN_COPY_TIMEOUT_MS,
+} from "../credential-constants.ts";
 import type { Dialable, Send } from "../credential-dial.ts";
 import type { EgressGrant } from "../credential-grant.ts";
 import type { Reply } from "../credential-replies.ts";
@@ -30,6 +33,7 @@ import {
   MAX_PACKUMENT_BYTES,
   maliciousError,
   npmListing,
+  packagePathOf,
   packageRefusal,
   packumentPathOf,
   type ReleaseTimes,
@@ -59,8 +63,11 @@ import {
   goVersionsToCheck,
   infoDigest,
   isPackageFile,
+  MAVEN_COPY_HOST,
   MAX_GO_INFO_BYTES,
   MAX_GO_MOD_BYTES,
+  mavenCopiedAt,
+  mavenPomPath,
   unjudgedPackagePath,
 } from "./package-age-registries.ts";
 import type { PackageHold } from "./package-hold-report.ts";
@@ -94,6 +101,7 @@ export type PackageSession = {
 
 export type PackageReadOptions = {
   goRetractionsTimeoutMs?: number;
+  mavenCopyTimeoutMs?: number;
   /** The packages known to be malicious, as they are now; none when absent. */
   packageAdvisories?: () => AdvisoryList | null;
   /** The versions of tools a session may be given; none when absent. */
@@ -122,12 +130,16 @@ const UNUSABLE = {
 };
 
 /** Of a release that waits since no one could tell when it was published. */
-const undatedError = (name: string, version: string) =>
+const undatedError = (name: string, version: string, why = "") =>
   packageUnchecked(
-    "when it was published could not be confirmed",
+    `when it was published could not be confirmed${why}`,
     "retry_later",
     `${name}@${version}`,
   );
+
+/** Why Maven Central's copy told no time, by what came of asking it. */
+const NOT_IN_COPY = `, since ${MAVEN_COPY_HOST}, where Werft looks it up, does not have it yet, as for a version published only now`;
+const COPY_UNREAD = `, since ${MAVEN_COPY_HOST}, where Werft looks it up, could not be read`;
 
 /** A package's name to record: a Go module's in one case, however asked. */
 const packageNameOf = ({ registry, name }: AgedRead) =>
@@ -153,9 +165,21 @@ export function createPackageReads(
 ) {
   const goRetractionsMs =
     options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
+  const mavenCopyMs =
+    options.mavenCopyTimeoutMs ?? DEFAULT_MAVEN_COPY_TIMEOUT_MS;
 
   /** What a registry answers to a request of Werft's own; null for no success. */
   async function askAt(
+    ...asked: Parameters<typeof answerAt>
+  ): Promise<Response | null> {
+    const answer = await answerAt(...asked);
+    if (answer === null || answer.ok) return answer;
+    await answer.body?.cancel();
+    return null;
+  }
+
+  /** The same, whatever its status; null when it could not be asked. */
+  async function answerAt(
     { upstream, at, grant }: RegistryAt,
     method: "GET" | "HEAD",
     path: string,
@@ -170,7 +194,7 @@ export function createPackageReads(
       return null;
     }
     try {
-      const answer = await send(grant, upstream, at, {
+      return await send(grant, upstream, at, {
         method,
         target: `${upstream.pathname.replace(/\/$/, "")}${path}`,
         headers: [
@@ -182,9 +206,6 @@ export function createPackageReads(
         body: null,
         signal,
       });
-      if (answer.ok) return answer;
-      await answer.body?.cancel();
-      return null;
     } catch {
       return null;
     }
@@ -402,10 +423,27 @@ export function createPackageReads(
       read.kind !== "download" &&
       (judges || (read.kind === "listing" && tarballs !== null));
 
+    let copy: Context["copy"];
     return {
       ask(headers) {
         if (whole || read.registry === "pypi")
           askWholeDocument(read.registry, headers, wait !== null);
+        // A build reads every version's pom first, most of them one after
+        // another: asked beside it, the copy costs the build no time.
+        if (
+          read.registry === "maven" &&
+          read.kind === "download" &&
+          wait !== null &&
+          mavenPomPath(path) === packagePathOf(path)
+        ) {
+          copy = mavenCopyOf(
+            read.name,
+            read.version,
+            mavenPomPath(path),
+            session,
+            request.signal,
+          ).catch(() => ({ release: null }));
+        }
       },
       async answer(response, headers, own, signal) {
         const context = {
@@ -417,6 +455,7 @@ export function createPackageReads(
           session,
           own,
           signal,
+          copy,
         };
         if (read.kind === "download") {
           if (read.version === null) return null;
@@ -471,6 +510,8 @@ export function createPackageReads(
     session: PackageSession;
     own: RegistryAt;
     signal: AbortSignal;
+    /** What Maven Central's copy says, when it was asked beside the file. */
+    copy?: ReturnType<typeof mavenCopyOf> | undefined;
   };
 
   /** What an answer is to; without `read` where its path names no package. */
@@ -503,6 +544,8 @@ export function createPackageReads(
     note = "",
     // Whether the registry could not be asked when it was published.
     unread = false,
+    /** What is known of why it has no time. */
+    undated = "",
   ): Response {
     const about = { registry, package: name, version: version ?? "*" };
     if (why.kind === "malicious") {
@@ -524,9 +567,9 @@ export function createPackageReads(
         session.onRefused({ ...about, publishedAt: null, minReleaseAgeDays });
       }
       return reply(
-        // PyPI's index was read, and gives this file no time.
-        registry === "pypi" ? 403 : 502,
-        undatedError(name, version ?? "*"),
+        // PyPI's index, or Maven Central's copy, was read and has no time of it.
+        registry === "pypi" || undated === NOT_IN_COPY ? 403 : 502,
+        undatedError(name, version ?? "*", undated),
         "packages",
       );
     }
@@ -560,11 +603,14 @@ export function createPackageReads(
   ): Promise<{ refused: Response | null; early?: EarlyWay | undefined }> {
     const { read, judge, fields, session } = context;
     // The registry stores a file when its version is published, so a file is
-    // never older than its release; a young date says nothing.
+    // never older than its release; a young date says nothing. Maven Central
+    // may hold an uploaded file back from the public: its date only tells
+    // that a version is young.
     const stored = timeOf(response.headers.get("last-modified"));
     const { wait } = judge;
     let release: Release | null | undefined = { at: stored };
     let unread = false;
+    let undated = "";
     if (read.registry === "pypi") {
       release = await pypiFile(context, path);
       if (release === null) {
@@ -588,8 +634,30 @@ export function createPackageReads(
           ),
         };
       }
+    } else if (read.registry === "maven") {
+      if (wait !== null && (stored === undefined || stored <= wait.cutoff)) {
+        const copy = await (context.copy ??
+          mavenCopyOf(
+            read.name,
+            version,
+            mavenPomPath(path),
+            session,
+            context.signal,
+          ));
+        release = copy.release;
+        unread = release === null;
+        undated = unread ? COPY_UNREAD : NOT_IN_COPY;
+        if (unread) {
+          logger.warn("Maven Central copy unread", {
+            ...fields,
+            host: MAVEN_COPY_HOST,
+            package: read.name,
+            version,
+            status: copy.status ?? null,
+          });
+        }
+      }
     } else if (
-      read.registry !== "maven" &&
       wait !== null &&
       (stored === undefined || stored > wait.cutoff)
     ) {
@@ -600,8 +668,50 @@ export function createPackageReads(
     return verdict.kind === "take"
       ? { refused: null, early: verdict.early }
       : {
-          refused: refuse(judge, version, verdict, fields, session, "", unread),
+          refused: refuse(
+            judge,
+            version,
+            verdict,
+            fields,
+            session,
+            "",
+            unread,
+            undated,
+          ),
         };
+  }
+
+  /**
+   * Since when Google's copy of Maven Central has a version, which its
+   * publisher cannot choose; no time when it does not have it, null when it
+   * could not be read.
+   */
+  async function mavenCopyOf(
+    name: string,
+    version: string,
+    pom: string,
+    session: PackageSession,
+    signal: AbortSignal,
+  ): Promise<{ release: Release | null; status?: number | undefined }> {
+    const known = releaseTimes.get("maven", name, version);
+    if (known !== undefined) return { release: known };
+    const copy = await session.registryAt("maven-copy", pom);
+    const answer =
+      copy &&
+      (await answerAt(
+        copy,
+        "HEAD",
+        pom,
+        AbortSignal.any([signal, AbortSignal.timeout(mavenCopyMs)]),
+      ));
+    await answer?.body?.cancel();
+    const status = answer?.status;
+    if (status === 404) return { release: {}, status };
+    const at = answer?.ok ? mavenCopiedAt(answer.headers) : undefined;
+    if (at === undefined) return { release: null, status };
+    const release = { at };
+    releaseTimes.remember("maven", name, new Map([[version, release]]));
+    return { release, status };
   }
 
   /** What the registry says of one version; null when it could not be read. */

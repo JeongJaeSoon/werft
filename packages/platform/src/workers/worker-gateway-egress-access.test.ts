@@ -290,14 +290,26 @@ describe("a public registry's grant and the access log", () => {
     expect(rows).toEqual([]);
   });
 
+  test("[보안] the copy of Maven Central is granted to no request of a session's own", async () => {
+    const { instance, rows } = gateway("packages");
+    await expect(
+      instance.authorizePackagesEgress({
+        token: "wek",
+        registry: "maven-copy",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(rows).toEqual([]);
+  });
+
   test("each registry writes its row before the grant, under its own name", async () => {
-    expect(REGISTRIES).toHaveLength(11);
+    expect(REGISTRIES).toHaveLength(12);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
       const grant = await instance.authorizePackagesEgress({
         token: "wek",
         registry,
         toolFiles: true,
+        regrant: true,
         path: "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query",
       });
       expect(grant.counted).toEqual({ route: "packages", route_ref: registry });
@@ -323,6 +335,7 @@ describe("a public registry's grant and the access log", () => {
             token: "wek",
             registry,
             toolFiles: true,
+            regrant: true,
           }),
         ),
       ]).toEqual([
@@ -347,6 +360,7 @@ describe("a public registry's grant and the access log", () => {
           token: "wek",
           registry,
           toolFiles: true,
+          regrant: true,
         })
         .catch((error: unknown) => error);
       expect(refused).toBe(unwritten);

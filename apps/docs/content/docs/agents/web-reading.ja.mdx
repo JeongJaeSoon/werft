@@ -89,7 +89,7 @@ description: "エージェントが Web ページを読み、Web を検索し、
 
 ハッシュで比べるファイルは `package-lock.json`、`pnpm-lock.yaml`、`bun.lock`、yarn 1 の `yarn.lock`、`CHECKSUMS` のある `Gemfile.lock`、`go.sum`、`Cargo.lock`、`uv.lock`、`--hash` を書いた `requirements*.txt` です。yarn 2 以降の `yarn.lock` に書かれた新しい版は常に待ちます。
 
-Go のモジュールは、公開ミラー（`proxy.golang.org`）がその版を最初に受け取った時から数えます。その時を確認できなければ待つ版として扱い、エージェントに理由を知らせます。
+Go のモジュールは、公開ミラー（`proxy.golang.org`）がその版を最初に受け取った時から数えます。Maven は、Google が持つ Maven Central のコピー（`maven-central.storage-download.googleapis.com`）にその版が入った時から数えます。公開から長くたった版でも、コピーに最近入り直したものは、その時から待ちます。その時を確認できなければ待つ版として扱い、エージェントに理由を知らせます。
 
 [GitHub Packages](/agents/secrets#github-packages) と、レジストリ以外から取得するものには、この期間がありません。
 
