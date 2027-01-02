@@ -45,6 +45,7 @@ import {
   checkpointOutputs,
   deletedForAge,
   endedDigests,
+  mayBeMissing,
   outputPathsProblem,
 } from "./checkpoint-outputs.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
@@ -853,16 +854,13 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       );
     }
     const isDeleted = deletedForAge(store, sessionId, outputs);
-    // Nothing restores from an output, so one that is not in the store is no
-    // fault of the checkpoint, whatever is recorded of it. Only its own
-    // publish answers for it, at finalize: that one says it stored it.
-    const needed = new Set<ObjectRef>([...transcriptRefs, ...untracked]);
+    const stores = (ref: ObjectRef) => confined && !outsidePublish(ref);
     const missing = (ref: ObjectRef) =>
-      needed.has(ref) || (confined && !outsidePublish(ref))
-        ? broken(
+      mayBeMissing(ref, outputs, stores)
+        ? undefined
+        : broken(
             `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
-          )
-        : undefined;
+          );
     // Bounded, because with eager mirroring a long session accumulates
     // thousands of parts and firing a request per part at once turns a valid
     // checkpoint into a throttled one.

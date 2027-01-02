@@ -41,6 +41,17 @@ export function deletedForAge(
 }
 
 /**
+ * Whether a ref that is not in the store is no fault of the checkpoint that
+ * names it: one of `outputs`, as nothing restores from them, whatever is
+ * recorded of it. The publish that `stores` it answers for it alone.
+ */
+export const mayBeMissing = (
+  ref: ObjectRef,
+  outputs: readonly ObjectRef[],
+  stores: (ref: ObjectRef) => boolean,
+): boolean => outputs.includes(ref) && !stores(ref);
+
+/**
  * The digests of the outputs `manifest` names that are past their end: stored
  * again where the file is still there, not named from it. Left out for none.
  */
