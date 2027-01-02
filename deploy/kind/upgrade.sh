@@ -609,8 +609,11 @@ if [ -n "$FROM_RELEASE" ]; then
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
   # A session nobody used for long, out of sight and to be deleted in five days.
+  # On, and not so short that it books another: turned off, a booking is let go
+  # within the hour on the newer release.
+  console PATCH /v1/installation-config '{"session_cleanup_after_days":3650}' >/dev/null
   turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
-    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 3650, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
     FROM sessions WHERE id = '${s_unused}'"
   # unused_booked <when>: it is booked still, and nobody is shown it.
   unused_booked() {
