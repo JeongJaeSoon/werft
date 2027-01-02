@@ -42,7 +42,13 @@ export async function allowancesOfPackagesToken(
   const session = await sessionOfPackagesToken(db, tokenHash, {
     ended: "refused",
   });
-  if (session === null) return [];
+  return session === null ? [] : allowancesOfWorkspace(db, session.ownerId);
+}
+
+export async function allowancesOfWorkspace(
+  db: Database,
+  ownerId: string,
+): Promise<PackageAllowance[]> {
   const { registry, name, version, reason, workspaceId, endedAt, until } =
     packageAllowances;
   return db
@@ -50,7 +56,7 @@ export async function allowancesOfPackagesToken(
     .from(packageAllowances)
     .where(
       and(
-        eq(sql`${workspaceId}::text`, session.ownerId),
+        eq(sql`${workspaceId}::text`, ownerId),
         isNull(endedAt),
         gt(until, DB_NOW),
       ),

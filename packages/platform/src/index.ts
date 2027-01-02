@@ -8,6 +8,7 @@ export * from "./entry/catalog.ts";
 export * from "./entry/checkpoints.ts";
 export * from "./entry/conversations.ts";
 export * from "./entry/decision.ts";
+export * from "./entry/environments.ts";
 export * from "./entry/extensions.ts";
 export * from "./entry/github.ts";
 export * from "./entry/handoffs.ts";

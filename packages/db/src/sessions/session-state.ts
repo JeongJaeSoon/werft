@@ -460,6 +460,7 @@ export const SESSION_TABLE_ITEM = {
   push_requests: "places",
   queue_messages: "waiting_input",
   receipts: "audit",
+  repository_environments: "origin",
   retired_catalog_mcp_notices: "lifecycle",
   routine_cards: "asks",
   routine_runs: "history",

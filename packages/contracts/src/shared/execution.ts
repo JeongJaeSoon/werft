@@ -50,6 +50,7 @@ export const ENV = {
   launchFingerprint: "WORKER_LAUNCH_FINGERPRINT",
   executionGeneration: "WORKER_EXECUTION_GENERATION",
   executionId: "WORKER_EXECUTION_ID",
+  environmentBuild: "WORKER_ENVIRONMENT_BUILD",
   gatewayUrl: "WORKER_GATEWAY_URL",
   egressCredentialUrl: "WORKER_EGRESS_CREDENTIAL_URL",
   home: "HOME",

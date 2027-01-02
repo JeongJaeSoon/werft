@@ -3,6 +3,7 @@ import { currentLineRank, type LineRank } from "@werft-ai/db/pool";
 import { createLogger, noopTracer } from "@werft-ai/observability";
 import {
   type ConversationRuntimeTurns,
+  type EnvironmentRunStore,
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -34,6 +35,10 @@ function internalApp(seen: LineRank[]) {
     registerInternalRoutes: (router) =>
       registerInternalApiRoutes(router, {
         workers: gateway,
+        preparations: {
+          runs: {} as EnvironmentRunStore,
+          catalog: { repositories: {} },
+        },
         tracer: noopTracer,
         logger: createLogger({ sinks: [] }),
         conversationRuntime: {

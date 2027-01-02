@@ -72,6 +72,11 @@ export type LaunchIntent = {
    */
   warm?: boolean;
   /**
+   * The worker prepares a repository and then ends. It is no session's:
+   * `sessionId` is the preparation's own id.
+   */
+  environment?: boolean;
+  /**
    * How long the worker waits for input before it ends, as the pass that
    * builds it read it. Not stored with the launch, so a changed value never
    * makes a running worker one to replace. Absent, the worker keeps its own

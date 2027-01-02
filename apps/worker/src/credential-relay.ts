@@ -34,6 +34,13 @@ const RESPONSE_HEADERS = [
   "x-werft-refusal",
 ];
 
+/**
+ * The same one in every worker, where nothing holds it: cargo and uv keep what
+ * they download by the address it came from, and a session finds what was
+ * downloaded while its repository was prepared only under the same one.
+ */
+const RELAY_PORT = 41_729;
+
 /** The worker-local end of the egress proxy's repository and packages routes.
  * Git and the package managers use the loopback URL while the worker, whose
  * memory is protected at startup, holds the attempt's tokens. Every request
@@ -66,20 +73,30 @@ export class CredentialRelay {
   private open(route: Route, token: string): string {
     if (this.stopped) throw new Error("The credential relay has stopped");
     this.tokens[route] = token;
-    this.server ??= Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      idleTimeout: 0,
-      // A push may be of any size and is passed on as it is read.
-      maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-      fetch: (request, server) => this.forward(request, server.url),
-      error: (error) => {
-        this.failed("before_answer", error);
-        return unavailable();
-      },
-    });
+    this.server ??= this.listen();
     this.server.unref();
     return this.server.url.origin;
+  }
+
+  private listen() {
+    const on = (port: number) =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port,
+        idleTimeout: 0,
+        // A push may be of any size and is passed on as it is read.
+        maxRequestBodySize: Number.MAX_SAFE_INTEGER,
+        fetch: (request, server) => this.forward(request, server.url),
+        error: (error) => {
+          this.failed("before_answer", error);
+          return unavailable();
+        },
+      });
+    try {
+      return on(RELAY_PORT);
+    } catch {
+      return on(0);
+    }
   }
 
   private async forward(request: Request, origin: URL): Promise<Response> {

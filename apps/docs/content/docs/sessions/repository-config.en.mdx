@@ -45,9 +45,9 @@ start:
 | `tools` | Tool names and versions ([tool versions](#tool-versions)). This field is read from the branch checked out now | None |
 | `docker` | `true` or `false`. When on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**. It does not work yet: even with `true` the session starts without docker, at the agent's isolation level | `false` |
 | `env` | Non-secret environment variables read by programs inside the session | None |
-| `setup` | A list of commands that finish. They run in the order written | None |
+| `setup` | A list of commands that finish. They run in the order written. Lines without `when` also run [when the environment is set up ahead](#prepared) | None |
 | `start` | A list of commands that keep running. Same format as `setup` | None |
-| `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. The agent runs an `on_request` command only when asked or when the work needs it | `[session_start, resume]` |
+| `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. The agent runs an `on_request` command only when asked or when the work needs it. A line that has `when` runs only in sessions | `[session_start, resume]` |
 
 The file can be up to 64 KiB, with 100 environment variables and 50 commands each for `setup` and `start`. One value or command can be up to 4 KiB.
 
@@ -82,6 +82,31 @@ When several files name the same tool, the first of these is used.
 - Only the shell commands the agent runs see the `env` values. MCP servers and hooks do not.
 - A failed command leaves one line in the web conversation. After three failures in a row for the same reason, that session skips the commands. They run again once you fix the command or open a new session.
 - [Look-around runs](/autonomy/routines) do not get the commands or values.
+
+### Setting up ahead [#prepared]
+
+Werft runs the `setup` of the registered branch once, outside any session, and keeps the result. The next sessions on that repository unpack it instead of installing from scratch. The same goes for a repository attached in the middle of a session.
+
+| Line | When set up ahead | In a session |
+| --- | --- | --- |
+| `setup` without `when` | Runs, and the result is kept | Runs once more after the result is unpacked |
+| `setup` with `when` | Does not run | Runs at the times written |
+| `start` | Does not run | Runs as `when` says |
+
+- The **Environment** box of a repository shows how it stands. If there is no configuration file, **Ask an agent** has an agent find the commands and propose them as a PR. Nothing changes until it is merged. How the setup stands is shown to people who can see the repository. What is in the session asked is shown only to people who can see that session.
+- It is set up again when the `setup` lines without `when`, a lock file, or a tool version change on the registered branch, and every 7 days even if nothing changed. Until that is done, sessions start with what was set up before. After a change of the runtime image, the network rules, or the package rules, what was set up before is not used.
+- What is kept is the installed packages, the download caches, and build results that git ignores. `.env` files and logs are not kept. New files that git does not ignore and data put into a database are not kept either. Write `when: [session_start]` on those lines.
+- The commands run once more in each session, so write ones that are fine to run twice and finish quickly when nothing changed.
+- One repository at a time is set up, in a slot no session needs. If a session is waiting, the setup stops, gives up the slot, and is tried again later. Sessions start even when a setup fails.
+- A public package registry that turns requests away because there are too many, or does not answer, does not count as a failure. The state stays as it was, and the setup is tried again a little later.
+- If the [package rules](/agents/web-reading#package-wait) blocked a file, the setup is not used even if every command succeeds.
+
+The following repositories are not set up ahead. Each session runs their `setup` when it starts, and the screen shows **Set up in each session**.
+
+- The `setup` commands or `env` name a registered [secret](/agents/secrets). Secrets are never put where the setup runs.
+- The setup commands download files from outside the public package registries. Addresses allowed for the agent are not open during a setup either. The result is not kept even if every command succeeds.
+
+A command that needs a login but does not name a secret fails to set up. Write `when: [session_start]` on that line to run it only in sessions. Nothing is set up if no agent that uses the repository has [package downloads](/agents/web-reading#package-registries) on.
 
 ## Names you cannot use in `env` [#env-names]
 

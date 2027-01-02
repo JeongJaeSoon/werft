@@ -1,4 +1,5 @@
 export { drawEndedSession } from "@werft-ai/contracts/ended-session-notice";
+export { formatSpan } from "./format-span.ts";
 export {
   InboxContext,
   type InboxContextProps,

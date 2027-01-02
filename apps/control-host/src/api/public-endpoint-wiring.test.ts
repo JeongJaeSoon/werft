@@ -79,7 +79,8 @@ function grantJudged(source: string): boolean {
 
 /**
  * Whether a session's model call, a title, a judgment or a conversation call
- * is judged first: the gateway's own gate, beside its private one.
+ * is judged first: the gateway's own gate, beside its private one. So is the
+ * gate of a repository's preparation.
  */
 function modelGrantJudged(source: string): boolean {
   const gates = properties(source, "publicUpstream").filter((gate) => {
@@ -89,8 +90,7 @@ function modelGrantJudged(source: string): boolean {
       member(owner, "privateUpstream") !== undefined
     );
   });
-  if (gates.length !== 1) return false;
-  return judgedByConnection(gates[0]);
+  return gates.length === 2 && gates.every(judgedByConnection);
 }
 
 /**

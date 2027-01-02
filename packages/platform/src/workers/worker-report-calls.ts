@@ -7,6 +7,8 @@ import type {
   HistoryFetchResponse,
   ImagePackagesRequest,
   ImagePackagesResponse,
+  PreparedEnvironmentRequest,
+  PreparedEnvironmentResponse,
   PrivateRepositoriesRequest,
   PrivateRepositoriesResponse,
   StartupReportRequest,
@@ -37,6 +39,14 @@ export type WorkerReportDeps = {
   attachedEnvironment?: (
     fence: WorkerFence,
   ) => Promise<AttachedEnvironmentResponse["repositories"]>;
+  // What the repository starts from for the fence's session. Absent, every
+  // one starts from scratch.
+  preparedEnvironment?: (of: {
+    sessionId: string;
+    attemptId: string;
+    repositoryId: string;
+    arch: string;
+  }) => Promise<PreparedEnvironmentResponse["environment"]>;
   // Absent, no repository is known to be private.
   github?: Pick<GitHubGate, "privateRepositories">;
   // Records whether the attempt's restore is long at fetching history. Absent,
@@ -68,6 +78,7 @@ export function workerReportCalls<Principal>(
     attachedEnvironment,
     github,
     historyFetches,
+    preparedEnvironment,
     startups,
     workspaceStamps,
   }: WorkerReportDeps,
@@ -87,6 +98,21 @@ export function workerReportCalls<Principal>(
     ): Promise<AttachedEnvironmentResponse> => {
       const fence = requireScope(principal, request);
       return { repositories: (await attachedEnvironment?.(fence)) ?? [] };
+    },
+
+    preparedEnvironment: async (
+      principal: Principal,
+      request: PreparedEnvironmentRequest,
+    ): Promise<PreparedEnvironmentResponse> => {
+      const { sessionId, attemptId } = requireScope(principal, request);
+      const { repository_id: repositoryId, arch } = request;
+      const environment = await preparedEnvironment?.({
+        sessionId,
+        attemptId,
+        repositoryId,
+        arch,
+      });
+      return { environment: environment ?? null };
     },
 
     privateRepositories: async (

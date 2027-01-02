@@ -4,7 +4,11 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Link as RouterLink,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   GitHubApp,
@@ -48,7 +52,7 @@ import {
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { ArrowUpRight, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
@@ -69,6 +73,7 @@ import {
   ConnectionPage,
   ConnectionParts,
 } from "../components/connection-page.tsx";
+import { ExternalButton } from "../components/external-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -88,6 +93,10 @@ import {
   type Shortfall,
   unapproved,
 } from "./github-permission-table.ts";
+import {
+  EnvironmentState,
+  useEnvironmentStates,
+} from "./repository-environments.tsx";
 import { sectionTarget } from "./section-target.ts";
 import {
   FeatureList,
@@ -1035,29 +1044,6 @@ function PendingBlock({
   );
 }
 
-function ExternalButton({
-  href,
-  text,
-}: {
-  readonly href: string;
-  readonly text: string;
-}) {
-  const { t } = useI18n();
-  return (
-    <Button asChild variant="outline" size="sm">
-      <Link
-        href={href}
-        target="_blank"
-        newTabLabel={t("github.newTab")}
-        className="text-foreground hover:no-underline"
-      >
-        {text}
-        <ArrowUpRight aria-hidden="true" className="size-3.5" />
-      </Link>
-    </Button>
-  );
-}
-
 /** Disconnecting an App, with what goes with it read first. */
 const otherAuthors = (
   connections: readonly NamedConnection[],
@@ -1406,6 +1392,7 @@ function Repositories({
 }) {
   const { t, locale } = useI18n();
   const list = useRepositoryPage(defaultInstallation(connections), 1);
+  const environments = useEnvironmentStates();
   return (
     <SettingsSection
       {...sectionTarget("github-repositories")}
@@ -1444,6 +1431,9 @@ function Repositories({
                   {t("usingAgents.title")}
                 </TableHead>
                 <TableHead scope="col" ratio={0} variant="nowrap">
+                  {t("repoEnv.title")}
+                </TableHead>
+                <TableHead scope="col" ratio={0} variant="nowrap">
                   {t("github.repos.lastUsed")}
                 </TableHead>
               </TableRow>
@@ -1455,6 +1445,10 @@ function Repositories({
                 ) : (
                   t("github.repos.neverUsed")
                 );
+                const state = environments?.get(row.id);
+                const environment = state ? (
+                  <EnvironmentState state={state} />
+                ) : null;
                 return (
                   <TableRow key={row.id}>
                     <TableCell
@@ -1463,15 +1457,23 @@ function Repositories({
                           {row.agents.length === 0
                             ? t("usingAgents.none")
                             : row.agents.map((agent) => agent.name).join(", ")}
+                          {environment ? <SummaryDot /> : null}
+                          {environment}
                           <SummaryDot />
                           {t("github.repos.lastUsed")} {lastUsed}
                         </>
                       }
                     >
                       <span className="flex min-w-0 items-center gap-2">
-                        <Text as="span" truncate title={row.full_name}>
-                          {row.full_name}
-                        </Text>
+                        <Link asChild className="min-w-0 truncate font-medium">
+                          <RouterLink
+                            to="/settings/workspace/integrations/github/repositories/$repositoryId"
+                            params={{ repositoryId: row.id }}
+                            title={row.full_name}
+                          >
+                            {row.full_name}
+                          </RouterLink>
+                        </Link>
                         {row.installed === false ? (
                           <Badge variant="amber">
                             {t("github.sheet.outsideBadge")}
@@ -1482,6 +1484,7 @@ function Repositories({
                     <TableCell>
                       <AgentNames agents={row.agents} />
                     </TableCell>
+                    <TableCell variant="nowrap">{environment}</TableCell>
                     <TableCell variant="nowrap">{lastUsed}</TableCell>
                   </TableRow>
                 );

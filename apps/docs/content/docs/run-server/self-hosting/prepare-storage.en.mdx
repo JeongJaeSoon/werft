@@ -129,7 +129,7 @@ The API does not start without `S3_BUCKET` and `AWS_REGION` (and `AWS_ENDPOINT_U
 | What you want | Setting |
 | --- | --- |
 | Use default AWS credentials such as IRSA | Leave out both `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. In the chart, `secrets.objectStoreKeys: false` |
-| Use a bucket without versioning | `CHECKPOINT_OBJECT_PROTECTION=unversioned` (default `locked`). Legal holds, checkpoint cleanup, and session event archiving do not work, and damage shows only at restore |
+| Use a bucket without versioning | `CHECKPOINT_OBJECT_PROTECTION=unversioned` (default `locked`). Legal holds, checkpoint cleanup, and session event archiving do not work, and damage shows only at restore. Give `s3:DeleteObject` on `environments/` alone, so that [environments set up ahead](/sessions/repository-config#prepared) can be deleted |
 | Start even when encryption is not `AES256` | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | Use no object store | `CHECKPOINT_OBJECT_STORE=disabled`. Checkpoints cannot be saved |
 

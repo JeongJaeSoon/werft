@@ -430,7 +430,7 @@ const s3Logger = createLogger();
 const warnS3Timeout: S3TimeoutWarn = (message, fields) =>
   s3Logger.warn(message, fields);
 
-function checkpointS3Client(config: CheckpointStorageConfig) {
+export function checkpointS3Client(config: CheckpointStorageConfig) {
   return createStorageS3Client(
     { s3: config },
     S3_REQUEST_BOUNDS,

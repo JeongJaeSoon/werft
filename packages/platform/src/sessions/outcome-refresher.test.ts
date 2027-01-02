@@ -51,6 +51,7 @@ describe("the outcome refresher's task closes", () => {
   });
 });
 
+const SETUP = ".werft/config.yaml";
 const MERGED_AT = "2026-12-01T00:00:00Z";
 
 /**
@@ -62,6 +63,9 @@ async function readOnce(input: {
   changedFiles: number | null;
   files?: (number: number, pages: number) => Promise<string[]>;
   budgetLeft?: number;
+  asked?: boolean;
+  /** Its files by page, for one that was asked about. */
+  names?: (page: number) => Promise<string[]>;
 }) {
   const checks: OutcomeCheck[] = [];
   const spent: Array<[string, number]> = [];
@@ -120,9 +124,20 @@ async function readOnce(input: {
       const statuses = await (input.files ?? (async () => []))(number, pages);
       return { statuses, rateLimit: NO_LIMIT };
     },
+    listPullRequestFiles: async (number: number, page: number) => {
+      listed.push([number, page]);
+      const names = await (input.names ?? (async () => []))(page);
+      return {
+        files: names.map((name) => {
+          const [filename = "", previousFilename = null] = name.split(" < ");
+          return { filename, previousFilename, status: "modified" };
+        }),
+      };
+    },
   };
   const unit = createOutcomeRefresher({
     store,
+    askedFile: async () => (input.asked === true ? SETUP : null),
     gate: {
       grant: async () => ({ api, unit: async () => "unit-1" }),
     } as never,
@@ -155,6 +170,82 @@ const NO_LIMIT = {
 
 const fileChangesOfCheck = (check: OutcomeCheck | undefined) =>
   check?.kind === "state" ? check.fileChanges : "not a state check";
+
+describe("whether an open pull request changes the file asked about", () => {
+  const files = (count: number) => Array<string>(count).fill("a.ts");
+  const said = async (input: Omit<Parameters<typeof readOnce>[0], "state">) => {
+    const read = await readOnce({ state: "open", asked: true, ...input });
+    const [check] = read.checks;
+    if (check?.kind !== "state") throw new Error("not a state check");
+    return { ...read, changes: check.metadata.changes_environment };
+  };
+
+  test("is read page by page, each spent from the unit, until it is found", async () => {
+    const read = await said({
+      changedFiles: 250,
+      names: async (page) => (page === 2 ? [SETUP] : files(100)),
+    });
+    expect(read.changes).toBe(true);
+    // Where it goes is read with it, as it may be changed on GitHub.
+    expect(read.checks).toMatchObject([{ metadata: { base: "main" } }]);
+    expect(read.listed).toEqual([
+      [7, 1],
+      [7, 2],
+    ]);
+    expect(read.spent).toEqual([
+      ["unit-1", 1],
+      ["unit-1", 1],
+    ]);
+  });
+
+  test("is so of one it is moved from, and not of one without it", async () => {
+    const moved = await said({
+      changedFiles: 1,
+      names: async () => [`old.yaml < ${SETUP}`],
+    });
+    expect(moved.changes).toBe(true);
+    const without = await said({
+      changedFiles: 3,
+      names: async () => files(3),
+    });
+    expect(without.changes).toBe(false);
+  });
+
+  test("is not said where the list was not read whole, and the rest is kept", async () => {
+    const unknown = [
+      { changedFiles: null },
+      { changedFiles: 3, names: async () => files(2) },
+      { changedFiles: 3001, names: async () => files(100) },
+      { changedFiles: 101, names: async () => files(100), budgetLeft: 0 },
+      {
+        changedFiles: 3,
+        names: async () => {
+          throw new GitHubCallError("files", 500, null, NO_LIMIT);
+        },
+      },
+    ];
+    for (const input of unknown) {
+      const { changes, checks } = await said(input);
+      expect([input.changedFiles, changes]).toEqual([
+        input.changedFiles,
+        undefined,
+      ]);
+      expect(checks).toMatchObject([
+        { state: "open", metadata: { title: "t" } },
+      ]);
+    }
+  });
+
+  test("is not read of one nobody asked about, nor of one closed or merged", async () => {
+    expect((await said({ changedFiles: 3, asked: false })).listed).toEqual([]);
+    const closed = await readOnce({
+      state: "closed",
+      changedFiles: 3,
+      asked: true,
+    });
+    expect(closed.listed).toEqual([]);
+  });
+});
 
 describe("a merged pull request's file changes", () => {
   test("GitHub's seven file statuses count as added, modified or removed", () => {

@@ -7,7 +7,11 @@ import {
   type RepoRef,
   repoRefOf,
 } from "../action/ports/forge.ts";
-import type { GitHubApi, GitHubRateLimit } from "../action/ports/github-api.ts";
+import {
+  GITHUB_PAGE_ITEMS,
+  type GitHubApi,
+  type GitHubRateLimit,
+} from "../action/ports/github-api.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import {
   createGitHubConnectionResolver,
@@ -89,6 +93,11 @@ export function createOutcomeRefresher(deps: {
   store: SessionOutcomeStore;
   /** Closes the tasks whose pull requests this and earlier passes saw settle. */
   tasks?: Pick<TaskCloses, "closeOnPullRequests">;
+  /**
+   * The file whose change makes this pull request the one its session was
+   * asked for; null when it was asked for none.
+   */
+  askedFile?(outcome: ClaimedOutcome): Promise<string | null>;
   gate: GitHubGate;
   catalog: SessionCatalog;
   connections: GitHubConnections;
@@ -280,6 +289,15 @@ export function createOutcomeRefresher(deps: {
         limited: files.limited,
       };
     }
+    const asked =
+      state === "open" ? ((await deps.askedFile?.(outcome)) ?? null) : null;
+    const changes =
+      asked === null
+        ? null
+        : await changesFile(grant.api, outcome, asked, pullRequest, {
+            quotaKey,
+            leased,
+          });
     const time = (value: string | null) =>
       value === null ? null : new Date(value);
     return {
@@ -298,12 +316,59 @@ export function createOutcomeRefresher(deps: {
           deletions: pullRequest.deletions,
           changed_files: pullRequest.changedFiles,
           commits: pullRequest.commits,
+          base: pullRequest.base,
+          ...(changes === null ? {} : { changes_environment: changes }),
         },
         fileChanges: files?.fileChanges ?? null,
       },
       rateLimit: files?.rateLimit ?? rateLimit,
       limited: false,
     };
+  }
+
+  /**
+   * Whether an open pull request changes `file`; null, logged, when that is
+   * not known: no budget left for its pages, or a list GitHub cut short.
+   */
+  async function changesFile(
+    api: Pick<GitHubApi, "listPullRequestFiles">,
+    outcome: ClaimedOutcome,
+    file: string,
+    { changedFiles }: { changedFiles: number | null },
+    unit: { quotaKey: string; leased: () => boolean },
+  ): Promise<boolean | null> {
+    const unknown = (reason: string) => {
+      logger.info("Outcome files not read", {
+        outcome_id: outcome.id,
+        pull_request: outcome.number,
+        reason,
+      });
+      return null;
+    };
+    if (changedFiles === null) return unknown("size_unknown");
+    const listed = Math.min(changedFiles, PULL_REQUEST_FILES_LISTED_MAX);
+    let seen = 0;
+    for (let page = 1; seen < listed; page += 1) {
+      if (!unit.leased() || !(await store.spend(unit.quotaKey, 1))) {
+        return unknown("no_budget");
+      }
+      try {
+        const { files } = await api.listPullRequestFiles(outcome.number, page);
+        if (
+          files.some(
+            ({ filename, previousFilename }) =>
+              filename === file || previousFilename === file,
+          )
+        ) {
+          return true;
+        }
+        seen += files.length;
+        if (files.length < GITHUB_PAGE_ITEMS) break;
+      } catch {
+        return unknown("read_failed");
+      }
+    }
+    return seen === changedFiles ? false : unknown("incomplete");
   }
 
   /**

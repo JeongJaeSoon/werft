@@ -2,6 +2,7 @@ import {
   createPostgresSchedulerStore,
   recordExecutionSeats,
 } from "@werft-ai/db";
+import { createPostgresEnvironmentBuildStore } from "@werft-ai/db/environments";
 import { createLogger } from "@werft-ai/observability";
 import {
   installedIsolation,
@@ -110,6 +111,11 @@ export async function main(
         installedIsolation: installedIsolation(environment),
         olderImages: config.olderImages,
         retractedImages: config.retractedImages,
+        environments: {
+          store: createPostgresEnvironmentBuildStore(db),
+          minReleaseAgeDays: () =>
+            installationConfig.get("packages_min_release_age_days"),
+        },
         engineOfKind: (kind) =>
           installedDescriptors.find((descriptor) => descriptor.kind === kind)
             ?.checkpointEngine,

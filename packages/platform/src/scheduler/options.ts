@@ -1,6 +1,7 @@
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { Setting } from "../limits/index.ts";
 import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
+import type { EnvironmentLane } from "./environment-pass.ts";
 import type {
   ExecutionBackend,
   ExecutionRef,
@@ -248,6 +249,8 @@ export type SchedulerOptions = {
    * own engine only; without it any listed image is a candidate.
    */
   engineOfKind?: (kind: string) => string | undefined;
+  /** Repositories prepared in a slot no session needs. Left out, none is. */
+  environments?: EnvironmentLane;
   /** Failed attempts per launch before it is given up on; see the default. */
   launchFailureLimit?: number;
   /** First backoff after a failed attempt; doubles per failure up to the cap. */

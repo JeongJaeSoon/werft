@@ -471,7 +471,8 @@ export function createPackageReads(
           }
           if (
             get &&
-            response.status === 200 &&
+            // A part of it (206) is asked for again until it is whole.
+            response.ok &&
             isPackageFile(read.registry, path)
           ) {
             session.onInstalled({

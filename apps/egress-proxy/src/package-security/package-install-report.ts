@@ -17,6 +17,8 @@ export const PACKAGE_INSTALLS_PATH = "/package-installs";
 const TIMEOUT_MS = 5_000;
 const GATHERED_MS = 1_000;
 const RETRY_MS = 5_000;
+/** How long `settled` waits; who asks asks again. */
+const SETTLE_MS = 15_000;
 /** The server takes no more in one report. */
 export const PACKAGE_INSTALLS_PER_REPORT = 500;
 const MAX_WAITING = 20_000;
@@ -25,7 +27,8 @@ const MAX_REMEMBERED = 100_000;
 /**
  * Tells the server what each session got, gathered so that an install of a
  * thousand packages is a few reports. It is a record and nothing waits on it:
- * past `MAX_WAITING`, or refused by the server, it is dropped.
+ * past `MAX_WAITING`, or refused by the server, it is dropped. `settled` says
+ * whether none was in the last `forMs`, once all now waiting were sent.
  */
 export function createPackageInstallReporter(options: {
   authorizerUrl: string;
@@ -33,12 +36,16 @@ export function createPackageInstallReporter(options: {
   logger: ProxyLogger;
   gatheredMs?: number;
   retryMs?: number;
-}): (install: PackageInstall) => void {
+  settleMs?: number;
+}): ((install: PackageInstall) => void) & {
+  settled(forMs: number): Promise<boolean>;
+} {
   const url = new URL(PACKAGE_INSTALLS_PATH, options.authorizerUrl);
   const { retryMs = RETRY_MS } = options;
   const told = new Set<string>();
   let waiting: PackageInstall[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let droppedAt = Number.NEGATIVE_INFINITY;
 
   /** Whether the server has answered for good. */
   async function send(token: string, some: PackageInstall[]): Promise<boolean> {
@@ -67,7 +74,9 @@ export function createPackageInstallReporter(options: {
         status: answer.status,
         packages: some.length,
       });
-      return answer.status < 500;
+      if (answer.status >= 500) return false;
+      droppedAt = performance.now();
+      return true;
     } catch (error) {
       options.logger.warn("Package installs not recorded", {
         error,
@@ -105,7 +114,19 @@ export function createPackageInstallReporter(options: {
     timer.unref?.();
   }
 
-  return (install) => {
+  async function settled(forMs: number): Promise<boolean> {
+    const since = performance.now() - forMs;
+    const until = performance.now() + (options.settleMs ?? SETTLE_MS);
+    const before = waiting;
+    for (let left = new Set(waiting); before.some((one) => left.has(one)); ) {
+      if (performance.now() >= until) return false;
+      await Bun.sleep(50);
+      left = new Set(waiting);
+    }
+    return droppedAt < since;
+  }
+
+  const report = (install: PackageInstall) => {
     const key = [
       install.attemptId ?? install.token,
       install.registry,
@@ -120,6 +141,7 @@ export function createPackageInstallReporter(options: {
         version: install.version,
         reason: "too many waiting",
       });
+      droppedAt = performance.now();
       return;
     }
     if (told.size >= MAX_REMEMBERED) told.clear();
@@ -127,4 +149,5 @@ export function createPackageInstallReporter(options: {
     waiting.push(install);
     if (timer === null) flushIn(options.gatheredMs ?? GATHERED_MS);
   };
+  return Object.assign(report, { settled });
 }

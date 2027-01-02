@@ -10,6 +10,7 @@ export {
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "../workers/egress-refusals.ts";
+export { environmentGrants } from "../workers/environment-access.ts";
 export * from "../workers/image-packages-service.ts";
 export * from "../workers/legacy-runtime-configs.ts";
 export {

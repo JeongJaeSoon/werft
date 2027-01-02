@@ -39,6 +39,7 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listSkills: { agents: ["items.*.agents.*"] },
   listWorkspaceMcpServers: { agents: ["items.*.agents.*"] },
   listGitHubRepositories: { agents: ["catalog.*.agents.*"] },
+  getRepositoryEnvironment: { agents: ["session.agent"] },
   previewConversationHiding: inConversation("conversation"),
   hideConversation: inConversation("conversation"),
   deleteConversation: inConversation("conversation"),

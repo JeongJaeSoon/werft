@@ -175,7 +175,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
-import { type TellAgent, telling } from "./told-report.ts";
+import { type AnswersHeard, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
@@ -301,6 +301,7 @@ type AuthorizerClient = {
 };
 
 export type CredentialProxyOptions = McpReports &
+  AnswersHeard &
   PackageReadOptions & {
     authorizer: AuthorizerClient;
     /** How long one exchange may take, admission to last response byte. */
@@ -342,8 +343,6 @@ export type CredentialProxyOptions = McpReports &
     access?: AccessCounts;
     /** Where the end of each model call that went out is reported; nowhere when absent. */
     reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
-    /** Where what a route told an agent is kept; nowhere when absent. */
-    tellAgent?: TellAgent;
     /** Where a model call refused for its web search tool is reported; nowhere when absent. */
     reportDenial?: (denial: EgressDenial) => void;
     port?: number;
@@ -1012,7 +1011,7 @@ export function startCredentialProxy(
     idleTimeout: idleSeconds,
     // A push may be of any size; the other routes hold to their own below.
     maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-    fetch: telling(options.tellAgent, tokenOf, async (request, server) => {
+    fetch: telling(options, tokenOf, async (request, server) => {
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/healthz") {
         return reply(200, "ok");

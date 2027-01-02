@@ -292,6 +292,8 @@ const NOT_SETTINGS: Record<string, string> = {
   NODE_USE_ENV_PROXY: "given to each worker by the execution backend",
   WORKER_BOOTSTRAP_NONCE: "given to each worker by the execution backend",
   WORKER_EGRESS_CREDENTIAL_URL: "given to each worker by the execution backend",
+  WORKER_ENVIRONMENT_BUILD:
+    "given by the scheduler to the worker that prepares a repository",
   WORKER_EXECUTION_GENERATION: "given to each worker by the execution backend",
   WORKER_EXECUTION_ID: "given to each worker by the execution backend",
   WORKER_OBJECT_PREFIX: "given to each worker by the execution backend",

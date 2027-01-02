@@ -112,6 +112,7 @@ import { routineRunsQuery } from "./agent-detail/routines.tsx";
 import { useAgentMcpTitle } from "./agent-detail/workspace-mcp-data.ts";
 import { threadTitle } from "./dm-state.ts";
 import { useOpenThread } from "./dm-talk-data.ts";
+import { environmentQuery } from "./repository-environments.tsx";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -261,6 +262,9 @@ function LocaleSwitch() {
 // The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
 const ROUTINE_PATH = /^\/agents\/([^/]+)\/routines\/([^/]+)\/?$/;
+// An agent's repository, or the workspace's.
+const REPOSITORY_PATH =
+  /^\/(?:agents\/([^/]+)|settings\/workspace\/integrations\/github)\/repositories\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
   const me = useMe();
@@ -423,7 +427,11 @@ function usePageIcon(pathname: string): ReactNode {
     return read.data && !read.isError ? (
       <AgentFace agent={read.data.agent} />
     ) : null;
-  const screen = ofAgent ? tab : listedScreenAt(pathname);
+  const screen = REPOSITORY_PATH.test(pathname)
+    ? "github"
+    : ofAgent
+      ? tab
+      : listedScreenAt(pathname);
   if (screen !== "slack" && screen !== "github") return null;
   const Logo = SCREENS[screen].icon;
   return <Logo aria-hidden="true" />;
@@ -444,9 +452,10 @@ interface PhoneHead {
     | "/more"
     | "/more/settings"
     | "/my-sessions"
+    | "/settings/workspace/integrations/github"
     | { readonly session: string }
     /** A page of an agent, its overview without one. */
-    | { readonly agent: string; readonly tab?: "routines" | "mcp" }
+    | { readonly agent: string; readonly tab?: "routines" | "github" | "mcp" }
     /** The person's own talk with an agent, or the list of its threads. */
     | { readonly talkWith: string; readonly threads: boolean };
 }
@@ -507,6 +516,16 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     ...routineRunsQuery(client, routineId ?? ""),
     enabled: false,
   });
+  const [, repositoryOf, repositoryId] = REPOSITORY_PATH.exec(pathname) ?? [];
+  const repository = useQuery({
+    ...environmentQuery(
+      client,
+      // Its id may hold a slash, which the address has escaped.
+      decodeURIComponent(repositoryId ?? ""),
+      repositoryOf,
+    ),
+    enabled: false,
+  });
   const agentTab = useAgentTab();
   const server = useAgentMcpTitle(managedId ?? "", useAgentServer());
   if (managed.data && !managed.isError) {
@@ -536,6 +555,14 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
       title: routineName,
       own: true,
       back: { agent: routinesOf, tab: "routines" },
+    };
+  if (repositoryId && repository.data && !repository.isError)
+    return {
+      title: repository.data.name,
+      own: true,
+      back: repositoryOf
+        ? { agent: repositoryOf, tab: "github" }
+        : "/settings/workspace/integrations/github",
     };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own

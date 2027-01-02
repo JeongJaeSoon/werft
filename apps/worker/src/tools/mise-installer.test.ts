@@ -9,9 +9,9 @@ import {
   agentError,
   agentErrorJson,
 } from "@werft-ai/contracts/agent-error";
+import type { Version } from "@werft-ai/contracts/version-files";
 import type { ToolName } from "@werft-ai/system/tools";
 import { startLocalSite } from "@werft-ai/testkit/fakes/local-site";
-import type { Version } from "./choose.ts";
 import { type ToolInstaller, ToolUnavailable } from "./installer.ts";
 import { miseInstaller } from "./mise-installer.ts";
 

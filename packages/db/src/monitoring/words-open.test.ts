@@ -1113,6 +1113,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "conversation_engagements.conversation_turn_id",
         // Which task a person was asked about, compared and told to nobody.
         "conversation_turns.stop_asked_session_ids",
+        // The sessions asked for a repository's setup, told of by their ids.
+        "repository_environments.asked_session_ids",
         // The session a row puts out of sight.
         "hidden_conversations.only_session_id",
         // A sign-in, no work session.

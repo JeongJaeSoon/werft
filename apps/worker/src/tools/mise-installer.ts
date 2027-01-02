@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, stat, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import type { Version } from "@werft-ai/contracts/version-files";
 import {
   TOOL_VERSION,
   TOOLS,
@@ -13,7 +14,6 @@ import {
 } from "@werft-ai/system/tools";
 import { messageOf } from "../message-of.ts";
 import { workerScratch } from "../workspace.ts";
-import type { Version } from "./choose.ts";
 import {
   type InstalledTool,
   type ToolInstaller,

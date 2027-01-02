@@ -26,6 +26,7 @@ export {
   transcriptWarnBytes,
   untrackedFiles,
 } from "./checkpoint-manifest.ts";
+export * from "./command-environment.ts";
 export {
   ATTRIBUTION_PROBLEMS,
   type AttributionExpectation,

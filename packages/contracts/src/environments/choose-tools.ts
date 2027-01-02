@@ -1,12 +1,14 @@
-import type { ToolOutcome } from "@werft-ai/contracts";
+import { repositoryWord } from "@werft-ai/system/repository-word";
 import {
   isToolName,
   isVersionOf,
   TOOL_VERSION,
   type ToolName,
 } from "@werft-ai/system/tools";
-import { repositoryWord } from "../repository-word.ts";
+import type { ToolOutcome } from "../agents/tool-outcome.ts";
 import type { Asked, Unread } from "./version-files.ts";
+
+export { VERSION_FILES } from "./version-files.ts";
 
 declare const checked: unique symbol;
 /** A version made of nothing but what one is made of (`TOOL_VERSION`). */

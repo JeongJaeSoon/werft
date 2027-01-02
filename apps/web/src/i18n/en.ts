@@ -70,6 +70,7 @@ import { packageSecurityEn } from "./package-security.ts";
 import { permissionsEn } from "./permissions.ts";
 import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
+import { repositoryEnvironmentEn } from "./repository-environment.ts";
 import { rosterEn } from "./roster.ts";
 import { routineCardsEn } from "./routine-cards.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -549,6 +550,7 @@ export const en: Record<MessageKey, string> = {
   ...dmEn,
   ...dmTalkEn,
   ...assistantEn,
+  ...repositoryEnvironmentEn,
   ...rosterEn,
   ...executionLimitsEn,
   ...settingRowsEn,

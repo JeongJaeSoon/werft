@@ -11,6 +11,7 @@ import { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
 /** Columns that name a session in a shape neither a foreign key nor *session_id. */
 const OTHER_SESSION_COLUMNS = [
   ["lost_checkpoint_notices", "session_ids"],
+  ["repository_environments", "asked_session_ids"],
   ["worker_image_refusals", "execution_id"],
 ] as const;
 

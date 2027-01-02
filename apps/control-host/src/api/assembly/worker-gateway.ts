@@ -14,6 +14,7 @@ import {
   publicUpstreamJudge,
   werftMcpToolNames,
 } from "@werft-ai/platform";
+import { wireEnvironments } from "../../wiring/environments.ts";
 import { wireAppBotUsers } from "../../wiring/github-api.ts";
 import { wirePackageSecurity } from "../../wiring/package-security.ts";
 import { waitWorkerHold } from "../../wiring/waits.ts";
@@ -123,7 +124,16 @@ export function wireWorkerGateway(
   // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
   // a clock of their own, so a listener that is down only adds latency.
   const notifier = startSessionNotifier(databaseUrl, db, logger);
+  const packageSecurity = wirePackageSecurity({
+    db,
+    logger,
+    gate: github,
+    minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+    blocked: counters.packagesBlocked.add,
+  });
+  const environments = wireEnvironments(db, packageSecurity.judging);
   const workers = createWorkerGateway({
+    preparedEnvironment: environments.start,
     work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
     ...installedGatewayRuntimes,
     wakeup: notifier,
@@ -250,20 +260,15 @@ export function wireWorkerGateway(
       leaving: () => shutdown.leaving(),
     },
   });
-  const packageSecurity = wirePackageSecurity({
-    db,
-    logger,
-    gate: github,
-    minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
-    blocked: counters.packagesBlocked.add,
-  });
-  return { notifier, workers, packageSecurity };
+  return { notifier, workers, packageSecurity, environments };
 }
 
 export function workerGatewayRoutes(
   router: ApiRouter,
-  parts: Access & Sessions & WorkerGateway,
+  parts: Access & GitHubApp & Sessions & WorkerGateway,
 ) {
-  const { packageSecurity, authorization, sessions } = parts;
+  const { packageSecurity, authorization, sessions, environments, github } =
+    parts;
   packageSecurity.screenRoutes(router, authorization, sessions);
+  environments.screenRoutes(router, { authorization, sessions, gate: github });
 }

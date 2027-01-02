@@ -1,4 +1,3 @@
-import { tmpdir } from "node:os";
 import {
   MONITORING_SIGNAL_VALUES,
   parsePermissionRules,
@@ -6,7 +5,7 @@ import {
 import { pinnedClaudeToolCatalog } from "@werft-ai/runtime-claude-codec";
 import {
   assertGitEnvironment,
-  proxyUrlWithTraceId,
+  commandEnvironment,
   type TelemetryExport,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
@@ -141,27 +140,6 @@ export function validateRuntimeConfig(
 }
 
 /**
- * The only host variables the engine inherits verbatim. On the worker
- * network the egress proxy is the sole route to the Messages endpoint and
- * the container learns it through these; the SDK replaces the
- * child's environment rather than merging it, so they have to be carried
- * across by hand. Each is forwarded only when the host sets it: an uppercase
- * twin the host never had would change which value the engine prefers.
- *
- * Deliberately not here: `NODE_EXTRA_CA_CERTS`. A CA bundle changes who may
- * impersonate the Messages endpoint, so it comes from `trustedCaBundle` on
- * the config, never from whatever the host happens to trust.
- */
-const HOST_PROXY_VARIABLES = [
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-] as const;
-
-/**
  * The descriptor the engine reads its API key from. The engine
  * reads it once, closes it and drops the variable before any tool runs, and
  * a socket, unlike a pipe or a file, cannot be reopened through the
@@ -222,52 +200,14 @@ export function runtimeEnvironment(
     // sized for.
     CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "20",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
-    HOME: config.home,
-    LANG: host.LANG ?? "en_US.UTF-8",
-    // Last, so what a session installs for its user hides no command of the
-    // image: pip's, Go's and cargo's own directories for commands.
-    PATH: [
-      host.PATH,
-      `${config.home}/.local/bin`,
-      `${config.home}/go/bin`,
-      `${config.home}/.cargo/bin`,
-    ]
-      .filter((directory) => directory !== undefined)
-      .join(":"),
-    TMPDIR: config.tmpDir ?? host.TMPDIR ?? tmpdir(),
+    // Not among them: `NODE_EXTRA_CA_CERTS`. A CA bundle changes who may
+    // impersonate the Messages endpoint, so it comes from `trustedCaBundle`,
+    // never from whatever the host happens to trust.
+    ...commandEnvironment(config, host),
   };
   // Where the engine keeps files of its own; it does not read TMPDIR for it.
   if (host.CLAUDE_CODE_TMPDIR !== undefined) {
     environment.CLAUDE_CODE_TMPDIR = host.CLAUDE_CODE_TMPDIR;
-  }
-  for (const name of HOST_PROXY_VARIABLES) {
-    const value = host[name];
-    if (value === undefined) continue;
-    environment[name] = name.toLowerCase().startsWith("no_")
-      ? value
-      : proxyUrlWithTraceId(value, config.egressTraceId);
-  }
-  // git lets libcurl pick any proxy auth method, and libcurl then sends no
-  // credentials until a 407 names one. The egress proxy never answers 407,
-  // so git's requests would carry no trace ID; told Basic, it sends the
-  // userinfo with the first request, as curl and node do.
-  if (config.egressTraceId !== undefined) {
-    environment.GIT_HTTP_PROXY_AUTHMETHOD = "basic";
-  }
-  // What makes a `bun` or `node` script a tool runs follow those variables:
-  // without it their node:http looks its destination up itself.
-  if (host.NODE_USE_ENV_PROXY !== undefined) {
-    environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
-  }
-  // What the image tells tools of its own files (apps/worker/Dockerfile):
-  // Node's headers, which node-gyp would download, and the matplotlib
-  // settings that draw Korean and Japanese.
-  if (host.npm_package_config_node_gyp_nodedir !== undefined) {
-    environment.npm_package_config_node_gyp_nodedir =
-      host.npm_package_config_node_gyp_nodedir;
-  }
-  if (host.MATPLOTLIBRC !== undefined) {
-    environment.MATPLOTLIBRC = host.MATPLOTLIBRC;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

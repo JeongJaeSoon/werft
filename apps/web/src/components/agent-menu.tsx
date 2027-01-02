@@ -47,7 +47,7 @@ const MENU = (["top", ...CONSOLE_GROUPS] as const).map((group) => ({
 
 // Four screens of their own stand beside the agents.
 const AGENT_PAGE =
-  /^\/agents\/(?!(?:new|assistant|ownerless|slack-approvals)\/?$)([^/]+)(?:\/routines\/[^/]+)?\/?$/;
+  /^\/agents\/(?!(?:new|assistant|ownerless|slack-approvals)\/?$)([^/]+)(?:\/(routines|repositories)\/[^/]+)?\/?$/;
 
 /** The agent an address is of, and its page there; null for any other address. */
 export function agentPageOf(location: {
@@ -59,10 +59,11 @@ export function agentPageOf(location: {
   /** The MCP server whose own page it is. */
   readonly server?: string | undefined;
 } | null {
-  const id = AGENT_PAGE.exec(location.pathname)?.[1];
+  const [, id, item] = AGENT_PAGE.exec(location.pathname) ?? [];
   if (id === undefined) return null;
-  // One routine's screen is under the routines.
-  if (location.pathname.includes("/routines/")) return { id, tab: "routines" };
+  // One routine's screen is under the routines, one repository's under GitHub.
+  if (item === "routines") return { id, tab: "routines" };
+  if (item === "repositories") return { id, tab: "github" };
   const { tab = "overview", server } = agentSearch(
     location.search as Record<string, unknown>,
   );

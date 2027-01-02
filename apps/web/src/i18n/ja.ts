@@ -70,6 +70,7 @@ import { packageSecurityJa } from "./package-security.ts";
 import { permissionsJa } from "./permissions.ts";
 import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
+import { repositoryEnvironmentJa } from "./repository-environment.ts";
 import { rosterJa } from "./roster.ts";
 import { routineCardsJa } from "./routine-cards.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
@@ -550,6 +551,7 @@ export const ja: Record<MessageKey, string> = {
   ...dmJa,
   ...dmTalkJa,
   ...assistantJa,
+  ...repositoryEnvironmentJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...settingRowsJa,

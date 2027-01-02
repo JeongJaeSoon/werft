@@ -129,7 +129,7 @@ API는 `S3_BUCKET`과 `AWS_REGION`(AWS가 아니면 `AWS_ENDPOINT_URL`도)이 �
 | 하고 싶은 것 | 설정 |
 | --- | --- |
 | IRSA 같은 AWS 기본 자격 증명을 쓴다 | `AWS_ACCESS_KEY_ID`와 `AWS_SECRET_ACCESS_KEY`를 둘 다 뺀다. chart는 `secrets.objectStoreKeys: false` |
-| versioning이 없는 bucket을 쓴다 | `CHECKPOINT_OBJECT_PROTECTION=unversioned`(기본 `locked`). legal hold, checkpoint 정리, 세션 이벤트 보관이 되지 않고, 손상은 복원할 때에야 드러난다 |
+| versioning이 없는 bucket을 쓴다 | `CHECKPOINT_OBJECT_PROTECTION=unversioned`(기본 `locked`). legal hold, checkpoint 정리, 세션 이벤트 보관이 되지 않고, 손상은 복원할 때에야 드러난다. [미리 준비한 환경](/sessions/repository-config#prepared)을 지우도록 `environments/`에만 `s3:DeleteObject`를 준다 |
 | 암호화가 `AES256`이 아니어도 띄운다 | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | object store를 쓰지 않는다 | `CHECKPOINT_OBJECT_STORE=disabled`. checkpoint를 저장하지 못한다 |
 

@@ -1468,6 +1468,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "runtime-core agent-run.ts",
     "runtime-core app-error.ts",
     "runtime-core approval.ts",
+    "runtime-core command-environment.ts",
     "runtime-core commit-attribution.ts",
     "runtime-core egress-trace.ts",
     "runtime-core events.ts",

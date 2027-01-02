@@ -45,6 +45,7 @@ import {
   type GitHubConnections,
   type GitHubConversationReadGate,
   type GitHubDependabotAlertsReadGate,
+  type GitHubEnvironmentReadGate,
   type GitHubGate,
   GitHubGateError,
   type GitHubGateReceipt,
@@ -169,6 +170,7 @@ export function createGitHubGate(deps: {
   GitHubReleaseReadGate &
   GitHubConversationReadGate &
   GitHubConfigReadGate &
+  GitHubEnvironmentReadGate &
   GitHubLockfileReadGate &
   GitHubPullRequestChecksReadGate &
   GitHubDependabotAlertsReadGate &
@@ -189,6 +191,7 @@ export function createGitHubGate(deps: {
     purpose:
       | "release_instructions"
       | "config_read"
+      | "environment_read"
       | "lockfile_read"
       | "pull_request_checks_read"
       | "dependabot_alerts_read"
@@ -946,6 +949,11 @@ export function createGitHubGate(deps: {
     async configRead({ workspaceId, repositoryId }) {
       const read = { workspaceId, repositoryId };
       return (await contentsRead(read, "config_read"))?.api ?? null;
+    },
+    async environmentRead({ workspaceId, repositoryId }) {
+      const read = { workspaceId, repositoryId };
+      const grant = await contentsRead(read, "environment_read");
+      return grant?.issued.credential ?? null;
     },
     async lockfileRead({ workspaceId, repositoryId }) {
       const grant = await contentsRead(

@@ -64,10 +64,14 @@ describe("the agent's menu", () => {
       ).toEqual([]);
     });
 
-  test("one routine's screen is under the routines, and another screen has no agent's menu", async () => {
+  test("one routine's screen is under the routines, one repository's under GitHub, and another screen has no agent's menu", async () => {
     renderAt(`${PAGE}/routines/${crypto.randomUUID()}`, routes(READERS.owner));
     await screen.findByRole("navigation", MENU);
     expect(menu.open()).toBe("루틴");
+    cleanup();
+    renderAt(`${PAGE}/repositories/api`, routes(READERS.owner));
+    await screen.findByRole("navigation", MENU);
+    expect(menu.open()).toBe("GitHub");
     cleanup();
     renderAt("/agents", routes(READERS.owner));
     await screen.findByRole("heading", { level: 1 });

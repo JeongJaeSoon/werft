@@ -1039,6 +1039,20 @@ if [ -n "$FROM_RELEASE" ]; then
 
   unused_booked "after the upgrade"
 
+  # The release knows nothing of a repository being prepared as it comes back.
+  step "a preparation runs as the rollback comes"
+  # shellcheck source=prepared.sh
+  . "$here/prepared.sh"
+  kind_uses_sample_app "http://127.0.0.1:${API_PORT}"
+  kind_setup 'sleep 1500'
+  kind_prepared 'sleep 1500' running
+  for _ in $(seq 1 90); do
+    [ -z "$(worker_pods "$prepared_id")" ] || break
+    sleep 2
+  done
+  [ -n "$(worker_pods "$prepared_id")" ] || fail "no Pod prepares sample-app"
+  pass
+
   # The database stays as this checkout's migrate left it: a rollback runs no
   # hook, so the release's roles must start on it as it is, or, where they had
   # to stop for a migration, as the guide's SQL leaves it.
@@ -1129,6 +1143,19 @@ if [ -n "$FROM_RELEASE" ]; then
     runs_on_release S2 "$s2" "$s2_checkpoint" 4
     echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
   fi
+  for _ in $(seq 1 90); do
+    [ -n "$(worker_pods "$prepared_id")" ] || break
+    sleep 2
+  done
+  [ -z "$(worker_pods "$prepared_id")" ] || fail "${FROM_RELEASE} left the Pod of the preparation"
+  # Its volume is the Pod's own, so it goes with the Pod.
+  for _ in $(seq 1 60); do
+    left="$(k get pvc -o name | grep -F "$prepared_id" || true)"
+    [ -n "$left" ] || break
+    sleep 2
+  done
+  [ -z "$left" ] || fail "${FROM_RELEASE} left ${left} of the preparation"
+  echo "${FROM_RELEASE} took the Pod and the workspace of the preparation it knows nothing of"
   s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
   wait_turn "$s6" 1
   [ "$(pod_image "$s6")" = "$old_worker" ] || fail "a new session runs $(pod_image "$s6"), not ${FROM_RELEASE}'s worker"

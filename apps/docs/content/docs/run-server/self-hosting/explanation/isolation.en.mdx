@@ -57,7 +57,7 @@ The level applies to workers only. The response server, which answers conversati
 | Internal company addresses | Only those an owner allowed by IP address |
 | Public package registries | Read only. [New versions wait and malicious versions are blocked](/agents/web-reading). |
 | Models, code repositories, MCP servers | Only those you connected. The egress proxy attaches the key and sends the request. An answer that points to another address (a redirect) is not followed, except for Git LFS files. |
-| The object store that holds the session's files | Only this session's folder |
+| The object store that holds the session's files | Only this session's folder. [Environments set up ahead](/sessions/repository-config#prepared) for the repositories this session may use can be read, and only read. |
 | Other workers, the database, the API server | No direct connection. |
 | Cloud metadata addresses, the installation's own addresses | They do not open even when allowed. The egress proxy always blocks them. On Kubernetes a NetworkPolicy is needed too. |
 | Places whose permission could not be checked | Blocked. Open connections are checked again every 30 seconds too, and closed after more than 90 seconds without an answer. Allowed addresses, repository reads and public packages are also blocked when the connection record cannot be written. |

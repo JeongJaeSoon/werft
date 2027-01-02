@@ -32,6 +32,7 @@ test("worker environment names retain both proxy spellings", () => {
     bootstrapNonce: "WORKER_BOOTSTRAP_NONCE",
     executionGeneration: "WORKER_EXECUTION_GENERATION",
     executionId: "WORKER_EXECUTION_ID",
+    environmentBuild: "WORKER_ENVIRONMENT_BUILD",
     gatewayUrl: "WORKER_GATEWAY_URL",
     egressCredentialUrl: "WORKER_EGRESS_CREDENTIAL_URL",
     home: "HOME",

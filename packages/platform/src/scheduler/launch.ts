@@ -507,7 +507,7 @@ const launchImageJudges = new WeakMap<PassContext, Promise<ResolvedImages>>();
  * never pinned: one gone from the registry must not stop admission on the
  * others.
  */
-function launchImagesOf(ctx: PassContext): Promise<ResolvedImages> {
+export function launchImagesOf(ctx: PassContext): Promise<ResolvedImages> {
   let judge = launchImageJudges.get(ctx);
   if (judge === undefined) {
     judge = resolveLaunchImages(ctx);

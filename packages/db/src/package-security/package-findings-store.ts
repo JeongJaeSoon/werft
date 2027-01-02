@@ -323,12 +323,15 @@ export const createPackageFindingsStoreWith = (
   },
 });
 
-/** The open pull request of the update session `u`, the latest of several. */
-export const openPullRequest = (): SQL => sql`
-  SELECT o.external_id, o.url FROM ${sessionOutcomes} o
+/**
+ * The open pull request the session of `u` made in its repository, the latest
+ * of several that are `which`.
+ */
+export const openPullRequest = (which: SQL = sql`true`): SQL => sql`
+  SELECT o.external_id, o.url, o.metadata, o.created_at FROM ${sessionOutcomes} o
   WHERE o.session_id = u.session_id AND o.repository_id = u.repository_id
     AND o.type = 'github_pull_request' AND o.state = 'open'
-    AND o.external_id ~ '^[0-9]{1,15}$'
+    AND o.external_id ~ '^[0-9]{1,15}$' AND ${which}
   ORDER BY o.created_at DESC, o.id LIMIT 1`;
 
 /** Alerts each workspace once of a version its sessions took unawares. */

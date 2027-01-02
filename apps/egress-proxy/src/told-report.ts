@@ -4,6 +4,12 @@ import { NOT_CONNECTED } from "./agent-reply.ts";
 import { routeOf } from "./credential-route.ts";
 import { toldIn } from "./credential-told.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
+import {
+  type Asked,
+  type Refusal,
+  type RefusalJournal,
+  refusalIn,
+} from "./environment-witness.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { agedReadOf } from "./package-security/package-age-registries.ts";
 import type { ClientState } from "./proxy-state.ts";
@@ -202,20 +208,77 @@ function namesOf(url: URL, method: string): string[] {
   return read !== null && "name" in read ? [read.name] : [];
 }
 
+export type AnswersHeard = {
+  /** Where what a route told an agent is kept; nowhere when absent. */
+  tellAgent?: TellAgent;
+  /** Where every refusal is noted, by who asked; nowhere when absent. */
+  refusals?: RefusalJournal;
+};
+
+/**
+ * `answer`, with its request noted as passed once its last byte is given. A
+ * client that left, or a body that broke off, leaves it not passed.
+ */
+function noted(
+  method: string,
+  asked: Asked,
+  refusal: Refusal | null,
+  answer: Response,
+  left: AbortSignal,
+  purpose: EgressPurpose | undefined,
+): Response {
+  if (refusal !== null) asked.refused(refusal);
+  if (refusal !== null || left.aborted) return answer;
+  left.addEventListener("abort", () => asked.refused({ kind: "unanswered" }));
+  // A preparation is given nothing else, and a model's words are not counted.
+  const counted = purpose === "packages" || purpose === "repository";
+  // Such an answer is its head alone, and the body given with it is not read.
+  const bodiless = method === "HEAD" || [204, 304].includes(answer.status);
+  if (answer.body === null || bodiless || !counted) {
+    asked.passed();
+    return answer;
+  }
+  return new Response(
+    answer.body.pipeThrough(new TransformStream({ flush: asked.passed })),
+    answer,
+  );
+}
+
 /** The credential routes' `handle`, each answer given once it is kept. */
-export function telling<Server>(
-  tell: TellAgent | undefined,
+export function telling<
+  Server extends { requestIP(of: Request): { address: string } | null },
+>(
+  { tellAgent: tell, refusals }: AnswersHeard,
   tokenOf: (headers: Headers, purpose: EgressPurpose) => string | null,
   handle: (request: Request, server: Server) => Promise<Response>,
 ): (request: Request, server: Server) => Promise<Response> {
-  if (tell === undefined) return handle;
   return async (request, server) => {
     const { method, headers } = request;
-    const response = await handle(request, server);
-    const error = toldIn(response);
-    if (error === undefined && !(response.ok && tell.reached)) return response;
     const url = new URL(request.url);
     const route = routeOf(method, url.pathname, url.search);
+    const client = server.requestIP(request)?.address;
+    // The object store's are of the worker itself, which reads them.
+    const asked =
+      client && route && route.purpose !== "object_store"
+        ? refusals?.asked(client)
+        : undefined;
+    const answer = await handle(request, server);
+    const error = toldIn(answer);
+    const refusal = refusalIn(answer.status);
+    const response =
+      asked === undefined
+        ? answer
+        : noted(method, asked, refusal, answer, request.signal, route?.purpose);
+    if (
+      error === undefined &&
+      refusal === null &&
+      !(response.ok && tell?.reached)
+    ) {
+      return response;
+    }
+    if (tell === undefined || (error === undefined && refusal !== null)) {
+      return response;
+    }
     // A package manager that left no longer wants the package, as npm does
     // with its look for a newer npm: nothing it installs went unchecked.
     if (route?.purpose === "packages" && request.signal.aborted) {

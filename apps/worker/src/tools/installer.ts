@@ -1,7 +1,7 @@
 import type { ToolUnavailable as Because } from "@werft-ai/contracts";
+import type { Version } from "@werft-ai/contracts/version-files";
 import { CodedError } from "@werft-ai/runtime-core";
 import type { ToolName } from "@werft-ai/system/tools";
-import type { Version } from "./choose.ts";
 
 export type InstalledTool = {
   version: string;

@@ -69,6 +69,7 @@ import { packageSecurityKo } from "./package-security.ts";
 import { permissionsKo } from "./permissions.ts";
 import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
+import { repositoryEnvironmentKo } from "./repository-environment.ts";
 import { rosterKo } from "./roster.ts";
 import { routineCardsKo } from "./routine-cards.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -543,6 +544,7 @@ export const ko = {
   ...dmKo,
   ...dmTalkKo,
   ...assistantKo,
+  ...repositoryEnvironmentKo,
   ...rosterKo,
   ...loginMethodsKo,
   ...loginDirectoryKo,

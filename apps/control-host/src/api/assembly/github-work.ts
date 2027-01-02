@@ -7,7 +7,9 @@ import {
   createPostgresSessionOutcomes,
   createPostgresTaskCloses,
 } from "@werft-ai/db";
+import { createPostgresEnvironmentScreenStore } from "@werft-ai/db/environments";
 import {
+  CONFIG_FILE,
   createInstructionsHeadService,
   createOutcomeRefresher,
   createSessionAttributionService,
@@ -15,6 +17,7 @@ import {
   createSessionPushList,
 } from "@werft-ai/platform";
 import { wireRepositoryAttachments } from "../../wiring/attachment-configuration.ts";
+import { startEnvironmentUpkeep } from "../../wiring/environments.ts";
 import { wireGitHubMcp } from "../../wiring/github-api.ts";
 import { wireGitHubWebhook } from "../../wiring/github-webhook.ts";
 import { wireGitHubWork } from "../../wiring/github-work.ts";
@@ -64,6 +67,7 @@ export function wireGitHubWorkParts(
     internalRouteOrigin,
     githubConnections,
     egressAuthorizer,
+    checkpointStorage,
   } = parts;
   const slackInstructionsHead = createInstructionsHeadService({
     authorization,
@@ -72,6 +76,12 @@ export function wireGitHubWorkParts(
   });
   const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
   startConfigReads(repositoryConfigDeps);
+  const environmentUpkeep = startEnvironmentUpkeep({
+    db,
+    logger,
+    gate: github,
+    storage: checkpointStorage,
+  });
   const checkText = wireWrittenTextCheck(logger);
   startLookAroundMarks({ db, github, logger });
   const sessionAttribution = createPostgresSessionAttributionStore(db);
@@ -132,9 +142,12 @@ export function wireGitHubWorkParts(
   // Each replica reads the state of the pull requests sessions opened; the
   // rate-limit budget is shared through the database.
   const sessionOutcomes = createPostgresSessionOutcomes(db);
+  const environments = createPostgresEnvironmentScreenStore(db);
   const outcomeRefresher = createOutcomeRefresher({
     store: sessionOutcomes,
     tasks: createPostgresTaskCloses(db),
+    askedFile: async (of) =>
+      (await environments.asked(of)) ? CONFIG_FILE : null,
     gate: github,
     catalog,
     connections: githubConnections,
@@ -144,6 +157,7 @@ export function wireGitHubWorkParts(
   const githubMcpGrantKey =
     egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
   return {
+    environmentUpkeep,
     slackInstructionsHead,
     checkText,
     sessionAttribution,
@@ -164,12 +178,18 @@ export function wireGitHubWorkParts(
 
 export function publicGithubWorkRoutes(
   router: ApiRouter,
-  parts: Environment & GitHubApp & Extensions & Handoffs & Judgments,
+  parts: Environment &
+    GitHubApp &
+    Extensions &
+    GitHubWork &
+    Handoffs &
+    Judgments,
 ) {
   const {
     githubAppStore,
     registeredGitHub,
     skillRepositories,
+    environmentUpkeep,
     dueReads,
     mentions,
     githubWebhookDeliveries,
@@ -180,6 +200,7 @@ export function publicGithubWorkRoutes(
       webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
       installationChanged: registeredGitHub.installationChanged,
       skillRepositories,
+      environments: environmentUpkeep,
       pullRequestSignalled: dueReads.signalled,
       wordsWritten: mentions.wordsWritten,
       log: githubWebhookDeliveries,

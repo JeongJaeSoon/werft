@@ -100,6 +100,8 @@ export const SESSION_TABLES_ON_PURGE = {
   push_intents: "purge",
   push_requests: "purge",
   queue_messages: "purge",
+  // The sessions asked for the repository's setup, by id.
+  repository_environments: "keep",
   retired_catalog_mcp_notices: "purge",
   // A routine's run history, no text; the sessions row it names stays.
   // The instructions a person was asked about, whole.

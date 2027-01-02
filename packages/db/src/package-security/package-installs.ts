@@ -4,6 +4,9 @@ import type { Database } from "../queries.ts";
 import { sessionOfPackagesToken } from "./packages-token.ts";
 import { packageVersions, sessionPackageVersions } from "./schema.ts";
 
+/** A statement takes some 32,000 parameters. */
+const ROWS_AT_ONCE = 2_000;
+
 /**
  * Keeps the versions a session took: each once for good, and once for the
  * session. The token may have ended by now, as the report follows the
@@ -19,16 +22,25 @@ export async function recordPackageInstalls(
     ended: "taken",
   });
   if (session === null) return { outcome: "invalid_token" };
-  const recorded = {
-    outcome: "recorded",
-    sessionId: session.sessionId,
-  } as const;
+  await recordSessionPackages(
+    db,
+    session.sessionId,
+    report.packages.map(({ package: name, ...taken }) => ({ ...taken, name })),
+  );
+  return { outcome: "recorded", sessionId: session.sessionId };
+}
+
+export async function recordSessionPackages(
+  db: Database,
+  sessionId: string,
+  packages: readonly (Omit<PackageInstall, "package"> & { name: string })[],
+): Promise<void> {
   // In one order for every report, so two of them never wait on each other;
   // and one row a version, as a statement may not touch a row twice.
   const installs = [
     ...new Map(
-      report.packages.map((taken) => [
-        JSON.stringify([taken.registry, taken.package, taken.version]),
+      packages.map((taken) => [
+        JSON.stringify([taken.registry, taken.name, taken.version]),
         taken,
       ]),
     ),
@@ -36,27 +48,26 @@ export async function recordPackageInstalls(
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([, taken]) => ({
       registry: taken.registry,
-      name: taken.package,
+      name: taken.name,
       version: taken.version,
       early: taken.early,
     }));
-  if (installs.length === 0) return recorded;
   const { registry, name, version, lastInstalledAt } = packageVersions;
   await db.transaction(async (tx) => {
-    await tx
-      .insert(packageVersions)
-      .values(installs.map(({ early, ...taken }) => taken))
-      .onConflictDoUpdate({
-        target: [registry, name, version],
-        set: { lastInstalledAt: sql`now()` },
-        setWhere: sql`${lastInstalledAt} < now() - interval '1 hour'`,
-      });
-    await tx
-      .insert(sessionPackageVersions)
-      .values(
-        installs.map((taken) => ({ sessionId: session.sessionId, ...taken })),
-      )
-      .onConflictDoNothing();
+    for (let at = 0; at < installs.length; at += ROWS_AT_ONCE) {
+      const some = installs.slice(at, at + ROWS_AT_ONCE);
+      await tx
+        .insert(packageVersions)
+        .values(some.map(({ early, ...taken }) => taken))
+        .onConflictDoUpdate({
+          target: [registry, name, version],
+          set: { lastInstalledAt: sql`now()` },
+          setWhere: sql`${lastInstalledAt} < now() - interval '1 hour'`,
+        });
+      await tx
+        .insert(sessionPackageVersions)
+        .values(some.map((taken) => ({ sessionId, ...taken })))
+        .onConflictDoNothing();
+    }
   });
-  return recorded;
 }

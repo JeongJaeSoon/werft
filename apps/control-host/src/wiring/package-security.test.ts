@@ -10,6 +10,7 @@ import {
   sessionPinColumns,
 } from "@werft-ai/db/testing/spec-pins";
 import { type GitHubConfigRead, hashToken } from "@werft-ai/platform";
+import { mint } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -242,6 +243,62 @@ test("a stop waits for no answer about alerts, and has them asked for again at t
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.every(({ due }) => due)).toBe(true);
   await close("package-findings");
+});
+
+test("a package kept from a preparation is told of with it, and is no session's receipt", async () => {
+  let blocks = 0;
+  const wired = wirePackageSecurity({
+    db,
+    logger: recordingLogger().logger,
+    minReleaseAgeDays: async () => 9,
+    blocked: () => {
+      blocks += 1;
+    },
+    gate: {
+      lockfileRead: async () => null,
+      pullRequestChecksRead: async () => null,
+      dependabotAlertsRead: async () => null,
+    },
+  });
+  const preparation = mint("environmentToken");
+  await db.insert(tables.environmentBuilds).values({
+    id: crypto.randomUUID(),
+    workspaceId,
+    repositoryId: "web",
+    commitSha: "c1",
+    plan: { commands: ["npm ci"], env: {}, tools: [], hash: "h" },
+    baseHash: "base",
+    image: "worker",
+    operationId: "op",
+    tokenHash: hashToken(preparation),
+  });
+  const proxy = randomBytes(24).toString("hex");
+  const listener = wired.route(
+    { token: proxy },
+    async () => new Response(null, { status: 404 }),
+  );
+  const answer = await listener(
+    new Request("http://api/package-holds", {
+      method: "POST",
+      headers: { authorization: `Bearer ${proxy}` },
+      body: JSON.stringify({
+        token: preparation,
+        registry: "npm",
+        package: "left-pad",
+        version: "1.3.1",
+        reason: "known_malware",
+        advisory_id: "MAL-2027-1",
+      }),
+    }),
+  );
+  expect(answer.status).toBe(204);
+  const [build] = await db.select().from(tables.environmentBuilds);
+  expect(build?.blocked).toEqual([
+    { name: "left-pad", version: "1.3.1", reason: "known_malware" },
+  ]);
+  expect(await db.select().from(tables.receipts)).toEqual([]);
+  expect(blocks).toBe(0);
+  await Promise.all(wired.loops.map((loop) => loop.close()));
 });
 
 test("[보안] a token that ended asks GitHub nothing and gets no version", async () => {

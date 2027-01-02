@@ -41,7 +41,7 @@ import {
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../../testing/catalog.ts";
 import { recordingLogger } from "../../testing/listener-refusal.ts";
@@ -200,6 +200,40 @@ const ask = (host: string, features?: string[], port = 443) =>
       features,
     }),
   });
+
+test("a preparation's trace id is its worker's address's alone, and opens nothing there", async () => {
+  const trace = randomBytes(24).toString("hex");
+  // The workspace allows api.example.com to its sessions.
+  await forwarding();
+  await db.transaction(async (tx) => {
+    // Its repository is not under test.
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.insert(tables.environmentBuilds).values({
+      id: crypto.randomUUID(),
+      workspaceId: TEST_OWNER,
+      repositoryId: "web",
+      operationId: crypto.randomUUID(),
+      commitSha: "c1",
+      plan: { commands: [], env: {}, tools: [], hash: "h" },
+      baseHash: "base",
+      image: "worker",
+      traceHash: Buffer.from(hashToken(trace)),
+    });
+  });
+  const serve = listener();
+  const asked = async (client: string, over: object = { start: true }) =>
+    (await serve(post("/forward", { token: trace, client, ...over }))).json();
+  expect(await asked("10.0.3.9")).toMatchObject({ bound: true });
+  expect(await asked("10.0.3.8")).toMatchObject({
+    bound: false,
+    elsewhere: true,
+  });
+  expect(await asked("10.0.3.9")).toMatchObject({ bound: true });
+  const question = { host: "api.example.com", port: 443 };
+  expect(await asked("10.0.3.9", question)).toMatchObject({
+    decision: "deny",
+  });
+});
 
 /** A workspace connection to keys.example.com with its key. */
 async function connected(sessionId: string, secretKey: SecretKey) {

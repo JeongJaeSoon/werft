@@ -75,6 +75,7 @@ import {
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
+import { preparedEnvironments } from "./prepared-environment.ts";
 import {
   makeRepositoryGuidesDirectory,
   repositoryGuides,
@@ -222,6 +223,28 @@ export function createWorkerHost(
     warn: (message, fields) => logger.warn(message, fields),
   });
   let packagesOrigin: string | undefined;
+  const prepared = preparedEnvironments({
+    root: config.runtime.cwd,
+    home: config.runtime.home,
+    workspaceBytes:
+      config.attachLimits?.workspaceBytes ?? Number.POSITIVE_INFINITY,
+    ask: async (repository_id) =>
+      (host &&
+        (await gateway.preparedEnvironment?.({
+          ...host.scope,
+          repository_id,
+          arch: process.arch,
+        }))) ?? { environment: null },
+    objects: (scope) =>
+      createWorkerObjectStore(
+        config.objectStore,
+        () => objectToken.current(),
+        () => host?.ownershipUnconfirmed,
+        (message, fields) => checkpointLogger.warn(message, fields),
+        scope,
+      ),
+    log: (level, message, fields) => checkpointLogger[level](message, fields),
+  });
   const tools = sessionTools({
     root: config.runtime.cwd,
     commandsFile: toolCommandsFile(config.runtime.home),
@@ -329,6 +352,7 @@ export function createWorkerHost(
       root: config.runtime.cwd,
       instructionFiles,
     }),
+    prepared,
     tools,
     turnFiles,
     sentFiles: sentFileCheck({ gateway, objects, outputs, warn }),
@@ -388,7 +412,12 @@ export function createWorkerHost(
           const refusal =
             pathRefusal(tool, input, host?.secrets) ??
             (await turnFiles.beforeTool(tool, input));
-          if (refusal === null && tool === "Bash") await tools.beforeCommand();
+          if (refusal === null && tool === "Bash") {
+            await Promise.all([
+              tools.beforeCommand(),
+              prepared.beforeCommand(),
+            ]);
+          }
           return refusal;
         },
         (command) =>

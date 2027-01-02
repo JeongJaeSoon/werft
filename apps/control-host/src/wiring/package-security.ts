@@ -6,8 +6,10 @@ import {
   type Database,
   sessionConfigKeys,
 } from "@werft-ai/db";
+import { createPostgresEnvironmentRunStore } from "@werft-ai/db/environments";
 import {
   allowancesOfPackagesToken,
+  allowancesOfWorkspace,
   readPackageAdvisoryList,
   recordPackageHold,
   recordPackageInstalls,
@@ -53,7 +55,8 @@ type Deps = {
 
 /**
  * What the lockfiles hold on the default branches of the repositories the
- * token's session is connected to; nothing for a token that has ended.
+ * token's session is connected to, or of the one its preparation is of;
+ * nothing for a token that has ended.
  */
 export async function defaultBranchVersionsOfToken(
   deps: Deps,
@@ -63,8 +66,15 @@ export async function defaultBranchVersionsOfToken(
   const session = await sessionOfPackagesToken(db, tokenHash, {
     ended: "refused",
   });
-  if (session === null) return [];
-  const keys = await sessionConfigKeys(db, session.sessionId);
+  const run =
+    session === null
+      ? await createPostgresEnvironmentRunStore(db).run(tokenHash)
+      : null;
+  const keys =
+    session !== null
+      ? await sessionConfigKeys(db, session.sessionId)
+      : run && [run];
+  if (keys === null) return [];
   const workspaceOf = new Map(
     keys.map(({ repositoryId, workspaceId }) => [repositoryId, workspaceId]),
   );
@@ -110,14 +120,32 @@ export function wirePackageSecurity(
   const advisories = startPackageAdvisories({ db, logger, url });
   const tools = startToolVersions({ db, logger, url: toolVersionsUrlOf(url) });
   const stopping = new AbortController();
+  const inUse = advisoriesInUse(db);
   const findings = createPackageFindings({
     store: createPostgresPackageFindingsStore(db),
     gate: deps.gate,
-    advisories: advisoriesInUse(db),
+    advisories: inUse,
     stopping: stopping.signal,
     logger,
   });
   const following = new Set<Promise<void>>();
+  /** Nothing is kept waiting for what follows from it. */
+  const tookPackages = (
+    sessionId: string,
+    versions: Parameters<typeof findings.tookPackages>[1],
+  ) => {
+    const done = findings
+      .tookPackages(sessionId, versions)
+      .catch((error) =>
+        logger.warn("Packages a session took not looked into", {
+          session_id: sessionId,
+          error,
+        }),
+      )
+      .finally(() => following.delete(done));
+    following.add(done);
+  };
+  const preparations = createPostgresEnvironmentRunStore(db);
   const looking = startPolling(
     LOOK_MS,
     () => findings.pass(),
@@ -137,28 +165,27 @@ export function wirePackageSecurity(
     ) =>
       routePackageSecurity(
         {
-          recordHold: (report) => recordPackageHold(db, report),
+          async recordHold(report) {
+            const recorded = await recordPackageHold(db, report);
+            return recorded.outcome === "invalid_token" &&
+              (await preparations.held(report.tokenHash, {
+                name: report.package,
+                version: report.version,
+                reason:
+                  "advisoryId" in report ? "known_malware" : "release_too_new",
+              }))
+              ? { outcome: "preparation" }
+              : recorded;
+          },
           async recordInstalls(report) {
+            const versions = report.packages.map(
+              ({ package: name, ...taken }) => ({ ...taken, name }),
+            );
             const recorded = await recordPackageInstalls(db, report);
-            // The proxy is not kept waiting for what follows from it.
             if (recorded.outcome === "recorded") {
-              const { sessionId } = recorded;
-              const done = findings
-                .tookPackages(
-                  sessionId,
-                  report.packages.map(({ package: name, ...taken }) => ({
-                    ...taken,
-                    name,
-                  })),
-                )
-                .catch((error) =>
-                  logger.warn("Packages a session took not looked into", {
-                    session_id: sessionId,
-                    error,
-                  }),
-                )
-                .finally(() => following.delete(done));
-              following.add(done);
+              tookPackages(recorded.sessionId, versions);
+            } else if (await preparations.took(report.tokenHash, versions)) {
+              return { outcome: "recorded" };
             }
             return recorded;
           },
@@ -166,7 +193,12 @@ export function wirePackageSecurity(
           toolVersions: (held) => toolVersions.read(db, held),
           defaultBranchVersions: (hash) =>
             defaultBranchVersionsOfToken(deps, hash),
-          allowances: (hash) => allowancesOfPackagesToken(db, hash),
+          async allowances(hash) {
+            const run = await preparations.run(hash);
+            return run === null
+              ? allowancesOfPackagesToken(db, hash)
+              : allowancesOfWorkspace(db, run.workspaceId);
+          },
           blocked: deps.blocked,
           logger,
           ...listener,
@@ -192,6 +224,14 @@ export function wirePackageSecurity(
         },
       },
     ],
+    /** What a session that starts from a preparation is judged by. */
+    judging: {
+      advisories: inUse,
+      allowances: (workspaceId: string) =>
+        allowancesOfWorkspace(db, workspaceId),
+      minReleaseAgeDays: deps.minReleaseAgeDays,
+      tookPackages,
+    },
     /** The package security screen's own routes. */
     screenRoutes: (
       router: ApiRouter,

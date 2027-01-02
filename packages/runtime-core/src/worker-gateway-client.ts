@@ -32,6 +32,8 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
+  PreparedEnvironmentRequest,
+  PreparedEnvironmentResponse,
   PrivateRepositoriesRequest,
   PrivateRepositoriesResponse,
   ProtectedCommitsRequest,
@@ -119,6 +121,10 @@ export interface WorkerGatewayClient {
   attachedEnvironment?(
     request: AttachedEnvironmentRequest,
   ): Promise<AttachedEnvironmentResponse>;
+  /** What a repository may start from. Optional: without it, from scratch. */
+  preparedEnvironment?(
+    request: PreparedEnvironmentRequest,
+  ): Promise<PreparedEnvironmentResponse>;
   /**
    * What owners wrote for auto mode, as it is now. Optional: a worker without
    * it runs by the platform's rules alone.

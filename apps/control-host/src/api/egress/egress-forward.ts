@@ -15,6 +15,7 @@ import {
   recordEgressDenial,
   sessionGitHubApi,
 } from "@werft-ai/db";
+import { createPostgresEnvironmentRunStore } from "@werft-ai/db/environments";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiConnectionRequestService,
@@ -416,7 +417,23 @@ export function routeEgressReports(
         error,
       }),
   });
-  const forward = createEgressForwardHandler({ service, logger, token });
+  const preparations = createPostgresEnvironmentRunStore(db);
+  const forward = createEgressForwardHandler({
+    service: {
+      ...service,
+      // No session has a preparation's id, so the sessions' read binds none.
+      async start(question) {
+        const answer = await service.start(question);
+        if (answer.bound || answer.elsewhere) return answer;
+        const of = await preparations.bind(question.tokenHash, question.client);
+        return of === "bound"
+          ? { bound: true }
+          : { bound: false, elsewhere: of === "elsewhere" };
+      },
+    },
+    logger,
+    token,
+  });
   const masterKey = () => deps.secretKey;
   const authorities = createPostgresEgressCaStore(db, masterKey);
   const connectionRequest = createEgressConnectionRequestHandler({

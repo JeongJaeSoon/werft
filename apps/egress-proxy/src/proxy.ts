@@ -19,6 +19,12 @@ import { egressTraceIdOf } from "./denial-report.ts";
 import { ECHOED_KEY } from "./echo-guard.ts";
 import { createEgressLines } from "./egress-identity.ts";
 import {
+  noteAsked,
+  noteForwardRefusal,
+  noteRead,
+  noteServed,
+} from "./forward-refusal.ts";
+import {
   absorbHello,
   createHelloGate,
   createInterceptor,
@@ -76,6 +82,7 @@ import {
   clearHelloTimer,
   clearStallTimer,
   laneOfRequests,
+  newClient,
   owed,
   requestDelivered,
   resendable,
@@ -215,6 +222,7 @@ export async function startEgressProxy(
       writeQueued(socket, socket.data.toClient);
       if (socket.data.toClient.chunks.length > 0) return;
       if (socket.data.closeWhenDrained) {
+        noteServed(socket.data);
         socket.data.phase = "closed";
         socket.end();
         return;
@@ -245,6 +253,7 @@ export async function startEgressProxy(
       heard,
       ready(socket) {
         clients.set(socket.data, socket);
+        noteServed(socket.data);
         socket.data.phase = "head";
         armHeadTimer(socket);
       },
@@ -270,42 +279,7 @@ export async function startEgressProxy(
       },
       error: heard.error,
       open(socket) {
-        const remote = socket.remoteAddress;
-        socket.data = {
-          body: null,
-          buffer: new Uint8Array(0),
-          discarding: false,
-          closeWhenDrained: false,
-          reuseWhenDrained: false,
-          keepAlive: false,
-          reused: false,
-          slot: null,
-          lane: "work",
-          held: null,
-          dispatching: false,
-          early: [],
-          earlyBytes: 0,
-          headTimer: undefined,
-          hello: null,
-          helloBytes: 0,
-          helloCursor: undefined,
-          helloTimer: undefined,
-          wait: null,
-          phase: "waiting",
-          releaseDeferred: false,
-          remote,
-          stallBytes: 0,
-          stallTimer: undefined,
-          toClient: { bytes: 0, chunks: [] },
-          toUpstream: { bytes: 0, chunks: [] },
-          resend: null,
-          tunnelHost: null,
-          inspect: null,
-          upstream: null,
-          access: null,
-          exchange: null,
-          waitingSince: performance.now(),
-        };
+        socket.data = newClient(socket.remoteAddress);
         clients.set(socket.data, socket);
         // With all other work, until its head says otherwise.
         stand(socket, "work");
@@ -458,6 +432,7 @@ export async function startEgressProxy(
    */
   function nextRequest(socket: Socket<ClientState>): void {
     const state = socket.data;
+    noteServed(state);
     state.reuseWhenDrained = false;
     if (state.phase === "closed") return;
     if (state.discarding || drained !== null) {
@@ -533,6 +508,7 @@ export async function startEgressProxy(
       }
       return;
     }
+    noteAsked(options, state);
     if (state.phase === "waiting") {
       holdInLine(socket, chunk);
       return;
@@ -576,7 +552,10 @@ export async function startEgressProxy(
       MAX_HEAD_BYTES,
       state.inspect ?? undefined,
     );
-    if (taken !== null && taken !== "large") state.buffer = new Uint8Array(0);
+    if (taken !== null && taken !== "large") {
+      state.buffer = new Uint8Array(0);
+      noteRead(state, taken.request, laneOf(taken.request) === "control");
+    }
     return taken;
   }
 
@@ -1050,6 +1029,8 @@ export async function startEgressProxy(
       // Once per connection: a client can keep sending for as long as the
       // answer takes.
       socket.data.discarding = true;
+      // Another request, which nobody answers.
+      options.refusals?.asked(socket.data.remote);
       logger.warn("Discarding bytes sent past the request", {
         bytes: taken.dropped,
       });
@@ -1182,6 +1163,7 @@ export async function startEgressProxy(
         client.data.closeWhenDrained = true;
         return;
       }
+      noteServed(client.data);
       client.end();
     };
     const onClose = (): void => {
@@ -1200,6 +1182,7 @@ export async function startEgressProxy(
       tellStatus();
       const cut = broken || answer?.cutShort === true;
       client.data.exchange?.end(cut ? "upstream_failed" : "done");
+      if (cut) client.data.asked?.refused({ kind: "unanswered" });
       endClient();
     };
     const onError = (error: Error): void => {
@@ -1451,6 +1434,7 @@ export async function startEgressProxy(
     answer: UnlistedReply,
     asked?: Asker,
   ): void {
+    noteForwardRefusal(options, socket.data, answer.status, asked?.host);
     const write = () => reply(socket, ...toldWords(answer));
     const end = () => drop(socket);
     tellThen(logger, options.tellAgent, socket.data, asked, answer, write, end);

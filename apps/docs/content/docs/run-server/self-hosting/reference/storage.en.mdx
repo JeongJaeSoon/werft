@@ -137,6 +137,7 @@ Most data is never deleted by itself. Content is deleted in three ways: you turn
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents; `transcript-archive/` until the purge | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
 | Output files (`out/`) | Bucket `sessions/<id>/` | [The period in the session rules](#결과물-보존-기간). At first, as long as their checkpoint | Checkpoint GC, purge job | Session rule "How long output files are kept" |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Delete unused sessions" |
+| [Environments set up ahead](/sessions/repository-config#prepared) | Bucket `environments/` | The newest one of each repository; deleted after `7` days without use, or when no agent uses the repository | api | None |
 | Records of deletions (ids, revision numbers, Slack message locations, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | On Docker, `50` MB × `5` files for each Compose service and session container (no limit on the trial LocalStack) | Rotation; a session container's logs are deleted with it | `x-logging` for Compose services, fixed for session containers, node driver on Kubernetes |

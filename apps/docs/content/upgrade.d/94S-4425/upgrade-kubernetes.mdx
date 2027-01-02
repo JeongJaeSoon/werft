@@ -1,0 +1,7 @@
+### 저장소의 환경을 미리 준비하는 릴리스
+
+`.werft/config.yaml`에 `setup`을 적어 둔 저장소는 올린 뒤 [미리 준비하기](/sessions/repository-config#prepared)가 저절로 시작된다. 세션이 쓰지 않는 실행 자리에서 하나씩 하므로 세션은 기다리지 않는다.
+
+- versioning이 없는 bucket을 쓰고 권한을 좁혀 두었으면 `environments/`에만 `s3:DeleteObject`를 준다. 주지 않으면 쓰지 않는 파일이 bucket에 남는다. 그 밖의 bucket에는 권한을 더하지 않아도 된다.
+- `setup`에 세션마다 해야 하는 일(데이터베이스 채우기, 서버에 로그인하기)이 있으면 그 줄에 `when: [session_start]`를 적는다. 적지 않아도 세션은 전처럼 시작한다.
+- `vPREVIOUS`로 되돌릴 수 있다. 세션은 전처럼 처음부터 설치하고 시작한다. 새 표와 bucket의 `environments/`에 저장한 파일은 그대로 남고, 다시 올리면 쓰지 않는 파일부터 지운다.

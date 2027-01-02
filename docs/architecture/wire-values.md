@@ -72,6 +72,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | --- | --- | --- | --- | --- | --- | --- |
 | 실행 시작 token | `launchToken` | `wln_<43자>` | 실행 배정기 → worker → api | 환경 변수, 요청 본문, `Bearer`. Kubernetes에서는 그 Pod의 Secret | 해시만. 10분이고 자원을 기다리면 늘어남. 답을 잃으면 같은 시도가 다시 쓸 수 있고, 그때 앞의 실행 token을 거둠. worker의 첫 신호가 받아들여진 뒤에는 거절함. 엔진은 그 뒤에 뜸 | 가림. 내부 |
 | 실행 token | `runToken` | `wsc_<43자>` | api → worker → api, 추적 수집 | `Bearer` | 해시만. 12시간이고, 살아 있다는 신호가 오면 늘어남 | 가림. 내부 |
+| 환경 준비 token | `environmentToken` | `wev_<43자>` | api → 환경을 준비하는 worker → api, proxy | `Bearer`. 파일 보관소에는 S3 서명의 access key ID 자리 | 해시만. 그 준비가 끝날 때까지. 세션의 것은 아무것도 열지 못하고, 저장소는 첫 명령이 돌기 전에 닫힘 | 가림. 내부 |
 | 모델 호출 token | `providerToken` | `wep_<43자>` | api → 에이전트 엔진 → proxy | `x-api-key` 또는 `Bearer` | 해시만. 실행 token과 함께 늘고 끝남 | 가림. 내부 |
 | 저장소 token | `repositoryToken` | `wer_<43자>` | api → worker 안의 중계 → proxy. git은 중계 주소만 앎 | `Bearer` | 위와 같음 | 가림. 내부 |
 | 파일 보관소 token | `objectStoreToken` | `weo_<43자>` | api → worker → proxy | S3 서명의 access key ID 자리 | 위와 같음 | 가림. 내부 |

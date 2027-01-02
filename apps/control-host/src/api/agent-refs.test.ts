@@ -96,6 +96,7 @@ const NAMED_TO_THOSE_TOLD = {
     "getHiddenConversation conversation.routines.*.agent_id",
     "getModelCallSummary filters.agents.*",
     "getReceipt",
+    "getRepositoryEnvironment agents.*",
     "getUsageAchievements",
     "getUsageToolCalls",
     "hideConversation conversation.routines.*.agent_id",

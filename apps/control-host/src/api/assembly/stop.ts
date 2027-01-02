@@ -40,6 +40,7 @@ export function stopOnSignals(
     metricsServer,
     pushes,
     packageSecurity,
+    environmentUpkeep,
     outcomeRefresher,
     dueReads,
     mentions,
@@ -78,6 +79,7 @@ export function stopOnSignals(
         [
           ...pushes.loops,
           ...packageSecurity.loops,
+          ...environmentUpkeep.loops,
           { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
           ...dueReads.closing,
           ...mentions.closing,

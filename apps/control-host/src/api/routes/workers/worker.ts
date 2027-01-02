@@ -24,10 +24,10 @@ import { workerCallsOf } from "../../rate-limit.ts";
 import { RequestTracing } from "../../request-tracing.ts";
 import { rateLimited } from "../errors.ts";
 
-const WORKER_ROUTE_PREFIX = "/worker";
+export const WORKER_ROUTE_PREFIX = "/worker";
 type Routes = typeof WORKER_PROTOCOL_ROUTES;
 
-function bearerToken(value: string | undefined): string | null {
+export function bearerToken(value: string | undefined): string | null {
   const match = value ? /^Bearer ([^\s]+)$/.exec(value) : null;
   return match?.[1] ?? null;
 }
@@ -268,6 +268,9 @@ export function registerWorkerRoutes(
   );
   call("/attached-environment", (principal, body) =>
     gateway.attachedEnvironment(principal, body),
+  );
+  call("/prepared-environment", (principal, body) =>
+    gateway.preparedEnvironment(principal, body),
   );
   call("/allow-rules", (principal, body) =>
     gateway.allowRules(principal, body),

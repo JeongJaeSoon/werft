@@ -6,6 +6,7 @@ import {
 import { CodedError } from "@werft-ai/runtime-core";
 import { SecretScrubber } from "@werft-ai/system";
 import { sessionObjectPrefix } from "../checkpoints/index.ts";
+import { environmentScope } from "../environments/index.ts";
 import {
   type ExecutionObservation,
   type ExecutionRef,
@@ -214,7 +215,7 @@ export type WorkerEnvironmentSettings = {
 
 type WorkerEnvironmentIntent = Pick<
   LaunchIntent,
-  "executionId" | "generation" | "idleTimeoutSeconds"
+  "environment" | "executionId" | "generation" | "idleTimeoutSeconds"
 > & {
   /** Null for a worker started ahead of any session. */
   sessionId: string | null;
@@ -259,8 +260,16 @@ export function workerEnvironmentTail(
     ...(intent.sessionId === null
       ? []
       : ([
-          [ENV.objectPrefix, sessionObjectPrefix(intent.sessionId)],
+          [
+            ENV.objectPrefix,
+            intent.environment === true
+              ? environmentScope(intent.sessionId)
+              : sessionObjectPrefix(intent.sessionId),
+          ],
         ] satisfies Array<[string, string]>)),
+    ...(intent.environment === true
+      ? ([[ENV.environmentBuild, "true"]] satisfies Array<[string, string]>)
+      : []),
     [ENV.objectRegion, settings.objectStore.region],
     [ENV.stopGrace, String(settings.stopTimeoutSeconds)],
   ];

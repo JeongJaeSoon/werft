@@ -31,6 +31,8 @@ export async function serveInternalApi(
     telemetry,
     listener,
     workers,
+    environments,
+    catalog,
     shutdown,
     ambiguousPaths,
     logger,
@@ -52,6 +54,7 @@ export async function serveInternalApi(
     registerInternalRoutes: (router) =>
       registerInternalApiRoutes(router, {
         workers,
+        preparations: { runs: environments.runs, catalog },
         ...listener,
         stop: shutdown.stopWaiting,
         ...runtimeRoutes,

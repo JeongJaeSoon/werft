@@ -74,7 +74,12 @@ function harness(
     warn: (event, fields) => log.push({ event, fields }),
     error: (event, fields) => log.push({ event, fields }),
   };
+  const startedFrom: string[] = [];
   const host = new WorkerHost({
+    prepared: {
+      start: (id) => void startedFrom.push(id),
+      attached: () => {},
+    },
     checkpoints: options.checkpoints ?? committedOn(gateway),
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
@@ -87,27 +92,28 @@ function harness(
     timeouts,
     workspace: restoringWorkspace,
   });
-  return { host, log };
+  return { host, log, startedFrom };
 }
 
 async function oneTurn(
   gateway: FakeWorkerGateway,
   options: { checkpoints?: WorkerCheckpointPort } = {},
 ) {
-  const { host, log } = harness(gateway, options);
+  const { host, log, startedFrom } = harness(gateway, options);
   gateway.enqueue("hello");
   const loop = host.runLoop();
   await waitFor(() => gateway.finalized.length === 1, "the first turn");
   host.drain("received SIGTERM");
   const summary = await loop;
-  return { log, summary };
+  return { log, startedFrom, summary };
 }
 
 describe("WorkerHost startup report", () => {
   test("a fresh claim reports its start kind and phase times once, under its own scope", async () => {
     const gateway = new StartupGateway();
-    await oneTurn(gateway);
+    const { startedFrom } = await oneTurn(gateway);
 
+    expect(startedFrom).toEqual(["fake-repository"]);
     expect(gateway.startups).toHaveLength(1);
     const [report] = gateway.startups;
     expect(report?.start_kind).toBe("clone");
@@ -126,7 +132,7 @@ describe("WorkerHost startup report", () => {
   test("a claim with a checkpoint reports a restore", async () => {
     const gateway = new StartupGateway({ restore: RESTORE });
     gateway.checkpointRevision = RESTORE.revision;
-    await oneTurn(gateway, {
+    const { startedFrom } = await oneTurn(gateway, {
       checkpoints: {
         ...committedOn(gateway),
         restorePlan: async () => ({
@@ -137,6 +143,7 @@ describe("WorkerHost startup report", () => {
       },
     });
 
+    expect(startedFrom).toEqual(["fake-repository"]);
     expect(gateway.startups.map((report) => report.start_kind)).toEqual([
       "restore",
     ]);
@@ -145,7 +152,7 @@ describe("WorkerHost startup report", () => {
   test("a volume taken as it is reports a reuse, not a restore", async () => {
     const gateway = new StartupGateway({ restore: RESTORE });
     gateway.checkpointRevision = RESTORE.revision;
-    await oneTurn(gateway, {
+    const { startedFrom } = await oneTurn(gateway, {
       checkpoints: {
         ...committedOn(gateway),
         restorePlan: async () => ({
@@ -157,6 +164,8 @@ describe("WorkerHost startup report", () => {
       },
     });
 
+    // What the session installed is there still.
+    expect(startedFrom).toEqual([]);
     expect(gateway.startups.map((report) => report.start_kind)).toEqual([
       "reuse",
     ]);

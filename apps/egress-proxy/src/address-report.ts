@@ -100,7 +100,7 @@ const STOP_TIMEOUT_MS = 2_000;
  * one has, while the API is away (no connection, 404, 5xx: it may be
  * restarting), else after a pause. An API from before reports answers 404. The id it
  * reports under is made here, at random, and goes nowhere but into its
- * reports.
+ * reports and its answers to what the API asks back (`asked`).
  *
  * `stop` ends them with one last report that says this proxy stopped: the
  * API then holds its addresses off as before and no longer takes its row
@@ -120,6 +120,8 @@ export function startAddressReports(options: {
   stopTimeoutMs?: number;
   now?: () => number;
   random?: () => number;
+  /** Given what the API asks back, and the id it is answered under. */
+  asked?: (body: unknown, instance: string) => void;
 }): { stop: () => Promise<void> } {
   const url = new URL("/component-addresses", options.authorizerUrl);
   const instance = randomUUID();
@@ -186,7 +188,9 @@ export function startAddressReports(options: {
             : (options.timeoutMs ?? TIMEOUT_MS),
         ),
       });
-      await response.body?.cancel();
+      if (response.status === 200) {
+        options.asked?.(await response.json().catch(() => null), instance);
+      } else await response.body?.cancel();
       if (response.ok) return null;
       return {
         why: `status ${response.status}`,

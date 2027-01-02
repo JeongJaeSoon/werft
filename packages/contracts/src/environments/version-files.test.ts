@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { choose, FILES_IN_ORDER } from "./choose.ts";
+import { choose, FILES_IN_ORDER } from "./choose-tools.ts";
 import { type Asked, type Unread, VERSION_FILES } from "./version-files.ts";
 
 const read = (name: string, text: string, lock?: string) => {

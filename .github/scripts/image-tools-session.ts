@@ -13,7 +13,6 @@ import {
   temporaryDirectory,
   writePackageManagerConfig,
 } from "../../apps/worker/src/package-managers.ts";
-import type { Version } from "../../apps/worker/src/tools/choose.ts";
 import {
   imageInstaller,
   miseInstaller,
@@ -26,6 +25,7 @@ import {
 import { captureWorkspace } from "../../apps/worker/src/workspace-capture.ts";
 import { runtimeEnvironment } from "../../packages/adapters/runtimes/claude/src/profile.ts";
 import type { ToolOutcome } from "../../packages/contracts/src/agents/tool-outcome.ts";
+import type { Version } from "../../packages/contracts/src/environments/choose-tools.ts";
 
 const HOME = process.env.HOME as string;
 const ROOT = "/workspace";

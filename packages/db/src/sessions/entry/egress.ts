@@ -5,6 +5,7 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "../address-requests.ts";
+export { egressProxiesSince } from "../component-addresses.ts";
 export type {
   CancelledAddressRequest,
   DecidedAddressRequests,

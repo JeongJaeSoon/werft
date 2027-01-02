@@ -1,5 +1,6 @@
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import * as contracts from "@werft-ai/contracts";
+import * as environments from "@werft-ai/contracts/environments";
 import * as executionQueue from "@werft-ai/contracts/execution-queue";
 import * as followUpsApi from "@werft-ai/contracts/follow-ups-api";
 import * as packageSecurity from "@werft-ai/contracts/package-security";
@@ -112,6 +113,7 @@ export function named<T extends z.ZodType>(
 
 const CONTRACT_ENTRIES = {
   "@werft-ai/contracts": contracts,
+  "@werft-ai/contracts/environments": environments,
   "@werft-ai/contracts/execution-queue": executionQueue,
   "@werft-ai/contracts/follow-ups-api": followUpsApi,
   "@werft-ai/contracts/package-security": packageSecurity,

@@ -137,6 +137,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代。`transcript-archive/` は purge まで | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 成果物（`out/` のファイル） | bucket `sessions/<id>/` | セッションルールの[成果物の保存期間](#결과물-보존-기간)。最初は checkpoint と同じ | checkpoint GC・purge job | セッションルール「成果物の保存期間」 |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「使っていないセッションの削除」 |
+| [前もって準備した環境](/sessions/repository-config#prepared) | bucket `environments/` | リポジトリごとに最新の一つ。`7` 日間使わないか、リポジトリを使うエージェントがなくなると削除 | api | なし |
 | 削除の記録（id・リビジョン番号・Slack メッセージの位置・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Docker では Compose サービスとセッションコンテナごとに `50` MB × `5` ファイル（試用の LocalStack は制限なし） | ローテーション。セッションコンテナのログはコンテナと一緒に削除 | Compose サービスは `x-logging`、セッションコンテナは固定、Kubernetes はノード設定 |

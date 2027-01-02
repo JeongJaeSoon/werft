@@ -219,6 +219,11 @@ import {
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import {
+  repositoryEnvironmentEn,
+  repositoryEnvironmentJa,
+  repositoryEnvironmentKo,
+} from "./repository-environment.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
   routineCardsEn,
@@ -959,6 +964,7 @@ describe("i18n", () => {
         dmKo,
         dmTalkKo,
         assistantKo,
+        repositoryEnvironmentKo,
         rosterKo,
         executionLimitsKo,
         settingRowsKo,
@@ -1064,6 +1070,7 @@ describe("i18n", () => {
         dmJa,
         dmTalkJa,
         assistantJa,
+        repositoryEnvironmentJa,
         rosterJa,
         executionLimitsJa,
         settingRowsJa,
@@ -1169,6 +1176,7 @@ describe("i18n", () => {
         dmEn,
         dmTalkEn,
         assistantEn,
+        repositoryEnvironmentEn,
         rosterEn,
         executionLimitsEn,
         settingRowsEn,

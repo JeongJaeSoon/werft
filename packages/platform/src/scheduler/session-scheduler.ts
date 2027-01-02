@@ -3,6 +3,11 @@ import {
   readSetting,
   type Setting,
 } from "../limits/index.ts";
+import {
+  environmentRefOf,
+  startEnvironment,
+  tendEnvironment,
+} from "./environment-pass.ts";
 import { fillSlots } from "./launch.ts";
 import { launchForPerson } from "./launch-order.ts";
 import { type Planning, planLine } from "./launch-plans.ts";
@@ -313,7 +318,7 @@ async function pass(
     fill: 0,
     workspaces: 0,
   };
-  const { backend, logger, store } = options;
+  const { backend, environments, logger, store } = options;
   const limits = await workerSettingOf(
     options.workerLimits,
     options.resources.workerLimits ?? null,
@@ -415,8 +420,23 @@ async function pass(
     // gone are removed and the ones that lost their attachments repaired.
     // Before admission, so a launch never waits on an address pool held by a
     // leak.
-    await terminateOrphans(ctx);
+    const build = (await environments?.store.standing()) ?? null;
+    await terminateOrphans(
+      ctx,
+      build === null ? [] : [environmentRefOf(build)],
+    );
     await reconcileNetworks(options, summary);
+    // A preparation in a session's way goes before the line is filled. One
+    // that cannot be seen to holds up no session.
+    let preparing = build !== null;
+    if (environments !== undefined && build !== null) {
+      try {
+        preparing = await tendEnvironment(ctx, environments, build);
+      } catch (error) {
+        lock.throwIfAborted();
+        logger.error("Repository preparation not seen to", { error });
+      }
+    }
     phaseMs.reconcile = lap();
 
     if (warm.unread) {
@@ -442,6 +462,14 @@ async function pass(
         });
         return 0;
       });
+      if (environments !== undefined && !preparing && !summary.settingsUnread) {
+        try {
+          await startEnvironment(ctx, environments);
+        } catch (error) {
+          lock.throwIfAborted();
+          logger.error("No repository prepared", { error });
+        }
+      }
     }
   } finally {
     // However the steps ended, every start out answers before the pass goes

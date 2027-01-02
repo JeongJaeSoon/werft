@@ -36,6 +36,10 @@ export type OutcomeCheck =
         deletions: number | null;
         changed_files: number | null;
         commits: number | null;
+        /** The branch it goes to now. */
+        base?: string;
+        /** Of an open one that was asked about; absent when it is not known. */
+        changes_environment?: boolean;
       };
       /** A merge's files by what it did to each; null on any other read. */
       fileChanges: OutcomeFileChanges | null;

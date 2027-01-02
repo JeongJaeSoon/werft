@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type ConversationRuntimeTurns,
+  type EnvironmentRunStore,
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
@@ -43,6 +44,13 @@ const app = createApiApp({
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers: gateway,
+      preparations: {
+        runs: new Proxy(
+          {},
+          { get: () => () => unreachable("preparations") },
+        ) as EnvironmentRunStore,
+        catalog: { repositories: {} },
+      },
       tracer: noopTracer,
       logger: createLogger({ sinks: [] }),
       conversationRuntime: {
@@ -111,6 +119,10 @@ describe("the listener's logger and storage pressure reach the worker routes", (
       registerInternalRoutes: (router) =>
         registerInternalApiRoutes(router, {
           workers: fake,
+          preparations: {
+            runs: {} as EnvironmentRunStore,
+            catalog: { repositories: {} },
+          },
           tracer: noopTracer,
           logger: createLogger({ sinks: [sink] }),
           storagePressure: () => ({
