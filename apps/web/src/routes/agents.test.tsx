@@ -4689,7 +4689,9 @@ describe("릴리스 되돌리기", () => {
       dialog.getByRole("region", { name: "설정 값" }).textContent,
     ).toContain("anthropic-fast → anthropic-main");
     expect(
-      dialog.getByText("저장소, GitHub, MCP 서버는 지금 그대로입니다."),
+      dialog.getByText(
+        "도구 권한, 저장소, GitHub, MCP 서버는 지금 그대로입니다.",
+      ),
     ).toBeDefined();
     expect(dialog.getByText(/연결이 꺼졌거나/)).toBeDefined();
   });

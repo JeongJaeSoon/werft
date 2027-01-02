@@ -24,7 +24,7 @@ import {
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAccountNoticeStore,
@@ -37,6 +37,7 @@ import {
   serversAllowedInThread,
   threadAttachedOf,
 } from "../sessions/thread-attachment.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { attachAskedSession } from "./account-ask-pass.ts";
 import {
@@ -47,7 +48,10 @@ import { heldAt } from "./hiding-places.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { threadPostsLine } from "./thread-post-words.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
-import { createPostgresWebOwnAccountStore } from "./web-own-account.ts";
+import {
+  createPostgresWebOwnAccountStore,
+  stillReads,
+} from "./web-own-account.ts";
 
 // [Security] In a session others read too, work that needs the account of the
 // person who asked waits for that person alone, is done in a session of
@@ -470,12 +474,28 @@ describe("who is asked", () => {
     expect(await stepOf(of)).toEqual(["stopped"]);
   });
 
-  test("not where it answers in Slack and their account there is not known", async () => {
+  test("where it answers in Slack and their account there is not known, they are told to link it and nothing is kept", async () => {
     const of = await asked();
     await linked(of);
-    expect(await needs().servers(of)).toEqual([]);
+    expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
+    expect(await note(of)).toBe("slack_unlinked");
+    expect(await note(of, "payroll")).toBe(false);
+    expect(await stepOf(of)).toEqual([]);
     await linkSlackAccount();
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
+    expect(await note(of)).toMatchObject({ insideOnly: expect.any(Boolean) });
+    expect(await stepOf(of)).toEqual(["working"]);
+  });
+
+  test("a key's turn is told nothing of a Slack account there", async () => {
+    const of = await session(JUN, "people");
+    await turn(of, 1, "what is on my calendar?", {
+      kind: "api_key",
+      auth: { method: "service_key" },
+    });
+    await linked(of);
+    expect(await needs().servers(of)).toEqual([]);
+    expect(await note(of)).toBe(false);
   });
 
   test("not in a preview, nor in work that is another's or already their own", async () => {
@@ -586,6 +606,15 @@ describe("what they chose", () => {
     expect(own?.message).not.toContain("Jun's words");
     expect(own?.by.actor?.userId).toBe(MINJI);
     const session = own?.of.sessionId as string;
+    // What its tools did is read there, by nobody else.
+    const reads = async (user: string) =>
+      rowsOf<{ reads: boolean }>(
+        await db.execute(
+          sql`SELECT ${stillReads(db, sql`${session}::uuid`, sql`${user}::uuid`)} AS reads`,
+        ),
+      )[0]?.reads;
+    expect(await reads(MINJI)).toBe(true);
+    expect(await reads(JUN)).toBe(false);
     expect(await threadAttachedOf(db, session)).toBe(true);
     expect(await serversAllowedInThread(db, session)).toEqual(
       new Set([CALENDAR]),

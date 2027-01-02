@@ -6,28 +6,36 @@ import {
   useShownWait,
   withWaitPlace,
 } from "../components/index.ts";
+import type { HostState } from "./session-notices.tsx";
 import { useBlockText } from "./text.ts";
 
-/** What the session is at, as every list says it, with its place in line. */
+/**
+ * What the session is at, as every list says it, with its place in line; or
+ * what the host says in its place.
+ */
 export function SessionStanding({
   session,
+  hostState,
 }: {
   readonly session: SessionDetailData;
+  readonly hostState?: HostState | undefined;
 }) {
   const { t } = useBlockText();
-  const state = sessionStateName(session);
+  const state = hostState?.state ?? sessionStateName(session);
   const reason = useSessionStateReason(session);
   // No slot that comes free ends this wait, so only here is it told.
   const unisolated = useShownWait(session) === "waiting_for_isolation";
-  const words = reason
-    ? t(`sessions.reason.${reason}`)
-    : state === "queued" && unisolated
-      ? t("sessions.isolationWait")
-      : undefined;
+  const words = hostState
+    ? undefined
+    : reason
+      ? t(`sessions.reason.${reason}`)
+      : state === "queued" && unisolated
+        ? t("sessions.isolationWait")
+        : undefined;
   return (
     <SessionStatusLabel
       state={state}
-      label={t(`sessions.status.${state}`)}
+      label={hostState?.words ?? t(`sessions.status.${state}`)}
       reason={
         words &&
         withWaitPlace(

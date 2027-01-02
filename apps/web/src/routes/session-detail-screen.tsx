@@ -12,6 +12,7 @@ import {
   SessionDetail,
   type SessionDetailProps,
 } from "@werft-ai/react/blocks";
+import { sessionStateName } from "@werft-ai/react/components";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { useDmAgent } from "../api/dm-agent.ts";
 import { useMe } from "../auth/guard.tsx";
@@ -97,6 +98,7 @@ export function useSessionChatProps(id: string): {
     session?.channel === "slack"
       ? { channel: session.slack_channel?.name ?? null }
       : null,
+    session !== undefined && sessionStateName(session) === "idle",
   );
   const own = ownAccount.underAnswers;
   const underAnswers = useMemo(
@@ -176,6 +178,7 @@ export function useSessionChatProps(id: string): {
         ) : null,
       underAnswers,
       asks: ownAccount.asks,
+      hostState: ownAccount.hostState,
       unavailable: {
         ...budgetZero.unavailable,
         ...agentStop.unavailable,

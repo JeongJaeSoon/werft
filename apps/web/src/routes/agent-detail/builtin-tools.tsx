@@ -7,7 +7,13 @@ import type {
   ToolPermission,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { RefusalNote, SettingRow, SettingsSection } from "@werft-ai/ui";
+import {
+  PHONE_QUERY,
+  RefusalNote,
+  SettingRow,
+  SettingsSection,
+  useMediaQuery,
+} from "@werft-ai/ui";
 import { TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { scopedKey } from "../../api/queries.ts";
@@ -106,6 +112,7 @@ export function AgentBuiltinToolsSection({
   const manages = useManagesAgent();
   const saidWithUndo = useUndoNotice();
   const refusalId = useId();
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const params = { path: { id: agentId } };
   const queryKey = scopedKey(client, "agent-builtin-tools", agentId);
   const read = useQuery<AgentBuiltinTools, ApiError>({
@@ -195,10 +202,12 @@ export function AgentBuiltinToolsSection({
             description={
               said.open ? <span className={AMBER}>{said.text}</span> : said.text
             }
-            warning={said.open ? t("builtinTools.besides") : undefined}
+            // On a PC the description beside the buttons says it.
+            warning={phone && said.open ? t("builtinTools.besides") : undefined}
             locked={manages ? undefined : t("guard.only.agentManager")}
             choice={{
               side: true,
+              size: "sm",
               value: values[group],
               options: PERMISSIONS.map((value) => ({
                 value,

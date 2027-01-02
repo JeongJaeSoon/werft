@@ -1,11 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { BuiltinToolPermissions } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  resizeViewport,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
+afterEach(() => setViewport({ width: 1024, height: 768 }));
 
 const PAGE = `/agents/${AGENT_ID}?tab=runtime`;
 const PATH = `/v1/agents/${AGENT_ID}/builtin-tools`;
@@ -109,9 +114,19 @@ describe("에이전트의 기본 도구 권한", () => {
         ["웹", web],
       ] as const) {
         expect(rowOf(section, name)).toContain(says);
-        expect(rowOf(section, name).includes("셸 제외")).toBe(besides);
+        // The description beside the buttons already says it.
+        expect(rowOf(section, name)).not.toContain("셸 제외");
       }
-      expect(rowOf(section, "셸")).not.toContain("셸 제외");
+      // A phone's row has no description, so the value says it.
+      await resizeViewport(390);
+      const warned = () =>
+        ["셸", "파일 수정", "웹"].map((name) =>
+          within(section)
+            .getByRole("button", { name: new RegExp(`^${name} `) })
+            .closest("li")
+            ?.textContent?.includes("셸 제외"),
+        );
+      await waitFor(() => expect(warned()).toEqual([false, besides, besides]));
     },
   );
 

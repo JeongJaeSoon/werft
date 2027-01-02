@@ -72,18 +72,27 @@ const ownNobodys = sql`(NOT s.preview AND s.handed_from_session_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM thread_personal_sessions p
     WHERE p.session_id = s.id))`;
 
-/**
- * Turn `t` of session `s` was typed on the web by a signed-in person. Where
- * the session answers in a Slack channel as well, their account there is
- * known: what they post goes to both under their name.
- */
-export const askedOnWeb = () => sql`(t.requester_kind = 'user'
+/** Turn `t` of session `s` was typed on the web by a signed-in person. */
+const typedOnWeb = () => sql`(t.requester_kind = 'user'
   AND t.requester_auth ->> 'method' = 'web_session'
-  AND NOT t.requester_auth ? 'via' AND ${ownNobodys}
-  AND NOT EXISTS (SELECT 1 FROM session_links l
-    JOIN slack_installations i ON i.id = l.installation_id
-    WHERE l.session_id = s.id AND ${inChannel()}
-      AND ${slackAccountOf(sql`t.requester_id::uuid`)} IS NULL))`;
+  AND NOT t.requester_auth ? 'via' AND ${ownNobodys})`;
+
+/** Session `s` answers in a Slack channel too, where the person is not known. */
+const unknownInSlack = () => sql`EXISTS (SELECT 1 FROM session_links l
+  JOIN slack_installations i ON i.id = l.installation_id
+  WHERE l.session_id = s.id AND ${inChannel()}
+    AND ${slackAccountOf(sql`t.requester_id::uuid`)} IS NULL)`;
+
+/**
+ * One who can be asked about it: where the session answers in a Slack channel
+ * as well, what they post goes to both under their name.
+ */
+export const askedOnWeb = () =>
+  sql`(${typedOnWeb()} AND NOT ${unknownInSlack()})`;
+
+/** One who could be, had they linked their Slack account. */
+export const askedOnWebUnlinked = () =>
+  sql`(${typedOnWeb()} AND ${unknownInSlack()})`;
 
 /**
  * Whether a turn of the session may come to be one of `askedOnWeb` that others

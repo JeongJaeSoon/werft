@@ -31,7 +31,12 @@ import { askerPlace, tellAsker } from "./asker-notices.ts";
 import { originThreadAskedIn, takesFrom } from "./code-channel-links.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
-import { askedOnWeb, readersOf, takesWebAsks } from "./web-own-account.ts";
+import {
+  askedOnWeb,
+  askedOnWebUnlinked,
+  readersOf,
+  takesWebAsks,
+} from "./web-own-account.ts";
 
 // Link `l` is the channel thread its session answers in, still open.
 const inChannelNow =
@@ -97,6 +102,7 @@ async function askedInThread(
 async function askedInSession(
   db: Database,
   turn: { sessionId: string; turn: number },
+  asked = askedOnWeb(),
 ): Promise<AccountNeedOf | null> {
   const [found] = rowsOf<Omit<AccountNeedOf, "slack">>(
     await db.execute(sql`
@@ -106,7 +112,7 @@ async function askedInSession(
       JOIN agent_releases r ON r.id = s.agent_release_id
       JOIN agents a ON a.id = r.agent_id
       WHERE t.session_id = ${turn.sessionId}::uuid
-        AND t.sequence = ${turn.turn} AND ${askedOnWeb()}`),
+        AND t.sequence = ${turn.turn} AND ${asked}`),
   );
   if (found === undefined) return null;
   const readers = await readersOf(db, turn.sessionId);
@@ -117,6 +123,12 @@ const askedOf = async (
   db: Database,
   turn: { sessionId: string; turn: number },
 ) => (await askedInThread(db, turn)) ?? (await askedInSession(db, turn));
+
+/** Nobody is asked, for want of the requester's Slack account alone. */
+const slackUnlinked = async (
+  db: Database,
+  turn: { sessionId: string; turn: number },
+) => (await askedInSession(db, turn, askedOnWebUnlinked())) !== null;
 
 /**
  * Keeps that the turn needs its requester's own account of the server, for
@@ -206,13 +218,17 @@ async function readInsideOnly(
 
 type Servers = () => ReturnType<typeof serversFor>;
 
-/** Those that take one of the asker's own, where they can be asked for it. */
+/**
+ * Those that take one of the asker's own, where they can be asked for it or
+ * are told what keeps them from it.
+ */
 async function ownServersFor(
   db: Database,
   turn: NeedTurn,
   servers: Servers = () => serversFor(db, turn),
 ) {
-  if ((await askedOf(db, turn)) === null) return [];
+  if ((await askedOf(db, turn)) === null && !(await slackUnlinked(db, turn)))
+    return [];
   return (await servers()).filter(({ takesOwn }) => takesOwn);
 }
 
@@ -400,6 +416,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
           ({ name }) => name === server,
         );
         if (found === undefined) return false;
+        if (await slackUnlinked(tx, turn)) return "slack_unlinked";
         await noteAccountNeed(tx, {
           ...turn,
           serverId: found.id,

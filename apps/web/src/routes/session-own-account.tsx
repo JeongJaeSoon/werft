@@ -13,7 +13,7 @@ import {
   usePendingRequests,
   useWerft,
 } from "@werft-ai/react";
-import type { SessionDetailProps } from "@werft-ai/react/blocks";
+import { type SessionDetailProps, TurnToolCalls } from "@werft-ai/react/blocks";
 import { Markdown } from "@werft-ai/react/components";
 import {
   Link,
@@ -89,7 +89,13 @@ export function useSessionOwnAccount(
    * and its name where the reader may know it.
    */
   slack: { readonly channel: string | null } | null,
-): { readonly underAnswers: ReadonlyMap<string, ReactNode>; asks: Asks } {
+  /** The session itself does nothing now: this work is then how it stands. */
+  atRest: boolean,
+): {
+  readonly underAnswers: ReadonlyMap<string, ReactNode>;
+  readonly asks: Asks;
+  readonly hostState: SessionDetailProps["hostState"];
+} {
   const { t } = useI18n();
   const { data, refetch } = useOwnAccountWork(sessionId);
   // What was pressed here, until the server's word on it is read.
@@ -105,11 +111,16 @@ export function useSessionOwnAccount(
     },
     [refetch],
   );
+  const stated = useMemo(
+    () => (atRest ? standsAt(data?.items ?? [], pressed) : null),
+    [atRest, data, pressed],
+  );
   const underAnswers = useMemo(() => {
-    const items = (data?.items ?? []).filter(({ status, yours }) =>
-      yours === null
-        ? status !== "posted"
-        : shownAs(yours, pressed.get(yours.ask_id)) !== null,
+    const items = (data?.items ?? []).filter((item) =>
+      item.yours === null
+        ? // Said as the session's state, it is not said twice.
+          item.status !== "posted" && item !== stated?.item
+        : shownAs(item.yours, pressed.get(item.yours.ask_id)) !== null,
     );
     const posts = data?.posts ?? [];
     const turns = new Set([...items, ...posts].map(({ turn_id }) => turn_id));
@@ -138,7 +149,7 @@ export function useSessionOwnAccount(
         </div>,
       ]),
     );
-  }, [data, pressed]);
+  }, [data, pressed, stated]);
   const asks = (data?.items ?? []).flatMap(({ yours }): Asks => {
     if (yours === null) return [];
     const { ask_id: key, step, server_name: server, session_id: own } = yours;
@@ -147,6 +158,7 @@ export function useSessionOwnAccount(
         {
           key,
           title: t("ownAccount.review.title"),
+          readsAbove: true,
           card: (
             <ReviewCard
               askId={key}
@@ -182,7 +194,61 @@ export function useSessionOwnAccount(
       },
     ];
   });
-  return { underAnswers, asks };
+  return {
+    underAnswers,
+    asks,
+    hostState:
+      stated === null
+        ? undefined
+        : {
+            state: stated.is === "running" ? "running" : "needs_input",
+            words:
+              stated.is === "running"
+                ? t("sessions.status.running")
+                : stated.is !== "waiting"
+                  ? t(
+                      stated.is === "connect"
+                        ? "ownAccount.state.connect"
+                        : "ownAccount.state.confirm",
+                    )
+                  : stated.item.requester.name === null
+                    ? t("ownAccount.state.waitingSomeone")
+                    : t("ownAccount.state.waiting", {
+                        name: stated.item.requester.name,
+                      }),
+          },
+  };
+}
+
+type Stands = {
+  readonly item: Item;
+  readonly is: "confirm" | "connect" | "running" | "waiting";
+};
+
+/**
+ * Where the work leaves a session that does nothing else: what the reader is
+ * asked comes first, then their work going on, then whom it waits for.
+ */
+function standsAt(
+  items: readonly Item[],
+  pressed: ReadonlyMap<string, Pressed>,
+): Stands | null {
+  const mine = items.flatMap((item): Stands[] => {
+    if (item.yours === null) return [];
+    const { step, ask_id: askId } = item.yours;
+    const answer = pressed.get(askId);
+    if (step === "working") return [{ item, is: "running" }];
+    if (step !== "ask" && step !== "connect" && step !== "review") return [];
+    if (answer === undefined)
+      return [{ item, is: step === "connect" ? step : "confirm" }];
+    return answer === "decline" ? [] : [{ item, is: "running" }];
+  });
+  const asked = mine.find(({ is }) => is !== "running") ?? mine[0];
+  if (asked !== undefined) return asked;
+  const item = items.find(
+    ({ status, yours }) => yours === null && status === "waiting",
+  );
+  return item === undefined ? null : { item, is: "waiting" };
 }
 
 /** Whether to use the account, or that there is one to connect first. */
@@ -440,13 +506,19 @@ function AskerSees({
       return (
         <OnlyYou>
           <Line mark={Check}>{t("ownAccount.working", { server })}</Line>
+          {own === null ? null : <Did sessionId={own} />}
           {open}
         </OnlyYou>
       );
     case "review":
       return (
         <OnlyYou>
-          {review === null ? null : <Words text={review.text} />}
+          {own === null || review === null ? null : (
+            <>
+              <Did sessionId={own} turnId={review.request.turn_id} />
+              <Words text={review.text} />
+            </>
+          )}
           {open}
         </OnlyYou>
       );
@@ -473,6 +545,25 @@ function AskerSees({
       );
   }
 }
+
+/**
+ * What the tools did, read from the person's own session, which the server
+ * shows to them alone. The post they are asked about is the card's to say.
+ */
+const Did = ({
+  sessionId,
+  turnId,
+}: {
+  readonly sessionId: string;
+  readonly turnId?: string;
+}) => (
+  <div
+    data-slot="session-own-account-tools"
+    className="w-full min-w-0 empty:hidden"
+  >
+    <TurnToolCalls sessionId={sessionId} turnId={turnId} />
+  </div>
+);
 
 /** One thin frame round what nobody else is shown, in the place it stands. */
 function OnlyYou({ children }: { readonly children: ReactNode }) {

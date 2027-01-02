@@ -17,6 +17,7 @@ let inThread: boolean;
 let inSlack: boolean;
 let usable: string[];
 let insideOnly: boolean;
+let slackUnlinked: boolean;
 let unconnected: { name: string; connects: Connects }[];
 let goesOn: boolean;
 let noted: unknown[];
@@ -26,6 +27,7 @@ beforeEach(() => {
   inThread = true;
   inSlack = true;
   insideOnly = true;
+  slackUnlinked = false;
   usable = ["calendar", "linear"];
   unconnected = [];
   noted = [];
@@ -40,6 +42,7 @@ const handle = createWerftMcpServer({
         servers: async () => usable,
         note: async ({ server, answeredRest, ...call }) => {
           if (!usable.includes(server)) return false;
+          if (slackUnlinked) return "slack_unlinked";
           noted.push([server, answeredRest, call.sessionId, call.attemptId]);
           return { insideOnly };
         },
@@ -121,6 +124,19 @@ test("where someone from outside may read the answer, it is to say that guidance
     expect(text).toContain("do not name or hint at the service");
     expect(text).not.toContain("calendar");
   }
+});
+
+test("one who cannot be asked for want of a linked Slack account is told that, what to do and to ask again", async () => {
+  slackUnlinked = true;
+  const { result } = await call({ server: "calendar" });
+  const text = result?.content[0]?.text;
+  expect(result?.isError).toBeUndefined();
+  expect(text).toContain("link their Slack account first");
+  expect(text).toContain("under My account");
+  expect(text).toContain("ask again");
+  expect(text).toContain("do not name or hint at the service");
+  expect(text).not.toMatch(/calendar|goes on separately/);
+  expect(noted).toEqual([]);
 });
 
 test("a server not in the list is an error, and names none", async () => {

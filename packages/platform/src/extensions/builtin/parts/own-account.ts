@@ -55,6 +55,8 @@ const FINISH_OUTSIDE = {
 };
 const SAY_OUTSIDE =
   "say in one short line, in their language, that the rest needs an account connection and that they have been sent the guidance privately. People from outside the company may read this: do not name or hint at the service, even if they named it themselves.";
+const SLACK_UNLINKED =
+  "Not asked: this session answers in a Slack channel too, and the person asking has not linked their Slack account, so they cannot be asked to use an account of their own here. Nothing goes on by itself. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs an account of their own, that they have to link their Slack account first, in Werft under My account, and that they can ask again then. Others read this: do not name or hint at the service.";
 // What a session's events know the list by, to leave it out. It is given
 // without structured content, which an engine keeps in place of the text.
 export const OWN_ACCOUNT_SERVERS_LISTED =
@@ -111,6 +113,7 @@ export function ownAccountPart(deps: {
                 answeredRest,
               });
               if (noted === false) return errorResult(NOT_ONE_OF_THEM);
+              if (noted === "slack_unlinked") return said(SLACK_UNLINKED);
               const part = answeredRest ? "rest" : "alone";
               return said(
                 noted.insideOnly

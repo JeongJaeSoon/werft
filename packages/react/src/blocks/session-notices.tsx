@@ -5,6 +5,7 @@ import {
   type TurnNotice,
   type TurnSummary,
 } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts/session-state";
 import {
   ChatNotice,
   cn,
@@ -126,6 +127,15 @@ export type HostAsk = {
   /** Its title, for a screen reader as it comes. */
   readonly title: string;
   readonly card: ReactNode;
+  /** What it asks about is the last thing in the conversation, to be read. */
+  readonly readsAbove?: boolean;
+};
+
+/** What the host knows a session at rest to be at. */
+export type HostState = {
+  readonly state: SessionState;
+  /** In the reader's words. */
+  readonly words: string;
 };
 
 /**

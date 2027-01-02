@@ -82,6 +82,8 @@ export interface SettingChoice<V extends string = string> {
   readonly refusedBy?: string | undefined;
   /** Side by side rather than in a list, for two or three always compared. */
   readonly side?: boolean | undefined;
+  /** As high as the same buttons in the rows of a list. */
+  readonly size?: "sm" | undefined;
 }
 
 export type SettingRowProps = {
@@ -486,7 +488,7 @@ function WideRow({
 }
 
 function WideChoice({
-  choice: { value, options, onChange, disabled, busy, refusedBy, side },
+  choice: { value, options, onChange, disabled, busy, refusedBy, side, size },
   title,
   locked,
   describedBy,
@@ -500,6 +502,7 @@ function WideChoice({
   if (side)
     return (
       <SegmentedControl
+        size={size}
         aria-label={typeof title === "string" ? title : ""}
         aria-busy={busy || undefined}
         aria-describedby={describedBy}

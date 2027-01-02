@@ -123,6 +123,7 @@ import {
   ClosedRequests,
   cutTurnAsks,
   type HostAsk,
+  type HostState,
   noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
@@ -211,6 +212,8 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly underAnswers?: SessionChatProps["underAnswers"];
   /** What the host asks the viewer over the message box. */
   readonly asks?: readonly HostAsk[] | undefined;
+  /** Said in the place of the session's own state. */
+  readonly hostState?: HostState | undefined;
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -329,6 +332,7 @@ export function SessionDetail({
   addressAsk,
   underAnswers,
   asks = NO_ASKS,
+  hostState,
   shareAction,
   carryOn,
   dockerGuide,
@@ -635,7 +639,7 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  const standing = <SessionStanding session={detail} />;
+  const standing = <SessionStanding session={detail} hostState={hostState} />;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
   ) =>
@@ -859,7 +863,7 @@ export function SessionDetail({
                 : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
-            standing={t(`sessions.status.${state}`)}
+            standing={hostState?.words ?? t(`sessions.status.${state}`)}
             finishedAt={
               // What the last turn came to is not known until its worker is gone.
               detail.admission_state === "closed" && detail.ending !== true
@@ -896,12 +900,12 @@ export function SessionDetail({
                 ) : null}
                 {/* The room goes to what the host's question is about: the
                     head says the state meanwhile. */}
-                {asks.length > 0 ? (
+                {asks.some(({ readsAbove }) => readsAbove) ? (
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
                 ) : (
                   <TalkState
                     agent={detail.agent}
-                    state={state}
+                    state={hostState?.state ?? state}
                     onSeen={setStateSeen}
                   >
                     {standing}

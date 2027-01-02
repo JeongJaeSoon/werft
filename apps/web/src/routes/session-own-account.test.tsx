@@ -54,14 +54,98 @@ const posted = (work: Work, server_names = ["linear"]): Work => ({
   ],
 });
 
+type Event = readonly [turnId: string, event: string, data: object];
+const streamed =
+  (sessionId: string, events: readonly Event[]) =>
+  (request: Request): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              events
+                .map(
+                  ([turn_id, event, data], index) =>
+                    `id: ev_${index}\nevent: ${event}\ndata: ${JSON.stringify({
+                      schema_version: 1,
+                      session_id: sessionId,
+                      turn_id,
+                      attempt_id: null,
+                      occurred_at: AT,
+                      data,
+                    })}\n\n`,
+                )
+                .join(""),
+            ),
+          );
+          request.signal.addEventListener("abort", () =>
+            controller.error(new DOMException("aborted", "AbortError")),
+          );
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+const turnRow = (sessionId: string, turn_id: string, status: string) => ({
+  turn_id,
+  session_id: sessionId,
+  message: "결함을 정리해 줘",
+  status,
+  channel: "web",
+  created_by: null,
+  slack_permalink: null,
+  terminal_reason: null,
+  checkpoint_revision: null,
+  created_at: AT,
+  started_at: AT,
+  ended_at: status === "running" ? null : AT,
+});
+const used = (turnId: string, name: string, path: string): Event[] => [
+  [
+    turnId,
+    "tool_use",
+    {
+      type: "assistant",
+      tool_call: { id: `call_${path}`, name, input: { file_path: path } },
+    },
+  ],
+  [
+    turnId,
+    "tool_result",
+    {
+      tool_result: {
+        tool_call_id: `call_${path}`,
+        is_error: false,
+        text: "ok",
+      },
+    },
+  ],
+];
+/** Their own session: a turn of an earlier ask, then the one that runs. */
+const OWN_EVENTS = [
+  ...used("1", "Read", "first-ask.md"),
+  ...used("2", "Read", "second-ask.md"),
+  ...used("2", THREAD_POST_REQUEST_TOOL, "the-post"),
+];
+
 /** A session with one ended turn, over what `work` says at each read. */
 function open(
   work: () => Work,
   {
     over = {},
     answer = () => new Response(null, { status: 204 }),
-  }: { over?: object; answer?: () => Response } = {},
+    ownReads = [],
+  }: {
+    over?: object;
+    answer?: () => Response;
+    /** What was read of the session of their own is put here. */
+    ownReads?: string[];
+  } = {},
 ) {
+  const readOwn =
+    (reply: (request: Request) => Response) => (request: Request) => {
+      ownReads.push(new URL(request.url).pathname);
+      return reply(request);
+    };
   const session = {
     ...workSessionDetail(workSession("주간 결함 정리", "idle")),
     ...over,
@@ -74,36 +158,27 @@ function open(
       sent.push(await request.json());
       return reply();
     };
-  const frames = [
-    ["assistant", { type: "assistant", text: "linear 계정이 필요합니다." }],
-    ["result", { type: "result", subtype: "success" }],
-  ]
-    .map(
-      ([event, data], index) =>
-        `id: ev_${index}\nevent: ${event}\ndata: ${JSON.stringify({
-          schema_version: 1,
-          session_id: session.id,
-          turn_id: "1",
-          attempt_id: null,
-          occurred_at: AT,
-          data,
-        })}\n\n`,
-    )
-    .join("");
   renderAt(`/sessions/${session.id}`, {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, memberMe()),
     [`GET ${at}`]: () => json(200, session),
     [`GET ${at}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
-    [`GET /v1/sessions/${OWN}/pending-requests`]: () =>
+    [`GET /v1/sessions/${OWN}/events`]: readOwn(streamed(OWN, OWN_EVENTS)),
+    [`GET /v1/sessions/${OWN}/turns`]: readOwn(() =>
+      json(200, {
+        items: [turnRow(OWN, "1", "completed"), turnRow(OWN, "2", "running")],
+        next_cursor: null,
+      }),
+    ),
+    [`GET /v1/sessions/${OWN}/pending-requests`]: readOwn(() =>
       json(200, {
         answerable: true,
         items: [
           {
             kind: "permission",
             request_id: "req_post",
-            turn_id: "1",
+            turn_id: "2",
             attempt_id: "att_1",
             created_at: AT,
             expires_at: "2099-01-01T00:00:00.000Z",
@@ -118,38 +193,16 @@ function open(
           },
         ],
       }),
+    ),
     [`GET ${at}/turns`]: () =>
       json(200, {
-        items: [
-          {
-            turn_id: "1",
-            session_id: session.id,
-            message: "결함을 정리해 줘",
-            status: "completed",
-            channel: "web",
-            created_by: null,
-            slack_permalink: null,
-            terminal_reason: null,
-            checkpoint_revision: null,
-            created_at: AT,
-            started_at: AT,
-            ended_at: AT,
-          },
-        ],
+        items: [turnRow(session.id, "1", "completed")],
         next_cursor: null,
       }),
-    [`GET ${at}/events`]: (request: Request) =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(new TextEncoder().encode(frames));
-            request.signal.addEventListener("abort", () =>
-              controller.error(new DOMException("aborted", "AbortError")),
-            );
-          },
-        }),
-        { headers: { "content-type": "text/event-stream" } },
-      ),
+    [`GET ${at}/events`]: streamed(session.id, [
+      ["1", "assistant", { type: "assistant", text: "따로 이어서 합니다." }],
+      ["1", "result", { type: "result", subtype: "success" }],
+    ]),
     [`GET ${at}/own-account-work`]: () => json(200, work()),
     [`POST /v1/account-asks/${ASK}/answer`]: taken(answer),
     [`POST /v1/sessions/${OWN}/answers`]: taken(() =>
@@ -280,18 +333,65 @@ test("one that came to nothing says so to the one who asked", async () => {
 });
 
 test.each([
-  ["waiting", "민지 님의 확인을 기다립니다."],
+  ["ask", "확인 필요"],
+  ["connect", "연결 필요"],
+  ["review", "확인 필요"],
+  ["working", "진행 중"],
+] as const)(
+  "at %s the session stands as %s to the one who asked, not as resting",
+  async (step, words) => {
+    open(() => mine(step));
+    await says(words);
+    await waitFor(() =>
+      expect(document.body.textContent).not.toContain("쉬는 중"),
+    );
+  },
+);
+
+test.each(["working", "review"] as const)(
+  "at %s the one who asked reads there what the tools did for this ask, and not the post it asks about",
+  async (step) => {
+    const user = await setupUser();
+    open(() => mine(step));
+    const tools = await waitFor(() => {
+      const found = document
+        .querySelector<HTMLElement>(
+          "[data-slot=session-own-account-tools] button",
+        )
+        ?.parentElement?.closest<HTMLElement>(
+          "[data-slot=session-own-account-tools]",
+        );
+      if (!found) throw new Error("no tool records yet");
+      return found;
+    });
+    for (const button of within(tools).getAllByRole("button"))
+      await user.click(button);
+    await waitFor(() => expect(tools.textContent).toContain("second-ask.md"));
+    expect(tools.textContent).not.toContain("first-ask.md");
+    expect(tools.textContent).not.toContain("the-post");
+  },
+);
+
+test.each([
+  ["waiting", "민지 님의 확인을 기다립니다"],
   ["stopped", "이 일은 여기서 멈췄습니다."],
 ] as const)(
-  "anybody else of one that is %s sees that alone",
+  "[보안] anybody else of one that is %s sees that alone: no service, no tool record, nothing read of the other's session",
   async (status, words) => {
-    open(() => theirs(status));
+    const ownReads: string[] = [];
+    open(() => theirs(status), { ownReads });
     await says(words);
-    const line = within(document.body).getByText(words);
-    expect(line.closest("[role=status]")?.textContent).toBe(words);
+    expect(within(document.body).getAllByText(words).length).toBeGreaterThan(0);
     for (const name of ["쓰기", "하지 않기", "세션에 올리기"]) {
       expect(buttons(name)).toHaveLength(0);
     }
-    expect(document.body.textContent).not.toContain("나에게만 표시");
+    const shown = document.body.textContent ?? "";
+    expect(shown).not.toContain("나에게만 표시");
+    expect(shown).not.toMatch(/linear|연결 필요|확인 필요/);
+    expect(shown.includes("쉬는 중")).toBe(status === "stopped");
+    expect(
+      document.querySelectorAll("[data-slot=session-own-account-tools]"),
+    ).toHaveLength(0);
+    expect(ownReads).toHaveLength(0);
   },
 );
