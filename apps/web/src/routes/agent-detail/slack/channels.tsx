@@ -713,8 +713,10 @@ export function SlackChannels({
       known?.name ?? (said?.state === "known" ? said.name : undefined);
     if (name)
       return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
-    return row.surface_kind === "private_channel" ||
-      (archived && said?.state === "unknown")
+    const withheld = said?.state === "unknown";
+    if (withheld && (archived || endOf(row) === "archived"))
+      return t("slack.archivedPrivateChannel");
+    return row.surface_kind === "private_channel"
       ? t("slack.privateChannel")
       : t("slack.channelId", { id: row.external_surface_id ?? "" });
   };

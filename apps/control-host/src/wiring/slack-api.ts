@@ -743,6 +743,14 @@ export function wireSlackServices(
       );
       return new Set(rows.flatMap(({ channelId }) => channelId ?? []));
     },
+    homeOf: async (workspaceId, agentId) => {
+      const rows = await deps.bindings.list(
+        workspaceId,
+        agentId,
+        SLACK_BINDING_LIST_LIMIT,
+      );
+      return rows.find((row) => row.home)?.channelId ?? null;
+    },
     async notFound(workspaceId, agentId, channelId, askedAt) {
       const rows = await deps.bindings.list(
         workspaceId,

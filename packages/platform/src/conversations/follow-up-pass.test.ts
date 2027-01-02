@@ -391,7 +391,7 @@ describe("the pass that wakes follow-ups", () => {
 describe("what is read of a due follow-up's place", () => {
   const TAKES = {
     limit: { costUsd: 10 },
-    usage: { costUsd: { agentStopped: false } },
+    usage: { costUsd: { stopped: false } },
   };
   const RELEASE = {
     id: "rel",
@@ -536,47 +536,12 @@ describe("what is read of a due follow-up's place", () => {
     ["no live agent's budget to read", null],
     [
       "a budget whose use stopped the agent's work",
-      { ...TAKES, usage: { costUsd: { agentStopped: true } } },
+      { ...TAKES, usage: { costUsd: { stopped: true } } },
     ],
     ["a budget of 0", { ...TAKES, limit: { costUsd: 0 } }],
   ])("%s: budget_refused", async (_what, budget) => {
     const { read } = placesOf({ budget });
     expect((await read(dueOf())).block).toBe("budget_refused");
-  });
-
-  test("a turn that carries on what a person asked for goes on past the agent's own stop, until the whole budget is used or too little is left for a call", async () => {
-    const at = async (
-      costUsd: { agentStopped: boolean; stopped: boolean },
-      { shortOfPercent = null, limit = 10 }: BudgetSaid = {},
-    ) => {
-      const { read } = placesOf({
-        budget: {
-          limit: { costUsd: limit },
-          usage: { costUsd, shortOfPercent },
-        } as never,
-      });
-      return [
-        (await read({ ...dueOf(), asked: true })).block,
-        (await read(dueOf())).block,
-      ];
-    };
-    type BudgetSaid = { shortOfPercent?: 80 | 100 | null; limit?: number };
-    const under = { agentStopped: false, stopped: false };
-    const past = { agentStopped: true, stopped: false };
-    const used = { agentStopped: true, stopped: true };
-    expect(await at(under)).toEqual([null, null]);
-    expect(await at(past)).toEqual([null, "budget_refused"]);
-    expect(await at(past, { shortOfPercent: 80 })).toEqual([
-      null,
-      "budget_refused",
-    ]);
-    const neither: Awaited<ReturnType<typeof at>> = [
-      "budget_refused",
-      "budget_refused",
-    ];
-    expect(await at(past, { shortOfPercent: 100 })).toEqual(neither);
-    expect(await at(used)).toEqual(neither);
-    expect(await at(used, { limit: 0 })).toEqual(neither);
   });
 
   test("in a private channel the one who asked is asked of Slack as who they are: a Werft user, or a Slack account of the channel's install", async () => {

@@ -33,7 +33,7 @@ export type WaitTargetKind = (typeof WAIT_TARGET_KIND_VALUES)[number];
 export const WAIT_HELD_REASON_VALUES = [
   // Woken turns failed the same way three times.
   "same_failure",
-  // The agent's month reached the share its own work may spend.
+  // The agent's budget for the month takes no more work.
   "budget",
   // Its session reached the limit the installation holds every session to.
   "session_limit",

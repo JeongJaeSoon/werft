@@ -1,7 +1,7 @@
 import type { SharedChannelUse } from "../access-control/index.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import { budgetTakesAgentWork, budgetTakesAskedWork } from "../limits/index.ts";
+import { budgetTakesWork } from "../limits/index.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
 import {
   type PlaceMembers,
@@ -32,7 +32,7 @@ export function followUpPlaces(deps: {
 }) {
   /** `use`: what waking there does, where another organization shares it. */
   return async (
-    { followUp, asked, channelId, binding }: DueInThread,
+    { followUp, channelId, binding }: DueInThread,
     use: SharedChannelUse = "call",
   ): Promise<FollowUpPlaceRead> => {
     const { workspaceId, agentId, askedBy } = followUp;
@@ -65,8 +65,7 @@ export function followUpPlaces(deps: {
             person: { ...askedBy, installationId: binding.installationId },
           });
     const { model } = release.runtime_config_snapshot;
-    const takesIt = asked ? budgetTakesAskedWork : budgetTakesAgentWork;
-    const block = !takesIt(await deps.budgets.get(workspaceId, agentId))
+    const block = !budgetTakesWork(await deps.budgets.get(workspaceId, agentId))
       ? "budget_refused"
       : (await deps.providerRefused({
             connectionId: release.connection_id,

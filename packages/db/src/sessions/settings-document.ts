@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   CONNECTION_MODELS_MAX,
+  calledModel,
   canonicalJson,
   connectionKindSchema,
   ENDED_ADMISSION_STATES,
@@ -726,7 +727,8 @@ function consoleWrites(
           })
           .from(providerConnections)
           .where(eq(providerConnections.id, id));
-        if (!(stored?.models ?? []).includes(set.model)) {
+        // By the name it is charged under, whichever the list calls it by.
+        if (!(stored?.models ?? []).map(calledModel).includes(set.model)) {
           return { outcome: "conflict" as const, reason: "model_not_listed" };
         }
         const before = billingOf(held, stored?.overrides);
@@ -737,11 +739,6 @@ function consoleWrites(
           { billing: set.billing, rates: set.rates ?? null },
           set.seen,
         );
-        // What the definition says already, with no rates, is no setting of
-        // its own: the model is charged as that and the price data say again.
-        const own =
-          set.rates !== undefined ||
-          set.billing !== (before.billing ?? "per_token");
         const rates =
           set.rates === undefined
             ? undefined
@@ -749,9 +746,7 @@ function consoleWrites(
         await tx
           .update(providerConnections)
           .set({
-            billingOverrides: own
-              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId, rates)})`
-              : sql`${providerConnections.billingOverrides} - ${set.model}::text`,
+            billingOverrides: sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId, rates)})`,
           })
           .where(eq(providerConnections.id, id));
         const zeroedModels = paidModelsZeroed([set.model], {

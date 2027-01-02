@@ -125,6 +125,17 @@ function filled() {
   };
   for (const [path, json] of Object.entries(more))
     answers[path] = { status: 200, json };
+  // A budget too small for a call, stopped by what calls hold.
+  const budget = answers[`/v1/agents/${AGENT}/budget-limit`]?.json;
+  budget.limit.cost_usd = 1;
+  budget.turn_call_usd = 12.34;
+  Object.assign(budget.usage.cost_usd, {
+    spent: 0.4,
+    billed: 0.4,
+    reserved: 0.6,
+    agent_stopped: true,
+    stopped: true,
+  });
   return fixtures;
 }
 
@@ -433,6 +444,8 @@ for (const [who, locales] of [
 const SAYS_THE_COST: readonly (readonly [string, MessageKey])[] = [
   [`/agents/${AGENT}?tab=routines`, "agent.routines.digest.title"],
   [`/agents/${AGENT}?tab=slack`, "slack.proactive"],
+  [`/agents/${AGENT}?tab=budget`, "agentBudget.spent"],
+  [`/agents/${AGENT}?tab=budget`, "agentBudget.amount"],
   [`${SETTINGS}/limits`, "setting.warm_seats.name"],
   [`${SETTINGS}/limits`, "setting.session_cleanup_after_days.name"],
   ...PLACED_SETTINGS.filter(

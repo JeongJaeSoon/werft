@@ -30,6 +30,7 @@
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
 | [기록](architecture/records.md) | 일어난 일을 남기는 표의 목록, 무엇을 찾을 때 어디를 보는지, 새 기록을 더하는 법 |
 | [내부 ID와 token](architecture/wire-values.md) | 부분끼리 주고받는 값의 이름, 모양, 로그에 남겨도 되는지, 새 값을 더하는 규칙 |
+| [worker 호출의 속도](architecture/worker-calls.md) | 한 세션의 worker가 server를 부르는 속도를 정한 값과 까닭, 429를 받은 worker가 하는 일 |
 | [로그와 오류](architecture/logging.md) | 레벨 넷의 뜻, 로그 줄의 두 가지 모양, 오류 코드 표, 새 오류를 더하는 법 |
 | [에이전트가 읽는 오류](architecture/agent-errors.md) | 에이전트의 호출이 실패했을 때 받는 하나의 모양, 나오는 자리, 새 오류를 더하는 법과 문장을 쓰는 법 |
 | [Slack 안내](architecture/slack-notices.md) | Werft가 Slack에 올리는 안내의 네 종류, 누가 보고 어떻게 보이는지, 새 안내를 더하는 법 |

@@ -446,17 +446,6 @@ describe("에이전트 상세의 대화 목록", () => {
               budget_held: true,
               models: [],
             }),
-            ...([100, 80] as const).map((budget_line_percent, index) =>
-              turn(6 + index, {
-                state: "no_decision",
-                decision: null,
-                refusal: "budget",
-                refusal_reserve_cost_usd: "2.867200",
-                budget_left_usd: "0.994000",
-                budget_line_percent,
-                models: [],
-              }),
-            ),
           ],
           next_cursor: null,
         }),
@@ -464,15 +453,9 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = turnRows(list);
-      expect(found.length).toBe(7);
+      expect(found.length).toBe(5);
       return found;
     });
-    expect(rows[5]?.textContent).toContain(
-      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았는데",
-    );
-    expect(rows[6]?.textContent).toContain(
-      "에이전트가 스스로 하는 일에 쓰는 월 예산의 80%에서",
-    );
     const [reserve, costOnly, spent, older, held] = rows as [
       HTMLElement,
       HTMLElement,
@@ -481,7 +464,7 @@ describe("에이전트 상세의 대화 목록", () => {
       HTMLElement,
     ];
     expect(reserve.textContent).toContain(
-      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않음",
+      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았는데, 이번 호출의 최대 예상 비용($2.87)이 더 커서 모델을 부르지 않음",
     );
     expect(costOnly.textContent).toContain(
       "이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",

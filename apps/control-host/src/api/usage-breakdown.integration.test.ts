@@ -499,6 +499,11 @@ integration("usage breakdown on PostgreSQL", () => {
                   other_usd: "0",
                 },
                 by_requester: { person_usd: "0", agent_usd: "0" },
+                unknown_price_calls: {
+                  call_count: 0,
+                  by_class: { judgment: 0, turn: 0, summary: 0, other: 0 },
+                  by_requester: { person: 0, agent: 0 },
+                },
               },
             }
           : {}),

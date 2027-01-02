@@ -175,7 +175,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     [
       "the budget",
       { state: "held", held_reason: "budget" },
-      "멈춤 · 월 예산의 80%를 씀",
+      "멈춤 · 이번 달 예산이 모자람",
       "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
     ],
     [
@@ -345,7 +345,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       ),
     );
     const { row, details } = await opened();
-    expect(row.textContent).not.toContain("월 예산의 80%를 씀");
+    expect(row.textContent).not.toContain("이번 달 예산이 모자람");
     expect(
       within(details).queryByRole("link", { name: "예산 바꾸기" }),
     ).toBeNull();

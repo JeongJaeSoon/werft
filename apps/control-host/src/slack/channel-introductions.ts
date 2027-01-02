@@ -5,6 +5,9 @@ import {
   type ConversationTurnId,
   conversationInputIdSchema,
   conversationTurnIdSchema,
+  releaseTurnModel,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
@@ -40,11 +43,7 @@ import {
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
-import {
-  TURN_MAX_REQUEST_BYTES,
-  TURN_MAX_TOKENS,
-  TURN_TAKE_MS,
-} from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 import {
   agentSlackBotToken,
   createSlackBotApi,
@@ -155,12 +154,12 @@ export function channelIntroductionTurnIssues(deps: {
 
 /**
  * How the pass writes an introduction's turn: only for an agent whose release
- * runs here on a connection it has, and whose own budget takes its own
- * work; otherwise it waits for a later pass, within its day, but for an
- * agent with no budget at all, which is greeted and asked nothing. The
- * turn, the agent's own, is written with its permit in the topic every try
- * runs in, and queued as `scheduled`, never handed out past its day. It may
- * introduce the agent or stay quiet, and starts nothing.
+ * runs here on a connection it has, and whose budget takes work; otherwise it
+ * waits for a later pass, within its day, but for an agent with no budget at
+ * all, which is greeted and asked nothing. The turn, the agent's own, is
+ * written with its permit in the topic every try runs in, and queued as
+ * `scheduled`, never handed out past its day. It may introduce the agent or
+ * stay quiet, and starts nothing.
  */
 export function createChannelIntroductionWakes(deps: {
   store: Pick<ChannelIntroductionTurnStore, "placeAtomic">;
@@ -186,11 +185,11 @@ export function createChannelIntroductionWakes(deps: {
     // month's use has stopped the agent's work at passes: it waits.
     if (budget === "none") return { outcome: "no_budget" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
-      budget === "short" ||
+      budget === "stopped" ||
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)
     ) {
       return { outcome: "wait" };

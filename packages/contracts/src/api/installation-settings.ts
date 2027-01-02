@@ -106,6 +106,13 @@ export const importSettingsResponseSchema = z
     zeroed_models: z
       .record(z.string().min(1), z.array(z.string().min(1)))
       .optional(),
+    /**
+     * Charges left out of the added connections, by connection: each name the
+     * document set one for, and the model it calls, which is where to set it.
+     */
+    unused_model_costs: z
+      .record(z.string().min(1), z.record(z.string().min(1), z.string().min(1)))
+      .optional(),
   })
   .strict();
 export type ImportSettingsResponse = z.infer<
@@ -208,11 +215,23 @@ export const modelRatesSchema = z
  * a `none` model they charge nothing: its calls count at them in an agent's
  * monthly budget. `priced` false: no price at all, so they take nothing from
  * it; absent from an older server.
+ * `called_model` is the model a call under `model` reaches, when that is
+ * another name: the rest of the entry is that model's, and its charge is set
+ * under that name. `unused` is a charge kept under `model` itself, which sets
+ * nothing.
  * Nothing answers `not_carried` now; it stays for programs that read it.
  */
 export const settingsModelBillingSchema = z
   .object({
     model: z.string().min(1),
+    called_model: z.string().min(1).optional(),
+    unused: z
+      .object({
+        billing: z.enum(MODEL_BILLING_VALUES),
+        rates: modelRatesSchema.optional(),
+      })
+      .strict()
+      .optional(),
     billing: z.enum(MODEL_BILLING_VALUES),
     rates: modelRatesSchema.optional(),
     basis: z.enum([
@@ -377,7 +396,8 @@ export type SetConnectionModelsRequest = z.infer<
  * POST /v1/installation/settings/connections/{id}/model-billing: one model's charge.
  * `none` only inside the operator's network; `per_token` only for a model
  * the price tables price or with `rates`, which only a model no table
- * names takes.
+ * names takes. `model` is the name calls reach it by: one such as `opus` is
+ * refused, naming the model to set.
  */
 export const setConnectionModelBillingRequestSchema = z
   .object({

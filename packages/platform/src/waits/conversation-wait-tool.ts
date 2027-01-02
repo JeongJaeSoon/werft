@@ -27,7 +27,7 @@ import {
   GitHubGateError,
   GitHubUnavailableError,
 } from "../github/ports/github-gate.ts";
-import { budgetTakesAgentWork } from "../limits/index.ts";
+import { budgetTakesWork } from "../limits/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import type {
   ConversationWaitStore,
@@ -181,7 +181,7 @@ export function createConversationWaitTool(deps: {
         sharing: sharing === "unbound" ? null : sharing,
         // The person's call was judged where it was heard when they asked.
         author: wokenFor !== null ? "member" : arming.authorKind,
-        agentBudgetTakes: budgetTakesAgentWork(
+        agentBudgetTakes: budgetTakesWork(
           await deps.budgets.get(workspaceId, agentId),
         ),
       });

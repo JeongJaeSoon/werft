@@ -52,6 +52,9 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/find-work.ts#proposalsOf": "another turn",
   // Compared with one another, to see the same answer come three times.
   "packages/db/src/conversations/follow-up-chain.ts#followUpChain": "nobody",
+  // The line in the follow-up's own thread that says it was not done.
+  "packages/db/src/conversations/follow-up-missed.ts#followUpMissed":
+    "its own post",
   // Whether the note is still there.
   "packages/db/src/conversations/follow-up-restart.ts#followUpBlock": "nobody",
   // The note moves to the follow-up set again in its place.

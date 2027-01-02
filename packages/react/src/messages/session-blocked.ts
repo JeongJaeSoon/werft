@@ -16,6 +16,10 @@ export const sessionBlockedKo = {
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
     "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.",
+  "session.blocked.workerOutdated":
+    "이 세션을 이을 수 있는 작업 이미지가 아직 없습니다.",
+  "session.blocked.waitsForWorker":
+    "생기면 저절로 이어집니다. 보낸 입력은 대기열에서 기다리고, 세션을 멈추거나 새로 시작할 수도 있습니다.",
   "session.blocked.needsDecision": "오너의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
@@ -55,6 +59,10 @@ export const sessionBlockedEn: Record<keyof typeof sessionBlockedKo, string> = {
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
     "Reopening the work. Messages you sent wait in the queue.",
+  "session.blocked.workerOutdated":
+    "There is no worker image yet that can take this session on.",
+  "session.blocked.waitsForWorker":
+    "It goes on by itself once there is one. Messages you sent wait in the queue, and you can also stop the session or start over.",
   "session.blocked.needsDecision": "It waits for an owner's recovery decision.",
   "session.blocked.transcriptLimit":
     "The conversation record is over its limit, so no new turn is taken.",
@@ -94,6 +102,10 @@ export const sessionBlockedJa: Record<keyof typeof sessionBlockedKo, string> = {
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
     "作業を開き直しています。送った入力はキューで待っています。",
+  "session.blocked.workerOutdated":
+    "このセッションを続けられる作業イメージがまだありません。",
+  "session.blocked.waitsForWorker":
+    "用意できると自動で続きます。送った入力はキューで待っています。セッションを止めることも、最初からやり直すこともできます。",
   "session.blocked.needsDecision": "オーナーの復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",

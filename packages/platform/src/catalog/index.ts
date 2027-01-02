@@ -95,6 +95,7 @@ export {
   smallCallUrl,
 } from "./small-call.ts";
 export {
+  connectionCalls,
   connectionModels,
   connectionOf,
   runtimeKindOfProvider,

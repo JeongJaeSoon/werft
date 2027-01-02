@@ -120,7 +120,6 @@ export function createPostgresTopicHandoffWakes(
     );
     const told = returnsAtOnce(returns);
     return {
-      asked: true,
       ...(row === undefined
         ? { channelId: null, binding: null }
         : boundOf(row)),

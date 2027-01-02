@@ -42,7 +42,7 @@ import {
 import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { launchSession } from "../testing/launches.ts";
+import { launchSession, relaunchSession } from "../testing/launches.ts";
 import { routineInput } from "../testing/routines.ts";
 import {
   releaseSpecColumns,
@@ -275,27 +275,19 @@ integration("workspace MCP servers in the claim and the egress", () => {
   describe("the claim", () => {
     test("a worker without workspace_mcp is refused before anything is bound; one with it gets the snapshot's servers", async () => {
       const { sessionId, releaseId, tracker, wiki } = await setup();
-      // The launch itself writes the session row; the claim must not.
-      const launch = await launchSession(db, { sessionId });
-      const before = await db
-        .select()
-        .from(sessions)
-        .where(eq(sessions.id, sessionId));
-      const old = await claim(sessionId, {
-        again: launch,
-        workspaceMcp: false,
-      });
+      const old = await claim(sessionId, { workspaceMcp: false });
       expect(old.result.outcome).toBe("workspace_mcp_unsupported");
       expect(old.asked).toEqual([]);
-      const after = await db
+      const [after] = await db
         .select()
         .from(sessions)
         .where(eq(sessions.id, sessionId));
-      expect(after).toEqual(before);
-      expect(after[0]?.podId).toBeNull();
+      expect(after?.podId).toBeNull();
 
-      // The same launch, now by a worker that carries them.
-      const claimed = await claim(sessionId, { again: old.launch });
+      // The next launch, by a worker that carries them.
+      const claimed = await claim(sessionId, {
+        again: await relaunchSession(db, sessionId),
+      });
       expect(claimed.result.outcome).toBe("claimed");
       const expected = [
         entry(releaseId, tracker, "tracker", [
@@ -354,15 +346,13 @@ integration("workspace MCP servers in the claim and the egress", () => {
           servers: unknown[];
         };
         expect(start.servers).toHaveLength(over);
-        const launch = await launchSession(db, { sessionId });
-        const before = await rowOf(sessionId);
-        const old = await claim(sessionId, { again: launch });
+        const old = await claim(sessionId);
         expect(old.result.outcome).toBe("workspace_mcp_wide_unsupported");
         expect(old.asked).toEqual([]);
-        expect(await rowOf(sessionId)).toEqual(before);
+        expect((await rowOf(sessionId))?.podId).toBeNull();
 
         const wide = await claim(sessionId, {
-          again: launch,
+          again: await relaunchSession(db, sessionId),
           workspaceMcpWide: true,
         });
         expect(wide.result.outcome).toBe("claimed");

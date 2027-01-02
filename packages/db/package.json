@@ -22,6 +22,7 @@
     "./system-notices": "./src/surface/system-notices.ts",
     "./turn-clock": "./src/surface/turn-clock.ts",
     "./web-input-texts": "./src/conversations/web-input-texts.ts",
+    "./testing/agent-budget": "./src/testing/agent-budget.ts",
     "./testing/archive-bucket": "./src/testing/archive-bucket.ts",
     "./testing/asking-session": "./src/testing/asking-session.ts",
     "./testing/assistant-calls": "./src/testing/assistant-calls.ts",

@@ -27,6 +27,7 @@ export * from "./save-block.ts";
 export * from "./sent-file.ts";
 export * from "./session-state.ts";
 export * from "./settings-file.ts";
+export * from "./slack-budget-missed.ts";
 export * from "./slack-budget-notices.ts";
 export { slackCutOffWords } from "./slack-cut-off-words.ts";
 export * from "./slack-cut-turn-outside.ts";

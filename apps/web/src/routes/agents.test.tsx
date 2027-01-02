@@ -2490,9 +2490,7 @@ describe("새 에이전트", () => {
 
     await user.clear(field());
     await user.type(field(), "50");
-    screen.getByText(
-      "80%를 쓰면 스스로 하는 일이, 다 쓰면 모두 다음 달 1일까지 멈춥니다.",
-    );
+    screen.getByText("다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.");
     await fillJob(user);
     await atStep("시험");
     expect(posted(api, "/v1/agents")).toMatchObject({ monthly_budget_usd: 50 });

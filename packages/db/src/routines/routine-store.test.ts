@@ -480,42 +480,41 @@ describe("routine store", () => {
     ).toEqual(before.rows);
   });
 
-  test("an open run ends, clearing the misses in a row, or fails for its reason, adding one", async () => {
-    const ending = await created();
-    await client.query(
-      "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
-      [ending.id],
-    );
-    const endClaim = await store.claim(startDue);
-    const failing = await created();
-    const failClaim = await store.claim(startDue);
-    if (endClaim?.run == null || failClaim?.run == null) {
-      throw new Error("no runs");
-    }
-    const ended = await store.finishRun(endClaim.run.id, "ended");
-    const failed = await store.finishRun(
-      failClaim.run.id,
-      "failed",
-      "budget_refused",
-    );
-    expect([ended.run.state, failed.run.state]).toEqual(["ended", "failed"]);
-    expect([ended.run.reason, failed.run.reason]).toEqual([
-      null,
-      "budget_refused",
-    ]);
-    expect((await store.runs(failing.id)).map((r) => r.reason)).toEqual([
-      "budget_refused",
-    ]);
-    expect([typeof ended.run.endedAt, typeof failed.run.endedAt]).toEqual([
-      "number",
-      "number",
-    ]);
-    expect([ended.stopped, failed.stopped]).toEqual([null, null]);
-    expect([
-      (await store.find(world.workspaceId, ending.id))?.consecutiveMisses,
-      (await store.find(world.workspaceId, failing.id))?.consecutiveMisses,
-    ]).toEqual([0, 1]);
-  });
+  test.each([
+    ["awaited_input", 1],
+    ["budget_refused", 0],
+  ] as const)(
+    "an open run ends, clearing the misses in a row, or fails for its reason, %s adding %i",
+    async (reason, added) => {
+      const ending = await created();
+      await client.query(
+        "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
+        [ending.id],
+      );
+      const endClaim = await store.claim(startDue);
+      const failing = await created();
+      const failClaim = await store.claim(startDue);
+      if (endClaim?.run == null || failClaim?.run == null) {
+        throw new Error("no runs");
+      }
+      const ended = await store.finishRun(endClaim.run.id, "ended");
+      const failed = await store.finishRun(failClaim.run.id, "failed", reason);
+      expect([ended.run.state, failed.run.state]).toEqual(["ended", "failed"]);
+      expect([ended.run.reason, failed.run.reason]).toEqual([null, reason]);
+      expect((await store.runs(failing.id)).map((r) => r.reason)).toEqual([
+        reason,
+      ]);
+      expect([typeof ended.run.endedAt, typeof failed.run.endedAt]).toEqual([
+        "number",
+        "number",
+      ]);
+      expect([ended.stopped, failed.stopped]).toEqual([null, null]);
+      expect([
+        (await store.find(world.workspaceId, ending.id))?.consecutiveMisses,
+        (await store.find(world.workspaceId, failing.id))?.consecutiveMisses,
+      ]).toEqual([0, added]);
+    },
+  );
 
   const withMisses = async (misses: number) => {
     const routine = await created();
@@ -567,9 +566,9 @@ describe("routine store", () => {
 
   test("a skip that counts, as the third miss in a row, pauses the routine for misses as it is claimed; at the second it stays on", async () => {
     const second = await withMisses(1);
-    const atSecond = await store.claim(skipDue("budget_refused", 1));
+    const atSecond = await store.claim(skipDue("thread_work_stopped", 1));
     const third = await withMisses(2);
-    const atThird = await store.claim(skipDue("budget_refused", 1));
+    const atThird = await store.claim(skipDue("thread_work_stopped", 1));
     expect([atSecond?.stopped, atThird?.stopped]).toEqual([false, true]);
     expect(atThird?.routine).toMatchObject({
       id: third.id,
@@ -690,25 +689,30 @@ describe("routine store", () => {
     ]).toEqual([true, "ended", null]);
   });
 
-  test("with three misses in a row already on an on routine: a time the server let pass keeps it on and the count as it is, a budget's refusal pauses it, a run that ends clears it", async () => {
+  test("with three misses in a row already on an on routine: a time the server or the budget let pass keeps it on and the count as it is, a stopped thread's pauses it, a run that ends clears it", async () => {
     const down = await withMisses(3);
     const downClaim = await store.claim(skipDue("server_down", 2));
+    const unpaid = await withMisses(3);
+    const unpaidClaim = await store.claim(skipDue("budget_refused", 1));
     const refused = await withMisses(3);
-    const refusedClaim = await store.claim(skipDue("budget_refused", 1));
+    const refusedClaim = await store.claim(skipDue("thread_work_stopped", 1));
     const ending = await withMisses(3);
     const endClaim = await store.claim(startDue);
     if (endClaim?.run == null) throw new Error("no run");
     const ended = await store.finishRun(endClaim.run.id, "ended");
-    expect([downClaim?.stopped, refusedClaim?.stopped, ended.stopped]).toEqual([
-      false,
-      true,
-      null,
-    ]);
+    expect([
+      downClaim?.stopped,
+      unpaidClaim?.stopped,
+      refusedClaim?.stopped,
+      ended.stopped,
+    ]).toEqual([false, false, true, null]);
     expect([
       await stateOf(down.id),
+      await stateOf(unpaid.id),
       await stateOf(refused.id),
       await stateOf(ending.id),
     ]).toEqual([
+      ["on", null, 3],
       ["on", null, 3],
       ["paused", "misses", 4],
       ["on", null, 0],

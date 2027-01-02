@@ -881,13 +881,12 @@ describe("the unasked turn of a judgment that spoke", () => {
     });
   }
 
-  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to, and at 0 for having none", async () => {
+  test("its calls are the agent's own work on the agent's account: taken past 80% of its budget, refused at the whole of it, and at 0 for having none", async () => {
     const reserve = conversationCallReserve(LIMITS);
     for (const [budgetUsd, outcome, refusedBy] of [
-      [reserve.costUsd * 100, "ok", null],
-      // One call's reserve is five sixths of the budget: past root none's
-      // 80%, and under the whole of it.
-      [reserve.costUsd * 1.2, "refused", "budget"],
+      // One call's reserve is five sixths of the budget.
+      [reserve.costUsd * 1.2, "ok", null],
+      [reserve.costUsd, "refused", "budget"],
       [0, "refused", "budget_zero"],
     ] as const) {
       await fresh();
@@ -1266,13 +1265,15 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
+        text: toldNow(
+          "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
+        ),
         thread_ts: "100.000001",
       },
     ]);
   });
 
-  test("a reply the agent's other work held the budget from is told so, and that a mention makes it a person's", async () => {
+  test("a reply the agent's other work held the budget from is told so", async () => {
     const turnId = await refused("m1_engaged");
     await keptAs(turnId, { reserve: 2.8672 });
     await client.query(

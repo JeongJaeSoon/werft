@@ -27,14 +27,24 @@ export function channelText(
 export function homeChannelText(
   t: Translate,
   items: Parameters<typeof lookedUpText>[1],
-  home: { readonly id: string; readonly isPrivate: boolean },
+  home: {
+    readonly id: string;
+    readonly isPrivate: boolean;
+    /** Slack said so, of a read that holds. */
+    readonly archived: boolean;
+  },
 ): readonly [label: string, channel: string] {
   const found = items?.find((one) => one.id === home.id);
   const name = found?.state === "known" ? found.name : null;
   const is_private = home.isPrivate || found?.state === "unknown";
+  const withheld = name === null && is_private;
   return [
-    t(name === null && is_private ? "slack.homeShort" : "slack.home"),
-    channelText(t, { id: home.id, name, is_private }),
+    t(withheld ? "slack.homeShort" : "slack.home"),
+    home.archived && withheld
+      ? t("slack.archivedPrivateChannel")
+      : home.archived && name !== null
+        ? t("slack.archivedChannel", { name })
+        : channelText(t, { id: home.id, name, is_private }),
   ];
 }
 

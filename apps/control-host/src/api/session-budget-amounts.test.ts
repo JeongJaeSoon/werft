@@ -126,7 +126,6 @@ beforeAll(async () => {
       message: `This call's highest expected cost ($2.74) goes past what is left of the budget, so the model was not called`,
       reserve_cost_usd: COST,
     },
-    { message: "short", budget_line_percent: "80" },
     {
       turn: turns[0]?.id,
       message: "short",
@@ -225,11 +224,11 @@ const read = async (who: string, path: string) => {
 const errorOf = async (response: Response) =>
   response.status === 200 ? "" : response.clone().text();
 
-/** The stream's text up to the event `last` is in; its third error unless told. */
+/** The stream's text up to the event `last` is in; its second error unless told. */
 async function streamed(
   who: string,
   last = "event: error",
-  parts = 4,
+  parts = 3,
 ): Promise<string> {
   const response = await read(who, `/v1/sessions/${sessionId}/events`);
   const reader = response.body?.getReader();
@@ -264,7 +263,6 @@ test.each(readers)(
         ? {
             budget_reserve_cost_usd: COST,
             budget_left_usd: LEFT,
-            budget_line_percent: 80,
           }
         : {}),
     });
@@ -275,15 +273,14 @@ test.each(readers)(
   "%s reads its event stream, an event an older image wrote among them: amounts told is %p",
   async (who, sees) => {
     const text = await streamed(who);
-    expect(text.split("BUDGET_EXCEEDED")).toHaveLength(4);
+    expect(text.split("BUDGET_EXCEEDED")).toHaveLength(3);
     expect({
       cost: text.includes(COST),
       left: text.includes(LEFT),
       words: text.includes("$2.74"),
-      shares: text.split("budget_line_percent").length - 1,
-    }).toEqual({ cost: sees, left: sees, words: sees, shares: sees ? 2 : 0 });
+    }).toEqual({ cost: sees, left: sees, words: sees });
     // Said without them, a reader still tells it from a limit reached.
-    expect(text.split('"budget_short":"true"')).toHaveLength(sees ? 2 : 4);
+    expect(text.split('"budget_short":"true"')).toHaveLength(sees ? 2 : 3);
   },
 );
 

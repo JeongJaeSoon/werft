@@ -29,7 +29,12 @@ import {
   type TestWorker,
   testWorkerGateway,
 } from "../testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import {
+  confirmExecutionGone,
+  launchSession,
+  relaunchSession,
+  type TestLaunch,
+} from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
@@ -791,9 +796,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
       CARRIES,
       {},
     );
-    const launch = await launchSession(db, { sessionId });
-    // One launch, as a worker of each kind would claim it.
-    const ask = (capabilities: WorkerCapabilities) =>
+    const ask = (launch: TestLaunch, capabilities: WorkerCapabilities) =>
       gateway.bootstrapClaim(
         { kind: "bootstrap" },
         {
@@ -803,14 +806,16 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
           capabilities,
         },
       );
-    const refused = await ask({}).catch((error: unknown) => error);
+    const refused = await ask(await launchSession(db, { sessionId }), {}).catch(
+      (error: unknown) => error,
+    );
     expect(refused).toMatchObject({
       status: 503,
       code: "BACKEND_UNAVAILABLE",
       retryable: true,
     });
     expect((refused as Error).message).toContain("workspace MCP servers");
-    const claimed = await ask(CARRIES);
+    const claimed = await ask(await relaunchSession(db, sessionId), CARRIES);
     // Nothing the session holds now needs the announcement: the config kept does.
     expect(claimed.runtime_config.mcp_servers).toBeUndefined();
     const ran = first.claimed.runtime_config;
