@@ -85,6 +85,7 @@ export function createHelloGate(deps: {
         host,
         reason,
       });
+      state.asked?.refused({ kind: "address", host });
       drop(socket);
     };
     if (verdict.kind === "incomplete") {
@@ -359,6 +360,7 @@ export function createInterceptor(deps: InterceptDeps) {
     const inspect = state.inspect;
     if (inspect === null || !inspect.named || inspect.failed) return;
     inspect.failed = true;
+    state.asked?.refused({ kind: "address", host: inspect.host });
     logger.warn("An inspected connection's TLS handshake failed", {
       host: inspect.host,
       port: inspect.port,

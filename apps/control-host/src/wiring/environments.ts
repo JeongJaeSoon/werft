@@ -1,5 +1,6 @@
 import {
   createPostgresCatalogRepositoryStore,
+  createPostgresEgressForwardRead,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -8,27 +9,36 @@ import {
   createPostgresEnvironmentScreenStore,
   createPostgresSessionEnvironmentStore,
 } from "@werft-ai/db/environments";
+import { fetchedFiles } from "@werft-ai/db/package-security";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  createEgressWho,
   createEnvironmentScreen,
   createEnvironmentUpkeep,
   createSessionEnvironments,
   ENVIRONMENT_OBJECTS,
+  egressClientAddressOf,
   environmentGrants,
   type GitHubLockfileReadGate,
   type GitHubPush,
+  hashToken,
   type SessionService,
   startPolling,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { createUnheldObjects } from "@werft-ai/storage";
+import { unpackFetchedFiles } from "@werft-ai/system/fetched-files";
 import type { ApiRouter } from "../api/app.ts";
 import {
   type CheckpointStorageConfig,
   checkpointS3Client,
 } from "../api/checkpoints.ts";
+import type { EnvironmentComparison } from "../api/egress/environment-witnesses.ts";
 import { registerRepositoryEnvironmentRoutes } from "../api/routes/github/repository-environments.ts";
+import { listInUse } from "./package-security.ts";
+
+type Comparing = Parameters<EnvironmentComparison["comparison"]>[0];
 
 /** How often a replica looks for a branch to read and a file to delete. */
 const LOOK_MS = 60_000;
@@ -41,6 +51,7 @@ export function startEnvironmentUpkeep(deps: {
   storage: CheckpointStorageConfig | "disabled";
 }) {
   const { db, logger, gate, storage } = deps;
+  const filesInUse = listInUse(db, fetchedFiles, unpackFetchedFiles);
   // With nowhere to keep what is made, nothing is prepared.
   if (storage === "disabled") return { pushed: async () => 0, loops: [] };
   const plans = createPostgresEnvironmentPlanStore(db);
@@ -53,6 +64,7 @@ export function startEnvironmentUpkeep(deps: {
       prefix: ENVIRONMENT_OBJECTS,
       versioned: storage.protection === "locked",
     }),
+    fetchedFiles: async () => (await filesInUse())?.list ?? null,
     logger,
   });
   const reading = startPolling(
@@ -66,6 +78,11 @@ export function startEnvironmentUpkeep(deps: {
     () => upkeep.clean(),
     (error) => logger.warn("Environment files not cleaned", { error }),
   );
+  const asking = startPolling(
+    LOOK_MS,
+    () => upkeep.askListed(),
+    (error) => logger.warn("Environments not asked for again", { error }),
+  );
   return {
     async pushed(push: Pick<GitHubPush, "ref" | "repositoryId">) {
       const woken = await plans.pushed(push);
@@ -75,6 +92,7 @@ export function startEnvironmentUpkeep(deps: {
     loops: [
       { name: "environment-plans", close: () => reading.stop() },
       { name: "environment-files", close: () => cleaning.stop() },
+      { name: "environment-again", close: () => asking.stop() },
     ],
   };
 }
@@ -89,8 +107,35 @@ export function wireEnvironments(
     store: createPostgresSessionEnvironmentStore(db),
   });
   const runs = createPostgresEnvironmentRunStore(db);
+  const who = createEgressWho(createPostgresEgressForwardRead(db));
+  /** The session whose own worker asks, through a proxy that saw where from. */
+  async function asking({ id, token, client }: Comparing) {
+    const from = egressClientAddressOf(client);
+    const { identity } =
+      from === null
+        ? { identity: null }
+        : await who({ tokenHash: hashToken(token), client: from });
+    return (
+      identity && {
+        environmentId: id,
+        sessionId: identity.session_id,
+        attemptId: identity.attempt_id,
+      }
+    );
+  }
+  const comparisons: EnvironmentComparison = {
+    async comparison(of) {
+      const asked = await asking(of);
+      return asked && sessions.comparison(asked);
+    },
+    async differs(of) {
+      const asked = await asking(of);
+      return asked !== null && sessions.differs(asked);
+    },
+  };
   return {
     runs,
+    comparisons,
     start: sessions.start,
     /** The repository's page and the lists' marks. */
     screenRoutes: (

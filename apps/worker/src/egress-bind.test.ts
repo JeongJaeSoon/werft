@@ -3,6 +3,7 @@ import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import type { TCPSocketListener } from "bun";
 import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import {
+  askComparison,
   claimWithBoundToken,
   createEgressBind,
   EGRESS_BIND_ELSEWHERE_REASON,
@@ -270,6 +271,24 @@ describe("the bind through the egress proxy", () => {
       `proxy-authorization: Basic ${btoa(`${token}:none`)}\r\n`,
     );
     expect(head).toContain("content-length: 0\r\n");
+  });
+
+  test("[보안] a comparison is the same on its proxy's 200 alone", async () => {
+    const ask = async (answer: string, token = traceId()) => {
+      const proxy = proxyAnswering(answer);
+      const same = await askComparison(proxy.url, token, "one", 2_000);
+      return { same, head: proxy.heads.join("") };
+    };
+    const token = traceId();
+    const { same, head } = await ask("200 OK", token);
+    expect(same).toBe(true);
+    expect(head).toStartWith("POST /environment-comparison/one HTTP/1.1\r\n");
+    expect(head).toContain(`Basic ${btoa(`${token}:none`)}\r\n`);
+    // Not the same, of before the question, and unable to say.
+    for (const other of ["409 Conflict", "400 Bad Request", "404 Not Found"]) {
+      expect((await ask(other)).same).toBe(false);
+    }
+    expect(await askComparison(null, token, "one", 2_000)).toBe(false);
   });
 
   test("a proxy from before the bind answers 400, and the bind fails at once", async () => {

@@ -1,3 +1,4 @@
+import type { EnvironmentFiles } from "./environment-files.ts";
 import { addressKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { unawaited } from "./unawaited.ts";
@@ -133,13 +134,14 @@ export function createEnvironmentWitness(options: {
   token: string;
   logger: ProxyLogger;
   journal: RefusalJournal;
+  files: Pick<EnvironmentFiles, "forget" | "tell">;
   /** Whether every package given in the last `forMs` was told to the API. */
   installsTold(forMs: number): Promise<boolean>;
 }): (body: unknown, instance: string) => void {
   const url = new URL(ENVIRONMENT_WITNESSES_PATH, options.authorizerUrl);
   let answering = false;
   return (body, instance) => {
-    const { id, client, for_ms, ended_ms } =
+    const { id, client, for_ms, ended_ms, files } =
       (body as { environment?: Record<string, unknown> } | null)?.environment ??
       {};
     if (
@@ -160,6 +162,12 @@ export function createEnvironmentWitness(options: {
           for_ms,
           ended_ms,
         );
+        const known = await options.files.tell({
+          id,
+          instance,
+          ranMs: for_ms - ended_ms,
+          taken: files === true,
+        });
         const response = await fetch(url, {
           method: "POST",
           headers: {
@@ -169,14 +177,15 @@ export function createEnvironmentWitness(options: {
           body: JSON.stringify({
             id,
             instance,
-            complete: complete && told,
+            complete: complete && told && known,
             ...said,
           }),
           redirect: "error",
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         await response.body?.cancel();
-        if (!response.ok) {
+        if (response.ok) options.files.forget(id);
+        else {
           options.logger.warn("Environment witness not taken", {
             status: response.status,
           });

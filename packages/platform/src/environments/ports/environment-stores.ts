@@ -23,6 +23,13 @@ export type EnvironmentPlanStore = {
   }): Promise<number>;
   /** Drops the preparations no session starts from any more; how many. */
   forget(): Promise<number>;
+  /**
+   * The addresses each repository's last preparation could not verify, of
+   * those not kept for it.
+   */
+  unverified(): Promise<(EnvironmentKey & { urls: string[] })[]>;
+  /** Has it prepared again at the next chance. */
+  ask(key: EnvironmentKey): Promise<void>;
   /** Which of these preparations still have a use for their file. */
   standing(ids: readonly string[]): Promise<Set<string>>;
   /** Drops those made before `madeBefore` whose file is not among `stored`. */

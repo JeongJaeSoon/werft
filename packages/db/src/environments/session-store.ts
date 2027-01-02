@@ -4,7 +4,8 @@ import {
   type SessionEnvironmentStore,
   secretsNamedIn,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import {
   recordSessionPackages,
   sessionPackagesSwitch,
@@ -14,6 +15,7 @@ import { attempts, sessions, workerLaunches } from "../schema.ts";
 import { sessionConfigKeys } from "../sessions/index.ts";
 import { readEnvironments } from "./facts.ts";
 import {
+  environmentBuildFiles,
   environmentBuildPackages,
   environmentBuilds,
   repositoryEnvironments,
@@ -98,6 +100,13 @@ export const createPostgresSessionEnvironmentStore = (
       })
       .from(environmentBuildPackages)
       .where(eq(environmentBuildPackages.buildId, ready.id));
+    const files = await db
+      .select({
+        url: environmentBuildFiles.url,
+        verdict: environmentBuildFiles.verdict,
+      })
+      .from(environmentBuildFiles)
+      .where(eq(environmentBuildFiles.buildId, ready.id));
     return {
       id: ready.id,
       workspaceId: key.workspaceId,
@@ -105,7 +114,47 @@ export const createPostgresSessionEnvironmentStore = (
       size: ready.size,
       madeAt: ready.finishedAt ?? ready.startedAt,
       packages: packages as EnvironmentPackage[],
+      listed: files.flatMap(({ url, verdict }) =>
+        verdict === "listed" ? [url] : [],
+      ),
+      compares: files.some(({ verdict }) => verdict === "compared"),
     };
+  },
+
+  async compared(id) {
+    const { claimedAt, reportedAt } = environmentBuilds;
+    const [build] = await db
+      .select({
+        setupMs:
+          sql<number>`extract(epoch FROM ${reportedAt} - ${claimedAt}) * 1000`.mapWith(
+            Number,
+          ),
+      })
+      .from(environmentBuilds)
+      .where(eq(environmentBuilds.id, id));
+    const { buildId, digest, ...file } = getTableColumns(environmentBuildFiles);
+    const files = await db
+      .select(file)
+      .from(environmentBuildFiles)
+      .where(
+        and(
+          eq(environmentBuildFiles.buildId, id),
+          eq(environmentBuildFiles.verdict, "compared"),
+        ),
+      );
+    return { files, setupMs: build?.setupMs ?? 0 };
+  },
+
+  async discard(id) {
+    await db
+      .update(environmentBuilds)
+      .set({ discardedAt: DB_NOW })
+      .where(
+        and(
+          eq(environmentBuilds.id, id),
+          isNull(environmentBuilds.discardedAt),
+        ),
+      );
   },
 
   async repositoryOf(id) {

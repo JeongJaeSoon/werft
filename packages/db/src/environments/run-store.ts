@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import {
+  ENVIRONMENT_FILES_MAX,
   type EnvironmentRunStore,
   hashToken,
+  isRuledEnvironment,
   type PreparationRun,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
@@ -17,7 +20,11 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { egressProxiesSince } from "../sessions/index.ts";
 import { endEnvironmentBuild } from "./build-end.ts";
-import { environmentBuildPackages, environmentBuilds } from "./schema.ts";
+import {
+  environmentBuildFiles,
+  environmentBuildPackages,
+  environmentBuilds,
+} from "./schema.ts";
 
 /** Enough to say where a preparation reached for; a loop makes no row longer. */
 const HOSTS_KEPT = 20;
@@ -38,8 +45,22 @@ const RUN = {
   fetched: sql<boolean>`${environmentBuilds.fetchedAt} IS NOT NULL`,
 };
 
+// Two answers to one request, of one proxy or two: which of them a command
+// went by is not known.
+const disagreeing = sql`SELECT 1 FROM ${environmentBuildFiles} f
+  WHERE f.build_id = ${environmentBuilds.id} AND f.verdict = 'compared'
+  GROUP BY f.method, f.url, f.user_agent, f.accept
+  HAVING count(DISTINCT (f.status, split_part(f.location, '?', 1), f.told, f.sha256)) > 1`;
+const filesWith = (verdict: "blocked" | "unverified") =>
+  sql`SELECT 1 FROM ${environmentBuildFiles} f
+    WHERE f.build_id = ${environmentBuilds.id} AND f.verdict = ${verdict}`;
+const tooManyFiles = sql`(SELECT count(*) FROM ${environmentBuildFiles} f
+  WHERE f.build_id = ${environmentBuilds.id}) > ${ENVIRONMENT_FILES_MAX}`;
+
 const running = (which: SQL | undefined) =>
   and(which, eq(environmentBuilds.state, "running"));
+const withHosts = (more: readonly string[]) =>
+  sql`ARRAY(SELECT DISTINCT unnest(${environmentBuilds.hosts} || ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(more)}::jsonb))) ORDER BY 1 LIMIT ${HOSTS_KEPT})`;
 const byToken = (hash: Uint8Array) =>
   running(eq(environmentBuilds.tokenHash, Buffer.from(hash)));
 
@@ -62,8 +83,10 @@ export const createPostgresEnvironmentRunStore = (
           isNull(environmentBuilds.claimedAt),
         ),
       )
-      .returning(RUN);
-    return run === undefined ? null : { ...run, token, traceId };
+      .returning({ ...RUN, baseHash: environmentBuilds.baseHash });
+    if (run === undefined) return null;
+    const { baseHash, ...claimed } = run;
+    return { ...claimed, token, traceId, ruled: isRuledEnvironment(baseHash) };
   },
 
   async run(tokenHash) {
@@ -136,6 +159,60 @@ export const createPostgresEnvironmentRunStore = (
     return build.client === client ? "bound" : "elsewhere";
   },
 
+  async asking(traceHash, client) {
+    const [build] = await db
+      .select({
+        id: environmentBuilds.id,
+        workspaceId: environmentBuilds.workspaceId,
+        baseHash: environmentBuilds.baseHash,
+      })
+      .from(environmentBuilds)
+      .where(
+        running(
+          and(
+            eq(environmentBuilds.traceHash, Buffer.from(traceHash)),
+            eq(environmentBuilds.client, client),
+          ),
+        ),
+      );
+    if (build === undefined) return null;
+    const { baseHash, ...asking } = build;
+    return isRuledEnvironment(baseHash) ? asking : null;
+  },
+
+  async sawFiles(proxy, id, files) {
+    const open = running(
+      sql`${environmentBuilds.id} = ${id} AND NOT ${proxy}::uuid = ANY(${environmentBuilds.witnesses})`,
+    );
+    const hosts = files.flatMap(({ verdict, url }) =>
+      verdict === "unverified" ? [new URL(url).hostname] : [],
+    );
+    // An earlier release that hears the last proxy knows these two alone.
+    const [build] = await db
+      .update(environmentBuilds)
+      .set({
+        hosts: withHosts(hosts),
+        refused: sql`${environmentBuilds.refused} OR ${files.some(({ verdict }) => verdict === "blocked")}`,
+      })
+      .where(open)
+      .returning({ id: environmentBuilds.id });
+    if (build === undefined) return false;
+    if (files.length === 0) return true;
+    await db
+      .insert(environmentBuildFiles)
+      .values(
+        files.map((file) => ({
+          buildId: id,
+          digest: createHash("sha256")
+            .update(JSON.stringify(Object.entries(file).sort()))
+            .digest("hex"),
+          ...file,
+        })),
+      )
+      .onConflictDoNothing();
+    return true;
+  },
+
   async finish(tokenHash, outcome) {
     const ended = await db
       .update(environmentBuilds)
@@ -188,7 +265,7 @@ export const createPostgresEnvironmentRunStore = (
       .update(environmentBuilds)
       .set({
         witnesses: sql`array_append(${witnesses}, ${proxy}::uuid)`,
-        hosts: sql`ARRAY(SELECT DISTINCT unnest(${kept} || ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(hosts)}::jsonb))) ORDER BY 1 LIMIT ${HOSTS_KEPT})`,
+        hosts: withHosts(hosts),
         refused: sql`${environmentBuilds.refused} OR ${refused}`,
       })
       .where(
@@ -214,8 +291,13 @@ export const createPostgresEnvironmentRunStore = (
       .update(environmentBuilds)
       .set({
         // A preparation whose commands all passed is kept only now: some pass
-        // without the file they were refused.
-        state: sql`CASE WHEN cardinality(${kept}) > 0 THEN 'outside' WHEN ${environmentBuilds.refused} OR ${environmentBuilds.sha256} IS NULL THEN 'failed' ELSE 'ready' END`,
+        // without the file they were refused. The worst of what it asked for
+        // decides, and then how the commands went.
+        state: sql`CASE
+          WHEN ${environmentBuilds.blocked} <> '[]'::jsonb OR EXISTS (${filesWith("blocked")}) THEN 'failed'
+          WHEN cardinality(${kept}) > 0 OR ${environmentBuilds.refused} OR EXISTS (${filesWith("unverified")})
+            OR EXISTS (${disagreeing}) OR ${tooManyFiles} THEN 'outside'
+          WHEN ${environmentBuilds.sha256} IS NULL THEN 'failed' ELSE 'ready' END`,
         finishedAt: DB_NOW,
         stops: 0,
       })

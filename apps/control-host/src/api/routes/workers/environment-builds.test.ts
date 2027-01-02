@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import { reportComponentAddresses } from "@werft-ai/db/component-addresses";
@@ -8,7 +9,12 @@ import {
 } from "@werft-ai/db/environments";
 import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
+import {
+  type EgressTrustSource,
+  egressCaCertificate,
+  environmentBaseHash,
+  hashToken,
+} from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { fakeSecret, unsaid } from "@werft-ai/testkit/secret-shapes";
@@ -34,10 +40,12 @@ const MADE = {
 let client: PGlite | undefined;
 let db: Database;
 let app: ReturnType<typeof createApiApp>;
+let trusted: Awaited<ReturnType<EgressTrustSource["trusted"]>>;
 let proxy: (path: string, body: object, token?: string) => Promise<Response>;
 
 beforeEach(async () => {
   await client?.close();
+  trusted = [];
   client = await migratedPGlite();
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema });
@@ -47,6 +55,7 @@ beforeEach(async () => {
     registerInternalRoutes: (router) =>
       registerEnvironmentBuildRoutes(router, {
         runs,
+        trusted: async () => trusted,
         catalog: {
           repositories: {
             web: {
@@ -67,7 +76,14 @@ beforeEach(async () => {
       token: PROXY_TOKEN,
     }),
     routeEnvironmentWitnesses(
-      { witnessed: runs.witnessed, logger, token: PROXY_TOKEN },
+      {
+        witnessed: runs.witnessed,
+        sawFiles: runs.sawFiles,
+        comparison: async () => null,
+        differs: async () => false,
+        logger,
+        token: PROXY_TOKEN,
+      },
       async () => new Response(null, { status: 404 }),
     ),
   );
@@ -163,6 +179,60 @@ test("a preparation is kept once its worker is done and its proxy answered the q
   expect(await stateOf()).toBe("running");
   expect((await proxy(at, witness)).status).toBe(204);
   expect(await stateOf()).toBe("ready");
+});
+
+test("what a proxy saw it download decides, and none of its addresses is said again", async () => {
+  const { id, nonce } = await started();
+  const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const certificate = egressCaCertificate({
+    commonName: "test",
+    ...pair,
+    notBefore: new Date(),
+    notAfter: new Date(Date.now() + 60_000),
+  });
+  trusted = [{ certificate, fingerprint: "a".repeat(64) }] as never;
+  // Made under the rule, so its worker is told what to trust.
+  await db
+    .update(schema.environmentBuilds)
+    .set({ baseHash: environmentBaseHash("base") });
+  const claim = await (await post("claim", nonce)).json();
+  expect(claim.egress_trust.certificates).toHaveLength(1);
+  const runs = createPostgresEnvironmentRunStore(db);
+  await runs.bind(hashToken(claim.egress_trace_id), WORKER);
+  await post("fetched", claim.token);
+  await post("finish", claim.token, MADE);
+  const secret = crypto.randomUUID();
+  const file = {
+    verdict: "unverified",
+    reason: null,
+    method: "GET",
+    url: `https://files.example/a?key=${secret}`,
+    userAgent: null,
+    accept: null,
+    status: null,
+    location: null,
+    told: null,
+    sha256: null,
+  };
+  const files = { id, instance: PROXY, files: [file] };
+  const at = "/environment-files";
+  const answers = [
+    await proxy(at, files, claim.token),
+    await proxy(at, { ...files, files: [{ ...file, url: secret }] }),
+    await proxy(at, { ...files, id: crypto.randomUUID() }),
+    await proxy(at, files),
+  ];
+  expect(answers.map(({ status }) => status)).toEqual([401, 400, 404, 204]);
+  for (const answer of answers)
+    expect(await answer.text()).not.toContain(secret);
+  await proxy("/environment-witnesses", {
+    id,
+    instance: PROXY,
+    complete: true,
+    hosts: [],
+    refused: false,
+  });
+  expect(await stateOf()).toBe("outside");
 });
 
 test("what its commands printed is kept without what looks like a secret", async () => {

@@ -1,7 +1,7 @@
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { EnvironmentPlan } from "../plan.ts";
 import type { EnvironmentBuild } from "../rules.ts";
-import type { BlockedPackage } from "./environment-access.ts";
+import type { BlockedPackage, EnvironmentFile } from "./environment-access.ts";
 import type { EnvironmentKey } from "./environment-stores.ts";
 
 export type ShownBuild = EnvironmentBuild & {
@@ -13,6 +13,12 @@ export type ShownBuild = EnvironmentBuild & {
   stoppedAt: number | null;
   hosts: readonly string[];
   blocked: readonly BlockedPackage[];
+  /** What nothing vouches for, without what follows a `?`. */
+  unverifiedFiles: readonly string[];
+  blockedFiles: readonly {
+    file: string;
+    reason: NonNullable<EnvironmentFile["reason"]>;
+  }[];
 };
 
 /**

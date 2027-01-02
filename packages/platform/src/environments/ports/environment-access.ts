@@ -22,6 +22,34 @@ export type BlockedPackage = {
   name: string;
   version: string;
   reason: "known_malware" | "release_too_new";
+  /** When it may be had, as an ISO time; absent where that is not known. */
+  until?: string;
+};
+
+/**
+ * One request of a preparation to an address that is no package registry, and
+ * what came. `listed`: Werft's list of files says it is what it should be.
+ * `compared`: the workspace allows its address, and it is downloaded again
+ * before a session starts from it. `unverified`: nothing says what it is.
+ * The first two alone are in what is kept.
+ */
+export type EnvironmentFile = {
+  verdict: "listed" | "compared" | "unverified" | "blocked";
+  /** Why it was blocked: taken off the list, or not what the list says. */
+  reason: "withdrawn" | "differs" | null;
+  method: string;
+  /** With its query, which may hold a secret: shown to nobody. */
+  url: string;
+  userAgent: string | null;
+  accept: string | null;
+  /** Null for one that was never sent on. */
+  status: number | null;
+  /** Where a redirect led, as `url`. */
+  location: string | null;
+  /** The headers that name what came. */
+  told: string | null;
+  /** Of what came; null where nothing did. */
+  sha256: string | null;
 };
 
 /** What the worker of a preparation says came of it. */
@@ -65,6 +93,8 @@ export type EnvironmentRunStore = {
     | (PreparationRun & {
         token: string;
         traceId: string;
+        /** The egress proxy reads its downloads, under an authority it is to trust. */
+        ruled: boolean;
       })
     | null
   >;
@@ -81,6 +111,23 @@ export type EnvironmentRunStore = {
   held(tokenHash: Uint8Array, block: BlockedPackage): Promise<boolean>;
   /** Whether the egress trace id is a preparation's. */
   traced(traceHash: Uint8Array): Promise<boolean>;
+  /**
+   * The running preparation whose id this is, asked from the address it is
+   * held to; null for any other, and for one made under an earlier rule.
+   */
+  asking(
+    traceHash: Uint8Array,
+    client: string,
+  ): Promise<{ id: string; workspaceId: string } | null>;
+  /**
+   * Keeps what a proxy saw it ask for, before that proxy's `witnessed`.
+   * False once it ended or the proxy said its part.
+   */
+  sawFiles(
+    proxy: string,
+    id: string,
+    files: readonly EnvironmentFile[],
+  ): Promise<boolean>;
   /** Holds its requests to the address first seen; null for no such id. */
   bind(
     traceHash: Uint8Array,
@@ -105,6 +152,10 @@ export type SessionEnvironment = {
   /** When it was made. */
   madeAt: Date;
   packages: readonly EnvironmentPackage[];
+  /** The addresses Werft's list vouched for when it was made. */
+  listed: readonly string[];
+  /** Some of its files are downloaded again first. */
+  compares: boolean;
 };
 
 export type SessionEnvironmentStore = {
@@ -121,6 +172,10 @@ export type SessionEnvironmentStore = {
     /** Absent, asked again for one already judged by it. */
     arch?: string;
   }): Promise<SessionEnvironment | null>;
+  /** Its files to download again, and how long its commands took. */
+  compared(id: string): Promise<{ files: EnvironmentFile[]; setupMs: number }>;
+  /** No session starts from it any more. */
+  discard(id: string): Promise<void>;
   /** The repository one is of; null for none. */
   repositoryOf(id: string): Promise<string | null>;
   /** The session works on the repository, prepared or not: it stays in use. */

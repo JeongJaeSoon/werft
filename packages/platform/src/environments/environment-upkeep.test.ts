@@ -28,6 +28,7 @@ function cleaning(of: { forgotten?: number[]; held?: string[] } = {}) {
       lost: async (...told: unknown[]) => void seen.lost.push(told),
     } as unknown as EnvironmentPlanStore,
     open: async () => null,
+    fetchedFiles: async () => null,
     files: {
       async list() {
         seen.lists += 1;
@@ -60,6 +61,41 @@ function cleaning(of: { forgotten?: number[]; held?: string[] } = {}) {
   };
 }
 const MINUTE = 60_000;
+
+test("one whose every unverified file the list now has is prepared again, and no other", async () => {
+  const file = (name: string) => `https://files.example.com/${name}`;
+  const asked: unknown[] = [];
+  const waiting = (repositoryId: string, ...names: string[]) => ({
+    workspaceId: "ws",
+    repositoryId,
+    urls: names.map(file),
+  });
+  const upkeep = createEnvironmentUpkeep({
+    plans: {
+      unverified: async () => [
+        waiting("all", "a", "b?v=1"),
+        waiting("some", "a", "c"),
+        waiting("withdrawn", "d"),
+        waiting("other-query", "b?v=2"),
+      ],
+      ask: async (key: { repositoryId: string }) =>
+        void asked.push(key.repositoryId),
+    } as unknown as EnvironmentPlanStore,
+    open: async () => null,
+    fetchedFiles: async () => ({
+      generated_at: "2027-01-02T00:00:00Z",
+      files: new Map([
+        [file("a"), { state: "listed", sha256: "a".repeat(64) }],
+        [file("b?v=1"), { state: "listed", sha256: "b".repeat(64) }],
+        [file("d"), { state: "withdrawn" }],
+      ]),
+    }),
+    files: { list: async () => [], remove: async () => {} },
+    logger: { warn() {} },
+  });
+  await upkeep.askListed();
+  expect(asked).toEqual(["all"]);
+});
 
 test("the first pass deletes what the database has lost count of, and nothing that is no preparation's", async () => {
   const { passes, left, checkpoint } = cleaning();

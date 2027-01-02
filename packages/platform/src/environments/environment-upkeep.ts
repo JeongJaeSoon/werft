@@ -1,3 +1,7 @@
+import {
+  type FetchedFileList,
+  fetchedFileAt,
+} from "@werft-ai/system/fetched-files";
 import { ENVIRONMENT_OBJECTS, environmentOfKey } from "./objects.ts";
 import { type EnvironmentRepository, readEnvironmentPlan } from "./plan.ts";
 import type {
@@ -24,6 +28,8 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
     list(): Promise<Stored[]>;
     remove(one: Stored): Promise<void>;
   };
+  /** Werft's list of files; null while there is none. */
+  fetchedFiles(): Promise<FetchedFileList | null>;
   logger: { warn(message: string, fields: Record<string, unknown>): void };
   now?: () => number;
 }) {
@@ -76,6 +82,19 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
           }),
         );
         if (due.length < READS_AT_ONCE) return;
+      }
+    },
+
+    /** Has prepared again what the list now vouches for whole. */
+    async askListed(): Promise<void> {
+      const waiting = await plans.unverified();
+      if (waiting.length === 0) return;
+      const list = await deps.fetchedFiles();
+      for (const { urls, ...key } of waiting) {
+        const known = urls.every(
+          (url) => fetchedFileAt(list, new URL(url))?.state === "listed",
+        );
+        if (known) await plans.ask(key);
       }
     },
 

@@ -209,7 +209,12 @@ describe("the answer to the API's question", () => {
       interfaces: () => ["10.0.0.2"],
       repeatMs: 20,
       watchMs: 5,
-      asked: createEnvironmentWitness({ ...options, journal, installsTold }),
+      asked: createEnvironmentWitness({
+        ...options,
+        journal,
+        installsTold,
+        files: { tell: async () => true, forget() {} },
+      }),
     });
     cleanups.push(reports.stop);
     return api;

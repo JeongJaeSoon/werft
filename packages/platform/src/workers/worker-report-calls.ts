@@ -46,6 +46,7 @@ export type WorkerReportDeps = {
     attemptId: string;
     repositoryId: string;
     arch: string;
+    compares: boolean;
   }) => Promise<PreparedEnvironmentResponse["environment"]>;
   // Absent, no repository is known to be private.
   github?: Pick<GitHubGate, "privateRepositories">;
@@ -105,12 +106,13 @@ export function workerReportCalls<Principal>(
       request: PreparedEnvironmentRequest,
     ): Promise<PreparedEnvironmentResponse> => {
       const { sessionId, attemptId } = requireScope(principal, request);
-      const { repository_id: repositoryId, arch } = request;
+      const { repository_id: repositoryId, arch, compares = false } = request;
       const environment = await preparedEnvironment?.({
         sessionId,
         attemptId,
         repositoryId,
         arch,
+        compares,
       });
       return { environment: environment ?? null };
     },

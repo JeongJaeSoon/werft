@@ -3,12 +3,13 @@ import {
   ENVIRONMENT_LOG_MAX,
   type EnvironmentBuildFinish,
 } from "@werft-ai/contracts";
-import { commandEnvironment } from "@werft-ai/runtime-core";
+import { commandEnvironment, trustVariables } from "@werft-ai/runtime-core";
 import { killProcessGroup, SecretScrubber } from "@werft-ai/system";
 import type { WorkerConfig } from "./config.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
 import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
+import { writeEgressTrust } from "./egress-trust.ts";
 import { collectTail } from "./git-output.ts";
 import { messageOf } from "./message-of.ts";
 import { createWorkerObjectStore } from "./object-store.ts";
@@ -147,6 +148,12 @@ export async function prepareRepository(
   });
   await tools.beforeCommand();
 
+  // What the proxy reads each download inside of.
+  const trust = await writeEgressTrust(
+    home,
+    { attempt_id: claim.object_key, egress_trust: claim.egress_trust },
+    warn,
+  );
   const environment = {
     ...claim.env,
     ...packageManagerVariables(home, origin),
@@ -154,6 +161,7 @@ export async function prepareRepository(
       { home, tmpDir: temporaryDirectory(home), egressTraceId: traceId },
       process.env,
     ),
+    ...trustVariables(trust ?? {}),
   };
   for (const [index, command] of claim.commands.entries()) {
     say(`$ ${command}`);

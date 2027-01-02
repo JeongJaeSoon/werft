@@ -7,6 +7,7 @@ import type {
   EgressForwardFinding,
   EgressForwardRead,
   SessionGitHubApi,
+  WorkspaceAddress,
 } from "@werft-ai/platform";
 import {
   apiConnectionHeaderOf,
@@ -39,10 +40,16 @@ import {
   agentApiConnectionFields,
   envNameUnusable,
 } from "../extensions/index.ts";
-import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
+import {
+  attemptReadsOnly,
+  githubApiAt,
+  sessionGitHubApi,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
+  apiConnectionHosts,
+  apiConnections,
   attempts,
   egressBundleEntries,
   egressBundlePlaces,
@@ -128,6 +135,40 @@ export async function findForEntryRules(
   return asks
     ? withPackageFiles(db, found, entries, { ...where, agentId })
     : found;
+}
+
+/** The address as the whole workspace has it, for a preparation that is every agent's. */
+export async function findForWorkspace(
+  db: Database,
+  where: { workspaceId: string; host: string; port: number },
+): Promise<WorkspaceAddress> {
+  const entries = await entriesAt(db, { ...where, agentId: null });
+  const [keyed] = await db
+    .select({ one: sql`1` })
+    .from(apiConnectionHosts)
+    .innerJoin(
+      apiConnections,
+      eq(apiConnections.id, apiConnectionHosts.connectionId),
+    )
+    .where(
+      and(
+        eq(apiConnectionHosts.workspaceId, where.workspaceId),
+        eq(apiConnectionHosts.host, where.host),
+        eq(apiConnectionHosts.port, where.port),
+        isNull(apiConnections.agentId),
+      ),
+    )
+    .limit(1);
+  const ofKey = keyed !== undefined || (await githubApiAt(db, where)) !== null;
+  return {
+    found: ofKey
+      ? { outcome: "unlisted" }
+      : findAmong(
+          { entries, github: null, fields: [] },
+          { ...where, publicWebRead: false },
+        ),
+    blocks: entries.filter(({ kind }) => kind === "block").map(ruleOf),
+  };
 }
 
 const ruleOf = (entry: AddressSettings["entries"][number]) => ({

@@ -26,6 +26,7 @@ import {
 } from "./denial-report.ts";
 import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
+import { createEnvironmentFiles } from "./environment-files.ts";
 import {
   createEnvironmentWitness,
   createRefusalJournal,
@@ -51,6 +52,7 @@ import {
 } from "./open-files.ts";
 import {
   startAdvisorySource,
+  startFetchedFileSource,
   startToolVersionSource,
 } from "./package-security/advisory-source.ts";
 import { createPackageAllowanceReader } from "./package-security/allowances.ts";
@@ -176,6 +178,17 @@ export async function main(
           logger,
         });
   const refusals = createRefusalJournal();
+  const environmentFiles =
+    config.credential === null || forwardAllow === null || packages === null
+      ? null
+      : createEnvironmentFiles({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+          journal: refusals,
+          forwardAllow,
+          fetchedFiles: packages.fetchedFiles,
+        });
   const options = listenerOptions(config, {
     logger,
     refusals,
@@ -225,6 +238,7 @@ export async function main(
         });
   const forward = await startEgressProxy({
     ...options.forward,
+    ...(environmentFiles === null ? {} : { environmentFiles }),
     ...(access === null ? {} : { access }),
     ...(ends === null ? {} : { ends }),
     // The certificates a tunnel's TLS is ended with where an entry narrows
@@ -243,7 +257,8 @@ export async function main(
     config.credential === null ||
     options.credential === null ||
     packages === null ||
-    modelCalls === null
+    modelCalls === null ||
+    environmentFiles === null
   ) {
     logger.warn(
       "Credential routes are off (EGRESS_AUTHORIZER_URL unset); workers cannot reach their provider or repository",
@@ -275,6 +290,7 @@ export async function main(
       token: config.credential.authorizerToken,
       logger,
       journal: refusals,
+      files: environmentFiles,
       installsTold: packages.routes.reportPackageInstall.settled,
     }),
   });
@@ -296,6 +312,7 @@ export async function main(
       await access?.stop();
       await ends?.stop();
       forwardAllow?.stop();
+      environmentFiles.stop();
       // The calls this stop cut are told before the process goes.
       await modelCalls.settled(MODEL_CALLS_CLOSE_MS);
       modelCalls.stop();
@@ -313,8 +330,10 @@ async function packageSecurity(authorizer: {
 }) {
   const advisories = await startAdvisorySource(authorizer);
   const tools = await startToolVersionSource(authorizer);
+  const files = await startFetchedFileSource(authorizer);
   const holds = createPackageHoldReporter(authorizer);
   return {
+    fetchedFiles: files.current,
     routes: {
       packageAdvisories: advisories.current,
       toolVersions: tools.current,
@@ -326,6 +345,7 @@ async function packageSecurity(authorizer: {
     stop() {
       advisories.stop();
       tools.stop();
+      files.stop();
       holds.stop();
     },
   };

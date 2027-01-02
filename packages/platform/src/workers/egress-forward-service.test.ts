@@ -120,7 +120,7 @@ function service(
     host = "api.example.com",
     port = 443,
     client = address("10.0.3.2"),
-    more: { readsOnly?: boolean } = {},
+    more: { readsOnly?: boolean; comparing?: boolean } = {},
   ) =>
     forward.answer({
       tokenHash,
@@ -164,6 +164,25 @@ const LISTED = (
 });
 
 describe("the proxy's question about a destination", () => {
+  test("one the proxy asks to compare a file is judged the same, and is no turn's, access's or refusal's", async () => {
+    const comparing = { comparing: true };
+    for (const finding of [
+      LISTED("public"),
+      { outcome: "unlisted" } as const,
+    ]) {
+      const asked = service(finding);
+      const plain = await service(finding).answer();
+      expect(
+        await asked.answer(undefined, undefined, undefined, comparing),
+      ).toEqual(plain);
+      expect([asked.marks, asked.accesses, asked.recorded]).toEqual([
+        [],
+        [],
+        [],
+      ]);
+    }
+  });
+
   test("an allowed answer carries the row's network and both host lists", async () => {
     const { answer } = service(LISTED("public"));
     expect(await answer()).toEqual({

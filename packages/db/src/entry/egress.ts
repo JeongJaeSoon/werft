@@ -29,7 +29,10 @@ export {
   createPostgresEgressDestinationStore,
   savedRedirectHosts,
 } from "../sessions/egress-destinations.ts";
-export { createPostgresEgressForwardRead } from "../sessions/egress-forward.ts";
+export {
+  createPostgresEgressForwardRead,
+  findForWorkspace,
+} from "../sessions/egress-forward.ts";
 export { createPostgresEgressLogRead } from "../sessions/egress-log-reads.ts";
 export { createPostgresEgressForwardBinding } from "../sessions/egress-token-address.ts";
 

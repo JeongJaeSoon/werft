@@ -68,6 +68,10 @@ export type UnlistedOpen = {
   connection?: ForwardGrant["connection"];
   /** A tunnel's, when its attempt only reads. */
   readsOnly?: true;
+  /** Whose every request is taken apart (environment-files.ts). */
+  preparation?: { id: string; token: string; client: string };
+  /** What `settle` asks first: a refusal of the address as of now. */
+  recheck(address: string): Promise<UnlistedReply | null>;
   /**
    * Once the upstream connection stands at `address`, before the client is
    * written anything: a refusal, or null once the exchange is watched. `cut`
@@ -96,14 +100,23 @@ export type UnlistedRequest = {
  * `token` is the request's egress trace ID, read only off a destination
  * that may be echoed and reported; `words` is the lists' refusal.
  */
-export type Unlisted = (
-  request: UnlistedRequest,
-  refused: Extract<EgressDecision, { allowed: false }>,
-  token: string | undefined,
-  words: AgentError,
-  client: string,
-  left: () => number,
-) => Promise<UnlistedReply | UnlistedOpen>;
+export type Unlisted = {
+  (
+    request: UnlistedRequest,
+    refused: Extract<EgressDecision, { allowed: false }>,
+    token: string | undefined,
+    words: AgentError,
+    client: string,
+    left: () => number,
+  ): Promise<UnlistedReply | UnlistedOpen>;
+  /** An answer already had, judged by what its address is. */
+  open(
+    request: UnlistedRequest,
+    question: ForwardQuestion,
+    grant: ForwardGrant,
+    left: () => number,
+  ): Promise<UnlistedReply | UnlistedOpen>;
+};
 
 /**
  * An inspected connection judged as its CONNECT was, for a request inside it
@@ -342,6 +355,16 @@ export function createUnlisted(options: {
       if (refusal !== null) return refuseForwarded(request, refusal);
     }
     const allowed = decision;
+    // A private row's address is judged once more by the installation's
+    // hosts as told now: a component may have taken it between the
+    // answer and the connect.
+    const recheck = async (address: string) => {
+      if (!grant.recheck) return null;
+      const refusal = await privateAgain(fa, question, grant, address).catch(
+        () => UNREAD,
+      );
+      return refusal === null ? null : refuseForwarded(request, refusal);
+    };
     return {
       kind: "open",
       decision: allowed,
@@ -356,19 +379,10 @@ export function createUnlisted(options: {
             connection: grant.connection,
           }
         : {}),
+      recheck,
       async settle(address, cut, alive) {
-        // A private row's address is judged once more by the installation's
-        // hosts as told now: a component may have taken it between the
-        // answer and the connect.
-        if (grant.recheck) {
-          let refusal: string | null;
-          try {
-            refusal = await privateAgain(fa, question, grant, address);
-          } catch {
-            refusal = UNREAD;
-          }
-          if (refusal !== null) return refuseForwarded(request, refusal);
-        }
+        const refusal = await recheck(address);
+        if (refusal !== null) return refusal;
         logger.info("Egress allowed by the workspace", {
           address,
           host: request.host,
@@ -394,7 +408,15 @@ export function createUnlisted(options: {
     };
   }
 
-  return async (request, refused, token, words, client, left) => {
+  const judge: Omit<Unlisted, "open"> &
+    ((...of: Parameters<Unlisted>) => ReturnType<Unlisted>) = async (
+    request,
+    refused,
+    token,
+    words,
+    client,
+    left,
+  ) => {
     // The lists come first: a destination on them is never judged here, only
     // its turn marked (listed-mark.ts), and the worker gateway's calls are
     // not even that, so they never wait on the authorizer.
@@ -446,6 +468,30 @@ export function createUnlisted(options: {
     // Not a verdict on the destination: the client may ask again.
     if (answer.kind === "unread") return uncheckedReply(request);
     if (answer.kind === "unanswered") return unanswered(request);
+    if (answer.kind === "preparation") {
+      // In a tunnel this proxy does not read, nobody could say what came.
+      return request.kind === "connect" && options.inspects !== true
+        ? refuse(request, refused, words, "denied", token)
+        : ofPreparation({ id: answer.id, token, client });
+    }
     return open(forwardAllow, request, question, answer.grant, left);
   };
+  return Object.assign(judge, {
+    open: async (...[request, ...rest]: Parameters<Unlisted["open"]>) =>
+      forwardAllow === undefined
+        ? unanswered(request)
+        : open(forwardAllow, request, ...rest),
+  });
 }
+
+/** Sent on to this process, which judges and sends each request itself. */
+const ofPreparation = (
+  preparation: NonNullable<UnlistedOpen["preparation"]>,
+): UnlistedOpen => ({
+  kind: "open",
+  decision: { allowed: true, addresses: ["127.0.0.1"], scope: "public" },
+  rules: EVERY_REQUEST,
+  preparation,
+  recheck: async () => null,
+  settle: async () => null,
+});

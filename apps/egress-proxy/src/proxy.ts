@@ -145,6 +145,8 @@ export async function startEgressProxy(
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const isOwn = ownAddress(options.selfAddresses ?? interfaceAddresses);
   const ownRefusal = createOwnRefusal(logger, isOwn);
+  const { environmentFiles } = options;
+  await environmentFiles?.start({ open: judgeUnlisted.open, isOwn });
   const holdFor = createClientHolds(options.undecidedHold);
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
@@ -620,6 +622,11 @@ export async function startEgressProxy(
       if (!closed()) reply(socket, answer.status, answer.message, answer.head);
       return;
     }
+    if (request.kind === "comparison") {
+      const said = await environmentFiles?.compares(request, state.remote);
+      if (!closed()) reply(socket, said === "same" ? 200 : 409, "compared");
+      return;
+    }
     if (request.kind === "invalid") {
       logger.info("Rejecting a malformed proxy request", {
         reason: request.reason,
@@ -732,7 +739,8 @@ export async function startEgressProxy(
       opened = verdict;
       decision = verdict.decision;
     }
-    const self = ownRefusal(request, decision.addresses);
+    const prepares = (inspect?.opened ?? opened)?.preparation;
+    const self = prepares ? null : ownRefusal(request, decision.addresses);
     if (self !== null) return self;
     // Rules on a tunnel's answer: its TLS is ended here, and nothing dialled.
     if (request.kind === "connect" && opened?.rules !== undefined) {
@@ -745,6 +753,13 @@ export async function startEgressProxy(
     // what goes upstream then carries the keys the answer names.
     let head = request.kind === "forward" ? request.head : "";
     let secrets: readonly string[] = [];
+    let { port } = request;
+    if (prepares && environmentFiles && request.kind === "forward") {
+      ({ head, port } = environmentFiles.take(prepares, request));
+      // What comes of it is kept there.
+      state.asked?.passed();
+      state.asked = null;
+    }
     const slots = inspect?.opened.connection?.headers;
     if (slots !== undefined && request.kind === "forward") {
       const asked = {
@@ -793,7 +808,7 @@ export async function startEgressProxy(
         }
         // Asked again: an earlier candidate may have taken long enough for
         // this one to have become an address of this proxy.
-        const taken = ownRefusal(request, [address]);
+        const taken = prepares ? null : ownRefusal(request, [address]);
         if (taken !== null) {
           state.exchange?.end("upstream_failed");
           told(socket, taken, request);
@@ -803,7 +818,7 @@ export async function startEgressProxy(
         try {
           attempt = await connectUpstream(
             socket,
-            request,
+            { ...request, port },
             address,
             budget,
             request.kind === "forward"
@@ -814,7 +829,7 @@ export async function startEgressProxy(
                 })
               : null,
             resend,
-            inspect,
+            prepares ? null : inspect,
           );
         } catch (error) {
           lastError = messageOf(error);
@@ -833,7 +848,9 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        allowedLine(request, state.remote, address, decision.scope, mark);
+        if (!prepares) {
+          allowedLine(request, state.remote, address, decision.scope, mark);
+        }
         dialled = address;
         return attempt;
       }
@@ -918,7 +935,7 @@ export async function startEgressProxy(
     // Only what the workspace's own addresses open, past their last check,
     // and only for a request that says whose it is.
     const whose = egressTraceIdOf(request.proxyAuthorization());
-    if (whose !== undefined && (inspect ?? opened) !== null) {
+    if (whose !== undefined && !prepares && (inspect ?? opened) !== null) {
       state.access =
         options.access?.open({
           token: whose,

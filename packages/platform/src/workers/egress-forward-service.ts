@@ -48,13 +48,35 @@ export type EgressForwardAnswer =
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
        */
-      rules?: Array<{
-        kind: "allow" | "block";
-        methods: string[] | null;
-        path_patterns: string[];
-      }>;
+      rules?: ReturnType<typeof rulesOnWire>;
+    }
+  /**
+   * The request is a repository's preparation's, which the proxy judges by more
+   * than addresses. `opened` is whether the workspace allows its sessions this
+   * one; without it `rules` holds what it blocks there.
+   */
+  | {
+      decision: "preparation";
+      id: string;
+      opened: boolean;
+      network: "public" | "private";
+      deny: string[];
+      credential_hosts: string[];
+      recheck?: true;
+      rules?: ReturnType<typeof rulesOnWire>;
     }
   | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
+
+export const rulesOnWire = (
+  rules: NonNullable<
+    Extract<EgressForwardFinding, { outcome: "listed" }>["rules"]
+  >,
+) =>
+  rules.map((rule) => ({
+    kind: rule.kind,
+    methods: rule.methods,
+    path_patterns: rule.pathPatterns,
+  }));
 
 /** Whose attempt an allowed connection is, as the proxy's line names it. */
 export type EgressWhoAnswer = {
@@ -248,15 +270,17 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     reason: "not_listed" | "credential_route",
     /** An owner's block row: the record says so, the proxy is told no more. */
     blocked = false,
+    comparing = false,
   ): Promise<EgressForwardOutcome> {
     try {
-      await deps.recordDenial({
-        tokenHash,
-        host,
-        port,
-        credentialRoute: reason === "credential_route",
-        ...(blocked ? { reason: "blocked" as const } : {}),
-      });
+      if (!comparing)
+        await deps.recordDenial({
+          tokenHash,
+          host,
+          port,
+          credentialRoute: reason === "credential_route",
+          ...(blocked ? { reason: "blocked" as const } : {}),
+        });
     } catch (error) {
       deps.recordFailed(error);
     }
@@ -310,6 +334,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       apiConnections?: boolean;
       /** The proxy holds an attempt that only reads to such requests. */
       readsOnly?: boolean;
+      /**
+       * The proxy's own request, to compare what the session's repository was
+       * prepared with: judged as the session's, and no turn's or access log's.
+       */
+      comparing?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -359,11 +388,19 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           port,
           "not_listed",
           found.outcome === "unlisted" && found.blocked === true,
+          question.comparing,
         );
       }
       const judged = await openedAddress(deps, found, host, port);
       if (judged === null) {
-        return refuse(tokenHash, host, port, "credential_route");
+        return refuse(
+          tokenHash,
+          host,
+          port,
+          "credential_route",
+          false,
+          question.comparing,
+        );
       }
       const { asCredentialHost } = judged;
       const [deny, routedHosts] = await Promise.all([
@@ -389,22 +426,24 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       if (
         whose === null ||
         whose.stopped ||
-        (await deps.mark.mark({
-          sessionId: whose.sessionId,
-          attemptId: whose.attemptId,
-        })) === "stale"
+        (!question.comparing &&
+          (await deps.mark.mark({
+            sessionId: whose.sessionId,
+            attemptId: whose.attemptId,
+          }))) === "stale"
       ) {
         return stale;
       }
-      await deps.recordAccess({
-        attemptId: whose.attemptId,
-        host,
-        port,
-        network: judged.network,
-        ...(judged.allowedBy === undefined
-          ? {}
-          : { allowedBy: judged.allowedBy }),
-      });
+      if (!question.comparing)
+        await deps.recordAccess({
+          attemptId: whose.attemptId,
+          host,
+          port,
+          network: judged.network,
+          ...(judged.allowedBy === undefined
+            ? {}
+            : { allowedBy: judged.allowedBy }),
+        });
       return {
         kind: "answer",
         answer: {
@@ -430,13 +469,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           // `find` names rules only to a proxy that said it holds them.
           ...(judged.rules === undefined
             ? {}
-            : {
-                rules: judged.rules.map((rule) => ({
-                  kind: rule.kind,
-                  methods: rule.methods,
-                  path_patterns: rule.pathPatterns,
-                })),
-              }),
+            : { rules: rulesOnWire(judged.rules) }),
         },
       };
     },
@@ -509,34 +542,38 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
      * elsewhere, or not bound yet, could put another session's name on a
      * connection. Reads only: it binds and revokes nothing.
      */
-    async who(question: {
-      tokenHash: Uint8Array;
-      client: EgressClientAddress;
-    }): Promise<EgressWhoAnswer> {
-      const found = await deps.read.identity({ tokenHash: question.tokenHash });
-      if (
-        found === null ||
-        found.binding === null ||
-        egressClientAddressOf(found.binding) !== question.client
-      ) {
-        return { identity: null };
-      }
-      return {
-        identity: {
-          ...(found.workspaceId === null
-            ? {}
-            : { workspace_id: found.workspaceId }),
-          session_id: found.sessionId,
-          attempt_id: found.attemptId,
-          ...(found.turnSequence === null
-            ? {}
-            : { turn_id: String(found.turnSequence) }),
-          ...(found.agentId === null ? {} : { agent_id: found.agentId }),
-        },
-      };
-    },
+    who: createEgressWho(deps.read),
   };
 }
+
+export const createEgressWho =
+  (read: Pick<EgressForwardRead, "identity">) =>
+  async (question: {
+    tokenHash: Uint8Array;
+    client: EgressClientAddress;
+  }): Promise<EgressWhoAnswer> => {
+    const found = await read.identity({ tokenHash: question.tokenHash });
+    if (
+      found === null ||
+      found.binding === null ||
+      egressClientAddressOf(found.binding) !== question.client
+    ) {
+      return { identity: null };
+    }
+    return {
+      identity: {
+        ...(found.workspaceId === null
+          ? {}
+          : { workspace_id: found.workspaceId }),
+        session_id: found.sessionId,
+        attempt_id: found.attemptId,
+        ...(found.turnSequence === null
+          ? {}
+          : { turn_id: String(found.turnSequence) }),
+        ...(found.agentId === null ? {} : { agent_id: found.agentId }),
+      },
+    };
+  };
 
 export type EgressForwardService = ReturnType<
   typeof createEgressForwardService

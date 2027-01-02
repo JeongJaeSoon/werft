@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { sha256HexSchema } from "../shared/index.ts";
+import { egressTrustSchema } from "./capabilities.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
 
 /** What a session's repository may start from, asked before it is worked on. */
@@ -8,6 +9,9 @@ export const preparedEnvironmentRoute = {
     .extend({
       repository_id: z.string().min(1).max(256),
       arch: z.string().min(1).max(32),
+      // The worker has its proxy compare, where `compare` asks for it, before
+      // it starts from the files.
+      compares: z.literal(true).optional(),
     })
     .strict(),
   // Null: from scratch.
@@ -18,6 +22,9 @@ export const preparedEnvironmentRoute = {
           object_key: z.string().min(1),
           sha256: sha256HexSchema,
           size: z.number().int().nonnegative(),
+          // What the egress proxy is asked about: nothing is started from
+          // until it answers that the downloads are the same.
+          compare: z.uuid().optional(),
         })
         .strict()
         .nullable(),
@@ -60,6 +67,7 @@ export const ENVIRONMENT_BUILD_ROUTES = {
           .strict(),
         commands: z.array(z.string().min(1)).min(1),
         env: z.record(z.string(), z.string()),
+        egress_trust: egressTrustSchema.optional(),
       })
       .strict(),
   },

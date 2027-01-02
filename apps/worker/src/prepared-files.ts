@@ -242,6 +242,8 @@ export async function unpackPrepared(of: {
   /** `packages` have nothing in them yet, and take the place they had. */
   first: boolean;
   scratch: string;
+  /** Nothing is put in place before it resolves, or once it rejects. */
+  confirmed: Promise<void>;
   signal: AbortSignal;
 }): Promise<void> {
   const { home, body, sha256, size, first, signal } = of;
@@ -286,6 +288,7 @@ export async function unpackPrepared(of: {
     throw new Error("The prepared files are not the ones that were kept");
   }
   const { packages, paths } = await manifestIn(scratch, root, signal);
+  await of.confirmed;
   for (const path of paths) {
     await moveUnlessThere(join(scratch, path), join(root, path));
   }

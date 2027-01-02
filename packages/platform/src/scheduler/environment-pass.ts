@@ -14,8 +14,11 @@ import {
 
 /** One still at its commands after this long is taken for one that hangs. */
 export const ENVIRONMENT_BUILD_LIMIT_MS = 30 * 60_000;
-/** The egress proxies answer within a report or two, or one of them is gone. */
-export const ENVIRONMENT_WITNESS_LIMIT_MS = 2 * 60_000;
+/**
+ * The egress proxies answer within a report or two, once they downloaded
+ * again what is compared, or one of them is gone.
+ */
+export const ENVIRONMENT_WITNESS_LIMIT_MS = 4 * 60_000;
 
 export type EnvironmentLane = {
   store: EnvironmentBuildStore;

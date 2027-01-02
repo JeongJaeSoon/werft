@@ -86,6 +86,7 @@ async function unpack(
     size: from.size,
     first: true,
     scratch: (await workerScratch(to.root, "prepared")) as string,
+    confirmed: Promise.resolve(),
     signal,
     ...over,
   });
@@ -352,6 +353,7 @@ describe("a list a command wrote", () => {
       ...of,
       first: true,
       scratch,
+      confirmed: Promise.resolve(),
       signal,
     }).then(
       () => null,

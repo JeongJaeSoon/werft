@@ -37,6 +37,7 @@ import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
 import {
+  askComparison,
   createEgressBind,
   egressProxyOf,
   rememberingBound,
@@ -228,13 +229,19 @@ export function createWorkerHost(
     home: config.runtime.home,
     workspaceBytes:
       config.attachLimits?.workspaceBytes ?? Number.POSITIVE_INFINITY,
-    ask: async (repository_id) =>
+    ask: async (repository_id, compares) =>
       (host &&
         (await gateway.preparedEnvironment?.({
           ...host.scope,
           repository_id,
           arch: process.arch,
+          ...(compares && egressBind.bound() !== undefined ? { compares } : {}),
         }))) ?? { environment: null },
+    compare: async (id, timeoutMs) => {
+      const token = egressBind.bound();
+      const proxy = egressProxyOf(process.env);
+      return token !== undefined && askComparison(proxy, token, id, timeoutMs);
+    },
     objects: (scope) =>
       createWorkerObjectStore(
         config.objectStore,
