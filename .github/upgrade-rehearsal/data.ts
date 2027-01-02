@@ -235,6 +235,8 @@ const REPORTS = new Set([
   "public.deletion_replay",
   "public.installation_component_addresses",
   "public.installation_host_addresses",
+  // How far a fill in the background has come.
+  "public.neutral_field_progress",
   "public.scheduler_pass_totals",
 ]);
 

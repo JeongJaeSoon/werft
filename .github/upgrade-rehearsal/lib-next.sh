@@ -178,3 +178,16 @@ delete_outputs() {
   check "outputs: some are deleted" "$(psql_ -c 'SELECT count(*) > 0 FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL')" t
 }
 pointers() { psql_ -c "SELECT md5(string_agg(id::text || ' ' || coalesce(checkpoint_revision::text, '-'), ',' ORDER BY id)) FROM sessions"; }
+
+# Idle in its transaction, so only who wants the table waits for it. The upgrade
+# makes postgres anew, which lets go of a lock: taken again at once.
+hold_lock() {
+  touch "$R/hold"
+  (
+    set +e
+    while [ -e "$R/hold" ]; do
+      (echo "BEGIN; LOCK TABLE turns IN ROW EXCLUSIVE MODE;"; while [ -e "$R/hold" ] && sleep 1; do echo; done) | psql_
+      sleep 0.2
+    done
+  ) >/dev/null 2>&1 &
+}

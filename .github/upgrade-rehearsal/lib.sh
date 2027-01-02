@@ -134,6 +134,8 @@ first_owner() { # <checkout>
     sed -e 's/^import { mkdtempSync, readFileSync, rmSync } from "node:fs";/import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";/' \
       -e 's/^  console.log("logged in: the first screen is open");/  writeFileSync(process.env.ACCOUNT_FILE!, JSON.stringify({ email, password }), { mode: 0o600 });\n&/' \
       tests/test-ops-runtime/first-owner.scene.ts >tests/test-ops-runtime/rehearsal-owner.scene.ts
+    # The page dropped this field before the scene did.
+    grep -q workspace_slug apps/web/src/routes/bootstrap.tsx || sed -i '/workspace_slug:/d' tests/test-ops-runtime/rehearsal-owner.scene.ts
     ACCOUNT_FILE="$R/account.json" E2E_API_URL=http://127.0.0.1:3000 bun test ./tests/test-ops-runtime/rehearsal-owner.scene.ts
     rm tests/test-ops-runtime/rehearsal-owner.scene.ts
   )

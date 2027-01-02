@@ -112,6 +112,8 @@ jobs:
           check "release manifest: worker" "$(jq -r '.images.worker.digest' "$manifest")" "$(jq -r .worker "$candidate")"
           check "release manifest: egress-proxy" "$(jq -r '.images["egress-proxy"].digest' "$manifest")" "$(jq -r .egress_proxy "$candidate")"
           check "release manifest: commit" "$(jq -r .commit "$manifest")" "$TARGET"
+          # As the release will be tagged; the script looks the manifest up by it.
+          git -C target tag -f v0.11.0 >/dev/null
           [ "$SCENE" != fresh ] || exit 0
           TEST_OPS_SCRIPT="$W/target/scripts/test-ops.sh" release_file "$manifest" "$R/release-new.json"
           TEST_OPS_SCRIPT="$W/src-$FROM/scripts/test-ops.sh" release_file \
@@ -373,11 +375,11 @@ jobs:
           columns >"$R/columns-before"
           journal >"$R/journal-start"
           date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
-          # Idle in its transaction, so only who wants the table waits for it.
-          (echo "BEGIN; LOCK TABLE turns IN ROW EXCLUSIVE MODE;"; sleep 1500) | psql_ >/dev/null 2>&1 &
+          hold_lock
           sleep 3
           check "the lock is held" "$(psql_ -c "SELECT count(*) FROM pg_locks WHERE relation = 'turns'::regclass AND mode = 'RowExclusiveLock' AND granted")" 1
           stopped_at_migrate "the lock is held" "lock timeout"
+          rm "$R/hold"
           psql_ -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%' AND query LIKE '%LOCK TABLE turns%'"
       - name: The same upgrade, run again
         if: matrix.scene == 'refuse-lock'
@@ -458,7 +460,21 @@ jobs:
           before_back "before going back" 0
           quiet
           was="$(pointers)"
-          rolled_back "going back"
+          # From a folder of its own LocalStack is made anew, and a file is missed.
+          rc=0
+          (cd "src-$FROM" && scripts/test-ops.sh upgrade "$R/release-$FROM.json") >"$R/rollback.log" 2>&1 || rc=$?
+          if [ "$rc" = 3 ] && approval_of "going back from another folder" "$R/rollback.log"; then
+            rc=0
+            (cd "src-$FROM" && scripts/test-ops.sh upgrade "$R/release-$FROM.json" --approve-sessions "$APPROVE") >"$R/rollback.log" 2>&1 || rc=$?
+          fi
+          tail -4 "$R/rollback.log" | cut -c1-300
+          echo "SEEN going back from another folder: exit code $rc"
+          running_release "going back from another folder"
+          check "going back from another folder: every session's save is as it was" "$(pointers)" "$was"
+          git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
+          checkout_at "$FROM"
+          BACK_DIR="$W/target" rolled_back "going back"
+          checkout_at "$TARGET"
           next shut "after going back" outsnew
           next shut "after going back" kept
           sleep 180
@@ -882,6 +898,7 @@ jobs:
             check "PostgreSQL lines '$text'" "$(grep -c "$text" "$R/pg-all" || true)" 0
           done
           echo "SEEN PostgreSQL ERROR lines: $(grep -c 'ERROR:' "$R/pg-all" || true)"
+          grep -A2 'ERROR:' "$R/pg-all" | grep 'STATEMENT:' | sed 's/.*STATEMENT:/STATEMENT:/' | cut -c1-200 | sort | uniq -c | head -8 || true
           grep -oE '(ERROR|FATAL|PANIC): .*' "$R/pg-all" | cut -c1-160 | sort | uniq -c | sort -rn | head -10 || true
           [ ! -s "$R/passwords" ] || check "PostgreSQL lines with a generated secret" "$(grep -cF -f "$R/passwords" "$R/pg-all" || true)" 0
       - name: The images the workers ran
