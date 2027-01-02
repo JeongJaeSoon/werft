@@ -69,14 +69,14 @@ export function draftCapabilities(
 
 /**
  * The card step. An edit passes the card it started from: the result keeps
- * every field the form has no input for (rules, tool_policy, the MCP server,
- * a card's earlier role and instructions, anything added later) instead of
- * the contract's defaults.
+ * every field the form has no input for (tool_policy, the MCP server, a
+ * card's earlier role and instructions, anything added later) instead of the
+ * contract's defaults. The retired rules are left out.
  */
 export function agentCardStep(base?: AgentCard) {
   return agentCardDraftSchema
     .transform((draft): z.input<typeof agentCardSchema> => {
-      const { judgment_model: _kept, ...rest } = base ?? {};
+      const { judgment_model: _kept, rules: _retired, ...rest } = base ?? {};
       const judgment = draft.judgmentModel.trim();
       return {
         ...rest,

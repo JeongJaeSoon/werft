@@ -7,7 +7,6 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace";
 const CEILING = `/v1/workspaces/${WORKSPACE_ID}/memory-ceiling`;
-const TITLE = "기억";
 const ROW = "기억 사용 범위";
 
 const group = () => screen.findByRole("group", { name: ROW });
@@ -71,14 +70,5 @@ describe("워크스페이스 설정의 에이전트 기억", () => {
       "오너만 할 수 있습니다. 지금 역할: 오너.",
     );
     await waitFor(() => expect(pressed(choices)).toEqual(["끄기"]));
-  });
-
-  test("기억 상한이 없는 옛 api에서는 구역도, 구역 목록의 줄도 없다", async () => {
-    const { api } = renderAt(PAGE, { "GET /v1/auth/me": admin });
-    await screen.findByRole("region", { name: "기본 정보" });
-    await waitFor(() =>
-      expect(api.calls.some((call) => call.path === CEILING)).toBe(true),
-    );
-    await waitFor(() => expect(screen.queryAllByText(TITLE)).toHaveLength(0));
   });
 });

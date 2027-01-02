@@ -190,8 +190,8 @@ count_step "restore plan check" "$PLAN_OUTPUT" "$PLAN_STATUS" "$EXIT_VERIFY_FAIL
 
 [ -n "$IMAGE" ] || echo "SKIP restore plans against the worker image that will resume them — pass --image"
 # Both need a running stack, not just the restored stores; the e2e runs them.
-echo "SKIP resume continues the same native session — tests/e2e/restore-resume.sh (94S-324)"
-echo "SKIP worker image digest matches manifest.json images.worker — tests/e2e/restore-resume.sh (94S-324)"
+echo "SKIP resume continues the same native session — tests/e2e/restore-resume.sh"
+echo "SKIP worker image digest matches manifest.json images.worker — tests/e2e/restore-resume.sh"
 echo "checkpoints=$ROWS passed=$PASSED failed=$FAILED"
 [ "$ROWS" -gt 0 ] || log "verify: warning — no checkpoint rows in project '$PROJECT'; nothing was compared"
 [ "$FAILED" -eq 0 ] || exit "$EXIT_VERIFY_FAILED"

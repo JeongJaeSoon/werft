@@ -762,12 +762,6 @@ export const conversationNextTurnRequestSchema = z
      */
     known_decision_tools: z.array(z.string().min(1).max(64)).max(32).optional(),
     /**
-     * Sent by a runtime process until its first answer: the runtime before
-     * it is gone, and the turns another runtime holds end before this lease.
-     * A runtime older than this field sends none, and waits those out.
-     */
-    first_poll: z.boolean().optional(),
-    /**
      * The turn fields past the first release's that the runtime reads
      * (`CONVERSATION_TURN_TAKES`), by name; a runtime older than this field
      * sends none, and is handed none of them. A name this control host does

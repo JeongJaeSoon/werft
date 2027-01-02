@@ -123,7 +123,6 @@ function watchPagesQuery(
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
     enabled,
-    retry: false,
   });
 }
 
@@ -167,7 +166,6 @@ export function allWatchesQuery(
       };
     },
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 

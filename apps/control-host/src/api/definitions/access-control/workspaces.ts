@@ -15,8 +15,6 @@ import {
   renameWorkspaceResponseSchema,
   sharedChannelsRequestSchema,
   sharedChannelsResponseSchema,
-  slackGuestRequestSchema,
-  slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
   webSearchRequestSchema,
@@ -88,23 +86,6 @@ export const workspacesApi = defineApi({
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
-    idempotent: false,
-  },
-  setSlackGuest: {
-    method: "post",
-    path: "/v1/workspaces/{id}/slack-guest",
-    params: workspaceParamsSchema,
-    tag: "Workspace settings",
-    summary: "Stop Slack guests from calling agents (owner)",
-    description:
-      "Slack guests cannot use agents in this version, so the setting reads as off and `true` is refused with 422. A Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`. The same holds on the console and for a personal key, by the Slack account the person linked: a guest uses no agent and sees no conversation or session that came from Slack. A linked account Slack cannot tell of is held to this until it can, save an owner's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused as well. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
-    auth: "session",
-    body: slackGuestRequestSchema,
-    success: {
-      status: 200,
-      schema: named("SlackGuestResponse", slackGuestResponseSchema),
-    },
-    errors: [400, 401, 403, 404, 413, 422, 503],
     idempotent: false,
   },
   setWebFetchPreflight: {

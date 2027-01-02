@@ -38,6 +38,7 @@ export function workAgent(
     managing_team_id: crypto.randomUUID(),
     managing_team_name: "플랫폼팀",
     status: stopped || activation === "inactive" ? "paused" : "active",
+    agent_account_public_channels: false,
     emergency_stop: stopped
       ? { stopped_at: AT, stopped_by: null, reason: "점검" }
       : null,

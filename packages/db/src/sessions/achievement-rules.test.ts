@@ -114,7 +114,6 @@ test("two owners edit a rule from the same version: the later is refused, and so
     type_id: type.id,
     definition: "Counts as it appears.",
     judge: "always" as const,
-    agent_ids: null,
   });
   const made = await store().createRule({
     actor: first,

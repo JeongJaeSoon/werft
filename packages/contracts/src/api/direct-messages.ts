@@ -279,9 +279,9 @@ const dmEnabledSchema = z.boolean();
 
 /**
  * The agent's conversation rollout is on: a new message's turn may start.
- * False reads as `not_started` `rollout_not_on`; an older server leaves it out.
+ * False reads as `not_started` `rollout_not_on`.
  */
-const rolloutOnSchema = z.boolean().optional();
+const rolloutOnSchema = z.boolean();
 
 export const listDmTopicsQuerySchema = paginationQuerySchema;
 export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)

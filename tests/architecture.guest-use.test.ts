@@ -10,7 +10,7 @@ import { typescriptFiles } from "./typescript-files.ts";
 const root = join(import.meta.dir, "..");
 const PLACE = "packages/platform/src/access-control/guest-use.ts";
 const DB = "packages/db/src/access-control/workspace-settings.ts";
-const ROUTES = "apps/control-host/src/api/routes/access-control";
+const AUTH = "apps/control-host/src/api/routes/access-control/auth.ts";
 
 const sources = async () => {
   const roots = ["apps", "packages", "packages/adapters"].flatMap((group) =>
@@ -32,17 +32,11 @@ const sources = async () => {
     .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
 };
 
-test("guest use is closed by one literal, and product code only reads it, at the setting, its route and the signed-in answer", async () => {
+test("guest use is closed by one literal, and product code only reads it, at the setting and the signed-in answer", async () => {
   const files = await sources();
   const using = files.filter(({ text }) => /\bguestUse\b/.test(text));
   expect(using.map(({ path }) => path).sort()).toEqual(
-    [
-      PLACE,
-      "packages/platform/src/entry/access-control.ts",
-      DB,
-      `${ROUTES}/auth.ts`,
-      `${ROUTES}/workspaces.ts`,
-    ].sort(),
+    [PLACE, "packages/platform/src/entry/access-control.ts", DB, AUTH].sort(),
   );
   const place = using.find(({ path }) => path === PLACE)?.text ?? "";
   // No environment variable or setting opens it.
@@ -66,9 +60,7 @@ test("the stored guest setting is read in one place, whose answer the closed lit
   expect(named).toEqual(
     [
       DB,
-      `${ROUTES}/auth.ts`,
-      `${ROUTES}/workspaces.ts`,
-      "apps/control-host/src/api/definitions/access-control/workspaces.ts",
+      AUTH,
       "apps/control-host/src/api/definitions/shared.ts",
       "packages/client/src/schema.gen.ts",
       // These define the setting and say it has no row on a screen; they

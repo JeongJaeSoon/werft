@@ -256,6 +256,8 @@ begin 1 "${COMPAT_OLD_CONTROL_HOST}"
 # that service runs the control-host image. Only the old overlay reads it: in
 # `files`, stages 3 and 4 would take it for a role of this checkout.
 old_only=()
+# What that service mounts, as tests/e2e/run.sh makes it.
+mkdir -p "$HOME/.config/werft-verify"
 [ ! -f "$old/tests/e2e/compose.cleanup.yml" ] ||
   old_only=(-f tests/e2e/compose.cleanup.yml)
 overlay "$old" "$COMPAT_OLD_CONTROL_HOST" "$COMPAT_OLD_EGRESS_PROXY" "$out/overlay-old.yml" \

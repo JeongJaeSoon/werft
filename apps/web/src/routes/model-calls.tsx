@@ -143,7 +143,7 @@ function useCalls(search: ModelCallsSearch, all: boolean) {
   const limit = useMediaQuery(APP_NAV_BESIDE, true) ? PAGE : PHONE_PAGE;
   const key = (...parts: readonly unknown[]) =>
     scopedKey(client, "model-calls", ...parts);
-  const read = { retry: false, staleTime: STALE_MS } as const;
+  const read = { staleTime: STALE_MS } as const;
   const shape = pastedAs(picks.text);
   const findQuery = { number: picks.text, limit };
   const day = dayAround(range);

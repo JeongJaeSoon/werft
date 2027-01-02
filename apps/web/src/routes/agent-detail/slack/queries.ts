@@ -50,7 +50,6 @@ export const slackAppQuery = (client: ApiClient, agentId: string) =>
     // Slack may check the URL from its own App Manifest page.
     refetchInterval: (query) =>
       unverifiedApp(query.state.data) ? UNVERIFIED_POLL_MS : false,
-    retry: false,
   });
 
 export function useSlackState(agentId: string) {
@@ -71,7 +70,6 @@ export const slackIdentitiesQuery = (client: ApiClient, agentId: string) => ({
       }),
     ),
   staleTime: 30_000,
-  retry: false,
 });
 
 export function useSlackBindings(agentId: string, enabled = true) {
@@ -86,7 +84,6 @@ export function useSlackBindings(agentId: string, enabled = true) {
         }),
       ),
     staleTime: 30_000,
-    retry: false,
   });
 }
 
@@ -129,7 +126,6 @@ export function useSlackJudgments(
       ),
     staleTime: 30_000,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 
@@ -159,7 +155,6 @@ export function useSlackInstructionsHead(
       ),
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
 }
 
@@ -202,7 +197,6 @@ const channelNamesQuery = (
       return read;
     },
     staleTime: 60_000,
-    retry: false,
   });
 
 /** An answer from before Slack stopped answering says nothing of now. */
@@ -320,7 +314,6 @@ export function useSlackProactive(agentId: string) {
         }),
       ),
     staleTime: 30_000,
-    retry: false,
   });
 }
 
@@ -335,7 +328,6 @@ export function useSlackConversation(agentId: string) {
         }),
       ),
     staleTime: 30_000,
-    retry: false,
   });
 }
 
@@ -350,7 +342,6 @@ export function useSlackBots(agentId: string) {
         }),
       ),
     staleTime: 30_000,
-    retry: false,
   });
 }
 
@@ -380,6 +371,5 @@ export function useSlackChannels(
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-    retry: false,
   });
 }

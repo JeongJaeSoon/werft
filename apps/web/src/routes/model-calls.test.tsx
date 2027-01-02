@@ -845,6 +845,7 @@ describe("모델 호출 탭", () => {
               managing_team_id: crypto.randomUUID(),
               managing_team_name: "플랫폼 팀",
               status: "active",
+              agent_account_public_channels: false,
               active_settings_id: null,
               activation_revision: -1,
               packages_enabled: false,

@@ -6,6 +6,7 @@ test("a new client reads a routine from a server that predates look-around as a 
   const beforeLookAround = {
     id: randomUUID(),
     agent_id: randomUUID(),
+    revision: 1,
     name: "monday pull requests",
     instructions: null,
     schedule: { kind: "daily", time: "09:00" },

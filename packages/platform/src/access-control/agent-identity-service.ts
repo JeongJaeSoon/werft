@@ -1,9 +1,6 @@
 import {
   AGENT_IDENTITY_LIST_LIMIT,
-  AGENT_IDENTITY_MESSAGES,
   type AgentIdentity,
-  type LinkAgentIdentityRequest,
-  type LinkAgentIdentityResponse,
   type ListAgentIdentitiesResponse,
   type RevokeAgentIdentityResponse,
 } from "@werft-ai/contracts";
@@ -13,40 +10,15 @@ import type {
   AgentIdentityStore,
 } from "./ports/agent-identity-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
-import {
-  ACTOR_INACTIVE,
-  NOT_FOUND,
-  OUTRANKED,
-  SessionServiceError,
-} from "./service-errors.ts";
+import { ACTOR_INACTIVE, NOT_FOUND, OUTRANKED } from "./service-errors.ts";
 
-// Linking an agent to its Slack app is part of installing that app for the
-// agent: `binding.manage` on the agent, which a workspace owner and that agent's
-// owners hold.
+// The right installing the agent's app takes: `binding.manage` on the agent,
+// which a workspace owner and that agent's managers hold.
 const ACTION = "binding.manage";
 
-// What each refusal an agent identity store answers becomes, whichever write
-// answered it.
+// What each refusal of the store's revoke becomes.
 const REFUSALS = {
-  agent_not_found: NOT_FOUND,
   not_found: NOT_FOUND,
-  not_installed: () =>
-    new SessionServiceError(
-      "SLACK_NOT_INSTALLED",
-      AGENT_IDENTITY_MESSAGES.notInstalled,
-    ),
-  taken: () =>
-    new SessionServiceError(
-      "AGENT_IDENTITY_TAKEN",
-      AGENT_IDENTITY_MESSAGES.taken,
-    ),
-  exists: () =>
-    new SessionServiceError("ALREADY_EXISTS", AGENT_IDENTITY_MESSAGES.exists),
-  credential_ref_in_use: () =>
-    new SessionServiceError(
-      "CREDENTIAL_REF_IN_USE",
-      AGENT_IDENTITY_MESSAGES.refInUse,
-    ),
   outranked: OUTRANKED,
   actor_inactive: ACTOR_INACTIVE,
 };
@@ -92,29 +64,6 @@ export function createAgentIdentityService(deps: {
     });
 
   return {
-    async linkAgentIdentity(
-      caller: Caller,
-      agentId: string,
-      request: LinkAgentIdentityRequest,
-    ): Promise<LinkAgentIdentityResponse> {
-      await permitted(caller, agentId);
-      const result = accepted(
-        await store.link({
-          principal: caller,
-          workspaceId: caller.ownerId,
-          agentId,
-          key: { appId: request.app_id, teamId: request.team_id },
-          credentialRef: request.credential_ref,
-        }),
-      );
-      // An outcome the store does not name is taken as a lost membership.
-      if (result.outcome !== "linked") throw ACTOR_INACTIVE();
-      return {
-        agent_identity: agentIdentityView(result.identity),
-        receipt_id: result.receiptId,
-      };
-    },
-
     async listAgentIdentities(
       caller: Caller,
       agentId: string,

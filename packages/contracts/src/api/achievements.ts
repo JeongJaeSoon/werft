@@ -129,8 +129,6 @@ export const achievementRuleSchema = z
     type_id: z.uuid(),
     definition: achievementRuleDefinitionSchema,
     judge: achievementRuleJudgeSchema,
-    /** Null: every agent. */
-    agent_ids: z.array(agentIdSchema).nullable(),
     created_by: userIdSchema,
     created_at: timestampSchema,
     superseded_by: z.uuid().nullable(),
@@ -180,7 +178,6 @@ const achievementRuleFields = {
   type_id: z.uuid(),
   definition: trimmedInput(ACHIEVEMENT_RULE_DEFINITION_MAX),
   judge: achievementRuleJudgeSchema,
-  agent_ids: z.null().default(null),
 };
 
 export const achievementRuleRequestSchema = z

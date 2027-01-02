@@ -36,8 +36,6 @@ export interface EventStreamOptions {
   batchSize?: number;
   replayBatchBytes?: number;
   concurrentReplays?: number;
-  /** Removed stream settings still set: each named, never its value. */
-  noLongerRead?: readonly string[];
   logger?: Pick<StructuredLogger, "info" | "warn">;
   /**
    * Aborted when the process starts shutting down: every open stream ends
@@ -150,9 +148,6 @@ export function registerEventRoutes(
     options.concurrentReplays ?? SSE_CONCURRENT_REPLAYS,
   );
   const logger = options.logger ?? createLogger();
-  for (const name of options.noLongerRead ?? []) {
-    logger.warn(`${name} is no longer read; remove it`);
-  }
   let active = 0;
   type OpenStream = { lastSentAt: number; rest: () => void };
   const awakeByPerson = new Map<string, Set<OpenStream>>();

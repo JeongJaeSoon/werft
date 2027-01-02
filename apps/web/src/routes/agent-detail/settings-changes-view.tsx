@@ -170,8 +170,7 @@ export function SettingsChangesSummary({
   )
     .map((area) => t(AREA[area]))
     .join(" · ");
-  // `??`: an API from before the label omits it mid-rollout.
-  const pair = [previous.label ?? "", settings.label ?? ""];
+  const pair = [previous.label, settings.label];
   const before = formatSettingLabel(previous.label, locale, pair);
   const after = formatSettingLabel(settings.label, locale, pair);
   return (

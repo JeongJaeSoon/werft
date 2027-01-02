@@ -232,16 +232,15 @@ describe("the tests that bun run test:changed picks", () => {
     const root = join(import.meta.dir, "..");
     const made = plan(
       "test",
-      ["packages/contracts/src/shared/settings.ts"],
+      ["packages/contracts/src/shared/setting-value.ts"],
       packages,
       targets,
       () => discover(root, ["tests", "packages", "apps"]),
       (file) => directImports(root, file),
     );
     const files = made.run === "test" ? made.files : [];
-    expect(files).toContain("packages/contracts/src/shared/settings.test.ts");
-    // Imports it as @werft-ai/contracts/settings.
-    expect(files).toContain("apps/worker/src/config.test.ts");
+    // Imports it as @werft-ai/contracts/setting-value.
+    expect(files).toContain("apps/control-host/src/wiring/settings.test.ts");
     // Imports @werft-ai/contracts, the barrel that re-exports it.
     expect(files).not.toContain("packages/contracts/src/index.test.ts");
   });

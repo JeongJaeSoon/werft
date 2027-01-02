@@ -480,7 +480,6 @@ export async function ensureAgent(
         language: "ko",
         model: MODEL,
         capabilities: { mcp: null },
-        rules: [],
       },
     });
     agentId = made.agent.id;
@@ -544,11 +543,8 @@ async function alreadySeeded(
   if (session.title !== null) {
     return rows.find((row) => row.title === session.title) ?? null;
   }
-  // A row seeded before blank messages were refused has no title.
   const derived = normalizeSessionTitle(session.message);
-  for (const row of rows.filter(
-    (candidate) => candidate.title === null || candidate.title === derived,
-  )) {
+  for (const row of rows.filter((candidate) => candidate.title === derived)) {
     const turn = await client.request<{ message?: string }>(
       "GET",
       `/v1/sessions/${row.id}/turns/1`,

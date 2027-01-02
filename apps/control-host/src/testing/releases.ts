@@ -133,7 +133,6 @@ export async function releaseOnConnection(
       language: "follow-user",
       model: input.model,
       capabilities: { mcp: null },
-      rules: [],
       ...input.card,
     },
     contentSha256: "0".repeat(64),

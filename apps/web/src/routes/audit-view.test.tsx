@@ -329,11 +329,7 @@ test("the next page carries the same reason, and nothing writes to the session",
     const body = await sessionRead().json();
     asked += 1;
     body.turns.next_cursor = asked === 1 ? "next" : null;
-    if (asked > 1) {
-      body.turns.items[0].turn_id = "2";
-      // As an api before the field answers.
-      delete body.turns.items[0].tools;
-    }
+    if (asked > 1) body.turns.items[0].turn_id = "2";
     return json(200, body);
   };
   const { api } = renderAt(
@@ -504,6 +500,7 @@ describe.each(["ko", "en", "ja"] as const)("in %s", (spoken) => {
             source_deleted_at: null,
             slack_permalink: null,
             answer: null,
+            tools: [],
             author_kind,
           })),
           next_cursor: null,
@@ -603,7 +600,7 @@ test("a hidden instruction and title say they are hidden", async () => {
   expect(screen.queryByText("제목 없음")).toBeNull();
 });
 
-test("a moved answer and a turn without one read differently, and an older api claims neither", async () => {
+test("a moved answer and a turn without one read differently", async () => {
   const turn = (turn_id: string, extra: object) => ({
     turn_id,
     session_id: SESSION,
@@ -623,7 +620,6 @@ test("a moved answer and a turn without one read differently, and an older api c
         items: [
           turn("1", { answer_archived: true }),
           turn("2", { answer_archived: false }),
-          turn("3", {}),
         ],
         next_cursor: null,
       },
@@ -642,14 +638,13 @@ test("a moved answer and a turn without one read differently, and an older api c
 
   const read = await screen.findByRole("region", { name: "감사 보기 중" });
   await waitFor(() =>
-    expect(within(read).getAllByRole("article")).toHaveLength(3),
+    expect(within(read).getAllByRole("article")).toHaveLength(2),
   );
-  const [moved, none, old] = within(read)
+  const [moved, none] = within(read)
     .getAllByRole("article")
     .map((article) => article.textContent);
   expect(moved).toContain("보관소로 옮겨져 여기서는 볼 수 없습니다.");
   expect(none).toContain("이 턴에서 쓴 답이 없습니다.");
-  expect(old).not.toContain("에이전트 답");
   expect(within(read).getAllByText(/나간 답과 다를 수 있습니다/)).toHaveLength(
     1,
   );

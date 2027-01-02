@@ -88,7 +88,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 | 接続の一つ一つ | egress proxy のログ | host、port、時刻、拒否の理由 |
 | 権限の判定 | [**監査ログ**](/audit#audit-log)、`GET /v1/audit/events` | 拒否した判定、許可した管理操作と承認 |
 
-`turns` 以外はログインしたセッションでだけ読めます。
+`turns` 以外はログインしたセッションでだけ読めます。`API`、`KEY`、`WERFT_COOKIE` に入れる値は、API ガイドの[始める前に](/reference/api-guide#before-you-start)にあります。
 
 ```sh
 # KEY: an API key with the sessions:read scope; WERFT_COOKIE: the cookie of a signed-in person

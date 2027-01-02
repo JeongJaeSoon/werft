@@ -128,7 +128,6 @@ export const agentGitHubResponseSchema = z.object({
       workflows: featureOptionSchema,
       actions: featureOptionSchema,
       checks: featureOptionSchema,
-      issues: featureOptionSchema,
       review: featureOptionSchema,
       /** Absent from a server before the switch: the console locks it. */
       merge: featureOptionSchema.optional(),

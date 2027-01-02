@@ -17,10 +17,8 @@ import {
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
-  carryOverGitHubWebhookSettings,
   createGitHubWebhookSettingsAdmin,
   githubWebhookUrlFrom,
-  importGitHubWebhookBaseUrl,
 } from "./github-webhook-settings.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -79,7 +77,6 @@ const app = (
 function memoryStore(initial: { publicUrl: string | null } | null) {
   let row = initial;
   const saves: Array<{ value: string | null; userId: string }> = [];
-  const imports: string[] = [];
   const store: GitHubWebhookSettingsStore = {
     read: async () => row,
     setPublicUrl: async ({ value, audit }) => {
@@ -88,14 +85,8 @@ function memoryStore(initial: { publicUrl: string | null } | null) {
       row = { publicUrl: value };
       return { changed };
     },
-    importPublicUrl: async (value) => {
-      imports.push(value);
-      if (row !== null) return false;
-      row = { publicUrl: value };
-      return true;
-    },
   };
-  return { store, saves, imports, row: () => row };
+  return { store, saves, row: () => row };
 }
 
 function admin(
@@ -494,108 +485,5 @@ describe("the webhook URL Apps and the skill sync read", () => {
     expect(await url()).toBe(URL);
     await store.setPublicUrl({ value: null, audit });
     expect(await url()).toBe(null);
-  });
-});
-
-describe("carrying GITHUB_WEBHOOK_BASE_URL in on upgrade", () => {
-  const CARRIED =
-    "GITHUB_WEBHOOK_BASE_URL was carried into Workspace settings > Connections > GitHub and is no longer read; remove it";
-
-  test("an unset or empty value does nothing", async () => {
-    for (const env of [{}, { GITHUB_WEBHOOK_BASE_URL: "" }]) {
-      const { store, imports } = memoryStore(null);
-      expect(await importGitHubWebhookBaseUrl(env, store)).toEqual([]);
-      expect(imports).toEqual([]);
-    }
-  });
-
-  test("a valid value is carried in while nothing is saved, and the warning holds no value", async () => {
-    const { store, row } = memoryStore(null);
-    const warnings = await importGitHubWebhookBaseUrl(
-      { GITHUB_WEBHOOK_BASE_URL: `${BASE}/` },
-      store,
-    );
-    expect(row()).toEqual({ publicUrl: BASE });
-    expect(warnings).toEqual([CARRIED]);
-  });
-
-  test("a value that is not plain https is not carried in, and no longer stops the start", async () => {
-    for (const value of [
-      "hooks.example.test",
-      "http://hooks.example.test",
-      "https://hooks.example.test/?a=1",
-    ]) {
-      const { store, row, imports } = memoryStore(null);
-      const warnings = await importGitHubWebhookBaseUrl(
-        { GITHUB_WEBHOOK_BASE_URL: value },
-        store,
-      );
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toStartWith(
-        "GITHUB_WEBHOOK_BASE_URL was not carried in",
-      );
-      expect(warnings[0]).not.toContain(value);
-      expect(row()).toBe(null);
-      expect(imports).toEqual([]);
-    }
-  });
-
-  test("once settings exist, even cleared ones, the env is ignored", async () => {
-    for (const saved of [
-      { publicUrl: null },
-      { publicUrl: "https://other.example.test" },
-    ]) {
-      const { store, row, imports } = memoryStore(saved);
-      expect(
-        await importGitHubWebhookBaseUrl(
-          { GITHUB_WEBHOOK_BASE_URL: BASE },
-          store,
-        ),
-      ).toEqual(["Ignored removed settings: GITHUB_WEBHOOK_BASE_URL"]);
-      expect(row()).toEqual(saved);
-      expect(imports).toEqual([]);
-    }
-  });
-
-  test("a database that does not answer yet is retried, and a read waits for the carry-over", async () => {
-    const memory = memoryStore(null);
-    const state = { down: true };
-    const flaky: GitHubWebhookSettingsStore = {
-      ...memory.store,
-      read: async () => {
-        if (state.down) throw new Error("connect ECONNREFUSED");
-        return memory.store.read();
-      },
-    };
-    const warned: string[] = [];
-    const carrying = carryOverGitHubWebhookSettings({
-      env: { GITHUB_WEBHOOK_BASE_URL: BASE },
-      store: flaky,
-      warn: (message) => warned.push(message),
-      info: () => {},
-      retryMs: 60_000,
-    });
-    await carrying.started;
-    expect(warned).toEqual([
-      "GitHub webhook settings could not be read; retrying",
-    ]);
-    state.down = false;
-    expect(await githubWebhookUrlFrom(carrying.store)()).toBe(URL);
-    expect(memory.imports).toEqual([BASE]);
-    expect(warned.slice(1)).toEqual([CARRIED]);
-  });
-
-  test("says once that no webhook address is saved", async () => {
-    const { store } = memoryStore(null);
-    const said: string[] = [];
-    await carryOverGitHubWebhookSettings({
-      env: {},
-      store,
-      warn: () => {},
-      info: (message) => said.push(message),
-      retryMs: 5,
-    }).started;
-    expect(said).toHaveLength(1);
-    expect(said[0]).toStartWith("GitHub skills sync without push webhooks");
   });
 });

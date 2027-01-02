@@ -94,6 +94,10 @@ MIN_COMPOSE=2.24
 MIN_COMPOSE_OVERLAY=2.24.6
 READY_TIMEOUT_SEC=${LOCAL_READY_TIMEOUT_SEC:-180}
 
+# What the images built here answer as: this commit, as images.yml's do.
+WERFT_VERSION=${WERFT_VERSION:-$(git rev-parse HEAD 2>/dev/null || true)}
+export WERFT_VERSION
+
 die() {
   echo "local.sh: $*" >&2
   exit 1

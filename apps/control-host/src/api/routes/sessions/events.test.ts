@@ -167,7 +167,6 @@ function harness(
     batchSize?: number;
     replayBatchBytes?: number;
     concurrentReplays?: number;
-    noLongerRead?: readonly string[];
     stopWaiting?: AbortSignal;
     logger?: {
       info(message: string, fields?: object): void;
@@ -1354,21 +1353,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     // Middleware plus the one check already in flight; a re-armed watchdog
     // would have added several more by now.
     expect(lookups).toBe(2);
-  });
-
-  test("a removed stream count setting still set is named in one warning each, never its value", () => {
-    const warned: unknown[][] = [];
-    harness({
-      noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"],
-      logger: {
-        info() {},
-        warn: (...line: unknown[]) => warned.push(line),
-      },
-    });
-    expect(warned).toEqual([
-      ["SSE_MAX_STREAMS is no longer read; remove it"],
-      ["SSE_MAX_STREAMS_PER_OWNER is no longer read; remove it"],
-    ]);
   });
 
   test("a person's ninth stream opens and the one that sent its last event longest ago rests", async () => {

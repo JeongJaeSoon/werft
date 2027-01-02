@@ -1818,26 +1818,6 @@ describe("API connections as stored", () => {
         CONNECTION,
       ],
       [
-        "every level",
-        connectionRow({ subjectKinds: ["workspace", "agent"] }),
-        OK,
-      ],
-      [
-        "the person level alone",
-        connectionRow({ subjectKinds: ["user" as never] }),
-        CONNECTION,
-      ],
-      [
-        "the agent and person levels",
-        connectionRow({ subjectKinds: ["agent", "user"] as never }),
-        CONNECTION,
-      ],
-      [
-        "a level that is none of the two",
-        connectionRow({ subjectKinds: ["team" as never] }),
-        CONNECTION,
-      ],
-      [
         "every method",
         connectionRow({
           methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -2138,7 +2118,6 @@ describe("API connections as stored", () => {
         NOT_NULL,
       ],
       ["connection's name", connectionRow({ name: empty }), NOT_NULL],
-      ["connection's levels", connectionRow({ subjectKinds: empty }), NOT_NULL],
       ["connection's paths", connectionRow({ pathPatterns: empty }), NOT_NULL],
       ["connection's creation", connectionRow({ createdAt: empty }), NOT_NULL],
       [

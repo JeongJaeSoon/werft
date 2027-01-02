@@ -13,11 +13,7 @@ import {
   parseRoutineLocalTime,
   parseRoutineTimeZone,
 } from "./routine-schedule.ts";
-import {
-  failedRunSkip,
-  type RoutineTickInput,
-  routineTick,
-} from "./routine-tick.ts";
+import { type RoutineTickInput, routineTick } from "./routine-tick.ts";
 import { instantOf, localDateTimeAt } from "./zoned-time.ts";
 
 function zone(name: string): RoutineTimeZone {
@@ -219,16 +215,6 @@ describe("routineTick", () => {
         })(),
       ),
     ).toEqual(Array(3).fill("routine tick: graceMs must be zero or more"));
-  });
-});
-
-describe("failedRunSkip", () => {
-  test("records the scheduled time as skipped with the failed reason", () => {
-    expect(failedRunSkip(1_234)).toEqual({
-      at: 1_234,
-      reason: "failed",
-      count: 1,
-    });
   });
 });
 

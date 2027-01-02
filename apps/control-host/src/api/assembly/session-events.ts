@@ -22,12 +22,11 @@ export function sessionEventsRoutes(
   router: ApiRouter,
   parts: Environment & Sessions & WorkerGateway & SessionEvents,
 ) {
-  const { sessions, notifier, logger, shutdown, settings, stream } = parts;
+  const { sessions, notifier, logger, shutdown, stream } = parts;
   registerEventRoutes(router, sessions, {
     wakeup: notifier,
     logger,
     stopWaiting: shutdown.stopWaiting,
-    ...settings.sse,
   });
   stream.routes(router);
 }

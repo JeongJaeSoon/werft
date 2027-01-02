@@ -12,6 +12,8 @@ import {
   githubPermissionsFor,
   githubRefusalStatus,
   storedAgentGitHubFeaturesSchema,
+  storedGitHubCeilingSchema,
+  storedGitHubFeatures,
 } from "./github-settings.ts";
 
 describe("the two workflow switches (94S-2406)", () => {
@@ -71,7 +73,6 @@ describe("the two workflow switches (94S-2406)", () => {
       workflows: false,
       actions: true,
       checks: false,
-      issues: false,
       review: false,
     };
     expect(githubFeaturesSchema.parse(old)).toEqual(old);
@@ -107,6 +108,25 @@ describe("review, workflow runs and merging, as they were saved", () => {
       expect(agentGitHubFeaturesSchema.parse(saved)).toEqual(saved);
     },
   );
+});
+
+describe("the retired issues switch", () => {
+  test("a ceiling saved or exported with it reads without it, on or off; a request with it, and a row with another unknown key, are refused", () => {
+    const stored = storedGitHubFeatures(GITHUB_CEILING_DEFAULT);
+    expect(stored.issues).toBe(false);
+    for (const issues of [true, false]) {
+      expect(storedGitHubCeilingSchema.parse({ ...stored, issues })).toEqual(
+        GITHUB_CEILING_DEFAULT,
+      );
+    }
+    expect(storedGitHubCeilingSchema.parse(GITHUB_CEILING_DEFAULT)).toEqual(
+      GITHUB_CEILING_DEFAULT,
+    );
+    expect(githubCeilingSchema.safeParse(stored).success).toBe(false);
+    expect(
+      storedGitHubCeilingSchema.safeParse({ ...stored, other: true }).success,
+    ).toBe(false);
+  });
 });
 
 describe("the workspace ceiling's merge key", () => {

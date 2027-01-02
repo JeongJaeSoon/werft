@@ -133,5 +133,4 @@ export const REVIEWER_CARD = {
   language: "ko" as const,
   model: "claude-sonnet-5",
   capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
 };

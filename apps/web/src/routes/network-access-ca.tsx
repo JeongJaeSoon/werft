@@ -71,7 +71,6 @@ export function InspectedHttps() {
   const status = useQuery({
     queryKey: scopedKey(client, "egress-ca"),
     queryFn: () => unwrap(client.GET(PATH)),
-    retry: false,
   });
   const rotate = useScreenWrite(
     (api, variables: { mode: Mode; done: MessageKey }) =>

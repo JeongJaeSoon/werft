@@ -42,17 +42,15 @@ export function slackStep(counts: {
   readonly isSuccess: boolean;
   readonly isError: boolean;
   readonly data?:
-    | { readonly counts: { readonly slack_installed?: number | undefined } }
+    | { readonly counts: { readonly slack_installed: number } }
     | undefined;
 }): Step {
-  const installed = counts.data?.counts.slack_installed;
   return {
     key: "home.checklist.slack",
-    // A server older than the count does not say; that is not "none".
     state: stateOf({
       isSuccess: counts.isSuccess,
-      isError: counts.isError || (counts.isSuccess && installed === undefined),
-      data: (installed ?? 0) > 0,
+      isError: counts.isError,
+      data: (counts.data?.counts.slack_installed ?? 0) > 0,
     }),
     to: "/agents",
     hint: "home.checklist.slackHint",

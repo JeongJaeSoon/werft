@@ -53,11 +53,7 @@ export interface RunningNowMessages {
     readonly seatLine: (oldest: string) => string;
     readonly modelLine: (oldest: string) => string;
     readonly noAgent: string;
-    /** A count an older server does not send. */
-    readonly unknown: string;
     readonly empty: string;
-    /** `empty` of an older server, which lists the waiting agents alone. */
-    readonly emptyLine: string;
   };
 }
 
@@ -112,9 +108,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       seatLine: (oldest) => `실행 자리 · 가장 오래 ${oldest}`,
       modelLine: (oldest) => `모델 호출 · 가장 오래 ${oldest}`,
       noAgent: "에이전트 없음",
-      unknown: "모름",
       empty: "지금 일하거나 기다리는 에이전트가 없습니다.",
-      emptyLine: "지금 대기 중인 에이전트가 없습니다.",
     },
   },
   en: {
@@ -165,9 +159,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       seatLine: (oldest) => `for a slot · longest ${oldest}`,
       modelLine: (oldest) => `model calls · longest ${oldest}`,
       noAgent: "No agent",
-      unknown: "Unknown",
       empty: "No agent is working or waiting now.",
-      emptyLine: "No agent is waiting in the queue now.",
     },
   },
   ja: {
@@ -218,9 +210,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       seatLine: (oldest) => `実行枠 · 最長 ${oldest}`,
       modelLine: (oldest) => `モデル呼び出し · 最長 ${oldest}`,
       noAgent: "エージェントなし",
-      unknown: "不明",
       empty: "現在動いている、または待機中のエージェントはありません。",
-      emptyLine: "現在列に並んでいるエージェントはありません。",
     },
   },
 };

@@ -1,6 +1,5 @@
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -16,7 +15,7 @@ import type {
   SaveCause,
   SessionShareScope,
 } from "@werft-ai/contracts";
-import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
+import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,7 +24,6 @@ import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
 import { createPostgresInviteStore } from "../access-control/invites.ts";
 import { createPostgresLinkedAccountStore } from "../access-control/linked-accounts.ts";
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
-import { createPostgresSlackGuestSetting } from "../access-control/workspace-settings.ts";
 import {
   createPostgresManagingTeamStore,
   createPostgresSessionReader,
@@ -73,10 +71,6 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(() => client.close());
-
-afterEach(() => {
-  guestUse.open = false;
-});
 
 beforeEach(async () => {
   workspaceId = randomUUID();
@@ -1077,22 +1071,6 @@ const takings: Record<string, () => Promise<Taking>> = {
         });
         expect(unlinked.outcome).toBe("unlinked");
       },
-    };
-  },
-  "Slack guests no longer let in": async () => {
-    guestUse.open = true;
-    const guests = (via: Database, enabled: boolean) =>
-      createPostgresSlackGuestSetting(via).setSlackGuestEnabled({
-        workspaceId,
-        actorUserId: idOf(admin),
-        enabled,
-      });
-    await guests(db, true);
-    const other = await person(db, workspaceId, "member");
-    return {
-      lost: (await linkedTurn(member, "guest")).sessionId,
-      kept: (await linkedTurn(other, "member")).sessionId,
-      take: async (via) => expect(await guests(via, false)).toBe(true),
     };
   },
 };

@@ -36,7 +36,6 @@ const everything: AgentGitHub = {
     workflows: true,
     actions: true,
     checks: true,
-    issues: true,
     review: true,
   },
   actions_allow: [],

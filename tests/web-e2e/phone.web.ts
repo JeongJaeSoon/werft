@@ -23,8 +23,7 @@ import {
 /*
  * The console held in a hand: every screen measured at 390 and 360 wide in
  * the three languages, and its windows opened to see where they stand.
- * apps/web/src/phone-windows.test.ts names every window there is; this opens those
- * the demo's answers can reach.
+ * This opens the windows the demo's answers can reach.
  */
 
 const AGENT = "00000000-0000-4000-8000-000200000001";

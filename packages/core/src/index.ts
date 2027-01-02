@@ -91,7 +91,6 @@ export {
   teamsQuery,
   usageAgentCostsQuery,
   viewerQuery,
-  waitingSessionsByQuery,
   waitingSessionsQuery,
   withQueryScope,
   workspacePermissionsQuery,

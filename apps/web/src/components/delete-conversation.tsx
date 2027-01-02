@@ -72,7 +72,6 @@ function useNamed(name: string) {
         }),
       ) as Promise<PreviewConversationHidingResponse>,
     enabled: name !== "",
-    retry: false,
     // What there is to delete is read again for each deletion.
     staleTime: 0,
     gcTime: 0,

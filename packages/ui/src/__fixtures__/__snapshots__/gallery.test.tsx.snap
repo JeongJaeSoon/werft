@@ -591,12 +591,9 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </section>
   <div data-slot="card" class="flex flex-col gap-3 rounded-card bg-card py-4 text-card-foreground shadow-card">
-    <div data-slot="card-header" class="@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-4">
+    <div data-slot="card-header" class="@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-4 [.border-b]:pb-4">
       <div data-slot="card-title" class="font-semibold text-control leading-5">결제 담당</div>
       <div data-slot="card-description" class="text-description text-muted-foreground">청구서 문의에 답하고 환불을 접수합니다.</div>
-      <div data-slot="card-action" class="col-start-2 row-span-2 row-start-1 self-start justify-self-end">
-        <span data-slot="badge" class="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&amp;>svg]:pointer-events-none [&amp;>svg]:size-3 border-(color:--werft-tone-neutral-border) bg-(color:--werft-tone-neutral-bg) text-(color:--werft-tone-neutral-fg)">초안</span>
-      </div>
     </div>
     <div data-slot="card-content" class="px-4">
       <p class="break-all font-mono text-sm">agt_000000000000000000000000000000000000000000000000000000000000</p>

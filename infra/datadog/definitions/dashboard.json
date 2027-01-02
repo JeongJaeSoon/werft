@@ -175,7 +175,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "Provider 429/5xx, non-terminate control acceptance latency, transcript PUT/byte totals, and object-store inventory remain measurement gaps tracked by 94S-487 (inventory also by 94S-482).",
+        "content": "Provider 429/5xx, non-terminate control acceptance latency, transcript PUT/byte totals, and object-store inventory remain measurement gaps.",
         "background_color": "yellow",
         "font_size": "14",
         "text_align": "left",

@@ -100,7 +100,6 @@ export const oneHiddenQuery = (client: ApiClient, id: string) =>
           params: { path: { id } },
         }),
       )) as HiddenConversationView,
-    retry: false,
   });
 
 /** What the caller may do to one conversation, and whether it is hidden. */
@@ -113,7 +112,6 @@ export const hidingQuery = (client: ApiClient, conversationId: string) =>
           params: { query: { conversation_id: conversationId } },
         }),
       )) as ConversationHidingResponse,
-    retry: false,
   });
 
 export function HiddenListCrumb() {

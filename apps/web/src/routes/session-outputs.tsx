@@ -73,7 +73,6 @@ function useSessionOutputs(session: SessionDetail) {
           params: { path: { id: session.id } },
         }),
       ) as Promise<ListSessionOutputsResponse>,
-    retry: false,
     enabled: session.checkpoint_revision !== null,
   });
 }
@@ -391,7 +390,6 @@ function useChangedFiles(session: SessionDetail) {
       } while (cursor && pages < CHECKPOINT_READ_PAGES);
       return changedFilesOf(items, current, cursor === null);
     },
-    retry: false,
     enabled: session.checkpoint_revision !== null,
   });
 }
@@ -479,7 +477,6 @@ function useSessionGitHubRefusals(session: SessionDetail) {
           params: { path: { id: session.id } },
         }),
       ) as Promise<ListSessionGitHubRefusalsResponse>,
-    retry: false,
     enabled: hasRepository(session),
     refetchInterval: REFUSALS_REFETCH_MS,
   });
@@ -666,7 +663,6 @@ function SessionAttribution({ session }: { readonly session: SessionDetail }) {
           params: { path: { id: session.id } },
         }),
       ) as Promise<SessionGitHubAttribution>,
-    retry: false,
     enabled: hasRepository(session),
   });
   const data = attribution.data;

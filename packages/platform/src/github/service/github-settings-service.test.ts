@@ -254,7 +254,6 @@ function harness(
       workflows: 0,
       actions: 2,
       checks: 0,
-      issues: 0,
       review: 1,
     }),
     appPermissions: async () => ({
@@ -309,7 +308,6 @@ describe("GitHub settings service", () => {
         workflows: 0,
         actions: 2,
         checks: 0,
-        issues: 0,
         review: 1,
       },
       oauth: {

@@ -1,11 +1,5 @@
-import {
-  cn,
-  SearchInput,
-  type SearchInputProps,
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@werft-ai/ui";
-import type { ComponentType, JSX, ReactNode, SVGProps } from "react";
+import { cn, SearchInput, type SearchInputProps } from "@werft-ai/ui";
+import type { JSX, ReactNode } from "react";
 
 export interface ListToolbarProps {
   /**
@@ -15,7 +9,7 @@ export interface ListToolbarProps {
   readonly filter: ReactNode;
   /** Secondary filters, usually FilterMenu chips, first on the right. */
   readonly filters?: ReactNode;
-  /** How the list is drawn (cards or table), usually a ListViewSwitch. */
+  /** How the list is drawn (cards or table). */
   readonly view?: ReactNode;
   /** The search field, last on the right. */
   readonly search?: SearchInputProps | undefined;
@@ -66,46 +60,5 @@ export function ListToolbar({
         </div>
       ) : null}
     </div>
-  );
-}
-
-export interface ListViewOption<View extends string> {
-  readonly value: View;
-  /** Visible from `sm` up; below it the icon alone shows and this is its name. */
-  readonly label: string;
-  readonly icon: ComponentType<SVGProps<SVGSVGElement>>;
-}
-
-export interface ListViewSwitchProps<View extends string> {
-  readonly "aria-label": string;
-  readonly value: View;
-  readonly onValueChange: (value: View) => void;
-  readonly options: readonly ListViewOption<View>[];
-}
-
-/** Cards or table, as a toolbar-sized segment that folds to icons on phones. */
-export function ListViewSwitch<View extends string>({
-  "aria-label": label,
-  value,
-  onValueChange,
-  options,
-}: ListViewSwitchProps<View>): JSX.Element {
-  return (
-    <SegmentedControl
-      aria-label={label}
-      value={value}
-      onValueChange={(next) => {
-        const option = options.find((candidate) => candidate.value === next);
-        if (option) onValueChange(option.value);
-      }}
-      className="shrink-0 flex-nowrap"
-    >
-      {options.map(({ value: option, label: name, icon: Icon }) => (
-        <SegmentedControlItem key={option} value={option}>
-          <Icon aria-hidden="true" />
-          <span className="max-sm:sr-only">{name}</span>
-        </SegmentedControlItem>
-      ))}
-    </SegmentedControl>
   );
 }

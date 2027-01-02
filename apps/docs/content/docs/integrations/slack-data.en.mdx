@@ -16,8 +16,6 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 - **Messages in other channels**: called in a short chat, the agent reads [messages in other channels](/integrations/slack-use#other-channels) and answers only people who can see them. Their text is not stored. A quote shorter than 40 characters from a message found by search may stay in the answer, and deleting the original does not delete it.
 - **Channels a look-around routine watches**: only a few lines the agent wrote and links to the messages are kept.
 
-On an install with no response server, turning `mention_only` off through the API makes top-level messages without a mention work requests too.
-
 ## When a message the work rests on is deleted [#근거가-된-글이-지워지면]
 
 When the message that asked for the work, or a message the agent read in it, is deleted in Slack, the work stops. Waiting turns and approval requests do not go on either. The thread is told once. To continue, ask again in a new message.

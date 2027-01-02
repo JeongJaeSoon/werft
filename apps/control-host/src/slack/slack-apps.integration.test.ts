@@ -432,49 +432,6 @@ integration("Slack apps and the config token on PostgreSQL", () => {
 
   describe("agent apps", () => {
     const store = () => createPostgresSlackAppStore(db, key);
-    test("settings survive a new store and reject another workspace or a demoted actor", async () => {
-      const workspaceId = await workspace();
-      const otherWorkspaceId = await workspace();
-      const agentId = await agent(workspaceId, false);
-      const owner = await person(workspaceId, "owner");
-      // Keeps the workspace with a live owner once `owner` is demoted.
-      await person(workspaceId, "owner");
-      const actor = {
-        principal: owner.principal,
-        action: "binding.manage" as const,
-      };
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: true,
-      });
-      expect(
-        await store().putSettings({
-          workspaceId,
-          agentId,
-          actor,
-          settings: { mention_only: false },
-        }),
-      ).toBe("saved");
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: false,
-      });
-      expect(await store().getSettings(otherWorkspaceId, agentId)).toBeNull();
-      await db
-        .update(memberships)
-        .set({ role: "member" })
-        .where(eq(memberships.userId, owner.userId));
-      expect(
-        await store().putSettings({
-          workspaceId,
-          agentId,
-          actor,
-          settings: { mention_only: true },
-        }),
-      ).toBe("outranked");
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: false,
-      });
-    });
-
     describe("allowed bots saved from the console", () => {
       const receiptsOf = (workspaceId: string) =>
         db

@@ -8,6 +8,7 @@ import {
   pushAttachedOf,
   retiredApprovalOf,
   storedAgentGitHubSchema,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import type {
   AgentGitHubStore,
@@ -71,10 +72,16 @@ type SettingsValues = {
   pushAttached: string | null;
 };
 
-/** The columns a person edits, as the receipt records them. */
+/**
+ * The columns a person edits, as the receipt records them: without the
+ * retired switch a row still holds (`storedGitHubFeatures`).
+ */
 const valuesOf = (row: SettingsValues) => ({
   repositories: row.repositories,
-  features: row.features,
+  features:
+    row.features !== null && typeof row.features === "object"
+      ? { ...row.features, issues: undefined }
+      : row.features,
   actions_allow: row.actionsAllow,
   push_attached: row.pushAttached,
 });
@@ -196,13 +203,14 @@ async function writeSettings(
   held: { revision: number } | undefined,
   next: Pick<typeof agentGitHubSettings.$inferInsert, keyof SettingsValues>,
 ): Promise<number | undefined> {
+  const stored = { ...next, features: storedGitHubFeatures(next.features) };
   if (held === undefined) {
     const [inserted] = await tx
       .insert(agentGitHubSettings)
       .values({
         agentId,
         workspaceId: input.workspaceId,
-        ...next,
+        ...stored,
         revision: 1,
         updatedBy: input.userId,
       })
@@ -213,7 +221,7 @@ async function writeSettings(
   const [updated] = await tx
     .update(agentGitHubSettings)
     .set({
-      ...next,
+      ...stored,
       revision: sql`${agentGitHubSettings.revision} + 1`,
       updatedBy: input.userId,
       updatedAt: sql`now()`,

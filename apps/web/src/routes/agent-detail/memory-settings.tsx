@@ -54,7 +54,6 @@ function accessQuery(client: ApiClient, agentId: string, enabled: boolean) {
         }),
       ) as Promise<AgentMemoryAccessResponse>,
     enabled,
-    retry: false,
   });
 }
 

@@ -32,7 +32,7 @@ VL 확인 worker는 job 하나만 필요하면 `gh workflow run ci.yml -f only=<
 
 ## 필수 check
 
-ruleset의 필수 이름은 아래 일곱 개다. 이름은 그 job이 PR에서 내는 check 이름이다. `tests/ci-static-checks.test.ts`가 이 표의 이름이 표에 적힌 job의 이름과 같은지, PR에서 도는 workflow에 같은 이름의 job이 둘이 아닌지를 확인한다. 그 시험은 job의 `if`와 `paths`, matrix 값에서 오는 이름을 보지 않는다.
+ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 내는 check 이름이다. `tests/ci-static-checks.test.ts`가 이 표의 이름이 표에 적힌 job의 이름과 같은지, PR에서 도는 workflow에 같은 이름의 job이 둘이 아닌지를 확인한다. 그 시험은 job의 `if`와 `paths`, matrix 값에서 오는 이름을 보지 않는다.
 
 | 이름 | 내는 job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- | --- |
@@ -42,11 +42,10 @@ ruleset의 필수 이름은 아래 일곱 개다. 이름은 그 job이 PR에서 
 | `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `ui-pack`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=e2e`나 `everything=true`를 준 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`, 문서 사이트의 첫 세션 안내(`getting-started/quickstart.mdx`), API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), `only=quickstart`나 `everything=true`를 준 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
-| `pr-ticket-ref` | `pr-ticket-ref.yml` · `pr-ticket-ref` | 제품 코드를 바꾸면 [변경 기록](#변경-기록)이 있다. `gitleaks`의 마지막 단계와 같은 검사다 | 모든 PR, 본문을 고칠 때도 | - / 5분 |
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
-- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`와 `pr-ticket-ref`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 본문을 읽는 검사에만 둔다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
+- PR의 검사는 base가 `main`일 때만 돈다(`pull_request: branches: [main]`). feature branch로 가는 작은 PR은 CI를 기다리지 않고 차례로 병합하고, 전체 검증은 main으로 가는 PR에서 한 번 한다. 모든 PR에서 도는 것은 `gitleaks`뿐이다. base를 `main`으로 바꿔도 CI는 저절로 돌지 않는다. 새 push를 하거나 PR을 닫았다가 다시 연다. 그때까지는 필수 검사가 없어 병합이 막힌다. 제목 수정에도 전체가 돌게 되므로 `edited` 이벤트는 본문을 읽는 검사에만 둔다. workflow는 PR 쪽 파일로 돌므로, 이 규칙 전에 갈라진 branch는 `main`을 받아야 적용된다.
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 루트 `CHANGELOG.md`는 PR에서만 문서로 센다(main push는 새 릴리스 heading이 릴리스를 시작하므로 전체 계획이다). 사이트 내용을 바꿨으면 `docs`가 돈다.
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
@@ -178,6 +177,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose(릴리스 번들)와 kind에 설치하면 `/readyz`가 200을 내고 응답 서버가 옵션 없이 뜬다. compose에서는 `--no-conversation-runtime`으로 끄면 남지 않고, 브라우저로 연 콘솔에서 첫 계정을 만들어 로그인, 로그아웃, 다시 로그인이 되고 틀린 비밀번호는 거절된다(`tests/test-ops-runtime/first-owner.scene.ts`) | workflow 자신, `rehearsal-release.sh`, `test-ops-bundle.sh`, `tests/test-ops-runtime`의 `bundle.sh`와 `first-owner.scene.ts` | 정해진 시각은 없음. 병합으로 내는 릴리스마다 `images.yml`이 그 tag로 띄운다. 수동으로는 릴리스 tag를 주거나, `-f from_source=true`로 그 branch에서 만든 번들을 설치한다. 앞 칸의 경로가 닿는 PR도 게시된 릴리스가 아니라 PR에서 만든 번들을 설치하고 kind는 건너뛴다 | 릴리스 설치가 실패하면 이슈 `ci-install-rehearsal-failure` |
 | `migration-recheck.yml` | main에 들어온 migration과 함께 시험되지 않은 PR이 병합되지 않는다. migration을 더하는 열린 PR의 `migration-order`를 다시 돌린다([DB를 바꾸는 PR](#db를-바꾸는-pr)). PR의 코드는 받지도 돌리지도 않는다 | - | `packages/db/migrations/`를 바꾼 main push. 수동(PR 번호) | 빨간 run뿐 |
 | `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다. 둘째 job `install`은 전체 설치 장면을 돈다(`deploy/kata-check/install.sh`) | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico, `install`을 끄면 둘째 job을 건너뛴다) | 빨간 run뿐 |
+| `gvisor-check.yml` | gVisor를 켠 kind에서 세션이 저장소를 받고, 명령을 실행하고, 저장한 뒤, Pod와 볼륨을 지워도 새 Pod에서 이어진다. 같은 세션을 노드의 기본 runtime에서도 돌려 걸린 시간과 메모리를 summary의 표로 낸다. 느려진 것은 실패가 아니다. `podDisruptionBudget`을 켜면 `kubectl drain`이 api와 egress proxy를 하나씩만 내보내는 것도 본다 | workflow 자신, `deploy/gvisor-check/` | 없음. 수동(`sessions`는 runtime마다 돌릴 세션 수) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-advisories.yml` | 악성으로 알려진 패키지의 목록을 만들어 `package-security-data` 브랜치에 올린다. 이 브랜치는 늘 그 파일 하나만 든 부모 없는 commit 하나이고, 릴리스와 태그는 건드리지 않는다. 앞 목록의 절반보다 많이 줄었으면 올리지 않는다(정말 준 것이면 `take_smaller`로 수동 실행) | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 41분 | 이슈 `package-advisories` |
 | `tool-versions.yml` | 세션이 저장소에 적힌 버전대로 깔 수 있는 도구의 버전, 파일, sha256, 공개된 때의 목록을 만들어 `tool-version-data` 브랜치에 올린다. 만든 쪽이 공개한 체크섬이 있거나 GitHub 증명을 확인한 파일만 sha256을 싣는다. 새것이 있을 때만 앞 commit 위에 보통 commit을 더한다. 공개된 때는 만든 쪽이 말하는 때와 파일이 올라온 때 가운데 늦은 것이고, 알 수 없으면 그 버전을 싣지 않는다. 이미 올린 버전의 sha256이 달라졌거나, 브랜치가 있는데 앞 목록을 받지 못했거나, 브랜치가 그 앞 목록에 있지 않으면 올리지 않고 실패한다 | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 11분 | 이슈 `tool-versions`(한 도구의 출처만 못 읽어도 목록은 올리고 이슈에 적는다) |
@@ -227,7 +227,7 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 
 | 지표 | 목표 | 2026-11-13 ~ 11-27 |
 | --- | --- | --- |
-| PR 한 라운드: push에서 필수 일곱 개 green까지 | p50 10분 이하, p90 20분 이하 | p50 12.6분, p90 29.8분 |
+| PR 한 라운드: push에서 필수 여섯 개 green까지 | p50 10분 이하, p90 20분 이하 | p50 12.6분, p90 29.8분 |
 | main CI의 flaky·infra 실패 (최근 100 run) | 0 | 1 |
 
 실측은 `gh api`로 받은 그 기간의 run과 job 시각에서 나왔다. 한 라운드는 성공한 PR run 208개(첫 시도)의 필수 판정 job이 끝난 시각이다. main 실패는 push run 최근 100개의 실패 job을 오류 문장으로 분류했다.
@@ -343,7 +343,7 @@ bun run check:fast
 
 `schema.ts`를 고친 뒤 `bun run --cwd packages/db db:generate`를 부르면 `packages/db/migrations/<만든 시각 UTC>_<이름>.sql` 파일 하나가 생긴다. 번호와 snapshot은 없다. 그래서 DB를 바꾸는 PR 둘은 migration 폴더에서 충돌하지 않고, main에 다른 migration이 들어와도 파일을 옮기거나 다시 만들지 않는다.
 
-**baseline.** 가장 앞의 `20261226193415_baseline.sql`은 v0.6.21까지의 migration 607개가 만든 것을 파일 하나로 만든다. 빈 DB는 이 파일부터 돌고, v0.6.21까지 올라온 DB에는 돌지 않는다. `baseline.json`에 그 607개의 이름, 시각, hash가 있다. DB의 적용 기록이 이 목록과 모두 같거나 baseline 하나일 때만 `db:migrate`가 이어 가고, 아니면 아무것도 바꾸지 않고 거절한다. 두 파일은 고치지 않는다. 두 길의 결과가 같은지는 `baseline.integration.test.ts`가 v0.6.21의 파일을 태그에서 꺼내 실제 PostgreSQL에서 견준다.
+**baseline.** 가장 앞의 `20261226193415_baseline.sql`은 v0.6.21까지의 migration 607개가 만든 것을 파일 하나로 만든다. 빈 DB는 이 파일부터 돌고, v0.6.21까지 올라온 DB에는 돌지 않는다. `baseline.json`에 그 607개의 이름, 시각, hash가 있다. DB의 적용 기록이 이 목록과 모두 같거나 baseline 하나일 때만 `db:migrate`가 이어 가고, 아니면 아무것도 바꾸지 않고 거절한다. 두 파일은 고치지 않는다. 이 거절과, v0.6.21까지 올라온 DB를 그대로 두는 것은 `baseline.integration.test.ts`가 실제 PostgreSQL에서 본다.
 
 **baseline이 들어오기 전에 만든 브랜치**는 main을 merge하면 된다. 옛 파일 607개는 충돌 없이 지워지고 자기 migration은 남는다. 자기 migration의 시각이 baseline보다 앞서면 `migration-folder.test.ts`가 그 파일 이름과 돌릴 `git mv` 명령을 낸다. 그 명령을 한 번 돌리면 끝난다. 옛 migration 파일을 읽던 시험이 브랜치에 있으면 `migratedPGlite()`나 `createTempDatabase()`가 주는 지금 schema 위에서 시험하게 고친다.
 

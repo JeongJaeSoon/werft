@@ -147,6 +147,7 @@ const RETRY_CASES: ReadonlyArray<{
           draft: 0,
           inactive: 0,
           without_manager: 0,
+          slack_installed: 0,
         },
       }),
     after: /아직 에이전트가 없습니다/,

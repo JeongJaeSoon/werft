@@ -44,7 +44,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 
 /**
  * Where GitHub's App webhooks enter, for the whole installation: one row,
- * absent until an owner saves one or a start carries GITHUB_WEBHOOK_BASE_URL in.
+ * absent until an owner saves one.
  */
 export const githubWebhookSettings = pgTable(
   "github_webhook_settings",
