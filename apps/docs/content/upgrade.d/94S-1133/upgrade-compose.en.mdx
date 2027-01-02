@@ -1,0 +1,24 @@
+#### Release that makes GitHub Packages tokens secrets [#github-packages-토큰을-비밀-값으로-옮긴-릴리스]
+
+The separate feature that held a GitHub Packages token and an allowlist is gone. The token is now a [secret](/agents/secrets#github-packages) like any other key. **The upgrade deletes the saved token and does not move it.** Until you register it again, private npm packages and gems cannot be installed.
+
+**Before you upgrade**, check whether this applies to you. If the answer is 0, there is nothing to do.
+
+```sql
+SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
+```
+
+**After the upgrade**, do these in order.
+
+1. Under **Workspace settings > Runtime > Website access**, remove `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` from "Extra package file addresses". While they are there, they cannot be allowed addresses.
+2. Follow [Use GitHub Packages](/agents/secrets#github-packages) to register the token as a secret, and add the address you use of the two to the allowed addresses, read only. If you use both npm and RubyGems, register the token once for each.
+3. The old guide told you to remove the `@<owner>:registry` line from the repository's `.npmrc`. Put the lines for `.npmrc`, `.yarnrc.yml`, and `Gemfile` from the same page back in the repository.
+
+More that changes:
+
+- There is no list of allowed packages. Every package the token can read can be installed. To narrow it, use the token of an account that can see only those packages.
+- Werft no longer checks the token's scopes or its expiry date. Check on GitHub that it has `read:packages` only.
+- `GITHUB_PACKAGES_API_URL`, `GITHUB_PACKAGES_NPM_URL`, and `GITHUB_PACKAGES_RUBYGEMS_URL` are no longer read. The upgrade goes through with them set, so just remove them. With GitHub Enterprise Server, enter that server's package address as the secret's address. Only `https` works.
+- The `/v1/workspaces/{id}/github-packages` API and the `token` and `allowlist` operations under it are gone.
+
+**If you roll back to `vPREVIOUS`**, the allowlist is still there and the token is not. Enter the token again to install as before. A token entered while rolled back is not deleted by the next upgrade, so delete it on that screen before you upgrade again.

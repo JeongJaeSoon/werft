@@ -36,13 +36,9 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 | `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` | Requests per network to the login/invite/setup/reset token routes, and their window |
 | `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400`s | Token route request counting window |
 | `CLIENT_IP_HEADER` | None (socket peer address) | HTTP header name (alphanumeric, `-`) | Client IP header overwritten by upstream proxy (e.g. `CF-Connecting-IP`) |
-| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | Endpoint to verify GitHub Packages token scopes (`GET /user`) |
-| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | Upstream for `github-npm` route |
-| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | Upstream for `github-rubygems` route |
 | `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. The list of tool versions is fetched from `tool-versions-v1.gz` in the same folder, so put that file of the `tool-version-data` branch beside it. Empty means the default; no value turns it off ([versions known to be malicious](/agents/web-reading#malicious-packages)) |
 
 - **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
-- **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
 - **Receiving address**: an owner sets it in the console under **Workspace settings > Connections > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
 - **Database address**: the scheduler and the reconciler use `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
 - **Object store address**: `AWS_ENDPOINT_URL_S3` is used when `AWS_ENDPOINT_URL` is empty.

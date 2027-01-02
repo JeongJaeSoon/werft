@@ -256,12 +256,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "answer_comment",
   // A session's agent attaching another repository mid-session.
   "attach_repository",
-  // The workspace's GitHub Packages bot token and package allowlist; the
-  // receipt names the token's last four characters, never the value.
+  // Nothing writes these four any more: GitHub Packages had a token, a list
+  // of packages and a route of their own, and the receipts stay.
   "set_github_packages_token",
   "delete_github_packages_token",
   "set_github_packages_allowlist",
-  // One GitHub Packages request through the egress proxy, allowed or refused.
   "fetch_github_package",
   // A public registry download held back because its release is too new.
   "fetch_package",

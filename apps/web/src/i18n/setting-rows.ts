@@ -32,7 +32,6 @@ export const settingRowsKo = {
 
   // No screen sets these; a settings file carries them.
   "setting.github_repository_ceiling.name": "에이전트가 쓸 수 있는 저장소",
-  "setting.github_packages_allowlist.name": "허용한 GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "기다리는 질문이 실행 자리를 비우기까지",
   "setting.parked_request_ttl_sec.name": "실행 자리를 비운 질문의 답변 기한",
@@ -284,7 +283,6 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_slack_text_hidden.name": "Show Slack originals",
 
   "setting.github_repository_ceiling.name": "Repositories agents may use",
-  "setting.github_packages_allowlist.name": "Allowed GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "Before a waiting question frees its run slot",
   "setting.parked_request_ttl_sec.name":
@@ -540,7 +538,6 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_slack_text_hidden.name": "Slack の原文を表示",
 
   "setting.github_repository_ceiling.name": "エージェントが使えるリポジトリ",
-  "setting.github_packages_allowlist.name": "許可した GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "待っている質問が実行枠を空けるまで",
   "setting.parked_request_ttl_sec.name": "実行枠を空けた質問の回答期限",

@@ -8,10 +8,6 @@ import {
   defineSettings,
 } from "../shared/setting-definition.ts";
 import {
-  type GitHubPackagesAllowEntry,
-  githubPackagesAllowlistSchema,
-} from "./github-packages.ts";
-import {
   GITHUB_CEILING_DEFAULT,
   type GitHubCeiling,
   githubCeilingSchema,
@@ -51,37 +47,6 @@ export const GITHUB_SETTINGS = defineSettings({
     move: { file: true },
     // Null reaches none, so any value opens some.
     widens: (ceiling: unknown) => ceiling !== null,
-  },
-  github_packages_allowlist: {
-    ...workspace,
-    schema: githubPackagesAllowlistSchema,
-    default: [] as GitHubPackagesAllowEntry[],
-    applies: "next_call",
-    receipt: "set_github_packages_allowlist",
-    store: { table: "github_packages_settings", columns: ["allowlist"] },
-    refs: {
-      list: "repositories",
-      of: (entries: readonly GitHubPackagesAllowEntry[]) =>
-        entries.flatMap(({ repository_id }) => repository_id ?? []),
-    },
-    inFile: (entries: readonly GitHubPackagesAllowEntry[]) =>
-      entries.filter(({ agent_id }) => agent_id === null),
-    move: { file: true },
-    widens: (entries: readonly GitHubPackagesAllowEntry[]) =>
-      entries.length > 0,
-  },
-  github_packages_token: {
-    ...workspace,
-    // The value is a secret; the row keeps whose it is and when it ends.
-    schema: z.null(),
-    default: null,
-    applies: "next_call",
-    receipt: "set_github_packages_token",
-    store: {
-      table: "github_packages_settings",
-      columns: ["token_login", "token_expires_at"],
-    },
-    move: { file: false, why: "secret" },
   },
   github_oauth_client_secret: {
     ...workspace,

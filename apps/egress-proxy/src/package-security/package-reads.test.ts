@@ -589,18 +589,6 @@ describe("a version known to be malicious, with no wait set", () => {
     expect(text).not.toContain("1.1.0");
   });
 
-  test("a package of the same name on a private registry is not it", async () => {
-    const { get, held, installed } = route(
-      { "/github-npm/evil/-/evil-1.0.0.tgz": FILE },
-      { advisories: [malicious("npm", "evil", "*")] },
-    );
-    expect(await get("/github-npm/evil/-/evil-1.0.0.tgz")).toEqual({
-      status: 200,
-      text: "file",
-    });
-    expect([...held, ...installed]).toEqual([]);
-  });
-
   test("a listing the list names nothing of is relayed as the registry sent it", async () => {
     const { get } = route({
       "/npm/other": { body: "not even a document" },

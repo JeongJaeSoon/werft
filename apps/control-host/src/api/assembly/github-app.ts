@@ -4,7 +4,6 @@ import {
   createPostgresGitHubAppStore,
   createPostgresGitHubInstallationStore,
   createPostgresGitHubOAuthStore,
-  createPostgresGitHubPackagesStore,
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookDeliveryStore,
@@ -16,8 +15,6 @@ import {
   CATALOG_REFRESH_MS,
   createAgentGitHubService,
   createGitHubAppService,
-  createGitHubPackagesService,
-  createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
   createGitHubSettingsService,
 } from "@werft-ai/platform";
@@ -33,17 +30,12 @@ import type { ApiRouter } from "../app.ts";
 import { githubAppApiBaseFrom } from "../github-api-config.ts";
 import { githubCallbackUrl } from "../github-link.ts";
 import {
-  githubPackagesConfigFromEnv,
-  githubPackagesOutbound,
-} from "../github-packages-config.ts";
-import {
   carryOverGitHubWebhookSettings,
   createGitHubWebhookSettingsAdmin,
   githubWebhookUrlFrom,
 } from "../github-webhook-settings.ts";
 import { registerAgentGitHubRoutes } from "../routes/github/agent-github.ts";
 import { registerGitHubAppRoutes } from "../routes/github/github-app.ts";
-import { registerGitHubPackagesRoutes } from "../routes/github/github-packages.ts";
 import { registerGitHubRepositoryRoutes } from "../routes/github/github-repositories.ts";
 import { registerGitHubSettingsRoutes } from "../routes/github/github-settings.ts";
 import { registerGitHubWebhookSettingsRoutes } from "../routes/github/github-webhook-settings.ts";
@@ -181,17 +173,6 @@ export function wireGitHubApp(
     directory: githubAppDirectory,
     installations: githubInstallations,
   });
-  const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
-  const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
-  const githubPackages = createGitHubPackagesService({
-    authorization,
-    store: githubPackagesStore,
-    verifier: createGitHubPackagesTokenVerifier({
-      apiBase: githubPackagesConfig.apiBase,
-      http: githubPackagesOutbound(githubPackagesConfig.apiBase),
-    }),
-    secretsOn: true,
-  });
   const agentGitHub = createAgentGitHubService({
     authorization,
     agents: agentStore,
@@ -219,9 +200,6 @@ export function wireGitHubApp(
     githubOAuth,
     githubCallback,
     githubSettings,
-    githubPackagesConfig,
-    githubPackagesStore,
-    githubPackages,
     agentGitHub,
   };
 }
@@ -235,14 +213,12 @@ export function githubAppRoutes(
     logger,
     githubRepositories,
     githubSettings,
-    githubPackages,
     agentGitHub,
     githubWebhookSettingsAdmin,
   } = parts;
   registerGitHubAppRoutes(router, githubApps, logger);
   registerGitHubRepositoryRoutes(router, githubRepositories);
   registerGitHubSettingsRoutes(router, githubSettings);
-  registerGitHubPackagesRoutes(router, githubPackages);
   registerAgentGitHubRoutes(router, agentGitHub);
   registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
 }

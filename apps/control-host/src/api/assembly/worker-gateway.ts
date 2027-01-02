@@ -103,8 +103,6 @@ export function wireWorkerGateway(
     werftMcpGrantKey,
     werftMcp,
     installationConfig,
-    githubPackagesStore,
-    githubPackagesConfig,
     achievements,
     judgeConnections,
     catalogRegistry,
@@ -209,10 +207,6 @@ export function wireWorkerGateway(
     packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
     packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
     recordEgressAccess: (access) => recordEgressAccess(db, access),
-    githubPackages: {
-      store: githubPackagesStore,
-      upstreams: githubPackagesConfig.upstreams,
-    },
     judgments: {
       store: achievements.egress,
       upstream: judgeConnections.upstream,

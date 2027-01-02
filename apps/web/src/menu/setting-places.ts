@@ -225,8 +225,6 @@ export const OFF_SCREEN: Readonly<
   daily_cost_limit_usd: "unused",
   idle_pause_minutes: "unused",
   github_repository_ceiling: "operator",
-  github_packages_allowlist: "operator",
-  github_packages_token: "operator",
   pending_request_park_after_sec: "operator",
   parked_request_ttl_sec: "operator",
   slack_events_global_per_minute: "operator",

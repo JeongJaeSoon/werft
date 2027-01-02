@@ -42,7 +42,6 @@ import { skillRepositoriesApi } from "./extensions/skills/skill-repositories.ts"
 import { skillsApi } from "./extensions/skills/skills.ts";
 import { agentGithubApi } from "./github/agent-github.ts";
 import { githubAppApi } from "./github/github-app.ts";
-import { githubPackagesApi } from "./github/github-packages.ts";
 import { githubRepositoriesApi } from "./github/github-repositories.ts";
 import { githubSettingsApi } from "./github/github-settings.ts";
 import { githubWebhookApi } from "./github/github-webhook.ts";
@@ -134,7 +133,6 @@ export const API = {
   ...slackAppApprovalsApi,
   ...slackAppsApi,
   ...slackSystemAppApi,
-  ...githubPackagesApi,
   ...loginProvidersApi,
   ...loginDirectoriesApi,
   ...loginSettingsApi,

@@ -2,7 +2,6 @@
 // why an entry is left out.
 import type {
   EgressEntryMethod,
-  GitHubPackagesAllowEntry,
   RepositoryCeiling,
   SettingsPlan,
   SettingsTodoItem,
@@ -115,15 +114,6 @@ function otherText(t: Translate, id: SettingId, value: unknown): string {
         ].join(", ") || t("limits.none")
       );
     }
-    case "github_packages_allowlist":
-      return (
-        (value as GitHubPackagesAllowEntry[])
-          .map(
-            ({ registry, owner, name, repository_id }) =>
-              `${registry} ${owner}/${name}${repository_id === null ? "" : ` (${repository_id})`}`,
-          )
-          .join(", ") || t("limits.none")
-      );
     default:
       return "—";
   }

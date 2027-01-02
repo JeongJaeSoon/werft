@@ -113,8 +113,7 @@ async function npmPackage(name: string, tarball: string): Promise<void> {
   );
   expect((await run(["tar", "czf", "p.tgz", "package"], root)).code).toBe(0);
   const body = await bytes(join(root, "p.tgz"));
-  const scoped = name.startsWith("@");
-  files[`/${scoped ? "github-npm" : "npm"}/${name}`] = {
+  files[`/npm/${name}`] = {
     type: "application/json",
     body: JSON.stringify({
       name,
@@ -131,7 +130,6 @@ async function npmPackage(name: string, tarball: string): Promise<void> {
       },
     }),
   };
-  // The proxy hands GitHub's `/download/` paths on the npm route to GitHub.
   files[`/npm${new URL(tarball).pathname}`] = { body };
 }
 
@@ -165,10 +163,7 @@ beforeAll(async () => {
   });
   relay = new CredentialRelay(`http://127.0.0.1:${proxy.port}`);
   origin = relay.packagesOriginFor(TOKEN);
-  await writePackageManagerConfig(home, origin, {
-    npm: ["acme"],
-    rubygems: ["acme"],
-  });
+  await writePackageManagerConfig(home, origin);
 });
 
 afterAll(async () => {
@@ -192,14 +187,10 @@ describe("npm registries through the worker's relay", () => {
       "relay-public",
       "https://registry.npmjs.org/relay-public/-/relay-public-1.0.0.tgz",
     );
-    await npmPackage(
-      "@acme/relay-private",
-      "https://npm.pkg.github.com/download/@acme/relay-private/1.0.0/abc",
-    );
   });
 
   test.skipIf(missing("npm"))(
-    "npm installs a public package and a GitHub Packages one, and its lockfile names no relay address",
+    "npm installs a public package, and its lockfile names no relay address",
     async () => {
       const app = await folder("npm-app");
       await writeFile(join(app, "package.json"), '{"name":"app"}');
@@ -211,21 +202,15 @@ describe("npm registries through the worker's relay", () => {
           "--no-fund",
           "--no-update-notifier",
           "relay-public",
-          "@acme/relay-private",
         ],
         app,
       );
       expect({ code, output }).toMatchObject({ code: 0 });
-      for (const name of ["relay-public", "@acme/relay-private"]) {
-        expect(
-          JSON.parse(
-            await readFile(
-              join(app, "node_modules", name, "package.json"),
-              "utf8",
-            ),
-          ),
-        ).toEqual({ name, version: "1.0.0" });
-      }
+      expect(
+        await Bun.file(
+          join(app, "node_modules/relay-public/package.json"),
+        ).json(),
+      ).toEqual({ name: "relay-public", version: "1.0.0" });
       expect(
         await readFile(join(app, "package-lock.json"), "utf8"),
       ).not.toMatch(/127\.0\.0\.1/);
@@ -480,39 +465,34 @@ test("the checksum database Go is given answers through the worker's relay", asy
 });
 
 test.skipIf(missing("bundle"))(
-  "Bundler installs a public gem and a GitHub Packages one through the worker's relay",
+  "Bundler installs a public gem through the worker's relay",
   async () => {
-    for (const [name, base] of [
-      ["relay_public", "/rubygems"],
-      ["relay_private", "/github-rubygems/acme"],
-    ] as const) {
-      const root = await folder(`gem-${name}`);
-      await writeFile(
-        join(root, "g.gemspec"),
-        `Gem::Specification.new { |s| s.name = "${name}"; s.version = "1.0.0"; s.summary = "x"; s.authors = ["x"] }`,
-      );
-      const built = await run(["gem", "build", "g.gemspec"], root);
-      expect(built).toMatchObject({ code: 0 });
-      const gem = await bytes(join(root, `${name}-1.0.0.gem`));
-      const md5 = (text: string) =>
-        createHash("md5").update(text).digest("hex");
-      // Bundler checks an index file against its ETag, as rubygems.org sends it.
-      const index = (body: string) => ({
-        type: "text/plain",
-        body,
-        headers: { etag: `"${md5(body)}"` },
-      });
-      const info = `---\n1.0.0 |checksum:${createHash("sha256").update(gem).digest("hex")}\n`;
-      files[`${base}/versions`] = index(
-        `created_at: 2026-01-01T00:00:00Z\n---\n${name} 1.0.0 ${md5(info)}\n`,
-      );
-      files[`${base}/info/${name}`] = index(info);
-      files[`${base}/gems/${name}-1.0.0.gem`] = { body: gem };
-    }
+    const name = "relay_public";
+    const root = await folder(`gem-${name}`);
+    await writeFile(
+      join(root, "g.gemspec"),
+      `Gem::Specification.new { |s| s.name = "${name}"; s.version = "1.0.0"; s.summary = "x"; s.authors = ["x"] }`,
+    );
+    const built = await run(["gem", "build", "g.gemspec"], root);
+    expect(built).toMatchObject({ code: 0 });
+    const gem = await bytes(join(root, `${name}-1.0.0.gem`));
+    const md5 = (text: string) => createHash("md5").update(text).digest("hex");
+    // Bundler checks an index file against its ETag, as rubygems.org sends it.
+    const index = (body: string) => ({
+      type: "text/plain",
+      body,
+      headers: { etag: `"${md5(body)}"` },
+    });
+    const info = `---\n1.0.0 |checksum:${createHash("sha256").update(gem).digest("hex")}\n`;
+    files["/rubygems/versions"] = index(
+      `created_at: 2026-01-01T00:00:00Z\n---\n${name} 1.0.0 ${md5(info)}\n`,
+    );
+    files[`/rubygems/info/${name}`] = index(info);
+    files[`/rubygems/gems/${name}-1.0.0.gem`] = { body: gem };
     const app = await folder("bundle-app");
     await writeFile(
       join(app, "Gemfile"),
-      'source "https://rubygems.org"\ngem "relay_public"\nsource("https://rubygems.pkg.github.com/acme") { gem "relay_private" }\n',
+      'source "https://rubygems.org"\ngem "relay_public"\n',
     );
     const { code, output } = await run(["bundle", "install"], app, {
       BUNDLE_PATH: join(app, "vendor"),
@@ -520,9 +500,6 @@ test.skipIf(missing("bundle"))(
     expect({ code, output }).toMatchObject({ code: 0 });
     const asked = registry.requests.map(({ path }) => path);
     expect(asked).toContain("/rubygems/gems/relay_public-1.0.0.gem");
-    expect(asked).toContain(
-      "/github-rubygems/acme/gems/relay_private-1.0.0.gem",
-    );
     expect(await readFile(join(app, "Gemfile.lock"), "utf8")).not.toMatch(
       /127\.0\.0\.1/,
     );

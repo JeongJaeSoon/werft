@@ -4,7 +4,6 @@ import {
   type GitHubAppRole,
   type GitHubCeiling,
   type GitHubFeatures,
-  type GitHubPackagesAllowEntry,
   type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
 import {
@@ -324,14 +323,15 @@ export const catalogRepositoryGitHubApps = pgTable(
   ],
 );
 
-// The GitHub Packages bot token's facts (the value is in `secret_values`)
-// and the packages sessions may fetch with it. No row reads as no token and
-// an empty allowlist.
+/**
+ * Retired: v0.10.0 still reads it. A GitHub Packages token is a secret like
+ * any other now, and the value this told of is gone from `secret_values`.
+ */
 export const githubPackagesSettings = pgTable("github_packages_settings", {
   workspaceId: uuid("workspace_id")
     .primaryKey()
     .references(() => workspaces.id),
-  allowlist: jsonb().$type<GitHubPackagesAllowEntry[]>().notNull(),
+  allowlist: jsonb().notNull(),
   tokenLogin: text("token_login"),
   tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
   revision: integer().notNull().default(1),

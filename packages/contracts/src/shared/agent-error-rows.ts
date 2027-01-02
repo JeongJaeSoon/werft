@@ -406,18 +406,6 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["retry_later"],
     actor: "werft",
   }),
-  GITHUB_PACKAGE_REFUSED: told("forbidden", {
-    type: "werft_setting",
-    message: "Werft did not ask GitHub's package registry: {why}.",
-    next: ["ask_person"],
-    who: "workspace_owner",
-    where: "workspace_github",
-    actor: "werft",
-  }),
-  GITHUB_PACKAGE_UNCLEAR: fixable(
-    "invalid_request",
-    "Werft did not ask GitHub's package registry: which package this path reads could not be told.",
-  ),
   GITHUB_SETTINGS_UNSUPPORTED: told("unavailable", {
     type: "werft_server_setting",
     message:

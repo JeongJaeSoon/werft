@@ -15,7 +15,6 @@ import {
   VALUES,
 } from "@werft-ai/contracts/setting-value";
 import {
-  githubPackagesSettings,
   githubWebhookSettings,
   githubWorkspaceSettings,
   loginSettings,
@@ -66,7 +65,6 @@ describe("every stored setting has one definition", () => {
     "emergency_admin_user_id",
   ]);
   const TABLES: PgTable[] = [
-    githubPackagesSettings,
     githubWebhookSettings,
     githubWorkspaceSettings,
     loginSettings,

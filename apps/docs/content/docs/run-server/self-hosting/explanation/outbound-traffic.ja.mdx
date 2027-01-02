@@ -70,7 +70,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | --- | --- | --- | --- |
 | 公開パッケージ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` | 新しい設置ではオン、以前の版から上げた設置ではオフ | エージェントの**外部サイトへのアクセス**で「パッケージのダウンロード」をオフにします |
 | リポジトリに書かれた[ツールのバージョン](/sessions/repository-config#tool-versions) | `nodejs.org`、`github.com` とそこから転送される `release-assets.githubusercontent.com`、`proxy.golang.org` から転送される `storage.googleapis.com`。これらのアドレスのほかのものは取得できず、Werft のツールバージョン一覧にあるファイルと、Go のミラーが転送する Go のファイルだけを取得します | 公開パッケージと同じ | 公開パッケージと一緒にオフになります |
-| GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | token か許可リストを削除します |
+| GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | [シークレット](/agents/secrets#github-packages)を削除します |
 | コンテナイメージ | `ghcr.io`、Compose の PostgreSQL は Docker Hub | オン | 社内ミラーに変えます |
 
 イメージはノードが直接取得するので、egress proxy を通りません。公開パッケージの新しいバージョンは、公開から [`7` 日たつと](/agents/web-reading#package-wait)取得できます。

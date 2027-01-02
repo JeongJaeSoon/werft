@@ -231,8 +231,7 @@ const authorizeRequestSchema = z.union([
       token: tokenSchema,
       purpose: z.literal("packages"),
       registry: z.enum(PACKAGE_REGISTRY_NAMES),
-      // Path and query below the registry; a GitHub Packages registry is
-      // judged on it, and a proxy from before them sends none.
+      // Path and query below the registry; nothing is judged on it.
       path: z.string().startsWith("/").max(4096).optional(),
       regrant: z.literal(true).optional(),
     })
@@ -564,7 +563,6 @@ export function createEgressAuthorizer(
             return deps.gateway
               .authorizePackagesEgress({
                 ...body,
-                exchangeId: exchangeIdOf(request),
                 toolFiles: proxyKeepsTo(request, TOOL_FILES),
                 registeredPublicDeny: proxyKeepsTo(
                   request,

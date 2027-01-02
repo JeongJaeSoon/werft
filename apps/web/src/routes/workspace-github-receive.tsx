@@ -49,6 +49,35 @@ const SECRET = /^[\x21-\x7e]{20,256}$/;
 export const receivesLate = (app: GitHubApp | undefined): boolean =>
   app?.webhook?.url != null && !app.webhook.secret_set;
 
+/** Says so on the App's row, and opens the dialog. */
+export function LateNote({
+  app,
+  name,
+  onOpen,
+}: {
+  readonly app: GitHubApp | undefined;
+  readonly name: string;
+  readonly onOpen: (opener: HTMLElement) => void;
+}) {
+  const { t } = useI18n();
+  if (!receivesLate(app)) return null;
+  return (
+    <Text variant="meta">
+      {t("github.receive.late")}{" "}
+      <Button
+        type="button"
+        variant="link"
+        className="h-auto p-0 text-[length:inherit]"
+        aria-haspopup="dialog"
+        aria-label={t("github.receive.turnOnFor", { name })}
+        onClick={(event) => onOpen(event.currentTarget)}
+      >
+        {t("github.receive.turnOn")}
+      </Button>
+    </Text>
+  );
+}
+
 /**
  * Has GitHub send an App's events here at once: Werft makes the webhook
  * secret and sets it on GitHub, or an owner enters the one GitHub has. An App

@@ -165,7 +165,6 @@ import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
 import { registerGitHubAppRoutes } from "./routes/github/github-app.ts";
-import { registerGitHubPackagesRoutes } from "./routes/github/github-packages.ts";
 import { registerGitHubRepositoryRoutes } from "./routes/github/github-repositories.ts";
 import { registerGitHubSettingsRoutes } from "./routes/github/github-settings.ts";
 import { registerGitHubWebhookRoutes } from "./routes/github/github-webhook.ts";
@@ -462,10 +461,6 @@ function apiApp() {
       registerGitHubAppRoutes(router, {} as GitHubAppService);
       registerGitHubRepositoryRoutes(router, {} as GitHubRepositoryService);
       registerGitHubSettingsRoutes(router, {} as GitHubSettingsService);
-      registerGitHubPackagesRoutes(
-        router,
-        {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
-      );
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
       registerAgentWorkspaceMcpRoutes(
         router,

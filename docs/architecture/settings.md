@@ -86,8 +86,6 @@
 | `memory_ceiling` | 하나 고르기 | `off`, `read_only`, `read_write` | `memory_workspace_settings` | `workspace.manage` | `next_turn` | `set_memory_ceiling` | ○ |
 | `github_ceiling` | 묶음 |  | `github_workspace_settings` | `workspace.manage` | `next_call` | `set_github_ceiling` | ○ |
 | `github_repository_ceiling` | 자기 화면 |  | `github_workspace_settings` | `workspace.manage` | `next_call` | `set_github_ceiling` | ○ |
-| `github_packages_allowlist` | 여러 줄 | 200줄까지 | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_allowlist` | ○ |
-| `github_packages_token` | 비밀 값 |  | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_token` | × `secret` |
 | `github_oauth_client_secret` | 비밀 값 |  | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `secret` |
 | `github_user_link_app` | 자기 화면 |  | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `this_installation` |
 | `github_webhook_address` | 주소 |  | `github_webhook_settings` | `installation.settings.manage` | `now` | `update_github_webhook_settings` | × `this_installation` |

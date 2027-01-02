@@ -335,14 +335,14 @@ export function createWorkerHost(
         signal,
         files: instructionFiles,
       }),
-    packageManagers: async (token, github, privateModules) => {
+    packageManagers: async (token, privateModules, githubNpm) => {
       const origin = credentialRelay.packagesOriginFor(token);
       packagesOrigin = origin;
       await writePackageManagerConfig(
         config.runtime.home,
         origin,
-        github,
         privateModules,
+        githubNpm,
       );
       await (await uv).write(origin);
       return packageManagerVariables(config.runtime.home, origin);

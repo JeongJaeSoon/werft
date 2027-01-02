@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 import {
   GITHUB_CEILING_DEFAULT,
   GITHUB_SETTINGS,
   type GitHubCeiling,
-  type GitHubPackagesAllowEntry,
   type RepositoryCeiling,
 } from "@werft-ai/contracts";
 import {
@@ -19,14 +17,9 @@ import {
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { requestAuditOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  catalogRepositories,
-  githubPackagesSettings,
-  githubWorkspaceSettings,
-} from "../schema.ts";
+import { catalogRepositories, githubWorkspaceSettings } from "../schema.ts";
 import { sealedLast4 } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { createPostgresGitHubPackagesStore } from "./github-packages.ts";
 import { createPostgresGitHubSettingsStore } from "./github-settings.ts";
 
 // The repository list as the settings file moves it, and every write of its
@@ -200,7 +193,6 @@ export const repositoriesSection: SettingListSection<Database> = {
 
 const FEATURES: string = GITHUB_SETTINGS.github_ceiling.id;
 const REPOSITORIES: string = GITHUB_SETTINGS.github_repository_ceiling.id;
-const PACKAGES: string = GITHUB_SETTINGS.github_packages_allowlist.id;
 
 const ceilingRow = async (tx: Database, workspaceId: string) =>
   (
@@ -250,39 +242,5 @@ export const githubCeilingSection: SettingValueSection<Database> = {
     });
     if (saved.outcome !== "stored") throw settingsStale();
     return [audit.receiptId];
-  },
-};
-
-const packagesRow = async (tx: Database, workspaceId: string) =>
-  (
-    await tx
-      .select({
-        allowlist: githubPackagesSettings.allowlist,
-        revision: githubPackagesSettings.revision,
-      })
-      .from(githubPackagesSettings)
-      .where(eq(githubPackagesSettings.workspaceId, workspaceId))
-  )[0];
-
-export const githubPackagesSection: SettingValueSection<Database> = {
-  values: [PACKAGES],
-  async read(tx, workspaceId) {
-    const row = await packagesRow(tx, workspaceId);
-    return new Map(row === undefined ? [] : [[PACKAGES, row.allowlist]]);
-  },
-  async write(tx, { principal, workspaceId }, values) {
-    const receiptId = randomUUID();
-    // The token is not touched, so no key opens it.
-    const saved = await createPostgresGitHubPackagesStore(
-      tx,
-      null,
-    ).putAllowlist({
-      workspaceId,
-      allowlist: values.get(PACKAGES) as GitHubPackagesAllowEntry[],
-      revision: (await packagesRow(tx, workspaceId))?.revision ?? 0,
-      audit: { principal, receiptId },
-    });
-    if (saved.outcome !== "stored") throw settingsStale();
-    return [receiptId];
   },
 };

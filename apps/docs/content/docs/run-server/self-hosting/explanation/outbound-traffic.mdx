@@ -70,7 +70,7 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 | --- | --- | --- | --- |
 | 공개 패키지 | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org` | 새 설치에서 켜짐, 앞선 판에서 올린 설치에서 꺼짐 | 에이전트의 **외부 사이트 접속**에서 "패키지 다운로드"를 끈다 |
 | 저장소에 적힌 [도구 버전](/sessions/repository-config#tool-versions) | `nodejs.org`, `github.com`과 거기서 넘겨 주는 `release-assets.githubusercontent.com`, `proxy.golang.org`가 넘겨 주는 `storage.googleapis.com`. 이 주소들의 다른 것은 받을 수 없고, Werft의 도구 버전 목록에 있는 파일과 Go 미러가 넘긴 Go 파일만 받는다 | 공개 패키지와 같음 | 공개 패키지와 함께 꺼진다 |
-| GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | 꺼짐 | token이나 허용 목록을 지운다 |
+| GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | 꺼짐 | [비밀 값](/agents/secrets#github-packages)을 삭제한다 |
 | 컨테이너 이미지 | `ghcr.io`, Compose의 PostgreSQL은 Docker Hub | 켜짐 | 사내 미러로 바꾼다 |
 
 이미지는 노드가 직접 받으므로 egress proxy를 지나지 않는다. 공개 패키지의 새 버전은 나온 지 [`7`일이 지나야](/agents/web-reading#package-wait) 받는다.

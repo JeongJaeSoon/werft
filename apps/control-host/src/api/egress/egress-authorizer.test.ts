@@ -2059,20 +2059,19 @@ describe("egress authorizer: where a redirect or an LFS object is followed", () 
   const REPOSITORY = { token: "t", purpose: "repository" };
   const KEEPS = "registered-upstream-routes,registered-redirects";
 
-  test("a packages question is passed on with the proxy's id for the exchange asking", async () => {
+  test("a packages question is passed on with whether the proxy keeps to the tools' files", async () => {
     const asked: unknown[] = [];
     following(undefined, async (...request: unknown[]) => {
       asked.push(...request);
       return granted();
     });
-    const exchangeId = crypto.randomUUID();
-    await ask(PACKAGES, { headers: { "x-werft-exchange-id": exchangeId } });
+    await ask(PACKAGES);
     await ask(
       { ...PACKAGES, registry: "tools-github" },
       { headers: { [EGRESS_FEATURES_HEADER]: "tool-files" } },
     );
     expect(asked).toMatchObject([
-      { registry: "npm", exchangeId, toolFiles: false },
+      { registry: "npm", toolFiles: false },
       { registry: "tools-github", toolFiles: true },
     ]);
   });

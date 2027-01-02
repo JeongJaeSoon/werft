@@ -68,8 +68,6 @@ export type SettingShape = Common & {
   store: SettingStore;
   /** The list whose entries the value names, and which ones it names. */
   refs?: { list: string; of: (value: never) => readonly string[] };
-  /** What of the value a file carries, when some of it names people or agents. */
-  inFile?: (value: never) => unknown;
   /**
    * Whether taking this value lets agents reach more outside with nothing
    * more for a person to do. An import says so on the setting's line.

@@ -103,7 +103,11 @@ import {
   NewKeyDialog,
 } from "./workspace-github-app-dialogs.tsx";
 import { githubNavigation } from "./workspace-github-new-app.tsx";
-import { ReceiveDialog, receivesLate } from "./workspace-github-receive.tsx";
+import {
+  LateNote,
+  ReceiveDialog,
+  receivesLate,
+} from "./workspace-github-receive.tsx";
 import {
   defaultInstallation,
   installationRequired,
@@ -741,23 +745,7 @@ function AppRow({
                 />
               </span>
             </Text>
-            {receivesLate(keyLine) ? (
-              <Text variant="meta">
-                {t("github.receive.late")}{" "}
-                <Button
-                  type="button"
-                  variant="link"
-                  className="h-auto p-0 text-[length:inherit]"
-                  aria-haspopup="dialog"
-                  aria-label={t("github.receive.turnOnFor", {
-                    name: connection.name,
-                  })}
-                  onClick={(event) => onReceive(event.currentTarget)}
-                >
-                  {t("github.receive.turnOn")}
-                </Button>
-              </Text>
-            ) : null}
+            <LateNote app={keyLine} name={connection.name} onOpen={onReceive} />
           </div>
           <AppNotes
             connection={connection}

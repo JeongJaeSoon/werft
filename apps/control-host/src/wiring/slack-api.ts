@@ -362,17 +362,13 @@ export function wireSlackSessionPlace(
 }
 
 /**
- * Why an attempt may not clone, fetch or read GitHub's packages. One bringing
- * a session's folder back may clone and fetch, of the repositories the session
- * holds and may still reach: its channel's switches alone do not count then.
+ * Why an attempt may not clone or fetch. One bringing a session's folder back
+ * may, of the repositories the session holds and may still reach: its
+ * channel's switches alone do not count then.
  */
 export const attemptToolsRefusal =
   (db: Database, tools: SessionToolsGate) =>
-  async (
-    attempt: { sessionId: string; attemptId: string },
-    asks: "repository" | "packages",
-  ) =>
-    asks === "repository" &&
+  async (attempt: { sessionId: string; attemptId: string }) =>
     (await createPostgresSessionToolsStore(db).attemptRestores(attempt))
       ? null
       : (await tools({ sessionId: attempt.sessionId })).refused;

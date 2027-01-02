@@ -70,7 +70,7 @@ With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If
 | --- | --- | --- | --- |
 | Public packages | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org` | On for new installs, off for installs upgraded from an earlier version | Turn off "Package downloads" under the agent's **Website access** |
 | [Tool versions](/sessions/repository-config#tool-versions) a repository names | `nodejs.org`, `github.com` and `release-assets.githubusercontent.com` it redirects to, `storage.googleapis.com` that `proxy.golang.org` redirects to. Nothing else at these addresses can be fetched: only the files on Werft's list of tool versions, and the Go files its mirror redirects to | Same as public packages | Turned off together with public packages |
-| GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the token or the allow list |
+| GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the [secret](/agents/secrets#github-packages) |
 | Container images | `ghcr.io`; Docker Hub for PostgreSQL on Compose | On | Change to an internal mirror |
 
 Nodes download images directly, so images do not go through the egress proxy. New versions of public packages are downloaded only once they are [`7` days old](/agents/web-reading#package-wait).
