@@ -41,24 +41,28 @@ export const lockOutputRetention = (tx: Database, workspaceId: string) =>
  * without one yet. Only where the workspace has had a period ever since: its
  * receipts say so, and the minute before the checkpoint counts as since, for
  * a choice not committed yet when it was taken. Any doubt leaves them out.
+ * The receipts are read once however many objects there are, and not at all
+ * where there is none: MATERIALIZED keeps that read behind the objects found.
  */
 const collectedWhileWaiting = (sessionId: string, workspaceId: string) => sql`
-  SELECT DISTINCT n.key FROM named n JOIN approval_checkpoints a
-    ON a.manifest_ref = regexp_replace(n.key, 'outputs/[^/]+$', 'manifest.json')
-  WHERE a.session_id = ${sessionId}::uuid AND a.promoted_at IS NOT NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM checkpoint_output_expiries e
-      WHERE e.session_id = a.session_id AND e.object_key = n.key
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM receipts r
-      WHERE r.owner_id = ${workspaceId} AND r.operation = 'set_output_retention'
-        AND r.created_at > a.created_at - interval '1 minute'
-        AND 'null'::jsonb IN (
-          coalesce(r.result -> 'output_retention_days_before', 'null'),
-          coalesce(r.result -> 'output_retention_days_after', 'null')
-        )
-    )`;
+  WITH found AS MATERIALIZED (
+    SELECT n.key, a.created_at FROM named n JOIN approval_checkpoints a
+      ON a.manifest_ref = regexp_replace(n.key, 'outputs/[^/]+$', 'manifest.json')
+    WHERE a.session_id = ${sessionId}::uuid AND a.promoted_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM checkpoint_output_expiries e
+        WHERE e.session_id = a.session_id AND e.object_key = n.key
+      )
+  )
+  SELECT DISTINCT key FROM found
+  WHERE created_at - interval '1 minute' >= coalesce((
+    SELECT max(r.created_at) FROM receipts r
+    WHERE r.owner_id = ${workspaceId} AND r.operation = 'set_output_retention'
+      AND 'null'::jsonb IN (
+        coalesce(r.result -> 'output_retention_days_before', 'null'),
+        coalesce(r.result -> 'output_retention_days_after', 'null')
+      )
+  ), '-infinity')`;
 
 /**
  * Gives the outputs a checkpoint collected their ends, by the period the
