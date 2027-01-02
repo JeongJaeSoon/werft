@@ -377,6 +377,33 @@ describe("under a finger", () => {
     await page.context().close();
   });
 
+  test.each([
+    [390, 44],
+    [820, 44],
+    [1440, 37],
+  ])("at %i a screen's tabs stand %i tall", async (width, height) => {
+    const seen = await Promise.all(
+      [
+        `/agents/${AGENT}?tab=network`,
+        "/settings/workspace/permissions?tab=roles",
+        "/settings/workspace/network-access",
+        `/dm/${AGENT}`,
+      ].map(async (path) => {
+        const page = await open(path, width);
+        const heights = await page
+          .locator(
+            '[data-slot=link-tab]:visible, [data-variant="line"] > [role=tab]:visible',
+          )
+          .evaluateAll((tabs) => [
+            ...new Set(tabs.map((tab) => tab.getBoundingClientRect().height)),
+          ]);
+        await page.context().close();
+        return [path, heights];
+      }),
+    );
+    expect(seen).toEqual(seen.map(([path]) => [path, [height]]));
+  });
+
   test.each([390, 820])(
     "at %i a press anywhere in what is drawn is its own",
     async (width) => {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { agentListItem } from "../test-support/fake-agents.ts";
-import { apiError, json, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
@@ -313,6 +313,21 @@ describe("one's own memory beside the conversation", () => {
       "예전에 적은 것",
     );
   });
+
+  test.each(["owner", "member"] as const)(
+    "the ⋯ menu leads the %s to the files about them, and to no one else's",
+    async (role) => {
+      renderAt(
+        AT,
+        world({ "GET /v1/auth/me": () => json(200, me(undefined, role)) }),
+      );
+      const { panel } = await memoryTab();
+      expect(
+        await panel.findByRole("button", { name: /맡은 서비스/ }),
+      ).toBeTruthy();
+      expect(panel.queryAllByText("배포할 수 있는 시간")).toHaveLength(0);
+    },
+  );
 
   test("who manages the agent finds files without a folder on its page, not here", async () => {
     const { api } = renderAt(
