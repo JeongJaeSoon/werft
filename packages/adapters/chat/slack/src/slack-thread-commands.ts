@@ -313,19 +313,21 @@ async function statusOf(
     );
     rest.push(...hiddenLines(turn));
   }
-  // "" with no console: no link.
-  const linkUrl = sessionUrl(
-    deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
-    work.sessionId,
-  );
   return [
     {
       ...first,
       ...(detail.state === undefined ? {} : { state: detail.state }),
-      ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
+      ...sessionLink(deps.connectUrl, work.sessionId),
     },
     ...rest,
   ];
+}
+
+/** A notice's link to the session; none with no console, which `""` is. */
+function sessionLink(connectUrl: string, sessionId: string) {
+  const origin = connectUrl === "" ? null : new URL(connectUrl).origin;
+  const link_url = sessionUrl(origin, sessionId);
+  return link_url === undefined ? {} : { link_url };
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
@@ -748,6 +750,7 @@ export async function runThreadCommand(
 export type MentionContinueDeps = {
   sessionLinks: Pick<SessionLinkStore, "cutOffTurn">;
   sessions: Pick<SessionService, "continueTurn">;
+  connectUrl: string;
   logger: SlackInboxLogger;
 };
 
@@ -768,20 +771,26 @@ export async function continueOnMention(
     message: string;
   },
 ): Promise<void> {
-  const went =
+  const sessionId =
     asked.message === "" &&
     // A post that brought something is no bare mention.
     asked.event.attachments === undefined &&
     route &&
-    route.link !== null &&
-    route.sessionId !== null
-      ? await continueCutTurn(deps, {
-          caller: slackCallerOf(asked.decision, asked.requestId),
-          sessionId: route.sessionId,
-          ids: asked.ids,
-        })
+    route.link !== null
+      ? route.sessionId
       : null;
-  if (went !== null && went !== "continued" && went !== "superseded") {
+  const went =
+    sessionId === null
+      ? null
+      : await continueCutTurn(deps, {
+          caller: slackCallerOf(asked.decision, asked.requestId),
+          sessionId,
+          ids: asked.ids,
+        });
+  if (went === "continueNotNow" && sessionId !== null) {
+    const link = sessionLink(deps.connectUrl, sessionId);
+    await asked.notice("failed", { message: went, ...link });
+  } else if (went !== null && went !== "continued" && went !== "superseded") {
     await asked.notice("failed", { message: went });
   }
   deps.logger.info(

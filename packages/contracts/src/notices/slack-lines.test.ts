@@ -56,6 +56,8 @@ const ENDS = {
 /** Korean in the casual polite form; "해 주세요" and "할까요?" are not it. */
 const CASUAL = /(?<![가-힣]*(?:세|까|필|중|주))(?<=[가-힣])요(?![가-힣])/;
 
+const casual = ({ ko }: { ko: string }) => CASUAL.test(ko);
+
 const casesOf = (said: LineSaid | { of: Record<string, LineSaid> }) =>
   "of" in said ? Object.values(said.of) : [said];
 
@@ -112,7 +114,12 @@ function faultsOf(key: string, line: LineDefinition): string[] {
           faults.push(`${name}: ${locale} is too long`);
         }
       }
-      if (sentences.some(({ ko }) => CASUAL.test(ko))) {
+      // The line that is its link is no sentence of its own.
+      const { link } = one;
+      if (link && LOCALES.some((at) => !/\[[^[\]]+\]/.test(link[at]))) {
+        faults.push(`${name}: its link line has no words to press`);
+      }
+      if ([...sentences, ...(link ? [link] : [])].some(casual)) {
         faults.push(`${name}: casual Korean`);
       }
     }
@@ -207,6 +214,15 @@ describe("the standard of a line", () => {
         says: { added: { done: words("{name} 일이 끝났습니다.") } },
       }),
       "added: en fills in something else",
+    ],
+    [
+      "a link line with nothing to press",
+      result({
+        ...fine,
+        on: "turn.failed",
+        says: { added: { done: SAID, link: words("웹에서 보기") } },
+      }),
+      "added: its link line has no words to press",
     ],
     [
       "a language left empty",

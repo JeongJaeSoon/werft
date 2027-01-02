@@ -137,6 +137,7 @@ type OneSaid = {
   emptied?: Emptied;
   everyone?: string;
   until?: Until;
+  link?: NoticeText;
 };
 type Named = { of: Readonly<Record<string, LineSaid>>; until?: Until };
 
@@ -313,6 +314,23 @@ export const slackLineSentences = <N extends SlackWordedName>(
   name: N,
   ...of: SlackSaidOf<N>
 ): NoticeText[] => lineSentences(saidOf(name, of[0]));
+
+/** The line that is its link, its `[bracketed]` words still in brackets; null for one with none. */
+export function slackLineLink(
+  name: SlackNoticeName,
+  of?: string,
+): NoticeText | null {
+  const { said } = entryNamed(name);
+  if (said === null) return null;
+  const one = "of" in said && of === undefined ? firstOf(said.of) : said;
+  return ("of" in one ? saidOf(name, of) : one).link ?? null;
+}
+
+/** `[bracketed]` words as the link they are; as plain words where there is none. */
+export const linkedWords = (text: string, url: string | null): string =>
+  text.replace(/\[([^\]]+)\]/g, (_, words: string) =>
+    url === null ? words : `<${url}|${words}>`,
+  );
 
 /** What the name may say, one for each of its cases; none for an old name. */
 export function slackLineWordings(name: SlackNoticeName): NoticeText[] {

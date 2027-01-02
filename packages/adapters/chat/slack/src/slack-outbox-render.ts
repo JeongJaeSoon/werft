@@ -49,7 +49,7 @@ import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
-import { slackWerftSaid } from "./slack-werft-said.ts";
+import { slackOwnLink, slackWerftSaid } from "./slack-werft-said.ts";
 import { workContinueActions } from "./slack-work-continue.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
@@ -119,7 +119,7 @@ function outboxLink(body: SurfaceOutboxBody, cut = false): string {
     return asks;
   }
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
-  return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
+  return `${asks && `${asks}\n\n`}${slackOwnLink(body) ?? `<${body.link_url}|${link}>`}`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */
@@ -202,7 +202,7 @@ export function slackOutboxText(
 ): string {
   const linked = (cut: boolean) => {
     const link = outboxLink(body, cut);
-    return link === "" ? "" : `\n\n${link}`;
+    return link && `${slackOwnLink(body) === null ? "\n\n" : "\n"}${link}`;
   };
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.

@@ -64,6 +64,11 @@ describe("whom the work of a line waits for", () => {
     [
       "its answer reached nobody",
       { state: "ended", endReason: "done", neverTold: true },
+      "untold",
+    ],
+    [
+      "that it was refused reached nobody",
+      { state: "ended", endReason: "declined", neverTold: true },
       "stopped",
     ],
   ])("when %s", (_, over, standing) => {

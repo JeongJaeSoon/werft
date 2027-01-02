@@ -1,5 +1,5 @@
 import { type NoticeText, say } from "../definition.ts";
-import { answer, ask, result, unknown } from "../line.ts";
+import { answer, ask, result, unknown, withheld } from "../line.ts";
 
 const PRESS_AGAIN = say(
   "잠시 뒤 다시 눌러 주세요.",
@@ -967,6 +967,22 @@ export const PRESS_LINES = {
     sign: "not_done",
     to: "one",
     says: {
+      continueNotNow: {
+        sign: "not_passed_on",
+        reason: withheld(
+          say(
+            "지금은 이어서 할 수 없습니다.",
+            "This can't continue right now.",
+            "今は続けられません。",
+          ),
+          "The session shows why to those who may read it.",
+        ),
+        link: say(
+          "[웹에서 이유 보기]",
+          "[See why on the web]",
+          "[Webで理由を見る]",
+        ),
+      },
       listenUnavailable: notNow(
         say(
           "지금은 채널 설정을 바꾸지 못했습니다.",

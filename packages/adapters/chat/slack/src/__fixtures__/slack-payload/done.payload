@@ -5,7 +5,7 @@
         {
           "elements": [
             {
-              "text": "✅ *Handled*",
+              "text": "ℹ️ *This request has ended.*",
               "type": "mrkdwn"
             },
             {
@@ -16,14 +16,14 @@
           "type": "context"
         }
       ],
-      "text": "Handled\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "This request has ended.\n<https://console.example/sessions/019a0000|Open on the web>"
     },
     "ja": {
       "blocks": [
         {
           "elements": [
             {
-              "text": "✅ *対応済みです*",
+              "text": "ℹ️ *この依頼は終了しました。*",
               "type": "mrkdwn"
             },
             {
@@ -34,14 +34,14 @@
           "type": "context"
         }
       ],
-      "text": "対応済みです\n<https://console.example/sessions/019a0000|Webで開く>"
+      "text": "この依頼は終了しました。\n<https://console.example/sessions/019a0000|Webで開く>"
     },
     "ko": {
       "blocks": [
         {
           "elements": [
             {
-              "text": "✅ *처리됐어요*",
+              "text": "ℹ️ *이 요청은 끝났습니다.*",
               "type": "mrkdwn"
             },
             {
@@ -52,7 +52,7 @@
           "type": "context"
         }
       ],
-      "text": "처리됐어요\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "이 요청은 끝났습니다.\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "done-no-link": {
@@ -60,13 +60,13 @@
       {
         "elements": [
           {
-            "text": "✅ *Handled*",
+            "text": "ℹ️ *This request has ended.*",
             "type": "mrkdwn"
           }
         ],
         "type": "context"
       }
     ],
-    "text": "Handled\nCheck it in the web console"
+    "text": "This request has ended.\nCheck it in the web console"
   }
 }

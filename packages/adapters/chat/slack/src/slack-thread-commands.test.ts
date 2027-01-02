@@ -591,6 +591,7 @@ async function bareMention(
         return undefined as never;
       },
     },
+    connectUrl: "https://werft.example/me/slack",
     logger: { info: log, warn: log },
   };
   const done = continueOnMention(
@@ -670,6 +671,24 @@ describe("continueOnMention", () => {
     });
     await done;
     expect(seen.notices).toEqual([["failed", { message: "failed" }]]);
+  });
+
+  test("a session that cannot go on now points the writer to where it says why", async () => {
+    const { seen, done } = await bareMention({
+      refusal: new SessionServiceError("FORBIDDEN", "stopped", undefined, {
+        reason_code: "emergency_stopped",
+      }),
+    });
+    await done;
+    expect(seen.notices).toEqual([
+      [
+        "failed",
+        {
+          message: "continueNotNow",
+          link_url: "https://werft.example/sessions/session",
+        },
+      ],
+    ]);
   });
 
   test("a turn whose message changed since tells the writer which", async () => {

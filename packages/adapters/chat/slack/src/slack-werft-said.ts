@@ -1,10 +1,25 @@
 import {
+  DEFAULT_USER_LOCALE,
   isSlackNoticeName,
+  linkedWords,
   SLACK_NOTICE_SIGNS,
   type SlackNoticeName,
+  slackLineLink,
   slackNoticeShown,
 } from "@werft-ai/contracts";
+import type { SurfaceOutboxBody } from "@werft-ai/platform";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+
+/** The line a notice's definition has for its link; null where it has none. */
+export function slackOwnLink({
+  tells,
+  locale = DEFAULT_USER_LOCALE,
+  link_url = "",
+}: SurfaceOutboxBody): string | null {
+  if (tells === undefined || !isSlackNoticeName(tells)) return null;
+  const line = slackLineLink(tells);
+  return line && linkedWords(line[locale], link_url);
+}
 
 /** `text` opened with the notice's sign, for a card that draws its own blocks. */
 export const slackSigned = (tells: SlackNoticeName, text: string) =>

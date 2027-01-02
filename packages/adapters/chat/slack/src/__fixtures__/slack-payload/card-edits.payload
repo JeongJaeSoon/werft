@@ -72,7 +72,7 @@
           {
             "elements": [
               {
-                "text": "✅ *Handled*",
+                "text": "ℹ️ *This request has ended.*",
                 "type": "mrkdwn"
               }
             ],
@@ -80,7 +80,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "text": "Handled\nCheck it in the web console",
+        "text": "This request has ended.\nCheck it in the web console",
         "ts": "200.000200"
       }
     ],

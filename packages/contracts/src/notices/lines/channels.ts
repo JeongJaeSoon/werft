@@ -374,6 +374,15 @@ export const CHANNEL_LINES = {
         ),
         next: "none",
       },
+      "handoff.untold": {
+        sign: "not_passed_on",
+        reason: say(
+          "{agents}에게 맡긴 일은 끝났지만 결과를 전하지 못했습니다.",
+          "{agents} finished the work, but the result couldn't be passed on.",
+          "{agents}に任せた作業は終わりましたが、結果を伝えられませんでした。",
+        ),
+        next: "none",
+      },
       "handoff.stopped": {
         sign: "stopped",
         reason: say(
@@ -845,15 +854,21 @@ export const CHANNEL_LINES = {
         ),
       ),
       codeChannelOpenFailed: {
+        sign: "not_passed_on",
+        apart: true,
         reason: unknown(
           say(
             "코드 채널을 열지 못했습니다.",
-            "I couldn't open a code channel.",
+            "Couldn't open a code channel.",
             "コードチャンネルを開けませんでした。",
           ),
           "Slack gave a code no line has words for.",
         ),
-        next: IN_THIS_THREAD,
+        next: say(
+          "이 스레드에서 이어서 하겠습니다.",
+          "The work continues in this thread.",
+          "このスレッドで続けます。",
+        ),
       },
       codeChannelNested: notOpened(
         say(

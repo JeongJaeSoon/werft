@@ -196,7 +196,8 @@ export function createSlackCodeChannelPass(
     const placeOf = async (channelId: string) =>
       await slack.channelPlace?.(token, channelId);
     let { channelId } = row;
-    let step: "origin" | "create" | "check" = "origin";
+    // Whether what fails now is Slack asked what a channel is.
+    let asking = true;
     try {
       // Asked now: what the channel was when the binding last heard may have
       // changed, and a private one's words must not go where all may read.
@@ -208,8 +209,8 @@ export function createSlackCodeChannelPass(
         return store.refuse(row.id, "shared");
       }
       const originPrivate = origin.kind !== "public_channel";
+      asking = false;
       if (channelId === null) {
-        step = "create";
         const made = await slack.createCodeChannel(token, {
           name: originPrivate ? UNTITLED[row.locale] : nameOf(row),
           isPrivate: originPrivate,
@@ -220,8 +221,9 @@ export function createSlackCodeChannelPass(
         channelId = made.channelId;
         await store.opened(row.id, channelId);
       }
-      step = "check";
+      asking = true;
       const place = await placeOf(channelId);
+      asking = false;
       const isPrivate = place?.kind === "private_channel";
       if (originPrivate && !isPrivate) {
         await shut(channelId);
@@ -281,7 +283,7 @@ export function createSlackCodeChannelPass(
       const code = error instanceof SlackApiError ? error.code : "";
       return store.refuse(
         row.id,
-        REFUSED[code] ?? (step === "create" ? "open_failed" : "kind_unknown"),
+        REFUSED[code] ?? (asking ? "kind_unknown" : "open_failed"),
       );
     }
   }

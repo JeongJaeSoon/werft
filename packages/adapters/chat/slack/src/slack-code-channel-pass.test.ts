@@ -126,6 +126,7 @@ const run = () =>
       unsaidOfEnd: async () => unsaid,
       move: async (...args: unknown[]) => {
         did.push(["move", ...args]);
+        if (fails.move !== undefined) throw fails.move;
         return moves;
       },
       opened: step("opened", undefined),
@@ -360,6 +361,15 @@ describe("opening what was asked for", () => {
       ["retry", ID, 5_000],
       ["refuse", ID, "open_failed"],
     ]);
+  });
+
+  test("an error after the channel is known to be private is no doubt about that", async () => {
+    places.C0ORIGIN = PRIVATE;
+    places.C0CODE = PRIVATE;
+    fails.move = new Error("the move was refused");
+    toOpen = [opening({ attempts: 6 })];
+    await run();
+    expect(did.at(-1)).toEqual(["refuse", ID, "open_failed"]);
   });
 
   test("work that ended meanwhile leaves no channel open", async () => {

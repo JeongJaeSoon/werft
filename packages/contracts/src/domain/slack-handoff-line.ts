@@ -21,6 +21,8 @@ export type HandoffLineStanding =
   | "unconfirmed"
   | "done"
   | "failed"
+  /** It was done, and no turn could be told what came of it. */
+  | "untold"
   | "stopped";
 
 /**
@@ -263,8 +265,8 @@ export function handoffStandingText(
         )
       : standing === "failed"
         ? slackLineText(locale, "handoff.not_done", values)
-        : standing === "stopped"
-          ? slackLineText(locale, "handoff.stopped", values)
+        : standing === "stopped" || standing === "untold"
+          ? slackLineText(locale, `handoff.${standing}`, values)
           : slackLineText(locale, "handoff.under_way", values, standing);
   // It heads what is said after it, so it ends as a title does.
   return text.replace(/[.。]$/, "");
@@ -279,7 +281,8 @@ export function handoffLineTells(
     case "failed":
       return "handoff.not_done";
     case "stopped":
-      return "handoff.stopped";
+    case "untold":
+      return `handoff.${standing}`;
     default:
       return "handoff.under_way";
   }

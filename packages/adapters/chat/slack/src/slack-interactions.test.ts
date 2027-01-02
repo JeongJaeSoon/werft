@@ -1896,6 +1896,40 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("ephemeral")).toHaveLength(1);
   });
 
+  test("[보안] a session that cannot go on now tells the presser to read why on the web, and no more", async () => {
+    const refusedFor = (code: string) =>
+      new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: code,
+      });
+    const errors = [
+      ...[
+        "agent_budget_zero",
+        "agent_deleted",
+        "emergency_stopped",
+        "workspace_stopped",
+        "handed_work",
+        "requester_inactive",
+        "writer_unnamed",
+      ].map(refusedFor),
+      new SessionServiceError("CHECKPOINT_UNAVAILABLE", "no"),
+    ];
+    for (const error of errors) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(
+        "refused:continueNotNow",
+      );
+    }
+    const said = new Set(
+      called("ephemeral").map(({ args }) => (args[1] as { text: string }).text),
+    );
+    expect(called("ephemeral")).toHaveLength(errors.length);
+    expect([...said]).toEqual([
+      `This can't continue right now.\n<https://app.example/sessions/${SESSION}|See why on the web>`,
+    ]);
+    expect(called("update")).toEqual([]);
+  });
+
   test("a turn whose message changed since, or whose session the presser only views now, leaves the notice as it is and tells them which", async () => {
     for (const [error, result, text] of [
       [

@@ -12,6 +12,7 @@ export {
 } from "../notices/line.ts";
 export {
   isSlackNoticeName,
+  linkedWords,
   SLACK_NOTICE_NAMES,
   SLACK_STANDING_NAMES,
   type SlackLineCase,
@@ -24,6 +25,7 @@ export {
   type SlackStandingName,
   type SlackStandingRule,
   type SlackWordedName,
+  slackLineLink,
   slackLineText,
   slackLineWords,
   slackNoticeMayFallToThread,

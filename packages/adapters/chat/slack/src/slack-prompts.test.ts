@@ -906,7 +906,7 @@ describe("Slack prompt cards", () => {
         expect(copy.settled[result]).not.toBe("");
         expect(copy.already[result]).not.toBe("");
       }
-      for (const word of [copy.done, copy.answerOnWeb, copy.openConsole]) {
+      for (const word of [copy.answerOnWeb, copy.openConsole]) {
         expect(word).not.toBe("");
       }
     }
@@ -1174,14 +1174,14 @@ describe("slackSettledCard", () => {
 });
 
 describe("slackDoneCard", () => {
-  test("a turn's notice from before the cards ends as one handled line", () => {
+  test("a card whose end is not said only says that it ended", () => {
     expect(slackDoneCard("en", LINK)).toEqual({
-      text: `Handled\n<${LINK}|Open on the web>`,
+      text: `This request has ended.\n<${LINK}|Open on the web>`,
       blocks: [
         {
           type: "context",
           elements: [
-            { type: "mrkdwn", text: "✅ *Handled*" },
+            { type: "mrkdwn", text: "ℹ️ *This request has ended.*" },
             { type: "mrkdwn", text: `<${LINK}|Open on the web>` },
           ],
         },

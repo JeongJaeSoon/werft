@@ -335,16 +335,20 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
     }
   }
 
-  const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
-    tell(pressed, slackNoticeSaid(pressed.locale, { message }));
-
-  /** A question pressed in a DM, of a session more than its person sees. */
-  const tellShared = (pressed: Pressed, sessionId: string) =>
+  /** With `onWeb`, a session's id, its page is linked. */
+  const notice = (
+    pressed: Pressed,
+    message: SlackNoticeMessage,
+    onWeb?: string,
+  ) =>
     tell(
       pressed,
-      slackNoticeSaid(pressed.locale, { message: "sharedAnswerOnWeb" }),
-      sessionUrl(new URL(deps.connectUrl).origin, sessionId),
+      slackNoticeSaid(pressed.locale, { message }),
+      onWeb && sessionUrl(new URL(deps.connectUrl).origin, onWeb),
     );
+  /** A question pressed in a DM, of a session more than its person sees. */
+  const tellShared = (pressed: Pressed, sessionId: string) =>
+    notice(pressed, "sharedAnswerOnWeb", sessionId);
   const pressHost: PressHost = {
     ok,
     defer,
@@ -1199,7 +1203,8 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         },
       );
     if (went !== "continued" && went !== "superseded") {
-      await notice(pressed, went);
+      const onWeb = went === "continueNotNow" ? value.s : undefined;
+      await notice(pressed, went, onWeb);
       return `refused:${went}`;
     }
     await settle(pressed, ts);

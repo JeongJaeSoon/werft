@@ -3,7 +3,7 @@ import type { EmptiedLine } from "./emptied.ts";
 import type { NoticeEvent } from "./events.ts";
 import type { NoticeKind } from "./index.ts";
 
-/** The six signs a line opens with, and the one thing each says. */
+/** The signs a line opens with, and the one thing each says. */
 export const SLACK_NOTICE_SIGNS = {
   your_turn: "👉",
   waiting: "⏳",
@@ -11,6 +11,10 @@ export const SLACK_NOTICE_SIGNS = {
   not_done: "🚫",
   stopped: "🛑",
   note: "ℹ️",
+  /** It was done, but what came of it did not get where it should. */
+  not_passed_on: "⚠️",
+  not_started: "➖",
+  failed: "❌",
 } as const;
 export type SlackNoticeSign = keyof typeof SLACK_NOTICE_SIGNS;
 
@@ -118,6 +122,13 @@ type Own = {
   everyone?: string;
   /** How long after its event it is said, in milliseconds. */
   after?: number;
+  /**
+   * Its last line, whose `[bracketed]` words open the post's link. The line
+   * goes where the console has no address.
+   */
+  link?: NoticeText;
+  /** Each sentence is on a line of its own. */
+  apart?: true;
 };
 
 // Each slot is a whole sentence; the post is the slots in this order.
@@ -277,10 +288,12 @@ export function lineSentences(said: LineSaid): NoticeText[] {
   return slots.filter((slot) => typeof slot === "object");
 }
 
-/** The whole line in every language. */
+/** The whole line in every language, but for the line that is its link. */
 export function lineText(said: LineSaid): NoticeText {
   const sentences = lineSentences(said);
   const joined = (locale: keyof NoticeText, between: string) =>
-    sentences.map((sentence) => sentence[locale]).join(between);
+    sentences
+      .map((sentence) => sentence[locale])
+      .join(said.apart ? "\n" : between);
   return { ko: joined("ko", " "), en: joined("en", " "), ja: joined("ja", "") };
 }

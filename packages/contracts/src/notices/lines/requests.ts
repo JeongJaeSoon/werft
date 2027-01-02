@@ -57,6 +57,17 @@ export const REQUEST_LINES = {
         emptied: "allowed",
         done: say("허용했습니다.", "Allowed.", "許可しました。"),
       },
+      // A card whose end is not for its reader: granted, refused and expired
+      // read alike.
+      "request.overUntold": {
+        sign: "note",
+        emptied: "over",
+        done: say(
+          "이 요청은 끝났습니다.",
+          "This request has ended.",
+          "この依頼は終了しました。",
+        ),
+      },
       "request.refused": {
         sign: "not_done",
         emptied: "refused",

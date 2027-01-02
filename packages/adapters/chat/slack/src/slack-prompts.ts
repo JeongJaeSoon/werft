@@ -13,6 +13,7 @@ import {
   type SlackNoticeName,
   type SlackQuestionViewMetadata,
   type SlackSaid,
+  slackLineText,
   spelledOut,
   THREAD_POST_REQUEST_TOOL,
   TURN_STORAGE_UNAVAILABLE_REASON,
@@ -138,8 +139,6 @@ type PromptCopy = {
   settled: Record<SlackPromptResult, string>;
   /** How a settled card ended, decided on the web. */
   settledOnWeb: Record<SlackDecidedResult, string>;
-  /** A turn's notice from before the cards, once its turn waits no more. */
-  done: string;
   answerOnWeb: string;
   openConsole: string;
   /** Shown when the card is pressed after someone else settled it. */
@@ -206,7 +205,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "웹에서 거절됨",
       answered: "웹에서 답함",
     },
-    done: "처리됐어요",
     answerOnWeb: "이 요청은 웹에서 답해 주세요",
     openConsole: "웹 콘솔에서 확인해 주세요",
     already: {
@@ -281,7 +279,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "Webで拒否済み",
       answered: "Webで回答済み",
     },
-    done: "対応済みです",
     answerOnWeb: "このリクエストはWebで回答してください",
     openConsole: "Webコンソールで確認してください",
     already: {
@@ -359,7 +356,6 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "Denied on the web",
       answered: "Answered on the web",
     },
-    done: "Handled",
     answerOnWeb: "Please answer this request on the web",
     openConsole: "Check it in the web console",
     already: {
@@ -1112,15 +1108,18 @@ function settledCard(
   };
 }
 
-/** A turn's notice from before the cards, once its turn waits no more. */
+/**
+ * A card once it waits no more, where how it ended is not said: it is no
+ * longer for its reader, or is a turn's notice from before the cards.
+ */
 export const slackDoneCard = (
   locale: UserLocale,
   linkUrl: string | null,
 ): SlackCard =>
   lineCard(
     locale,
-    "request.granted",
-    SLACK_PROMPT_MESSAGES[locale].done,
+    "request.overUntold",
+    slackLineText(locale, "request.overUntold", {}),
     linkUrl,
   );
 
