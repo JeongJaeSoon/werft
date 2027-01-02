@@ -484,7 +484,7 @@ export async function migratedPGlite({
   agentBudgets = true,
   replica = false,
 }: Partial<Kind> = {}): Promise<PGlite> {
-  const at = idle.findLastIndex(
+  const at = idle.findIndex(
     ({ kind }) =>
       kind.agentBudgets === agentBudgets && kind.replica === replica,
   );
