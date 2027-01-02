@@ -116,7 +116,7 @@ export {
   type FollowUpMissed,
   followUpMissed,
 } from "./follow-up-missed.ts";
-export { followUpWorkStopped } from "./follow-up-rest.ts";
+export { followUpWorkPaused, followUpWorkStopped } from "./follow-up-rest.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
   type BoundRow,

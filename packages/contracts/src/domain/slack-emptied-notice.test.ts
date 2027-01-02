@@ -31,7 +31,7 @@ const notice = (
 
 /** Words that have the reader go on with the work, or tell of more to come. */
 const INVITES =
-  /다시 (?:불러|멘션|말해|시도해|요청|보내|맡)|이어서|이어 가려|呼んで|もう一度|再度|try again|ask again|call me|mention me|to continue|send it again/i;
+  /다시 (?:불러|멘션|말해|시도해|요청|부탁|보내|맡)|이어서|이어 가려|呼んで|もう一度|再度|try again|ask again|call me|mention me|to continue|send it again/i;
 
 describe("what a notice becomes once its session is emptied", () => {
   test("one that waits, or has a person do something, goes", () => {

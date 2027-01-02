@@ -165,14 +165,17 @@ export const namingTarget = (
   text: string,
 ): string => filledIn(text, { pr: targetName(locale, target) });
 
-/** What the line of a wait for `dueAt` says while it goes with the next words. */
-export const waitHeldForWordsText = (locale: UserLocale, dueAt: Date): string =>
-  slackLineText(
-    locale,
-    "wait.armed",
-    { due: slackDate(dueAt, "time") },
-    "held_for_words",
-  );
+/**
+ * What the line of a wait for `dueAt` says while it is held: till the next
+ * words, or the next mention where words alone are not read, or its work's
+ * resume.
+ */
+export const reminderHeldText = (
+  locale: UserLocale,
+  dueAt: Date,
+  held: "held_for_words" | "held_for_mention" | "held_by_pause",
+): string =>
+  slackLineText(locale, "wait.armed", { due: slackDate(dueAt, "time") }, held);
 
 /** The line of a wait in one language, as the notice it is. */
 export function waitNoticeSaid(

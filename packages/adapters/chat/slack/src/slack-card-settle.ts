@@ -1,7 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
+  reminderHeldText,
   slackMessageUrl,
-  waitHeldForWordsText,
   waitNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
@@ -34,7 +34,7 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { slackNoticeNow } from "./slack-notice-over.ts";
+import { readsEveryWord, slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import { slackPersonNotice, withNoticeOrigin } from "./slack-person-notice.ts";
@@ -212,6 +212,7 @@ async function drawChoice(
       // wait goes on, over its [Turn off] all the while.
       const edited =
         claim.rendered === "waitStopped" ||
+        claim.rendered === "waitPaused" ||
         claim.rendered === "waitForWords" ||
         claim.uncertain ||
         claim.inherited;
@@ -223,12 +224,21 @@ async function drawChoice(
               reason: "emergency_stopped",
             }).text,
           ] as const)
-        : wait.heldForWords && wait.dueAt !== undefined
+        : wait.paused && wait.dueAt !== undefined
           ? ([
-              "waitForWords",
-              waitHeldForWordsText(locale, wait.dueAt),
+              "waitPaused",
+              reminderHeldText(locale, wait.dueAt, "held_by_pause"),
             ] as const)
-          : (["open", claim.body.text] as const);
+          : wait.heldForWords && wait.dueAt !== undefined
+            ? ([
+                "waitForWords",
+                reminderHeldText(
+                  locale,
+                  wait.dueAt,
+                  readsEveryWord(claim) ? "held_for_words" : "held_for_mention",
+                ),
+              ] as const)
+            : (["open", claim.body.text] as const);
       if (rendered === "open" && !edited) return "keep";
       return {
         rendered,

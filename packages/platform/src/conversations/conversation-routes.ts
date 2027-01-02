@@ -225,6 +225,8 @@ export async function routeConversationTurn(
     agent_id: route.agentId,
     session_id: route.sessionId,
   };
+  const reminder = route.wokenBy?.method === "follow_up";
+  const undelivered = reminder ? "reminderNotPassedOn" : "routeFailed";
   const told = async (
     effect: ConversationRouteEffect,
     line: SlackNoticeMessage | null,
@@ -275,18 +277,18 @@ export async function routeConversationTurn(
   if (route.late) return told("failed", "taskLate", "late");
   const { thread, subject } = route;
   if (subject === null || thread.appId === null) {
-    return told("failed", "routeFailed", "turn_unbound");
+    return told("failed", undelivered, "turn_unbound");
   }
   // One kept in no shape a stored set's readers read names nothing sure,
   // and one cut short too little, for the input to be stopped by.
   if (route.sources != null && !isStoredSourceSet(route.sources)) {
-    return told("failed", "routeFailed", "sources_unreadable");
+    return told("failed", undelivered, "sources_unreadable");
   }
   if (route.sources?.overflow === true) {
-    return told("failed", "routeFailed", "sources_overflow");
+    return told("failed", undelivered, "sources_overflow");
   }
   // Closed since, or never this conversation's.
-  if (task === null) return told("failed", "routeFailed", "task_not_open");
+  if (task === null) return told("failed", undelivered, "task_not_open");
   const refused = async (
     reason: string | undefined,
     notice = routeRefusalNotice(reason, deps.connectUrl),
@@ -298,9 +300,7 @@ export async function routeConversationTurn(
     if (await deps.store.handed(route)) return routed(task);
     const heard = await deps.tellRequester(route, notice);
     const line =
-      notice.message === "codeChannelInputHeld"
-        ? notice.message
-        : "routeFailed";
+      notice.message === "codeChannelInputHeld" ? notice.message : undelivered;
     if (await deps.store.settle(route, "refused", heard ? null : line, null)) {
       return "refused" as const;
     }
@@ -332,7 +332,7 @@ export async function routeConversationTurn(
 
   const requestText = await deps.store.requestText(turnId);
   if (requestText === null) {
-    return told("failed", "routeFailed", "request_gone");
+    return told("failed", undelivered, "request_gone");
   }
   // What woke a DM's turn, as the turn hands it on, may be made of all the
   // turn held; a person's own message is their words alone.
@@ -341,7 +341,7 @@ export async function routeConversationTurn(
       ? await talkReading(deps, route)
       : null;
   if (known?.reads.open === false) {
-    return told("failed", "routeFailed", "reading_closed");
+    return told("failed", undelivered, "reading_closed");
   }
   const sources =
     route.wokenBy === null
@@ -354,7 +354,7 @@ export async function routeConversationTurn(
   if (task.kind === "standalone") {
     const binding = await deps.store.bindStandalone(route);
     if (binding !== "bound") {
-      return told("failed", "routeFailed", `standalone_${binding}`);
+      return told("failed", undelivered, `standalone_${binding}`);
     }
   }
   try {
@@ -411,7 +411,11 @@ export async function routeConversationTurn(
       return told("voided", null, "source_deleted");
     }
     if (error.code === "FORBIDDEN") return refused(reason);
-    return told("failed", "routeFailed", reason ?? error.code);
+    const line =
+      reminder && error.code === "SESSION_PAUSED"
+        ? "reminderTaskPaused"
+        : undelivered;
+    return told("failed", line, reason ?? error.code);
   }
   return routed(task);
 }

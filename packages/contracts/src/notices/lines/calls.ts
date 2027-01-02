@@ -936,6 +936,35 @@ export const CALL_LINES = {
         ),
         next: "none",
       },
+      reminderTaskPaused: {
+        emptied: "notDone",
+        reason: say(
+          "작업이 일시 정지되어 있어 리마인드를 전하지 못했습니다.",
+          "The task is paused, so its reminder couldn't be passed on.",
+          "作業が一時停止しているため、リマインドを伝えられませんでした。",
+        ),
+        next: say(
+          "웹에서 작업을 다시 시작한 뒤 저를 멘션해 다시 부탁해 주세요.",
+          "Resume the task on the web, then mention me to ask again.",
+          "Webで作業を再開してから、私をメンションしてもう一度依頼してください。",
+        ),
+      },
+      reminderNotPassedOn: {
+        emptied: "notDone",
+        reason: unknown(
+          say(
+            "리마인드를 작업에 전하지 못했습니다.",
+            "The reminder couldn't be passed on to the task.",
+            "リマインドを作業に伝えられませんでした。",
+          ),
+          "Its person alone is told of a refusal.",
+        ),
+        next: say(
+          "아직 필요하면 저를 멘션해 다시 부탁해 주세요.",
+          "If you still need it, mention me to ask again.",
+          "まだ必要な場合は、私をメンションしてもう一度依頼してください。",
+        ),
+      },
       taskAgentStopped: {
         sign: "stopped",
         reason: say(

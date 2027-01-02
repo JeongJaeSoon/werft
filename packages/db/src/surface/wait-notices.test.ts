@@ -925,6 +925,7 @@ describe("a wait armed", () => {
       endReason: "needs_person",
       expiresAt: expect.any(Date),
       stopped: false,
+      paused: false,
       heldForWords: false,
     });
     await cards.beginSend(card, 0);

@@ -44,7 +44,6 @@ export type SlackWerftWord =
   | "finished"
   | "brokeOff"
   | "over"
-  | "heldForWords"
   | "changedAgain"
   | "sourceDeleted"
   | "done"
@@ -108,7 +107,6 @@ const ko = {
   finished: "이어서 했어요",
   brokeOff: "이어서 하다가 멈췄어요",
   over: "이제 하지 않아도 돼요",
-  heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
   changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
@@ -173,8 +171,6 @@ export const SLACK_WERFT_LINE: Readonly<
     finished: "続きを終えました",
     brokeOff: "続きを進めましたが、途中で止まりました",
     over: "もう対応しなくて大丈夫です",
-    heldForWords:
-      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
     changedAgain: "その後、設定がまた変わりました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
@@ -232,8 +228,6 @@ export const SLACK_WERFT_LINE: Readonly<
     finished: "Carried on and finished",
     brokeOff: "Carried on, then stopped partway",
     over: "You no longer need to do this",
-    heldForWords:
-      "Paused. Write again, and it goes to the agent with your message",
     changedAgain: "The setting was changed again since",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",

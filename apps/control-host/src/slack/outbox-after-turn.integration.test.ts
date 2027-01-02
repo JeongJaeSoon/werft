@@ -11,6 +11,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SLACK_NOTICE_MESSAGES,
+  slackLineText,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -75,6 +76,8 @@ useSlack({
   TEST_RUNTIMES,
   copyFirstTurn,
 });
+
+const UNCONFIRMED = slackLineText("ko", "answer.unconfirmed", {});
 
 describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
   useDatabase(engine);
@@ -1609,7 +1612,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await answersLookedUp([someBotsPost()]);
     expect(await outboxPass()).toMatchObject({ sent: 1 });
     expect(posted().map((message) => message.text)).toEqual([
-      `${SLACK_OUTBOX_MESSAGES.ko.uncertain}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${UNCONFIRMED}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     expect((await rows()).map((row) => [row.kind, row.status])).toEqual([
       ["reply", "uncertain"],
@@ -1633,7 +1636,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     expect(await outboxPass()).toMatchObject({ sent: 1 });
     expect(await outboxPass()).toMatchObject({ claimed: 0 });
     expect(posted().map((message) => message.text)).toEqual([
-      expect.stringContaining(SLACK_OUTBOX_MESSAGES.ko.uncertain),
+      expect.stringContaining(UNCONFIRMED),
     ]);
     expect((await rows()).map((row) => [row.kind, row.status])).toEqual([
       ["reply", "uncertain"],
@@ -1774,7 +1777,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await outboxPass();
     await outboxPass();
     expect(posted().map((message) => message.text)).toEqual([
-      `${SLACK_OUTBOX_MESSAGES.ko.uncertain}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${UNCONFIRMED}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     expect(
       (await rows()).map((row) => [row.kind, row.status, row.errorCode]),

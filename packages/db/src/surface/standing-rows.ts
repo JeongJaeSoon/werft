@@ -25,6 +25,7 @@ import {
   memberSignsIn,
 } from "../access-control/index.ts";
 import {
+  followUpWorkPaused,
   followUpWorkStopped,
   proposalStateOfTurn,
 } from "../conversations/index.ts";
@@ -246,6 +247,10 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     SELECT 1 FROM conversation_follow_ups lb
     WHERE lb.id = (${row}.body ->> 'stop_follow_up_id')::uuid
       AND lb.ended_at IS NULL)`,
+    look_back_paused: sql`EXISTS (
+    SELECT 1 FROM conversation_follow_ups f
+    WHERE f.id = (${row}.body ->> 'stop_follow_up_id')::uuid
+      AND ${followUpWorkPaused()})`,
     look_back_held: sql`EXISTS (
     SELECT 1 FROM conversation_follow_ups f
     WHERE f.id = (${row}.body ->> 'stop_follow_up_id')::uuid
@@ -413,7 +418,7 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   )} IS DISTINCT FROM 'expired'
   WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
   ELSE ${standingOfRow(db, row)} IN (${sqlLiterals(
-    (sent ? ["up"] : ["up", "now:held"]) satisfies StandingMark[],
+    (sent ? ["up"] : ["up", "now:held", "now:paused"]) satisfies StandingMark[],
   )}) END
 )`;
 };

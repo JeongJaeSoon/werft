@@ -184,20 +184,45 @@ describe("a look-around's line once it paused for ignored runs", () => {
   });
 
   test.each([
-    ["ko", "멈춰 있어요. 다시 말하면 그 말과 함께 전해요", "끄기"],
+    [
+      "ko",
+      "held",
+      "리마인드가 멈춰 있습니다. 이 스레드에서 저를 멘션하면 그 말과 함께 전합니다.",
+      "끄기",
+    ],
     [
       "ja",
-      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
+      "held",
+      "リマインドは停止しています。このスレッドで私をメンションすると、そのメッセージと一緒に伝えます。",
       "オフにする",
     ],
     [
       "en",
-      "Paused. Write again, and it goes to the agent with your message",
+      "held",
+      "The reminder is paused. Mention me in this thread, and it goes along with your message.",
+      "Turn off",
+    ],
+    [
+      "ko",
+      "paused",
+      "리마인드가 멈춰 있습니다. 작업이 일시 정지되어 있으니, 웹에서 다시 시작해 주세요.",
+      "끄기",
+    ],
+    [
+      "ja",
+      "paused",
+      "リマインドは停止しています。作業が一時停止しているため、Webで再開してください。",
+      "オフにする",
+    ],
+    [
+      "en",
+      "paused",
+      "The reminder is paused. The task is paused, so resume it on the web.",
       "Turn off",
     ],
   ] as const)(
-    "the line of a look back that is held says so over its button (%s)",
-    async (locale, words, label) => {
+    "the line of a look back says over its button how it goes on (%s, %s)",
+    async (locale, standing, words, label) => {
       const id = crypto.randomUUID();
       const said = "Reminder · the pull request";
       const row = routineRow({ threadTs: THREAD_TS, text: said, locale });
@@ -216,11 +241,11 @@ describe("a look-around's line once it paused for ignored runs", () => {
         },
       };
       const now = await slackNoticeNow(claim, "schedule.stop_asked", {
-        standing: "held",
+        standing,
         forNow: true,
       });
       if (now === "keep") throw new Error("left as it was");
-      expect(now.rendered).toBe("now:held");
+      expect(now.rendered).toBe(`now:${standing}`);
       expect(now.text).toBe(`${said}\n${words}`);
       const [first, line, button] = now.blocks.map((one) =>
         JSON.stringify(one),
@@ -234,7 +259,7 @@ describe("a look-around's line once it paused for ignored runs", () => {
 
       // The work went on: the line is as it was sent.
       const again = await slackNoticeNow(
-        { ...claim, rendered: "now:held" },
+        { ...claim, rendered: `now:${standing}` },
         "schedule.stop_asked",
         { standing: "up" },
       );

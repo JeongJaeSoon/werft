@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   type SlackNoticeName,
@@ -11,7 +12,6 @@ import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
   SurfaceCardStanding,
-  SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { slackPostAgain } from "./outbox-delivery.ts";
 import { slackDmFoot } from "./slack-dm-foot.ts";
@@ -29,14 +29,26 @@ const RUN_LINES = {
   SlackNoticeMessage
 >;
 
+/**
+ * Whether the agent reads what is written where the post is without a mention:
+ * in a direct message and in its own code channel, not in a channel's thread.
+ */
+export const readsEveryWord = ({
+  channelId,
+  threadTs,
+}: Pick<SurfaceCardClaim, "channelId" | "threadTs">): boolean =>
+  channelId.startsWith("D") ||
+  (threadTs !== undefined && isChannelThread(threadTs));
+
 /** How the thing came out, and the notice its post is from then on, if other. */
 function resultOf(
-  body: SurfaceOutboxBody,
+  claim: SurfaceCardClaim,
   { standing, run, resumedAt }: SurfaceCardStanding,
 ): {
   tells?: SlackNoticeName;
   words: string | ((guard: SlackTextGuard) => string);
 } {
+  const { body } = claim;
   const { tells, over, locale = DEFAULT_USER_LOCALE } = body;
   if (run !== undefined) {
     const line = RUN_LINES[run];
@@ -76,8 +88,16 @@ function resultOf(
   if (tells === "listenChanged") {
     return { words: slackWerftWord(locale, "changedAgain") };
   }
-  if (standing === "held") {
-    return { words: slackWerftWord(locale, "heldForWords") };
+  if (standing === "held" || standing === "paused") {
+    const said = SLACK_NOTICE_MESSAGES[locale];
+    const goesOn =
+      standing === "paused"
+        ? said.heldByPause
+        : readsEveryWord(claim)
+          ? said.heldForWords
+          : said.heldForMention;
+    const between = locale === "ja" ? "" : " ";
+    return { words: `${said.reminderHeld}${between}${goesOn}` };
   }
   return {
     words: slackWerftWord(
@@ -158,7 +178,7 @@ export async function slackNoticeNow(
     };
   }
   const rendered = forNow ? (`now:${standing}` as const) : standing;
-  const result = resultOf(claim.body, now);
+  const result = resultOf(claim, now);
   const { link_url: _, connects: __, ...body } = claim.body;
   const foot = slackDmFoot(claim);
   if (standing === "lapsed" && !claim.detached) {
@@ -194,7 +214,9 @@ export async function slackNoticeNow(
         : [
             ...said.filter((block) => !hasButtons(block)),
             ...under,
-            ...(standing === "held" ? said.filter(hasButtons) : []),
+            ...(standing === "held" || standing === "paused"
+              ? said.filter(hasButtons)
+              : []),
           ],
     whole: true,
   };

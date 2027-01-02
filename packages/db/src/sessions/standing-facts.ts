@@ -31,6 +31,15 @@ export const sessionTakesWork = (session: Expression) => sql`EXISTS (
     AND gs.admission_state IN ('active', 'resuming'))`;
 
 /**
+ * Whether a person paused `session`, which their resume alone takes on: what
+ * the platform paused has a reason, and a line of its own.
+ */
+export const sessionPausedByHand = (session: Expression) => sql`EXISTS (
+  SELECT 1 FROM sessions ps WHERE ps.id = ${session}
+    AND ps.admission_state IN ('pausing', 'paused')
+    AND ps.pause_reason IS NULL)`;
+
+/**
  * Whether a turn of `session` began after turn `turn`, or, where that is null,
  * after `at`. One stopped before it began carried nothing on.
  */

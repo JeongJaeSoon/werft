@@ -59,6 +59,8 @@ export type StandingFact =
   | "routine_over"
   /** Its look back is done, stopped or let go. */
   | "look_back_over"
+  /** Its look back is to come, and its work is paused. */
+  | "look_back_paused"
   /** Its look back waits, stopped with its work, for a person's next words. */
   | "look_back_held"
   /** Its channel does not answer to mentions alone any more. */
@@ -90,6 +92,7 @@ export type StandingFact =
  * `lapsed`: what it said would come of an answer does not any more. `held`: it
  * waits for a person's next words, its buttons as good as before; a request's
  * card waits for its paused session's resume, its buttons down until then.
+ * `paused`: it waits for its work's resume, its buttons as good as before.
  */
 export type StandingEnd =
   | "went_on"
@@ -98,7 +101,8 @@ export type StandingEnd =
   | "over"
   | "muted"
   | "lapsed"
-  | "held";
+  | "held"
+  | "paused";
 export type Standing = "up" | StandingEnd;
 /**
  * The same as one word, `now:` before an end that may be taken back: its post
@@ -191,6 +195,7 @@ export const STANDING_RULES: Readonly<Record<SlackStandingRule, Rule>> = {
   ],
   reminder_over: [
     ["look_back_over", "over"],
+    ["look_back_paused", "paused", "for_now"],
     ["look_back_held", "held", "for_now"],
   ],
   listening_changed: [["listen_changed", "over"]],

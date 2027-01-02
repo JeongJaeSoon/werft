@@ -19,6 +19,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { dbNow } from "../db-clock.ts";
+import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { slackOutbox } from "../schema.ts";
@@ -143,12 +144,16 @@ async function drawn(rendered: SurfaceCardRendered) {
   if ((await cards.markDue()) === 0) return null;
   const [card] = await cards.claim({ limit: 5, leaseMs: 60_000, graceMs: 0 });
   if (card === undefined) throw new Error("no line to redraw");
+  const wait =
+    card.body.wait_id === undefined ? undefined : await cards.wait(card);
   const stands =
-    card.body.wait_id === undefined
+    wait === undefined
       ? (await cards.standing(card)).standing
-      : (await cards.wait(card))?.heldForWords
-        ? "held"
-        : "up";
+      : wait?.paused
+        ? "paused"
+        : wait?.heldForWords
+          ? "held"
+          : "up";
   await cards.beginSend(card, 0);
   await cards.finish(card, {
     rendered,
@@ -166,15 +171,62 @@ async function says(worker: Running) {
   return work.takesTurn(worker);
 }
 
+/** A person pauses the work, whose turn is over and whose worker is gone. */
+async function pauses({ sessionId }: Running) {
+  const [at] = await db
+    .select({ revision: schema.sessions.revision })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  const { outcome } = await createPostgresSessionControl(db).pauseAtomic({
+    principal: owner,
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    expectedRevision: at?.revision ?? -1,
+    reason: "stop here",
+    now: new Date(),
+  });
+  if (outcome !== "accepted") throw new Error(outcome);
+}
+
 describe.each([
-  ["the work's own reminder", ofTheWork, "waitForWords", "open"],
+  ["the work's own reminder", ofTheWork, "waitPaused", "waitForWords", "open"],
   [
     "the conversation's reminder",
     ofTheConversation,
+    "now:paused",
     "now:held",
     "said:schedule.stop_asked",
   ],
-] as const)("the line of %s", (_whose, set, held, up) => {
+] as const)("the line of %s", (_whose, set, paused, held, up) => {
+  test("says that its work is paused once a person pauses it at rest, and its time again once it is resumed", async () => {
+    const at = await inThread();
+    await set(at);
+    await work.ends(at.worker, "completed");
+    expect(await drawn(up)).toBeNull();
+    await pauses(at.worker);
+    expect(await drawn(paused)).toBe("paused");
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "active" })
+      .where(eq(schema.sessions.id, at.worker.sessionId));
+    expect(await drawn(up)).toBe("up");
+  });
+
+  test("says to resume its work where that is stopped and paused, and then how to go on with it", async () => {
+    const at = await inThread();
+    await set(at);
+    await rests(at.worker, "stopped on the web");
+    await work.ends(at.worker);
+    await pauses(at.worker);
+    expect(await drawn(paused)).toBe("paused");
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "active" })
+      .where(eq(schema.sessions.id, at.worker.sessionId));
+    expect(await drawn(held)).toBe("held");
+  });
+
   test.each([...RESTS])(
     "says it is held once a person %s its work, and its time again once they write",
     async (how) => {

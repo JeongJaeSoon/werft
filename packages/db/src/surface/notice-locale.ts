@@ -95,18 +95,19 @@ export function turnNoticeLocale(t: SQL, person: SQL): SQL<UserLocale | null> {
   );
 }
 
-/** What a line Werft says in a conversation turn's thread is written in. */
+/**
+ * What a line Werft says in a conversation turn's thread is written in: of a
+ * turn nobody asked just then, the language of the person it is for.
+ */
 export async function conversationTurnLocale(
   db: Database,
   turnId: string,
 ): Promise<UserLocale> {
+  const t = sql`t`;
   const [turn] = rowsOf<{ locale: UserLocale | null }>(
     await db.execute(sql`
-      SELECT ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale
-      FROM conversation_turns t
-      LEFT JOIN users u
-        ON t.requester_kind = 'user' AND u.id::text = t.requester_id
-      WHERE t.id = ${turnId}::uuid`),
+      SELECT ${turnNoticeLocale(t, answeredPersonLocale(t))} AS locale
+      FROM conversation_turns t WHERE t.id = ${turnId}::uuid`),
   );
   return turn?.locale ?? DEFAULT_USER_LOCALE;
 }

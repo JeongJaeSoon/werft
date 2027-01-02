@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { conversationTurnIdSchema } from "@werft-ai/contracts";
+import {
+  conversationTurnIdSchema,
+  SLACK_NOTICE_MESSAGES,
+  USER_LOCALE_VALUES,
+} from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -76,11 +80,8 @@ async function routedMentionTurn(channelId: string) {
   return turnId;
 }
 
-test("a route's line is written in the thread's notice language: the card's, else the requester's, else English", async () => {
-  const routes = createPostgresConversationRoutes(
-    db,
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-  );
+/** The agent's Slack app and its install: a line has one to go out by. */
+async function installed() {
   await client.query(
     `INSERT INTO slack_installations (id, workspace_id, app_id, team_id, status)
      VALUES ($1, $2, 'A0ROUTES', $3, 'pending')`,
@@ -93,6 +94,14 @@ test("a route's line is written in the thread's notice language: the card's, els
        'https://console.example/r')`,
     [randomUUID(), WORKSPACE, AGENT],
   );
+}
+
+test("a route's line is written in the thread's notice language: the card's, else the requester's, else English", async () => {
+  const routes = createPostgresConversationRoutes(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  await installed();
   const said: string[] = [];
   for (const [at, one] of NOTICE_LOCALE_CASES.entries()) {
     await seedCardRelease(client, {
@@ -113,6 +122,53 @@ test("a route's line is written in the thread's notice language: the card's, els
   }
   expect(said).toEqual(NOTICE_LOCALE_CASES.map((one) => one.expected));
 });
+
+test.each(USER_LOCALE_VALUES)(
+  "the line of a reminder its task did not take is in the language of who asked for it (%s)",
+  async (locale) => {
+    const routes = createPostgresConversationRoutes(
+      db,
+      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    );
+    await installed();
+    await seedCardRelease(client, {
+      releaseId: "rel-1",
+      agentId: AGENT,
+      card: null,
+    });
+    await seedRequester(client, { userId: PERSON, locale });
+    const turnId = await routedMentionTurn(`CWOKEN${locale}`);
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, created_at, due_at, state, note, woken_turn_id)
+       SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id,
+         topic_id, gen_random_uuid(), 'user', $1, '100.000001',
+         now() - interval '2 hours', now() - interval '1 minute', 'pending',
+         'look again', id
+       FROM conversation_turns WHERE id = $2`,
+      [PERSON, turnId],
+    );
+    // A woken turn is asked by no person.
+    await client.query(
+      `UPDATE conversation_turns SET requester_kind = 'agent',
+         requester_id = agent_id::text WHERE id = $1`,
+      [turnId],
+    );
+    const route = await routes.pending(turnId);
+    if (route === null) throw new Error("no route");
+    expect(route.wokenBy?.method).toBe("follow_up");
+    await routes.settle(route, "failed", "reminderTaskPaused", null);
+    const { rows } = await client.query<{
+      body: { locale: string; text: string };
+    }>("SELECT body FROM slack_outbox WHERE conversation_turn_id = $1", [
+      turnId,
+    ]);
+    expect(rows.map(({ body }) => [body.locale, body.text])).toEqual([
+      [locale, SLACK_NOTICE_MESSAGES[locale].reminderTaskPaused],
+    ]);
+  },
+);
 
 test("a route reads its mention turn's trace context; a turn written with none reads null", async () => {
   const routes = createPostgresConversationRoutes(

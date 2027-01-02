@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { WaitEndReason, WaitId } from "@werft-ai/contracts";
+import {
+  SLACK_CHANNEL_THREAD_TS,
+  type WaitEndReason,
+  type WaitId,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardSettleStore,
@@ -40,16 +44,20 @@ async function settleWith(
   edit: () => void = () => {},
   {
     stopped = false,
+    paused = false,
     heldForWords = false,
     rendered = null,
+    at = {},
   }: {
     stopped?: boolean;
+    paused?: boolean;
     heldForWords?: boolean;
     rendered?: SurfaceCardClaim["rendered"];
+    at?: { channelId?: string; threadTs?: string };
   } = {},
 ) {
   const calls: unknown[][] = [];
-  const batches = [[{ ...claimOf(), rendered }], []];
+  const batches = [[{ ...claimOf(), rendered, ...at }], []];
   const told = (name: string) => async (_fence: unknown, input?: unknown) => {
     calls.push([name, input]);
     return true;
@@ -64,8 +72,11 @@ async function settleWith(
       endReason,
       expiresAt: new Date("2026-10-10T03:00:00Z"),
       stopped,
+      paused,
       heldForWords,
-      ...(heldForWords ? { dueAt: new Date("2026-10-09T03:00:00Z") } : {}),
+      ...(heldForWords || paused
+        ? { dueAt: new Date("2026-10-09T03:00:00Z") }
+        : {}),
     }),
     beginSend: async () => new Date(0),
     finish: told("finish"),
@@ -141,18 +152,48 @@ describe("the line of a wait in the card settle pass", () => {
     });
   });
 
-  test("while one for a time goes with a person's next words the same post says so, over its [Turn off]", async () => {
-    const calls = await settleWith(null, undefined, { heldForWords: true });
+  test.each([
+    ["a channel's thread", {}, "이 스레드에서 저를 멘션하면 그 말과 함께"],
+    ["a direct message", { channelId: "D1" }, "다시 말하면 그 말과 함께"],
+    [
+      "its own code channel",
+      { threadTs: SLACK_CHANNEL_THREAD_TS },
+      "다시 말하면 그 말과 함께",
+    ],
+  ])(
+    "while one for a time goes with a person's next words the same post says how to say them in %s, over its [Turn off]",
+    async (_where, at, how) => {
+      const calls = await settleWith(null, undefined, {
+        heldForWords: true,
+        at,
+      });
+      expect(edited(calls)).toEqual({
+        text: expect.stringMatching(
+          new RegExp(
+            `^<!date\\^\\d+\\^.*> 리마인드는 멈춰 있습니다\\.\\s${how}`,
+          ),
+        ),
+        rendered: "waitForWords",
+        button: true,
+      });
+    },
+  );
+
+  test("while its work is paused one for a time says to resume it, whatever else holds it", async () => {
+    const calls = await settleWith(null, undefined, {
+      paused: true,
+      heldForWords: true,
+    });
     expect(edited(calls)).toEqual({
       text: expect.stringMatching(
-        /^<!date\^\d+\^.*> 리마인드는 멈춰 있습니다\./,
+        /^작업이 일시 정지되어 <!date\^.*> 리마인드를 전할 수 없습니다\.\s그 전에 웹에서 작업을 다시 시작해 주세요\.$/,
       ),
-      rendered: "waitForWords",
+      rendered: "waitPaused",
       button: true,
     });
   });
 
-  test.each(["waitStopped", "waitForWords"] as const)(
+  test.each(["waitStopped", "waitPaused", "waitForWords"] as const)(
     "once the wait goes on after the stop the post says what it waits for again (%s)",
     async (rendered) => {
       const calls = await settleWith(null, undefined, { rendered });

@@ -8,6 +8,7 @@ import {
   unknown,
   withheld,
 } from "../line.ts";
+import { LINE_PARTS } from "../parts.ts";
 
 const WAITS_UNTIL = say(
   "{until}까지 기다립니다.",
@@ -112,10 +113,26 @@ export const SCHEDULE_LINES = {
               "The reminder for {due} is paused.",
               "{due}のリマインドは停止しています。",
             ),
+            lasts: LINE_PARTS.heldForWords,
+          },
+          held_for_mention: {
+            doing: say(
+              "{due} 리마인드는 멈춰 있습니다.",
+              "The reminder for {due} is paused.",
+              "{due}のリマインドは停止しています。",
+            ),
+            lasts: LINE_PARTS.heldForMention,
+          },
+          held_by_pause: {
+            doing: say(
+              "작업이 일시 정지되어 {due} 리마인드를 전할 수 없습니다.",
+              "The task is paused, so the reminder for {due} can't be passed on.",
+              "作業が一時停止しているため、{due}のリマインドを伝えられません。",
+            ),
             lasts: say(
-              "다시 말하면 그 말과 함께 전합니다.",
-              "Write again, and it goes to the agent with your message.",
-              "次にメッセージを送ると、一緒にエージェントへ伝えます。",
+              "그 전에 웹에서 작업을 다시 시작해 주세요.",
+              "Resume the task on the web before then.",
+              "それまでにWebで作業を再開してください。",
             ),
           },
         },

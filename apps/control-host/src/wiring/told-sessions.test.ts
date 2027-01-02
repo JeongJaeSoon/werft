@@ -1117,7 +1117,7 @@ test("a line working on which throws for an hour ends and its thread is told so 
   await waitsOver(2);
   expect(await throwing()).toEqual([
     "reply:faulty:2",
-    "We couldn't confirm the answer was sent. Check it on the web",
+    "I couldn't post the answer to Slack. Read it on the web.",
   ]);
   expect(await faults()).toEqual([{ ...waits, status: "failed" }]);
   await waitsOver(0);

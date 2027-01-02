@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
 import {
+  reminderHeldText,
   type WaitNotice,
   type WaitNoticeSubject,
-  waitHeldForWordsText,
   waitNoticeSaid,
   waitTurnOffSaid,
 } from "./slack-wait-notice.ts";
@@ -96,7 +96,13 @@ test("a line that waits says until when, and one for a time which", () => {
   for (const locale of USER_LOCALE_VALUES) {
     expect(waitNoticeSaid(locale, pr, { is: "armed" }).text).toContain(UNTIL);
     expect(waitNoticeSaid(locale, time, { is: "armed" }).text).toContain(DUE);
-    expect(waitHeldForWordsText(locale, dueAt)).toContain(DUE);
+    for (const held of [
+      "held_for_words",
+      "held_for_mention",
+      "held_by_pause",
+    ] as const) {
+      expect(reminderHeldText(locale, dueAt, held)).toContain(DUE);
+    }
   }
 });
 

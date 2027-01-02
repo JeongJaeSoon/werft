@@ -18,7 +18,9 @@ import { linkedAccounts, users } from "../schema.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
+  expression,
   sessionIsPrivate,
+  sessionPausedByHand,
   timeWaitsForWord,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -178,16 +180,22 @@ export const noWaitEnded = (row: SQL): SQL => sql`(
 const heldForWords = (db: Database) => sql<boolean>`(
   w.state IN ('waiting', 'waking') AND ${timeWaitsForWord(db, sql`w.id`)})`;
 
+/** Whether wait `w`, for a time to come, has its work paused. */
+const workPaused =
+  () => sql<boolean>`(w.state = 'waiting' AND w.due_at IS NOT NULL
+  AND ${sessionPausedByHand(expression(sql`w.session_id`))})`;
+
 /**
- * Whether the line in outbox row `o` says that a stop holds its wait when none
- * does, or the other way round, or says it of the other kind of stop.
+ * Whether the line in outbox row `o` says that a stop or a pause holds its wait
+ * when none does, or the other way round, or says it of another kind.
  */
 export const stopUntold = (db: Database) => sql`(
   o.body ->> 'wait_id' IS NOT NULL AND coalesce((
       SELECT CASE WHEN ${waitHeldByStop} THEN 'waitStopped'
+        WHEN ${workPaused()} THEN 'waitPaused'
         WHEN ${heldForWords(db)} THEN 'waitForWords' END
       FROM agent_waits w WHERE w.id = (o.body ->> 'wait_id')::uuid), 'open')
-    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitForWords')
+    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitPaused', 'waitForWords')
       THEN o.settle_rendered ELSE 'open' END)`;
 
 /** What the redraw of a card that no prompt asks for reads. */
@@ -203,9 +211,10 @@ export const cardReadsOf = (
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
     const { target, endReason, expiresAt } = wait;
-    const [now] = rowsOf<{ held: boolean }>(
+    const [now] = rowsOf<{ held: boolean; paused: boolean }>(
       await db.execute(sql`
-        SELECT ${heldForWords(db)} AS held FROM agent_waits w
+        SELECT ${heldForWords(db)} AS held, ${workPaused()} AS paused
+        FROM agent_waits w
         WHERE w.id = ${wait.id}::uuid`),
     );
     return {
@@ -215,6 +224,7 @@ export const cardReadsOf = (
       expiresAt,
       endReason,
       stopped: heldByStop(wait),
+      paused: now?.paused === true,
       heldForWords: now?.held === true,
     };
   },

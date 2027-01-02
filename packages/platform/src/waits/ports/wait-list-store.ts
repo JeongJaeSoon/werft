@@ -70,6 +70,8 @@ export type SurfaceCardWait = WaitNoticeSubject & {
   endReason: WaitEndReason | null;
   /** An emergency stop holds it. */
   stopped: boolean;
+  /** It is for a time to come, and its work is paused. */
+  paused: boolean;
   /** Its work is stopped, and it goes with a person's next words. */
   heldForWords: boolean;
 };

@@ -5,6 +5,28 @@ import { say } from "./definition.ts";
  * put under it. None can be what a post is stored as.
  */
 export const LINE_PARTS = {
+  // Under a reminder whose work was stopped or paused.
+  reminderHeld: say(
+    "리마인드가 멈춰 있습니다.",
+    "The reminder is paused.",
+    "リマインドは停止しています。",
+  ),
+  // And what it goes on with.
+  heldForWords: say(
+    "다시 말하면 그 말과 함께 전합니다.",
+    "Write again, and it goes along with your message.",
+    "次にメッセージを送ると、一緒に伝えます。",
+  ),
+  heldForMention: say(
+    "이 스레드에서 저를 멘션하면 그 말과 함께 전합니다.",
+    "Mention me in this thread, and it goes along with your message.",
+    "このスレッドで私をメンションすると、そのメッセージと一緒に伝えます。",
+  ),
+  heldByPause: say(
+    "작업이 일시 정지되어 있으니, 웹에서 다시 시작해 주세요.",
+    "The task is paused, so resume it on the web.",
+    "作業が一時停止しているため、Webで再開してください。",
+  ),
   // Where a cut-off turn may have done something outside.
   cutTurnOutside: say(
     "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인합니다.",

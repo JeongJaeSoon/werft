@@ -2464,7 +2464,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         await press(fixture, routine.id, { agentId: randomUUID() }),
         await press(fixture, randomUUID()),
         await press(fixture, routine.id, { workspaceId: randomUUID() }),
-      ]).toEqual(["unavailable", "unavailable", "unavailable", "unavailable"]);
+      ]).toEqual(["unlinked", "over", "over", "over"]);
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
     });
 
@@ -2621,7 +2621,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           slackUserId: STRANGER,
         }),
         await resume(fixture, routine.id, { agentId: randomUUID() }),
-      ]).toEqual(["unavailable", "unavailable"]);
+      ]).toEqual(["unlinked", "over"]);
       await createPostgresRoutineStore(db).remove(routine.id);
       expect(await resume(fixture, routine.id)).toBe("deleted");
     });

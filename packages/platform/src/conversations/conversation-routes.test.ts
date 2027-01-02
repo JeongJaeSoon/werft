@@ -436,8 +436,29 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("failed");
     expect(h.steps).toEqual(["settle:failed"]);
-    expect(h.settled).toEqual([["failed", "routeFailed", null]]);
+    expect(h.settled).toEqual([["failed", "reminderNotPassedOn", null]]);
   });
+
+  const reminder = { method: "follow_up", follow_up_id: crypto.randomUUID() };
+  test.each([
+    ["a reminder", reminder, "SESSION_PAUSED", "reminderTaskPaused"],
+    ["a reminder", reminder, "SESSION_STOPPED", "reminderNotPassedOn"],
+    ["a person's message", null, "SESSION_PAUSED", "routeFailed"],
+  ] as const)(
+    "%s the task does not take is told of as what it is (%#)",
+    async (_what, wokenBy, code, line) => {
+      const h = standalone({
+        found: { kind: "standalone" },
+        route: { ...DM_ROUTE, wokenBy } as typeof DM_ROUTE,
+        held: { sources: sourceSetOf(null), notes: false, readIn: [] },
+        append: async () => {
+          throw new SessionServiceError(code, "not now");
+        },
+      });
+      expect(await h.run()).toBe("failed");
+      expect(h.settled).toEqual([["failed", line, null]]);
+    },
+  );
 
   test("a message taken on over a day ago is not handed on", async () => {
     const h = standalone({

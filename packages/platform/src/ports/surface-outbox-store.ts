@@ -610,6 +610,8 @@ export type SurfaceCardRendered =
   | CardChoice
   // A wait's line while an emergency stop holds the wait: it may open again.
   | "waitStopped"
+  // The same while its work is paused.
+  | "waitPaused"
   // The same while it goes with a person's next words.
   | "waitForWords"
   | "allowed"

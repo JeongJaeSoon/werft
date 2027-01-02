@@ -48,6 +48,7 @@ export {
   laterTurnAt,
   laterTurnBegan,
   sessionOver,
+  sessionPausedByHand,
   sessionPutAway,
   sessionSavedAfter,
   sessionSourceDeletedBy,
