@@ -54,9 +54,9 @@ test("any other is told apart all the same, with what the workspace blocks there
     opened: false,
     rules: [{ kind: "block", methods: null, path_patterns: ["^/not"] }],
   });
-  expect(await answer(LISTED, {}, "not a host")).toMatchObject({
-    opened: false,
-  });
+  const none = await answer(LISTED, {}, "not a host");
+  expect(none).toMatchObject({ opened: false });
+  expect(none).not.toHaveProperty("rules");
 });
 
 test("[보안] an address the installation puts a key on is not opened", async () => {

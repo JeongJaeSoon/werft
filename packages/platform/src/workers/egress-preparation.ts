@@ -70,7 +70,9 @@ export const createEgressPreparationAnswer =
       return { kind: "unavailable", reasonCode: "installation_hosts_pending" };
     }
     const network = opened?.network ?? "public";
-    const rules = opened === null ? blocks : opened.rules;
+    // An empty list of rules is no answer to the proxy.
+    const blocked = blocks.length === 0 ? undefined : blocks;
+    const rules = opened === null ? blocked : opened.rules;
     return {
       kind: "answer",
       answer: {
