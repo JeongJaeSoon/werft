@@ -1995,7 +1995,7 @@ describe("둘러보기의 열린 제안", () => {
       within(rows[0] as HTMLElement)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["시작", "넘기기"]);
+    ).toEqual(["넘기기", "시작"]);
     // The open ones, and those that never went up.
     expect(pacesOf(services.queryClient, "agent-task-proposals")).toEqual([
       READ_ONCE_MORE_MS,
@@ -2204,8 +2204,8 @@ describe("둘러보기의 열린 제안", () => {
           button.getAttribute("aria-disabled"),
         ]),
     ).toEqual([
-      ["시작", "true"],
       ["넘기기", "true"],
+      ["시작", "true"],
     ]);
     expect(within(kept).getByRole("status").textContent).toBe(
       "작업을 시작했습니다.",

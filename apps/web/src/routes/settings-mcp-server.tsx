@@ -455,7 +455,6 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                 >
                   <KeyValueList
                     variant="grid"
-                    stack="sm"
                     items={[
                       ...(noCredential
                         ? []

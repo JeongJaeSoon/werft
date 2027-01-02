@@ -305,7 +305,7 @@ export function NoticeBody({
       {lines.length > 0 ? (
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:gap-x-4"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
           items={lines.map(({ label, value }) => ({
             label,
             value: <Value parts={value} />,

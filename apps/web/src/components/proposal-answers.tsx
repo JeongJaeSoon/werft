@@ -175,6 +175,22 @@ export function ProposalAnswers({
           className="flex min-w-0 flex-wrap items-center gap-2"
         >
           {/* aria-disabled, not disabled: the keyboard stays on the button. */}
+          {skippable ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              busy={busy === "skip" && t("common.working")}
+              aria-disabled={held || undefined}
+              // The next proposal's [Skip] takes this one's place.
+              once={true}
+              onClick={() => {
+                if (!held) void skip();
+              }}
+            >
+              {t("inbox.proposal.skip")}
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -188,22 +204,6 @@ export function ProposalAnswers({
           >
             {t("agent.conversations.proposal.start")}
           </Button>
-          {skippable ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              busy={busy === "skip" && t("common.working")}
-              aria-disabled={held || undefined}
-              // The next proposal's [Skip] takes this one's place.
-              once={true}
-              onClick={() => {
-                if (!held) void skip();
-              }}
-            >
-              {t("inbox.proposal.skip")}
-            </Button>
-          ) : null}
           {beside}
         </div>
       ) : null}

@@ -617,7 +617,6 @@ function ChangeSecret({
     >
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={[
           {
             label: t("secrets.form.address"),

@@ -685,7 +685,6 @@ function ServiceWindow({
       ) : null}
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={details.flatMap((detail) =>
           detail === null
             ? []

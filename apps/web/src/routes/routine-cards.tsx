@@ -200,7 +200,6 @@ function RoutineCardView({ card }: { readonly card: RoutineCard }) {
       <Text weight="medium">{t(TITLE[act])}</Text>
       <KeyValueList
         variant="grid"
-        stack="sm"
         items={[
           line("routineCard.name", ({ name }) => name),
           line("routineCard.schedule", ({ schedule, time_zone }) =>

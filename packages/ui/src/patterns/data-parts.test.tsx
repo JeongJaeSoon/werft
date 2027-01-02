@@ -48,6 +48,19 @@ describe("KeyValueList", () => {
     expect(classes).toContain("gap-x-4");
     expect(classes).toContain("gap-y-1");
   });
+
+  test("화면이 칸 너비를 정해도 휴대폰에서는 값이 이름 아래에 선다", () => {
+    const { container } = render(
+      <KeyValueList
+        variant="grid"
+        className="grid-cols-[max-content_minmax(0,1fr)]"
+        items={ITEMS}
+      />,
+    );
+    const classes = container.querySelector("dl")?.className.split(" ") ?? [];
+    expect(classes).toContain("grid-cols-[max-content_minmax(0,1fr)]");
+    expect(classes).toContain("max-md:grid-cols-1");
+  });
 });
 
 describe("StatCard", () => {

@@ -324,7 +324,6 @@ export function SettingsChangeList({
             ) : null}
             <KeyValueList
               variant="grid"
-              stack="sm"
               items={mine.map((change, index) => ({
                 id: `${area}-${index}`,
                 label: t(labelKey(change)),
