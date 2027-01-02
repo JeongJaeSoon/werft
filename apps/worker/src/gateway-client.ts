@@ -47,12 +47,15 @@ import {
   type ParkDeclinedResponse,
   type PendingControlRequest,
   type PendingControlResponse,
+  type PreparedEnvironmentRequest,
+  type PreparedEnvironmentResponse,
   type PrivateRepositoriesRequest,
   type PrivateRepositoriesResponse,
   type ProtectedCommitsRequest,
   type ProtectedCommitsResponse,
   parkDeclinedResponseSchema,
   pendingControlResponseSchema,
+  preparedEnvironmentRoute,
   privateRepositoriesResponseSchema,
   protectedCommitsResponseSchema,
   type RegisterPendingRequest,
@@ -359,6 +362,16 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       "/attached-environment",
       request,
       attachedEnvironmentResponseSchema,
+    );
+  }
+
+  preparedEnvironment(
+    request: PreparedEnvironmentRequest,
+  ): Promise<PreparedEnvironmentResponse> {
+    return this.post(
+      "/prepared-environment",
+      request,
+      preparedEnvironmentRoute.response,
     );
   }
 

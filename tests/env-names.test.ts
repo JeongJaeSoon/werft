@@ -369,6 +369,7 @@ const SEEN = [
   "WORKER_CLAUDE_CONFIG_DIR",
   "WORKER_CPUS",
   "WORKER_EGRESS_CREDENTIAL_URL",
+  "WORKER_ENVIRONMENT_BUILD",
   "WORKER_EXECUTION_GENERATION",
   "WORKER_EXECUTION_ID",
   "WORKER_GATEWAY_URL",
@@ -494,11 +495,12 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/worker/src/git-environment.ts": 5,
   "packages/adapters/execution/kubernetes/src/config.ts": 2,
   "packages/adapters/execution/local-docker/src/config.ts": 1,
-  "packages/adapters/runtimes/claude/src/profile.ts": 2,
+  "packages/adapters/runtimes/claude/src/profile.ts": 1,
   "packages/contracts/src/shared/settings.ts": 1,
   "packages/observability/src/tracing/config.ts": 1,
   "packages/platform/src/extensions/builtin/version.ts": 1,
   "packages/platform/src/scheduler/worker-images.ts": 3,
+  "packages/runtime-core/src/command-environment.ts": 1,
 };
 
 /**

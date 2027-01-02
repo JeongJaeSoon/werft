@@ -32,6 +32,7 @@ export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
   LOG_LEVEL?: string | undefined;
   WORKER_BOOTSTRAP_NONCE?: string | undefined;
   WORKER_EGRESS_CREDENTIAL_URL?: string | undefined;
+  WORKER_ENVIRONMENT_BUILD?: string | undefined;
   WORKER_EXECUTION_GENERATION?: string | undefined;
   WORKER_EXECUTION_ID?: string | undefined;
   WORKER_GATEWAY_URL?: string | undefined;

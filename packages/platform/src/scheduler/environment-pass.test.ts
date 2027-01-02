@@ -234,6 +234,12 @@ describe("seeing to the one that stands", () => {
 
   test.each([
     ["exited at its commands", true, { state: "terminated" }, "failed"],
+    [
+      "could not go on for a reason of Werft's",
+      true,
+      { state: "terminated", exitCode: 1 },
+      "stopped",
+    ],
     ["exited with no repository", false, { state: "terminated" }, "stopped"],
     ["is gone", true, { found: false, state: "unknown" }, "stopped"],
     ["has settings of before", true, { stale: true }, "stopped"],

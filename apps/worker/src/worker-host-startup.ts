@@ -387,6 +387,7 @@ export class WorkerStartup {
         known.commit = commit;
       }
       await this.writeEngineRoutes(claim);
+      this.deps.options.prepared?.attached(order.id);
       // Before the report, which is what the agent's call waits on.
       if (followsRepositories(claim)) {
         await this.deps.options.guides?.take(
@@ -442,10 +443,20 @@ export class WorkerStartup {
           reason: describe(error),
         }),
       );
+      this.startPrepared(claim);
     }
     const at = performance.now();
     this.workspaceDone = { at, ms: at - began };
     return plan;
+  }
+
+  /** A disk taken up as it was left holds what the session installed. */
+  private startPrepared({ workspace }: BootstrapClaimResponse): void {
+    if (this.startKind === "reuse" || this.leftoverDisk) return;
+    const { prepared } = this.deps.options;
+    const own = workspace.repository?.id;
+    if (own) prepared?.start(own);
+    for (const id of this.fetched.keys()) prepared?.attached(id);
   }
 
   /** What the repositories in place now say, before the engine is told. */

@@ -94,7 +94,11 @@ async function endOf(
     return { state: "stopped", why: "no node has room" };
   }
   if (seen.state === "terminated") {
-    return { state: broke, why: seen.terminationReason ?? "its worker exited" };
+    // 1 is the worker's own: it could not ask, or say, what it had to.
+    return {
+      state: seen.exitCode === 1 ? "stopped" : broke,
+      why: seen.terminationReason ?? "its worker exited",
+    };
   }
   return since(build.startedAt) < ENVIRONMENT_BUILD_LIMIT_MS
     ? null

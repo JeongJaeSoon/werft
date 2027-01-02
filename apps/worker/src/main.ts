@@ -6,6 +6,7 @@ import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
+import { prepareRepository } from "./repository-preparation.ts";
 import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
 import { createWorkerLogLines } from "./telemetry/log-lines.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
@@ -141,6 +142,24 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before anything
   // that could read this process back is started.
   denySameUserInspection();
+  const environment: NodeJS.ProcessEnv & WorkerEnvironment = process.env;
+  if (environment.WORKER_ENVIRONMENT_BUILD === "true") {
+    // Nothing of it is kept half done, so a stop has nothing to wait for.
+    for (const signal of DRAIN_SIGNALS) {
+      process.once(signal, () => process.exit(1));
+    }
+    startProcess(
+      { service: WORKER_SERVICE },
+      uncaughtLog(environment, () => undefined),
+    );
+    const logger = createConsoleLogger({
+      level: environment.LOG_LEVEL,
+      service: WORKER_SERVICE,
+      version: imageVersion(environment),
+    });
+    await prepareRepository(workerConfigFromEnv(environment), logger);
+    process.exit(0);
+  }
   let host: WorkerHost | undefined;
   startProcess(
     { service: WORKER_SERVICE },

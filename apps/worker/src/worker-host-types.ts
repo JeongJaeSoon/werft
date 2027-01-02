@@ -59,6 +59,7 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import type { PreparedEnvironments } from "./prepared-environment.ts";
 import type { RepositoryGuides } from "./repository-guides.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
@@ -233,6 +234,8 @@ export type WorkerHostOptions = {
   ) => Promise<unknown>;
   /** Absent, the engine is told of no repository's own skills. */
   guides?: RepositoryGuides;
+  /** Absent, every session starts from scratch. */
+  prepared?: Pick<PreparedEnvironments, "start" | "attached">;
   /** Absent, every command runs with the image's own tools. */
   tools?: SessionTools;
   /**

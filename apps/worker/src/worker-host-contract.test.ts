@@ -812,8 +812,13 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     const fetched: unknown[] = [];
     const routed: unknown[] = [];
     const modules: unknown[] = [];
+    const prepared: string[] = [];
     const worker = new WorkerHost({
       checkpoints: unwiredCheckpoints,
+      prepared: {
+        start: (id) => void prepared.push(`start ${id}`),
+        attached: (id) => void prepared.push(`attached ${id}`),
+      },
       execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
       gateway,
       packageManagers: async (_token, _github, given) => {
@@ -851,6 +856,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       },
     ]);
     expect(modules).toEqual([[], ["github.com/acme/docs"]]);
+    expect(prepared).toEqual(["attached docs"]);
   });
 
   test("the next claim's attached repository is added again once the workspace is restored, before the engine starts", async () => {
