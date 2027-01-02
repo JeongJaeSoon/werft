@@ -1,10 +1,12 @@
 export {
   claimPackageAdvisoryFetch,
+  type PublishedList,
+  packageAdvisories,
   readPackageAdvisoryList,
   readPackageAdvisoryListAt,
-  releasePackageAdvisoryFetch,
   settlePackageAdvisoryFetch,
   storePackageAdvisoryList,
+  toolVersions,
 } from "./advisory-list.ts";
 export { allowancesOfPackagesToken } from "./allowances.ts";
 export { createPackageFindingsStoreWith } from "./package-findings-store.ts";

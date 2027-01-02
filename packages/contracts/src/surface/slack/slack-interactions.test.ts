@@ -37,6 +37,7 @@ const submitted = {
   team: { id: "T0TEAM" },
   user: { id: "U0USER" },
   view: {
+    id: "V1",
     callback_id: "question.answer",
     private_metadata: "{}",
     state: { values: {} },

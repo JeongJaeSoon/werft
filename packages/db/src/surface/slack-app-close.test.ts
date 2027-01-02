@@ -584,6 +584,7 @@ describe("an app made again in place of one cut short", () => {
             signingSecret: randomUUID(),
           },
           tokenUserId: "U0MAKER",
+          tokenTeamId: null,
         }),
       { outcome: "created", app_id: "A0AGAIN" },
     ],

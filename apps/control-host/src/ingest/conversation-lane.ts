@@ -10,7 +10,10 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
-import { conversationTurnTraceId } from "@werft-ai/observability";
+import {
+  conversationTurnTraceId,
+  parseTraceparent,
+} from "@werft-ai/observability";
 import type { ConversationRuntimeToken } from "@werft-ai/platform";
 import type {
   ConversationTurnHold,
@@ -63,6 +66,10 @@ export function conversationTurnIdentity(
       "service.instance.id": lease.runtimeId.toLowerCase(),
       "werft.conversation_runtime_id": lease.runtimeId.toLowerCase(),
     },
+    cause:
+      hold.traceContext === null
+        ? undefined
+        : parseTraceparent(hold.traceContext),
   };
 }
 

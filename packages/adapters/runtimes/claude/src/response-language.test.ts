@@ -128,14 +128,6 @@ describe("the answer language", () => {
       expect(resumeNotice({ mode: "new", ...setting })).toBeUndefined();
     }
     expect(resumeNotice({ mode: "resume" })).toBeUndefined();
-    expect(
-      resumeNotice({
-        mode: "resume",
-        followUserLanguage: true,
-        instructionsChanged: true,
-        repositoryClaudeMd: { contents: "new rules" },
-      }),
-    ).toMatch(/before:\n\nnew rules\n\nThe language to answer in/);
   });
 
   test("is outside the checkpoint fingerprint: a session resumes on a worker with or without it", () => {

@@ -1796,6 +1796,7 @@ test("every workflow that keeps an issue tells it a pass as well as a failure", 
     "main-push-run.yml failed",
     "main-push-run.yml passed",
     'package-advisories.yml "$RESULT"',
+    'tool-versions.yml "$RESULT"',
   ]);
 });
 

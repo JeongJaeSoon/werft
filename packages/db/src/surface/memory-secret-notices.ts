@@ -44,6 +44,13 @@ export type MemorySecretNoticeDeps = {
 /** What a queued notice keeps until it is sent: no name and no text. */
 export type QueuedSecretFiles = { files: FoundSecretLines[] };
 
+type SecretFilesNotice = {
+  workspaceId: string;
+  userId: string;
+  sourceKey: string;
+  facts: QueuedSecretFiles;
+};
+
 /** What a person is to the agent, which says what of its memory they read. */
 const standing = (db: Database, of: { workspaceId: string; agentId: string }) =>
   sql`${hasAgentRelation(db, of.workspaceId, sql`m.user_id`, of.agentId, "manager")} AS manager,
@@ -96,6 +103,8 @@ async function theirFiles(
  * now are told, of a person's the person alone, and of any other the agent's
  * managers, or where none of them can be told, whoever else may change it:
  * the owners, or the person whose one-to-one conversation alone it is from.
+ * Who Slack does not reach is told by the console's list alone, which takes
+ * nobody's message away: whom Slack tells is decided without them.
  */
 export async function queueMemorySecretNotices(
   db: Database,
@@ -103,33 +112,24 @@ export async function queueMemorySecretNotices(
   {
     reaches,
     queue,
+    list,
   }: {
+    /** Whether Slack does. */
     reaches(workspaceId: string, userId: string): Promise<boolean>;
-    queue(
-      tx: Database,
-      notice: {
-        workspaceId: string;
-        userId: string;
-        sourceKey: string;
-        facts: QueuedSecretFiles;
-      },
-    ): Promise<unknown>;
+    queue(tx: Database, notice: SecretFilesNotice): Promise<unknown>;
+    /** Lists them in the console, but those it lists for the person already. */
+    list(tx: Database, notice: SecretFilesNotice): Promise<unknown>;
   },
 ): Promise<void> {
-  const untold = await untoldSecretFiles(
-    db,
-    deps.rules,
-    sql`SELECT sa.workspace_id FROM slack_apps sa
-      JOIN slack_installations si ON si.app_id = sa.app_id
-        AND si.workspace_id = sa.workspace_id
-      WHERE sa.kind = 'link' AND sa.state = 'created'
-        AND si.status = 'verified' AND si.connected_at IS NOT NULL`,
-  );
+  const untold = await untoldSecretFiles(db, deps.rules);
   for (const workspaceId of new Set(untold.map((file) => file.workspace_id))) {
     const ofWorkspace = untold.filter(
       (file) => file.workspace_id === workspaceId,
     );
-    const told = new Map<string, FoundSecretLines[]>();
+    const told = new Map<
+      string,
+      { bySlack: boolean; files: FoundSecretLines[] }
+    >();
     const waiting = new Set<string>();
     for (const agentId of new Set(ofWorkspace.map((file) => file.agent_id))) {
       const files = ofWorkspace.filter((file) => file.agent_id === agentId);
@@ -156,14 +156,20 @@ export async function queueMemorySecretNotices(
               ),
             )})`),
       );
-      const readers = [];
+      const readers: {
+        userId: string;
+        manager: boolean;
+        bySlack: boolean;
+        files: Set<string>;
+      }[] = [];
       for (const { user_id: userId, manager, owner } of people) {
-        if (!(await reaches(workspaceId, userId))) continue;
         const of = { workspaceId, agentId, userId };
         const theirs = await theirFiles(db, deps, of, manager || owner, files);
+        if (theirs.length === 0) continue;
         readers.push({
           userId,
           manager,
+          bySlack: await reaches(workspaceId, userId),
           files: new Set(theirs.map(({ row }) => row.id as string)),
         });
       }
@@ -171,30 +177,49 @@ export async function queueMemorySecretNotices(
         const reading = readers.filter((one) =>
           one.files.has(file.document_id),
         );
-        const managers = reading.filter(({ manager }) => manager);
-        const everyone =
-          file.kind === "channel" ||
-          file.kind === "shared_channel" ||
-          managers.length === 0;
-        if (reading.length === 0 && !file.known) waiting.add(file.document_id);
-        for (const { userId } of everyone ? reading : managers) {
-          const { document_id, revision, lines } = file;
-          const theirs = told.get(userId) ?? [];
-          told.set(userId, [...theirs, { document_id, revision, lines }]);
+        const managersOr = (all: typeof readers) => {
+          const managers = all.filter(({ manager }) => manager);
+          const everyone =
+            file.kind === "channel" ||
+            file.kind === "shared_channel" ||
+            managers.length === 0;
+          return everyone ? all : managers;
+        };
+        const slack = reading.filter(({ bySlack }) => bySlack);
+        if (slack.length === 0 && !file.known) waiting.add(file.document_id);
+        const { document_id, revision, lines } = file;
+        for (const { userId, bySlack } of [
+          ...managersOr(slack),
+          ...managersOr(reading).filter((one) => !one.bySlack),
+        ]) {
+          const theirs = told.get(userId)?.files ?? [];
+          told.set(userId, {
+            bySlack,
+            files: [...theirs, { document_id, revision, lines }],
+          });
         }
       }
     }
     await db.transaction(async (tx) => {
       const ids = ofWorkspace.map(({ document_id }) => document_id);
-      await putOffSecretFiles(tx, [...waiting], CHANNEL_READ_MS);
       const settled = ids.filter((id) => !waiting.has(id));
-      const mine = await putOffSecretFiles(tx, settled, NEXT_DAY_MS);
+      const mine = new Set([
+        ...(await putOffSecretFiles(tx, [...waiting], CHANNEL_READ_MS)),
+        ...(await putOffSecretFiles(tx, settled, NEXT_DAY_MS)),
+      ]);
       // Once for each time the files were put off, in the same transaction.
       const sourceKey = `memory_secrets:${randomUUID()}`;
       for (const [userId, theirs] of told) {
-        const files = theirs.filter((file) => mine.has(file.document_id));
+        const files = theirs.files.filter(({ document_id }) =>
+          mine.has(document_id),
+        );
         if (files.length === 0) continue;
-        await queue(tx, { workspaceId, userId, sourceKey, facts: { files } });
+        await (theirs.bySlack ? queue : list)(tx, {
+          workspaceId,
+          userId,
+          sourceKey,
+          facts: { files },
+        });
       }
     });
   }

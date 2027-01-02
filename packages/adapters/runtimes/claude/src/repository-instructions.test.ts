@@ -182,6 +182,17 @@ describe("the notice ahead of a resume's first input", () => {
     );
   });
 
+  test("one too long to be handed over whole is named, never handed over in part", () => {
+    const contents = `${"word ".repeat(2_000)}THE_LAST_WORD`;
+    const told = instructionsChangedNotice({
+      ...resumed,
+      instructionsChanged: true,
+      repositoryClaudeMd: { contents },
+    });
+    expect(told).toContain(`${contents.length} characters`);
+    expect(told).not.toContain("word word");
+  });
+
   test("a file that is gone or blank is told as removed, and the old one as not to be followed", () => {
     for (const contents of [null, " \n"]) {
       expect(

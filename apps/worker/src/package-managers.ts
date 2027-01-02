@@ -256,6 +256,11 @@ export function uvConfiguration(home: string, installed: string | null) {
       version = next;
       await apply();
     },
+    /** The uv the session's commands now find; null for the one it came with. */
+    async runs(next: string | null): Promise<void> {
+      version = next ?? installed;
+      await apply();
+    },
   };
 }
 

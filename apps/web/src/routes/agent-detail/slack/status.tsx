@@ -94,8 +94,6 @@ export function SlackHeader({
     for (const read of failed) void read.refetch();
   };
   const state = slackState(error, identity, record);
-  // At most one reason sessions would fail, after any token issuer change.
-  const warnings = manages ? (app.data?.warnings ?? []) : [];
   // GitHub's summary line: "label value" pairs between middle dots.
   const item = (label: string, value: ReactNode, first = false) => (
     <span className="inline-flex items-center gap-2">
@@ -171,7 +169,7 @@ export function SlackHeader({
             onRetry={retry}
           />
         ) : null}
-        <SlackWarnings warnings={warnings} />
+        {manages ? <SlackWarnings slack={slack} /> : null}
         {manages && slack.missingFeatures.length > 0 ? (
           <SlackApprovalBanner
             status="wait"

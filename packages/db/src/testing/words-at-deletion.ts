@@ -234,6 +234,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
   package_advisory_list: "content sha256 checked_sha256",
+  tool_version_list: "content sha256",
   // Only what a public registry gave under that name: no private package's.
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
@@ -337,7 +338,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
   slack_apps:
-    "app_id client_id redirect_url created_by_token_user signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
+    "app_id client_id redirect_url created_by_token_user created_in_team signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
   slack_channel_kind_checks: "channel_id",
   slack_channel_lifecycle: "channel_id",
   slack_channel_member_cache: "channel_id member_ids",

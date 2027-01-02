@@ -30,7 +30,11 @@ import {
   secretOwnerRef,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
-import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
+import {
+  requireTokenTeam,
+  type SlackAppService,
+  slackAppView,
+} from "./slack-app-service.ts";
 import {
   SlackApiError,
   type SlackConfigApi,
@@ -272,6 +276,7 @@ export function createSlackInstallService(deps: {
     const issuer = (await tokens.describe(workspaceId)).issuer;
     const teamId = issuer?.teamId;
     if (!teamId) throw configTokenInvalid("not_set");
+    requireTokenTeam(app, issuer);
     // Another Slack user's token may be told an app it cannot manage is
     // not there; GET /slack/app warns of that case instead.
     const read =

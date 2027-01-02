@@ -1,3 +1,4 @@
+import { viewNoteSeals } from "@werft-ai/platform";
 import { wireSlackPresses } from "../../wiring/slack-api.ts";
 import type { ApiRouter } from "../app.ts";
 import { slackEventsGateOf } from "../rate-limit.ts";
@@ -6,6 +7,7 @@ import type { Access } from "./access.ts";
 import type { Agents } from "./agents.ts";
 import type { Catalog } from "./catalog.ts";
 import type { Conversations } from "./conversations.ts";
+import type { Databases } from "./databases.ts";
 import type { Environment } from "./environment.ts";
 import type { GitHubApp } from "./github-app.ts";
 import type { Judgments } from "./judgments.ts";
@@ -15,7 +17,8 @@ import type { Slack } from "./slack.ts";
 export type SlackPresses = ReturnType<typeof wirePresses>;
 
 export function wirePresses(
-  parts: Catalog &
+  parts: Databases &
+    Catalog &
     Access &
     GitHubApp &
     Agents &
@@ -31,6 +34,7 @@ export function wirePresses(
     githubOAuth,
     slackLookups,
     slackSigningSecrets,
+    secretKey,
     installationConfig,
     pendingRequests,
     catalog,
@@ -45,6 +49,7 @@ export function wirePresses(
     githubOAuth,
     startChannels: slackLookups.startChannels,
     signingSecrets: slackSigningSecrets,
+    viewSeals: viewNoteSeals(secretKey),
     gate: slackEventsGateOf(installationConfig),
     pending: pendingRequests,
     catalog,

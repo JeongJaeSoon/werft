@@ -30,6 +30,7 @@
     "./fakes/restarting-api": "./src/fakes/restarting-api.ts",
     "./fakes/silent-server": "./src/fakes/silent-server.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
+    "./fakes/tool-versions": "./src/fakes/tool-versions.ts",
     "./former-permission-policy": "./src/former-permission-policy.ts",
     "./git": "./src/git.ts",
     "./git-bundle": "./src/git-bundle.ts",

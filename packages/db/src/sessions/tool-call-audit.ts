@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   auditIdOf,
+  knownSurface,
   type SanitizedToolDecision,
   TOOL_AUDIT_APPROVAL_BASIS_VALUES,
   TOOL_AUDIT_RECORD_VERSION,
@@ -324,7 +325,8 @@ async function subjectOf(
     principalId: principal?.id ?? null,
     requesterKind: turn?.requesterKind ?? null,
     requesterId: turn?.requesterId ?? null,
-    surface: turn?.channel ?? session.channel ?? null,
+    // The table holds none but those this build knows.
+    surface: knownSurface(turn?.channel ?? session.channel),
   };
 }
 
