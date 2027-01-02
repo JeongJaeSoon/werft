@@ -711,7 +711,11 @@ function PhoneRow({
             </span>
           </span>
         ) : words ? (
-          <span ref={line} lang={chosen?.lang} className="min-w-0 truncate">
+          <span
+            ref={line}
+            lang={chosen?.lang}
+            className="min-w-0 truncate [&_wbr]:hidden"
+          >
             {value}
           </span>
         ) : null}

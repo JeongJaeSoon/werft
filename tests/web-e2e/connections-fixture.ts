@@ -12,6 +12,7 @@ import {
 const AT = "2026-12-01T01:00:00.000Z";
 const id = (last: number) =>
   `00000000-0000-4000-8000-0012${String(last).padStart(8, "0")}`;
+export const HELPDESK = id(1);
 export const DRIVE = id(2);
 const BRAND = { kind: "brand", brand: "google_drive" } as const;
 const PERSON = { user_id: id(90), display_name: "정서윤" };

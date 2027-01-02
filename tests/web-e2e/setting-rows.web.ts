@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { AUTHORIZATION_ACTION_VALUES } from "@werft-ai/contracts";
+import {
+  AUTHORIZATION_ACTION_VALUES,
+  GOOGLE_DRIVE_MCP,
+} from "@werft-ai/contracts";
 import {
   CONSOLE_GROUPS,
   WORKSPACE_MENU,
@@ -16,7 +19,7 @@ import {
   PLACED_SETTINGS,
 } from "../../apps/web/src/menu/setting-places.ts";
 import { AGENT_TABS } from "../../apps/web/src/routes/agent-detail/navigation.ts";
-import { connections, DRIVE } from "./connections-fixture.ts";
+import { connections, DRIVE, HELPDESK } from "./connections-fixture.ts";
 import {
   type Console,
   DEMO_FIXTURES,
@@ -54,6 +57,8 @@ const SCREENS = [
     "/achievements/rules",
     "/account",
     `/teams/${TEAM}`,
+    `${SETTINGS}/mcp-servers/${HELPDESK}`,
+    `/agents/${AGENT}?tab=mcp&server=${GOOGLE_DRIVE_MCP.name}`,
     ...AGENT_PAGES,
   ]),
 ];
@@ -646,17 +651,25 @@ test("on a phone one press of a row reaches all a PC does there", async () => {
         const where = `${path}: ${pc.title}`;
         const row = page.locator("main [data-slot=setting-row]").nth(index);
         const press = row.locator("[data-slot=setting-row-press]");
+        const value = await row.evaluate((one) => {
+          const words = one.querySelector<HTMLElement>(
+            "[data-slot=setting-row-value] > :last-child",
+          );
+          return words
+            ? {
+                text: words.innerText.trim(),
+                cut: words.scrollWidth > words.clientWidth,
+              }
+            : { text: "", cut: false };
+        });
+        // A PC's line that only says the value stands whole on the row itself.
+        const line = !value.cut && value.text === pc.line ? "" : pc.line;
         const does =
           pc.options.length + pc.presses.length > 0 ||
-          pc.line !== "" ||
+          line !== "" ||
           pc.locked ||
           // Its window has the whole of a value with no room here.
-          (await row.evaluate((one) => {
-            const words = one.querySelector(
-              "[data-slot=setting-row-value]",
-            )?.lastElementChild;
-            return !!words && words.scrollWidth > words.clientWidth;
-          }));
+          value.cut;
         if ((await press.count()) !== (does ? 1 : 0)) {
           wrong.push(`${where}: ${await press.count()} ways in`);
           continue;
@@ -715,7 +728,7 @@ test("on a phone one press of a row reaches all a PC does there", async () => {
           wrong.push(`${where}: without ${missing.join(", ")}`);
         // What the PC's line says is read there, unless the button's own
         // window opened instead.
-        const unread = pc.line
+        const unread = line
           .split(" · ")
           .filter((part) => !text.includes(part.replace(/\s+/g, " ").trim()));
         if (!own && unread.length > 0)

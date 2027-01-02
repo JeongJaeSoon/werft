@@ -69,6 +69,10 @@ const Named = createContext({ id: "", title: "", alone: false });
 const PARTS =
   "flex min-w-0 flex-col gap-6 [--werft-row-padding-x:var(--werft-space-4)] [&_h3]:font-medium [&_h3]:text-control";
 
+/** What `status` stands in: no room while all it has is for a screen reader. */
+export const CONNECTION_STATUS =
+  "flex flex-col gap-3 not-has-[>:not(.sr-only)]:contents";
+
 /** A section of one part. The page gives it its name. */
 export function ConnectionSection(
   props: Omit<SettingsSectionProps, "id" | "tabIndex" | "title" | "titleAs">,

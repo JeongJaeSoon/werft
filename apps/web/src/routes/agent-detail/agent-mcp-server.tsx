@@ -17,6 +17,7 @@ import { useHasPermission } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAllowRules } from "../../components/allow-rules-data.ts";
 import {
+  CONNECTION_STATUS,
   ConnectionPage,
   ConnectionSection,
 } from "../../components/connection-page.tsx";
@@ -183,7 +184,7 @@ function Server({
       <ConnectionPage
         appFirst
         status={
-          <div className="flex flex-col gap-3 empty:hidden">
+          <div className={CONNECTION_STATUS}>
             <OutcomeLine outcome={mcp.outcome} live />
             {server.on && server.session_left_out ? (
               <ServerAlert tone="amber">

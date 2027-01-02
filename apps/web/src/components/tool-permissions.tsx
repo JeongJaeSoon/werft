@@ -16,6 +16,7 @@ import {
   SearchInput,
   SegmentedControl,
   SegmentedControlItem,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import { Ban, Check, ChevronDown, Hand } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -158,6 +159,7 @@ function ToolRow({
   readonly control: ReactNode;
 }) {
   const { t } = useI18n();
+  const lines = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLElement>(null);
   const line = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
@@ -167,13 +169,17 @@ function ToolRow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: other words may fit
   useLayoutEffect(() => {
     if (open) return;
-    const lines = [name.current, line.current].filter((one) => one !== null);
+    // Read each time: the line is another element once it is a button's.
     const look = () =>
-      setCut(lines.some((one) => one.scrollWidth > one.clientWidth + 1));
+      setCut(
+        [name.current, line.current].some(
+          (one) => one !== null && one.scrollWidth > one.clientWidth + 1,
+        ),
+      );
     look();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined" || !lines.current) return;
     const watch = new ResizeObserver(look);
-    for (const one of lines) watch.observe(one);
+    watch.observe(lines.current);
     return () => watch.disconnect();
   }, [open, tool.name, tool.description, notes]);
   const fits = open ? "wrap-anywhere" : "truncate";
@@ -181,7 +187,7 @@ function ToolRow({
     <span
       ref={line}
       className={cn(
-        "min-w-0 text-description text-muted-foreground leading-5",
+        "min-w-0 text-description text-muted-foreground leading-5!",
         fits,
         // On a PC the facts stand beside the name.
         tool.description === null && !(cut || open) && "md:hidden",
@@ -198,8 +204,11 @@ function ToolRow({
     </span>
   );
   return (
-    <RowListItem data-kind="tool" className="flex-nowrap">
-      <RowLines>
+    <RowListItem
+      data-kind="tool"
+      className="flex-nowrap py-2 max-md:min-h-(--werft-phone-row-two)!"
+    >
+      <RowLines ref={lines}>
         <span className="flex min-w-0 items-baseline gap-2">
           <Code ref={name} className={cn("min-w-0 text-sm", fits)}>
             {tool.name}
@@ -221,7 +230,10 @@ function ToolRow({
               },
             )}
             onClick={() => setOpen(!open)}
-            className="flex min-w-0 max-w-full cursor-pointer items-start gap-1 rounded-control border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-focus-ring"
+            className={cn(
+              TOUCH_CLASS,
+              "flex min-w-0 max-w-full cursor-pointer items-start gap-1 rounded-control border-0 bg-transparent p-0 text-left focus-visible:outline-2 focus-visible:outline-focus-ring",
+            )}
           >
             {words}
             <ChevronDown
@@ -392,7 +404,7 @@ export function ToolPermissions({
                 ) : null}
               </h3>
               {together ? (
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="ml-auto flex shrink-0 items-center gap-2">
                   <span
                     aria-hidden="true"
                     className="text-description text-muted-foreground leading-5"

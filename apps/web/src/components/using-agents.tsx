@@ -1,6 +1,12 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { UsingAgent } from "@werft-ai/contracts";
-import { Link, SettingRow, SettingsSection } from "@werft-ai/ui";
+import {
+  Link,
+  RowLink,
+  RowListItem,
+  SettingRow,
+  SettingsSection,
+} from "@werft-ai/ui";
 import { Fragment } from "react";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 
@@ -88,7 +94,17 @@ export function UsingAgentRows({
     <SettingRow title={t("usingAgents.none")} />
   ) : (
     agents.map((agent) => (
-      <SettingRow key={agent.id} title={<AgentLink agent={agent} />} />
+      <RowListItem key={agent.id} opens>
+        <RowLink inset>
+          <RouterLink
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            className="min-w-0 text-control text-foreground leading-5 no-underline wrap-anywhere"
+          >
+            {agent.name}
+          </RouterLink>
+        </RowLink>
+      </RowListItem>
     ))
   );
 }

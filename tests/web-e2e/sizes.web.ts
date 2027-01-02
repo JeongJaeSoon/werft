@@ -70,14 +70,51 @@ function withThreadsAndChanges() {
     name: "close_ticket",
     description: null,
     read_only: false,
-    choice: null,
-    allowed: false,
+    permission: "block",
     off: "new",
   });
   return fixtures;
 }
 
+const MANY = 60;
+/** The demo with a server of many tools: each group, each length of words. */
+function withManyTools() {
+  const fixtures = structuredClone(DEMO_FIXTURES);
+  const toolsOf = (path: string) => {
+    const found = fixtures.responses[path];
+    if (!found || !("json" in found)) throw new Error(`no answer for ${path}`);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    return (found.json as any).items[0];
+  };
+  const tools = Array.from({ length: MANY }, (_, at) => ({
+    name:
+      at % 10 === 9
+        ? `update_the_assignee_and_the_due_date_of_several_tickets_at_once_${at}`
+        : `tool_${at}`,
+    description: [
+      "문의를 읽습니다.",
+      "문의를 찾아 담당자와 상태와 마지막 답변까지 한 번에 읽어서, 그 문의에 이어진 다른 문의와 함께 목록으로 돌려주는 도구입니다. ".repeat(
+        3,
+      ),
+      null,
+    ][at % 3],
+    read_only: at % 2 === 0,
+    permission: (["allow", "ask", "block"] as const)[at % 3],
+    ...(at % 20 === 19 ? { permission: "block", off: "new" } : {}),
+  }));
+  toolsOf("/v1/workspace/mcp-servers").tools = tools;
+  Object.assign(toolsOf(`/v1/agents/${AGENT}/mcp/workspace-servers`), {
+    tool_count: MANY,
+    tools: tools.map((tool) => ({
+      ...tool,
+      workspace_permission: tool.permission,
+    })),
+  });
+  return fixtures;
+}
+
 let site: Console;
+let manyTools: Console;
 let longNames: Console;
 beforeAll(async () => {
   const renamed = JSON.parse(
@@ -87,13 +124,14 @@ beforeAll(async () => {
       .replaceAll("정서윤", "아주 긴 이름을 쓰는 첫 번째 관리자")
       .replaceAll("박하린", "아주 긴 이름을 쓰는 두 번째 관리자"),
   ) as typeof DEMO_FIXTURES;
-  [site, longNames] = await Promise.all([
+  [site, manyTools, longNames] = await Promise.all([
     startConsole({ fixtures: withThreadsAndChanges(), now: () => NOW }),
+    startConsole({ fixtures: withManyTools(), now: () => NOW }),
     startConsole({ fixtures: renamed, now: () => NOW }),
   ]);
 });
 afterAll(async () => {
-  await Promise.all([site?.close(), longNames?.close()]);
+  await Promise.all([site?.close(), manyTools?.close(), longNames?.close()]);
 });
 
 /**
@@ -202,8 +240,7 @@ describe("one set of sizes on every screen", () => {
         "button sm in a row": ["32/14"],
         input: ["36/16"],
         "native-select": ["36/14"],
-        "native-select sm": ["32/14"],
-        "segmented-control": ["36"],
+        "segmented-control": ["32", "36"],
         switch: ["26"],
         checkbox: ["20"],
       },
@@ -218,8 +255,7 @@ describe("one set of sizes on every screen", () => {
         "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
-        "native-select sm": ["28/14"],
-        "segmented-control": ["32"],
+        "segmented-control": ["28", "32"],
         switch: ["24"],
         checkbox: ["18"],
       },
@@ -234,8 +270,7 @@ describe("one set of sizes on every screen", () => {
         "button sm in a row": ["28/14"],
         input: ["32/14"],
         "native-select": ["32/14"],
-        "native-select sm": ["28/14"],
-        "segmented-control": ["32"],
+        "segmented-control": ["28", "32"],
         switch: ["20"],
         checkbox: ["16"],
       },
@@ -264,6 +299,7 @@ describe("one set of sizes on every screen", () => {
         `/agents/${AGENT}?tab=general`,
         `/agents/${AGENT}?tab=memory`,
         `/agents/${AGENT}?tab=mcp`,
+        `/agents/${AGENT}?tab=mcp&server=helpdesk`,
         `/settings/workspace/mcp-servers/${MCP_SERVER}`,
         `/dm/${AGENT}`,
         `/dm/${AGENT}?topic=${THREADS[0][0]}`,
@@ -391,6 +427,7 @@ describe("under a finger", () => {
           "/settings/workspace/network-access",
           "/settings/workspace/permissions?tab=roles",
           `/settings/workspace/mcp-servers/${MCP_SERVER}`,
+          `/agents/${AGENT}?tab=mcp&server=helpdesk`,
           `/dm/${AGENT}`,
         ].map(async (path) => {
           const page = await open(path, width, { still: true });
@@ -1089,11 +1126,87 @@ describe("room", () => {
   );
 });
 
+describe("a server's tools, sixty of them", () => {
+  for (const [whose, path] of [
+    ["the workspace", `/settings/workspace/mcp-servers/${MCP_SERVER}`],
+    ["an agent", `/agents/${AGENT}?tab=mcp&server=helpdesk`],
+  ] as const)
+    for (const locale of ["ko-KR", "en-US", "ja-JP"])
+      test(`of ${whose} stand in even rows and one column of choices: ${locale}`, async () => {
+        const page = await open(path, 1440, { on: manyTools, locale });
+        for (const width of [360, 390, 820, 1440, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          // What is cut, and so gets a way to the rest, is found once drawn.
+          await page.evaluate(
+            () =>
+              new Promise((done) =>
+                requestAnimationFrame(() => requestAnimationFrame(done)),
+              ),
+          );
+          const at = await page.evaluate(() => {
+            const round = (value: number) => Math.round(value * 2) / 2;
+            const some = (values: number[]) => [...new Set(values.map(round))];
+            const sides = (part: Element) => part.getBoundingClientRect();
+            const rows = [
+              ...document.querySelectorAll<HTMLElement>('[data-kind="tool"]'),
+            ];
+            const heads = [
+              ...document.querySelectorAll<HTMLElement>(
+                '[data-kind="tool-group"]',
+              ),
+            ];
+            const choice = (part: Element) =>
+              part.querySelector('[data-slot="segmented-control"]') as Element;
+            // None over the tools the workspace keeps blocked.
+            const choices = [...rows, ...heads]
+              .map(choice)
+              .filter((one) => one !== null);
+            return {
+              rows: rows.length,
+              groups: heads.length,
+              heights: some(rows.map((row) => sides(row).height)).sort(),
+              names: some(
+                rows.map(
+                  (row) => sides(row.querySelector("code") as Element).left,
+                ),
+              ).length,
+              lefts: some(choices.map((one) => sides(one).left)).length,
+              rights: some(choices.map((one) => sides(one).right)).length,
+              over: rows.filter(
+                (row) =>
+                  sides(row.querySelector("code") as Element).right >
+                  sides(choice(row)).left,
+              ).length,
+              // What is cut has the whole of it behind a press.
+              lost: rows.filter(
+                (row) =>
+                  [...row.querySelectorAll(".truncate")].some(
+                    (one) => one.scrollWidth > one.clientWidth + 1,
+                  ) !==
+                  (row.querySelector("button[aria-expanded]") !== null),
+              ).length,
+              wide: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          expect({ width, ...at }).toEqual({
+            width,
+            rows: MANY,
+            groups: 3,
+            heights: [width < 768 ? 72 : width < 1024 ? 68 : 64],
+            names: 1,
+            lefts: 1,
+            rights: 1,
+            over: 0,
+            lost: 0,
+            wide: false,
+          });
+        }
+        await page.context().close();
+      }, 60_000);
+});
+
 describe("what a row of a table opened", () => {
-  const PLACES = [
-    ["an agent's MCP servers", `/agents/${AGENT}?tab=mcp`],
-    ["an agent's access log", `/agents/${AGENT}?tab=network#con-log`],
-  ] as const;
+  const ACCESS_LOG = `/agents/${AGENT}?tab=network#con-log`;
   /** The ground of the part's cell once it has come. */
   const ground = (part: Locator) =>
     part.evaluate(async (element) => {
@@ -1109,60 +1222,54 @@ describe("what a row of a table opened", () => {
       getComputedStyle(element).outlineStyle,
     ]);
 
-  test.each(PLACES)(
-    "in %s it takes no ground from the mouse, and a press beside its controls focuses nothing",
-    async (_, path) => {
-      const page = await open(path, 1440);
-      const opener = page.locator("main tr button[aria-expanded]").first();
-      await opener.waitFor();
-      if ((await opener.getAttribute("aria-expanded")) === "false")
-        await opener.click();
-      const row = page.locator("main tr:has(button[aria-expanded]) td").first();
-      const content = page.locator("main td[colspan]:only-child").first();
-      const table = page
-        .locator("[data-slot=table-container]")
-        .filter({ has: page.locator("td[colspan]:only-child") })
-        .first();
-      await page.mouse.move(0, 0);
-      const plain = await ground(content);
-      await row.hover();
-      expect(await ground(row)).not.toBe(plain);
-      await content.hover({ position: { x: 3, y: 3 } });
-      expect(await ground(content)).toBe(plain);
-      // The keyboard was used last: the browser may then show where focus is.
-      await page.keyboard.press("Shift");
-      await page.mouse.down();
-      expect(await ground(content)).toBe(plain);
-      expect(await ring(table)).toEqual([false, "none"]);
-      await page.mouse.up();
-      await page.keyboard.press("ArrowDown");
-      expect(await ring(table)).toEqual([false, "none"]);
-      await page.context().close();
-    },
-  );
-
-  test.each(PLACES)(
-    "in %s the keyboard still stops at the table and shows it, after a press too",
-    async (_, path) => {
-      const page = await open(path, 1440);
-      const opener = page.locator("main tr button[aria-expanded]").first();
-      const table = page
-        .locator("[data-slot=table-container]")
-        .filter({ has: page.locator("tr button[aria-expanded]") })
-        .first();
+  test("it takes no ground from the mouse, and a press beside its controls focuses nothing", async () => {
+    const page = await open(ACCESS_LOG, 1440);
+    const opener = page.locator("main tr button[aria-expanded]").first();
+    await opener.waitFor();
+    if ((await opener.getAttribute("aria-expanded")) === "false")
       await opener.click();
-      await page
-        .locator('[data-slot=table-container][tabindex="0"]')
-        .filter({ has: page.locator("tr button[aria-expanded]") })
-        .first()
-        .waitFor();
-      await opener.focus();
-      // The heads hold no stop of their own, so the one before is the table.
-      await page.keyboard.press("Shift+Tab");
-      expect(await ring(table)).toEqual([true, "solid"]);
-      await page.context().close();
-    },
-  );
+    const row = page.locator("main tr:has(button[aria-expanded]) td").first();
+    const content = page.locator("main td[colspan]:only-child").first();
+    const table = page
+      .locator("[data-slot=table-container]")
+      .filter({ has: page.locator("td[colspan]:only-child") })
+      .first();
+    await page.mouse.move(0, 0);
+    const plain = await ground(content);
+    await row.hover();
+    expect(await ground(row)).not.toBe(plain);
+    await content.hover({ position: { x: 3, y: 3 } });
+    expect(await ground(content)).toBe(plain);
+    // The keyboard was used last: the browser may then show where focus is.
+    await page.keyboard.press("Shift");
+    await page.mouse.down();
+    expect(await ground(content)).toBe(plain);
+    expect(await ring(table)).toEqual([false, "none"]);
+    await page.mouse.up();
+    await page.keyboard.press("ArrowDown");
+    expect(await ring(table)).toEqual([false, "none"]);
+    await page.context().close();
+  });
+
+  test("the keyboard still stops at the table and shows it, after a press too", async () => {
+    const page = await open(ACCESS_LOG, 1440);
+    const opener = page.locator("main tr button[aria-expanded]").first();
+    const table = page
+      .locator("[data-slot=table-container]")
+      .filter({ has: page.locator("tr button[aria-expanded]") })
+      .first();
+    await opener.click();
+    await page
+      .locator('[data-slot=table-container][tabindex="0"]')
+      .filter({ has: page.locator("tr button[aria-expanded]") })
+      .first()
+      .waitFor();
+    await opener.focus();
+    // The heads hold no stop of their own, so the one before is the table.
+    await page.keyboard.press("Shift+Tab");
+    expect(await ring(table)).toEqual([true, "solid"]);
+    await page.context().close();
+  });
 });
 
 describe("motion", () => {

@@ -18,6 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import { ChoiceWindow } from "../components/choice-window.tsx";
 import {
+  CONNECTION_STATUS,
   ConnectionPage,
   ConnectionParts,
   ConnectionSection,
@@ -174,7 +175,7 @@ export function GoogleDriveServer({
       <ConnectionPage
         appFirst
         status={
-          <div className="flex flex-col gap-3 empty:hidden">
+          <div className={CONNECTION_STATUS}>
             <OutcomeLine outcome={actions.outcome} live />
             <StoppedNotices server={server} manualClient />
             <ServerToolChanges server={server} actions={actions} />

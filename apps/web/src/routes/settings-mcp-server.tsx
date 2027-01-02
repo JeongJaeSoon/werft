@@ -20,6 +20,7 @@ import { type MouseEvent, type ReactNode, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { AddressWords } from "../components/address-code.tsx";
 import {
+  CONNECTION_STATUS,
   ConnectionPage,
   ConnectionSection,
 } from "../components/connection-page.tsx";
@@ -255,7 +256,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
       <ConnectionPage
         appFirst
         status={
-          <div className="flex flex-col gap-3 empty:hidden">
+          <div className={CONNECTION_STATUS}>
             <OutcomeLine outcome={outcome} live />
             {unchecked ? (
               <Text variant="sub">{t("workspaceMcp.unchecked.notice")}</Text>
