@@ -1,5 +1,6 @@
 import {
   type ModelCutCause,
+  type NotRestored,
   type ReleaseUnappliedReason,
   type ReplacedBase,
   type SaveBlock,
@@ -14,7 +15,6 @@ import type {
   CallerLimitDimension,
   CheckpointStateInput,
   FailingSaves,
-  NotRestored,
   SessionSignalCounts,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";

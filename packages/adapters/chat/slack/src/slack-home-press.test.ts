@@ -18,7 +18,6 @@ import { createHomePress, type HomePressHost } from "./slack-home-press.ts";
 import type { HomeWork } from "./slack-home-view.ts";
 import type { Allowed } from "./slack-owner-card.ts";
 import { slackAlreadySaid } from "./slack-prompt-said.ts";
-import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 
 const A = SLACK_INTERACTION_ACTIONS;
 const WORKSPACE = randomUUID();

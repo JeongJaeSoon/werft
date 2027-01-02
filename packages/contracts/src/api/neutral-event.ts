@@ -172,6 +172,13 @@ export type StashLeftOut = {
   skipped: number;
 };
 
+/** What a restore did not bring back; at least one of the two. */
+export type NotRestored = {
+  /** Those that may be named, and how many there were in all. */
+  paths?: { paths: readonly string[]; count: number } | undefined;
+  stashes?: StashLeftOut | undefined;
+};
+
 /**
  * What a `workspace_stash_not_restored` event says: how many stash entries
  * were left out for each reason. Null for anything else, or when none were.

@@ -1,4 +1,5 @@
 import {
+  type NotRestored,
   type ReplacedBase,
   type StashLeftOut,
   slackLineText,
@@ -187,13 +188,7 @@ export function remoteBaseRefusedDedupeKey(
   return attachedId === undefined ? base : `${base}:${attachedId}`;
 }
 
-/** What a restore did not bring back; at least one of the two. */
-export type NotRestored = {
-  paths?: Unrestored | undefined;
-  stashes?: StashLeftOut | undefined;
-};
-
-/** That in one line: the paths, and the stash entries by reason. */
+/** What a restore did not bring back in one line: the paths, and the stash entries by reason. */
 export function notRestoredText(
   locale: UserLocale,
   { paths, stashes }: NotRestored,

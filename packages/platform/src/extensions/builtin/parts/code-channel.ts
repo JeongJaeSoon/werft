@@ -31,7 +31,6 @@ const STAYS = {
   shared: "CODE_CHANNEL_NOT_HERE",
   direct: "CODE_CHANNEL_NOT_HERE",
   private_session: "CODE_CHANNEL_NOT_HERE",
-  not_permitted: "CODE_CHANNEL_NOT_HERE",
   nested: "CODE_CHANNEL_NOT_HERE",
   no_thread: "CODE_CHANNEL_NO_NEED",
   ended: "CODE_CHANNEL_NO_NEED",
