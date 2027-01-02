@@ -271,13 +271,6 @@ export const recheckSlackAppEventsResponseSchema = getSlackAppResponseSchema
   .extend({ reinstall_required: z.boolean() })
   .strict();
 
-export const slackAppSettingsSchema = z
-  .object({
-    // Every channel in use, connected before or after, follows it; DMs do not.
-    mention_only: z.boolean(),
-  })
-  .strict();
-
 /**
  * `gone`: Slack deleted or deactivated the bot, or no longer lists it.
  * `unverified`: allowed and still answered, but outside the part of a large
@@ -355,8 +348,6 @@ export const getSlackAppManifestResponseSchema = z
     manifest_yaml: z.string(),
   })
   .strict();
-
-export type SlackAppSettings = z.infer<typeof slackAppSettingsSchema>;
 
 export const slackAppParamsSchema = workspaceParamsSchema
   .extend({ app_id: slackAppIdSchema })

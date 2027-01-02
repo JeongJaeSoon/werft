@@ -9,7 +9,6 @@ import {
   REQUEST_BODY_MAX_BYTES,
   renameWorkspaceResponseSchema,
   type SharedChannelsSetting,
-  slackGuestResponseSchema,
   type WebSearchSetting,
   webFetchPreflightResponseSchema,
   webSearchResponseSchema,
@@ -22,13 +21,11 @@ import {
   createAuthorizationPolicy,
   type DecisionLog,
   type GitHubSetupSkipSettingStore,
-  guestUse,
   type NewAgentPackagesSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
   requireSeen,
   type SharedChannelsSettingStore,
-  type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
   type WorkspaceNameStore,
@@ -64,20 +61,6 @@ const retention: AuditRetentionStore = {
     }
     if (!stored.has(workspaceId)) return false;
     stored.set(workspaceId, days);
-    return true;
-  },
-};
-
-const guests = new Map<string, boolean>([[WORKSPACE, false]]);
-const slackGuests: SlackGuestSettingStore = {
-  async setSlackGuestEnabled({ workspaceId, enabled }) {
-    if (storageDown) {
-      throw Object.assign(new Error("connection refused"), {
-        code: "ECONNREFUSED",
-      });
-    }
-    if (!guests.has(workspaceId)) return false;
-    guests.set(workspaceId, enabled);
     return true;
   },
 };
@@ -229,7 +212,6 @@ const app = createApiApp({
       }),
       retention,
       auditSlackText,
-      slackGuests,
       webFetchPreflight,
       webSearch,
       publicWebRead,
@@ -400,120 +382,6 @@ test("a storage outage answers 503", async () => {
   try {
     const response = await setRetention(cookieFor("owner"), 45);
     expect(response.status).toBe(503);
-  } finally {
-    storageDown = false;
-  }
-});
-
-function setSlackGuest(
-  cookie: string | null,
-  body: unknown,
-  workspaceId = WORKSPACE,
-) {
-  return app.request(`/v1/workspaces/${workspaceId}/slack-guest`, {
-    method: "POST",
-    headers: {
-      ...(cookie === null ? {} : { Cookie: cookie }),
-      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-      "Content-Type": "application/json",
-    },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
-}
-
-test("with guest use open, an owner turns Slack guests on and off, and each change is recorded", async () => {
-  guestUse.open = true;
-  try {
-    for (const enabled of [true, false]) {
-      recorded.length = 0;
-      const response = await setSlackGuest(cookieFor("owner"), {
-        slack_guest_enabled: enabled,
-      });
-      expect(response.status).toBe(200);
-      expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
-        slack_guest_enabled: enabled,
-      });
-      expect(guests.get(WORKSPACE)).toBe(enabled);
-      expect(recorded).toEqual([
-        expect.objectContaining({
-          action: "workspace.manage",
-          resource: {
-            kind: "workspace",
-            id: WORKSPACE,
-            owner_scope: WORKSPACE,
-          },
-        }),
-      ]);
-    }
-  } finally {
-    guestUse.open = false;
-  }
-});
-
-test("turning Slack guests on is refused with the reason, and what is stored stays", async () => {
-  for (const stored of [true, false]) {
-    guests.set(WORKSPACE, stored);
-    const response = await setSlackGuest(cookieFor("owner"), {
-      slack_guest_enabled: true,
-    });
-    expect(response.status).toBe(422);
-    expect(
-      apiErrorResponseSchema.parse(await response.json()).error,
-    ).toMatchObject({
-      code: "UNSUPPORTED_CAPABILITY",
-      message:
-        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
-    });
-    expect(guests.get(WORKSPACE)).toBe(stored);
-  }
-  const off = await setSlackGuest(cookieFor("owner"), {
-    slack_guest_enabled: false,
-  });
-  expect(off.status).toBe(200);
-});
-
-test("a member is refused for the role before the body is read", async () => {
-  guests.set(WORKSPACE, false);
-  for (const body of [{ slack_guest_enabled: true }, "not json"]) {
-    const response = await setSlackGuest(cookieFor("member"), body);
-    expect(response.status).toBe(403);
-    expect(
-      apiErrorResponseSchema.parse(await response.json()).error,
-    ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
-  }
-  expect(guests.get(WORKSPACE)).toBe(false);
-});
-
-test("the Slack guest setting takes a boolean and nothing else", async () => {
-  for (const body of [
-    { slack_guest_enabled: "true" },
-    {},
-    { slack_guest_enabled: true, extra: 1 },
-  ]) {
-    const response = await setSlackGuest(cookieFor("owner"), body);
-    expect(response.status, JSON.stringify(body)).toBe(400);
-  }
-  expect(
-    (
-      await setSlackGuest(
-        cookieFor("owner"),
-        `{"slack_guest_enabled":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
-      )
-    ).status,
-  ).toBe(413);
-});
-
-test("the Slack guest setting needs a session and a workspace that is the caller's", async () => {
-  const body = { slack_guest_enabled: false };
-  expect((await setSlackGuest(null, body)).status).toBe(401);
-  expect(
-    (await setSlackGuest(cookieFor("owner"), body, OTHER_WORKSPACE)).status,
-  ).toBe(404);
-  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
-  expect((await setSlackGuest(orphan, body, OTHER_WORKSPACE)).status).toBe(404);
-  storageDown = true;
-  try {
-    expect((await setSlackGuest(cookieFor("owner"), body)).status).toBe(503);
   } finally {
     storageDown = false;
   }
@@ -1076,7 +944,6 @@ test("an API key is refused the shared channels' switches even by a policy that 
         workspaceName,
         retention,
         auditSlackText,
-        slackGuests,
         webFetchPreflight,
         webSearch,
         publicWebRead,

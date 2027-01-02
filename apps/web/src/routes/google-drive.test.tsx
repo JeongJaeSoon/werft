@@ -40,6 +40,7 @@ const drive = (
   url: GOOGLE_DRIVE_MCP.url,
   icon: { kind: "brand", brand: "google_drive" },
   auth_kind: "oauth",
+  accepted_auth_kinds: ["oauth"],
   redirect_uri: `https://console.test${PAGE}/${DRIVE}/callback`,
   oauth: {
     issuer: "https://accounts.google.com",

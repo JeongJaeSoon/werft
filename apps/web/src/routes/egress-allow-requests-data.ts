@@ -25,7 +25,6 @@ export function openEgressRequestsQuery(client: ApiClient, enabled: boolean) {
         }),
       ) as Promise<ListEgressAllowRequestsResponse>,
     enabled,
-    retry: false,
   });
 }
 

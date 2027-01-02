@@ -580,7 +580,6 @@ export function useListedSessions(filter: SessionsFilter) {
     getNextPageParam: (page) => page.next_cursor,
     placeholderData: keepPreviousData,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
 }
 
@@ -596,7 +595,6 @@ export function sessionCountsQuery(
         client.GET("/v1/sessions/counts", { params: { query: filter } }),
       ) as Promise<CountSessionsResponse>,
     refetchInterval: readOnceMore(),
-    retry: false,
     // The tabs keep their numbers, and so their widths, until the new ones come.
     placeholderData: keepPreviousData,
   };

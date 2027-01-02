@@ -24,7 +24,6 @@ export {
 } from "./button.tsx";
 export {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -95,7 +94,6 @@ export { MenuItem, type MenuItemProps } from "./menu-item.tsx";
 export { Meter, type MeterProps } from "./meter.tsx";
 export {
   NativeSelect,
-  NativeSelectOptGroup,
   NativeSelectOption,
 } from "./native-select.tsx";
 export {

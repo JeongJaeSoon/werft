@@ -22,7 +22,6 @@ const github = (repositories: string[]): AgentGitHub => ({
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [],

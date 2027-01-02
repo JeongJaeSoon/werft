@@ -7,6 +7,7 @@ import {
   type ManagingTeamReview,
   parseAgentId,
   parseWorkspaceId,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -80,7 +81,6 @@ const FEATURES = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: false,
 };
 
@@ -296,7 +296,7 @@ async function connected(w: World) {
     agentId,
     workspaceId: w.workspaceId,
     repositories: [...repositories],
-    features: { ...FEATURES, issues: true },
+    features: FEATURES,
     actionsAllow: [
       { repository_id: repositories[0], workflow: "ci.yml" },
       { repository_id: repositories[1], workflow: "ci.yml" },
@@ -486,7 +486,7 @@ describe("what a change of managing team takes along", () => {
       .from(agentGitHubSettings)
       .where(eq(agentGitHubSettings.agentId, w.agentId));
     expect(github).toMatchObject({
-      features: { ...FEATURES, issues: true },
+      features: storedGitHubFeatures(FEATURES),
       actionsAllow: [{ repository_id: c.repositories[0], workflow: "ci.yml" }],
       pushAttached: "deny",
       updatedBy: idOf(w.admin),

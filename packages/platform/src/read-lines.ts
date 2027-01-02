@@ -273,13 +273,6 @@ type LogPageInput<Head> = {
   head: Head;
 };
 
-/** `logPage` as JSON for the model. */
-export function repositoryLogPage(
-  input: LogPageInput<Record<string, unknown>>,
-): string {
-  return JSON.stringify(logPage(input));
-}
-
 /**
  * One page of a log read from its end back: the lines up to `lastLine` that
  * fit, and the line to read before next (null at the log's start). `lines`

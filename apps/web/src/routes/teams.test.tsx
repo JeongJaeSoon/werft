@@ -146,6 +146,7 @@ const agentRow = (over: object) => ({
   managing_team_id: TEAM_ID,
   managing_team_name: "결제팀",
   status: "active",
+  agent_account_public_channels: false,
   active_settings_id: null,
   activation_revision: 0,
   packages_enabled: false,

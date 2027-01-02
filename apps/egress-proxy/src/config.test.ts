@@ -23,7 +23,6 @@ describe("egressProxyConfigFromEnv", () => {
       logFormat: "text",
       logLevel: "warn",
       port: 8080,
-      removed: [],
     });
   });
 
@@ -167,7 +166,6 @@ describe("egressProxyConfigFromEnv", () => {
     });
     expect(routed.credential).not.toHaveProperty("allowPrivate");
     expect(routed.allowPrivate).toEqual([{ host: "api", port: 3200 }]);
-    expect(routed.removed).toEqual(["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"]);
     expect(() =>
       egressProxyConfigFromEnv({
         ...base,
@@ -236,60 +234,21 @@ describe("forward and credential allowlists", () => {
 
   // A credential route's upstream is opened by its grant's mark alone; a
   // list left over from an older release, even one naming the gateway or
-  // the trace ingest, is set aside and named, not obeyed or refused.
-  test("the two credential lists are read no more: left set, they neither stop the start nor reach a listener, and are named as removed", () => {
-    const left = egressProxyConfigFromEnv({
+  // the trace ingest, would be one more way out nobody saved.
+  test("lists an older release read, left set and malformed or not, change nothing", () => {
+    const env = {
       ...routes,
       WORKER_GATEWAY_URL: "http://fake-git:3000",
       TRACE_INGEST_URL: "http://localstack:4566",
-      EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
-    });
-    expect(left.allowPrivate).toEqual([
-      { host: "fake-git", port: 3000 },
-      { host: "localstack", port: 4566 },
-    ]);
-    expect(Object.keys(left.credential ?? {}).sort()).toEqual([
-      "authorizerToken",
-      "authorizerUrl",
-      "port",
-    ]);
-    expect(left.removed).toEqual([
-      "EGRESS_CREDENTIAL_ALLOWLIST",
-      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-    ]);
-    // A malformed list is not parsed, so it stops nothing either.
-    expect(
-      egressProxyConfigFromEnv({
-        ...routes,
-        ...GATEWAY,
-        EGRESS_CREDENTIAL_ALLOWLIST: "not a destination",
-      }).removed,
-    ).toEqual(["EGRESS_CREDENTIAL_ALLOWLIST"]);
-  });
-
-  // The console's packages redirect hosts come on each grant; a list the
-  // proxy kept of its own would be one more way out nobody saved.
-  test("the packages redirect variable is read no more: it neither stops the start nor reaches the routes, and is named as removed", () => {
-    const config = egressProxyConfigFromEnv({
-      ...routes,
-      ...GATEWAY,
-      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
-    });
-    expect(Object.keys(config.credential ?? {}).sort()).toEqual([
-      "authorizerToken",
-      "authorizerUrl",
-      "port",
-    ]);
-    expect(config.removed).toEqual(["EGRESS_PACKAGES_REDIRECT_ALLOWLIST"]);
-    for (const unset of [{}, { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: " " }]) {
+    };
+    for (const list of ["fake-git:3000,cdn.example.test:443", "not one"])
       expect(
         egressProxyConfigFromEnv({
-          ...routes,
-          ...unset,
-          ...GATEWAY,
-        }).removed,
-      ).toEqual([]);
-    }
+          ...env,
+          EGRESS_CREDENTIAL_ALLOWLIST: list,
+          EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: list,
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST: list,
+        }),
+      ).toEqual(egressProxyConfigFromEnv(env));
   });
 });

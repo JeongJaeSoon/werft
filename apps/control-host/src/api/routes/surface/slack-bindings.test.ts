@@ -46,7 +46,6 @@ const VIEW: SurfaceBinding = {
   report_mode: null,
   ceiling: DEFAULT_SURFACE_CEILING,
   home: true,
-  memory_write_policy: "deny",
   status: "ready",
   muted: false,
   revision: 1,

@@ -113,7 +113,9 @@ export function createLimitsService(deps: {
     },
 
     // Every owner's turns, so the installation readers' alone, as the limits.
-    async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
+    async getExecutionQueueFlow(
+      actor: Caller,
+    ): Promise<Omit<ExecutionQueueFlow, "seat_sessions">> {
       await requireInstallationReader(authorization, actor);
       const flow = await reader.executionQueueFlow(
         EXECUTION_QUEUE_WINDOW_SEC,

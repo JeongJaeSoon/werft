@@ -187,12 +187,11 @@ describe("a step form", () => {
 
   test("an error on a path no field shows is listed above the form", async () => {
     const base: AgentCard = {
-      role: "Support",
+      role: "x".repeat(201),
       instructions: "Answer.",
       language: "ko",
       model: "claude-sonnet-5",
       capabilities: { mcp: null },
-      rules: [{ id: "x".repeat(65), text: "Answer.", source: "user" }],
     };
     const send = mock();
     const draft: AgentCardDraft = {
@@ -212,7 +211,7 @@ describe("a step form", () => {
     await fill(view, {});
     await waitFor(() =>
       expect(alerts(view)).toEqual([
-        ko["form.error.tooLong"].replace("{max}", "64"),
+        ko["form.error.tooLong"].replace("{max}", "200"),
       ]),
     );
     expect(send).not.toHaveBeenCalled();

@@ -1,20 +1,10 @@
-import type {
-  Receipt,
-  ReceiptOperation,
-  ReceiptStatus,
-  ReceiptTarget,
-} from "@werft-ai/contracts";
-import { cn, formatTimestamp } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import type { ReceiptOperation } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
 import {
   receiptOperationEn,
   receiptOperationJa,
 } from "../../messages/receipt-operations.ts";
-import { useModuleLocale, useModuleMessages } from "../../provider.tsx";
-import { guidanceFor } from "../feedback/error-guidance.ts";
-import { StatusLabel } from "../status/status-label.tsx";
 
 export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   create_session: "세션 시작",
@@ -328,121 +318,3 @@ export const RECEIPT_OPERATION_LABELS: Record<
   en: receiptOperationEn,
   ja: receiptOperationJa,
 };
-
-export type ReceiptTimestamps = Pick<Receipt, "created_at" | "updated_at">;
-export type ReceiptError = Receipt["error"];
-
-export interface ReceiptSummaryProps {
-  /** A name this build does not know is shown as stored. */
-  readonly operation: string;
-  readonly status: ReceiptStatus;
-  readonly target: ReceiptTarget;
-  readonly timestamps: ReceiptTimestamps;
-  readonly error?: ReceiptError | undefined;
-  /** Trailing slot: `ReceiptLink`, a retry button, whatever the screen owns. */
-  readonly action?: ReactNode | undefined;
-  readonly className?: string | undefined;
-  /** The language of the operation name and error guidance; the provider's when omitted. */
-  readonly locale?: Locale | undefined;
-}
-
-/**
- * Draws the receipt the server returned. It never infers a status: 접수(accepted)
- * is not completion, and `unknown` stays `unknown`.
- */
-export function ReceiptSummary({
-  operation,
-  status,
-  target,
-  timestamps,
-  error,
-  action,
-  className,
-  locale,
-}: ReceiptSummaryProps): JSX.Element {
-  const providerLocale = useModuleLocale();
-  const shown =
-    locale && Object.hasOwn(RECEIPT_OPERATION_LABELS, locale)
-      ? locale
-      : providerLocale;
-  const messages = useModuleMessages();
-  const operations = RECEIPT_OPERATION_LABELS[shown];
-  const guidance = guidanceFor(error?.code, shown);
-
-  return (
-    <div className={cn("werft-receipt", className)} data-status={status}>
-      <div className="werft-receipt__head">
-        <span className="werft-receipt__operation">
-          {Object.hasOwn(operations, operation)
-            ? operations[operation as ReceiptOperation]
-            : operation}
-        </span>
-        <StatusLabel axis="receipt" state={status} />
-      </div>
-
-      <dl className="werft-receipt__target">
-        {"session_id" in target ? (
-          <>
-            <div className="werft-receipt__field">
-              <dt>{messages["receipt.field.session"]}</dt>
-              <dd className="werft-receipt__id">{target.session_id}</dd>
-            </div>
-            {target.turn_id ? (
-              <div className="werft-receipt__field">
-                <dt>{messages["receipt.field.turn"]}</dt>
-                <dd className="werft-receipt__id">{target.turn_id}</dd>
-              </div>
-            ) : null}
-            {target.request_id ? (
-              <div className="werft-receipt__field">
-                <dt>{messages["receipt.field.request"]}</dt>
-                <dd className="werft-receipt__id">{target.request_id}</dd>
-              </div>
-            ) : null}
-          </>
-        ) : "user_id" in target ? (
-          <div className="werft-receipt__field">
-            <dt>{messages["receipt.field.user"]}</dt>
-            <dd className="werft-receipt__id">{target.user_id}</dd>
-          </div>
-        ) : (
-          // A mutation outside a session names its resource instead.
-          // The kind shows raw until a screen actually renders one of these.
-          <div className="werft-receipt__field">
-            <dt>{messages["receipt.field.target"]}</dt>
-            <dd className="werft-receipt__id">
-              {target.resource.kind} · {target.resource.id}
-            </dd>
-          </div>
-        )}
-      </dl>
-
-      {error ? (
-        <p className="werft-receipt__error">
-          <span className="werft-receipt__guidance">{guidance}</span>
-          <span className="werft-receipt__detail">
-            {error.code} · {error.message}
-          </span>
-        </p>
-      ) : null}
-
-      <div className="werft-receipt__foot">
-        <span className="werft-receipt__times">
-          {messages["receipt.createdAt"]}{" "}
-          <time dateTime={timestamps.created_at}>
-            {formatTimestamp(timestamps.created_at)}
-          </time>
-          {timestamps.updated_at !== timestamps.created_at ? (
-            <>
-              {messages["receipt.updatedAt"]}
-              <time dateTime={timestamps.updated_at}>
-                {formatTimestamp(timestamps.updated_at)}
-              </time>
-            </>
-          ) : null}
-        </span>
-        {action}
-      </div>
-    </div>
-  );
-}

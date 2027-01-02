@@ -33,8 +33,6 @@ export const sessionPendingKo = {
   "session.input.rest": "나머지 입력",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
-  "session.answer.allowFor": "허용: {tool} · {session}",
-  "session.answer.denyFor": "거절: {tool} · {session}",
   "session.pending.approval": "승인",
   "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
   "session.pending.classifierUnavailable":
@@ -54,7 +52,6 @@ export const sessionPendingKo = {
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
   "session.answer.submit": "답 보내기",
-  "session.answer.open": "답하기",
   "session.answer.sent": "답을 보냈습니다.",
   "session.answer.sentRefused":
     "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
@@ -101,8 +98,6 @@ export const sessionPendingEn: Record<keyof typeof sessionPendingKo, string> = {
   "session.input.rest": "Rest of the input",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
-  "session.answer.allowFor": "Allow: {tool} · {session}",
-  "session.answer.denyFor": "Deny: {tool} · {session}",
   "session.pending.approval": "Approval",
   "session.pending.classifierBlocked": "Auto mode blocked this tool call",
   "session.pending.classifierUnavailable":
@@ -122,7 +117,6 @@ export const sessionPendingEn: Record<keyof typeof sessionPendingKo, string> = {
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
   "session.answer.submit": "Send answer",
-  "session.answer.open": "Answer",
   "session.answer.sent": "Answer sent.",
   "session.answer.sentRefused":
     "Answer sent, but the parked turn did not go on. {reason}",
@@ -165,8 +159,6 @@ export const sessionPendingJa: Record<keyof typeof sessionPendingKo, string> = {
   "session.input.rest": "残りの入力",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
-  "session.answer.allowFor": "許可: {tool} · {session}",
-  "session.answer.denyFor": "拒否: {tool} · {session}",
   "session.pending.approval": "承認",
   "session.pending.classifierBlocked":
     "自動モードがブロックしたツールの使用です",
@@ -187,7 +179,6 @@ export const sessionPendingJa: Record<keyof typeof sessionPendingKo, string> = {
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
   "session.answer.submit": "回答を送信",
-  "session.answer.open": "回答する",
   "session.answer.sent": "回答を送信しました。",
   "session.answer.sentRefused":
     "回答を送信しましたが、止まっていたターンは続きませんでした。{reason}",

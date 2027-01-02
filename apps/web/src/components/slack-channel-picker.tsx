@@ -64,7 +64,6 @@ export function SlackChannelPicker({
     enabled: search !== null,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
-    retry: false,
   });
   // Kept once seen: the next keystroke asks again, and until the answer comes
   // the search guidance would otherwise flash back.

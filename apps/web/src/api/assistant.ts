@@ -19,7 +19,6 @@ export const assistantQuery = (client: ApiClient) =>
         throw error;
       }
     },
-    retry: false,
   });
 
 /** The caller's own routines with the assistant. */
@@ -27,5 +26,4 @@ export const personRoutinesQuery = (client: ApiClient) =>
   queryOptions({
     queryKey: scopedKey(client, "person-routines"),
     queryFn: () => unwrap(client.GET("/v1/assistant/routines")),
-    retry: false,
   });

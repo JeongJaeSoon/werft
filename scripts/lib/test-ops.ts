@@ -277,8 +277,6 @@ export async function checkRender(
     ),
   );
 
-  if (env("api", "AUTH_MODE") !== "api-key")
-    problems.push("api AUTH_MODE must be api-key");
   if (env("api", "CHECKPOINT_OBJECT_PROTECTION") !== "locked")
     problems.push("api CHECKPOINT_OBJECT_PROTECTION must be locked");
   for (const name of ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"])

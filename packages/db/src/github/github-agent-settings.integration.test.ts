@@ -62,7 +62,6 @@ integration("GitHub agent settings on PostgreSQL", () => {
       workflows: false,
       actions: true,
       checks: false,
-      issues: false,
       review: false,
     });
     await pool.query(

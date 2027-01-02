@@ -283,7 +283,6 @@ function SpokeFirst({ agentId }: { readonly agentId: string }) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
   if (!data?.counts) return null;
   const { spoke_first, answered, quieted } = data.counts;

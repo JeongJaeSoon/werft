@@ -40,7 +40,6 @@ const ALL_ON: GitHubCeiling = {
   workflows: true,
   actions: true,
   checks: true,
-  issues: true,
   review: true,
   merge: true,
 };

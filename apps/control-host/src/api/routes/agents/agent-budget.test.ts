@@ -165,6 +165,7 @@ test("/v1/agent-budgets, the route alone: a page as the service gives it, a bad 
             spent: 41.6,
             billed: 40,
             converted: 1.6,
+            converted_in_workspace: true,
             reserved: 0,
             agent_stopped: true,
             stopped: false,

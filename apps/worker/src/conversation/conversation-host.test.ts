@@ -427,7 +427,7 @@ describe("ConversationHost", () => {
         code: "FORBIDDEN",
         message: "POST /next-turn failed with FORBIDDEN",
       },
-      fields: { reason: "영구 오류라 종료", status: 403 },
+      fields: { reason: "gateway_refused", status: 403 },
     });
   });
 

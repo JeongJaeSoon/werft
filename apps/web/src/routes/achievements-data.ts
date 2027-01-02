@@ -88,6 +88,5 @@ export function usageAchievementsQuery(
       unwrap(
         client.GET("/v1/usage/achievements", { params: { query } }),
       ) as Promise<UsageAchievementsResponse>,
-    retry: false as const,
   };
 }

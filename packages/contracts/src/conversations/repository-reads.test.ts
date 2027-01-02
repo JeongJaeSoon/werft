@@ -5,9 +5,7 @@ import {
   conversationRepositoryReadArgsSchemas,
   conversationRepositoryReadSchema,
   REPOSITORY_PATH_CHARS,
-  REPOSITORY_READ_KIND_VALUES,
   repositoryPathSchema,
-  repositoryReadKindOf,
   repositoryReadLocationSchema,
 } from "./repository-reads.ts";
 
@@ -219,24 +217,6 @@ describe("a repository read tool's arguments", () => {
     expect(
       log.safeParse({ repository: "r", run_id: 9, cursor: "x" }).success,
     ).toBe(false);
-  });
-});
-
-describe("the kind of a tool's read", () => {
-  test("every kind is some tool's, and listing repositories reads nothing", () => {
-    const kinds =
-      CONVERSATION_REPOSITORY_READ_TOOL_VALUES.map(repositoryReadKindOf);
-    expect(repositoryReadKindOf("list_repositories")).toBeNull();
-    expect([...new Set(kinds.filter((kind) => kind !== null))].sort()).toEqual(
-      [...REPOSITORY_READ_KIND_VALUES].sort(),
-    );
-  });
-
-  test("a pull request's files are read as the pull request is, a CI log as its own kind", () => {
-    expect(repositoryReadKindOf("read_pull_request_files")).toBe(
-      "pull_request",
-    );
-    expect(repositoryReadKindOf("read_ci_log")).toBe("ci_log");
   });
 });
 

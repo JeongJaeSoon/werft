@@ -100,7 +100,6 @@ function github(features: Partial<AgentGitHub["features"]> = {}): AgentGitHub {
       workflows: false,
       actions: false,
       checks: false,
-      issues: false,
       review: false,
       ...features,
     },
@@ -1669,7 +1668,6 @@ describe("a session a routine opened", () => {
         actions: true,
         workflows: true,
         checks: true,
-        issues: true,
         review: true,
       }),
       readsOnly: true,
@@ -1696,7 +1694,6 @@ describe("an attempt refused for who asked for its turns", () => {
     actions: true,
     workflows: true,
     checks: true,
-    issues: true,
     review: true,
   });
   const errorOfCall = async (h: ReturnType<typeof harness>, tool: string) =>

@@ -5,7 +5,6 @@ import {
   createSlackEventsService,
   drainSlackInbox,
   slackConversationKey,
-  slackReactionDedupeKey,
 } from "@werft-ai/chat-slack";
 import { openSlackEventsGate } from "@werft-ai/chat-slack/testing/slack";
 import {
@@ -107,11 +106,7 @@ describe.each(ENGINES)("a reaction on %s", (engine) => {
       sessionId: link.sessionId,
       sessionLinkId: link.id,
       body: { text: "" },
-      dedupeKey: slackReactionDedupeKey({
-        teamId: TEAM,
-        channelId,
-        ts: THREAD,
-      }),
+      dedupeKey: `reaction:${TEAM}:${channelId}:${THREAD}`,
     });
   }
 

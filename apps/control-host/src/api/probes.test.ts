@@ -4,10 +4,8 @@ import {
   healthResponseSchema,
   readyResponseSchema,
 } from "@werft-ai/contracts";
-import { expectedMigrationHead } from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { API_READINESS_REQUIRED_ENV } from "./api-settings.ts";
-import { createReadinessProbe, type ReadinessResult } from "./readiness.ts";
+import type { ReadinessResult } from "./readiness.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 
 const createApiApp = recordRouteErrors("probes.test.ts");
@@ -79,28 +77,12 @@ describe("GET /readyz", () => {
     expect(JSON.stringify(body)).not.toContain("pg.internal.example");
   });
 
-  test("answers 503 with AUTH_MODE=none, logging that api-key is the only mode", async () => {
-    // Every query answers no rows: the database is up and the schema has
-    // nothing to differ from, so only the configuration decides.
-    const probeWith = (mode: string) =>
-      createReadinessProbe({
-        db: { query: async () => ({ rows: [] }) },
-        requiredEnv: API_READINESS_REQUIRED_ENV,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: mode },
-        expected: { head: expectedMigrationHead(), migrations: [] },
-      });
-    const reason = "configuration: AUTH_MODE must be one of api-key";
-    expect(await probeWith("none")()).toEqual({
-      ready: false,
-      check: "config",
-      reason,
-    });
-    expect(await probeWith("api-key")()).toEqual({ ready: true });
-
+  test("answers 503 on a configuration problem, the reason in the log alone", async () => {
+    const reason = "configuration: missing DATABASE_URL";
     const logs = new MemoryLogSink();
     const response = await createApiApp({
       logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
-      readiness: probeWith("none"),
+      readiness: async () => ({ ready: false, check: "config", reason }),
     }).request("/readyz");
     expect(response.status).toBe(503);
     expect(

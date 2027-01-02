@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   canonicalJsonOfJson,
   type ModelRates,
@@ -468,11 +467,6 @@ export function settingsDocumentOf(
     connections,
     repositories: section(entries.repositories),
   };
-}
-
-/** What a reviewer compares two exports by. */
-export function settingsDocumentDigest(document: SettingsDocument): string {
-  return `sha256:${createHash("sha256").update(canonicalJsonOfJson(document)).digest("hex")}`;
 }
 
 /** Persisted discriminators also identify legacy rows without authenticating them. */

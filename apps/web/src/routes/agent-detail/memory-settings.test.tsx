@@ -173,7 +173,7 @@ describe("에이전트 기억 쪽의 기억 설정", () => {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
     });
-    await screen.findByText("아직 이 기록을 볼 수 없습니다");
+    await screen.findByText("적지 않은 것이 없습니다");
     expect(screen.queryByRole("group", { name: "기억 설정" }) === null).toBe(
       true,
     );
@@ -186,7 +186,7 @@ describe("에이전트 기억 쪽의 기억 설정", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${ACCESS}`]: () => apiError(403, "FORBIDDEN", "refused"),
     });
-    await screen.findByText("아직 이 기록을 볼 수 없습니다");
+    await screen.findByText("적지 않은 것이 없습니다");
     await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(1));
   });
 });

@@ -391,14 +391,6 @@ export async function turnNoApprover(
   return { place: at.place };
 }
 
-/** Whether a request the turn is about to register has anyone to answer it. */
-export async function turnHasApprover(
-  deps: TurnApproverDeps,
-  turn: Parameters<typeof turnNoApprover>[1],
-): Promise<boolean> {
-  return (await turnNoApprover(deps, turn)) === null;
-}
-
 /**
  * The candidates who may answer the request now, judged as an answer is:
  * only a yes, so someone whose channel membership cannot be confirmed is

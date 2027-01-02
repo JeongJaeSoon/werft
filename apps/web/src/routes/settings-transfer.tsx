@@ -197,7 +197,6 @@ const exportCountsQuery = (client: ApiClient) =>
     queryKey: scopedKey(client, "settings-export-counts"),
     queryFn: () =>
       unwrap(client.GET("/v1/installation/settings/export/counts")),
-    retry: false,
     staleTime: 0,
   });
 

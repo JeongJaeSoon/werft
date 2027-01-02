@@ -4,7 +4,6 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
-  installationConfigRemovedEnvOf,
   sessionArchivingChangedBy,
   sessionArchivingOfOld,
   updateInstallationConfigRequestSchema,
@@ -55,7 +54,6 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   warm_seats: [-1, 1.5, 101, "2", null],
   turn_yield_enabled: ["true", 1, 0, null],
   task_proposal_open_sec: [59, 1.5, 30 * 24 * 60 * 60 + 1, "86400"],
-  task_proposals_closed_per_pass: [0, 1.5, 10_001, "50"],
   // The proxy's own parser refused each: no port, a port past 65535, a
   // list in one string, a scheme.
   packages_redirect_hosts: [
@@ -118,7 +116,6 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   warm_seats: [0, 2, 100],
   turn_yield_enabled: [true, false],
   task_proposal_open_sec: [60, 86_400, 30 * 24 * 60 * 60],
-  task_proposals_closed_per_pass: [1, 50, 10_000],
   packages_redirect_hosts: [
     [],
     ["objects.githubusercontent.com:443", "[fd00::5]:9000", "10.0.0.5:9000"],
@@ -214,6 +211,7 @@ test("a change naming a removed key is refused, with a value it used to take", (
     { slack_channel_kind_check_utc_minute: 240 },
     { slack_input_hold_sec: 3600 },
     { slack_task_reply_wait_sec: 30 },
+    { task_proposals_closed_per_pass: 50 },
     { trace_ingest_bytes_per_minute: 33_554_432 },
     { trace_ingest_request_bytes: 4_194_304 },
     { workspace_gc_min_age_sec: 3600 },
@@ -223,30 +221,6 @@ test("a change naming a removed key is refused, with a value it used to take", (
       JSON.stringify(change),
     ).toBe(false);
   }
-});
-
-test("each key that was once an env variable names it", () => {
-  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) =>
-    installationConfigRemovedEnvOf(key).map((name) => [key, name] as const),
-  );
-  expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
-    ["pending_request_ttl_sec", "PENDING_REQUEST_TTL_SEC"],
-    ["storage_limit_bytes", "STORAGE_LIMIT_BYTES"],
-    ["session_cost_limit_usd", "SESSION_COST_LIMIT_USD"],
-    ["session_token_limit", "SESSION_TOKEN_LIMIT"],
-    ["workspace_enforce", "WORKSPACE_ENFORCE"],
-    ["provider_max_retries", "PROVIDER_MAX_RETRIES"],
-    ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
-    ["session_archiving", "SESSION_ARCHIVE_AFTER_DAYS"],
-    ["session_archiving", "SESSION_ARCHIVE_DRY_RUN"],
-    ["checkpoint_gc_dry_run", "CHECKPOINT_GC_DRY_RUN"],
-    ["reconciler_dry_run", "RECONCILER_DRY_RUN"],
-    ["workspace_stopped_ttl_sec", "EXECUTION_WORKSPACE_STOPPED_TTL_SEC"],
-    ["workspace_paused_ttl_sec", "EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
-    ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
-    ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
-    ["packages_min_release_age_days", "PACKAGES_MIN_RELEASE_AGE_DAYS"],
-  ]);
 });
 
 describe("sessionArchivingOfOld", () => {

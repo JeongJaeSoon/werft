@@ -5,7 +5,10 @@
 // runs it: no compose file, chart or quickstart path names this service.
 //
 // The image's bun runs this one file, mounted read-only; it imports
-// nothing.
+// nothing but node's own.
+
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 export type DockerResponse = { status: number; body: unknown };
 export type DockerCall = (
@@ -23,10 +26,9 @@ export type Target = {
 const COMPOSE_PROJECT = "com.docker.compose.project";
 const COMPOSE_SERVICE = "com.docker.compose.service";
 const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
-// The long-lived demo stack and the werft-fresh machine; as
-// scripts/verify/protected.sh.
-const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/run/stack-cleanup/armed";
+/** The host's ~/.config/werft-verify, as compose.yml mounts it. */
+export const KEEP_DIR = "/stack-cleanup/keep-list";
 
 /**
  * Why this stack may not run the cleanup, or null. Networks and volumes carry
@@ -45,9 +47,34 @@ export function refusal(
     return `EXECUTION_INSTALLATION_ID "${id}" is not a label-safe id`;
   if (id !== project)
     return `EXECUTION_INSTALLATION_ID "${id}" is not this stack's project "${project}": another stack could share it`;
-  if (PROTECTED.some((name) => id.includes(name)))
-    return `"${id}" is a protected stack`;
   return null;
+}
+
+/**
+ * Why the host's keep list (scripts/verify/protected.sh) forbids the cleanup,
+ * or null. No list in the folder keeps nothing; a folder that is not mounted,
+ * or a list that cannot be read, keeps everything.
+ */
+async function keptBy(
+  dir: string,
+  id: string,
+  log: (line: string) => void,
+): Promise<string | null> {
+  let text = "";
+  try {
+    if ((await readdir(dir)).includes("keep"))
+      text = await readFile(join(dir, "keep"), "utf8");
+    else log("this machine has no keep list; no stack is protected");
+  } catch (error) {
+    return `the keep list cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  const names = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  return names.some((name) => id.includes(name))
+    ? `"${id}" is on this machine's keep list`
+    : null;
 }
 
 /** The scheduler's own rule (local-docker config.ts): trimmed, else werft. */
@@ -293,39 +320,75 @@ export function socketDocker(socket: string): DockerCall {
   };
 }
 
-if (import.meta.main) {
-  const why = refusal(process.env);
+/**
+ * What to run when compose stops the service, giving its exit code; null when
+ * this stack may not run the cleanup. The keep list is read again at the stop:
+ * a stack may have been put on it since.
+ */
+export async function arm({
+  environment,
+  keepDir,
+  docker,
+  log,
+}: {
+  environment: Record<string, string | undefined>;
+  keepDir: string;
+  docker: DockerCall;
+  log: (line: string) => void;
+}): Promise<(() => Promise<number>) | null> {
+  const id = environment.EXECUTION_INSTALLATION_ID ?? "";
+  const why = refusal(environment) ?? (await keptBy(keepDir, id, log));
   if (why !== null) {
-    console.error(`stack-cleanup: refused: ${why}`);
-    process.exit(1);
+    log(`refused: ${why}`);
+    return null;
   }
-  const target: Target = {
-    project: process.env.STACK_PROJECT as string,
-    installationId: process.env.EXECUTION_INSTALLATION_ID as string,
-    volumeNamespace: volumeNamespaceOf(
-      process.env.EXECUTION_VOLUME_LABEL_NAMESPACE,
-    ),
-  };
-  const docker = socketDocker("/var/run/docker.sock");
-  const log = (line: string) => console.log(`stack-cleanup: ${line}`);
-  let running = false;
-  const stop = async () => {
-    if (running) return;
-    running = true;
-    log(`cleaning up installation ${target.installationId}`);
+  return async () => {
+    const kept = await keptBy(keepDir, id, log);
+    if (kept !== null) {
+      log(`nothing removed: ${kept}`);
+      return 1;
+    }
+    log(`cleaning up installation ${id}`);
     try {
-      const failed = await cleanUp(docker, target, log);
-      process.exit(failed.length === 0 ? 0 : 1);
+      const failed = await cleanUp(
+        docker,
+        {
+          project: id,
+          installationId: id,
+          volumeNamespace: volumeNamespaceOf(
+            environment.EXECUTION_VOLUME_LABEL_NAMESPACE,
+          ),
+        },
+        log,
+      );
+      return failed.length === 0 ? 0 : 1;
     } catch (error) {
       log(
         `cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-      process.exit(1);
+      return 1;
     }
+  };
+}
+
+if (import.meta.main) {
+  const log = (line: string) => console.log(`stack-cleanup: ${line}`);
+  const cleanup = await arm({
+    environment: process.env,
+    keepDir: KEEP_DIR,
+    docker: socketDocker("/var/run/docker.sock"),
+    log,
+  });
+  if (cleanup === null) process.exit(1);
+  let running = false;
+  const stop = async () => {
+    if (running) return;
+    running = true;
+    process.exit(await cleanup());
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   await Bun.write(ARMED_FILE, "");
-  log(`armed for project ${target.project}`);
+  log(`armed for project ${process.env.STACK_PROJECT}`);
   setInterval(() => {}, 1 << 30);
 }

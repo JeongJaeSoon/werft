@@ -61,7 +61,6 @@ export function useAchievementJudge() {
         }),
       ) as Promise<AchievementJudgeResponse>,
     enabled: workspaceId !== "",
-    retry: false,
   });
 }
 

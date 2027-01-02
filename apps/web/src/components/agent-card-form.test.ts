@@ -26,7 +26,6 @@ const CARD: AgentCard = {
   language: "ko",
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
 };
 
 describe("카드 폼 변환", () => {
@@ -103,13 +102,12 @@ describe("카드 폼 변환", () => {
     ]);
   });
 
-  test("편집기가 없는 rules는 원래 카드의 것을 그대로 싣는다", () => {
-    const rules: AgentCard["rules"] = [
-      { id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" },
-    ];
-    const base = { ...CARD, rules };
-    expect(cardFromDraft(draftFromCard(base), base).rules).toBe(rules);
-    expect(cardFromDraft(EMPTY_DRAFT).rules).toEqual([]);
+  test("옛 카드에 남은 규칙은 저장할 때 싣지 않는다", () => {
+    const base: AgentCard = {
+      ...CARD,
+      rules: [{ id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" }],
+    };
+    expect("rules" in cardFromDraft(draftFromCard(base), base)).toBe(false);
   });
 
   test("편집기에 칸이 없는 필드는 칸 하나를 바꿔 저장해도 남는다", () => {
@@ -120,7 +118,6 @@ describe("카드 폼 변환", () => {
         mcp: [{ server: "fake" }],
         tool_policy: { per_tool: { mcp__fake__search: "ask" } },
       },
-      rules: [{ id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" }],
       agents_md: "너는 결제 담당이다.\n표로 답한다.",
     };
     const draft = { ...draftFromCard(base), language: "en" as const };
@@ -132,13 +129,9 @@ describe("카드 폼 변환", () => {
 
   test("편집기의 칸은 모두 바꾼 값으로 저장된다", () => {
     const tool_policy = { per_tool: { mcp__fake__write: "ask" as const } };
-    const rules: AgentCard["rules"] = [
-      { id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" },
-    ];
     const base: AgentCard = {
       ...CARD,
       capabilities: { mcp: null, tool_policy },
-      rules,
     };
     const card = cardFromDraft(
       {
@@ -154,7 +147,6 @@ describe("카드 폼 변환", () => {
       language: "en",
       model: "claude-haiku-5",
       capabilities: { mcp: null, tool_policy },
-      rules,
     });
   });
 
@@ -185,7 +177,6 @@ describe("카드 폼 변환", () => {
       language: "follow-user",
       model: "m",
       capabilities: { mcp: null },
-      rules: [],
     });
   });
 

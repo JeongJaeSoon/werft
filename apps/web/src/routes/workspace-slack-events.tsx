@@ -95,7 +95,6 @@ export function SlackEventsSetting({
     queryKey: settingsKey(client),
     queryFn: () =>
       unwrap(client.GET("/v1/slack-settings")) as Promise<SlackSettings>,
-    retry: false,
   });
   const saved = read.data?.events_public_url ?? null;
   const [draft, setDraft] = useState("");

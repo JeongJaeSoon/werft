@@ -5,7 +5,6 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
-  createPostgresSlackGuestSetting,
   createPostgresWebFetchPreflightSetting,
   createPostgresWorkspaceKeyStore,
   DatabaseIdentityStore,
@@ -150,7 +149,6 @@ export function peopleRoutes(
   registerWorkspaceRoutesOn(db, router, {
     authorization,
     retention: createPostgresAuditRetention(db),
-    slackGuests: createPostgresSlackGuestSetting(db),
     webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
   });
   registerAuditLogRoutesOn(db, router, authorization);

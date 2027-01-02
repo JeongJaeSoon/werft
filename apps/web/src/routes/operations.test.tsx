@@ -222,6 +222,7 @@ const TOOLS = {
       description: null,
     },
   ],
+  refreshed_at: "2026-10-24T12:40:00.000Z",
   findings: [
     { kind: "most_time", name: "Bash" },
     { kind: "fails_often", name: "Edit" },
@@ -544,32 +545,17 @@ describe("사용량", () => {
     };
   };
 
-  // An older server lists a nameless row for a session the reader cannot see.
-  test("도구 활동 탭: 볼 수 없는 세션의 호출이 있든 없든 화면이 같고 합계 안내가 늘 나온다", async () => {
+  test("도구 활동 탭: 볼 수 없는 세션의 호출도 합계에 들어 있다는 안내가 늘 나온다", async () => {
     setSystemTime(NOW);
-    const page = toolCalls("Bash");
-    const nameless = { ...page.calls[0], session_id: null, title: null };
-    const screens: (string | null)[] = [];
-    for (const calls of [page.calls, [...page.calls, nameless]]) {
-      renderAt(
-        "/operations/tools",
-        {
-          "GET /v1/auth/me": () => json(200, me()),
-          ...usageRoutes,
-          "GET /v1/usage/tools/Bash/calls": () => json(200, { ...page, calls }),
-        },
-        "ko",
-        "warn",
-      );
-      const { detail } = await openTool("Bash");
-      await within(detail).findByText("Bash 리뷰");
-      screens.push(detail.textContent);
-      cleanup();
-    }
-    expect(screens[0]).toContain(
+    renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+    });
+    const { detail } = await openTool("Bash");
+    await within(detail).findByText("Bash 리뷰");
+    expect(detail.textContent).toContain(
       "볼 수 없는 세션의 호출도 합계에 들어 있습니다.",
     );
-    expect(screens[1]).toBe(screens[0] as string);
   });
 
   test("도구 활동 탭: 카드 셋과 표가 서고, 도구를 누르면 실패한 호출이 세션과 함께 옆에 열린다", async () => {
@@ -770,7 +756,7 @@ describe("사용량", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...usageRoutes,
       "GET /v1/usage/tools": () =>
-        json(200, { tools: [mcp, silent, unknown], findings: [] }),
+        json(200, { ...TOOLS, tools: [mcp, silent, unknown], findings: [] }),
     });
     await screen.findByRole("button", { name: "Mystery" });
     expect(toolRows().map((row) => row.lastElementChild?.textContent)).toEqual([
@@ -947,7 +933,7 @@ describe("사용량", () => {
       ).toEqual(["2", "1", "0"]);
     });
 
-    test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
+    test("per_day를 주지 않을 만큼 긴 기간이면 카드 대신 요약 문장을 둔다", async () => {
       setSystemTime(NOW);
       renderAt("/operations/tools", {
         "GET /v1/auth/me": () => json(200, me()),

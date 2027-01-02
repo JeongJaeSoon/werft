@@ -125,31 +125,9 @@ export function parseEventsPublicUrl(value: string): string | null {
   return base.length > SLACK_EVENTS_PUBLIC_URL_MAX ? null : base;
 }
 
-/**
- * Settings an older deployment may still pass. Nothing reads them; the Slack
- * link redirect comes from CONSOLE_ORIGIN and each workspace's link app holds
- * its own client.
- */
-const REMOVED_SLACK_ENV = [
-  "SLACK_OIDC_REDIRECT_URI",
-  "SLACK_OIDC_CLIENT_ID",
-  "SLACK_OIDC_CLIENT_SECRET",
-  // Renamed to MOCK_SLACK_API_URL and MOCK_SLACK_OIDC_ISSUER.
-  "SLACK_API_URL",
-  "SLACK_OIDC_ISSUER",
-] as const;
-
 /** Startup warnings name the variable, never its value. */
 export function slackEnvWarnings(env: Env): string[] {
-  const warnings: string[] = [];
-  const removed = REMOVED_SLACK_ENV.filter((name) => env[name]);
-  if (removed.length > 0) {
-    warnings.push(`Ignored removed settings: ${removed.join(", ")}`);
-  }
-  warnings.push(
-    ...mockOverrides(env, ["MOCK_SLACK_API_URL", "MOCK_SLACK_OIDC_ISSUER"]),
-  );
-  return warnings;
+  return mockOverrides(env, ["MOCK_SLACK_API_URL", "MOCK_SLACK_OIDC_ISSUER"]);
 }
 
 /** Any value counts, whatever its host: only a test stack sets these. */
@@ -167,8 +145,5 @@ function mockOverrides(env: Env, names: readonly string[]): string[] {
  * warns on its own start, where the API's warnings are not seen.
  */
 export function slackApiUrlWarnings(env: Env): string[] {
-  return [
-    ...(env.SLACK_API_URL ? ["Ignored removed settings: SLACK_API_URL"] : []),
-    ...mockOverrides(env, ["MOCK_SLACK_API_URL"]),
-  ];
+  return mockOverrides(env, ["MOCK_SLACK_API_URL"]);
 }

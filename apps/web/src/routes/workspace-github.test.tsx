@@ -739,6 +739,8 @@ describe("GitHub 연결 › 저장소 관리", () => {
                   installed: false,
                   updated_at: "2026-11-03T00:00:00.000Z",
                   agent_count: 2,
+                  agents: [],
+                  last_used_at: null,
                   pins: { author: null, reviewer: null },
                 },
               ],

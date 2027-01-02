@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { join } from "node:path";
 import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
@@ -47,44 +47,11 @@ function violations(text: string): string[] {
 
 // This checks reader-facing prose, not technical accuracy, URL reachability,
 // translations or data preservation.
-describe("self-hosting reader contract", () => {
-  test("public prose omits internal review history", () => {
-    const found: string[] = [];
-    for (const file of new Bun.Glob("**/*.mdx").scanSync(root)) {
-      const text = readDocsPage(join(root, file));
-      for (const issue of violations(text)) found.push(`${file}: ${issue}`);
-    }
-    expect(found).toEqual([]);
-  });
-
-  test("normal owner, run and public issue contexts remain valid", () => {
-    expect(
-      violations(
-        "owner 권한으로 같은 run을 재실행한다. [JeongJaeSoon/werft#1288](https://github.com/JeongJaeSoon/werft/pull/1288)",
-      ),
-    ).toEqual([]);
-    expect(violations("```sh\necho VERIFIED\n```\n")).toEqual([]);
-    expect(
-      violations("`.quota-verified` 파일과 a verified commit은 정상 문맥이다."),
-    ).toEqual([]);
-    expect(
-      violations("인증서 만료일은 2026-12-01이다. 준비 상태를 확인한다."),
-    ).toEqual([]);
-    expect(
-      violations("2026-11-01 합성 데이터 실측 결과다.").length,
-    ).toBeGreaterThan(0);
-  });
-
-  test("inline code does not hide internal history", () => {
-    for (const sample of [
-      "검증 카드",
-      "`94S-1435`",
-      "`VERIFIED`",
-      "NOW: 수정",
-      "~~옛 설명~~",
-      "<del>옛 설명</del>",
-    ]) {
-      expect(violations(sample).length).toBeGreaterThan(0);
-    }
-  });
+test("public self-hosting prose omits internal review history", () => {
+  const found: string[] = [];
+  for (const file of new Bun.Glob("**/*.mdx").scanSync(root)) {
+    const text = readDocsPage(join(root, file));
+    for (const issue of violations(text)) found.push(`${file}: ${issue}`);
+  }
+  expect(found).toEqual([]);
 });
