@@ -17,6 +17,7 @@ import {
   createWebOwnAccountPass,
   EARLIER_POSTS_LABEL,
   type SessionService,
+  SessionServiceError,
   THREAD_POST_REQUEST_TOOL,
   threadPostPart,
 } from "@werft-ai/platform";
@@ -728,6 +729,24 @@ describe("what they chose", () => {
     await expect(store.attach(await ask(), own.sessionId)).rejects.toThrow(
       "opens no session",
     );
+  });
+
+  test("[보안] is listed for no one who may not read the session", async () => {
+    const { of } = await working();
+    const service = createSessionOwnAccountWorkService({
+      authorization: {
+        authorize: async ({ action }) => ({
+          ...(await allowAll.authorize({} as never)),
+          ...(action === "session.read"
+            ? { outcome: "deny", reason_code: "not_visible" }
+            : {}),
+        }),
+      } as AuthorizationPolicy,
+      store: createPostgresWebOwnAccountStore(db),
+    });
+    await expect(
+      service.list(person(JUN), of.sessionId as SessionId),
+    ).rejects.toThrow(SessionServiceError);
   });
 
   test("[보안] is listed in its own workspace alone", async () => {
