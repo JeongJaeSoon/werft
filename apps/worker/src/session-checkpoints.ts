@@ -1658,7 +1658,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : undefined;
     const earlierOutputs = new Map(
       parent?.outputs
-        .filter((ref) => ref.version !== undefined)
+        .filter(
+          (ref) =>
+            ref.version !== undefined &&
+            !request.ended_outputs?.includes(ref.sha256),
+        )
         .map((ref) => [ref.sha256, ref]),
     );
     const uploadedOutputs = new Map<string, ObjectRef>();

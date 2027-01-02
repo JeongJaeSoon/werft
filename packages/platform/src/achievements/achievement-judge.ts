@@ -348,7 +348,8 @@ export function createAchievementJudge(deps: {
           .filter((output) =>
             "omitted" in output
               ? listedSince
-              : checkpoints.some(({ directory }) =>
+              : "key" in output &&
+                checkpoints.some(({ directory }) =>
                   output.key.startsWith(directory),
                 ),
           )

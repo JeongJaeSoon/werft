@@ -10,11 +10,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   createSessionOutputService,
+  isStored,
+  type ListedOutput,
   type SessionOutputBodyResult,
   type SessionOutputsResult,
   SessionServiceError,
 } from "@werft-ai/platform";
-import type { CheckpointOutput } from "@werft-ai/runtime-core";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import {
@@ -29,7 +30,7 @@ const NO_CHECKPOINT = "1b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const DAMAGED = "2b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const UNKNOWN = "3b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const REPORT = new TextEncoder().encode("# 보고서\n");
-const outputs: CheckpointOutput[] = [
+const outputs: ListedOutput[] = [
   {
     path: "out/report.md",
     bytes: REPORT.byteLength,
@@ -46,6 +47,7 @@ const outputs: CheckpointOutput[] = [
     sha256: "c".repeat(64),
     key: `sessions/${SESSION}/checkpoints/0000000002/a/p/outputs/${"c".repeat(64)}`,
   },
+  { path: "out/old.csv", bytes: 9, expired: true },
 ];
 const opened: string[] = [];
 const CHECKPOINT: SessionCheckpoint = {
@@ -87,16 +89,15 @@ const app = createApiApp({
             if (id === DAMAGED) {
               return { status: "unavailable", reason: "object gone" };
             }
-            const output = outputs.find(
-              (candidate) =>
-                candidate.path === path && !("omitted" in candidate),
-            );
+            const output = outputs
+              .filter(isStored)
+              .find((candidate) => candidate.path === path);
             if (id === NO_CHECKPOINT || output === undefined) {
               return { status: "missing" };
             }
             return {
               status: "ready",
-              output: output as Extract<CheckpointOutput, { key: string }>,
+              output,
               body: (async function* () {
                 yield REPORT.subarray(0, 4);
                 yield REPORT.subarray(4);
@@ -157,6 +158,14 @@ describe("GET /v1/sessions/{id}/outputs", () => {
           sha256: "c".repeat(64),
           omitted: null,
           lines: null,
+        },
+        {
+          path: "out/old.csv",
+          bytes: 9,
+          sha256: null,
+          omitted: null,
+          lines: null,
+          expired: true,
         },
       ],
       withheld: null,
@@ -220,6 +229,7 @@ describe("GET /v1/sessions/{id}/outputs/{path}", () => {
 
   test.each([
     ["an omitted file", "out/video.mp4"],
+    ["an expired file", "out/old.csv"],
     ["a path the list does not name", "out/other.md"],
     ["a climbing path", "out/../../etc/passwd"],
   ])("%s is 404", async (_, path) => {

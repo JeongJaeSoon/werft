@@ -1,14 +1,23 @@
 import { type FilesWithheld, saidOfWithheld } from "@werft-ai/contracts";
-import {
-  type CheckpointOutput,
-  type StoredOutput,
-  storedOutputs,
-} from "@werft-ai/runtime-core";
+import type { CheckpointOutput, StoredOutput } from "@werft-ai/runtime-core";
 import type { CheckpointCore } from "./checkpoint-service.ts";
+
+/** An output past its end: nobody is given its bytes any more. */
+export type ExpiredOutput = {
+  readonly bytes: number;
+  readonly expired: true;
+  readonly path: string;
+};
+
+export type ListedOutput = CheckpointOutput | ExpiredOutput;
+
+/** Whether its bytes are there to give. */
+export const isStored = (output: ListedOutput): output is StoredOutput =>
+  "key" in output;
 
 export type SessionOutputsResult =
   | {
-      outputs: readonly CheckpointOutput[];
+      outputs: readonly ListedOutput[];
       revision: number;
       status: "ready";
       /** Why files of the session, `outputs` or not, are left out. */
@@ -55,14 +64,18 @@ export function checkpointOutputs(core: CheckpointCore) {
         reason: `the manifest of checkpoint revision ${pointer.revision} is missing, damaged or unreadable`,
       };
     }
-    const outputs: CheckpointOutput[] = [];
+    const ended = await store.endedOutputs?.(sessionId);
+    const outputs: ListedOutput[] = [];
     for (const output of manifest.outputs ?? []) {
       const reason = files.output(
         output.path,
         "omitted" in output ? {} : { key: output.key },
       );
-      if (reason === null) outputs.push(output);
-      else reasons.add(reason);
+      if (reason !== null) reasons.add(reason);
+      else if (isStored(output) && ended?.has(output.key)) {
+        const { bytes, path } = output;
+        outputs.push({ path, bytes, expired: true });
+      } else outputs.push(output);
     }
     return {
       status: "ready",
@@ -93,9 +106,9 @@ export function checkpointOutputs(core: CheckpointCore) {
       const listed = await committedOutputs(sessionId);
       if (listed.status === "none") return { status: "missing" };
       if (listed.status === "unavailable") return listed;
-      const output = storedOutputs(listed.outputs).find(
-        (candidate) => candidate.path === path,
-      );
+      const output = listed.outputs
+        .filter(isStored)
+        .find((candidate) => candidate.path === path);
       if (output === undefined) return { status: "missing" };
       const chunks = await objects.stream(
         output.key,

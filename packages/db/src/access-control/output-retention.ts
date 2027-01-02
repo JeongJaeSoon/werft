@@ -6,6 +6,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
+import { lockOutputRetention, takeOffOutputEnds } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole } from "./people-locks.ts";
 
@@ -38,12 +39,16 @@ export function createPostgresOutputRetentionSetting(
         if (!before || !roleHolds(role, "session_cleanup.manage", primary)) {
           return null;
         }
+        await lockOutputRetention(tx, workspaceId);
         await tx
           .update(workspaces)
           .set({
             settings: sql`jsonb_set(${workspaces.settings}, '{output_retention_days}', ${JSON.stringify(days)}::jsonb)`,
           })
           .where(eq(workspaces.id, workspaceId));
+        // A period chosen later gives these outputs no end again.
+        const endsTakenOff =
+          days === null ? await takeOffOutputEnds(tx, workspaceId) : 0;
         return writeSucceededReceipt(tx, principal, {
           operation: "set_output_retention",
           resource: { kind: "workspace", id: workspaceId },
@@ -51,6 +56,7 @@ export function createPostgresOutputRetentionSetting(
           result: {
             output_retention_days_before: before.days,
             output_retention_days_after: days,
+            ...(endsTakenOff > 0 && { ends_taken_off: endsTakenOff }),
           },
         });
       });

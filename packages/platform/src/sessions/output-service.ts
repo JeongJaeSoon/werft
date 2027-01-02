@@ -9,9 +9,10 @@ import {
   NOT_FOUND,
   SessionServiceError,
 } from "../access-control/index.ts";
-import type {
-  SessionOutputBodyResult,
-  SessionOutputsResult,
+import {
+  isStored,
+  type SessionOutputBodyResult,
+  type SessionOutputsResult,
 } from "../checkpoints/index.ts";
 import type { SessionService } from "./session-service.ts";
 
@@ -80,23 +81,22 @@ export function createSessionOutputService(deps: {
         session_id: sessionId,
         checkpoint_revision: listed.revision,
         withheld: listed.withheld ?? null,
-        items: listed.outputs.map((output) =>
-          "omitted" in output
+        items: listed.outputs.map((output) => ({
+          path: output.path,
+          bytes: output.bytes,
+          ...(isStored(output)
             ? {
-                path: output.path,
-                bytes: output.bytes,
-                sha256: null,
-                omitted: output.omitted,
-                lines: null,
-              }
-            : {
-                path: output.path,
-                bytes: output.bytes,
                 sha256: output.sha256,
                 omitted: null,
                 lines: output.lines ?? null,
-              },
-        ),
+              }
+            : {
+                sha256: null,
+                omitted: "omitted" in output ? output.omitted : null,
+                lines: null,
+                ...("expired" in output && { expired: true as const }),
+              }),
+        })),
       };
     },
 

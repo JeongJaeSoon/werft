@@ -78,7 +78,16 @@ export type CheckpointRequest = {
 };
 
 export type CheckpointRequestDecision =
-  | { status: "ready"; request: CheckpointRequest }
+  | {
+      /**
+       * The digests of the pointer's outputs past their end: stored again
+       * where the file is still there, rather than named from the pointer.
+       * Absent for none.
+       */
+      endedOutputs?: string[];
+      request: CheckpointRequest;
+      status: "ready";
+    }
   | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
 
 export type ManifestVerdict =
@@ -857,6 +866,15 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         `manifest restores untracked files unsafely: ${pathProblem}`,
       );
     }
+    // An output past its end is deleted under the checkpoints that name it,
+    // and nothing restores from it: its file is in the workspace's own refs.
+    const outputKeys = new Set(outputs.map(({ key }) => key));
+    let ended: ReturnType<NonNullable<typeof store.endedOutputs>> | undefined;
+    const deletedForAge = async ({ key }: ObjectRef) => {
+      if (!outputKeys.has(key)) return false;
+      ended ??= store.endedOutputs?.(sessionId);
+      return (await ended)?.get(key) === true;
+    };
     // Bounded, because with eager mirroring a long session accumulates
     // thousands of parts and firing a request per part at once turns a valid
     // checkpoint into a throttled one.
@@ -869,6 +887,8 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       }
       const head = await (shared?.head(ref.key, ref.version) ??
         objects.head(ref.key, ref.version));
+      // Not held where its deletion has begun and not ended.
+      if (head?.held !== true && (await deletedForAge(ref))) return undefined;
       if (head === undefined) {
         return broken(
           `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
@@ -1964,8 +1984,16 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
           ? await store.readPointer(input.sessionId)
           : input.pointer;
       const revision = (pointer?.revision ?? -1) + 1;
+      const ended = await store.endedOutputs?.(input.sessionId);
+      const endedOutputs =
+        pointer !== null && ended?.size
+          ? storedOutputs((await committedManifest(pointer))?.outputs)
+              .filter(({ key }) => ended.has(key))
+              .map(({ sha256 }) => sha256)
+          : [];
       return {
         status: "ready",
+        ...(endedOutputs.length === 0 ? {} : { endedOutputs }),
         request: {
           manifestRef: manifestRefFor(
             input.sessionId,

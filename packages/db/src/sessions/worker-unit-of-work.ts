@@ -22,6 +22,7 @@ import {
   budgetExceeded,
   type ChangedOutput,
   type CheckpointChanges,
+  type CheckpointOutputObject,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -236,6 +237,7 @@ import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
+import { deletedOutputKeys, giveOutputsEnds } from "./output-expiry.ts";
 import { parkAndRedraw, parkSession, recordParked } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -553,7 +555,7 @@ export async function advanceCheckpointPointer(
     runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
-    outputs?: readonly { key: string; bytes: number }[];
+    outputs?: readonly CheckpointOutputObject[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null | undefined;
     changedOutputs?: readonly ChangedOutput[] | undefined;
@@ -603,7 +605,17 @@ export async function advanceCheckpointPointer(
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
-  const outputs = input.outputs ?? [];
+  const deleted = input.outputs?.length
+    ? await deletedOutputKeys(tx, input.fence.sessionId)
+    : new Set<string>();
+  const outputs = (input.outputs ?? []).filter(({ key }) => !deleted.has(key));
+  const { manifest_ref: manifestRef } = input.checkpoint;
+  await giveOutputsEnds(tx, {
+    sessionId: input.fence.sessionId,
+    workspaceId: input.session.workspaceId,
+    collectedUnder: manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1),
+    outputs,
+  });
   for (let start = 0; start < outputs.length; start += OUTPUT_ROWS_PER_INSERT) {
     await tx.insert(checkpointOutputs).values(
       outputs

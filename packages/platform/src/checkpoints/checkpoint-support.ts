@@ -184,10 +184,14 @@ export function keepSet() {
   };
   return {
     add,
-    /** The committed checkpoint's manifest and every object it names. */
+    /**
+     * The committed checkpoint's manifest and every object it names, but for
+     * the outputs in `ended`.
+     */
     addManifest(
       checkpoint: CheckpointPointer,
       manifest: CheckpointManifest,
+      ended: ReadonlySet<string> = new Set(),
     ): void {
       const trusted = checkpoint.versionsHeld === true;
       add(
@@ -207,7 +211,7 @@ export function keepSet() {
         ...manifest.workspace.untracked,
         // An output a later checkpoint inherited stays in the directory of
         // the one that uploaded it, kept for as long as either is.
-        ...storedOutputs(manifest.outputs),
+        ...storedOutputs(manifest.outputs).filter(({ key }) => !ended.has(key)),
       ]) {
         add(ref.key, trusted ? ref.version : undefined);
       }

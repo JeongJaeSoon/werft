@@ -2947,6 +2947,7 @@ export function createWorkerGateway(
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
         leave_out_remote: true,
         takes_cause: true,
+        ...(decision.endedOutputs && { ended_outputs: decision.endedOutputs }),
       };
     },
 

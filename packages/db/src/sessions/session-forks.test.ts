@@ -33,10 +33,12 @@ import * as schema from "../schema.ts";
 import {
   attempts,
   channelContexts,
+  checkpointOutputExpiries,
   checkpointOutputs,
   checkpoints,
   conversations,
   deletedSources,
+  memberships,
   sessionCleanups,
   sessionForks,
   sessionLinks,
@@ -204,7 +206,7 @@ function copiedCheckpoint(forkId: string): ForkedCheckpoint {
     manifestSha256: digest(),
     manifestVersion: "v-copy",
     model: TEST_MODEL,
-    outputs: [{ bytes: 7, key }],
+    outputs: [{ bytes: 7, key, paths: ["out/a.md"] }],
     outputsDigest: digest(),
     takenOutputs: [{ path: "out/a.md", sha256: null }],
     runtime: RUNTIME,
@@ -575,7 +577,9 @@ describe("opening a fork's session", () => {
         })
         .from(checkpointOutputs)
         .where(eq(checkpointOutputs.sessionId, fork.id)),
-    ).toEqual(fork.checkpoint.outputs);
+    ).toEqual(
+      fork.checkpoint.outputs.map(({ key, bytes }) => ({ key, bytes })),
+    );
     expect(
       await db
         .select({ sequence: turns.sequence, status: turns.status })
@@ -594,6 +598,39 @@ describe("opening a fork's session", () => {
     // The source is read, never written.
     expect(origin?.checkpointRevision).toBe(0);
     expect(origin?.forkedFromSessionId).toBeNull();
+  });
+
+  test("a fork's outputs are counted from when it opens, by its workspace's period", async () => {
+    const fork = await copiedFork();
+    const workspaceId = randomUUID();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      slug: "w",
+      name: "w",
+      settings: { output_retention_days: 7 },
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: ASKER.actor.userId, role: "owner" });
+    const opened = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      ...(await openInput(fork.id, undefined, {
+        ...ASKER,
+        actor: { ...ASKER.actor, workspaceId },
+      })),
+      agentReleaseId: await fixtureRelease(db, workspaceId),
+    });
+    expect(opened.outcome).toBe("accepted");
+
+    const ends = await db
+      .select({
+        key: checkpointOutputExpiries.objectKey,
+        days: sql<number>`round(extract(epoch FROM ${checkpointOutputExpiries.expiresAt} - now()) / 86400)::int`,
+      })
+      .from(checkpointOutputExpiries)
+      .where(eq(checkpointOutputExpiries.sessionId, fork.id));
+    expect(ends).toEqual([
+      { key: fork.checkpoint.outputs[0]?.key ?? "", days: 7 },
+    ]);
   });
 
   test("a fork keeps its source's remote base commit", async () => {

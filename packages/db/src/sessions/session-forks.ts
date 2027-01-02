@@ -45,6 +45,7 @@ import {
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { sessionCleanedUp, sessionHidingOf } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
+import { endedOutputs, giveOutputsEnds } from "./output-expiry.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
 import { routineTitleWithheld } from "./routine-titles.ts";
@@ -115,6 +116,8 @@ export function createPostgresSessionForks(
 ): SessionForkStore & SessionForkCopyStore & SessionForkCleanupStore {
   return {
     leavesOut: PARTS_NOT_FORKED,
+
+    endedOutputs: (sessionId) => endedOutputs(db, sessionId),
 
     request(input) {
       const { asker } = input;
@@ -428,7 +431,10 @@ export async function openFork(
       | typeof checkpoints.remoteBaseAttached,
   ) =>
     sql`(SELECT ${column} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`;
-  const { takenOutputs, ...settled } = copied;
+  const { takenOutputs, ...settled } = {
+    ...copied,
+    outputs: copied.outputs.map(({ key, bytes }) => ({ key, bytes })),
+  };
   await tx.insert(checkpoints).values({
     sessionId,
     revision: FORK_REVISION,
@@ -465,6 +471,17 @@ export async function openFork(
         })),
     );
   }
+  const [opened] = await tx
+    .select({ workspaceId: sessions.workspaceId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  // Its copies are collected here, whatever end their originals had.
+  await giveOutputsEnds(tx, {
+    sessionId,
+    workspaceId: opened?.workspaceId ?? null,
+    collectedUnder: "",
+    outputs: copied.outputs,
+  });
   const columns = getTableColumns(sessions);
   const [source] = await tx
     .select(

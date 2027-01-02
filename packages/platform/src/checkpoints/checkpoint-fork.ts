@@ -187,7 +187,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       manifestSha256: sha256(stored.bytes),
       manifestVersion: stored.version,
       model: fork.source.model,
-      outputs: checkpointOutputObjects(manifest.outputs),
+      outputs: [...checkpointOutputObjects(manifest.outputs)],
       outputsDigest: checkpointOutputsDigest(manifest.outputs),
       takenOutputs: changedOutputs([], manifest.outputs ?? []),
       runtime: manifest.runtime,
@@ -239,14 +239,29 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     if (bytes === undefined) {
       return failed("source_missing", `${source.manifestRef} is gone`);
     }
-    const manifest =
+    const named =
       sha256(bytes) === source.manifestSha256 ? decode(bytes) : undefined;
-    if (manifest === undefined || manifest.sessionId !== source.sessionId) {
+    if (named === undefined || named.sessionId !== source.sessionId) {
       return failed(
         "source_damaged",
         `${source.manifestRef} is not the manifest the source pointer recorded`,
       );
     }
+    const ended = await store.endedOutputs(source.sessionId);
+    const { outputs: listed = [], ...rest } = named;
+    const outputs = listed.filter(
+      (output) => "omitted" in output || !ended.has(output.key),
+    );
+    // A manifest lists its outputs or has no list, never an empty one.
+    const manifest: CheckpointManifest = {
+      ...rest,
+      ...(outputs.length > 0 && { outputs }),
+    };
+    // An output may have ended since: the next pass leaves it out.
+    const missing = async (key: string): Promise<SessionForkCopyOutcome> =>
+      (await store.endedOutputs(source.sessionId)).has(key)
+        ? { status: "pending" }
+        : failed("source_missing", `${key} is gone`);
     type Wanted = {
       key: string;
       ref: ObjectRef;
@@ -285,9 +300,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
       seen.late ||= now() > deadline;
       if (!seen.late) await copyOf(want);
     });
-    if (seen.gone !== undefined) {
-      return failed("source_missing", `${seen.gone} is gone`);
-    }
+    if (seen.gone !== undefined) return missing(seen.gone);
     if (seen.late) return { status: "pending" };
     // Every object is there: the versions of the copies earlier passes made.
     // Not cut by the pass's time, which would start it over each pass; what
@@ -305,9 +318,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         }
       },
     );
-    if (seen.gone !== undefined) {
-      return failed("source_missing", `${seen.gone} is gone`);
-    }
+    if (seen.gone !== undefined) return missing(seen.gone);
     // Beside the manifest and named by no version: what .gitignore kept out.
     const ignored = ignoredPathsKey(source.manifestRef);
     const ignoredHead = await objects.head(ignored);
