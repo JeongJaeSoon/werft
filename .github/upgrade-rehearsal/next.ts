@@ -206,7 +206,7 @@ async function views() {
       const { session_id: id } = await must("POST", "/v1/sessions", {
         agent_id: talksFile().agent,
         message: "Write one line about the harbour.",
-        share_scope: "private",
+        share_scope: "workspace",
       });
       for (let i = 0; i < 100; i++) {
         const now = (await quiet("GET", `/v1/sessions/${id}`)).json;
