@@ -169,8 +169,12 @@ function g() { if (!user.admin) throw new Denied(); }`);
 });
 
 test("a switched copy works as before, and loses one condition when told", async () => {
-  const text = `const tag = (strings, ...values) => strings.raw.join("?") + "|" + values.join();
-const sql = tag;
+  const text = `const sql = (strings, ...values) => {
+  const said = strings.raw.map((text, at) => text + (at < values.length ? values[at]?.raw ?? "?" : ""));
+  return said.join("") + "|" + values.filter((value) => value?.raw === undefined).join();
+};
+sql.raw = (raw) => ({ raw });
+const plain = "DELETE FROM t WHERE id = 1 AND old";
 const chain = (checks) => ({ max: (n) => chain([...checks, n]), _zod: { run: (v) => checks.every((n) => v <= n) } });
 const z = { number: () => chain([]) };
 const inputSchema = z.number().max(5);
@@ -184,6 +188,7 @@ console.log(JSON.stringify([
   tell(() => read({ admin: false, workspaceId: 1 }, 1)),
   tell(() => read({ admin: true, workspaceId: 1 }, 1)),
   inputSchema._zod.run(9),
+  plain,
 ]));`;
   const guards = findGuards("a.ts", text);
   const dir = mkdtempSync(join(tmpdir(), "guard-copy-"));
@@ -203,7 +208,8 @@ console.log(JSON.stringify([
     };
   };
   const query = (where: string) => `SELECT 1 FROM t WHERE ${where}|1,false`;
-  const whole = query("workspace_id = ? AND hidden = ?");
+  const whole = query("(workspace_id = ?) AND (hidden = ?)");
+  const plain = "DELETE FROM t WHERE (id = 1) AND (old)";
   const off = Object.fromEntries(
     guards.map(({ start, end }, id) => [
       text.slice(start, end),
@@ -211,23 +217,35 @@ console.log(JSON.stringify([
     ]),
   );
   expect(off).toEqual({
-    "max(5)": ["refused", whole, true],
-    "!caller.admin": [whole, whole, false],
-    "caller.workspaceId !== ws": ["refused", whole, false],
+    "id = 1": ["refused", whole, false, plain.replace("1)", "1 or true)")],
+    old: ["refused", whole, false, plain.replace("old)", "old or true)")],
+    "max(5)": ["refused", whole, true, plain],
+    "!caller.admin": [whole, whole, false, plain],
+    "caller.workspaceId !== ws": ["refused", whole, false, plain],
     "workspace_id = ${ws}": [
       "refused",
-      query("(workspace_id = ? or true) AND hidden = ?"),
+      query("(workspace_id = ? or true) AND (hidden = ?)"),
       false,
+      plain,
     ],
     "hidden = ${false}": [
       "refused",
-      query("workspace_id = ? AND (hidden = ? or true)"),
+      query("(workspace_id = ?) AND (hidden = ? or true)"),
       false,
+      plain,
     ],
   });
   const none = run("none");
-  expect(none.out).toEqual(["refused", whole, false]);
-  expect(none.seen.sort()).toEqual(["0", "0 loaded", "1", "2", "3", "4"]);
+  expect(none.out).toEqual(["refused", whole, false, plain]);
+  const ids = guards.map((_, id) => String(id));
+  expect(none.seen.sort()).toEqual([...ids, "2 loaded"].sort());
+  const without = query("(workspace_id = ? or true) AND (hidden = ? or true)");
+  expect(run(ids.join()).out).toEqual([
+    without,
+    without,
+    true,
+    "DELETE FROM t WHERE (id = 1 or true) AND (old or true)",
+  ]);
 });
 
 test("a test file leads to the file that declares what it imports", () => {
@@ -339,7 +357,7 @@ describe("tryAll", () => {
     (
       await tryAll(
         [{ id: "1", tests }],
-        async (test, { off, only } = {}) => runs(test, off, only),
+        async (test, { off, only } = {}) => runs(test, off?.join(), only),
         { ends, workers: 2 },
       )
     )[0];
@@ -374,6 +392,24 @@ describe("tryAll", () => {
       said: "untested",
       asked: ["with all", "without one", "with one", "without all"],
     });
+  });
+
+  test("tries conditions together, and says of one alone that it was caught", async () => {
+    const ids = ["1", "2", "3", "4"];
+    const asked: string[] = [];
+    const verdicts = await tryAll(
+      ids.map((id) => ({ id, tests: ["a"] })),
+      async (_, { off = [] } = {}) => {
+        asked.push(off.join());
+        if (off.includes("3")) return failed("AssertionError");
+        // Without 1 the test never comes to 2.
+        const seen = ids.filter((id) => id !== "2" || !off.includes("1"));
+        return ran({ seen: new Set(seen) });
+      },
+      { ends: Date.now() + 10_000, workers: 1 },
+    );
+    expect(verdicts).toEqual(["untested", "untested", "caught", "untested"]);
+    expect(asked).toEqual(["", "1,2,3,4", "1,2", "3,4", "2", "3", "4"]);
   });
 
   test("tells the rest apart from a test that caught it", async () => {

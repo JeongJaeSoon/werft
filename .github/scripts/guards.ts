@@ -520,13 +520,17 @@ function __guardSeen(id, how) {
   const to = globalThis.process?.env?.GUARD_SEEN;
   if (to) process.getBuiltinModule("node:fs").appendFileSync(to, id + how + "\\n");
 }
+function __guardOff(id) {
+  globalThis.__guardsOff ??= new Set(globalThis.process?.env?.GUARD_OFF?.split(","));
+  return globalThis.__guardsOff.has(id);
+}
 function __guard(id) {
   __guardSeen(id, "");
-  return globalThis.process?.env?.GUARD_OFF === id;
+  return __guardOff(id);
 }
 function __guardSchema(id, receiver, check) {
   __guardSeen(id, " loaded");
-  if (globalThis.process?.env?.GUARD_OFF === id) return receiver;
+  if (__guardOff(id)) return receiver;
   const schema = check(receiver);
   const held = (globalThis.__guardSchemas ??= new WeakMap());
   const ids = [...(held.get(receiver) ?? []), id];
@@ -542,9 +546,9 @@ function __guardSchema(id, receiver, check) {
 `;
 
 /**
- * The file with every guard behind a switch: a process run with GUARD_OFF=<id>
- * runs without that one condition, and one with GUARD_SEEN=<file> writes the
- * ids of the conditions it came to. A schema is built as its file loads
+ * The file with every guard behind a switch: a process run with
+ * GUARD_OFF=<id>,<id> runs without those conditions, and one with
+ * GUARD_SEEN=<file> writes the ids of the conditions it came to. A schema is built as its file loads
  * ("<id> loaded") and is come to when it checks a value.
  */
 export function switched(
@@ -583,14 +587,32 @@ export function switched(
     const [guard] = here as [Guard];
     if (guard.receiverEnd !== undefined)
       return `__guardSchema(${id(guard)}, ${render(start, guard.receiverEnd, index + 1)}, (_) => _${render(guard.receiverEnd, end, index + 1)})`;
-    const inner = render(start, end, index + 1);
     if (guard.off !== "sql")
-      return `(__guard(${id(guard)}) ? ${guard.off} : (${inner}))`;
-    const without = here.map(
-      (each) =>
-        `__guard(${id(each)}) ? ${text.slice(start, each.start)}(${text.slice(each.start, each.end)} or true)${text.slice(each.end, end)} : `,
-    );
-    return `(${without.join("")}${inner})`;
+      return `(__guard(${id(guard)}) ? ${guard.off} : (${render(start, end, index + 1)}))`;
+    // `(<condition>)`, and off `(<condition> or true)`.
+    const quote = text[start];
+    const added = (code: string) =>
+      quote === '"' || quote === "'"
+        ? `${quote} + (${code}) + ${quote}`
+        : `\${${quote === "`" ? code : `sql.raw(${code})`}}`;
+    const points = here
+      .flatMap((each) => [
+        { at: each.start, from: each.start, code: "(" },
+        {
+          at: each.end,
+          from: each.start,
+          code: added(`__guard(${id(each)}) ? " or true)" : ")"`),
+        },
+      ])
+      // Where two end, the inner one is closed first.
+      .sort((a, b) => a.at - b.at || b.from - a.from);
+    let out = "";
+    let cursor = start;
+    for (const { at, code } of points) {
+      out += render(cursor, at, index + 1) + code;
+      cursor = at;
+    }
+    return `(${out}${render(cursor, end, index + 1)})`;
   };
   return `${render(0, text.length, 0)}\n${SWITCH}`;
 }
