@@ -97,6 +97,8 @@ function memoryCheckpointStore(live = { attemptId }): CheckpointStore & {
     async readPointer() {
       return pointer;
     },
+    listCheckpoints: async () => [],
+    listPinnedCommits: async () => [],
     async commit(input) {
       if (input.fence.attemptId !== live.attemptId) {
         return { outcome: "stale_epoch" as const };
@@ -190,14 +192,7 @@ for (const [name, enabled, createObjects] of backends) {
 
       const request = await service.requestCheckpoint({
         attemptId,
-        preparation: {
-          status: "ready",
-          checkpoint: {
-            engine: "claude",
-            resume: engineSession,
-            sdkVersion: runtime.sdkVersion,
-          },
-        },
+        preparation: { status: "ready" },
         sessionId,
       });
       if (request.status !== "ready") throw new Error("expected a request");
@@ -500,7 +495,7 @@ async function publish(
   mirror: ClaudeSessionStore,
   revision: number,
   resume: string,
-  fingerprint = runtime,
+  fingerprint: CheckpointManifest["runtime"] = runtime,
   attempt = attemptId,
 ) {
   const transcripts = await mirror.captureTranscripts(resume);

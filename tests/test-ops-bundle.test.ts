@@ -67,7 +67,7 @@ function sh(
   options: { cwd?: string; env?: Record<string, string> } = {},
 ) {
   const run = Bun.spawnSync(cmd, {
-    cwd: options.cwd,
+    ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: { ...Bun.env, ...options.env },
   });
   return {

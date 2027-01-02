@@ -29,11 +29,16 @@ jobs:
     env:
       GITLEAKS_VERSION: v8.30.1
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      # Of the same version: config/gitleaks.toml at its tag.
+      GITLEAKS_RULES_SHA256: e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the commit range
           persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+        with:
+          restore-cache: "false"
       - name: gitleaks
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
@@ -41,6 +46,9 @@ jobs:
           curl -fsSLo gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
           echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
           tar -xzf gitleaks.tgz -C bin gitleaks
+          curl -fsSLo shipped.toml "https://raw.githubusercontent.com/gitleaks/gitleaks/${GITLEAKS_VERSION}/config/gitleaks.toml"
+          echo "${GITLEAKS_RULES_SHA256}  shipped.toml" | sha256sum -c -
+          bun "$GITHUB_WORKSPACE/.github/scripts/gitleaks-rules.ts" shipped.toml rules.toml
       - name: scan the commit range
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -55,12 +63,9 @@ jobs:
           if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
             range="${HEAD_SHA}"
           fi
-          "$RUNNER_TEMP/bin/gitleaks" git --redact --no-banner --log-opts="-m $range"
+          echo '* !diff' >>.git/info/attributes
+          "$RUNNER_TEMP/bin/gitleaks" git --config "$RUNNER_TEMP/rules.toml" --redact --no-banner --log-opts="-m $range"
       # After the scan, so a missing changelog entry never keeps it from running.
-      - if: github.event_name == 'pull_request'
-        uses: ./.github/actions/bun-setup
-        with:
-          restore-cache: "false"
       - if: github.event_name == 'pull_request'
         name: changelog fragment of a product change (the secret scan passed)
         env:

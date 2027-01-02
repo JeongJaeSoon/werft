@@ -118,7 +118,12 @@ esac`,
       "bash",
       join(kindDir, "release-key.sh"),
     ],
-    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+    {
+      env: {
+        PATH: `${join(dir, "bin")}:${Bun.env.PATH}`,
+        KIND_SETUP_LINK_RETRY_SECONDS: "0",
+      },
+    },
   );
   return {
     code: result.exitCode,
@@ -127,17 +132,39 @@ esac`,
   };
 }
 
-test("kind_setup_link_token prints why no link was issued", () => {
-  const refused = setupLink(
-    'echo "timeout exceeded when trying to connect" >&2; exit 1',
-  );
-  expect(refused.err).toContain("no setup link from pod/werft-api-b6f-c4p9k:");
-  expect(refused.err).toContain("timeout exceeded when trying to connect");
-  expect(refused).toMatchObject({ code: 0, out: "" });
+test("kind_setup_link_token fails with the reason once three tries gave no link", () => {
+  for (const [refused, reason] of [
+    [
+      setupLink('echo "timeout exceeded when trying to connect" >&2; exit 1'),
+      "timeout exceeded when trying to connect",
+    ],
+    [setupLink(":", ""), "no Ready api Pod of werft"],
+  ] as const) {
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("no setup link, attempt 3 of 3:");
+    expect(refused.err.split(reason)).toHaveLength(4);
+  }
+});
 
-  const none = setupLink(":", "");
-  expect(none.err).toContain("no setup link: no Ready api Pod of werft");
-  expect(none).toMatchObject({ code: 0, out: "" });
+test("kind_setup_link_token gets its link from a later try", () => {
+  const late = setupLink(
+    `if [ ! -e "${dir}/tried" ]; then : >"${dir}/tried"; echo "unable to upgrade connection" >&2; exit 1; fi`,
+  );
+  expect(late).toMatchObject({ code: 0, out: "issued-token" });
+  expect(late.err).toContain("no setup link, attempt 1 of 3:");
+});
+
+test("kind_setup_link_token does not repeat a command that failed of itself", () => {
+  const refused = setupLink('echo "no such email" >&2; exit 1');
+  expect(refused).toMatchObject({ code: 1, out: "" });
+  expect(refused.err).toContain("no such email");
+  expect(refused.err).not.toContain("attempt 2 of 3");
+});
+
+test("up.sh down removes the registry's volume with its container", () => {
+  expect(readFileSync(join(kindDir, "up.sh"), "utf8")).toMatch(
+    /docker rm (-f -v|-v -f|-fv|-vf) "\$REGISTRY_NAME"/,
+  );
 });
 
 test("kind_setup_link_token says nothing for a new link or an existing owner", () => {
@@ -169,6 +196,84 @@ function lib(kubectl: string, call: string) {
     err: result.stderr.toString(),
   };
 }
+
+test("joined prints what ran beside the steps, and fails the step when it failed", () => {
+  const good = lib(
+    ":",
+    "good() { echo went well; }; beside good good; step later; joined good; pass",
+  );
+  expect(good).toMatchObject({ code: 0, err: "" });
+  expect(good.out).toEndWith("went well\nPASS later\n");
+
+  // `fail` inside names what was begun; a plain failing command counts too.
+  const bad = lib(
+    ":",
+    "bad() { fail said so; }; beside bad bad; step later; joined bad; pass",
+  );
+  expect(bad.out).toContain("FAIL bad: said so");
+  expect(bad.err).toContain("FAIL later: bad ended with 1");
+  expect(bad.code).toBe(1);
+  const plain = lib(
+    ":",
+    "plain() { false; echo went on; }; beside plain plain; joined plain",
+  );
+  expect(plain.out).not.toContain("went on");
+  expect(plain.code).toBe(1);
+
+  expect(lib(":", "joined nothing").err).toContain(
+    "FAIL t: nothing named nothing was begun",
+  );
+});
+
+test("a run that ends early prints what it began and never joined", () => {
+  const { err } = lib(
+    ":",
+    "long() { echo so far; sleep 30; }; beside long long; until grep -q far $STATE_DIR/smoke-long.log; do sleep 0.1; done; besides_left",
+  );
+  expect(err).toContain("-- long, not waited for:\nso far");
+});
+
+test("every step smoke.sh begins beside the others is waited for, once and later", () => {
+  const lines = readFileSync(join(kindDir, "smoke.sh"), "utf8").split("\n");
+  const named = (verb: string) =>
+    lines.flatMap((line, at) => {
+      const name = line.match(new RegExp(`^\\s*${verb} (\\S+)`))?.[1];
+      return name === undefined ? [] : [{ name, at }];
+    });
+  const begun = named("beside");
+  const joined = named("joined");
+  expect(begun.length).toBeGreaterThan(0);
+  expect(joined.map(({ name }) => name).sort()).toEqual(
+    begun.map(({ name }) => name).sort(),
+  );
+  for (const { name, at } of begun) {
+    expect(joined.find((one) => one.name === name)?.at).toBeGreaterThan(at);
+  }
+});
+
+/** smoke.sh's egress `check`, over a kubectl that answers `exec`. */
+function egressCheck(exec: string, want: string) {
+  const script = readFileSync(join(kindDir, "smoke.sh"), "utf8");
+  const check = script.match(
+    /^asking=\(\)\n[\s\S]*?^probe_line\(\) \{\n[\s\S]*?^\}$/m,
+  )?.[0];
+  return lib(
+    exec,
+    `namespace_of() { echo werft; }; probes="$(mktemp -d "$STATE_DIR/probes.XXXX")"
+${check}
+check pod "api 10.0.0.1:3000" ${want} nc -z 10.0.0.1 3000
+wait "\${asking[@]}"; cat "$probes"/*`,
+  ).out;
+}
+
+test("smoke.sh's egress step takes only the Pod's own word for a blocked address", () => {
+  expect(egressCheck("echo blocked", "blocked")).toEndWith(" ok\n");
+  expect(egressCheck("echo open", "blocked")).toEndWith(" WRONG\n");
+  // An exec that never ran is no block.
+  const broken = egressCheck("exit 1", "blocked");
+  expect(broken).toContain("unknown");
+  expect(broken).toEndWith(" WRONG\n");
+});
 
 const meshLabels = {
   "sidecar.istio.io/inject": "false",

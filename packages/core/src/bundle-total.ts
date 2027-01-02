@@ -3,7 +3,8 @@
  * request may grow an entry by 512 bytes over the main it lands on
  * (bundle-budget.test.ts), so many small changes can add up past what any one
  * of them shows. The release gate runs .github/scripts/bundle-size.ts to hold
- * the sum to these.
+ * the sum to these, and a pull request that grows an entry past its total
+ * fails before that.
  *
  * Measured on Bun 1.4.5, the packageManager pin. Another Bun gzips about a
  * third larger, so do not move these for a different Bun. A change that lifts

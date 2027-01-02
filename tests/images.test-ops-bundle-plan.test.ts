@@ -266,7 +266,7 @@ describe("images.yml test-ops-bundle plan", () => {
 
   test("only a main push that builds images asks, with the workflow's read-only token", () => {
     const plan = jobs.plan;
-    expect(plan?.permissions).toBeUndefined();
+    expect(plan?.permissions).toEqual({ contents: "read", actions: "read" });
     const step = plan?.steps?.find((s) => s.id === "bundle");
     expect(step?.if).toBe(
       "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.images.outputs.images == 'build'",
@@ -274,7 +274,11 @@ describe("images.yml test-ops-bundle plan", () => {
     expect(step?.run).toBe(
       'bash .github/scripts/test-ops-bundle-plan.sh >>"$GITHUB_OUTPUT"',
     );
-    expect(step?.env).toEqual({ BEFORE_SHA: "${{ github.event.before }}" });
+    // Behind a dropped push it gets no before, and builds.
+    expect(step?.env).toEqual({
+      BEFORE_SHA:
+        "${{ steps.plan.outputs.dropped == '' && github.event.before || '' }}",
+    });
   });
 
   test("the bundle follows the image plan unless a main push proved nothing changed", () => {

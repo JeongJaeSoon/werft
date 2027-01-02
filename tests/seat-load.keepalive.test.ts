@@ -71,5 +71,5 @@ test("the seat-load API serves through the product's shutdown front", async () =
     fetch.getText(source).includes("app.fetch"),
   );
   expect(apiServes).toHaveLength(1);
-  expect(fronted).toContain(apiServes[0]);
+  expect(fronted).toContain(apiServes[0] as ts.Expression);
 });

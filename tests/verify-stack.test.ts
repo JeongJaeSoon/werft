@@ -379,6 +379,7 @@ esac
   });
 
   test("refuses to write a field or a value named like a secret", async () => {
+    // @ts-expect-error plain .mjs in scripts/verify
     const { runUrls } = await import("../scripts/verify/run-urls.mjs");
     const state = { COMPOSE_PROJECT_NAME: "verify-ap-x", ...secretState };
     expect(() =>

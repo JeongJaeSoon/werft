@@ -535,7 +535,7 @@ test("a main push runs the kind jobs for a k8s path and for a publish path, whic
 });
 
 describe("a main push after push runs ci.yml's main group cancelled", () => {
-  const dropping: Record<string, string> = { PLAN_DROPPED: "true" };
+  const dropping: Record<string, string> = { PLAN_DROPPED: "ci.yml" };
   /** A docs-only push of main: what a push of docs/a.md plans by itself. */
   const docsPush = {
     tests: "false",
@@ -581,14 +581,15 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     }
     put(f.repo, head, "head\n");
     commit(f.repo);
+    const runs = `${env.PLAN_DROPPED}/runs`;
     const lines = chain.flatMap(({ run }, i) => [
-      `  *ci.yml/runs*head_sha=${shas[i]}*) echo '${run}' ;;`,
+      `  *${runs}*head_sha=${shas[i]}*) echo '${run}' ;;`,
       `  *commits/${shas[i]}*) echo ${i === 0 ? f.base : shas[i - 1]} ;;`,
     ]);
     const script = [
       'case "$*" in',
       ...lines,
-      `  *ci.yml/runs*head_sha=${f.base}*) echo 'completed success' ;;`,
+      `  *${runs}*head_sha=${f.base}*) echo 'completed success' ;;`,
       "  *) exit 0 ;;",
       "esac",
     ].join("\n");
@@ -789,22 +790,59 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     expect(result.output).toEqual(docsPush);
   });
 
-  test("Images' plan (no PLAN_DROPPED) stays on the push's own range", () => {
-    const { result } = burst(
-      [{ path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" }],
-      {},
-    );
-    expect(result.exitCode).toBe(0);
-    expect(result.dropped).toBe("");
-    expect(result.output).toEqual({ ...docsPush, k8s: "false" });
+  describe("images.yml", () => {
+    const images = { PLAN_DROPPED: "images.yml" };
+    // docs_only false builds the images; k8s true publishes the chart.
+    const builds = (chart: string) => ({ docs_only: "false", k8s: chart });
+
+    test("a docs-only push builds what a replaced or failed push before it did not", () => {
+      for (const run of ["completed cancelled", "completed failure"]) {
+        const chart = burst(
+          [{ path: "apps/worker/git-hooks/pre-push", run }],
+          images,
+        );
+        expect(chart.result.exitCode).toBe(0);
+        expect(chart.result.dropped).toBe(chart.f.base);
+        expect(chart.result.output).toMatchObject(builds("true"));
+        // Source alone changes the images and not the chart, as on its own push.
+        expect(
+          burst([{ path: "packages/db/src/a.ts", run }], images).result.output,
+        ).toMatchObject(builds("false"));
+      }
+    });
+
+    test("it builds nothing where the push before it passed, or dropped only prose", () => {
+      for (const before of [
+        { path: "apps/worker/src/a.ts", run: "completed success" },
+        { path: "docs/b.md", run: "completed cancelled" },
+      ]) {
+        expect(burst([before], images).result.output).toEqual({
+          ...docsPush,
+          k8s: "false",
+        });
+      }
+    });
+
+    test("a lookup that fails builds the images and the chart", () => {
+      const { result } = burst([], { ...images, PLAN_DROPPED_SECONDS: "0" });
+      expect(result.dropped).toBe("unknown");
+      expect(result.output).toMatchObject(builds("true"));
+    });
   });
 
-  test("only ci.yml's plan step sets PLAN_DROPPED", () => {
+  test("each workflow with a main group names itself in PLAN_DROPPED", () => {
     const workflows = join(import.meta.dir, "../.github/workflows");
-    const setting = readdirSync(workflows).filter((name) =>
-      readFileSync(join(workflows, name), "utf8").includes("PLAN_DROPPED"),
+    const setting = readdirSync(workflows).flatMap((name) =>
+      [
+        ...readFileSync(join(workflows, name), "utf8").matchAll(
+          /^ +PLAN_DROPPED: (\S+)$/gm,
+        ),
+      ].map(([, value]) => [name, value]),
     );
-    expect(setting).toEqual(["ci.yml"]);
+    expect(setting.sort()).toEqual([
+      ["ci.yml", "ci.yml"],
+      ["images.yml", "images.yml"],
+    ]);
   });
 });
 
@@ -947,7 +985,7 @@ describe("the heavy jobs of a main push and a manual run", () => {
     const push = (
       gh: Parameters<typeof fakeGh>[0],
       path: string,
-      env: Record<string, string> = { PLAN_DROPPED: "true" },
+      env: Record<string, string> = { PLAN_DROPPED: "ci.yml" },
     ) => {
       const f = fixture();
       put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
@@ -1594,7 +1632,7 @@ describe("another workflow's file", () => {
       "main",
       "tagged",
       "",
-      { PLAN_DROPPED: "true" },
+      { PLAN_DROPPED: "ci.yml" },
     );
     expect(push.output).toEqual({ ...pushShared, k8s: "true" });
   });

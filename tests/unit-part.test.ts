@@ -18,6 +18,27 @@ import {
 const repo = join(import.meta.dir, "..");
 const script = join(repo, ".github", "scripts", "unit-part.ts");
 
+type Step = { id?: string; run?: string; env?: Record<string, string> };
+type Job = {
+  strategy: { "fail-fast"?: boolean; matrix: Record<string, unknown> };
+  steps: Step[];
+};
+
+/** A job of ci.yml, and the command of the one step `is` names. */
+function ciJob(name: string) {
+  const { jobs } = Bun.YAML.parse(
+    readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
+  ) as { jobs: Record<string, Job> };
+  const job = jobs[name];
+  if (job === undefined) throw new Error(`ci.yml has no job ${name}`);
+  const command = (is: (step: Step) => boolean) => {
+    const run = job.steps.find(is)?.run;
+    if (run === undefined) throw new Error(`no such step in ${name}`);
+    return run;
+  };
+  return { ...job, command };
+}
+
 async function part(args: string[]) {
   const process = Bun.spawn(["bun", script, ...args], {
     stderr: "pipe",
@@ -39,8 +60,19 @@ describe("unit-part.ts", () => {
         "packages-db-sessions",
       );
     }
+    expect(partOf("packages/db/src/surface/a.test.ts")).toBe(
+      "packages-db-surface",
+    );
     expect(partOf("packages/db/src/sessions-extra/a.test.ts")).toBe(
-      "packages-db",
+      "packages-db-areas",
+    );
+    for (const name of ["session-handler.a", "outbox.integration"]) {
+      expect(partOf(`apps/control-host/src/slack/${name}.test.ts`)).toBe(
+        "control-slack-handler",
+      );
+    }
+    expect(partOf("apps/control-host/src/slack/main.test.ts")).toBe(
+      "control-slack",
     );
     expect(partOf("packages/db/scripts/sessions/a.test.ts")).toBe(
       "packages-db",
@@ -92,10 +124,7 @@ describe("unit-part.ts", () => {
   });
 
   test("the CI matrix comes from the same file selection as each shard", async () => {
-    const workflow = Bun.YAML.parse(
-      readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
-    );
-    expect(workflow.jobs["check-part"].strategy.matrix.include).toBe(
+    expect(ciJob("check-part").strategy.matrix.include).toBe(
       `\${{ fromJSON(needs.changes.outputs.unit_parts) }}`,
     );
     const outcome = await part(["matrix"]);
@@ -106,12 +135,7 @@ describe("unit-part.ts", () => {
   });
 
   test("the workflow plans all manual shards and only complementary web shards", () => {
-    const workflow = Bun.YAML.parse(
-      readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
-    );
-    const command = workflow.jobs.changes.steps.find(
-      (step: { id?: string }) => step.id === "units",
-    ).run;
+    const command = ciJob("changes").command((step) => step.id === "units");
     const dir = mkdtempSync(join(tmpdir(), "unit-matrix-"));
     try {
       for (const only of ["all", "check"]) {
@@ -285,12 +309,7 @@ describe("unit-part.ts", () => {
     });
 
     test("the workflow's units step passes the plan's changed code paths", () => {
-      const workflow = Bun.YAML.parse(
-        readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
-      );
-      const command = workflow.jobs.changes.steps.find(
-        (step: { id?: string }) => step.id === "units",
-      ).run;
+      const command = ciJob("changes").command((step) => step.id === "units");
       const dir = mkdtempSync(join(tmpdir(), "unit-step-"));
       try {
         let runs = 0;
@@ -423,17 +442,12 @@ describe("docs-checks", () => {
   });
 
   test("the workflow runs every slice of a docs-only change, one pages job otherwise", () => {
-    const workflow = Bun.YAML.parse(
-      readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
-    );
-    const job = workflow.jobs["docs-checks"];
+    const job = ciJob("docs-checks");
     expect(job.strategy["fail-fast"]).toBe(false);
     expect(job.strategy.matrix.slice).toBe(
       `\${{ fromJSON(needs.changes.outputs.docs_only == 'true' && '${JSON.stringify(DOCS_SLICES)}' || '["rest"]') }}`,
     );
-    const command = job.steps.find(
-      (step: { env?: { SLICE?: string } }) => step.env?.SLICE,
-    ).run;
+    const command = job.command((step) => step.env?.SLICE !== undefined);
     const dir = mkdtempSync(join(tmpdir(), "docs-step-"));
     try {
       // The step with `bun test` printing its files instead of running them.

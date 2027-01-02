@@ -1,4 +1,20 @@
 /**
+ * Listens on a port no system hands out by itself (they start at 32768 on
+ * Linux, 49152 on macOS): while the API is down, a server some other test
+ * process starts could be given the port it left, and answer for it.
+ */
+function onPortOfItsOwn<T>(listen: (port: number) => T): T {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return listen(20_000 + Math.floor(Math.random() * 10_000));
+    } catch (error) {
+      if ((error as { code?: string }).code !== "EADDRINUSE" || tries === 20)
+        throw error;
+    }
+  }
+}
+
+/**
  * The API as the egress proxy asks it (authorizations, the exchange ledger,
  * the calls it serves itself), which `down` closes and `up` opens again on
  * the same port. `answer` gives each authorization.
@@ -39,7 +55,7 @@ export function startRestartingApi(answer: () => Response | Promise<Response>) {
         return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
       },
     });
-  let server = listen(0);
+  let server = onPortOfItsOwn(listen);
   const port = server.port ?? 0;
   return {
     ...seen,

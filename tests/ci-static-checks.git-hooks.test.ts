@@ -327,7 +327,6 @@ describe("the pre-push hook", () => {
         workspaces: ["apps/*", "packages/*"],
         scripts,
       }),
-      "scripts/typecheck-test-imports.ts": "",
       // No API to make files from.
       "scripts/generate-api.ts":
         "export const generateApi = () => {};\nexport const generatedFrom = () => [];\n",

@@ -2150,6 +2150,9 @@ export function startFakeSlackApi(
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    // By default a connection at rest for 10 s is closed. A test slow enough to
+    // rest one that long could post on it just then, and the post was lost.
+    idleTimeout: 0,
     async fetch(request) {
       return (
         (await api.handle(request)) ??

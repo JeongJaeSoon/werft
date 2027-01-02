@@ -530,9 +530,13 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     };
     const asked = "what is the status?";
     const decided = {
-      outcome: "completed",
+      outcome: "completed" as const,
       text: "",
-      decision: { tool: "reply", body: "It is green.", reason: "asked" },
+      decision: {
+        tool: "reply" as const,
+        body: "It is green.",
+        reason: "asked",
+      },
     };
 
     expect(

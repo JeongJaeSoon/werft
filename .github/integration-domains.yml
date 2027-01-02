@@ -697,6 +697,7 @@ domains:
       - tests/fetch-pinned.
       - tests/forgotten-addresses.
       - tests/ci-issue-scripts.
+      - tests/gitleaks-rules.
       - tests/integration-jobs.
       - tests/seat-load.
       - tests/kata-docker-check.
@@ -715,6 +716,7 @@ domains:
       - tests/verify-slack-event-args.
       - tests/release-asserts.
       - tests/release-auto.
+      - tests/release-pages.
       - tests/release-pr.
       - tests/release-tags.
       - tests/release-versions.

@@ -4,7 +4,6 @@ import {
   EGO_LITE,
   egoServerName,
   pickBrowserPath,
-  // @ts-expect-error plain .mjs in scripts/verify
 } from "../scripts/verify/browser-path.mjs";
 
 test("each launch names an ego lite service of its own", async () => {

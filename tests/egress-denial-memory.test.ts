@@ -25,6 +25,7 @@ import { createPostgresEgressForwardMark } from "../packages/db/src/sessions/for
 import { testWorkerGateway } from "../packages/db/src/testing/gateway.ts";
 import { claimedSession } from "../packages/db/src/testing/sessions.ts";
 import { testSessionCatalog } from "../packages/db/src/testing/spec-pins.ts";
+import { createLogger } from "../packages/observability/src/index.ts";
 import { hashToken } from "../packages/platform/src/token-hash.ts";
 import { createEgressForwardService } from "../packages/platform/src/workers/egress-forward-service.ts";
 import { testCaller } from "../packages/testkit/src/callers.ts";
@@ -60,7 +61,7 @@ const WORKER_TOKEN = "memory-test-worker-egress-token";
 const AUTHORIZER_BEARER = "memory-test-authorizer-bearer";
 
 let client: PGlite;
-let server: { stop(force?: boolean): void; port: number } | undefined;
+let server: ReturnType<typeof Bun.serve> | undefined;
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -72,7 +73,7 @@ afterEach(async () => {
   await client.close();
 });
 
-const silent = { debug() {}, info() {}, warn() {}, error() {} };
+const silent = createLogger({ sinks: [] });
 
 async function scene(
   refusalMemoryMs?: number,
