@@ -113,7 +113,6 @@ const BINDING: components["schemas"]["ListSlackBindingsResponse"]["items"][numbe
     report_mode: null,
     ceiling: { actions: ["session.read"], disclosure: "summary" },
     home: true,
-    memory_write_policy: "deny",
     status: "ready",
     muted: false,
     revision: 0,
@@ -617,26 +616,6 @@ describe("Slack management", () => {
       ).toHaveLength(1),
     );
     expect(within(list).queryByText("#C123")).toBeNull();
-  });
-
-  test("reads one-to-one conversations as on when an older server leaves the setting out", async () => {
-    const server = agentServer();
-    renderAt(
-      DETAIL,
-      {
-        ...routes(APP, true),
-        [`GET ${PATH}`]: () => {
-          const { dm_enabled: _, ...agent } = server.detail().agent;
-          return json(200, { ...server.detail(), agent });
-        },
-      },
-      "ko",
-      "warn",
-    );
-    const status = await slackHead();
-    expect(
-      await within(status).findByRole("link", { name: "개인 대화 켬" }),
-    ).toBeDefined();
   });
 
   test("reads home and one-to-one conversations in the status row and jumps to a section from the side list", async () => {
@@ -1544,6 +1523,37 @@ describe("Slack management", () => {
     },
   );
 
+  test.each([
+    ["ko", "비공개 채널 (보관됨)"],
+    ["en", "Private channel (archived)"],
+    ["ja", "非公開チャンネル(アーカイブ済み)"],
+  ] as const)(
+    "an archived home channel whose name is withheld is a private, archived one, without its id: %s",
+    async (locale, shown) => {
+      renderAt(
+        DETAIL,
+        {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-channels`]: () =>
+            json(200, {
+              items: [
+                {
+                  id: "C123",
+                  name: "unknown",
+                  state: "unknown",
+                  archived: true,
+                },
+              ],
+            }),
+        },
+        locale,
+      );
+      await waitFor(() => expect(pageHead().textContent).toContain(shown));
+      expect(screen.getAllByText(shown)).toHaveLength(2);
+      expect(document.body.textContent).not.toContain("C123");
+    },
+  );
+
   test("connects a new channel in use", async () => {
     let items: (typeof BINDING)[] = [HOME_ROW];
     const { api } = renderAt(DETAIL, {
@@ -1790,7 +1800,7 @@ describe("Slack management", () => {
       {
         name: "an archived channel whose name is withheld is said to be private, without its id",
         item: { id: "C123", name: "unknown", state: "unknown" },
-        shown: "비공개 채널",
+        shown: "비공개 채널 (보관됨)",
       },
     ] as const) {
       test(lookedUp.name, async () => {
@@ -5109,8 +5119,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     expect(within(table).getByText("비공개 채널")).toBeDefined();
   });
 
-  test("each channel's posts dropped as listening stopped are a column of their own; an api that sends none reads as 0", async () => {
-    const { unlistened_dropped: _, ...older } = JUDGMENTS.channels[0] ?? {};
+  test("each channel's posts dropped as listening stopped are a column of their own", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () =>
@@ -5118,7 +5127,11 @@ describe("M1 judgment records behind the Slack tab", () => {
           ...JUDGMENTS,
           channels: [
             { ...JUDGMENTS.channels[0], unlistened_dropped: 5 },
-            { ...older, channel_id: "C456" },
+            {
+              ...JUDGMENTS.channels[0],
+              channel_id: "C456",
+              unlistened_dropped: 0,
+            },
           ],
         }),
     });
@@ -5130,8 +5143,7 @@ describe("M1 judgment records behind the Slack tab", () => {
     expect(dropped).toEqual(["5", "0"]);
   });
 
-  test("each channel's posts removed with no judgment are a column of their own; an api that sends none reads as 0", async () => {
-    const { unjudged_dropped: _, ...older } = JUDGMENTS.channels[0] ?? {};
+  test("each channel's posts removed with no judgment are a column of their own", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack/judgments`]: () =>
@@ -5139,7 +5151,11 @@ describe("M1 judgment records behind the Slack tab", () => {
           ...JUDGMENTS,
           channels: [
             { ...JUDGMENTS.channels[0], unjudged_dropped: 7 },
-            { ...older, channel_id: "C456" },
+            {
+              ...JUDGMENTS.channels[0],
+              channel_id: "C456",
+              unjudged_dropped: 0,
+            },
           ],
         }),
     });

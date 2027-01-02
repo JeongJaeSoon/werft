@@ -42,7 +42,6 @@ const cardOf = (model: string): AgentCard => ({
   language: "follow-user",
   model,
   capabilities: { mcp: null },
-  rules: [],
 });
 
 /**

@@ -43,7 +43,6 @@ export const settingRowsKo = {
   "setting.slack_events_bot_per_minute.name":
     "1분에 받는 다른 봇의 글(에이전트마다)",
   "setting.task_proposal_open_sec.name": "작업 제안을 열어 두는 시간",
-  "setting.task_proposals_closed_per_pass.name": "한 번에 닫는 지난 작업 제안",
 
   "setting.pending_request_ttl_sec.name": "답변 대기 시간",
   "setting.pending_request_ttl_sec.hint":
@@ -289,8 +288,6 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.slack_events_bot_per_minute.name":
     "Other bots' posts a minute (each agent)",
   "setting.task_proposal_open_sec.name": "How long a task proposal stays open",
-  "setting.task_proposals_closed_per_pass.name":
-    "Expired task proposals closed at a time",
 
   "setting.pending_request_ttl_sec.name": "Answer timeout",
   "setting.pending_request_ttl_sec.hint":
@@ -537,8 +534,6 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.slack_events_bot_per_minute.name":
     "1分あたりの他ボットの投稿（エージェントごと）",
   "setting.task_proposal_open_sec.name": "タスク提案を開いておく時間",
-  "setting.task_proposals_closed_per_pass.name":
-    "一度に閉じる期限切れのタスク提案",
 
   "setting.pending_request_ttl_sec.name": "回答の待ち時間",
   "setting.pending_request_ttl_sec.hint":
@@ -555,35 +550,36 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
     "モデルやツールから何も返らない時間です。",
   "setting.turn_stall_after_sec.detail":
     "超えるとそのターンだけを失敗で終え、セッションは次の入力を受けます。人の回答を待つ間は数えません。保存すると次のターンから適用されます。",
-  "setting.turn_stall_after_sec.refused": "worker に新しいターンを渡しません。",
+  "setting.turn_stall_after_sec.refused":
+    "ワーカーに新しいターンを渡しません。",
   "setting.provider_max_retries.name": "モデルリクエストの再試行回数",
   "setting.provider_max_retries.hint":
     "失敗したモデルへの要求を送り直す回数です。",
   "setting.provider_max_retries.detail":
-    "0 なら送り直しません。保存すると、そのあとに起動する worker から適用されます。待機中の worker はすぐに止め、動いている worker はそのターンを終えてから止めます。",
+    "0 なら送り直しません。保存すると、そのあとに起動するワーカーから適用されます。待機中のワーカーはすぐに止め、動いているワーカーはそのターンを終えてから止めます。",
   "setting.provider_max_retries.refused":
-    "新しい worker を起動しません。すでに値を受けた worker はその値で動き続けます。",
+    "新しいワーカーを起動しません。すでに値を受けたワーカーはその値で動き続けます。",
   "setting.worker_idle_sec.name": "アイドルタイムアウト",
   "setting.worker_idle_sec.hint":
     "することがないセッションは、この時間が過ぎると枠を空けます。次のメッセージが来れば、保存した所から再開します。",
   "setting.worker_idle_sec.row": "することがないときに枠を空ける時間です。",
   "setting.worker_idle_sec.detail":
-    "待っている間、worker は枠を持ち続けます。保存すると次に起動する worker から適用され、起動中の worker は起動したときの値を使います。",
+    "待っている間、ワーカーは枠を持ち続けます。保存すると次に起動するワーカーから適用され、起動中のワーカーは起動したときの値を使います。",
   "setting.worker_idle_sec.refused":
-    "新しい worker を起動しません。起動中の worker は起動したときの値で動き続けます。",
+    "新しいワーカーを起動しません。起動中のワーカーは起動したときの値で動き続けます。",
   "setting.session_cost_limit_usd.name": "セッションあたりの最大コスト",
   "setting.session_cost_limit_usd.hint":
     "使い切ると、そのセッションにはそれ以上任せません。",
   "setting.session_cost_limit_usd.row":
     "使い切ると、そのセッションにはそれ以上任せません。",
   "setting.session_cost_limit_usd.detail":
-    "保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次に worker を受けるときに届きます。",
+    "保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次にワーカーを受けるときに届きます。",
   "setting.session_cost_limit_usd.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
   "setting.session_token_limit.name": "セッションあたりの最大トークン数",
   "setting.session_token_limit.hint": "制限がなければコストだけを見ます。",
   "setting.session_token_limit.detail":
-    "0 なら制限はありません。保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次に worker を受けるときに届きます。",
+    "0 なら制限はありません。保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次にワーカーを受けるときに届きます。",
   "setting.session_token_limit.zero": "制限なし",
   "setting.session_token_limit.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
@@ -606,15 +602,15 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.queue_owner_share_percent.detail":
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "setting.queue_owner_share_percent.refused":
-    "新しい worker を起動せず、worker に新しいターンを渡しません。",
+    "新しいワーカーを起動せず、ワーカーに新しいターンを渡しません。",
   "setting.warm_seats.name": "予備の実行枠",
   "setting.warm_seats.hint":
-    "新しく来た人がすぐに始められるように、worker を先に起動しておきます。予備の枠で始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+    "新しく来た人がすぐに始められるように、ワーカーを先に起動しておきます。予備の枠で始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
   "setting.warm_seats.row":
     "先に起動しておきます。最初の保存の前に突然止まると、それまでのファイルは失われます。",
   "setting.warm_seats.detail":
-    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
-  "setting.warm_seats.refused": "worker を先に起動しません。",
+    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しいワーカーで始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていないワーカーから止めます。",
+  "setting.warm_seats.refused": "ワーカーを先に起動しません。",
   "setting.turn_yield_enabled.name": "長い作業の枠の譲渡",
   "setting.turn_yield_enabled.hint":
     "短い作業が待っていると、長い作業は一時停止して後で再開します。",
@@ -648,17 +644,17 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.workspace_enforce.hint":
     "作業スペースが容量を超えたとき、記録だけ残す、作業を止める、容量を測らない、から選びます。",
   "setting.workspace_enforce.detail":
-    "記録のみ: 超えたことをログに残し、作業は続けます。作業を止める: 超えたターンを止めます。測らない: 容量を見ません。保存すると、そのあとにセッションを受ける worker から適用されます。",
+    "記録のみ: 超えたことをログに残し、作業は続けます。作業を止める: 超えたターンを止めます。測らない: 容量を見ません。保存すると、そのあとにセッションを受けるワーカーから適用されます。",
   "setting.workspace_enforce.option.warn": "記録のみ",
   "setting.workspace_enforce.option.fail": "作業を止める",
   "setting.workspace_enforce.option.off": "測らない",
   "setting.workspace_enforce.refused":
-    "worker がセッションを受けないため、セッションが始まりません。",
+    "ワーカーがセッションを受けないため、セッションが始まりません。",
   "setting.checkpoint_workspace_limit_bytes.name": "保存データの最大サイズ",
   "setting.checkpoint_workspace_limit_bytes.hint":
     "途中保存のサイズです。超えるとスレッドに知らせます。",
   "setting.checkpoint_workspace_limit_bytes.detail":
-    "コミットしたものとしていないファイルを合わせて数えます。.gitignore で外したファイルは保存しません。超えるとそのセッションは待機中でも枠を手放しません。大きなファイルを削除するか作業スペースの外へ移すと解消します。保存すると、セッションが次に worker を受けるときに適用されます。",
+    "コミットしたものとしていないファイルを合わせて数えます。.gitignore で外したファイルは保存しません。超えるとそのセッションは待機中でも枠を手放しません。大きなファイルを削除するか作業スペースの外へ移すと解消します。保存すると、セッションが次にワーカーを受けるときに適用されます。",
   "setting.checkpoint_workspace_limit_bytes.refused":
     "セッションを新しく起動したり再開したりしません。",
   "setting.storage_limit_bytes.name": "メッセージの保存容量",

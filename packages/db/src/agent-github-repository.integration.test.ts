@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { GITHUB_FEATURES_NONE } from "@werft-ai/contracts";
+import {
+  GITHUB_FEATURES_NONE,
+  storedGitHubFeatures,
+} from "@werft-ai/contracts";
 import { callerFor } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -393,7 +396,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
     // their allow-list start off.
     expect(features).toEqual({
       features: {
-        ...PIN.features,
+        ...storedGitHubFeatures(PIN.features),
         workflows: true,
         checks: true,
         actions: false,
@@ -416,7 +419,9 @@ integration("turning one repository on or off on PostgreSQL", () => {
       "SELECT features FROM agent_github_settings WHERE agent_id = $1",
       [f.agentId],
     );
-    expect(rows[0]?.features).toEqual(GITHUB_FEATURES_NONE);
+    expect(rows[0]?.features).toEqual(
+      storedGitHubFeatures(GITHUB_FEATURES_NONE),
+    );
   });
 
   test("with no active release or unreadable pins there is nothing to start from", async () => {
@@ -442,7 +447,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
       [f.agentId],
     );
     expect(Object.keys(rows[0]?.features ?? {}).sort()).toEqual(
-      Object.keys(GITHUB_FEATURES_NONE).sort(),
+      Object.keys(storedGitHubFeatures(GITHUB_FEATURES_NONE)).sort(),
     );
   });
 

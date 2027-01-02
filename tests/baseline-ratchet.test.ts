@@ -224,7 +224,7 @@ describe("baseline ratchet", () => {
     const files = (pairs: string[], fetches: Record<string, number>) => {
       writeFileSync(
         join(repo, "tests/architecture.baseline.ts"),
-        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)}, lineCap: {} };\nexport const pathFixed = ["x", "y"];`,
+        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)}, lineCap: {} };\nexport const dbRootFiles = ["x", "y"];`,
       );
     };
     const ratchet = (base: string) => {
@@ -257,7 +257,7 @@ describe("baseline ratchet", () => {
       expect(grew.out).toContain(
         "::error::baseline.directFetch: 1 -> 2. A baseline never grows",
       );
-      expect(grew.out).not.toContain("pathFixed");
+      expect(grew.out).not.toContain("dbRootFiles");
 
       change(["k -> w", "k -> v"], {});
       const moved = ratchet(base);

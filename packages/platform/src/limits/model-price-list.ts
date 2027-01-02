@@ -4,7 +4,7 @@
  * picks a table (`priceProviderUsage`). Parts no table gives are null.
  */
 
-import type { ModelPrice } from "@werft-ai/contracts";
+import { calledModel, type ModelPrice } from "@werft-ai/contracts";
 import {
   BEFORE_4_6_CONTEXT_TOKENS,
   claudeSpeedMultiplier,
@@ -97,7 +97,9 @@ export function listModelPrices(
 ): ModelPrice[] {
   const operator = operators.flatMap(({ connection, rates }) =>
     Object.entries(rates)
-      .filter(([model]) => !namedByTables(model))
+      .filter(
+        ([model]) => calledModel(model) === model && !namedByTables(model),
+      )
       .map(([model, own]) => ({
         model,
         ...tieredRates(own),

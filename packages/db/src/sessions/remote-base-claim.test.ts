@@ -14,7 +14,11 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { checkpoints, sessions } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { launchSession } from "../testing/launches.ts";
+import {
+  launchSession,
+  relaunchSession,
+  type TestLaunch,
+} from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { applyContextRestart } from "./context-restart.ts";
@@ -132,10 +136,11 @@ async function remoteBaseOf(sessionId: string) {
 }
 
 /** One launch of the session, which a worker may claim more than once. */
-async function launched(sessionId: string) {
-  const { executionId, generation, nonce } = await launchSession(db, {
-    sessionId,
-  });
+async function launched(
+  sessionId: string,
+  launch: Promise<TestLaunch> = launchSession(db, { sessionId }),
+) {
+  const { executionId, generation, nonce } = await launch;
   return (capabilities?: WorkerCapabilities) =>
     gateway.bootstrapClaim(
       { kind: "bootstrap" },
@@ -169,8 +174,9 @@ describe("a checkpoint with a remote base", () => {
 
     await expect(claim()).rejects.toThrow("does not fetch a remote base yet");
 
-    // The refusal consumed nothing: the same launch is claimed by a worker that can.
-    expect(await claim({ remote_base_restore: true })).toMatchObject({
+    // The refusal consumed nothing: the next launch is claimed by a worker that can.
+    const next = await launched(sessionId, relaunchSession(db, sessionId));
+    expect(await next({ remote_base_restore: true })).toMatchObject({
       restore: { revision: 0 },
     });
   });
@@ -179,13 +185,15 @@ describe("a checkpoint with a remote base", () => {
     verdictBase = randomBytes(20).toString("hex");
     verdictAttached = true;
     for (const commit of ["finalize", "after"] as const) {
-      const claim = await launched(await checkpointed(commit));
+      const sessionId = await checkpointed(commit);
+      const claim = await launched(sessionId);
 
       await expect(claim({ remote_base_restore: true })).rejects.toThrow(
         "history a repository it attached has",
       );
+      const next = await launched(sessionId, relaunchSession(db, sessionId));
       expect(
-        await claim({ remote_base_restore: true, attached_base_restore: true }),
+        await next({ remote_base_restore: true, attached_base_restore: true }),
       ).toMatchObject({ restore: { revision: 0 } });
     }
   });
@@ -281,8 +289,9 @@ describe("a checkpoint with a remote base", () => {
     await expect(claim({ workspace_restore: true })).rejects.toThrow(
       "does not fetch a remote base yet",
     );
+    const next = await launched(sessionId, relaunchSession(db, sessionId));
     expect(
-      await claim({ workspace_restore: true, remote_base_restore: true }),
+      await next({ workspace_restore: true, remote_base_restore: true }),
     ).toMatchObject({ restore: null, workspace_restore: { revision: 0 } });
   });
 

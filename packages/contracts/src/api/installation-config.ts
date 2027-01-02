@@ -6,18 +6,9 @@ import {
 } from "../domain/isolation-check.ts";
 import { timestampSchema } from "../shared/index.ts";
 import { EXPECTED } from "../shared/setting-change.ts";
-import { REMOVED_ENV_OF } from "../shared/setting-value-checked.ts";
 import { INSTALLATION_CONFIG } from "./settings.ts";
 
 export * from "./settings.ts";
-
-/** The env variables a key was read from before the console held it. */
-export const installationConfigRemovedEnvOf = (
-  key: InstallationConfigKey,
-): readonly string[] =>
-  (REMOVED_ENV_OF as Partial<Record<InstallationConfigKey, readonly string[]>>)[
-    key
-  ] ?? [];
 
 export type InstallationConfigKey = keyof typeof INSTALLATION_CONFIG;
 

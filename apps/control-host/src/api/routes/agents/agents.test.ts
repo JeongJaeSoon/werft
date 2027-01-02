@@ -59,7 +59,6 @@ const card = {
   language: "ko" as const,
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
 };
 
 /** What a screen that read `detail` sends with its save. */
@@ -84,6 +83,7 @@ const detail: Omit<AgentDetail, "effective_behavior"> = {
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
+    agent_account_public_channels: false,
     dm_enabled: true,
     without_manager: false,
     without_manager_since: null,
@@ -176,6 +176,7 @@ function store(overrides: Partial<AgentStore> = {}): AgentStore {
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -536,6 +537,7 @@ describe("GET /v1/agents/counts", () => {
             draft: 80,
             inactive: 9,
             without_manager: 2,
+            slack_installed: 300,
           };
         },
       }),
@@ -550,6 +552,7 @@ describe("GET /v1/agents/counts", () => {
         draft: 80,
         inactive: 9,
         without_manager: 2,
+        slack_installed: 300,
       },
     });
     expect(asked[0]).toBe("owner-a");

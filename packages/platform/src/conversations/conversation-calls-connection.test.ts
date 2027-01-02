@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  calledModel,
   conversationCallKeySchema,
   conversationIdSchema,
 } from "@werft-ai/contracts";
@@ -133,6 +134,31 @@ describe("a conversation call runs only on a connection the installation holds",
     }
     expect(told).toEqual([true, false]);
   });
+
+  test("a call is issued with the word kept for its model, and not with one kept for another name the list calls it by", async () => {
+    const models = [calledModel("haiku"), calledModel("opus")];
+    const long = `${calledModel("opus")}[1m]`;
+    const held = {
+      connections: {
+        "conn-litellm": {
+          provider: provider("litellm"),
+          models: ["haiku", "opus", long],
+          billingOverrides: {
+            [calledModel("haiku")]: "none",
+            opus: "none",
+            [long]: "none",
+          },
+        },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    const told: boolean[] = [];
+    for (const model of models) {
+      expect(await issueWith("conn-litellm", model, held, told)).toMatchObject({
+        outcome: "issued",
+      });
+    }
+    expect(told).toEqual([true, false]);
+  });
 });
 
 describe("while the provider refuses the connection", () => {
@@ -254,6 +280,20 @@ describe("an agent's judgment calls use its release's judgment model", () => {
       model: MODEL,
       jsonAnswers: true,
     });
+  });
+
+  test("a family's name goes out as the model the engine calls for it", () => {
+    const families = {
+      connections: {
+        "conn-anthropic": {
+          provider: provider("anthropic"),
+          models: ["haiku"],
+        },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    expect(judgmentCallOf(families, release({ model: "haiku" }))).toMatchObject(
+      { outcome: "ready", model: calledModel("haiku") },
+    );
   });
 
   test("a judgment model off the list or a connection gone is a reason, not a fallback", () => {

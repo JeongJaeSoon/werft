@@ -321,7 +321,7 @@ describe("an unchecked workspace MCP server", () => {
   });
 
   test("a new agent starts with it off", async () => {
-    const { ws, admin, serverId } = await agentWorld();
+    const { ws, serverId } = await agentWorld();
     const agentId = randomUUID();
     await fixtureAgent(db, {
       id: agentId,
@@ -334,7 +334,6 @@ describe("an unchecked workspace MCP server", () => {
       installDefaultsForNewAgent(tx, {
         workspaceId: ws,
         agentId,
-        createdBy: idOf(admin),
       }),
     );
     expect(installed.mcpServersOff).toEqual([serverId]);

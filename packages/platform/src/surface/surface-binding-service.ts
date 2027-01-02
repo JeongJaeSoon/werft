@@ -114,7 +114,6 @@ export function surfaceBindingView(
     report_mode: record.reportMode,
     ceiling: record.ceiling,
     home: record.home,
-    memory_write_policy: record.memoryWritePolicy,
     agent_account: record.agentAccount,
     agent_account_guest_paused_at:
       record.agentAccountGuestPausedAt?.toISOString() ?? null,

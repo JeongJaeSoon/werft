@@ -19,7 +19,6 @@ export const rulesQuery = (client: ApiClient) =>
       unwrap(
         client.GET("/v1/achievement-rules"),
       ) as Promise<ListAchievementRulesResponse>,
-    retry: false,
   });
 
 export function useCatalog() {
@@ -30,7 +29,6 @@ export function useCatalog() {
       unwrap(
         client.GET("/v1/achievement-categories"),
       ) as Promise<ListAchievementCategoriesResponse>,
-    retry: false,
   });
   const types = useQuery({
     queryKey: scopedKey(client, "achievement-types"),
@@ -38,7 +36,6 @@ export function useCatalog() {
       unwrap(
         client.GET("/v1/achievement-types"),
       ) as Promise<ListAchievementTypesResponse>,
-    retry: false,
   });
   const rules = useQuery(rulesQuery(client));
   return { categories, types, rules };
@@ -60,7 +57,6 @@ export function useUsage(span: "1" | "30" | "month") {
       ) as Promise<UsageAchievementsResponse>,
     enabled: allowed,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   return { data: figures.data, readable: allowed && !figures.isError };
 }

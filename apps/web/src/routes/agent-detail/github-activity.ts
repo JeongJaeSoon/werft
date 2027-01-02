@@ -18,7 +18,6 @@ export const agentGitHubQuery = (client: ApiClient, agentId: string) => ({
         params: { path: { id: agentId } },
       }),
     ),
-  retry: false,
 });
 
 export function useAgentGitHubActivity(agentId: string, enabled = true) {
@@ -32,7 +31,6 @@ export function useAgentGitHubActivity(agentId: string, enabled = true) {
         }),
       ),
     refetchInterval: readOnceMore(),
-    retry: false,
     enabled,
   });
 }

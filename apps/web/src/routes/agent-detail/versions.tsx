@@ -23,11 +23,3 @@ export function shownVersion(detail: AgentDetail) {
 /** The version a save is waiting to put to use, or whose save was refused. */
 export const draftVersion = (detail: AgentDetail) =>
   detail.versions.find((version) => version.id === detail.draft?.version_id);
-
-/**
- * The version the next settings would take: the saved one waiting for it, or
- * before any settings are active the newest one.
- */
-export const nextVersion = (detail: AgentDetail) =>
-  draftVersion(detail) ??
-  (detail.active_settings ? undefined : latestVersion(detail));

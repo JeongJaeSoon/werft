@@ -89,13 +89,11 @@ integration("the installation's Slack settings", () => {
     expect(written[0]?.actor).toMatchObject({ actor_user_id: userId });
   });
 
-  test("clearing with no row still leaves one, so an upgrade carries nothing in later", async () => {
+  test("clearing what was never saved changes nothing and leaves no receipt", async () => {
     await withWorkspace();
     expect(
       await store.setEventsPublicUrl({ value: null, audit: audit() }),
     ).toEqual({ changed: false });
-    expect(await store.read()).toEqual({ eventsPublicUrl: null });
-    expect(await store.importEventsPublicUrl(EVENTS)).toBe(false);
     expect(await store.read()).toEqual({ eventsPublicUrl: null });
     expect(await settingsReceipts()).toEqual([]);
   });
@@ -113,28 +111,5 @@ integration("the installation's Slack settings", () => {
     expect(results).toHaveLength(2);
     expect(results[0]?.previous).toBe(null);
     expect(results[1]?.previous).toBe(results[0]?.events_public_url);
-  });
-
-  test("an import lands once across replicas, with an actor-less receipt", async () => {
-    await withWorkspace();
-    const landed = await Promise.all(
-      [1, 2, 3].map(() => store.importEventsPublicUrl(EVENTS)),
-    );
-    expect(landed.filter(Boolean)).toHaveLength(1);
-    expect(await store.read()).toEqual({ eventsPublicUrl: EVENTS });
-    const written = await settingsReceipts();
-    expect(written).toEqual([
-      {
-        result: { events_public_url: EVENTS, previous: null, by: "env_import" },
-        actor: null,
-      },
-    ]);
-  });
-
-  test("an import before the first workspace keeps the value without a receipt", async () => {
-    await db.delete(workspaces);
-    expect(await store.importEventsPublicUrl(EVENTS)).toBe(true);
-    expect(await store.read()).toEqual({ eventsPublicUrl: EVENTS });
-    expect(await settingsReceipts()).toEqual([]);
   });
 });

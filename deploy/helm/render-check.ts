@@ -2437,6 +2437,24 @@ function checkPrivateDenyHosts(
 }
 
 /**
+ * An upgrade applies this chart with the api still on the older release's
+ * image, and waits for it to be ready (deploy/kind/upgrade.sh). Up to v0.10.0
+ * that api answers /readyz with 503 unless AUTH_MODE is "api-key".
+ */
+function checkOlderApiReady(label: string, manifests: Manifest[]): string[] {
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "api",
+  );
+  const env: EnvVar[] = podSpecOf(api as Manifest).containers[0].env;
+  const values = env.filter((e) => e.name === "AUTH_MODE").map((e) => e.value);
+  return JSON.stringify(values) === '["api-key"]'
+    ? []
+    : [
+        `${label}: the api's AUTH_MODE is ${JSON.stringify(values)}, not one "api-key": an older api is not ready under this chart`,
+      ];
+}
+
+/**
  * What the API always holds a private upstream off: every Service the chart
  * renders, the egress proxy's among them with a headless one that answers
  * with every proxy Pod. A Service left out is one a workspace MCP server
@@ -2830,67 +2848,6 @@ for (const declaration of [undefined, false, true]) {
     );
   }
 }
-// Settings left in values go to the migrate Job alone, to be named as
-// ignored, the source the api's env let win first: a 0 in api.extraEnv is a
-// value, not unset.
-{
-  const manifests = render([
-    "-f",
-    ciDigests,
-    "--set-json",
-    'api.extraEnv={"SESSION_TOKEN_LIMIT":0}',
-    "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":2,"SESSION_TOKEN_LIMIT":5000,"SESSION_COST_LIMIT_USD":9}',
-    "--set",
-    "api.workspaceEnforce=fail",
-    "--set",
-    "slack.enabled=true",
-    "--set",
-    "metrics.enabled=true",
-  ]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    if (m === undefined) {
-      errors.push(`carried settings: no ${component} workload rendered`);
-      return new Map<string, string | undefined>();
-    }
-    const env: { name: string; value?: string }[] =
-      podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const want = {
-    SESSION_TOKEN_LIMIT: "0",
-    SESSION_COST_LIMIT_USD: "9",
-    WORKSPACE_ENFORCE: "fail",
-    PROVIDER_MAX_RETRIES: "2",
-  };
-  for (const [name, value] of Object.entries(want)) {
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried settings: migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-  }
-  for (const role of ["scheduler", "slack", "metrics"]) {
-    for (const name of [...Object.keys(want), "STORAGE_LIMIT_BYTES"]) {
-      if (envOf(role).has(name)) {
-        errors.push(`carried settings: ${role} still gets ${name}`);
-      }
-    }
-  }
-  for (const name of [
-    "SESSION_COST_LIMIT_USD",
-    "WORKSPACE_ENFORCE",
-    "PROVIDER_MAX_RETRIES",
-  ]) {
-    if (envOf("api").has(name)) {
-      errors.push(`carried settings: api still gets ${name}`);
-    }
-  }
-}
 // Every role that sends telemetry, and the proxy that carries the workers',
 // is told one address, the api's ingest: on its internal Service, or where
 // api.extraEnv says. Only the api is told where it is sent on to.
@@ -3024,274 +2981,6 @@ for (const ingest of ["http://api:4319", undefined]) {
     off === undefined ? [] : podSpecOf(off).containers[0].env;
   if (offEnv.some((e) => e.name.startsWith("OTEL_"))) {
     errors.push("slack traces: slack gets an OTEL_ key the api was not given");
-  }
-}
-// The provider retries reach migrate, to be named as ignored, as the scheduler
-// read them, which started the workers: its extraEnv over config.limits; the
-// api's extraEnv never reached a worker.
-for (const [args, value] of [
-  [[], "1"],
-  [["--set-json", 'scheduler.extraEnv={"PROVIDER_MAX_RETRIES":3}'], "3"],
-] as const) {
-  const manifests = render([
-    "-f",
-    ciDigests,
-    "--set-json",
-    'api.extraEnv={"PROVIDER_MAX_RETRIES":5}',
-    "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":1}',
-    ...args,
-  ]);
-  const migrate = manifests.find(
-    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
-  );
-  const env: { name: string; value?: string }[] =
-    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
-  const got = env.find((e) => e.name === "PROVIDER_MAX_RETRIES")?.value;
-  if (got !== value) {
-    errors.push(`carried provider retries: migrate gets ${got}, not ${value}`);
-  }
-}
-// The archive settings reach migrate, to be named as ignored, from
-// sessionArchive alone, which was all its CronJob read: an explicit 0 and
-// false are values, the api's extraEnv never reached it, and an unset key
-// sends nothing. The CronJob reads them from the console, so it gets neither.
-for (const [label, args, want] of [
-  ["unset", [], {}],
-  [
-    "0 and false",
-    [
-      "--set",
-      "sessionArchive.afterDays=0",
-      "--set",
-      "sessionArchive.dryRun=false",
-      "--set-json",
-      'api.extraEnv={"SESSION_ARCHIVE_AFTER_DAYS":90}',
-    ],
-    { SESSION_ARCHIVE_AFTER_DAYS: "0", SESSION_ARCHIVE_DRY_RUN: "false" },
-  ],
-  [
-    "a value it refuses",
-    ["--set", "sessionArchive.afterDays=45.5"],
-    { SESSION_ARCHIVE_AFTER_DAYS: "45.5" },
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const archive = envOf("session-archive");
-  for (const name of [
-    "SESSION_ARCHIVE_AFTER_DAYS",
-    "SESSION_ARCHIVE_DRY_RUN",
-  ]) {
-    const value = (want as Record<string, string>)[name];
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried archive settings (${label}): migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-    if (archive.has(name)) {
-      errors.push(
-        `carried archive settings (${label}): the CronJob still gets ${name}`,
-      );
-    }
-  }
-  if (archive.size === 0) {
-    errors.push(`carried archive settings (${label}): no CronJob rendered`);
-  }
-}
-// The workspace TTLs reach migrate, to be named as ignored, as the scheduler
-// read them: its extraEnv over config.limits, never the api's. Migrate
-// names nothing for an explicit "". scheduler.extraEnv still reaches
-// the scheduler verbatim, where nothing reads it; config.limits no longer
-// does.
-for (const [label, args, want, passedThrough] of [
-  ["unset", [], {}, []],
-  [
-    "scheduler sources",
-    [
-      "--set-json",
-      'scheduler.extraEnv={"EXECUTION_WORKSPACE_STOPPED_TTL_SEC":0}',
-      "--set-json",
-      'api.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":5}',
-      "--set-json",
-      'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_STOPPED_TTL_SEC":3600,"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":7200}',
-    ],
-    {
-      EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
-      EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "7200",
-    },
-    ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC"],
-  ],
-  [
-    "an explicit empty value",
-    [
-      "--set-json",
-      'scheduler.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":""}',
-    ],
-    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "" },
-    ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const scheduler = envOf("scheduler");
-  for (const name of [
-    "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-    "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-  ]) {
-    const value = (want as Record<string, string>)[name];
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried workspace TTLs (${label}): migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-    if (
-      scheduler.has(name) !==
-      (passedThrough as readonly string[]).includes(name)
-    ) {
-      errors.push(
-        `carried workspace TTLs (${label}): the scheduler ${scheduler.has(name) ? "still gets" : "lost its extraEnv"} ${name}`,
-      );
-    }
-  }
-}
-// The three switches reach migrate, to be named as ignored, as their roles
-// read them: the link closing as the slack role did (extraEnv, then
-// config.limits), the reconciler dry run from its extraEnv alone and the
-// checkpoint GC one from checkpointGc.dryRun alone; the api's extraEnv
-// reached none of them. The CronJob gets no values' line any more.
-// worker.workspace.gcMinAgeSec is no value of the chart any more: one still
-// set renders, and reaches nothing.
-{
-  const SWITCH_NAMES = [
-    "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
-    "CHECKPOINT_GC_DRY_RUN",
-    "RECONCILER_DRY_RUN",
-    "SLACK_ROLE_CLOSE_LINKS",
-  ];
-  for (const [label, args, want] of [
-    ["unset", [], {}],
-    [
-      "the chart values",
-      [
-        "--set",
-        "worker.workspace.gcMinAgeSec=600",
-        "--set",
-        "checkpointGc.dryRun=true",
-      ],
-      { CHECKPOINT_GC_DRY_RUN: "true" },
-    ],
-    [
-      "role sources",
-      [
-        "--set-json",
-        'slack.extraEnv={"SLACK_ROLE_CLOSE_LINKS":true}',
-        "--set-json",
-        'reconciler.extraEnv={"RECONCILER_DRY_RUN":"1"}',
-        "--set-json",
-        'api.extraEnv={"CHECKPOINT_GC_DRY_RUN":true,"SLACK_ROLE_CLOSE_LINKS":false}',
-        "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SLACK_ROLE_CLOSE_LINKS":false}',
-      ],
-      { RECONCILER_DRY_RUN: "1", SLACK_ROLE_CLOSE_LINKS: "true" },
-    ],
-    [
-      "config.limits alone",
-      [
-        "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
-      ],
-      { SLACK_ROLE_CLOSE_LINKS: "false" },
-    ],
-  ] as const) {
-    const manifests = render(["-f", ciDigests, ...args]);
-    const envOf = (component: string) => {
-      const m = manifests.find(
-        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-      );
-      const env: { name: string; value?: string }[] =
-        m === undefined ? [] : podSpecOf(m).containers[0].env;
-      return env;
-    };
-    const carried = envOf("migrate");
-    for (const name of SWITCH_NAMES) {
-      const got = carried.filter((e) => e.name === name).map((e) => e.value);
-      const value = (want as Record<string, string>)[name];
-      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
-        errors.push(
-          `carried switches (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
-        );
-      }
-    }
-    for (const [component, name] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
-      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN"],
-    ] as const) {
-      const env = envOf(component);
-      if (env.length === 0) {
-        errors.push(`carried switches (${label}): no ${component} rendered`);
-      }
-      if (env.some((e) => e.name === name)) {
-        errors.push(
-          `carried switches (${label}): ${component} is handed ${name}`,
-        );
-      }
-    }
-  }
-}
-// The package age goes to migrate from where the API read it: api.extraEnv,
-// then config.limits.
-for (const [label, args, want] of [
-  ["unset", [], []],
-  [
-    "config.limits alone",
-    ["--set-json", 'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}'],
-    ["3"],
-  ],
-  [
-    "api.extraEnv over config.limits",
-    [
-      "--set-json",
-      'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
-      "--set-json",
-      'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
-    ],
-    ["14"],
-  ],
-  [
-    "an explicit empty value",
-    ["--set-json", 'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}'],
-    [""],
-  ],
-] as const) {
-  const migrate = render(["-f", ciDigests, ...args]).find(
-    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
-  );
-  const env: { name: string; value?: string }[] =
-    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
-  const got = env
-    .filter((e) => e.name === "PACKAGES_MIN_RELEASE_AGE_DAYS")
-    .map((e) => e.value);
-  if (JSON.stringify(got) !== JSON.stringify(want)) {
-    errors.push(
-      `carried package age (${label}): migrate gets ${JSON.stringify(got)}, not ${JSON.stringify(want)}`,
-    );
   }
 }
 errors.push(
@@ -3628,6 +3317,11 @@ errors.push(
     { restricted: false, denied: [] },
   ),
   ...checkPrivateDenyHosts("default", render(["-f", ciDigests]), []),
+  ...checkOlderApiReady("default", render(["-f", ciDigests])),
+  ...checkOlderApiReady(
+    "values kept from an older chart",
+    render(["-f", ciDigests, "--set", "config.authMode=none"]),
+  ),
   ...checkComponentHosts("component hosts, default", render(["-f", ciDigests])),
   ...checkComponentHosts(
     "component hosts, both metrics on",
@@ -4179,73 +3873,6 @@ for (const place of ISOLATION_ENV_PLACES) {
         `${other} through ${place}: expected the render to carry it, got ${ok ? "a render without it" : out}`,
       );
     }
-  }
-}
-
-// The worker idle time reaches migrate, to be named as ignored, as the
-// scheduler read it: its extraEnv, then config.limits, then
-// worker.idleTimeoutSeconds. The chart does not judge the value, and
-// migrate names nothing for an empty one. The scheduler gets
-// worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
-for (const [label, args, carriedWant, schedulerWant] of [
-  ["unset", [], undefined, undefined],
-  [
-    "the worker value",
-    ["--set", "worker.idleTimeoutSeconds=600"],
-    "600",
-    undefined,
-  ],
-  [
-    "a value it refuses",
-    ["--set-string", "worker.idleTimeoutSeconds=soon"],
-    "soon",
-    undefined,
-  ],
-  [
-    "scheduler sources",
-    [
-      "--set",
-      "worker.idleTimeoutSeconds=600",
-      "--set-json",
-      'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":300}',
-      "--set-json",
-      'api.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":900}',
-    ],
-    "300",
-    "300",
-  ],
-  [
-    "an explicit empty value",
-    ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
-    "",
-    "",
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return env.filter((e) => e.name === "WORKER_IDLE_TIMEOUT_SEC");
-  };
-  const carried = envOf("migrate").map((e) => e.value);
-  if (
-    carried.length !== (carriedWant === undefined ? 0 : 1) ||
-    carried[0] !== carriedWant
-  ) {
-    errors.push(
-      `carried worker idle time (${label}): migrate gets ${JSON.stringify(carried)}, not ${carriedWant}`,
-    );
-  }
-  // Kubernetes takes the last of two same-named entries, as the old
-  // scheduler did.
-  const scheduler = envOf("scheduler").at(-1)?.value;
-  if (scheduler !== schedulerWant) {
-    errors.push(
-      `carried worker idle time (${label}): scheduler gets ${scheduler}, not ${schedulerWant}`,
-    );
   }
 }
 
@@ -5185,20 +4812,6 @@ async function checkIsolationCheck(): Promise<string[]> {
   ].join(" ");
   if (env.get("CLOSED") !== closed) {
     fail(`CLOSED is ${env.get("CLOSED")}, not ${closed}`);
-  }
-  const direct = render([
-    "-f",
-    ciDigests,
-    "--set",
-    "networkPolicy.worker.allowDirectGateway=true",
-  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
-  const directClosed = direct
-    ? (podSpecOf(direct).containers[0].env as EnvVar[]).find(
-        (v) => v.name === "CLOSED",
-      )?.value
-    : undefined;
-  if (directClosed !== closed.replace(/ internal=\S+$/, "")) {
-    fail(`with allowDirectGateway CLOSED is ${directClosed}: 3200 is open`);
   }
   for (const off of [
     "scheduler.enabled=false",

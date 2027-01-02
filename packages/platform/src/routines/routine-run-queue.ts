@@ -1,8 +1,4 @@
-import {
-  type ThreadWorkChoice,
-  threadWorkChoice,
-} from "../conversations/index.ts";
-import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
+import type { ThreadWorkChoice } from "../conversations/index.ts";
 
 // A run does not open its work itself: it queues a turn in its thread's line,
 // the conversation's one line, behind what a person asked there before it.
@@ -125,17 +121,4 @@ export function routineRunNext(
   return TIMED_OUT.has(reason)
     ? again(last.attempt + 1)
     : { do: "failed", reason };
-}
-
-/**
- * The choice a run at the front makes from its thread's open link: a link
- * its own line opened is a new task's; another's that holds a session hands
- * the run's input to it; another's with no session yet waits for it.
- */
-export function routineRunChoice(
-  link: SessionLinkRecord,
-  sessionId: string | null,
-  noticeTs: string,
-): RoutineRunChoice | "wait" {
-  return threadWorkChoice(link, sessionId, noticeTs);
 }

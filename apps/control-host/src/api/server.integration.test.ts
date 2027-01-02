@@ -227,7 +227,6 @@ const startServer = (env: Record<string, string> = {}) =>
     cwd: `${import.meta.dir}/../..`,
     env: {
       ...process.env,
-      AUTH_MODE: "api-key",
       CHECKPOINT_OBJECT_STORE: "disabled",
       DATABASE_URL: databaseUrl,
       EXECUTION_SLOT_LIMIT: "10",

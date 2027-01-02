@@ -82,7 +82,6 @@ function rule(
     type_id: typeId,
     definition: "사용자가 보고한 오류나 잘못된 동작을 고친 PR.",
     judge,
-    agent_ids: null,
     created_by: USER_ID,
     created_at: AT,
     superseded_by: null,
@@ -160,6 +159,7 @@ function usage(request: Request) {
     judgment_count: 3,
     judge_calls: 4,
     judge_cost_usd: cost,
+    judge_estimated_call_count: 0,
     cost_per_achievement_usd: null,
     by_category: [],
     by_type: [],
@@ -405,7 +405,7 @@ describe("성과 규칙", () => {
     );
   });
 
-  test("AI 판정 설정: 추정 수가 없는 옛 서버면 비용 줄에 '추정' 문장이 없다", async () => {
+  test("AI 판정 설정: 추정으로 센 호출이 없으면 비용 줄에 '추정' 문장이 없다", async () => {
     await opened();
     const card = section("AI 판정 설정");
     await waitFor(() =>
@@ -1871,9 +1871,57 @@ describe("성과 규칙", () => {
   });
 });
 
-test("화면의 상한은 계약의 상한과 같다", async () => {
+test.each([
+  [
+    "en",
+    "Achievement types",
+    "Edit rule — 머지된 PR",
+    ["GitHub pull request", "Code review"],
+    "pull_request — GitHub pull request (evidence: Pull request)",
+  ],
+  [
+    "ja",
+    "成果の種類",
+    "ルールを編集 — 머지된 PR",
+    ["GitHub PR", "コードレビュー"],
+    "pull_request — GitHub PR（根拠: PR）",
+  ],
+] as const)(
+  "a built-in type has its name in the reader's language, one renamed or made here the name it was given (%s)",
+  async (locale, listed, edited, names, option) => {
+    renderAt(
+      PATH,
+      routes({
+        "GET /v1/achievement-types": () =>
+          json(200, {
+            items: TYPES.map((one) =>
+              one.key === "document" ? { ...one, name: "설계 문서" } : one,
+            ),
+          }),
+      }),
+      locale,
+    );
+    const list = await screen.findByRole("list", { name: listed });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector("span span")?.textContent),
+    ).toEqual([...names, "설계 문서", "버그 수정 PR", "대화로 해결"]);
+    const user = await setupUser();
+    await user.click(
+      screen.getByRole("button", { name: /^(Change: )?머지된 PR/ }),
+    );
+    const editor = await screen.findByRole("region", { name: edited });
+    expect(within(editor).getByRole("option", { name: option })).toBeTruthy();
+  },
+);
+
+test("화면의 상한과 기본 종류의 이름은 계약의 것과 같다", async () => {
   const contract = await import("@werft-ai/contracts");
   const screenLimits = await import("./achievement-rule-checks.ts");
+  expect(Object.entries(screenLimits.BUILTIN_TYPE_NAMES)).toEqual(
+    contract.BUILTIN_ACHIEVEMENT_TYPES.map(({ key, name }) => [key, name]),
+  );
   expect(screenLimits.ACHIEVEMENT_RULE_DEFINITION_MAX).toBe(
     contract.ACHIEVEMENT_RULE_DEFINITION_MAX,
   );

@@ -31,7 +31,6 @@ export * from "../extensions/ports/installation-hosts.ts";
 export * from "../extensions/ports/mcp-account-ask-store.ts";
 export * from "../extensions/ports/mcp-token-revocations.ts";
 export * from "../extensions/ports/own-routines.ts";
-export * from "../extensions/ports/skill-default-install-store.ts";
 export * from "../extensions/ports/skill-git-source-store.ts";
 export * from "../extensions/ports/skill-repository-store.ts";
 export * from "../extensions/ports/status-store.ts";

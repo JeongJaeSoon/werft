@@ -175,95 +175,6 @@ describe("control host executable", () => {
   );
 
   test(
-    "a loop warns once at start of the removed timer settings it ignores, without their values",
-    async () => {
-      const seen = await runUntil(
-        ["reconciler"],
-        {
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          HEARTBEAT_TTL_SEC: "4141",
-          RECONCILER_BATCH_SIZE: "4242",
-          RECONCILER_INTERVAL_SEC: "4343",
-        },
-        "Reconciler loop started",
-      );
-      expect(seen).toContain(
-        "Ignored removed settings: HEARTBEAT_TTL_SEC, RECONCILER_BATCH_SIZE, RECONCILER_INTERVAL_SEC",
-      );
-      expect(seen).toContain("Reconciler loop started");
-      expect(seen).not.toContain("4141");
-      expect(seen).not.toContain("4242");
-      expect(seen).not.toContain("4343");
-    },
-    TIMEOUT_MS,
-  );
-
-  test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
-    try {
-      // The loop waits 5s between two passes: skip the first such wait. Later
-      // ones stay, so no third pass gets in before the loop is stopped.
-      const skipWait = join(dir, "skip-first-wait.js");
-      await writeFile(
-        skipWait,
-        `const real = globalThis.setTimeout;
-        let skipped = false;
-        globalThis.setTimeout = (run, ms, ...rest) => {
-          if (ms !== 5000 || skipped) return real(run, ms, ...rest);
-          skipped = true;
-          return real(run, 0, ...rest);
-        };`,
-      );
-      // Nothing answers on the address: every pass fails. The second pass has
-      // said all it says by the time it fails.
-      const seen = await runUntil(
-        ["scheduler"],
-        {
-          AWS_REGION: "ap-northeast-1",
-          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-          EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
-          EXECUTION_INSTALLATION_ID: "main-test",
-          S3_BUCKET: "claude-sessions",
-          SCHEDULER_STATUS_FILE: join(dir, "scheduler.json"),
-          WORKER_GATEWAY_URL: "http://127.0.0.1:1",
-          WORKER_IMAGE: "werft-worker:main-test",
-          WORKER_MAX_TURN_TOOL_CALLS: "4646",
-        },
-        " pass failed",
-        2,
-        ["--preload", skipWait],
-      );
-      expect(seen.split(" pass failed").length - 1).toBe(2);
-      expect(
-        seen.split("Ignored removed settings: WORKER_MAX_TURN_TOOL_CALLS")
-          .length - 1,
-      ).toBe(1);
-      expect(seen).not.toContain("4646");
-    } finally {
-      await rm(dir, { force: true, recursive: true });
-    }
-  }, 45_000);
-
-  test(
-    "the api warns of the removed timer settings before its own settings, without their values",
-    async () => {
-      const { stdout, stderr } = await run(["api"], {
-        HEARTBEAT_TTL_SEC: "4747",
-        TRACE_FENCED_GRACE_SEC: "4444",
-        WORKER_CLAIM_TIMEOUT_SEC: "4545",
-      });
-      const seen = stdout + stderr;
-      expect(seen).toContain(
-        "Ignored removed settings: HEARTBEAT_TTL_SEC, TRACE_FENCED_GRACE_SEC, WORKER_CLAIM_TIMEOUT_SEC",
-      );
-      expect(seen).not.toContain("4747");
-      expect(seen).not.toContain("4444");
-      expect(seen).not.toContain("4545");
-    },
-    TIMEOUT_MS,
-  );
-
-  test(
     "a role's lines name its werft- service and the image's version",
     async () => {
       const lineOf = (output: string, message: string) =>
@@ -272,10 +183,8 @@ describe("control host executable", () => {
           .filter((line) => line.startsWith("{"))
           .map((line) => JSON.parse(line) as Record<string, unknown>)
           .find((record) => String(record.message).startsWith(message));
-      const api = await run(["api"], {
-        WERFT_VERSION: "v7.7.7",
-        WORKER_CLAIM_TIMEOUT_SEC: "1",
-      });
+      // No setting at all: it stops at the first one it needs.
+      const api = await run(["api"], { WERFT_VERSION: "v7.7.7" });
       const loop = await runUntil(
         ["reconciler"],
         { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" },
@@ -284,8 +193,8 @@ describe("control host executable", () => {
 
       expect(
         lineOf(
-          api.stdout,
-          "Ignored removed settings: WORKER_CLAIM_TIMEOUT_SEC",
+          api.stdout + api.stderr,
+          "The process ended on an error nothing caught",
         ),
       ).toMatchObject({ service: "werft-api", version: "v7.7.7" });
       expect(lineOf(loop, "Reconciler loop started")).toMatchObject({

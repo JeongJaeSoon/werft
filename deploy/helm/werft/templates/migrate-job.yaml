@@ -64,11 +64,6 @@ spec:
                   name: {{ .Values.secrets.name }}
                   key: APP_DATABASE_URL
                   optional: true
-            {{- include "ap.carriedSettingsEnv" . | nindent 12 }}
-            # Carried no more, nor read by the proxy (its extraEnv wins
-            # here): passed one release more so migrate names it as ignored.
-            - name: EGRESS_PACKAGES_REDIRECT_ALLOWLIST
-              value: {{ index (.Values.egressProxy.extraEnv | default dict) "EGRESS_PACKAGES_REDIRECT_ALLOWLIST" | default .Values.config.egress.packagesRedirectAllowlist | toString | quote }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
           securityContext:

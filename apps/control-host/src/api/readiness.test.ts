@@ -3,7 +3,6 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { expectedMigrationHead, expectedMigrations } from "@werft-ai/db";
-import { installationLimitProblems } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   API_READINESS_REQUIRED_ENV,
@@ -37,8 +36,8 @@ afterAll(async () => {
   await Promise.all(databases.map((client) => client.close()));
 });
 
-const environment = { DATABASE_URL: "postgres://x", AUTH_MODE: "api-key" };
-const requiredEnv = ["DATABASE_URL", "AUTH_MODE"];
+const environment = { DATABASE_URL: "postgres://x", OTHER: "set" };
+const requiredEnv = ["DATABASE_URL", "OTHER"];
 
 describe("readiness probe", () => {
   test("the expected head is the newest migration file", () => {
@@ -252,30 +251,21 @@ describe("readiness probe", () => {
     });
   }, 30_000);
 
-  test("fails the config check on invalid installation limits", async () => {
+  test("fails the config check on a problem the role's own validation names", async () => {
     const db = await database(true);
-    const limits = { EXECUTION_SLOT_LIMIT: "10" };
     const probe = (extra: Record<string, string | undefined>) =>
       createReadinessProbe({
         db,
         requiredEnv,
-        configProblems: installationLimitProblems,
-        environment: { ...environment, ...limits, ...extra },
+        configProblems: ({ S3_BUCKET }) =>
+          S3_BUCKET === undefined ? [] : ["S3_BUCKET has no region"],
+        environment: { ...environment, ...extra },
       })();
     expect(await probe({})).toEqual({ ready: true });
-    // A limit the console keeps is not read here, set or not.
-    expect(
-      await probe({
-        SESSION_COST_LIMIT_USD: "abc",
-        MAX_TURN_SECONDS: "0",
-        PROVIDER_MAX_RETRIES: "11",
-      }),
-    ).toEqual({ ready: true });
-    expect(await probe({ EXECUTION_SLOT_LIMIT: "ten" })).toEqual({
+    expect(await probe({ S3_BUCKET: "claude-sessions" })).toEqual({
       ready: false,
       check: "config",
-      reason:
-        "configuration: EXECUTION_SLOT_LIMIT must be an integer from 0 to 10000",
+      reason: "configuration: S3_BUCKET has no region",
     });
   });
 
@@ -311,42 +301,19 @@ describe("readiness probe", () => {
       await createReadinessProbe({
         db,
         requiredEnv,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: " " },
+        environment: { DATABASE_URL: "postgres://x", OTHER: " " },
       })(),
     ).toEqual({
       ready: false,
       check: "config",
-      reason: "configuration: missing AUTH_MODE",
-    });
-    // A value outside the allowed set is a misconfiguration too.
-    expect(
-      await createReadinessProbe({
-        db,
-        requiredEnv: [
-          "DATABASE_URL",
-          { name: "AUTH_MODE", allowed: ["api-key", "other"] },
-        ],
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: "bogus" },
-      })(),
-    ).toEqual({
-      ready: false,
-      check: "config",
-      reason: "configuration: AUTH_MODE must be one of api-key|other",
+      reason: "configuration: missing OTHER",
     });
     expect(
       await createReadinessProbe({
         db,
         requiredEnv: API_READINESS_REQUIRED_ENV,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: "api-key" },
+        environment: {},
       })(),
-    ).toEqual({ ready: true });
-    // Surrounding whitespace is a typo to report, not a match.
-    expect(
-      await createReadinessProbe({
-        db,
-        requiredEnv: API_READINESS_REQUIRED_ENV,
-        environment: { DATABASE_URL: "postgres://x", AUTH_MODE: " api-key " },
-      })(),
-    ).toMatchObject({ ready: false, check: "config" });
+    ).toMatchObject({ reason: "configuration: missing DATABASE_URL" });
   }, 30_000);
 });

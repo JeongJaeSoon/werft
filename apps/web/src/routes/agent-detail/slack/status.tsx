@@ -66,14 +66,15 @@ export function SlackHeader({
     homeId ? [homeId] : [],
     connected,
   );
+  const homeInfo = useSlackHome(agentId, home, connected);
   const [homeLabel, homeText] = homeId
     ? homeChannelText(t, named.data?.items, {
         id: homeId,
         isPrivate: home.surface_kind === "private_channel",
+        archived: homeInfo?.archived === true,
       })
     : [t("slack.home"), t("slack.homeUnset")];
   const homePending = bindings.isPending || (homeId && named.isPending);
-  const homeInfo = useSlackHome(agentId, home, connected);
   // The home may be one of the private channels this reader is only counted.
   const homeUntold = !home && (bindings.data?.hidden_private_channels ?? 0) > 0;
   const bindingsLost = bindings.isError && !bindings.data;
@@ -115,9 +116,7 @@ export function SlackHeader({
               ? placeholder(!app.isPending)
               : bindingsLost || homeUntold
                 ? "—"
-                : homeInfo?.archived && homeInfo.state === "known"
-                  ? t("slack.archivedChannel", { name: homeInfo.name })
-                  : homeText,
+                : homeText,
           )
         : null}
       {connected ? (

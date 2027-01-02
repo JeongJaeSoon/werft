@@ -456,13 +456,13 @@ const FIXES = {
   budget_spent: "networkAccess.denied.fix.budget_spent",
 } as const satisfies Record<EgressDenialReason, MessageKey | null>;
 
-/** By the latest refusal; an older API tells it only where all were alike. */
+/** By the latest refusal, or where its reason is not kept, by the only one. */
 export function denialFix({
   last_reason,
-  reasons = [],
+  reasons,
 }: {
-  readonly last_reason?: EgressDenialReason | null | undefined;
-  readonly reasons?: readonly EgressDenialReason[] | undefined;
+  readonly last_reason: EgressDenialReason | null;
+  readonly reasons: readonly EgressDenialReason[];
 }): MessageKey | null {
   const why = last_reason ?? (reasons.length === 1 ? reasons[0] : undefined);
   return why !== undefined && Object.hasOwn(FIXES, why) ? FIXES[why] : null;

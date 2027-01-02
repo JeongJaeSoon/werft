@@ -18,14 +18,3 @@ export const Sparkles = createLucideIcon("sparkles", [
   ["path", { d: "M4 17v2", key: "sparkles-3" }],
   ["path", { d: "M5 18H3", key: "sparkles-4" }],
 ]);
-
-export const Pause = createLucideIcon("pause", [
-  [
-    "rect",
-    { x: "14", y: "4", width: "4", height: "16", rx: "1", key: "pause-0" },
-  ],
-  [
-    "rect",
-    { x: "6", y: "4", width: "4", height: "16", rx: "1", key: "pause-1" },
-  ],
-]);

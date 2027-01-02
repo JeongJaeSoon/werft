@@ -54,7 +54,6 @@ const systemNoticesQuery = (client: ApiClient, locale: UserLocale) =>
     queryFn: () =>
       unwrap(client.GET("/v1/notices", { params: { query: { locale } } })),
     refetchInterval: REFETCH_MS,
-    retry: false,
   });
 
 /** The reader's notices, newest first: one read for the tab, the line on top and the menu's number. */

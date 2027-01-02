@@ -129,8 +129,6 @@ export const achievementRuleSchema = z
     type_id: z.uuid(),
     definition: achievementRuleDefinitionSchema,
     judge: achievementRuleJudgeSchema,
-    /** Null: every agent. */
-    agent_ids: z.array(agentIdSchema).nullable(),
     created_by: userIdSchema,
     created_at: timestampSchema,
     superseded_by: z.uuid().nullable(),
@@ -180,7 +178,6 @@ const achievementRuleFields = {
   type_id: z.uuid(),
   definition: trimmedInput(ACHIEVEMENT_RULE_DEFINITION_MAX),
   judge: achievementRuleJudgeSchema,
-  agent_ids: z.null().default(null),
 };
 
 export const achievementRuleRequestSchema = z
@@ -452,8 +449,9 @@ export const listSessionAchievementsResponseSchema = z
     /** The session's latest judgment; null before its first. */
     judgment: achievementJudgmentSchema.nullable(),
     /**
-     * The session's finished judgments, and what their calls cost: absent for
-     * a reader who is not told what the session cost.
+     * The session's judgments that called the judge, as the usage counts them,
+     * and what their calls cost: absent for a reader who is not told what the
+     * session cost.
      */
     judgment_count: z.number().int().nonnegative(),
     judge_cost_usd: z.number().nonnegative().optional(),

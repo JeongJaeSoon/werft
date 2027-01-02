@@ -313,7 +313,6 @@ export const bindingColumns = {
   ceilingActions: surfaceBindings.ceilingActions,
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
   home: surfaceBindings.home,
-  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
   agentAccount: agentAccountOn(),
   agentAccountGuestPausedAt: surfaceBindings.agentAccountGuestPausedAt,
   status: surfaceBindings.status,

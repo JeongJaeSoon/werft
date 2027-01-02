@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 import {
   claimSecrets,
-  SCRUBBED,
   SecretScrubber,
   scrubbingGateway,
   scrubbingLogger,
@@ -55,9 +55,9 @@ describe("SecretScrubber", () => {
         "token-abcdefgh": { nested: "token-abcdefgh" },
       }),
     ).toEqual({
-      text: `a ${SCRUBBED} and ${SCRUBBED}`,
-      list: [`x ${SCRUBBED} y`, 3, null, true],
-      [SCRUBBED]: { nested: SCRUBBED },
+      text: `a ${REDACTED} and ${REDACTED}`,
+      list: [`x ${REDACTED} y`, 3, null, true],
+      [REDACTED]: { nested: REDACTED },
     });
   });
 
@@ -72,9 +72,9 @@ describe("SecretScrubber", () => {
         "testing the tests, a.b and axb",
       ]),
     ).toEqual([
-      `AWS_SECRET_ACCESS_KEY=${SCRUBBED}\0HOME=/home/worker`,
-      `key: ${SCRUBBED}`,
-      `testing the tests, ${SCRUBBED} and axb`,
+      `AWS_SECRET_ACCESS_KEY=${REDACTED}\0HOME=/home/worker`,
+      `key: ${REDACTED}`,
+      `testing the tests, ${REDACTED} and axb`,
     ]);
   });
 

@@ -171,7 +171,6 @@ export function SecretRequests({
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     placeholderData: keepPreviousData,
-    retry: false,
   });
   const title = t("secrets.requests.title");
   const items = lines.data?.pages.flatMap((page) => page.items) ?? [];

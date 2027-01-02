@@ -58,6 +58,8 @@ import {
   unsavedWorkNoticeText,
   unusedAllowDedupeKey,
   unusedAllowNoticeText,
+  workerOutdatedDedupeKey,
+  workerOutdatedNoticeText,
   workspaceReplacedDedupeKey,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -661,6 +663,14 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
       tells: "repository.setup_stopped",
       text: (locale) => repositoryStopText(locale, repository, reason),
       dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
+    });
+  },
+  enqueueWorkerOutdatedNotices(tx, { sessionId, since }) {
+    return enqueueThreadNotice(tx, sessionId, {
+      tells: "session.worker_outdated",
+      text: workerOutdatedNoticeText,
+      dedupeKey: (workspaceId, linkId) =>
+        workerOutdatedDedupeKey(workspaceId, sessionId, since, linkId),
     });
   },
   enqueueNoApproverNotice,

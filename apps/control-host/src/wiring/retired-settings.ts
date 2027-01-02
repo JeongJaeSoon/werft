@@ -4,6 +4,7 @@ import type { SessionArchiving } from "@werft-ai/contracts";
 import { DEFAULT_WORKSPACE_GC_MIN_AGE_SEC } from "@werft-ai/contracts/execution";
 import { SEAT_RULES } from "@werft-ai/platform";
 import { INGEST_SIZES } from "../ingest/listener.ts";
+import { PROPOSALS_CLOSED_PER_PASS } from "../reconciler/task-proposal-expiry.ts";
 
 /** By old id, the value every installation has now. */
 export const FIXED_SETTINGS: Readonly<Record<string, number>> = {
@@ -13,6 +14,7 @@ export const FIXED_SETTINGS: Readonly<Record<string, number>> = {
   slack_channel_kind_check_utc_minute: 240,
   slack_input_hold_sec: 3600,
   slack_task_reply_wait_sec: 30,
+  task_proposals_closed_per_pass: PROPOSALS_CLOSED_PER_PASS,
   trace_ingest_bytes_per_minute: INGEST_SIZES.maxBytesPerMinute,
   trace_ingest_request_bytes: INGEST_SIZES.maxRequestBytes,
   workspace_gc_min_age_sec: DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,

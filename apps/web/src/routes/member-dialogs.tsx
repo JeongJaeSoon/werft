@@ -164,7 +164,7 @@ function Returning({ member }: { readonly member: MemberRow }) {
   const { t } = useI18n();
   const account = member.company_account;
   const { new_account: anew, way_in: wayIn } = account ?? {};
-  const teams = member.teams?.map((team) => team.name).join(", ");
+  const teams = member.teams.map((team) => team.name).join(", ");
   return (
     <>
       <Line>
@@ -192,13 +192,11 @@ function Returning({ member }: { readonly member: MemberRow }) {
           {t("members.enableSlackOff")}
         </span>
       ) : null}
-      {teams === undefined ? null : (
-        <Line>
-          {teams === ""
-            ? t("members.enableNoTeams")
-            : t("members.enableTeams", { teams })}
-        </Line>
-      )}
+      <Line>
+        {teams === ""
+          ? t("members.enableNoTeams")
+          : t("members.enableTeams", { teams })}
+      </Line>
       <Line>{t("members.enableSessions")}</Line>
       <span className="mt-3 block">
         <Line>{t("members.enableGone")}</Line>
@@ -222,7 +220,7 @@ export function MemberDetailsDialog({
         readonly state: ReactNode;
         readonly notes: readonly ReactNode[];
         readonly lastSeen: ReactNode;
-        readonly teams: string | undefined;
+        readonly teams: string;
       }
     | undefined;
   readonly open: boolean;
@@ -239,7 +237,6 @@ export function MemberDetailsDialog({
       )),
     ],
     ["members.column.email", member?.email],
-    // An older server names no teams: that is not "none".
     [
       "members.column.teams",
       standing?.teams === "" ? t("members.noTeams") : standing?.teams,

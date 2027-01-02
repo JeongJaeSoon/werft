@@ -114,9 +114,13 @@ spec:
             # registered. Not a value.
             - name: INSTALLATION_PROXY_ADDRESSES_URL
               value: {{ include "ap.proxyAddressesUrl" . | quote }}
+            # This release's api does not read it. An api of v0.10.0 or older is
+            # not ready without it, and an upgrade runs one under this chart
+            # while the egress proxy rolls. Drop it once the oldest release
+            # an upgrade may start from is newer than v0.10.0. Not a value.
             - name: AUTH_MODE
-              value: {{ .Values.config.authMode | quote }}
-            {{- include "ap.limitsEnv" . | nindent 12 }}
+              value: api-key
+            {{- include "ap.extraEnv" .Values.config.limits | nindent 12 }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_FORMAT

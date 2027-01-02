@@ -86,6 +86,14 @@ export function UsageInitiatorSplit({
   const shares = people ?? [];
   const callsOf = (person: (typeof shares)[number]) =>
     person.unknown_price_call_count ?? 0;
+  // The conversation calls of unknown price by the same two splits as their
+  // cost; an API from before the counts has the people's alone.
+  const unknownTalk = conversation?.unknown_price_calls;
+  const talkCallsOf = (key: "person" | "agent") =>
+    unknownTalk?.by_requester[key] ??
+    (key === "person"
+      ? shares.reduce((sum, person) => sum + callsOf(person), 0)
+      : 0);
   // Their own calls of unknown price are on their rows; a person part of
   // nothing else has no amount either.
   const unpriced = (key: string, usd: string, calls: number) =>
@@ -116,7 +124,7 @@ export function UsageInitiatorSplit({
     const beside =
       key === "session"
         ? { line: unknownLine, count: unknownCalls }
-        : nested && calls > 0
+        : calls > 0 && !(key === "person" && shares.length > 0)
           ? { line: noAmount ? own : `+ ${own}`, count: calls }
           : null;
     return (
@@ -184,9 +192,7 @@ export function UsageInitiatorSplit({
             usd,
             false,
             total,
-            key === "person"
-              ? shares.reduce((sum, person) => sum + callsOf(person), 0)
-              : 0,
+            key === "session" ? 0 : talkCallsOf(key),
           ),
           // Each person's figure is their conversation calls alone: under
           // a part that holds sessions too, a line says so.
@@ -228,7 +234,7 @@ export function UsageInitiatorSplit({
         </Text>
       ) : null}
       {/* A conversation call may cost nothing: three empty bars say nothing. */}
-      {talkTotal > 0 ? (
+      {talkTotal > 0 || (unknownTalk?.call_count ?? 0) > 0 ? (
         <>
           <Text as="p" variant="meta" id={kindsId} className="px-4">
             {messages.kinds}
@@ -237,7 +243,8 @@ export function UsageInitiatorSplit({
             {KINDS.filter(
               ([kind, field]) =>
                 kind !== "other" ||
-                Number(conversation?.by_class[field] ?? 0) > 0,
+                Number(conversation?.by_class[field] ?? 0) > 0 ||
+                (unknownTalk?.by_class.other ?? 0) > 0,
             ).map(([kind, field]) =>
               row(
                 `kind:${kind}`,
@@ -246,6 +253,7 @@ export function UsageInitiatorSplit({
                 conversation?.by_class[field] ?? "0",
                 false,
                 talkTotal,
+                unknownTalk?.by_class[kind] ?? 0,
               ),
             )}
           </GridTable>

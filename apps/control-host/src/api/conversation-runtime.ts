@@ -3,7 +3,6 @@ import { dirname } from "node:path";
 import {
   CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
-  CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
@@ -14,9 +13,12 @@ import {
   conversationInputIdSchema,
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
+  releaseTurnModel,
   SLACK_FEATURES,
   type SlackAppGrant,
   slackAppCan,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -75,12 +77,6 @@ import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.
 // worker's calls read nothing more than they did.
 const WORKER_BEARERS = ["launchToken", "runToken"] as const;
 
-// What a turn may use at most. The engine's own request (its system prompt,
-// with no tools) is about 16 KiB before the input. What its agent's
-// instructions add is allowed as a runtime takes the turn
-// (createTopicSessionChecks).
-export const TURN_MAX_TOKENS = 4_096;
-export const TURN_MAX_REQUEST_BYTES = CONVERSATION_TOPIC_SESSION_MAX_BYTES;
 // How long a queued turn no person asked for waits with no runtime there to
 // take it (a person's post waits `PERSON_TURN_TAKE_MS`). While one is, it
 // waits for its place however long that is.
@@ -246,10 +242,10 @@ export function createMentionConversationTurns(deps: {
     const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !turnRunsHere(release, deps.runtimeKinds)
     ) {
       return { outcome: "connection_unavailable" };
@@ -475,7 +471,7 @@ export function createWebInputConversationTurns(deps: {
       release === null
         ? undefined
         : connectionOf(deps.catalog, release.connection_id);
-    const model = release?.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     const refusal = webInputTurnRefusal({
       agent:
         agent === null || rollout === null
@@ -490,17 +486,13 @@ export function createWebInputConversationTurns(deps: {
       connection:
         release !== null &&
         connection !== undefined &&
-        typeof model === "string" &&
+        model !== undefined &&
         turnRunsHere(release, deps.runtimeKinds),
       tooLong: request.text.length > CONVERSATION_TURN_TEXT_MAX,
     });
     if (refusal !== null) return webInputTurnRefused(refusal);
     // Each held above, as no refusal was found.
-    if (
-      release === null ||
-      connection === undefined ||
-      typeof model !== "string"
-    ) {
+    if (release === null || connection === undefined || model === undefined) {
       return { outcome: "connection_unavailable" };
     }
     const turnId =
@@ -669,10 +661,10 @@ export function createUnsolicitedConversationTurns(deps: {
     const release = agent.active_settings;
     if (release === null) return { outcome: "no_active_release" };
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !turnRunsHere(release, deps.runtimeKinds)
     ) {
       return { outcome: "connection_unavailable" };

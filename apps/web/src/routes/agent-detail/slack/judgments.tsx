@@ -507,8 +507,7 @@ export function SlackAllJudgments({
                         className={NUMBER}
                         data-label={t("slack.judgments.unlistenedDropped")}
                       >
-                        {/* An api before the count sends none. */}
-                        {channel.unlistened_dropped ?? 0}
+                        {channel.unlistened_dropped}
                       </TableCell>
                       <TableCell
                         keepOnPhone
@@ -516,7 +515,7 @@ export function SlackAllJudgments({
                         className={NUMBER}
                         data-label={t("slack.judgments.unjudgedDropped")}
                       >
-                        {channel.unjudged_dropped ?? 0}
+                        {channel.unjudged_dropped}
                       </TableCell>
                       <TableCell
                         keepOnPhone

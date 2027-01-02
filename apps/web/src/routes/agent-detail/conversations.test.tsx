@@ -260,11 +260,6 @@ describe("에이전트 상세의 대화 목록", () => {
                 turn(2, { slack_channel: { name: null, is_private: true } }),
                 turn(3, { slack_channel: null }),
                 turn(4, { place: "dm" }),
-                // What it says may not be shown: nor is where it was.
-                turn(5, {
-                  slack_channel: { name: "secret-ops", is_private: true },
-                  withheld: true,
-                }),
               ],
               next_cursor: null,
             }),
@@ -283,7 +278,6 @@ describe("에이전트 상세의 대화 목록", () => {
         });
       });
       expect(places).toEqual(["Slack #deploys", shut, unnamed, dm]);
-      expect(document.body.textContent).not.toContain("secret-ops");
     },
   );
 
@@ -452,17 +446,6 @@ describe("에이전트 상세의 대화 목록", () => {
               budget_held: true,
               models: [],
             }),
-            ...([100, 80] as const).map((budget_line_percent, index) =>
-              turn(6 + index, {
-                state: "no_decision",
-                decision: null,
-                refusal: "budget",
-                refusal_reserve_cost_usd: "2.867200",
-                budget_left_usd: "0.994000",
-                budget_line_percent,
-                models: [],
-              }),
-            ),
           ],
           next_cursor: null,
         }),
@@ -470,15 +453,9 @@ describe("에이전트 상세의 대화 목록", () => {
     const list = await table();
     const rows = await waitFor(() => {
       const found = turnRows(list);
-      expect(found.length).toBe(7);
+      expect(found.length).toBe(5);
       return found;
     });
-    expect(rows[5]?.textContent).toContain(
-      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았는데",
-    );
-    expect(rows[6]?.textContent).toContain(
-      "에이전트가 스스로 하는 일에 쓰는 월 예산의 80%에서",
-    );
     const [reserve, costOnly, spent, older, held] = rows as [
       HTMLElement,
       HTMLElement,
@@ -487,7 +464,7 @@ describe("에이전트 상세의 대화 목록", () => {
       HTMLElement,
     ];
     expect(reserve.textContent).toContain(
-      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않음",
+      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았는데, 이번 호출의 최대 예상 비용($2.87)이 더 커서 모델을 부르지 않음",
     );
     expect(costOnly.textContent).toContain(
       "이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",
@@ -758,18 +735,10 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     },
   );
 
-  test("a turn an older server withholds is not listed, and the list is read once more soon", async () => {
-    const { services } = serve(
-      [turn(1), turn(2, { place: "dm", withheld: true })],
-      detail(1),
-    );
+  test("the list is read once more soon", async () => {
+    const { services } = serve([turn(1)], detail(1));
     const list = await table();
-    const rows = await waitFor(() => {
-      const found = turnRows(list);
-      expect(found.length).toBeGreaterThan(0);
-      return found;
-    });
-    expect(rows.length).toBe(1);
+    await waitFor(() => expect(turnRows(list).length).toBe(1));
     const pace = () =>
       pacesOf(services.queryClient, "agent-conversation-turns");
     expect(pace()).toEqual([READ_ONCE_MORE_MS]);
@@ -1577,29 +1546,6 @@ describe("일반 쪽의 개인 대화 설정", () => {
           .getAttribute("aria-checked"),
       ).toBe("false"),
     );
-  });
-
-  test("an older server that leaves the setting out reads as on", async () => {
-    const server = agentServer();
-    renderAt(
-      TAB,
-      {
-        ...server.routes,
-        "GET /v1/auth/me": () => json(200, me()),
-        [`GET ${TURNS}`]: empty,
-        [`GET /v1/agents/${AGENT_ID}`]: () => {
-          const { dm_enabled: _, ...agent } = server.detail().agent;
-          return json(200, { ...server.detail(), agent });
-        },
-      },
-      "ko",
-      "warn",
-    );
-    const row = await setting();
-    const toggle = await within(row).findByRole("switch", {
-      name: "개인 대화",
-    });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
   test("a second press while a save is in flight sends nothing more", async () => {

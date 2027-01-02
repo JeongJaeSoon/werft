@@ -277,10 +277,6 @@ export function createMemorySlackAppStore(input: {
 }) {
   const clock = input.now ?? (() => new Date());
   const rows = new Map<string, Omit<SurfaceAppRecord, "secrets">>();
-  const settings = new Map<
-    string,
-    Parameters<SurfaceAppStore["putSettings"]>[0]["settings"]
-  >();
   const allowedBots = new Map<string, string[]>();
   /** `botTokenSealedElsewhere`: a stored bot token does not open, as under another master key. */
   const faults = {
@@ -425,17 +421,6 @@ export function createMemorySlackAppStore(input: {
       );
       if (token?.summary.secretVersion !== tokenVersion) return;
       row.botScopes = [...scopes];
-    },
-    async getSettings(workspaceId, agentId) {
-      const agent = input.agents.get(agentId);
-      if (agent?.workspaceId !== workspaceId) return null;
-      return settings.get(agentId) ?? { mention_only: true };
-    },
-    async putSettings(change) {
-      const agent = input.agents.get(change.agentId);
-      if (agent?.workspaceId !== change.workspaceId) return "not_found";
-      settings.set(change.agentId, change.settings);
-      return "saved";
     },
     async getAllowedBots(workspaceId, agentId) {
       const agent = input.agents.get(agentId);

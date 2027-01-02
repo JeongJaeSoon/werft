@@ -78,7 +78,6 @@ function modelPricesQuery(client: ApiClient) {
       unwrap(
         client.GET("/v1/installation/settings/model-prices"),
       ) as Promise<ListSettingsModelPricesResponse>,
-    retry: false,
   };
 }
 

@@ -7,9 +7,8 @@ import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
  * (`run_started`, which carries the [Pause]), runs skipped in a row, the
  * routine pausing itself (with the people it tells), a run cut off, a run
  * stopped past its per-run token maximum, runs a down server let pass, a run
- * the agent's budget did not take (which names no amount), a run kept from its
- * thread's work for who is in that work's code channel, and drafts gone with
- * the message they came of, which names none of them.
+ * kept from its thread's work for who is in that work's code channel, and
+ * drafts gone with the message they came of, which names none of them.
  */
 export type RoutineNotice =
   | { kind: "run_started"; name: string; createdBy: string | null }
@@ -30,7 +29,6 @@ export type RoutineNotice =
   | { kind: "run_interrupted"; name: string }
   | { kind: "run_token_max"; tokens: number }
   | { kind: "server_down"; name: string; count: number }
-  | { kind: "budget_short"; name: string; once: boolean }
   | { kind: "code_channel_held"; name: string; again: boolean }
   | { kind: "drafts_deleted" };
 
@@ -59,8 +57,6 @@ function tellsOf(notice: RoutineNotice): SlackNoticeMessage {
       return "routineRunTokenMax";
     case "server_down":
       return "routineServerDown";
-    case "budget_short":
-      return notice.once ? "routineBudgetShortOnce" : "routineBudgetShort";
     case "code_channel_held":
       return notice.again
         ? "routineCodeChannelHeld"
@@ -147,8 +143,6 @@ export function routineNoticeText(
         ),
         notice.name,
       );
-    case "budget_short":
-      return named(messages[tellsOf(notice)], notice.name);
     case "code_channel_held":
       return named(
         notice.again

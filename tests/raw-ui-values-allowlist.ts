@@ -40,7 +40,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/placeholders.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/operations/slot-use.tsx": { "raw-length": 1 },
   "packages/react/src/components/operations/tool-calls.tsx": {
     "raw-length": 2,
   },
@@ -59,11 +58,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/usage-outcomes.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/session/session-overview.tsx": {
-    "raw-length": 5,
-  },
   "packages/react/src/components/session/session-row.tsx": { "raw-length": 2 },
-  "packages/react/src/components/session/timeline.tsx": { "raw-length": 3 },
   // Bars share the chart's width by the number of days.
   "packages/ui/src/patterns/bar-chart.tsx": { "half-step": 1 },
   // A count on an icon's corner.

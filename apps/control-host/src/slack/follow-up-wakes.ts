@@ -6,7 +6,10 @@ import {
   conversationDecisionTools,
   conversationInputIdSchema,
   conversationTurnIdSchema,
+  releaseTurnModel,
   SCHEDULED_TURN_GRACE_MS,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import {
@@ -43,11 +46,7 @@ import {
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
-import {
-  TURN_MAX_REQUEST_BYTES,
-  TURN_MAX_TOKENS,
-  TURN_TAKE_MS,
-} from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 
 type ThreadWakeDeps = {
   followUps: Pick<FollowUpStore, "wakeAtomic">;
@@ -150,12 +149,12 @@ export function createThreadWakes(
       release === null
         ? undefined
         : connectionOf(deps.catalog, release.connection_id);
-    const model = release?.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       how.dryRun ||
       release === null ||
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds)
     ) {
       return judgedAlone();

@@ -105,8 +105,6 @@ export type EgressProxyOptions = {
   access?: AccessCounts;
   /** Told how each API connection request ended (request-ends.ts). */
   ends?: RequestEnds;
-  /** Reported on `/healthz` and at start; see `sourceDigest`. */
-  sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
   stallTimeoutMs?: number;
   /** How long an idle upstream connection is kept for reuse. */

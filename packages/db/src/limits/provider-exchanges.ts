@@ -47,6 +47,7 @@ import {
   reserveBudgetIn,
   settleBudgetIn,
 } from "./budget-accounts.ts";
+import { connectionRatesColumn } from "./budget-turn-call.ts";
 
 /**
  * How long an open row stands without a renewal or a report before the
@@ -158,13 +159,6 @@ export function connectionNetworkColumns(id: SQL) {
       sql`${providerConnections.definition} ->> 'endpoint'`,
     ),
   };
-}
-
-/** The operator's rates on the connection row `id` names as it is now. */
-export function connectionRatesColumn(id: SQL) {
-  return sql<unknown>`(SELECT ${providerConnections.billingOverrides} FROM ${providerConnections} WHERE ${providerConnections.id} = ${id})`.mapWith(
-    storedModelRates,
-  );
 }
 
 /** connectionNetworkColumns for the connection a session runs on. */

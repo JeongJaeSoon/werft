@@ -1,11 +1,10 @@
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import type { WorkerGatewayClient } from "@werft-ai/runtime-core";
-import { hiddenValueIn, REDACTED, SecretScrubber } from "@werft-ai/system";
+import { hiddenValueIn, SecretScrubber } from "@werft-ai/system";
 
 import type { WorkerLogger } from "./console-logger.ts";
 
 export { SecretScrubber };
-export const SCRUBBED = REDACTED;
 
 /** Everything a claim hands this process that the engine's tools could print. */
 export function claimSecrets(

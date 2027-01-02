@@ -52,11 +52,7 @@ const event = (type: string, data: unknown) =>
   ({ event: type, data: { event_id: 1, data } }) as unknown as SseEvent;
 
 test("an error event that says any one thing of the budget loses it and its words, and keeps the rest", () => {
-  for (const amount of [
-    "reserve_cost_usd",
-    "budget_left_usd",
-    "budget_line_percent",
-  ]) {
+  for (const amount of ["reserve_cost_usd", "budget_left_usd"]) {
     const kept = { code: "BUDGET_EXCEEDED", budget_owner: "agent" };
     expect(
       withoutBudgetAmounts(

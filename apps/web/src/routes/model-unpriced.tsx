@@ -1,9 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
-import type {
-  SettingsConnection,
-  SettingsModelBilling,
-} from "@werft-ai/contracts";
+import type { SettingsConnection } from "@werft-ai/contracts";
 import {
   MODEL_RATE_DECIMALS,
   MODEL_RATE_MAX_USD_PER_MTOK,
@@ -39,6 +36,8 @@ import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import {
   BillingNow,
+  type ChargedModel,
+  chargedModels,
   RATE_PARTS,
   type RateErrors,
   type RatePart,
@@ -72,7 +71,7 @@ const RATE_HINT: Partial<Record<RatePart, MessageKey>> = {
 
 type Unpriced = {
   readonly connectionId: string;
-  readonly entry: SettingsModelBilling;
+  readonly entry: ChargedModel;
 };
 
 /** The models agents may run on that take nothing from a budget, for want of a price. */
@@ -82,7 +81,7 @@ export function unpricedModels(
   return connections
     .filter((connection) => connection.state !== "disabled")
     .flatMap((connection) =>
-      (connection.model_billing ?? [])
+      chargedModels(connection.model_billing ?? [])
         .filter((entry) => entry.priced === false)
         .map((entry) => ({ connectionId: connection.id, entry })),
     );
@@ -138,8 +137,10 @@ export function UnpricedModels({
                 <AgentNames
                   agents={agents.data?.items.filter(
                     ({ summary }) =>
-                      summary?.settings_model === row.entry.model &&
-                      summary.connection_id === row.connectionId,
+                      summary?.connection_id === row.connectionId &&
+                      [row.entry, ...row.entry.names].some(
+                        ({ model }) => model === summary.settings_model,
+                      ),
                   )}
                 />
               );
@@ -319,9 +320,10 @@ function RatesDialog({
           }
           refusal={(error) => settingsRefusal(t, error, "connection", role)}
           onReloaded={({ items }) => {
-            const entry = items
-              .find(({ id }) => id === row.connectionId)
-              ?.model_billing?.find(({ model }) => model === row.entry.model);
+            const entry = chargedModels(
+              items.find(({ id }) => id === row.connectionId)?.model_billing ??
+                [],
+            ).find(({ model }) => model === row.entry.model);
             // Taken off the connection meanwhile: there is nothing to price.
             if (entry === undefined) onClose();
             else onReloaded({ ...row, entry });

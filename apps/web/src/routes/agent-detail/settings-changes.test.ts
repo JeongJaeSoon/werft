@@ -10,7 +10,6 @@ const FEATURES = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: true,
 };
 
@@ -18,7 +17,6 @@ const card = (over: Partial<AgentCard> = {}): AgentCard => ({
   language: "ko",
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
   ...over,
 });
 

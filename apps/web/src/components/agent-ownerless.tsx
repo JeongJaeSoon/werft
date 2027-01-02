@@ -31,7 +31,6 @@ export const ownerlessAgentsQuery = (client: ApiClient) => ({
     unwrap(
       client.GET("/v1/agents-without-manager"),
     ) as Promise<ListAgentsWithoutManagerResponse>,
-  retry: false as const,
 });
 
 /** For those who may name a manager only: the agents without one. */

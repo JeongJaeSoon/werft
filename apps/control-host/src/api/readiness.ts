@@ -27,15 +27,10 @@ export interface QueryRunner {
   query(sql: string): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
-// A bare name must be set and non-empty; with `allowed`, its trimmed value
-// must also be one of those.
-type RequiredEnv =
-  | string
-  | { readonly name: string; readonly allowed: readonly string[] };
-
 export interface CreateReadinessProbeOptions {
   readonly db: QueryRunner;
-  readonly requiredEnv: readonly RequiredEnv[];
+  /** Names that must be set and not blank. */
+  readonly requiredEnv: readonly string[];
   // Typed validation beyond presence, e.g. the installation limits.
   readonly configProblems?: (
     environment: Record<string, string | undefined>,
@@ -57,19 +52,12 @@ export interface CreateReadinessProbeOptions {
 const DEFAULT_TIMEOUT_MS = 2_000;
 
 function configProblems(
-  required: readonly RequiredEnv[],
+  required: readonly string[],
   environment: Record<string, string | undefined>,
 ): string[] {
-  return required.flatMap((entry) => {
-    const name = typeof entry === "string" ? entry : entry.name;
-    const value = environment[name];
-    if (!value?.trim()) return [`missing ${name}`];
-    // Untrimmed: surrounding whitespace is a typo to report, not a match.
-    if (typeof entry !== "string" && !entry.allowed.includes(value)) {
-      return [`${name} must be one of ${entry.allowed.join("|")}`];
-    }
-    return [];
-  });
+  return required.flatMap((name) =>
+    environment[name]?.trim() ? [] : [`missing ${name}`],
+  );
 }
 
 async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {

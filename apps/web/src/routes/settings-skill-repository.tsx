@@ -2215,8 +2215,7 @@ function ApprovalBaseline({
   readonly pending: SkillRepositoryPendingVersionView;
 }) {
   const { t } = useI18n();
-  // An api from before the field answers without it.
-  const current = pending.current ?? null;
+  const { current } = pending;
   const replaces =
     current !== null && current.version_id !== pending.baseline?.version_id;
   return (

@@ -69,7 +69,6 @@
       "tests/ci-plan.paths.test.ts",
       "tests/docs-i18n-code.test.ts",
       "tests/docs-page.ts",
-      "tests/docs-reader-contract.test.ts",
       "tests/docs-self-hosting-commands.test.ts",
       "tests/docs-self-hosting-facts.test.ts",
       "tests/docs-self-hosting-urls.test.ts",

@@ -14,6 +14,7 @@ import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
+  createPostgresUsageReader,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
@@ -106,7 +107,6 @@ async function workspace() {
       type_id: type.id,
       definition: "Counts as it appears.",
       judge: "always",
-      agent_ids: null,
     },
   });
   if (rule.outcome !== "created") throw new Error(rule.outcome);
@@ -430,27 +430,57 @@ describe("a session that is not judged", () => {
 });
 
 describe("the session's judging cost", () => {
-  test("lists the finished judgments' cost and those of their calls settled from an estimate", async () => {
+  test("counts the judgments that called the judge, as the usage of its workspace does, with their cost and those of their calls settled from an estimate", async () => {
     const { workspaceId, viewer, release } = await workspace();
     const sessionId = await session(workspaceId, release);
     await turn(sessionId, 1, release, "ended");
     await pullRequest(workspaceId, sessionId);
     expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    const counts = async () => {
+      const [listed, used] = await Promise.all([
+        createPostgresAchievementJudgments(db).list(
+          workspaceId,
+          sessionId,
+          viewer,
+        ),
+        createPostgresUsageReader(db).usageAchievements(
+          { kind: "installation" },
+          {
+            period: {
+              since: new Date(Date.now() - 86_400_000),
+              until: new Date(Date.now() + 86_400_000),
+            },
+            recentLimit: 1,
+            ownerId: workspaceId,
+            viewer: { ...viewer, agentIds: [] },
+          },
+        ),
+      ]);
+      return [
+        [
+          listed?.judgment_count,
+          listed?.judge_cost_usd,
+          listed?.judge_estimated_call_count,
+        ],
+        [
+          used.judgmentCount,
+          Number(used.judgeCostUsd),
+          used.judgeEstimatedCalls,
+        ],
+      ];
+    };
+    // A rule that counts at once calls no judge.
+    expect(await counts()).toEqual([
+      [0, 0, 0],
+      [0, 0, 0],
+    ]);
     await db
       .update(schema.achievementJudgments)
       .set({ calls: 2, estimatedCalls: 1, costUsd: 0.000_25 })
       .where(eq(schema.achievementJudgments.sessionId, sessionId));
-
-    expect(
-      await createPostgresAchievementJudgments(db).list(
-        workspaceId,
-        sessionId,
-        viewer,
-      ),
-    ).toMatchObject({
-      judgment_count: 1,
-      judge_cost_usd: 0.000_25,
-      judge_estimated_call_count: 1,
-    });
+    expect(await counts()).toEqual([
+      [1, 0.000_25, 1],
+      [1, 0.000_25, 1],
+    ]);
   });
 });

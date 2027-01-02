@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  calledModel,
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationInputIdSchema,
@@ -256,6 +257,15 @@ describe("a provider's refusal of a call the platform wrote", () => {
     expect(await providerRefused(db, { connectionId: "x", model: MODEL })).toBe(
       false,
     );
+  });
+
+  test("an agent written with a family's name meets the refusal of the model its calls went out with", async () => {
+    const { call } = await sent(calledModel("haiku"));
+    await refusals().recordRefusal({ call, status: 403 });
+    expect([await stands("haiku"), await stands("sonnet")]).toEqual([
+      true,
+      false,
+    ]);
   });
 
   test("a call from before the key was replaced, or right after, says nothing of the new key; a later one does", async () => {

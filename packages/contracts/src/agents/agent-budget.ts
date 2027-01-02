@@ -41,13 +41,13 @@ const agentBudgetCostUsageSchema = z
       description:
         "Charged this month, estimates included: `billed` and `converted` together.",
     }),
-    billed: z.number().nonnegative().optional().meta({
+    billed: z.number().nonnegative().meta({
       description: "What providers bill for.",
     }),
-    converted: z.number().nonnegative().optional().meta({
+    converted: z.number().nonnegative().meta({
       description: "What nobody bills for, counted at the model's price.",
     }),
-    converted_in_workspace: z.boolean().optional().meta({
+    converted_in_workspace: z.boolean().meta({
       description:
         "Whether any agent of the workspace has `converted` this month.",
     }),
@@ -56,11 +56,11 @@ const agentBudgetCostUsageSchema = z
     }),
     agent_stopped: z.boolean().meta({
       description:
-        "Spent and reserved together reached `agent_stop_percent` of the budget: the agent's own work is refused.",
+        "The same as `stopped`. An older server stopped some work at `agent_stop_percent`.",
     }),
     stopped: z.boolean().meta({
       description:
-        "Spent and reserved together reached the budget: every call is refused.",
+        "No call goes through: the budget is spent, or no call fits in what is left of it (`short_of_percent`). False again once one does, the budget is raised or the month ends. What running calls hold does not count, as it comes back.",
     }),
   })
   .strict();
@@ -82,7 +82,7 @@ export const agentBudgetUsageSchema = z
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
       description:
-        "Where the agent's own work stops, in percent of the budget.",
+        "Where the agent's work stops, in percent of the budget: 100. Less from an older server.",
     }),
     short_of_percent: z
       .literal(AGENT_BUDGET_ALERT_LINE_VALUES)
@@ -90,7 +90,7 @@ export const agentBudgetUsageSchema = z
       .optional()
       .meta({
         description:
-          "Work has stopped under this percent of the budget, as a call this month would have cost more than is left below it: `80` is the agent's own work, `100` what people ask for too. Null when no call was, and once the budget is raised. Absent from a server older than the field.",
+          "`100` when the agent is stopped with some of the budget left: a call was refused for it, and it is too little for a turn's call on the model the agent has now too. Null otherwise. An older server also answers `80`.",
       }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",
@@ -112,6 +112,10 @@ export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
     unpriced_model: z.string().nullable().optional().meta({
       description:
         "The agent's current model when it has no price: its calls take nothing from the budget.",
+    }),
+    turn_call_usd: z.number().nonnegative().nullable().optional().meta({
+      description:
+        "What one model call of the agent's turn in a conversation holds of the budget while it runs, before what the agent's own instructions add to it: a budget that is not more than this lets none through. Null while the agent has no model or nothing prices it.",
     }),
   })
   .strict();

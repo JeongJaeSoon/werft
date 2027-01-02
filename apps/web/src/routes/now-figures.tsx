@@ -54,7 +54,6 @@ export function useNowCounts(byAgent: boolean) {
         }),
       ) as Promise<CountSessionsResponse>,
     refetchInterval: readOnceMore(30_000),
-    retry: false,
   });
 }
 

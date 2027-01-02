@@ -175,6 +175,22 @@ export async function workerLeaves(
 }
 
 /**
+ * The next launch of a session whose last worker was turned away: that one is
+ * seen gone, and the wait after it is over.
+ */
+export async function relaunchSession(
+  db: Database,
+  sessionId: string,
+): Promise<TestLaunch> {
+  await workerLeaves(db, sessionId);
+  await db
+    .update(sessions)
+    .set({ restoreRetryAt: null })
+    .where(eq(sessions.id, sessionId));
+  return launchSession(db, { sessionId });
+}
+
+/**
  * Leaves a session `stopped` and open to a resume: its execution is revoked,
  * seen gone, and the revocation lifted.
  */

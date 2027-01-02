@@ -305,8 +305,8 @@ export function useAgentStopOnSession(id: string): {
     };
   }
   if (told && agentUnread) {
-    // Read off the session, as the agent is not theirs to read. A server
-    // older than the field says neither, and the band claims neither.
+    // Read off the session, as the agent is not theirs to read. Without the
+    // field the band claims neither.
     const onAgain =
       session?.admission_state === "paused" &&
       session.emergency_stopped === false;

@@ -132,6 +132,7 @@ const STARTUP_REASONS: readonly string[] = [
   "requester_disabled",
   "runtime_retired",
   "unsupported_features",
+  "worker_outdated",
 ];
 
 /**

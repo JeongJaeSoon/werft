@@ -70,51 +70,51 @@ export function budgetPercentOf(spent: number, limit: number): number | null {
   return of === 0n ? null : Number((micros(spent) * 100n) / of);
 }
 
+/**
+ * Whether a budget above $0 may let no call through. At most the call's cost,
+ * not under it: a call that would use up the budget is refused.
+ */
+const coversNoCall = (budget: number | null, call: number | null) =>
+  budget !== null && budget > 0 && call !== null && budget <= call;
+
+/** From here the budget is called nearly used, as the home channel is told. */
+export const BUDGET_NEAR_PERCENT = 80;
+
 export const BUDGET_STATE = {
   ok: { key: "agentBudget.state.ok", status: "idle" },
-  own: { key: "agentBudget.state.own", status: "wait" },
+  near: { key: "agentBudget.state.near", status: "idle" },
   stop: { key: "agentBudget.state.stop", status: "failed" },
   zero: { key: "budgetZero.state", status: "wait" },
 } as const;
 
 /**
- * Where the month stands. The server's stop flags read the same way, on
- * spent and reserved together, and a call refused for its size stops work
- * under its line, so the words never say the agent works while its calls are
- * refused.
+ * Where the month stands. Whether the agent is stopped is the server's to
+ * say: a share of the budget alone does not tell it. An older server says a
+ * stop with some of the budget left in `short_of_percent` only.
  */
 export function budgetStateOf(
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
 ): keyof typeof BUDGET_STATE {
-  const { spent, reserved } = usage.cost_usd;
-  const percent = budgetPercentOf(spent + reserved, limit.cost_usd);
+  const percent = budgetPercentOf(usage.cost_usd.spent, limit.cost_usd);
   if (percent === null) return "zero";
-  if (percent >= 100 || usage.short_of_percent === 100) return "stop";
-  return percent >= usage.agent_stop_percent || usage.short_of_percent === 80
-    ? "own"
-    : "ok";
+  if (usage.cost_usd.stopped || usage.short_of_percent === 100) return "stop";
+  return percent >= BUDGET_NEAR_PERCENT ? "near" : "ok";
 }
 
-/**
- * Why work has stopped where what was spent does not show it: running calls
- * hold the rest, or one call needs more than is left. Null otherwise.
- */
+/** Why work has stopped where what was spent does not show it, else null. */
 export function budgetStopWhy(
   t: Translate,
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
 ): string | null {
-  const state = budgetStateOf(limit, usage);
-  if (state !== "own" && state !== "stop") return null;
-  const line = state === "stop" ? 100 : usage.agent_stop_percent;
-  const { spent, reserved } = usage.cost_usd;
-  if ((budgetPercentOf(spent, limit.cost_usd) ?? 0) >= line) return null;
-  if ((budgetPercentOf(spent + reserved, limit.cost_usd) ?? 0) >= line) {
-    return t("agentBudget.why.held", { percent: line });
-  }
+  if (budgetStateOf(limit, usage) !== "stop") return null;
+  if ((budgetPercentOf(usage.cost_usd.spent, limit.cost_usd) ?? 0) >= 100)
+    return null;
   return t(
-    state === "stop" ? "agentBudget.why.shortStop" : "agentBudget.why.shortOwn",
+    usage.short_of_percent === 100
+      ? "agentBudget.why.shortStop"
+      : "agentBudget.why.held",
   );
 }
 
@@ -130,7 +130,6 @@ export const agentBudgetQuery = (client: ApiClient, agentId: string) => ({
         params: { path: { id: agentId } },
       }),
     ),
-  retry: false as const,
 });
 
 export function useAgentBudget(agentId: string) {
@@ -180,7 +179,7 @@ function Spent({
             value={spent}
             max={limit}
             label={t("agentBudget.spent.meter")}
-            tone={percent >= usage.agent_stop_percent ? "caution" : undefined}
+            tone={percent >= BUDGET_NEAR_PERCENT ? "caution" : undefined}
           />
           <Text as="span" variant="meta" className="tabular-nums">
             {`${percent}%`}
@@ -196,21 +195,20 @@ function Spent({
 
 /**
  * Whether the workspace has converted cost this month, this agent's or
- * another's. An API older than the field tells only this agent's.
+ * another's.
  */
-export const splitsSpend = ({
-  cost_usd: { converted = 0, converted_in_workspace },
-}: AgentBudgetUsage) => converted_in_workspace ?? converted > 0;
+export const splitsSpend = ({ cost_usd }: AgentBudgetUsage) =>
+  cost_usd.converted_in_workspace;
 
 /** What billed and unbilled calls took apart, $0 included. */
 function SpendSplit({ usage }: { readonly usage: AgentBudgetUsage }) {
   const { t, locale } = useI18n();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
-  const { spent, billed, converted = 0 } = usage.cost_usd;
+  const { billed, converted } = usage.cost_usd;
   if (!splitsSpend(usage)) return null;
   return (
     <Text as="span" variant="meta" className="tabular-nums">
-      {`${t("budgetSpend.billed")} ${usd(billed ?? spent - converted)} · ${t("budgetSpend.converted")} ${usd(converted)}`}
+      {`${t("budgetSpend.billed")} ${usd(billed)} · ${t("budgetSpend.converted")} ${usd(converted)}`}
     </Text>
   );
 }
@@ -323,11 +321,17 @@ export function AgentBudget({
   }
 
   const { limit, revision, usage, unpriced_model: unpriced } = read.data;
+  const call = read.data.turn_call_usd ?? null;
+  const small = sets && coversNoCall(limit.cost_usd, call);
   const standing = budgetStateOf(limit, usage);
   const state = BUDGET_STATE[standing];
   const why = budgetStopWhy(t, limit, usage);
   const { spent, reserved } = usage.cost_usd;
   const percent = budgetPercentOf(spent, limit.cost_usd);
+  const period = t("agentBudget.spent.period", {
+    ...periodOf(usage.period_start, locale),
+    zone: usage.time_zone,
+  });
 
   return (
     <SettingsSection title={title} description={about}>
@@ -346,14 +350,23 @@ export function AgentBudget({
               </Text>
             )
           }
-          description={t("agentBudget.spent.period", {
-            ...periodOf(usage.period_start, locale),
-            zone: usage.time_zone,
-          })}
+          // Why it stopped is read without opening anything.
+          description={
+            why === null
+              ? period
+              : usage.short_of_percent === 100
+                ? why
+                : t("agentBudget.why.held.row")
+          }
           details={
             why !== null || splitsSpend(usage) || reserved !== 0 ? (
               <>
-                {why === null ? null : <div>{why}</div>}
+                {why === null ? null : (
+                  <>
+                    {usage.short_of_percent === 100 ? null : <div>{why}</div>}
+                    <div>{period}</div>
+                  </>
+                )}
                 <SpendSplit usage={usage} />
                 {reserved === 0 ? null : (
                   <div>
@@ -375,7 +388,11 @@ export function AgentBudget({
         />
         <SettingRow
           title={t("agentBudget.amount")}
-          description={t("agentBudget.amount.hint")}
+          description={
+            small
+              ? t("agentBudget.amount.small", { amount: usd(call ?? 0) })
+              : t("agentBudget.amount.hint")
+          }
           status={usd(limit.cost_usd)}
           locked={withheld}
           opensAll
@@ -414,7 +431,7 @@ export function AgentBudget({
       </RowList>
       {about === undefined ? (
         <Text as="p" variant="meta">
-          {t("agentBudget.note", { percent: usage.agent_stop_percent })}
+          {t("agentBudget.note")}
         </Text>
       ) : null}
       {splitsSpend(usage) ? (
@@ -427,6 +444,7 @@ export function AgentBudget({
           agent={agent}
           opener={opener}
           saved={limit.cost_usd}
+          call={call}
           revision={revision}
           onSaved={(text) => setOutcome({ kind: "notice", text })}
           onClose={() => setOpener(null)}
@@ -441,6 +459,7 @@ function AmountDialog({
   agent,
   opener,
   saved,
+  call,
   revision,
   onSaved,
   onClose,
@@ -448,11 +467,14 @@ function AmountDialog({
   readonly agent: Pick<Agent, "id" | "name">;
   readonly opener: HTMLElement;
   readonly saved: number;
+  /** The most one call may cost; null when that is not known. */
+  readonly call: number | null;
   readonly revision: string | null;
   readonly onSaved: (text: string) => void;
   readonly onClose: () => void;
 }) {
   const { t, locale } = useI18n();
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
@@ -578,6 +600,12 @@ function AmountDialog({
                 })
               : undefined}
           </FieldError>
+          {/* Mounted before it speaks, or a screen reader misses it. */}
+          <Text as="p" variant="sub" role="status" className="empty:hidden">
+            {coversNoCall(next, call)
+              ? t("agentBudget.amount.small", { amount: usd(call ?? 0) })
+              : null}
+          </Text>
         </div>
       </FormDialog>
       <ToZeroDialog

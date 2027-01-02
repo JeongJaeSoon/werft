@@ -719,26 +719,20 @@ describe("holding a call on a budget account beside its session", () => {
       return { who, budget };
     }
 
-    test("an open of root kind none is refused; a key's gets in", async () => {
-      const none = await agentAt90("none");
-      expect(
-        await ledgerOf().open({
-          exchangeId: crypto.randomUUID(),
-          ...none.who,
-          reserve: RESERVE,
-          budget: none.budget,
-        }),
-      ).toMatchObject({ outcome: "budget_exceeded", by: "account" });
-      const key = await agentAt90("key");
-      expect(
-        await ledgerOf().open({
-          exchangeId: crypto.randomUUID(),
-          ...key.who,
-          reserve: RESERVE,
-          budget: key.budget,
-        }),
-      ).toEqual({ outcome: "created" });
-    });
+    test.each(["none", "key"] as const)(
+      "an open of root kind %s gets in",
+      async (rootKind) => {
+        const { who, budget } = await agentAt90(rootKind);
+        expect(
+          await ledgerOf().open({
+            exchangeId: crypto.randomUUID(),
+            ...who,
+            reserve: RESERVE,
+            budget,
+          }),
+        ).toEqual({ outcome: "created" });
+      },
+    );
   });
 
   test("an open with no account holds nothing on any account, as before accounts", async () => {

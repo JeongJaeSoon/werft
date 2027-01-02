@@ -230,9 +230,9 @@ export const listGitHubRepositoriesResponseSchema = z
           /** Agents with GitHub on whose settings now name it. */
           agent_count: z.number().int().min(0),
           /** The agents `agent_count` counts, by name. */
-          agents: z.array(usingAgentSchema).optional(),
-          /** When the last session that attached it was created. */
-          last_used_at: timestampSchema.nullable().optional(),
+          agents: z.array(usingAgentSchema),
+          /** When the last session that attached it was created; null for none. */
+          last_used_at: timestampSchema.nullable(),
           /**
            * The connection pinned per role; null when none is, or when the
            * pinned one was removed (the gate then refuses the role's work).

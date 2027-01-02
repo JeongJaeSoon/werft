@@ -124,9 +124,9 @@ export const auditReadResponseSchema = z
           description:
             "The text the agent wrote in the turn, without what its subagents wrote. It includes text from failed attempts and text written after the turn ended, so it can differ from the reply people received. It stays when `audit_slack_text_hidden` is on, and when Slack deleted the instruction. Null when there is none, when the events were moved to the archive, and from a server before the field.",
         }),
-        answer_archived: z.boolean().optional().meta({
+        answer_archived: z.boolean().meta({
           description:
-            "True when the turn's events were moved to the archive, so `answer` cannot be read here. Absent from a server before the field.",
+            "True when the turn's events were moved to the archive, so `answer` cannot be read here.",
         }),
         tools: z
           .array(
@@ -135,10 +135,9 @@ export const auditReadResponseSchema = z
               count: z.number().int().positive(),
             }),
           )
-          .default([])
           .meta({
             description:
-              "The tools the turn called and how often, from the tool call audit. `POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls` reads their inputs and results. Empty for a turn without calls, and from a server before the field.",
+              "The tools the turn called and how often, from the tool call audit. `POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls` reads their inputs and results. Empty for a turn without calls.",
           }),
       }),
     ),

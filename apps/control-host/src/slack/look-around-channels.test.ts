@@ -88,9 +88,10 @@ function wiring(
     budgets: {
       get: async () =>
         ({
+          // Nearly used up, which stops nothing by itself.
           limit: { costUsd: 100 },
           usage: {
-            costUsd: { agentStopped: options.budgetStopped === true },
+            costUsd: { spent: 90, stopped: options.budgetStopped === true },
           },
         }) as never,
     },
@@ -142,7 +143,7 @@ describe("how the Slack role's pass writes the turn that reads one channel", () 
     expect(by.leaseBy.getTime()).toBe(CREATED_AT + LOOK_AROUND_CHANNEL_OPEN_MS);
   });
 
-  test("an agent with no release this build can run, or a budget that stopped its own work, waits with no turn written", async () => {
+  test("an agent with no release this build can run, or a budget that stopped it, waits with no turn written", async () => {
     for (const options of [
       { release: null },
       { release: { ...release(), connection_id: "a-gone-connection" } },

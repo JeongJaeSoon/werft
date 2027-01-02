@@ -390,6 +390,12 @@ export type UsageConversationCostRecord = {
     personUsd: string;
     agentUsd: string;
   };
+  /** The calls nothing prices, whose cost none of the amounts holds. */
+  unknownPriceCalls: {
+    callCount: number;
+    byClass: { judgment: number; turn: number; summary: number; other: number };
+    byRequester: { person: number; agent: number };
+  };
 };
 
 /** One requester's person-started calls; figures as above. */

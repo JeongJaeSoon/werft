@@ -59,7 +59,6 @@ const ALL_ON: GitHubCeiling = {
   workflows: true,
   actions: true,
   checks: true,
-  issues: true,
   review: true,
   merge: true,
 };
@@ -1659,7 +1658,6 @@ describe("merge", () => {
       workflows: true,
       actions: true,
       checks: true,
-      issues: true,
       review: true,
     });
     for (const [github, ceiling, offIn] of [

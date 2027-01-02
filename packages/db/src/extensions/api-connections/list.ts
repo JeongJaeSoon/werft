@@ -16,6 +16,7 @@ import {
   users,
 } from "../../schema.ts";
 import { envNameUnusable } from "./api-connections.ts";
+import { apiConnectionColumns } from "./live-columns.ts";
 import {
   type CredentialRoutes,
   judgeAddresses,
@@ -33,7 +34,7 @@ async function summaries(
   presentTeamOnly = false,
 ) {
   const connections = await db
-    .select()
+    .select(apiConnectionColumns)
     .from(apiConnections)
     .where(
       and(

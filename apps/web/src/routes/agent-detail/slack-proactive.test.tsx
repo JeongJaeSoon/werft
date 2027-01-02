@@ -58,7 +58,6 @@ const channel = (channelId: string, over: Partial<Binding> = {}): Binding => ({
   report_mode: null,
   ceiling: CEILING,
   home: false,
-  memory_write_policy: "deny",
   status: "ready",
   muted: false,
   revision: 0,

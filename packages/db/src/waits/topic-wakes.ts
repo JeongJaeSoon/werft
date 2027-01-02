@@ -323,7 +323,7 @@ export function createPostgresThreadWaitWakes(
       now,
       expiresAt: wait.expiresAt,
       place: "open",
-      budgetTakesAgentWork: input.block !== "budget_refused",
+      budgetTakesWork: input.block !== "budget_refused",
       refusedBy: refused ? "budget" : null,
       failureShapes,
       turnsFailed: wokenTurnsFailed(counted),
