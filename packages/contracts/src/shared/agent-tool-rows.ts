@@ -40,6 +40,10 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "no_permission",
     "Nothing was done: the person who asked has not linked their Werft account, so what they may do is not known.",
   ),
+  ANSWER_EXPECTED: fixable(
+    "werft_rule",
+    "Nothing was decided: a person wrote to you and waits, and this call would leave them with no answer. What you wrote outside a decision tool reached nobody. If their message asks for anything, call reply with the whole answer in `body`, or the tool that does what they ask. Only when it asks for nothing, such as a thanks, call no_reply again with the real reason in `reason`.",
+  ),
   AUDIENCE_UNCONFIRMED: later(
     "service_no_answer",
     "Nothing was done: whether people from outside can see the channel could not be checked just now.",
