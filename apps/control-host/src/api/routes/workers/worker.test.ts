@@ -552,14 +552,14 @@ describe("/internal/worker", () => {
 
   test("a session reads which of its own repositories are private, and none where GitHub is not connected", async () => {
     const { binding } = await claimed((await seedSession()).session_id);
-    const ask = (at: typeof app) =>
+    const ask = (at: typeof app, more: object = {}) =>
       at.request("/internal/worker/private-repositories", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${binding.session_credential}`,
         },
-        body: JSON.stringify(scope(binding)),
+        body: JSON.stringify({ ...scope(binding), ...more }),
       });
     const connected = createApiApp({
       registerInternalRoutes: (router) =>
@@ -570,9 +570,12 @@ describe("/internal/worker", () => {
             catalog: { connections: {}, repositories: {} },
             checkpoints: acceptAllCheckpoints,
             github: {
-              privateRepositories: async (sessionId: string) => ({
+              privateRepositories: async (
+                sessionId: string,
+                options?: { toAttach?: boolean },
+              ) => ({
                 names: [`github.com/acme/${sessionId}`],
-                every: false,
+                every: options?.toAttach === true,
               }),
             } as unknown as GitHubGate,
             options: {
@@ -583,10 +586,19 @@ describe("/internal/worker", () => {
           }),
         ),
     });
-    expect(await (await ask(connected)).json()).toEqual({
-      repositories: [`github.com/acme/${binding.session_id}`],
-    });
+    const repositories = [`github.com/acme/${binding.session_id}`];
+    // An older worker refuses an answer with a key it does not know.
+    expect(await (await ask(connected)).json()).toEqual({ repositories });
     expect(await (await ask(app)).json()).toEqual({ repositories: [] });
+    const every = { every: true };
+    expect(await (await ask(connected, every)).json()).toEqual({
+      repositories,
+      every: true,
+    });
+    expect(await (await ask(app, every)).json()).toEqual({
+      repositories: [],
+      every: false,
+    });
   });
 
   test("a session reads the allow rules written for it, as written, and none where nothing keeps them", async () => {
@@ -1861,6 +1873,69 @@ describe("/internal/worker over storage that fails a query", () => {
         },
       })),
     );
+  });
+
+  test("says that it is this server's own disk that is full, and counts it", async () => {
+    const full = async (): Promise<never> => {
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), {
+        code: "ENOSPC",
+      });
+    };
+    const sink = new MemoryLogSink();
+    const fullApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: full,
+              getRestorePlan: full,
+              protectedCommits: full,
+            },
+            options: {
+              sessionBudget: { costUsd: 1_000, tokens: null },
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+
+    const answer = await fullApp.request("/internal/worker/protected-commits", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+      },
+      body: JSON.stringify(scope(binding)),
+    });
+
+    expect(answer.status).toBe(503);
+    expect(
+      apiErrorResponseSchema.parse(await answer.json()).error,
+    ).toMatchObject({
+      message:
+        "The server's disk is full: Checkpoint storage could not be read",
+      retryable: true,
+    });
+    expect(
+      sink.records.filter(
+        (record) => record.fields?.metric === "local_disk_full_total",
+      ),
+    ).toMatchObject([
+      {
+        level: "warn",
+        fields: {
+          value: 1,
+          route_template: "/internal/worker/protected-commits",
+        },
+      },
+    ]);
   });
 });
 

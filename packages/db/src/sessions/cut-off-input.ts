@@ -30,6 +30,7 @@ import {
   turns,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { unsavedAnswer } from "./answered-cut-turn.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
 import { contextCoverage } from "./context-gap.ts";
 import {
@@ -231,6 +232,22 @@ const LOOK_OUTSIDE_FIRST =
 export const DENIED_TRACE_LINE = `The request before this one was stopped when a call of it was refused. Do not take it up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} It was:`;
 export const DENIED_TRACES_LINE = `The requests before this one were stopped when a call was refused. Do not take them up again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} They were, oldest first:`;
 
+const ANSWERED = (one: boolean) =>
+  one
+    ? "The request before this one was done and answered"
+    : "The requests before this one were done and answered";
+
+const NOT_KEPT =
+  "but the work behind the answer could not be saved: you have no memory of it, and files it changed or named may be gone.";
+
+/** Before the input of a turn that was cut off once its last answer was
+ * given, and of several handed to it: there to be known, its answer after it. */
+export const ANSWERED_INPUT_LINE = `${ANSWERED(true)}, ${NOT_KEPT} Do not run it again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} It was:`;
+export const ANSWERED_INPUTS_LINE = `${ANSWERED(false)}, ${NOT_KEPT} Do not run them again unless the new request asks for it; then ${LOOK_OUTSIDE_FIRST} They were, oldest first:`;
+
+/** Between such a request and the answer the person was given. */
+export const ANSWER_GIVEN_LINE = "The answer that was given:";
+
 /** Before the input of a cut-off turn a person asked to go on with, as it may
  * have done something outside. */
 export const CONTINUED_TRACE_LINE =
@@ -330,7 +347,7 @@ export async function deliveredTurnInput(
   );
   const first = record ?? input.turn;
   const behind = await readCutOffBehind(tx, input.turn.sessionId, first);
-  const { given, edited, linesOf } = await inputsPutFirst(
+  const { given, edited, linesOf, answers } = await inputsPutFirst(
     tx,
     input,
     behind,
@@ -368,7 +385,8 @@ export async function deliveredTurnInput(
     const text = await requestOf(tx, turn, sequence, workspaceId, sources);
     if (text === null) continue;
     const lines = linesOf.get(sequence) ?? CUT_TRACE_LINES;
-    leftTrace.push({ sequence, text, lines });
+    const answered = withAnswer(text, answers.get(sequence));
+    leftTrace.push({ sequence, text: answered, lines });
   }
   const quoted = unsaved?.quotes === true || leftTrace.length > 0;
   const continuesTrace =
@@ -439,6 +457,12 @@ type InputLines = readonly [string, string];
 type GivenInput = { sequence: number; text: string; lines: InputLines };
 
 const CUT_TRACE_LINES: InputLines = [LEFT_TRACE_LINE, LEFT_TRACES_LINE];
+const ANSWERED_LINES: InputLines = [ANSWERED_INPUT_LINE, ANSWERED_INPUTS_LINE];
+
+const withAnswer = (request: string, answer: string | undefined) =>
+  answer === undefined
+    ? request
+    : [request, ANSWER_GIVEN_LINE, answer].join("\n\n");
 
 /** The lines of a turn an engine was given, by what stopped it. */
 function linesFor(by: StoppedBy, outside: boolean): InputLines {
@@ -474,8 +498,9 @@ function quotedUnder(given: readonly GivenInput[]): string[] {
  * as each can be read now: one deleted since is left out, and of one edited
  * since the engine is told so. What was handed to a turn that was then stopped
  * was stopped with it, whatever became of that turn's own words. One an engine
- * was never given says so until a turn after it had it. `linesOf` has what is
- * said of each turn behind.
+ * was never given says so until a turn after it had it. What was handed to a
+ * turn that answered was answered with it. `linesOf` has what is said of each
+ * turn behind, `answers` the answer of each that gave one.
  */
 async function inputsPutFirst(
   tx: Database,
@@ -486,9 +511,11 @@ async function inputsPutFirst(
   given: GivenInput[];
   edited: boolean;
   linesOf: ReadonlyMap<number, InputLines>;
+  answers: ReadonlyMap<number, string>;
 }> {
   const given: GivenInput[] = [];
   const linesOf = new Map<number, InputLines>();
+  const answers = new Map<number, string>();
   let edited = false;
   let stoppedBy: StoppedBy = null;
   let handedOut = false;
@@ -502,12 +529,16 @@ async function inputsPutFirst(
         ? await turnStoppedBy(tx, at)
         : unstarted.stoppedBy) ?? stoppedBy;
     handedOut ||= unstarted === null;
+    const answer = unstarted === null ? await unsavedAnswer(tx, at) : null;
+    if (answer !== null) answers.set(sequence, answer);
     const lines =
-      unstarted === null
-        ? linesFor(stoppedBy, traced)
-        : handedOut
-          ? linesFor(stoppedBy ?? "stopped", traced)
-          : unstartedInputLines(unstarted.why);
+      answers.size > 0
+        ? ANSWERED_LINES
+        : unstarted === null
+          ? linesFor(stoppedBy, traced)
+          : handedOut
+            ? linesFor(stoppedBy ?? "stopped", traced)
+            : unstartedInputLines(unstarted.why);
     linesOf.set(sequence, lines);
     if (skipped !== null || traced) continue;
     const [cut] = await tx
@@ -532,10 +563,12 @@ async function inputsPutFirst(
     // Deleted or edited since it was first handed out: what was given then
     // stays given, but it is not given again.
     const read = await readCutOff(tx, cut, workspaceId, sources);
-    if ("text" in read) given.push({ sequence, text: read.text, lines });
-    else if (read.skip === "edited_source") edited = true;
+    if ("text" in read) {
+      const text = withAnswer(read.text, answer ?? undefined);
+      given.push({ sequence, text, lines });
+    } else if (read.skip === "edited_source") edited = true;
   }
-  return { given: given.reverse(), edited, linesOf };
+  return { given: given.reverse(), edited, linesOf, answers };
 }
 
 /** The work a session goes on without: what comes after the turn `after` that

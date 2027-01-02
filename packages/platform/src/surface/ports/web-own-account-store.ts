@@ -37,7 +37,7 @@ export type WebAccountAskChosen = {
    * deleted.
    */
   words: { text: string; earlier: string[] } | null;
-  /** They may read the session still, and it takes work. */
+  /** They may write in the session still, and it takes work. */
   stands: boolean;
   waitedMs: number;
   /** Their own session for this one, once there is one. */

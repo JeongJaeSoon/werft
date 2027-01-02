@@ -6,6 +6,7 @@ import {
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_LIMIT_MS,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   CONVERSATION_TURN_TEXT_MAX,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
@@ -680,7 +681,12 @@ export function createConversationTurnRunner(deps: {
             if (engineWord === "error_max_turns") {
               return failed("model_call_limit");
             }
-            return failed("engine_failed", engineWord);
+            return failed(
+              "engine_failed",
+              event.turn.failure?.outputBlocked
+                ? CONVERSATION_TURN_OUTPUT_BLOCKED
+                : engineWord,
+            );
           }
           if (cut !== null) return failed("engine_failed");
           // The one decision the control host accepted and recorded, reported for its log.

@@ -185,6 +185,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   pausedForInput: boolean;
   /** How many of its requests were refused, as no one could answer them. */
   unansweredCalls: number;
+  /** It ended with its answer, and the work of its last turn was not saved. */
+  answerNotSaved: boolean;
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares

@@ -50,6 +50,7 @@ import {
   markTaken,
   moveHandoff,
   uncheckedAnswerOf,
+  unsavedResult,
 } from "./handoff-rows.ts";
 
 // What the receivers wrote back, as the giver is told of it: once for each,
@@ -313,6 +314,7 @@ function backOf({
     cutOff,
     denied,
     unchecked: uncheckedAnswerOf(handoff),
+    unsaved: unsavedResult(word),
     text,
     // A word not told says nothing of the post it came from.
     sources: text === null ? null : word?.sources,

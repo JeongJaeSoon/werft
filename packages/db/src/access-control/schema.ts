@@ -1168,6 +1168,8 @@ export const sessionShareTargets = pgTable(
     sessionId: uuid("session_id").notNull(),
     userId: uuid("user_id"),
     teamId: uuid("team_id"),
+    // Chosen by whoever shared it: they read the session and do nothing in it.
+    viewOnly: boolean("view_only").notNull().default(false),
     addedBy: uuid("added_by").references(() => users.id),
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()

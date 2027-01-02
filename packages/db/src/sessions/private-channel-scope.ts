@@ -98,6 +98,19 @@ export async function lockSessionsOf(
   return new Set(rows.map((row) => row.id));
 }
 
+/**
+ * Locks a session whose thread is about to be written, as strongly as a change
+ * of its share does: a line of the session, holding its thread, keys to it.
+ */
+export async function lockSessionBeforeLink(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  await tx.execute(
+    sql`SELECT id FROM sessions WHERE id = ${sessionId}::uuid FOR NO KEY UPDATE`,
+  );
+}
+
 /** The sessions, aliased `s`, `guard` holds of, each once, in id order. */
 export async function sessionScopes(
   db: Database,

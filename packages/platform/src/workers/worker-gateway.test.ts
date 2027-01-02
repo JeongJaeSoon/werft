@@ -2554,7 +2554,7 @@ describe("WorkerGateway", () => {
         {
           execution_id: "e",
           execution_generation: 1,
-          credential: { kind: "workload_identity", job_uid: "j" },
+          credential: { kind: "workload_identity", launch: "0".repeat(64) },
         },
       ),
     ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });

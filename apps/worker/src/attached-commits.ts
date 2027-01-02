@@ -289,6 +289,7 @@ export async function basesToFetch(
     own: still(light ? ownCommits(light) : []),
     remotes: first && ([first, ...more] as const),
     // Not before `attachMoved`, which has the claim name what it attached.
+    // Whole, as the clone they are fetched into is.
     left: () =>
       bases
         .map(({ access, commits }) => ({ access, commits: still(commits) }))
@@ -303,13 +304,14 @@ export async function basesToFetch(
  */
 function withClaimed(
   { workspace }: Claimed,
-  { access, commits }: RemoteBase,
+  { access, commits, contentsOnDemand }: RemoteBase,
 ): RemoteBase {
   const commit = workspace.additional_repositories?.find(
     ({ id }) => id === access.attachedId,
   )?.commit;
   return {
     access,
+    contentsOnDemand,
     commits: [...new Set([...commits, ...(commit ? [commit] : [])])],
   };
 }

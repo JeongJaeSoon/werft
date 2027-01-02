@@ -63,6 +63,7 @@ export async function requestSeatHandovers(
   let waiting: WaitingSession[] = [];
   let owners: SchedulerDemand["owners"] = [];
   let warm = 0;
+  let handedOverLeft = 0;
   lock.throwIfAborted();
   // With nobody in line that asks, no worker is asked, and the asks still
   // standing are taken back, as an empty line has it: the line is not read on.
@@ -75,6 +76,7 @@ export async function requestSeatHandovers(
       waiting,
       owners,
       warm = 0,
+      handedOverLeft = 0,
     } = await store.inspectDemand({
       limit: returning + could,
       longWork: { turnSec: line.long.longTurnSec },
@@ -91,7 +93,9 @@ export async function requestSeatHandovers(
       ownerSharePercent: line.ownerSharePercent,
       free: line.free,
       returning,
-      warm: Math.min(warm, takeWarm.length),
+      // A slot handed over and not taken yet is a waiting person's as a warm
+      // seat is: the next pass gives it, and nobody is asked for them twice.
+      warm: Math.min(warm, takeWarm.length) + handedOverLeft,
       owners,
       waiting,
       idleMs: idleSec * 1_000,

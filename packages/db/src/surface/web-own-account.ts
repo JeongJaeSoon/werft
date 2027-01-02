@@ -14,6 +14,7 @@ import {
   behindPrivateChannel,
   createPostgresSessionShareStore,
   sessionShownToPerson,
+  sessionsOnlyViewedBy,
 } from "../access-control/index.ts";
 import {
   conversationChannelOf,
@@ -212,6 +213,11 @@ export const stillReads = (db: Database, sessionId: SQL, userId: SQL) =>
     presentIn: () => sql`true`,
   });
 
+/** Whether the session is one the person reads and writes nothing in. */
+const onlyViews = async (db: Database, sessionId: string, userId: string) =>
+  (await sessionsOnlyViewedBy(db, [sessionId], { userId, apiKeyId: null }))
+    .size > 0;
+
 const askSession = expression(sql`a.session_id`);
 const askWork = expression(sql`coalesce(t.asked_sequence, t.sequence)`);
 
@@ -362,6 +368,7 @@ export function createPostgresWebOwnAccountStore(
           readers?.others === true &&
           server !== undefined &&
           takesOwnAccount(server) &&
+          !(await onlyViews(db, due.sessionId, due.requesterUserId)) &&
           !(await workspaceMcpTurnedOff(db, due)),
         connected: account?.state === "active",
         chosen: (turn?.chosen ?? null) as AccountAskStanding["chosen"],
@@ -390,6 +397,7 @@ export function createPostgresWebOwnAccountStore(
     async chosen(id) {
       const [row] = rowsOf<
         Omit<WebAccountAskChosen, "words" | "webSessionId"> & {
+          sessionId: string;
           choice: string;
           auth: unknown;
           text: string | null;
@@ -398,7 +406,8 @@ export function createPostgresWebOwnAccountStore(
       >(
         await db.execute(sql`
           SELECT a.id, a.workspace_id AS "workspaceId",
-            a.agent_id AS "agentId", a.chosen AS choice,
+            a.agent_id AS "agentId", a.session_id AS "sessionId",
+            a.chosen AS choice,
             a.requester_user_id AS "requesterUserId",
             (SELECT ag.active_release_id FROM agents ag
               WHERE ag.id = a.agent_id) AS "releaseId",
@@ -425,11 +434,14 @@ export function createPostgresWebOwnAccountStore(
             AND a.carried_out_at IS NULL`),
       );
       if (row === undefined) return null;
-      const { choice, auth, text, earlier, ...ask } = row;
+      const { sessionId, choice, auth, text, earlier, ...ask } = row;
       const from = requesterAuthSchema.safeParse(auth).data;
       return {
         ...ask,
-        stands: ask.stands && choice !== "decline",
+        stands:
+          ask.stands &&
+          choice !== "decline" &&
+          !(await onlyViews(db, sessionId, ask.requesterUserId)),
         webSessionId:
           from?.method === "web_session" ? from.web_session_id : null,
         words: text === null ? null : { text, earlier },
@@ -517,7 +529,7 @@ export function createPostgresWebOwnAccountStore(
 /**
  * The session `sessionId` posts to on the web: the one it does its person's
  * own work for, under the question it was last given. None once the person may
- * not read that session, or when its last question came up in Slack, whose
+ * not write in that session, or when its last question came up in Slack, whose
  * answer goes to the thread alone.
  */
 export async function ownWorkOf(db: Database, sessionId: string) {
@@ -547,7 +559,12 @@ export async function ownWorkOf(db: Database, sessionId: string) {
       WHERE w.session_id = ${sessionId}::uuid
         AND ${stillReads(db, sql`w.of_session_id`, sql`w.requester_user_id`)}`),
   );
-  if (row === undefined) return null;
+  if (
+    row === undefined ||
+    (await onlyViews(db, row.ofSessionId, row.requesterUserId))
+  ) {
+    return null;
+  }
   return { ...row, attachedAt: new Date(row.attachedAt) };
 }
 
@@ -576,7 +593,10 @@ export async function attachOwnWork(
         AND ${stillReads(tx, sql`a.session_id`, sql`a.requester_user_id`)}
       FOR UPDATE OF a`),
   );
-  if (ask === undefined) {
+  if (
+    ask === undefined ||
+    (await onlyViews(tx, ask.sessionId, ask.requesterUserId))
+  ) {
     throw new Error(`Account question ${askId} opens no session`);
   }
   const { sessionId, ...own } = ask;

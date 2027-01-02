@@ -432,9 +432,8 @@ export const attempts = pgTable(
     // the model for the same reason. Not a foreign key: the ALTER would lock
     // agent_releases too. Null on an attempt from before it was recorded.
     agentReleaseId: text("agent_release_id"),
-    // The agent's `builtin_tools` as its claim handed them: its worker keeps
-    // them to the end, and goes before a turn once the agent's are others.
-    // Null for a claim made before the column, which handed none.
+    // The agent's `builtin_tools` as its claim handed them: its worker goes
+    // before a turn once they are others. Null when the claim handed none.
     builtinTools:
       jsonb("builtin_tools").$type<Partial<BuiltinToolPermissions>>(),
     // When this attempt was handed its agent's memory folder to lay out, an
@@ -473,6 +472,9 @@ export const attempts = pgTable(
     relaunchRequestedAt: timestamp("relaunch_requested_at", {
       withTimezone: true,
     }),
+    // Since when this attempt's restore is long at fetching history from the
+    // session's repositories (history-fetch.ts). Null while it is not.
+    historyFetchSince: timestamp("history_fetch_since", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

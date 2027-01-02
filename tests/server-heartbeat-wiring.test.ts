@@ -417,8 +417,8 @@ describe("the api's heartbeat connections", () => {
       turnBeatFailures(
         swapped(
           assembledSource(SERVER),
-          "    heartbeatDb,\n    conversationTurnNotifier,\n  } = parts;",
-          "    db: heartbeatDb,\n    conversationTurnNotifier,\n  } = parts;",
+          "    heartbeatDb,\n    conversationTurnNotifier,\n    consoleOrigin,\n",
+          "    db: heartbeatDb,\n    conversationTurnNotifier,\n    consoleOrigin,\n",
         ),
       ),
     ).toEqual(["heartbeatDb not the one apiDatabases returns"]);

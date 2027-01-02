@@ -216,9 +216,16 @@ export function handoffEndWords(
     cutOff,
     denied,
     unchecked,
-  }: Pick<HandoffBack, "endReason" | "cutOff" | "denied" | "unchecked">,
+    unsaved,
+  }: Pick<
+    HandoffBack,
+    "endReason" | "cutOff" | "denied" | "unchecked" | "unsaved"
+  >,
   named = true,
 ): string {
+  if (unsaved === true) {
+    return "It gave its answer, but its work could not be saved: files it made or changed may be gone. Say so to the person, with the answer if it is told here.";
+  }
   if (unchecked !== undefined) {
     return `It answered, but its answer could not be checked for secrets in time, so nothing of it is told here. ${named ? `The answer stands in its session, ${unchecked.sessionId}, for people who may open that` : "People who may open its session can read it there"}: say so, and do not hand the same work on again unless the person asks for it.`;
   }

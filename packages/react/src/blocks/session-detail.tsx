@@ -640,6 +640,7 @@ export function SessionDetail({
     renderError(pending.error, () => void pending.refetch())
   ) : null;
   const standing = <SessionStanding session={detail} hostState={hostState} />;
+  const again = goesOnFrom?.answer_not_saved === true;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
   ) =>
@@ -648,6 +649,7 @@ export function SessionDetail({
         {...shown}
         sessionId={id}
         turnId={goesOnFrom.turn_id}
+        again={again}
         unavailable={unavailable}
         refusal={refusal}
       />
@@ -1152,7 +1154,13 @@ export function SessionDetail({
             continued={watched.continued}
             cutOffAction={(step) =>
               step.turn.turn_id === goesOnFrom?.turn_id
-                ? continueTurn({ label: t("session.steps.continue") })
+                ? continueTurn({
+                    label: t(
+                      again
+                        ? "session.steps.runAgain"
+                        : "session.steps.continue",
+                    ),
+                  })
                 : null
             }
             leftBehind={(turnId) =>

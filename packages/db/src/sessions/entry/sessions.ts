@@ -32,6 +32,7 @@ export { CREATE_SESSION, SESSIONS_RESOURCE } from "../postgres-unit-of-work.ts";
 export {
   fillEmptyParents,
   isChosen,
+  lockSessionBeforeLink,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
@@ -173,8 +174,10 @@ export {
 } from "../unconfirmed-authors.ts";
 export {
   lastTurnStatus,
+  personRoutineAnswerNotSaved,
   personRoutineBudgetRefused,
   personRoutineTurnStatuses,
+  routineAnswerNotSaved,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "../usage-record.ts";

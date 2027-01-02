@@ -31,7 +31,11 @@ export function SessionStanding({
       ? t(`sessions.reason.${reason}`)
       : state === "queued" && unisolated
         ? t("sessions.isolationWait")
-        : undefined;
+        : // The worker says so only once it has lasted.
+          (state === "queued" || state === "resuming") &&
+            session.wait_reason === "fetching_history"
+          ? t("sessions.historyFetch")
+          : undefined;
   return (
     <SessionStatusLabel
       state={state}

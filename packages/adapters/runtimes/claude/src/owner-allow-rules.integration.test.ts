@@ -66,6 +66,7 @@ const ATTACHMENTS = "attachments";
 async function session(options: {
   turns: Call[][];
   allowRules: (turn: number) => Promise<readonly string[]>;
+  /** Of a session whose every repository is private. */
   privateRepositories?: () => Promise<readonly string[]>;
   prepare?: (workspace: string) => Promise<void>;
   model?: string;
@@ -178,7 +179,14 @@ async function session(options: {
       },
       allowRules: () => options.allowRules(turn),
       ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
-      ...(privateRepositories === undefined ? {} : { privateRepositories }),
+      ...(privateRepositories === undefined
+        ? {}
+        : {
+            privateRepositories: async () => ({
+              names: await privateRepositories(),
+              every: true,
+            }),
+          }),
     },
   );
   const send = () =>
@@ -253,9 +261,9 @@ describe("the rules owners wrote for auto mode", () => {
       turns: [[bash("hostname"), { name: ATTACH_TOOL, input: {} }], []],
       allowRules: async () => written,
       privateRepositories: async () => known,
-      onCall: () => {
+      onCall: (_turn, { name }) => {
         written = [PREVIEW];
-        known = ["github.com/acme/docs"];
+        if (name === ATTACH_TOOL) known = ["github.com/acme/docs"];
       },
     });
     const told = contexts.map(({ turn, context }) => [

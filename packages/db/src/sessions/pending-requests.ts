@@ -7,7 +7,6 @@ import {
   presentPendingRequest,
   SETTLED_REQUESTS_MAX,
   type SettledRequest,
-  sessionMessageSchema,
   WRITES_TO_AGENT,
 } from "@werft-ai/contracts";
 import type {
@@ -81,8 +80,8 @@ import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import { inputWaitOf } from "./input-wait.ts";
 import {
+  answersFit,
   closeParkedGroup,
-  continuationMessage,
   parkExpiryOutcome,
 } from "./parked-group.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
@@ -1276,8 +1275,7 @@ export function createPostgresPendingRequests(
             return { outcome: "workspace_reclaiming" };
           }
           // The turn that carries the group on is one input: the answers so
-          // far, this one, and an expiry line for every other row must fit
-          // it, or the group could never be carried on.
+          // far and this one must fit it whole.
           const group = await tx
             .select()
             .from(pendingRequests)
@@ -1291,15 +1289,12 @@ export function createPostgresPendingRequests(
               asc(pendingRequests.createdAt),
               asc(pendingRequests.requestId),
             );
-          const carried = continuationMessage(
-            group.map((row) =>
-              row.requestId === pending.requestId
-                ? { ...row, answer: input.answer }
-                : row,
-            ),
-            false,
+          const told = group.map((row) =>
+            row.requestId === pending.requestId
+              ? { ...row, answer: input.answer }
+              : row,
           );
-          if (!sessionMessageSchema.safeParse({ message: carried }).success) {
+          if (!answersFit(told)) {
             return {
               outcome: "invalid",
               reason:

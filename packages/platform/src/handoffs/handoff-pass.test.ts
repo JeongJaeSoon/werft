@@ -181,6 +181,11 @@ describe("what a giver is told of what came back", () => {
   test.each([
     ["an answer", {}, "It did the work."],
     [
+      "an answer whose work was not saved",
+      { unsaved: true },
+      "could not be saved",
+    ],
+    [
       "a question",
       { state: "asking", endReason: null },
       "It asks you something.",
@@ -246,6 +251,20 @@ test("a refusal is told by who refused and the tool, and by neither to one who m
   const untold = words("Kim", false);
   expect(untold).toStartWith("Not done: a person refused a call that");
   expect(untold).not.toMatch(/Kim|Bash/);
+});
+
+test("work that gave its answer and was not saved is told as answered, with its files in doubt", () => {
+  const said = handoffEndWords({
+    endReason: "done",
+    cutOff: null,
+    unsaved: true,
+  });
+  expect(said).toContain("It gave its answer");
+  expect(said).toContain("could not be saved");
+  expect(said).toContain("Say so to the person");
+  expect(handoffEndWords({ endReason: "done", cutOff: null })).not.toContain(
+    "saved",
+  );
 });
 
 test("a list of handoffs has another agent's work in it once a call was refused there", () => {

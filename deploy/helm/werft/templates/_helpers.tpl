@@ -483,6 +483,16 @@ reduced, adds no entry.
 {{- end -}}
 
 {{/*
+Every namespace a worker Pod of this installation may be in, separated by
+spaces: the ones new workers go to and the ones sessions still end in.
+*/}}
+{{- define "ap.workerPodNamespaces" -}}
+{{- $workers := include "ap.workerNamespaces" . | fromJson -}}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson -}}
+{{- list $workers.current $workers.previous $docker.current $docker.previous | compact | uniq | join " " -}}
+{{- end -}}
+
+{{/*
 Which isolation checks this installation runs, for the scheduler, which stores
 their results, and the api, which shows them: the check Job's name, and the
 docker sessions' namespace while docker is on.
@@ -629,6 +639,7 @@ the api offer a level no worker runs under.
   "EXECUTION_K8S_DOCKER_POLICY_DIGEST" "leave it out: the chart hashes the docker rules it draws"
   "EXECUTION_K8S_DOCKER_GATE_TARGETS" "leave it out: the chart names the Services the Docker check tries"
   "EXECUTION_K8S_ISOLATION_CHECK_JOB" "set isolationCheck.enabled"
+  "EXECUTION_K8S_WORKER_NAMESPACES" "leave it out: the chart names where the scheduler makes worker Pods"
 -}}
 {{- range $name := sortAlpha $names -}}
 {{- if hasKey $keys $name -}}

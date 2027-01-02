@@ -12,9 +12,10 @@ import {
   agentErrorJson,
   isPlainAgentErrorCode,
 } from "@werft-ai/contracts/agent-error";
-import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
+import { answeredUnsaved } from "./answered-cut-turn.ts";
 import { notBeforeInput } from "./status-sets.ts";
 import { type BudgetEnd, budgetEndTold } from "./turn-projections.ts";
 
@@ -27,6 +28,8 @@ type EndedTurn = Pick<
 > & {
   /** Which budget, of one that a budget ended; null where nothing says. */
   budgetEnd: BudgetEnd | null;
+  /** It gave its last answer, and only its save was lost (`answeredUnsaved`). */
+  answeredUnsaved: boolean;
 };
 
 const BUDGET_ENDS = {
@@ -39,12 +42,14 @@ const BUDGET_ENDS = {
 } as const satisfies Record<BudgetEnd, string>;
 
 /**
- * Why a turn ended before its answer, for the agent; null for one that ended
- * well, or that a person or the platform stopped to go on later.
+ * Why a turn ended before its answer, or without what it did being saved, for
+ * the agent; null for one that ended well, or that a person or the platform
+ * stopped to go on later.
  */
 export function turnError(turn: EndedTurn): AgentError | null {
   if (turn.status === "outcome_unknown") return agentError("RECOVERY_REQUIRED");
   if (turn.status !== "failed") return null;
+  if (turn.answeredUnsaved) return agentError("TURN_ANSWER_NOT_SAVED");
   if (isLostWorkerTurnReason(turn.terminalReason)) {
     return agentError("TURN_CUT_OFF");
   }
@@ -87,6 +92,7 @@ export async function lastTurnErrorLine(
       terminalReason: turns.terminalReason,
       errorCode: turns.errorCode,
       budgetEnd: budgetEndTold("turns"),
+      answeredUnsaved: answeredUnsaved(sql.raw('"turns"')),
     })
     .from(turns)
     .where(

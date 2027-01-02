@@ -165,6 +165,12 @@ const shared = async (sessionId: string, scope: string) => {
   );
 };
 
+const viewsOnly = (of: Of) =>
+  run(
+    "UPDATE session_share_targets SET view_only = true WHERE session_id = $1",
+    [of.sessionId],
+  );
+
 const turn = (
   of: Of,
   sequence: number,
@@ -681,6 +687,29 @@ describe("what they chose", () => {
     expect(await stepOf(of)).toEqual(["stopped"]);
   });
 
+  test("[보안] is asked of nobody who only views the session", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await viewsOnly(of);
+    await pass();
+    expect(await stepOf(of)).toEqual(["stopped"]);
+  });
+
+  test("[보안] opens nothing for one who only views the session now", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    await answer(of, "use");
+    await viewsOnly(of);
+    await pass();
+    expect(opened).toHaveLength(0);
+    expect(await stepOf(of)).toEqual(["stopped"]);
+  });
+
   test("[보안] opens nothing for a session put away since", async () => {
     const of = await asked();
     await connect();
@@ -876,6 +905,14 @@ describe("what they post", () => {
     const { of, own } = await working();
     await approve(own, TEXT);
     await run("DELETE FROM session_share_targets");
+    expect(await post(own, TEXT)).toBe("not_attached");
+    expect((await seenBy(JUN, of)).posts).toEqual([]);
+  });
+
+  test("[보안] goes nowhere once they only view the session", async () => {
+    const { of, own } = await working();
+    await approve(own, TEXT);
+    await viewsOnly(of);
     expect(await post(own, TEXT)).toBe("not_attached");
     expect((await seenBy(JUN, of)).posts).toEqual([]);
   });

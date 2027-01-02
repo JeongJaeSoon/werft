@@ -25,6 +25,7 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "../fence.ts";
+export { fetchesHistory } from "../history-fetch.ts";
 export { lateStarts, stillToStart } from "../late-start.ts";
 export { launchRuntimeColumns } from "../launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "../launch-gate.ts";

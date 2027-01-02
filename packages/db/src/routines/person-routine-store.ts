@@ -32,6 +32,7 @@ import {
 import type { Database } from "../queries.ts";
 import {
   insertIdempotencyKey,
+  personRoutineAnswerNotSaved,
   personRoutineBudgetRefused,
   personRoutineTurnStatuses,
 } from "../sessions/index.ts";
@@ -331,16 +332,26 @@ export function createPostgresPersonRoutineStore(
   const thisTurns = sql`ARRAY(
     SELECT jsonb_array_elements_text(${JSON.stringify(cameOf)}::jsonb))`;
   const read = async (person: RoutinePerson, only: SQL) =>
-    rowsOf<RoutineRow & { last_run: RunRow | null }>(
+    rowsOf<
+      RoutineRow & { last_run: RunRow | null; answer_not_saved: boolean | null }
+    >(
       await db.execute(sql`
-        SELECT r.*, (SELECT row_to_json(u.*) FROM person_routine_runs u
-          WHERE u.routine_id = r.id
-          ORDER BY u.scheduled_at DESC LIMIT 1) AS last_run
+        SELECT r.*, last.run AS last_run, last.answer_not_saved
         FROM (SELECT * FROM person_routines WHERE ${ownOf(person)} ${only}) r
+        LEFT JOIN LATERAL (
+          SELECT row_to_json(u.*) AS run, u.state = 'ended'
+            AND ${personRoutineAnswerNotSaved(sql`u.session_id`)}
+            AS answer_not_saved
+          FROM person_routine_runs u
+          WHERE u.routine_id = r.id
+          ORDER BY u.scheduled_at DESC LIMIT 1) last ON true
         ORDER BY r.created_at DESC, r.id DESC`),
     ).map((row) => ({
       routine: routineOf(row),
-      lastRun: row.last_run === null ? null : runOf(row.last_run),
+      lastRun: row.last_run && {
+        ...runOf(row.last_run),
+        answerNotSaved: row.answer_not_saved === true,
+      },
     }));
 
   const insert = async (

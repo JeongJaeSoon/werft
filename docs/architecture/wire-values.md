@@ -96,7 +96,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | proxy 확인 키 `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 | 운영자 → api와 proxy | 환경 변수, `Bearer` | 저장하지 않음. 운영자가 바꿈. 바꾸는 동안만 api가 앞의 값(`EGRESS_AUTHORIZER_TOKEN_PREVIOUS`)도 받음 | 가림. 운영자 |
 | 다른 키에서 계산한 키 | 32바이트 | api 안에서만 | 로그인 쿠키, 계정 연결 쿠키, 로그인 시도 집계, 내장 MCP 허가서의 서명, Slack 창의 메모(`private_metadata`)의 서명(창의 `external_id`) | 저장하지 않음. 원래 키를 바꾸면 함께 바뀜 | 가림. 없음 |
 | 비서의 웹 주소를 견주는 키 | `<43자>` | api가 만들고 api와 Slack 서버가 씀 | 없음 | 암호화. 비서를 처음 켤 때 설치마다 하나. 마스터 키를 바꾸면 새 키로 다시 싸고, 값은 그대로 둠. 바꾸면 앞서 남긴 값과 견줄 수 없으므로 새로 만들지 않음 | 가림. 없음 |
-| Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |
+| Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기, worker, api. worker의 것은 Werft에 등록하는 데만 쓸 수 있음 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |
 | 외부 접속 인증기관(CA)의 개인 키 | PKCS#8 | api가 만들고 api가 서명함. proxy로 가지 않음 | 없음 | 암호화. 730일. 바꾼 뒤 24시간은 옛 인증기관의 공개 인증서도 믿음 | 가림. 없음 |
 | 외부 접속 서버 인증서의 개인 키 | PEM | proxy가 만들고 proxy만 씀. api에는 공개 키만 보냄 | 없음 | proxy 메모리에만. 프로세스마다 하나, 인증서는 24시간 | 가림. 없음 |
 | 외부 서비스의 비밀 값 | 서비스마다 다름 | Slack, GitHub, 모델, MCP, 로그인 서비스 → 관리자가 등록 | 그 서비스로 가는 요청 | 암호화. 관리자가 바꿈. Slack 설정 token과 MCP 로그인은 저절로 갱신 | 가림. 넣을 때만 보이고 뒤에는 끝 네 글자. 모니터링의 키는 끝 글자도 보이지 않음 |
@@ -106,7 +106,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 
 | 사이 | 약속 | 신분을 보이는 값 | 함께 가는 ID |
 | --- | --- | --- | --- |
-| worker → api | HTTP `/internal/worker/*` | 실행 시작 token으로 시작하고, 그 뒤 실행 token | 실행, 시도, 세션, 턴 |
+| worker → api | HTTP `/internal/worker/*` | 실행 시작 token이나 그 Pod의 Kubernetes 서비스 계정 token으로 시작하고, 그 뒤 실행 token | 실행, 시도, 세션, 턴 |
 | 대화 서버 → api | HTTP 또는 Unix 소켓 `/conversation-runtime/*` | 대화 서버 token. 등록할 때는 Kubernetes 서비스 계정이나 Unix 소켓 | 대화 서버, 턴, 맡은 번호 |
 | worker → proxy (정해진 서비스) | 모델 API, git, S3, MCP, 패키지 registry의 원래 모양 | 종류별 이용 token | 없음. token에서 찾음 |
 | worker → proxy (그 밖의 사이트) | HTTP proxy | 출발 주소와 외부 접속 추적 번호 | 외부 접속 추적 번호 |

@@ -554,6 +554,8 @@ export type DeliveredInput = {
   memoryFolder?: MemoryFolderDirectory;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
+  /** What it is told of the memory files its session could not save. */
+  memoryUnsaved?: string;
   /** The calls that stay refused in this turn; none ends every refusal. */
   refusedCalls?: RefusedCall[] | undefined;
 };

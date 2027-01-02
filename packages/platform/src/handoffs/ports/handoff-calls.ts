@@ -56,6 +56,8 @@ export type GivenHandoff = {
   denied?: DeniedCall | undefined;
   /** As `HandoffBack.unchecked`. */
   unchecked?: UncheckedAnswer | undefined;
+  /** As `HandoffBack.unsaved`. */
+  unsaved?: true | undefined;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */

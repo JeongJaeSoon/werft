@@ -108,6 +108,7 @@ import {
 } from "./turn-interrupts.ts";
 import { noteUnattendedRefusal } from "./unattended-refusals.ts";
 import { allowFolder } from "./unspent-grants.ts";
+import { tellUnusedAllows } from "./unused-allows.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
   park: "the turn was parked before the answer reached the request",
@@ -964,7 +965,15 @@ export function createPostgresWorkerPendingStore(
             at,
           });
         }
-        await settleParkedDeliveries(tx, { rows: parked, delivered, at });
+        await tellUnusedAllows(tx, notices, {
+          sessionId: fence.sessionId,
+          unused: await settleParkedDeliveries(tx, {
+            rows: parked,
+            delivered,
+            at,
+          }),
+          at,
+        });
         // A worker that cannot read the ask, or says it will not stop the
         // turn there, has declined it: the turn runs on, never asked again.
         const stopDeclined =

@@ -31,6 +31,12 @@ export type AgentInput = {
    * part of the one message: the engine takes the whole as one turn.
    */
   attachments?: readonly AgentInputAttachment[];
+  /**
+   * The host holds allows people gave a parked turn, good until the turn of
+   * this input ends: a run keeps the turn open for a subagent it wakes to
+   * make its call again.
+   */
+  bringsAllows?: true;
 } & CarriedAnswers;
 
 /**
@@ -40,8 +46,9 @@ export type AgentInput = {
  */
 export type CarriedAnswers = {
   /**
-   * Allowed: the run sends the main thread's next same call to the host as a
-   * `refusedBefore` ask instead of to auto mode, once; one the host does not
+   * Allowed: the run sends the next same call, whichever agent makes it, to
+   * the host as a `refusedBefore` ask instead of to auto mode, once; one the
+   * host does not
    * allow there stays refused as those below do. `folder` is where the person
    * was shown the call made, absent when nobody said: a call that depends on
    * its folder and is made in another goes to a person as a new ask.
@@ -412,13 +419,25 @@ export type RuntimeStart = {
   /** How many of those had no room and were not handed over, when that changes. */
   allowRulesLeftOut?: (count: number) => void;
   /**
-   * Asked as each input starts and after the agent attached a repository: the
-   * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
-   * judges a call takes any other for public. Absent, all are.
+   * Asked as each input starts, after the agent attached a repository and
+   * before each call that may write to one.
    */
-  privateRepositories?: () => Promise<readonly string[]>;
+  privateRepositories?: () => Promise<KnownPrivateRepositories>;
   /** How many of those had no room and were not named, when that changes. */
   privateRepositoriesLeftOut?: (count: number) => void;
+};
+
+export type KnownPrivateRepositories = {
+  /**
+   * The repositories (`<host>/<owner>/<name>`) GitHub says are private. What
+   * judges a call takes any other for public.
+   */
+  names: readonly string[];
+  /**
+   * Whether each one the session has or may still attach is. While one is not,
+   * the platform's GitHub tools are judged as any other.
+   */
+  every: boolean;
 };
 
 export type RepositoryEnvironment = {

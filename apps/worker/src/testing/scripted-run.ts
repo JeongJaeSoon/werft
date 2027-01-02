@@ -63,6 +63,8 @@ export class ScriptedRun implements AgentRun {
   /** What `answer` says it did with each answer. */
   answerResult: AnswerResult = "applied";
   closing: () => Promise<void> = () => Promise.resolve();
+  /** What `inputWritten` answers. */
+  written: Promise<boolean> = Promise.resolve(true);
   private readonly queue: RuntimeEvent[] = [];
   private wake: (() => void) | undefined;
   private ended = false;
@@ -96,6 +98,10 @@ export class ScriptedRun implements AgentRun {
   }
 
   finishInput(): void {}
+
+  inputWritten(): Promise<boolean> {
+    return this.written;
+  }
 
   holdsInput(uuid: string): Promise<boolean> {
     return Promise.resolve(this.inputs.some((input) => input.uuid === uuid));

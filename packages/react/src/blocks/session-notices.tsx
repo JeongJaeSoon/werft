@@ -77,15 +77,7 @@ export function CutTurnLine({
   readonly time: ReactNode;
 }) {
   const { t, locale } = useBlockText();
-  const lost = cutTurnNotes(
-    {
-      workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
-      outside: turn.may_have_reached_outside,
-      goesOn: false,
-    },
-    t,
-    locale,
-  );
+  const lost = cutTurnNotes(turn, false, t, locale);
   const cut = cutOffOf(turn);
   const wentOn = cut?.standing === "went_on";
   return (
@@ -165,7 +157,11 @@ export function StandingNotices({
   const { t, locale } = useBlockText();
   const { renderLink } = useWerft();
   const id = useId();
-  const cutTitle = t("session.event.workerGone");
+  const cutTitle = t(
+    cut?.answer_not_saved === true
+      ? "session.event.answeredUnsaved"
+      : "session.event.workerGone",
+  );
   const accountTitle = (notice: TurnNotice) =>
     t("session.notice.account", { server: notice.server ?? "" });
   const cards = [
@@ -237,20 +233,14 @@ function CutTurnFacts({
   readonly goesOn: boolean;
 }) {
   const { t, locale } = useBlockText();
-  const gone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
-  const notes = cutTurnNotes(
-    {
-      workerGone: gone,
-      outside: turn.may_have_reached_outside,
-      goesOn,
-    },
-    t,
-    locale,
-  );
+  const titled =
+    turn.answer_not_saved === true ||
+    turn.terminal_reason === TURN_WORKER_GONE_REASON;
+  const notes = cutTurnNotes(turn, goesOn, t, locale);
   const words = cutTurnWords(turn, t);
   return (
     <>
-      {gone ? null : (
+      {titled ? null : (
         <p className="m-0">
           {/* The title has said the first of these words. */}
           {words === t("session.event.workerOwnershipLost")

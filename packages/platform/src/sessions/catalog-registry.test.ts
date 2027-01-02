@@ -115,6 +115,48 @@ describe("the catalog a registry makes", () => {
     expect(catalog.settings_generation).toBe(3);
   });
 
+  test("is ready once the first read under way ends, and at once after it", async () => {
+    const held = Promise.withResolvers<SettingsSnapshot>();
+    let reads = 0;
+    const registry = createCatalogRegistry({
+      settings: {
+        read: () => {
+          reads += 1;
+          return held.promise;
+        },
+      },
+    });
+    const catalog = registryCatalog({ repositories: {} }, registry);
+    const first = catalog.refresh();
+    const ready = catalog.ready?.();
+    expect(await Promise.race([ready, Bun.sleep(20).then(() => "waits")])).toBe(
+      "waits",
+    );
+    held.resolve(snapshot(1));
+    await Promise.all([first, ready]);
+    expect(Object.keys(catalog.connections)).toEqual(["conn-1"]);
+    await catalog.ready?.();
+    expect(reads).toBe(1);
+  });
+
+  test("is told as not ready, to be tried again, when the first read fails or takes too long", async () => {
+    for (const read of [
+      async () => {
+        throw new Error("the secret store is down");
+      },
+      () => new Promise<SettingsSnapshot>(() => {}),
+    ]) {
+      const registry = createCatalogRegistry({
+        settings: { read },
+        firstReadWaitMs: 10,
+      });
+      await expect(registry.ready()).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+        retry: { afterSeconds: 5 },
+      });
+    }
+  });
+
   test("keeps the same objects while nothing changed, so claim caches hold", async () => {
     const { registry, state } = registryOver({
       settings: snapshot(1),

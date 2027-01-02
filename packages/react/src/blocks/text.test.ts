@@ -38,10 +38,18 @@ test.each([
         "{commands}",
         String(vars?.commands),
       ) ?? key;
-    const key = "session.event.backgroundTasksStopped.workerChange";
-    expect(
-      turnEventText(t, { key, params: { commands: "npm, subagent" } }),
-    ).toBe(words[key].replace("{commands}", named));
+    for (const key of [
+      "session.event.backgroundTasksStopped",
+      "session.event.backgroundTasksStopped.seatHandover",
+      "session.event.backgroundTasksStopped.workerChange",
+    ] as const) {
+      const said = turnEventText(t, {
+        key,
+        params: { commands: "npm, subagent" },
+      });
+      expect(said).toBe(words[key].replace("{commands}", named));
+      expect(said).toContain(named);
+    }
   },
 );
 

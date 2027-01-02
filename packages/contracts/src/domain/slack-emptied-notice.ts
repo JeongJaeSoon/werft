@@ -157,6 +157,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     ownershipLost: "stopped",
     storageUnavailable: "notDone",
     cutTurnGaveUp: "own",
+    answeredUnsaved: "own",
     cutRoutineOfGuest: "stopped",
     cutRoutineUnconfirmed: "stopped",
     startFresh: "stopped",
@@ -226,6 +227,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
 
     mentionFailed: "unanswered",
     mentionTooLarge: "own",
+    mentionOutputBlocked: "unanswered",
     mentionProviderRefused: "unanswered",
     mentionExpired: "unanswered",
     mentionExpiredShort: "unanswered",
@@ -349,6 +351,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     codeChannelOpenFailed: "gone",
     codeChannelNested: "gone",
 
+    "allow.unused": "notDone",
     "model.removed": "stopped",
     "save.fell_back": "gone",
     "save.dropped": "stopped",

@@ -14,6 +14,7 @@ import {
   turnAfterSaveText,
   turnWaitsForSaveText,
   unsavedWorkNoticeText,
+  unusedAllowNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -1317,7 +1318,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
 
     await committed(2, WARN);
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요.",
+      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 대화가 요약되면 저절로 줄어요. 그 전에 512MB를 넘으면 이 세션은 더 이어갈 수 없으니, 지금 일을 마무리하고 새 세션으로 옮겨 주세요.",
     ]);
 
     // start_fresh retires the warning event, so a new transcript past it is
@@ -1969,7 +1970,18 @@ describe("a session whose saves keep failing", () => {
   );
 });
 
-describe("a session held after repeated drains", () => {
+describe.each([
+  [
+    "a session held after repeated drains",
+    enqueueDrainHeldNotice,
+    drainHeldNoticeText("en"),
+  ],
+  [
+    "a turn that ended without the call people allowed it",
+    slackSessionThreadNotices.enqueueUnusedAllowNotice,
+    unusedAllowNoticeText("en"),
+  ],
+])("%s", (_what, enqueue, text) => {
   test.each([{}, { muted: true }, { reportMode: "none" as const }])(
     "tells the thread once, a muted one and one that reports no turns too (%p)",
     async (flags) => {
@@ -1978,8 +1990,8 @@ describe("a session held after repeated drains", () => {
       await w.startSession(creator);
       await w.thread(creator, flags);
       const input = { sessionId: w.sessionId, turnSequence: 4 };
-      await enqueueDrainHeldNotice(db, input);
-      await enqueueDrainHeldNotice(db, input);
+      await enqueue(db, input);
+      await enqueue(db, input);
 
       const store = createPostgresSlackOutboxStore(db);
       const sent: string[] = [];
@@ -1989,7 +2001,7 @@ describe("a session held after repeated drains", () => {
           sent.push(claim.body.text);
         }
       }
-      expect(sent).toEqual([drainHeldNoticeText("en")]);
+      expect(sent).toEqual([text]);
     },
   );
 });

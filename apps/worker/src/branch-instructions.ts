@@ -6,17 +6,15 @@ import {
   stagedInstructions,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
+import { repositoryAccess } from "./light-checkpoint.ts";
 import { messageOf } from "./message-of.ts";
+import { mayLackContents, withoutContents } from "./promisor-remotes.ts";
+import { fetchTreeContents, repositoryGit } from "./remote-base.ts";
 import {
   check,
   committedInstructionsOf,
-  type Git,
   type PinnedInstructions,
   pinInstructions,
-  redactor,
-  routed,
-  runPreparingGit,
-  splitSecret,
 } from "./workspace.ts";
 import type { InstructionsPin } from "./workspace-capture.ts";
 
@@ -47,25 +45,13 @@ export async function fetchBranchInstructions(
 ): Promise<PinnedInstructions | null> {
   const { repository } = input.descriptor;
   if (repository === null) return null;
-  const remote = routed(
-    splitSecret(repository.url),
-    repository.access,
-    input.repositoryTransport,
+  const { into, signal } = input;
+  const access = repositoryAccess(
+    { ...input, egressTraceId: () => input.egressTraceId },
+    repository,
   );
-  const git: Git = (args, options = {}) =>
-    runPreparingGit(args, {
-      cwd: options.cwd ?? input.into,
-      egressTraceId: input.egressTraceId,
-      extra: { env: { GIT_DIR: input.into } },
-      network: options.network === true ? remote : null,
-      overrides: [],
-      redact: redactor(
-        repository.url,
-        remote.secret,
-        repository.access === undefined ? [] : [repository.access.token],
-      ),
-      signal: input.signal,
-    });
+  const lacking = await mayLackContents(into);
+  const { git, url } = repositoryGit(access, into, signal);
   await check(
     git(
       [
@@ -74,19 +60,22 @@ export async function fetchBranchInstructions(
         "--no-tags",
         "--no-write-fetch-head",
         "--",
-        remote.route ?? remote.url,
+        url,
         `+refs/heads/${repository.branch}:${BRANCH_TIP_REF}`,
       ],
-      { network: true },
+      // A server told of commits whose contents are missing here may send the
+      // new ones as changes to them, which git could not put together.
+      { network: true, ...(lacking && { config: withoutContents(url) }) },
     ),
     "fetch",
   );
+  if (lacking) await fetchTreeContents(access, into, [BRANCH_TIP_REF], signal);
   return pinInstructions(
     git,
-    input.into,
+    into,
     BRANCH_TIP_REF,
     input.instructionFiles,
-    input.signal,
+    signal,
   );
 }
 

@@ -23,6 +23,7 @@ import {
 import { required } from "./capture-checks.ts";
 import { restoreStashes } from "./checkpoint-stash.ts";
 import { writeLocalExcludes } from "./local-workspace.ts";
+import { askOriginForMissing } from "./promisor-remotes.ts";
 import {
   type CommittedInstructions,
   check,
@@ -332,6 +333,10 @@ export async function restoreCheckpointTree(input: {
   await clearWorkspace(root, signal, keep);
   const git = localGit(root, signal, {});
   await check(git(["init", "--quiet", "--template="]), "init");
+  if (input.origin !== null) {
+    await check(git(["remote", "add", "origin", input.origin]), "remote add");
+  }
+  await expectMissing(staged.history, git);
   let kept: string | undefined;
   let slim = false;
   if (keep !== undefined) {
@@ -429,22 +434,27 @@ export async function restoreCheckpointTree(input: {
   for (const name of restoring.split("\n")) {
     if (name !== "") await check(git(["update-ref", "-d", name]), "update-ref");
   }
-  if (input.origin === null) {
-    await writeLocalExcludes(root);
-  } else {
-    await check(git(["remote", "add", "origin", input.origin]), "remote add");
-    if (upstream !== null) {
-      await check(
-        git(["config", `branch.${upstream.branch}.remote`, "origin"]),
-        "config",
-      );
-      await check(
-        git(["config", `branch.${upstream.branch}.merge`, upstream.merge]),
-        "config",
-      );
-    }
+  if (input.origin === null) await writeLocalExcludes(root);
+  if (upstream !== null) {
+    await check(
+      git(["config", `branch.${upstream.branch}.remote`, "origin"]),
+      "config",
+    );
+    await check(
+      git(["config", `branch.${upstream.branch}.merge`, upstream.merge]),
+      "config",
+    );
   }
   return { ...(kept === undefined ? {} : { kept }), staged, stashesSkipped };
+}
+
+/**
+ * Before a fetch into the new repository of `git`, which fails over contents
+ * that `history` lacks unless they are origin's to give.
+ */
+async function expectMissing({ files }: History, git: Git): Promise<void> {
+  if (!files.some((file) => file.endsWith(".promisor"))) return;
+  await askOriginForMissing((args) => check(git(args), "config"));
 }
 
 /**
@@ -496,6 +506,7 @@ async function keepInstructionsOnly(
     "init",
   );
   if (staged.instructions === null) return;
+  await expectMissing(staged.history, git);
   await linkHistory(staged.history, join(root, ".git"), repository, git);
   await check(
     git([

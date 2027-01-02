@@ -96,6 +96,7 @@ export type TurnEventMessageKey =
   | "session.event.workerGone"
   | "session.event.cutTurnRetrying"
   | "session.event.cutTurnGaveUp"
+  | "session.event.answeredUnsaved"
   | "session.event.drainHeld"
   | "session.event.modelMigrated"
   | "session.event.agentSettingsChanged"
@@ -180,6 +181,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitHeld"
   | "session.event.inputWaitEnded"
   | "session.event.inputWaitTeamChanged"
+  | "session.event.inputWaitUnused"
   | "session.event.agentDeleted"
   | "session.event.conversationHidden"
   | "session.event.permissionRevoked"
@@ -620,12 +622,13 @@ function toolResult(
 /**
  * The stage of the control plane's record that a turn's requests parked or
  * lapsed unanswered (declined, held for an answer, or its turn's end) or were
- * cancelled as the agent's managing team changed, those a reader of the
- * session is told of; null for anything else, a lost wait included.
+ * cancelled as the agent's managing team changed, or that the calls they
+ * allowed never ran, those a reader of the session is told of; null for
+ * anything else, a lost wait included.
  */
 export function inputWaitNoticeStage(
   data: Record<string, unknown>,
-): "parked" | "expired" | "held" | "ended" | "team_changed" | null {
+): "parked" | "expired" | "held" | "ended" | "team_changed" | "unused" | null {
   return data.subtype === "input_wait" &&
     eventEngineEvent(data) === null &&
     Array.isArray(data.request_ids) &&
@@ -633,7 +636,8 @@ export function inputWaitNoticeStage(
       data.stage === "expired" ||
       data.stage === "held" ||
       data.stage === "ended" ||
-      data.stage === "team_changed")
+      data.stage === "team_changed" ||
+      data.stage === "unused")
     ? data.stage
     : null;
 }
@@ -1068,6 +1072,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 held: "session.event.inputWaitHeld",
                 ended: "session.event.inputWaitEnded",
                 team_changed: "session.event.inputWaitTeamChanged",
+                unused: "session.event.inputWaitUnused",
               } as const
             )[waited],
           ),
@@ -1173,8 +1178,8 @@ function present(
       if (data.code === "WORKER_OWNERSHIP_LOST") {
         // One code for both ends: the turn's reason says which. A status
         // from before the field names none, and reads as the lost lease.
-        // Whether the input runs again by itself, or ran its last time,
-        // says more than either.
+        // Whether the input runs again by itself, or ran its last time, or the
+        // turn had given its answer, says more than either.
         return {
           label: message("session.event.kind.status"),
           summary: [
@@ -1183,9 +1188,11 @@ function present(
                 ? "session.event.cutTurnRetrying"
                 : data.retry === "gave_up"
                   ? "session.event.cutTurnGaveUp"
-                  : data.terminal_reason === TURN_WORKER_GONE_REASON
-                    ? "session.event.workerGone"
-                    : "session.event.workerOwnershipLost",
+                  : data.retry === "answered"
+                    ? "session.event.answeredUnsaved"
+                    : data.terminal_reason === TURN_WORKER_GONE_REASON
+                      ? "session.event.workerGone"
+                      : "session.event.workerOwnershipLost",
             ),
           ],
           error: true,

@@ -100,6 +100,8 @@ worker を起動する場所がないときは、`wait_reason` と `waiting_sinc
 | `waiting_for_slot` | 空き実行スロットがなく scheduler の列で待機 | 作業枠を待っています |
 | `waiting_after_slot_return` | 枠を譲るか返却して再び待機 | 枠を譲って再び待っています |
 
+worker がセッションを復元するときに、リポジトリの履歴の再取得が 10 秒を超えると、`wait_reason` は `fetching_history` になります。コンソールと Slack スレッドの進行状況の行に「リポジトリから履歴を取得し直しています」とすぐに表示され、取得が終わるか失敗すると消えます。
+
 セッション詳細の `wait_position.place` が `1` なら、次に空いた枠を受け取ります。今少なく使っている人のセッションが先に受け取るため、受け付けた順とは違うことがあります。
 
 ## 一覧と詳細の確認 [#list]
@@ -133,7 +135,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 ## 共有範囲と引き継ぎ [#share-api]
 
-見られる人の種類は[共有範囲](/sessions/start#공유-범위)にあります。取得（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）は Web ログインでだけでき、API キーには `403`（`reason_code: web_session_required`）が返ります。
+見られる人の種類は[共有範囲](/sessions/start#공유-범위)にあります。取得（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）は Web ログインでだけでき、API キーには `403`（`reason_code: web_session_required`）が返ります。変更するときに `view_only_user_ids` と `view_only_team_ids` に書いた人とチームは、閲覧のみになります。2 つを省くと、すでに共有されている人とチームは以前のままで、新しく書いた側は会話を続けられます。
 
 API では [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession) に最初の `message` と `share_scope`（既定は `private`、担当チームなら `workspace`）を送ります。個人の API キーでは自分だけが見る新しいセッションだけを開け、エージェントキーでは呼び出せません。同じアドレスを `GET` で呼ぶと、引き継がれる言葉を先に読めます。引き継いだ言葉は新しいセッションの `GET /v1/sessions/{id}/carried-turns` で読みます。今続けられるかどうかは、セッション詳細の `carry_on` が知らせます。
 
@@ -162,6 +164,7 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 worker が消えるかストレージが応答しないと、ターンは `failed` で終わり、セッションは最後の checkpoint から続きます。
 
+- **エージェントが最後の回答を出した後に途切れたら**、実行し直しません（`answer_not_saved`）。回答はそのまま表示され、「回答は出ましたが、作業の記録を保存できませんでした。」と一緒に表示されます。回答で触れたファイルや変更したファイルは残っていない場合があります。エージェントには次のターンでこのことを伝えます。**最初からやり直す**を押すと、同じ依頼を最初から実行します。
 - **外に届いた作業がなければ**、Werft が同じ依頼を最初を含めて 3 回まで実行し直します。
 - **外に届いた可能性があれば**、自動ではやり直しません（`may_have_reached_outside`）。すでに終わったことを確認し、コンソールか Slack の**続きから進める**（続けられないときは、コンソールに理由が表示され、API では `continue_refused` に入ります）、または [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn) で続けます。
 - **push やツール呼び出しの結果が分からなければ**、最大 15 分間 GitHub を読み取って確認し、それでも分からなければ人の次のメッセージを待ちます。その間 `status` は `idle`、`admission_state` は `recovery_required` で、確認できない作業は `continues_from_save.unconfirmed_work` にあります。エージェントキーのメッセージでは続かないので、[復旧判断](#recovery-decision)を送ります。確認できなかったと知らせてから 15 分以内に GitHub のコメント、PR のマージ、ワークフローの実行の結果が確認できると、送信済みのメッセージがその結果に変わります。今そのセッションを見られない人に送ったダイレクトメッセージは変わりません。ワークフローは、実行が開始されたかどうかだけを知らせます。
@@ -170,12 +173,13 @@ worker が消えるかストレージが応答しないと、ターンは `faile
 ### 続けるときに残るもの [#what-survives]
 
 <Callout type="warn" title="作業フォルダの外のファイルは残りません">
-  ホームフォルダと `/tmp` のファイル、動いていたプログラム、最後の checkpoint の後に変えたファイルは戻りません。残すファイルは作業フォルダに置き、大事な作業は push しておきます。
+  ホームフォルダと `/tmp` のファイル、動いていたプログラム、最後の checkpoint の後に変えたファイルは戻りません。ホームフォルダがいっぱいになると、そのターンが終わった後に worker を入れ替えるため、そのときも同じです。残すファイルは作業フォルダに置き、大事な作業は push しておきます。
 </Callout>
 
 - **戻るもの**: セッションが作ったコミットとブランチ、コミットしていない変更、stash、追跡していないファイル。`.gitignore` が除くファイルと、追跡していないシンボリックリンクは戻りません。途中でリポジトリを付けたセッションで `git add -N` の印だけを付けたファイルは、追跡していないファイルとして戻ります。内容はそのままです。
 - **途中でリポジトリを付けたセッションの無視ルール**: リポジトリを付けた後に `.gitignore` などの無視ルールに当てはまるようになった新しいファイルは保存されず、続けたセッションにはありません。無視するブランチに移ったときも同じです。リポジトリを付ける前に一度保存されたファイルが、付けた時点ですでに無視ルールに当てはまっていれば、その後も保存されます。残す必要があるファイルはコミットするか、無視されない名前にします。
 - **リポジトリを読める必要があります。** 履歴は保存せずに受け取り直すため、エージェントが 1 つでも読めないとセッションは止まり、知らせます。保存した作業はそのままです。
+- **大きなリポジトリの古いファイルの内容は、使うときに受け取ります。** GitHub が示す大きさが 200 MB 以上のリポジトリでは、新しいセッションも続けるセッションも、コミットの履歴と今のファイルだけを受け取って始まります。`git log -p` のように古い内容を読むコマンドが、そのときに受け取ります。受け取れなければそのコマンドは失敗し、理由を出力します。途中で付けたリポジトリはすべて受け取ります。
 - **強制 push でリモートのコミットが消えていれば**、セッションのコミットを今のブランチの上に移します。コミット ID が変わり、署名はなくなります。衝突すると、ほかのブランチのコミットと stash は戻らないことがあります。
 - **submodule の中の作業**は、その submodule でもブランチかタグとして push しないと保存されません。コミットしていない変更、リモートにないコミット、新しく加えた submodule、作業フォルダの中に別に clone したリポジトリがあると保存できず、原因をセッション画面とスレッドで知らせます。
 
@@ -215,7 +219,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 リファレンス: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-未開始ターンには `409 TURN_NOT_STARTED`、終了済みターンには変更なしの成功（`no_op: true`）が返ります。終了した最後のターンがバックグラウンド作業を残している場合（セッション詳細の `background_work`）は、その作業を停止します。
+未開始ターンには `409 TURN_NOT_STARTED`、終了済みターンには変更なしの成功（`no_op: true`）が返ります。一時停止や worker の交代で途切れ、自動で続くターンなら、続きを止めます。すでに続いている場合はそのターンを中断します。終了した最後のターンがバックグラウンド作業を残している場合（セッション詳細の `background_work`）は、その作業を停止します。
 
 ## 一時停止と再開 [#pause-resume]
 
@@ -223,7 +227,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 `paused` 中のメッセージは `409 SESSION_PAUSED` になります（`awaiting_input` と下の [`heavy_token_use`](#heavy-token-use) を除く）。drain が 60 秒を超えると `attention` が `PAUSE_BLOCKED` になるため、未回答リクエストへ回答するか `interrupt` します。
 
-質問や承認を待っているターンは、回答を待たずにすぐ保存して停止します。停止中にそのリクエストへ回答すると `409 SESSION_PAUSED` になります。`resume` すると、セッションは `pause_reason: awaiting_input` で同じリクエストの回答を再び待ち、回答すると作業を続けます。停止する前の回答は残り、`resume` の後に使われます。その時点で作業を保存できないターンはすぐには停止せず、従来どおり回答があるかリクエストの期限が切れるまで待ってから停止します。
+質問や承認を待っているターンは、回答を待たずにすぐ保存して停止します。停止中にそのリクエストへ回答すると `409 SESSION_PAUSED` になります。`resume` すると、セッションは `pause_reason: awaiting_input` で同じリクエストの回答を再び待ち、回答すると作業を続けます。停止する前の回答は残り、`resume` の後に使われます。シェルが残したバックグラウンドのプロセスがあれば停止して保存し、作業を続けるときにエージェントへ知らせます。その時点で作業を保存できないターンはすぐには停止せず、従来どおり回答があるかリクエストの期限が切れるまで待ってから停止します。
 
 リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)、[`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
@@ -313,7 +317,7 @@ Slack で開いたセッションは、判断がないまま 14 日たつか、�
 | --- | --- |
 | `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | pause・close の drain が 60 秒を超過（`long_turn`、`pending_request` など） |
 | `BUDGET_EXCEEDED` | セッションの費用またはトークン予算を超過 |
-| `TRANSCRIPT_LIMIT` | 会話記録が最大サイズに接近または超過（新規セッションが必要） |
+| `TRANSCRIPT_LIMIT` | 会話記録が最大サイズに接近（会話が要約されると自動で小さくなる）または超過（新規セッションが必要） |
 | `STARTUP_FAILED`, `RESTORE_FAILED` | worker 起動または checkpoint 復元に失敗 |
 | `CATALOG_MISMATCH` | 接続の無効化、モデル削除、またはリポジトリ設定変更 |
 | `CONTEXT_GAP` | 復旧判断により以前の会話の一部が欠落 |

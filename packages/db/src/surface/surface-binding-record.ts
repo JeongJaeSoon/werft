@@ -54,7 +54,10 @@ type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
 /** A `set`, or a `change`, which leaves out what it keeps. */
 export type SaveInput = Omit<SetInput, keyof Settings> &
   Partial<Settings> &
-  Pick<ChangeSurfaceBindingInput, "sharedTools" | "sharedFiles">;
+  Pick<
+    ChangeSurfaceBindingInput,
+    "sharedTools" | "sharedFiles" | "emergencyStoppedAt"
+  >;
 
 type SavedOver = Pick<
   typeof surfaceBindings.$inferSelect,
@@ -96,6 +99,20 @@ export function writesOverUnseen(
     actions.size === new Set(current.ceilingActions).size &&
     current.ceilingActions.every((action) => actions.has(action))
   );
+}
+
+/**
+ * Why a save that turns a channel on does not end the stop it is under: it
+ * says no reason, or names a stop that is over while another one holds.
+ */
+export function endRefusal(
+  { reason, emergencyStoppedAt: seen }: SaveInput,
+  stop: { emergencyStoppedAt: string | null },
+): { outcome: "reason_required" | "conflict" } | null {
+  if (reason === undefined) return { outcome: "reason_required" };
+  return seen !== undefined && seen.toISOString() !== stop.emergencyStoppedAt
+    ? { outcome: "conflict" }
+    : null;
 }
 
 /**

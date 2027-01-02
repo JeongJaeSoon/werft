@@ -38,6 +38,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
+import { SessionStuckSave } from "./session-stuck-save.tsx";
 
 const STOP_REASONS = [
   "secret_exposed",
@@ -218,7 +219,8 @@ function noticeText(t: Translate, stop: Revocation): string {
 
 /**
  * One session's emergency stop: an owner's item to make it, and what the
- * session's page says and withholds while it holds.
+ * session's page says and withholds while it holds, or while a pause or a
+ * close that cannot save may need one.
  */
 export function useSessionEmergencyStop(session: SessionDetail | undefined): {
   /** Undefined for a viewer who may not, and once there is nothing to stop. */
@@ -282,7 +284,9 @@ export function useSessionEmergencyStop(session: SessionDetail | undefined): {
           )
         : undefined,
     notice:
-      stop === null ? null : (
+      stop === null ? (
+        <SessionStuckSave session={session} stops={stops} />
+      ) : (
         <SessionStopBand
           role="status"
           data-status="session-emergency-stopped"

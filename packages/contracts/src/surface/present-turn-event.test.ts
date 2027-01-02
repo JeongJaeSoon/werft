@@ -371,7 +371,7 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
-  test("a cut-off turn run again by itself says so, and its last run says the retries ended", () => {
+  test("a cut-off turn run again by itself says so, its last run says the retries ended, and one that had answered that its work was not saved", () => {
     const summary = (retry: string | undefined) =>
       presentTurnEvent({
         event: "status",
@@ -388,6 +388,9 @@ describe("presentTurnEvent", () => {
     ]);
     expect(summary("gave_up")).toEqual([
       { key: "session.event.cutTurnGaveUp" },
+    ]);
+    expect(summary("answered")).toEqual([
+      { key: "session.event.answeredUnsaved" },
     ]);
     expect(summary(undefined)).toEqual([{ key: "session.event.workerGone" }]);
   });
@@ -850,6 +853,9 @@ describe("presentTurnEvent", () => {
       }).summary;
     expect(lapsed("held")).toEqual([{ key: "session.event.inputWaitHeld" }]);
     expect(lapsed("ended")).toEqual([{ key: "session.event.inputWaitEnded" }]);
+    expect(lapsed("unused")).toEqual([
+      { key: "session.event.inputWaitUnused" },
+    ]);
     expect(lapsed("expired")).toEqual([
       { key: "session.event.inputWaitExpired" },
     ]);

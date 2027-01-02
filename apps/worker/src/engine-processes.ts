@@ -37,9 +37,15 @@ export type EngineExitWatch = {
   exited(timeoutMs: number): Promise<boolean>;
   /** Engines that have not exited yet. */
   readonly running: number[];
-  /** Force the stragglers down; the host calls it only after `exited` gave up. */
-  kill(): void;
+  /**
+   * Forces the stragglers down, with every process below them; the host calls
+   * it only after `exited` gave up.
+   */
+  kill(): void | Promise<void>;
 };
+
+/** How long the look for an engine's own processes may hold its kill back. */
+const KILL_SCAN_MS = 1_000;
 
 /**
  * The only evidence that an engine and its child actually went away.
@@ -50,7 +56,7 @@ export type EngineExitWatch = {
 export class EngineProcesses
   implements RuntimeProcessObserver, EngineExitWatch
 {
-  private readonly live = new Set<number>();
+  private readonly live = new Map<number, () => void>();
   private readonly waiters = new Set<() => void>();
 
   constructor(
@@ -59,11 +65,11 @@ export class EngineProcesses
   ) {}
 
   get running(): number[] {
-    return [...this.live];
+    return [...this.live.keys()];
   }
 
-  onSpawn(pid: number): void {
-    this.live.add(pid);
+  onSpawn(pid: number, kill: () => void): void {
+    this.live.set(pid, kill);
   }
 
   onExit(pid: number): void {
@@ -147,8 +153,8 @@ export class EngineProcesses
   }
 
   async descendants(): Promise<number[]> {
-    const seen = new Set(this.live);
-    const descendants = await this.below([...this.live], seen);
+    const seen = new Set(this.running);
+    const descendants = await this.below(this.running, seen);
     if (this.workspaceRoot !== undefined) {
       const processes = await readdir(this.procRoot).catch(
         (error: NodeJS.ErrnoException) => {
@@ -275,13 +281,15 @@ export class EngineProcesses
     }
   }
 
-  kill(): void {
-    for (const pid of this.live) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone between the check and the signal; onExit follows.
-      }
-    }
+  async kill(): Promise<void> {
+    // Read while the engine lives: once it is gone they are init's children,
+    // and nothing tells them from anyone else's.
+    const engines = this.running;
+    const below = await Promise.race([
+      this.below(engines, new Set(engines)).catch(() => []),
+      Bun.sleep(KILL_SCAN_MS).then((): number[] => []),
+    ]);
+    for (const kill of this.live.values()) kill();
+    this.signal(below, "SIGKILL");
   }
 }

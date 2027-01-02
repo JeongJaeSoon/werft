@@ -23,6 +23,7 @@ import {
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { InputStream } from "./run.ts";
 import { buildSdkOptions, writeEngineSettings } from "./runtime.ts";
+import { SUBAGENT_MESSAGE_TOOL } from "./subagents.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 /**
@@ -779,6 +780,9 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
       for (const tool of [...observed.offered.values()].flat()) {
         passed[tool] = await gate(tool);
       }
+      // Judged by whom it is to reach, and here it names nobody.
+      expect(passed[SUBAGENT_MESSAGE_TOOL]).toContain("call_not_taken");
+      delete passed[SUBAGENT_MESSAGE_TOOL];
       expect(passed).toEqual(
         Object.fromEntries(Object.keys(passed).map((tool) => [tool, "pass"])),
       );
