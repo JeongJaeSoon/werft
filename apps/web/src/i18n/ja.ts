@@ -151,9 +151,9 @@ export const slackJa = {
   "slack.state.reinstall": "再インストールが必要",
   "slack.channelsLocked.title": "Request URL の確認前はチャンネルを選べません",
   "slack.channelsLocked.bodyRecheck":
-    "Slack がこのアプリの Request URL を確認するまで、招待・メンション・DM・チャンネルのイベントは届きません。「再確認」は今の URL を Slack にもう一度送るだけで、URL が変わらなければ Slack は再び確認しないことがあります。確認待ちが続く場合は、アプリ設定の Event Subscriptions で Verify(または Retry)を押してください。確認されるとこの案内は自動で消えます。",
+    "まず Slack でこのアプリを開いてみてください。Slack からイベントが一つでも届けばすぐに確認済みになり、この案内は自動で消えます。「再確認」は今の URL を Slack にもう一度送るだけで、URL が変わらなければ Slack は再び確認しないことがあります。それでも変わらない場合は、このアプリの Slack 設定を開ける人が Event Subscriptions で Verify(または Retry)を押す必要があります。",
   "slack.channelsLocked.body":
-    "Slack がこのアプリの Request URL を確認するまで、招待・メンション・DM・チャンネルのイベントは届きません。アプリ設定の Event Subscriptions で Verify(または Retry)を押してください。確認されるとこの案内は自動で消えます。",
+    "まず Slack でこのアプリを開いてみてください。Slack からイベントが一つでも届けばすぐに確認済みになり、この案内は自動で消えます。それでも変わらない場合は、このアプリの Slack 設定を開ける人が Event Subscriptions で Verify(または Retry)を押す必要があります。",
   "slack.channelsLocked.open": "Event Subscriptions を開く",
   "slack.eventsUrl.title": "イベントの Request URL",
   "slack.eventsUrl.hint":
@@ -168,7 +168,7 @@ export const slackJa = {
   "slack.eventsUrl.reinstall":
     "manifest を Slack にもう一度送りました。アプリに新しい権限が加わり、アプリを再インストールすると適用されます。",
   "slack.eventsUrl.sent":
-    "Request URL を Slack にもう一度送りました。URL が変わらなければ Slack は再び確認しないことがあります。確認待ちが続く場合は、アプリ設定の Event Subscriptions で Retry を押してください。",
+    "Request URL を Slack にもう一度送りました。URL が変わらなければ Slack は再び確認しないことがあります。確認待ちが続く場合は、Slack でこのアプリを開いてみてください。",
   "slack.manifestSync.needed": "更新が必要",
   "slack.manifestSync.config_token_inactive":
     "App Configuration Token が有効でないため、Werft はこのアプリの Slack 設定を確認・更新できませんでした。新しく加わったイベントを受け取れないことがあります。トークンを入れ直してから「再確認」を押してください。",
