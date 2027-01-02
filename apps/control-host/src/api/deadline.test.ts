@@ -257,13 +257,15 @@ describe("readBodyWithin", () => {
     expect(read.kind).toBe("read");
     if (read.kind !== "read") return;
     expect(new TextDecoder().decode(read.bytes)).toBe('{"a":1}');
-    expect(read.size).toBe(7);
   });
 
-  test("drains an oversized body but keeps none of it", async () => {
-    const read = await readBodyWithin(post("x".repeat(2048)), 1_000, 1024);
-    expect(read).toMatchObject({ kind: "read", size: 2048 });
-    if (read.kind !== "read") return;
-    expect(read.bytes.byteLength).toBe(0);
+  test("a body of the limit is read, and one a byte longer is not", async () => {
+    for (const [size, kind] of [
+      [1024, "read"],
+      [1025, "too_large"],
+    ] as const) {
+      const read = await readBodyWithin(post("x".repeat(size)), 1_000, 1024);
+      expect(read.kind).toBe(kind);
+    }
   });
 });

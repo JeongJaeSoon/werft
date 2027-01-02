@@ -655,6 +655,47 @@ describe("OpenAPI document", () => {
     ]);
   });
 
+  test("an error's sentence names `expected_revision` and `Idempotency-Key` only to a caller who sends them", () => {
+    const schemas = buildOpenApiDocument().components.schemas as Record<
+      string,
+      unknown
+    >;
+    const seen = { revision: [0, 0], key: [0, 0] };
+    for (const [name, operation] of operations()) {
+      const { parameters, requestBody, responses } = operation as unknown as {
+        parameters?: { name?: string }[];
+        requestBody?: {
+          content: Record<string, { schema?: { $ref?: string } }>;
+        };
+        responses: Record<string, { description?: string }>;
+      };
+      const ref = requestBody?.content["application/json"]?.schema?.$ref;
+      const body = ref ? schemas[ref.replace("#/components/schemas/", "")] : {};
+      const sendsRevision = JSON.stringify(body).includes(
+        '"expected_revision":',
+      );
+      const sendsKey =
+        parameters?.some((one) => one.name === "Idempotency-Key") === true;
+      const conflict = responses["409"]?.description;
+      if (conflict?.includes("`REVISION_CONFLICT`")) {
+        expect(
+          conflict.includes("`expected_revision` is not the current"),
+          name,
+        ).toBe(sendsRevision);
+        seen.revision[Number(sendsRevision)] += 1;
+      }
+      for (const status of ["408", "503"]) {
+        const said = responses[status]?.description;
+        if (!said?.match(/`(REQUEST_TIMEOUT|BACKEND_UNAVAILABLE)`/)) continue;
+        expect(said.includes("the same `Idempotency-Key`"), name).toBe(
+          sendsKey,
+        );
+        seen.key[Number(sendsKey)] += 1;
+      }
+    }
+    expect(Math.min(...seen.revision, ...seen.key)).toBeGreaterThan(0);
+  });
+
   test("404 says a missing and another owner's resource answer the same", () => {
     for (const [key, { responses }] of operations()) {
       if (!responses["404"]) continue;
