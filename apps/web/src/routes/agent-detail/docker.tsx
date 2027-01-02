@@ -10,6 +10,7 @@ import {
   Code,
   ConfirmDialog,
   formatTimestamp,
+  PHONE_QUERY,
   RefusalNote,
   RowLines,
   RowList,
@@ -17,6 +18,7 @@ import {
   Section,
   SegmentedControl,
   SegmentedControlItem,
+  SettingRow,
   StatusText,
   Table,
   TableBody,
@@ -26,6 +28,7 @@ import {
   TableHeader,
   TableRow,
   Text,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
@@ -100,6 +103,7 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
   const queryClient = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const [confirming, setConfirming] = useState(false);
   const {
     agent,
@@ -148,6 +152,35 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
         : agentLevel;
     return t(level ? `agent.isolation.${level}` : "agent.docker.waits");
   };
+  const pick = (next: string) => {
+    if (next === policy) return;
+    if (next === "blocked") setConfirming(true);
+    else if (next === "repository") save.mutate(next);
+  };
+  const options = [
+    { value: "repository", label: t("agent.docker.repository") },
+    { value: "blocked", label: t("agent.docker.blocked") },
+  ] as const;
+  const now = (
+    <>
+      <StatusText
+        status={enabled ? "done" : "idle"}
+        className="whitespace-normal"
+      >
+        {summary}
+      </StatusText>
+      {!available ? (
+        <Text as="span" variant="sub">
+          {t("agent.docker.unavailable")}
+        </Text>
+      ) : null}
+      {names && !enabled ? (
+        <Text as="span" variant="sub">
+          {t("agent.docker.requested", { names })}
+        </Text>
+      ) : null}
+    </>
+  );
   return (
     <Section
       title={title}
@@ -165,52 +198,43 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
       )}
       <div className={SECTION_BODY}>
         <RowList variant="joined" aria-label={title}>
-          <RowListItem>
-            <RowLines className="basis-auto wrap-anywhere">
-              <Text as="span" weight="medium">
-                {t("agent.docker.use")}
-              </Text>
-              <StatusText
-                status={enabled ? "done" : "idle"}
-                className="whitespace-normal"
-              >
-                {summary}
-              </StatusText>
-              {!available ? (
-                <Text as="span" variant="sub">
-                  {t("agent.docker.unavailable")}
-                </Text>
-              ) : null}
-              {names && !enabled ? (
-                <Text as="span" variant="sub">
-                  {t("agent.docker.requested", { names })}
-                </Text>
-              ) : null}
-            </RowLines>
-            <SegmentedControl
-              aria-label={title}
-              value={policy}
-              onValueChange={(next) => {
-                if (next === policy) return;
-                if (next === "blocked") setConfirming(true);
-                else if (next === "repository") save.mutate(next);
+          {phone ? (
+            <SettingRow
+              title={t("agent.docker.use")}
+              details={now}
+              locked={manages ? undefined : t("guard.only.agentManager")}
+              choice={{
+                value: policy,
+                options,
+                onChange: pick,
+                busy: save.isPending,
               }}
-            >
-              {(["repository", "blocked"] as const).map((value) => (
-                <SegmentedControlItem
-                  key={value}
-                  value={value}
-                  disabled={!manages || save.isPending}
-                >
-                  {t(
-                    value === "blocked"
-                      ? "agent.docker.blocked"
-                      : "agent.docker.repository",
-                  )}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </RowListItem>
+            />
+          ) : (
+            <RowListItem>
+              <RowLines className="basis-auto wrap-anywhere">
+                <Text as="span" weight="medium">
+                  {t("agent.docker.use")}
+                </Text>
+                {now}
+              </RowLines>
+              <SegmentedControl
+                aria-label={title}
+                value={policy}
+                onValueChange={pick}
+              >
+                {options.map(({ value, label }) => (
+                  <SegmentedControlItem
+                    key={value}
+                    value={value}
+                    disabled={!manages || save.isPending}
+                  >
+                    {label}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+            </RowListItem>
+          )}
         </RowList>
         <RefusalNote>
           {save.error ? agentRefusal(t, save.error, role) : null}

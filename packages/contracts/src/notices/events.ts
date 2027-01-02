@@ -188,6 +188,7 @@ export const NOTICE_EVENTS = {
   "account.waits": { into: ["turn", "completed"] },
   "account.answer_held": { into: ["request", "waiting"] },
   "account.settled": { into: ["person", "pressed"] },
+  "account.post_held": { into: ["turn", "completed"] },
   "account.refused": { into: ["person", "pressed"] },
   "account.stopped": { into: ["turn", "completed"] },
   "account.other": { into: ["person", "waited"] },

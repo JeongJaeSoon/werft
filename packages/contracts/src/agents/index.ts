@@ -4,6 +4,7 @@ export * from "./agent-emergency-stop.ts";
 export * from "./agents.ts";
 export * from "./auto-mode-allow-rules.ts";
 export * from "./builtin-mcp.ts";
+export * from "./builtin-tools.ts";
 export * from "./docker-not-yet.ts";
 export * from "./env-variables.ts";
 export * from "./isolation.ts";

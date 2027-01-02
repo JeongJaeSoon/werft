@@ -509,22 +509,27 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     ...(config.mcp_servers ?? []).map((server) => server.access.token),
   ];
 
-  type ReleaseColumns = Partial<typeof schema.agentReleases.$inferInsert>;
+  /** What a release's row holds, and the wiki tools its agent blocks then. */
+  type Settings = {
+    release?: Partial<typeof schema.agentReleases.$inferInsert>;
+    blocks?: string[];
+  };
 
   /**
    * A session that ran one turn on a release and left a checkpoint, with
    * another release made active and an input waiting: the next claim pins it
-   * there. `held` and `next` are what each release's row holds apart.
+   * there. `held` and `next` are what the agent has at each of the two.
    */
   async function ranOneTurn(
     servers: { wiki?: true; github?: true },
-    next: ReleaseColumns,
+    { release: next = {}, blocks: nextBlocks = [] }: Settings,
     carries: WorkerCapabilities,
-    held: ReleaseColumns,
+    { release: held = {}, blocks: heldBlocks = [] }: Settings,
   ) {
     // A session of a workspace: its servers are read for that workspace.
     const workspaceId = randomUUID();
     const made = await makeFixtureRelease(db, { workspaceId });
+    const { agentId } = await releaseAgent(db, made);
     // A release's row is never rewritten: another one holds what differs.
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
@@ -551,6 +556,17 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
         state: "active",
         connectedAt: new Date(),
       });
+      // The server comes with a row where the release it is on denies one.
+      await db
+        .insert(schema.agentMcpServerSettings)
+        .values({ agentId, workspaceId, serverId, blockedTools: heldBlocks })
+        .onConflictDoUpdate({
+          target: [
+            schema.agentMcpServerSettings.agentId,
+            schema.agentMcpServerSettings.serverId,
+          ],
+          set: { blockedTools: heldBlocks },
+        });
     }
     const sessionId = await queued(db, {
       principal: by,
@@ -568,7 +584,12 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     const first = await claim(sessionId, gateway, carries);
     await runTurn(first.worker);
     await confirmExecutionGone(db, first.worker.executionId);
-    await activated(relA, { model: OPUS }, next);
+    const relB = await activated(relA, { model: OPUS }, next);
+    // What either denies is in the row, and left there as `next` has it.
+    await db
+      .update(schema.agentMcpServerSettings)
+      .set({ blockedTools: nextBlocks, releaseDeniesHeld: [relA, relB] })
+      .where(eq(schema.agentMcpServerSettings.agentId, agentId));
     await sendInput(db, by, sessionId, "second input");
     return { sessionId, first };
   }
@@ -576,9 +597,9 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
   /** The first claim of `ranOneTurn` and the one after the pin moved. */
   async function movedAfterOneTurn(
     servers: { wiki?: true; github?: true },
-    next: ReleaseColumns = {},
+    next: Settings = {},
     announced: WorkerCapabilities = {},
-    held: ReleaseColumns = {},
+    held: Settings = {},
   ) {
     const carries = { ...CARRIES, ...announced };
     const { sessionId, first } = await ranOneTurn(servers, next, carries, held);
@@ -629,14 +650,47 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
   });
 
-  test("a workspace server: a later release that denies one of its tools still offers the first claim's config, with both tools", async () => {
+  test("a workspace server: once the agent blocks one of its tools, the claim still offers the first claim's config, with both tools", async () => {
     const { ran, now, offered } = await movedAfterOneTurn(
       { wiki: true },
-      { runtimeConfigSnapshot: { mcp_deny: ["mcp__wiki__read"] } },
+      { blocks: ["read"] },
     );
     expect(now.tools).toEqual(["Read", "Edit", "Bash", "mcp__wiki__search"]);
     expect(ran.tools).toEqual(["Read", "Edit", "Bash", ...WIKI_TOOLS]);
     expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
+  });
+
+  /** A release from before its denies were moved to the agent's blocks. */
+  const DENIES_READ = {
+    runtimeConfigSnapshot: { mcp_deny: ["mcp__wiki__read"] },
+  };
+
+  test("a session an earlier image started is offered the config its worker ran, without what its release denied; its next turn has what the agent lets through", async () => {
+    const { sessionId, first } = await ranOneTurn(
+      { wiki: true },
+      { release: DENIES_READ },
+      CARRIES,
+      { release: DENIES_READ, blocks: ["read"] },
+    );
+    const ran = first.claimed.runtime_config;
+    expect(ran.tools).toEqual(["Read", "Edit", "Bash", "mcp__wiki__search"]);
+    // As that image took it: every tool the workspace let through.
+    await db.execute(
+      sql`UPDATE sessions SET workspace_mcp_start = jsonb_set(
+            workspace_mcp_start - 'release_denies_moved',
+            '{servers,0,tools}', ${JSON.stringify(WIKI_TOOLS)}::jsonb)
+          WHERE id = ${sessionId}`,
+    );
+    const { claimed } = await claim(sessionId, gateway, CARRIES);
+    expect(claimed.runtime_config.tools).toEqual([
+      "Read",
+      "Edit",
+      "Bash",
+      ...WIKI_TOOLS,
+    ]);
+    expect(earlierOf(claimed.restore_runtime_configs ?? [], ran)).toEqual([
+      tokenless(ran),
+    ]);
   });
 
   test("the built-in github server: the claim after the pin moved still offers the first claim's config, with the earlier release's binding", async () => {
@@ -711,24 +765,25 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     },
   );
 
-  /** A release that leaves the workspace server no tool: it is not claimed. */
-  const WIKI_DENIED = { runtimeConfigSnapshot: { mcp_deny: WIKI_TOOLS } };
+  /** An agent that leaves the workspace server no tool: it is not claimed. */
+  const WIKI_BLOCKED = { blocks: ["read", "search"] };
 
   test("no server on the earlier release: the claim on a release that brings the workspace server and github still offers the first claim's config, with none", async () => {
     const { ran, now, offered } = await movedAfterOneTurn(
       { wiki: true },
       {
-        runtimeConfigSnapshot: {},
-        policyPins: {
-          github: {
-            repositories: ["sample-app"],
-            features: GITHUB_FEATURES_NONE,
-            actions_allow: [],
+        release: {
+          policyPins: {
+            github: {
+              repositories: ["sample-app"],
+              features: GITHUB_FEATURES_NONE,
+              actions_allow: [],
+            },
           },
         },
       },
       {},
-      WIKI_DENIED,
+      WIKI_BLOCKED,
     );
     expect(ran.mcp_servers).toBeUndefined();
     expect(ran.tools).toEqual(["Read", "Edit", "Bash"]);
@@ -743,7 +798,7 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
   test("a config kept with a workspace server, on a release that leaves the session none: a worker that did not announce workspace_mcp is told to wait, and one that did is offered that config", async () => {
     const { sessionId, first } = await ranOneTurn(
       { wiki: true },
-      WIKI_DENIED,
+      WIKI_BLOCKED,
       CARRIES,
       {},
     );

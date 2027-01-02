@@ -1759,6 +1759,7 @@ describe("Claude SDK adapter options", () => {
     );
     const { plugins: _plugins, ...base } = config;
     const home = mkdtempSync(join(tmpdir(), "turn-start-"));
+    const people: string[][] = [];
     try {
       runtime.start(
         {
@@ -1769,7 +1770,10 @@ describe("Claude SDK adapter options", () => {
           identities: { mcpServers: { s: "s@1" } },
           mcpServers: { s: relay },
         },
-        { onPermission: async () => ({ behavior: "allow" }) },
+        {
+          onPermission: async () => ({ behavior: "allow" }),
+          mcpServerLeftOut: (...left) => void people.push(left),
+        },
       );
     } finally {
       rmSync(home, { recursive: true, force: true });
@@ -1779,11 +1783,16 @@ describe("Claude SDK adapter options", () => {
     const engine = new Client({ name: "engine", version: "1" });
     await engine.connect(engineSide);
     await expect(engine.listTools()).rejects.toThrow();
-    const told = await options?.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.(
-      { hook_event_name: "UserPromptSubmit", prompt: "hello" } as never,
-      undefined,
-      { signal: new AbortController().signal },
-    );
+    const turnStarts = () =>
+      options?.hooks?.UserPromptSubmit?.[0]?.hooks[0]?.(
+        { hook_event_name: "UserPromptSubmit", prompt: "hello" } as never,
+        undefined,
+        { signal: new AbortController().signal },
+      );
+    const told = await turnStarts();
+    // The model is told at each turn, and people once.
+    expect(await turnStarts()).toEqual(told);
+    expect(people).toEqual([["s", "no_answer"]]);
     expect(told).toEqual({
       hookSpecificOutput: {
         hookEventName: "UserPromptSubmit",

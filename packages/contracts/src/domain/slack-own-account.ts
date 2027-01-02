@@ -69,7 +69,8 @@ const WORDS = {
   // Under the answer everyone in the thread reads.
   waiting: slackLineWords("account.asked"),
   stopped: slackLineWords("account.stopped"),
-  used: slackLineWords("account.used"),
+  used: slackLineWords("account.used", "named"),
+  usedUnnamed: slackLineWords("account.used", "unnamed"),
   // What [Use it] starts: work from before, where the talk went on since.
   asked: say("부탁한 일: {asked}", "Task: {asked}", "依頼した作業: {asked}"),
   earlier: say(
@@ -126,13 +127,14 @@ const escaped = (text: string) =>
 
 /**
  * Under a result posted to the thread: whose account of which servers it was
- * made with. Names in the order given, each once.
+ * made with. Names in the order given, each once; with none given, no service
+ * is named, as where someone from outside reads it.
  */
 export const slackAccountUsedLine = (
   locale: UserLocale,
-  used: { slackUserId: string; servers: readonly string[] },
+  used: { slackUserId: string; servers?: readonly string[] },
 ): string =>
-  slackOwnAccountText(locale, "used", {
+  slackOwnAccountText(locale, used.servers ? "used" : "usedUnnamed", {
     name: `<@${used.slackUserId}>`,
     server: [...new Set(used.servers)].map(escaped).join(", "),
   });

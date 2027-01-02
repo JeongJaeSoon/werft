@@ -27,7 +27,7 @@ import { sessionUrl } from "./slack-outbox-render.ts";
 import { escapeMrkdwn, mention } from "./slack-prompts.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
-type Said = SlackSaid & { blocks: unknown[] };
+type Said = SlackSaid & { blocks?: unknown[] };
 
 /** One of Werft's own lines, with the mentions and links written in it. */
 const lineOf = (tells: SlackNoticeName, text: string): Said => ({
@@ -35,6 +35,18 @@ const lineOf = (tells: SlackNoticeName, text: string): Said => ({
   text,
   blocks: slackWerftSaid(tells, text) ?? [],
 });
+
+/** What is said of a post held for its person's place in a private channel. */
+const PLACE_LINES: {
+  [End in NonNullable<AttachedTurnUnposted["post"]>["end"]]?: {
+    tells: "account.checking" | "account.notInChannel" | "account.notChecked";
+    key: string;
+  };
+} = {
+  checking: { tells: "account.checking", key: "thread_post_checking" },
+  not_in_channel: { tells: "account.notInChannel", key: "thread_post_end" },
+  not_checked: { tells: "account.notChecked", key: "thread_post_end" },
+};
 
 /**
  * Asks the people whose turns in a channel's thread needed an account of
@@ -89,6 +101,25 @@ export function createSlackAccountAskPass(deps: {
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
     const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
+    const held = turn.post && PLACE_LINES[turn.post.end];
+    if (turn.post && held) {
+      // By direct message: Slack shows them nothing in a channel they left.
+      const row = alone(turn, {
+        tells: held.tells,
+        text: slackLineText(locale, held.tells, {}),
+      });
+      await deps.outbox.enqueue({
+        ...row,
+        body: {
+          ...row.body,
+          by_dm: true,
+          ...(web !== undefined && { link_url: web }),
+        },
+        sessionLinkId: null,
+        dedupeKey: `${held.key}:${turn.post.id}`,
+      });
+      return;
+    }
     const [tells, word] =
       turn.post === undefined
         ? (["account.silent", "silent"] as const)

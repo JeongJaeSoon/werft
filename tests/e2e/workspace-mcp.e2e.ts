@@ -82,8 +82,7 @@ type Server = {
     connected_by: Person | null;
     granted_scope: string | null;
   };
-  tool_default: string;
-  tools: { name: string; read_only: boolean; allowed: boolean }[];
+  tools: { name: string; read_only: boolean; permission: string }[];
 };
 type Calls = { calls: number; authorization_sha256: string[] };
 type WorkspaceCalls = {
@@ -866,12 +865,11 @@ describe("tool rules on a workspace MCP server", () => {
       });
       expect(created.status).toBe(201);
       const notes = created.body;
-      expect(notes.tool_default).toBe("read_only");
       expect(
-        notes.tools.map((tool) => [tool.name, tool.read_only, tool.allowed]),
+        notes.tools.map((tool) => [tool.name, tool.read_only, tool.permission]),
       ).toEqual([
-        ["whoami", true, true],
-        ["other", false, false],
+        ["whoami", true, "allow"],
+        ["other", false, "block"],
       ]);
 
       // Started from the console, as a person signed in starts one.
@@ -922,21 +920,19 @@ describe("tool rules on a workspace MCP server", () => {
       );
 
       const allowed = await web<{
-        server: { tools: { name: string; allowed: boolean }[] };
+        server: { tools: { name: string; permission: string }[] };
         receipt_id: string | null;
       }>("PUT", `/v1/workspace/mcp-servers/${notes.id}/tools`, {
-        tool_default: "read_only",
-        tool_choices: { other: "allow" },
-        expected_tool_default: "read_only",
-        expected_tool_choices: {},
+        permissions: { other: "allow" },
+        expected_permissions: { other: "block" },
       });
       expect(allowed.status).toBe(200);
       expect(allowed.body.receipt_id).not.toBeNull();
       expect(
-        allowed.body.server.tools.map((tool) => [tool.name, tool.allowed]),
+        allowed.body.server.tools.map((tool) => [tool.name, tool.permission]),
       ).toEqual([
-        ["whoami", true],
-        ["other", true],
+        ["whoami", "allow"],
+        ["other", "allow"],
       ]);
 
       const second = await startWebSession(
@@ -951,10 +947,8 @@ describe("tool rules on a workspace MCP server", () => {
             "PUT",
             `/v1/workspace/mcp-servers/${notes.id}/tools`,
             {
-              tool_default: "read_only",
-              tool_choices: { other: "block" },
-              expected_tool_default: "read_only",
-              expected_tool_choices: { other: "allow" },
+              permissions: { other: "block" },
+              expected_permissions: { other: "allow" },
             },
           );
           blocked.status = again.status;

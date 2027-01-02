@@ -32,6 +32,12 @@ const PASSED = say(
   "その間に別の話をしていて前の作業は続けていないため、必要な場合はもう一度依頼してください。",
 );
 
+const SEE_RESULT = say(
+  "[웹에서 결과 보기]",
+  "[View the result on the web]",
+  "[Webで結果を見る]",
+);
+
 /** What a person is asked to allow, answer, connect or sign in to. */
 export const REQUEST_LINES = {
   "request.permission": ask({
@@ -376,11 +382,68 @@ export const REQUEST_LINES = {
     emptied: "gone",
     says: {
       "account.used": {
-        done: say(
-          "{name} 님의 {server} 계정을 썼습니다.",
-          "Used {name}'s {server} account.",
-          "{name}さんの{server}アカウントを使いました。",
+        of: {
+          named: {
+            done: say(
+              "{name} 님의 {server} 계정을 썼습니다.",
+              "Used {name}'s {server} account.",
+              "{name}さんの{server}アカウントを使いました。",
+            ),
+          },
+          // Where someone from outside reads it, no service is named.
+          unnamed: {
+            done: say(
+              "{name} 님의 계정을 썼습니다.",
+              "Used {name}'s account.",
+              "{name}さんのアカウントを使いました。",
+            ),
+          },
+        },
+      },
+    },
+  }),
+
+  // A post to a private channel takes its person being in it. By direct
+  // message: Slack shows them nothing in a channel they left.
+  "account.place": result({
+    on: "account.post_held",
+    sign: "waiting",
+    to: "dm",
+    emptied: "gone",
+    says: {
+      "account.checking": {
+        reason: say(
+          "결과를 올리기 전에 그 비공개 채널에 있는지 Slack에서 확인하고 있습니다.",
+          "Before the result is posted, Slack is being asked whether you are in that private channel.",
+          "結果を投稿する前に、その非公開チャンネルに参加しているかをSlackで確認しています。",
         ),
+        next: say(
+          "확인되면 올리겠습니다.",
+          "It is posted once Slack confirms.",
+          "確認できたら投稿します。",
+        ),
+      },
+      "account.notInChannel": {
+        sign: "not_passed_on",
+        emptied: "notPosted",
+        reason: say(
+          "그 비공개 채널에 없어 결과를 올리지 않았습니다.",
+          "The result wasn't posted because you aren't in that private channel.",
+          "その非公開チャンネルに参加していないため、結果は投稿していません。",
+        ),
+        next: "none",
+        link: SEE_RESULT,
+      },
+      "account.notChecked": {
+        sign: "not_passed_on",
+        emptied: "notPosted",
+        reason: say(
+          "그 비공개 채널에 있는지 확인하지 못해 결과를 올리지 않았습니다.",
+          "The result wasn't posted because it couldn't be confirmed that you are in that private channel.",
+          "その非公開チャンネルに参加しているか確認できなかったため、結果は投稿していません。",
+        ),
+        next: "none",
+        link: SEE_RESULT,
       },
     },
   }),
@@ -1042,6 +1105,21 @@ export const REQUEST_LINES = {
           "People from outside the workspace may read it.",
         ),
         next: "none",
+      },
+      "everyone.keyNotInside": {
+        reason: withheld(
+          say(
+            "이 API 키로는 에이전트에 연결된 서비스를 쓸 수 없습니다.",
+            "The services connected to the agent can't be used with this API key.",
+            "このAPIキーでは、エージェントに接続されたサービスを使えません。",
+          ),
+          "Who made the key is not inside the agent: neither the service nor whose account it is is theirs to know.",
+        ),
+        next: say(
+          "에이전트의 팀 사람이나 에이전트 관리자가 만든 새 키로 다시 부탁해 주세요.",
+          "Ask again with a new key made by someone on the agent's team or an agent manager.",
+          "エージェントのチームの人かエージェント管理者が作った新しいキーで、もう一度依頼してください。",
+        ),
       },
     },
   }),

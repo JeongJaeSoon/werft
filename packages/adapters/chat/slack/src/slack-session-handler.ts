@@ -98,7 +98,7 @@ import {
   withoutFileNames,
 } from "./slack-post-files.ts";
 import {
-  slackAnswerSubject,
+  slackAboutSubject,
   slackAskNow,
   slackMessageAbout,
   slackMessageToWork,
@@ -110,8 +110,10 @@ import {
   type CarriedBatch,
   carriedInput,
   carriedSourcesOf,
+  type MentionsTaken,
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
+  slackMentionsMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 import { leaveDetached, leaveShared } from "./slack-shared-work.ts";
@@ -1154,11 +1156,7 @@ export function createSlackSessionHandler(
       own: Pick<BatchPost, "text" | "files">,
       requesterUserId: string | null,
       resource: SlackInput["resource"],
-    ): Promise<{
-      text: string;
-      carried: NonNullable<MentionTurnRequest["carried"]>;
-      written: MentionTurnRequest["written"];
-    } | null> => {
+    ): Promise<MentionsTaken | null> => {
       if (dm || fromBot || requesterUserId === null || !event.user) {
         return null;
       }
@@ -1307,7 +1305,7 @@ export function createSlackSessionHandler(
       }
       if (posts.length === 1) return null;
       return {
-        text: slackBatchMessage(posts, "mentions"),
+        ...slackMentionsMessage(posts),
         carried: {
           posts: posts.slice(1).map((post) => post.ts),
           mentions,
@@ -2381,8 +2379,9 @@ export function createSlackSessionHandler(
             resource,
           )
         : null;
-      const { text, ...taken } = behind ?? {
+      const { text, asks, ...taken } = behind ?? {
         text: message,
+        asks: undefined,
         written: writtenBy(about, await standingsNow(about)),
         // One deleted before the turn is written is left out at the next look.
         ...(about.length === 0
@@ -2403,7 +2402,7 @@ export function createSlackSessionHandler(
           ? {
               subject: decision.subject,
               slackUserId: event.user,
-              ...slackAnswerSubject(words, event),
+              ...(asks ? { asks } : slackAboutSubject(words, event)),
             }
           : null,
         taken,

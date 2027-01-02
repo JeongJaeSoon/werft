@@ -276,7 +276,10 @@ test("each name a notice had before is in exactly one definition", () => {
   const inDm = SLACK_NOTICE_NAMES.filter(
     (name) => slackNoticeShown(name).to === "dm",
   )
-    // A line of the talk it is posted in, not a notice to a person.
-    .filter((name) => name !== "routineDraftsDeleted");
+    // A line of the talk it is posted in, or what came of a press in it, not
+    // a notice to a person.
+    .filter(
+      (name) => name !== "routineDraftsDeleted" && !name.startsWith("account."),
+    );
   expect(inDm.filter((name) => !old.includes(name))).toEqual([]);
 });

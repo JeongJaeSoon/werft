@@ -698,6 +698,7 @@ domains:
       - tests/forgotten-addresses.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
+      - tests/routine-asks-nobody.
       - tests/seat-load.
       - tests/kata-docker-check.
       - tests/eks-probe.

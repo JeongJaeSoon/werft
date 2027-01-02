@@ -9,6 +9,10 @@ export const ms = (value: number) =>
 
 export const released = { claimToken: null, leaseExpiresAt: null } as const;
 
+export const CARD_RELEASED = sql`
+  settle_claim_token = NULL, settle_lease_expires_at = NULL,
+  settle_inflight_at = NULL`;
+
 /** What is kept of a post still up whose row was written again: what it shows. */
 export const saidMark = (row: SQL) =>
   sql`('said:' || coalesce(${row}.body ->> 'tells', ''))`;

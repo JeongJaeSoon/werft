@@ -12,7 +12,10 @@ export {
 } from "../workers/egress-refusals.ts";
 export * from "../workers/image-packages-service.ts";
 export * from "../workers/legacy-runtime-configs.ts";
-export { createDocumentPlaces } from "../workers/mcp-egress/document-places.ts";
+export {
+  createDocumentGate,
+  createDocumentPlaces,
+} from "../workers/mcp-egress/document-places.ts";
 export * from "../workers/mcp-egress/github-mcp-egress.ts";
 export type { GivenMcpConfirm } from "../workers/mcp-egress/mcp-confirm.ts";
 export { uuidV5 } from "../workers/mcp-egress/mcp-egress.ts";

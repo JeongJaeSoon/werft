@@ -1,5 +1,4 @@
 export { isAssistantSession } from "../assistant-session.ts";
-export { spendAssistantWrite } from "../assistant-writes.ts";
 export {
   afterTurnTelling,
   type BackgroundLost,

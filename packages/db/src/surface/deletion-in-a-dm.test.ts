@@ -20,6 +20,7 @@ import {
 } from "../conversations/deleted-sources.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
+import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import {
   createPostgresTopicHandoffWakes,
   createWithheldFilesReader,
@@ -34,6 +35,7 @@ import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { hiddenBy } from "../testing/hiding.ts";
 import { talkDeletion } from "../testing/talk-deletion.ts";
+import { finishEarlierRecordDeletes } from "./conversation-records.ts";
 import { createPostgresRoutineCardStore } from "./routine-cards.ts";
 import { lookBackStoppedKey } from "./scheduled-work.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
@@ -748,6 +750,130 @@ describe("work handed to another agent", () => {
       sessionIds: [receiver],
     });
     expect(await wordsLeft(text)).toEqual({});
+  });
+
+  test.each(["this", "an earlier"] as const)(
+    "[보안] goes on without the message that asked for it, here or where it was handed on in turn, once that is deleted by %s release",
+    async (release) => {
+      const [title, word, kept] = [randomUUID(), randomUUID(), randomUUID()];
+      const { s, said, id, state } = await handed(title, "Asked.");
+      const other = await handed("other work", "Asked too.");
+      const { teamId, channelId } = s.dm.place;
+      const keep = async (handoff: string, turnId: string, text: string) => {
+        // As of a message in Slack, and of one on the web, which has no post.
+        const posts = [
+          { team_id: teamId, channel_id: channelId, ts: said.ts, text },
+          { text },
+        ];
+        await db.execute(sql`
+          UPDATE agent_handoffs SET asked_posts = ${JSON.stringify(posts)}::jsonb
+          WHERE id = ${handoff}::uuid`);
+        // What came back woke a turn, which handed the same ask on.
+        const [woken, again] = [randomUUID(), randomUUID()];
+        await db.execute(sql`
+          INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt, told)
+          VALUES (${woken}::uuid, ${handoff}::uuid, ${randomUUID()}::uuid, 1, '[]')`);
+        await db.execute(sql`
+          INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+            receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+            conversation_id, send_key, title, state, asked_by_user_id,
+            person_wrote_at, next_open_at, asked_posts)
+          SELECT ${again}::uuid, workspace_id, giver_agent_id,
+            receiver_agent_id, giver_topic_id, ${woken}::uuid, giver_source_ts,
+            conversation_id, ${randomUUID()}, title, 'opening', asked_by_user_id,
+            person_wrote_at, now(), asked_posts
+          FROM agent_handoffs WHERE id = ${handoff}::uuid AND giver_turn_id = ${turnId}::uuid`);
+        return [handoff, again];
+      };
+      const asked = await keep(id, said.turnId, word);
+      await keep(other.id, other.said.turnId, kept);
+      expect(await rowsHolding(db, word)).toEqual({
+        "agent_handoffs.asked_posts": 2,
+      });
+
+      const before = rowsOf<{ id: string; asked_posts: unknown }>(
+        await db.execute(sql`SELECT id, asked_posts FROM agent_handoffs`),
+      ).filter((row) => asked.includes(row.id));
+      await remove(await threadUnder(s, said.ts));
+      if (release === "an earlier") {
+        for (const row of before) {
+          await db.execute(sql`
+            UPDATE agent_handoffs
+            SET asked_posts = ${JSON.stringify(row.asked_posts)}::jsonb
+            WHERE id = ${row.id}::uuid`);
+        }
+        await finishEarlierRecordDeletes(db, {
+          budgetMs: 1_000,
+          onFailure: (_id, error) => {
+            throw error;
+          },
+        });
+      }
+      expect(await rowsHolding(db, word)).toEqual({});
+      expect(await rowsHolding(db, kept)).toEqual({
+        "agent_handoffs.asked_posts": 2,
+      });
+      // What the agents wrote of the work is the work's own.
+      expect(await state()).toEqual({ state: "working", title });
+      expect(await rowsHolding(db, title)).toMatchObject({
+        "handoff_messages.body": 1,
+      });
+    },
+  );
+
+  /** Work like `handoff` that turn `turnId` handed on, asked with `text`. */
+  async function alsoHanded(handoff: string, turnId: string, text: string) {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+        conversation_id, send_key, title, state, asked_by_user_id,
+        person_wrote_at, next_open_at, asked_posts)
+      SELECT ${id}::uuid, workspace_id, giver_agent_id, receiver_agent_id,
+        giver_topic_id, ${turnId}::uuid, giver_source_ts, conversation_id,
+        ${randomUUID()}, title, 'opening', asked_by_user_id, person_wrote_at,
+        now(), ${JSON.stringify([{ text }])}::jsonb
+      FROM agent_handoffs WHERE id = ${handoff}::uuid`);
+  }
+
+  test("keeps the message that asked for it while the turn that handed it on is under way", async () => {
+    const word = randomUUID();
+    const { s, id } = await handed("look", "Asked.");
+    const { turnId } = await s.dm.writeInSlack("and this");
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT decision, decision_reason FROM conversation_turns
+          WHERE id = ${turnId}::uuid`),
+      ),
+    ).toEqual([{ decision: null, decision_reason: null }]);
+    await alsoHanded(id, turnId, word);
+    await finishEarlierRecordDeletes(db, {
+      budgetMs: 1_000,
+      onFailure: (_id, error) => {
+        throw error;
+      },
+    });
+    expect(await rowsHolding(db, word)).toEqual({
+      "agent_handoffs.asked_posts": 1,
+    });
+  });
+
+  test("[보안] leaves no copy of the message that asked for it where it was handed on in turn, once its turn is deleted", async () => {
+    const word = randomUUID();
+    const { said, id } = await handed("look", "Asked.");
+    const woken = randomUUID();
+    await db.execute(sql`
+      INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt, told)
+      VALUES (${woken}::uuid, ${id}::uuid, ${randomUUID()}::uuid, 1, '[]')`);
+    await alsoHanded(id, woken, word);
+    await db.transaction((tx) =>
+      forgetHandoffsOfTurns(
+        tx as unknown as Database,
+        sql`${said.turnId}::uuid`,
+      ),
+    );
+    expect(await rowsHolding(db, word)).toEqual({});
   });
 
   test.each([false, true])(

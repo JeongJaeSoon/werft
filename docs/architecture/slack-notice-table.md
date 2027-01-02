@@ -199,7 +199,10 @@
 | `account.chosen` | `account.asked` | 할 일 | 한 사람 | 내려감 | `taken`: 이 {place}에서 내 {server} 계정을 씁니다. 답은 올리기 전에 먼저 보여 드립니다.<br>`declined`: 이 스레드에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 채널에 새 글로 부탁해 주세요.<br>`declined_in_channel`: 이 채널에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 다른 채널에 새 글로 부탁해 주세요. |
 | `account.asked` | `account.waits` | 결과 | 모두 | 내려감 | {name} 님의 확인을 기다립니다. |
 | `account.hold` | `account.answer_held` | 할 일 | 한 사람 (모두에게는 `account.asked`) | 결과로 바뀜 | 이 답을 {place}에 올릴까요? 올리면 채널 사람과, 웹에서 이 에이전트를 쓸 수 있는 사람이 모두 봅니다. |
-| `account.used` | `turn.answered` | 결과 | 모두 | 남음 | {name} 님의 {server} 계정을 썼습니다. |
+| `account.used` | `turn.answered` | 결과 | 모두 | 남음 | `named`: {name} 님의 {server} 계정을 썼습니다.<br>`unnamed`: {name} 님의 계정을 썼습니다. |
+| `account.checking` | `account.post_held` | 결과 | DM | 남음 | 결과를 올리기 전에 그 비공개 채널에 있는지 Slack에서 확인하고 있습니다. 확인되면 올리겠습니다. |
+| `account.notInChannel` | `account.post_held` | 결과 | DM | 남음 | 그 비공개 채널에 없어 결과를 올리지 않았습니다.<br>[웹에서 결과 보기] |
+| `account.notChecked` | `account.post_held` | 결과 | DM | 남음 | 그 비공개 채널에 있는지 확인하지 못해 결과를 올리지 않았습니다.<br>[웹에서 결과 보기] |
 | `account.stopped` | `account.stopped` | 결과 | 모두 | 남음 | 이 일은 여기서 멈췄습니다. |
 | `account.declined` | `account.refused` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | `thread`: 이 스레드에서는 {server} 계정을 쓰지 않기로 했습니다. 채널에 새 글로 부탁하면 다시 묻겠습니다.<br>`channel`: 이 채널에서는 {server} 계정을 쓰지 않기로 했습니다. 다른 채널에 새 글로 부탁하면 다시 묻겠습니다. |
 | `account.dropped` | `account.settled` | 한 사람의 답 | 한 사람 (모두에게는 `account.stopped`) | 내려감 | `chosen`: 답을 {place}에 올리지 않았습니다. 웹에서 볼 수 있습니다.<br>`failed`: Slack이 받지 않아 답을 {place}에 올리지 못했습니다. 웹에서 볼 수 있습니다. |
@@ -236,6 +239,7 @@
 | `everyone.serverUnconnected` | `turn.answered` | 결과 | 모두 | 남음 | {server} 연결이 없어 쓰지 못했습니다. |
 | `everyone.serverRefused` | `turn.answered` | 결과 | 모두 | 남음 | {server}에서 이 일을 거절했습니다. |
 | `everyone.serverUnnamed` | `turn.answered` | 결과 | 모두 | 남음 | 연결된 도구 하나를 쓰지 못했습니다. |
+| `everyone.keyNotInside` | `turn.answered` | 결과 | 모두 | 남음 | 이 API 키로는 에이전트에 연결된 서비스를 쓸 수 없습니다. 에이전트의 팀 사람이나 에이전트 관리자가 만든 새 키로 다시 부탁해 주세요. |
 | `everyone.agentAccountUsed` | `turn.answered` | 결과 | 모두 | 남음 | {server}: 에이전트 계정으로 했습니다. |
 | `everyone.workspaceAccountUsed` | `turn.answered` | 결과 | 모두 | 남음 | {server}: 워크스페이스 계정으로 했습니다. |
 | `pressOver` | `press.over` | 한 사람의 답 | 한 사람 | 내려감 | 이 버튼은 이제 쓸 수 없습니다. |

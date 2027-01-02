@@ -241,7 +241,8 @@ async function turnReads(
  * What sessions read, each with what it goes on from: the one whose words it
  * holds, the earlier threads whose results and files it was given, the turns
  * and the runs that gave it work, the turn that wrote its routine, those whose
- * reminders it was told, and both ways, work handed on.
+ * reminders it was told, and both ways, work handed on and work a person's
+ * own account did for it.
  */
 async function sessionReads(
   db: Database,
@@ -302,7 +303,13 @@ async function sessionReads(
         AND h.receiver_session_id IS NOT NULL
       UNION ALL
       SELECT h.receiver_session_id::text, 'session', h.giver_session_id::text
-      FROM agent_handoffs h WHERE h.receiver_session_id = ANY(${ids})`),
+      FROM agent_handoffs h WHERE h.receiver_session_id = ANY(${ids})
+      UNION ALL
+      SELECT own.session_id::text, 'session', own.of_session_id::text
+      FROM session_own_work own WHERE own.session_id = ANY(${ids})
+      UNION ALL
+      SELECT sp.session_id::text, 'session', sp.from_session_id::text
+      FROM session_posts sp WHERE sp.session_id = ANY(${ids})`),
   );
   for (const { of, kind, id } of from) {
     // The run is gone, or a conversation handed it on, whose later turns

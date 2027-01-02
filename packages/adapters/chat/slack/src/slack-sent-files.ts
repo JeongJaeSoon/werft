@@ -15,6 +15,7 @@ import {
   CHANNEL_SHARED_CODE,
   CODE_CHANNEL_AUDIENCE_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  mayPost,
   type SentFile,
   type SentFilesDue,
   type SentFilesHeld,
@@ -24,7 +25,10 @@ import {
   sentFilesPostKey,
 } from "@werft-ai/platform";
 import { SlackApiError, SlackRateLimitedError } from "./slack-api-error.ts";
-import type { CodeChannelGate } from "./slack-code-channel-gate.ts";
+import {
+  type CodeChannelGate,
+  codeChannelFact,
+} from "./slack-code-channel-gate.ts";
 import type { createSlackFileUploader } from "./slack-file-api.ts";
 import { homeLinkButton } from "./slack-home-view.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
@@ -163,16 +167,24 @@ export async function postSlackSentFiles(
   const heldAt = async (
     answer: Answer,
   ): Promise<{ kept: SentFileKept; sure: boolean } | null> => {
-    const sharing = await placeSharing(deps, answer, "files");
-    if (sharing !== "internal") {
-      return { kept: "shared", sure: sharing === "external" };
-    }
-    const told = answer.told === null ? "yes" : await mayTell(answer.told);
-    if (told !== "yes") return { kept: "withheld", sure: told === "no" };
-    const code = await deps.codeChannels.ofRow(answer.id);
-    return code === null || code.may === "yes"
+    const may = await mayPost({
+      kind: "file_post",
+      toOnePerson: false,
+      sharing: (as) => placeSharing(deps, answer, as),
+      told: async () => (answer.told === null ? "yes" : mayTell(answer.told)),
+      code_channel: async () =>
+        codeChannelFact(
+          (await deps.codeChannels.ofRow(answer.id))?.may ?? "yes",
+        ),
+      // Its row says so itself, and is asked as it goes.
+      members_only: async () => "yes",
+    });
+    return may.may === "send"
       ? null
-      : { kept: "withheld", sure: code.may === "no" };
+      : {
+          kept: may.by === "sharing" ? "shared" : "withheld",
+          sure: may.may === "hold",
+        };
   };
 
   const uploadOf = async (answer: Answer, file: SentFile) => {

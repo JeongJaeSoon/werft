@@ -88,16 +88,15 @@ export const workspaceMcpServers = pgTable(
       text("tools_incomplete").$type<WorkspaceMcpToolsIncomplete>(),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
-     * What a tool no owner chose for gets: `read_only` lets the tools the
-     * server marks read-only, `allow_all` every one. A row from before the
-     * column keeps `allow_all`, as its tools were; a server registered since
-     * starts `read_only`.
+     * What a tool no owner chose for starts with, set from the URL
+     * (`startingToolDefault`) and never by a person: `read_only` allows the
+     * tools the server marks read-only, `allow_all` every one.
      */
     toolDefault: text("tool_default")
       .$type<"allow_all" | "read_only">()
       .notNull()
       .default("read_only"),
-    /** An owner's `allow` or `block` by tool name. */
+    /** An owner's `allow`, `ask` or `block` by tool name. */
     toolChoices: jsonb("tool_choices")
       .$type<Record<string, string>>()
       .notNull()
@@ -117,7 +116,7 @@ export const workspaceMcpServers = pgTable(
      * none: every tool is a write tool until the list is read again.
      */
     toolsHintsReadAt: timestamp("tools_hints_read_at", { withTimezone: true }),
-    /** Whether an agent created from now on starts with the server on. */
+    /** Read by the release before this one alone, as it was last set there. */
     defaultInstall: boolean("default_install").notNull().default(true),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
@@ -203,9 +202,26 @@ export const agentMcpServerSettings = pgTable(
     stateAt: timestamp("state_at", { withTimezone: true }),
     /**
      * The tools blocked for the agent, bare names as the server lists them: a
-     * narrowing of the workspace's rules only.
+     * narrowing of the workspace's rules only. Holds those of `ask_tools` too,
+     * which a release that knows no such value blocks.
      */
     blockedTools: text("blocked_tools").array().notNull().default([]),
+    /** The tools a person is asked about before each of the agent's calls. */
+    askTools: text("ask_tools").array().notNull().default([]),
+    /**
+     * The releases whose own denies of the server's tools are in
+     * `blocked_tools`, or were until a person chose otherwise. Those of any
+     * other release still block (`agentToolRulesOf`).
+     */
+    releaseDeniesHeld: text("release_denies_held")
+      .array()
+      .notNull()
+      .default([]),
+    /**
+     * Set where one of those releases denied the server whole: the tools a
+     * person opened since. Every other is blocked, one listed later too.
+     */
+    onlyTools: text("only_tools").array(),
     /** No foreign key: the row outlives the account. */
     blockedByUserId: uuid("blocked_by_user_id"),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
@@ -478,10 +494,11 @@ export const mcpAccountAsks = pgTable(
     turnSequence: integer("turn_sequence").notNull(),
     /** No foreign key: a person gone leaves a question no one can answer. */
     requesterUserId: uuid("requester_user_id").notNull(),
-    requesterSlackUserId: text("requester_slack_user_id").notNull(),
-    slackTeamId: text("slack_team_id").notNull(),
-    slackChannelId: text("slack_channel_id").notNull(),
-    slackThreadTs: text("slack_thread_ts").notNull(),
+    /** The Slack thread it is asked in; all four null when asked on the web. */
+    requesterSlackUserId: text("requester_slack_user_id"),
+    slackTeamId: text("slack_team_id"),
+    slackChannelId: text("slack_channel_id"),
+    slackThreadTs: text("slack_thread_ts"),
     offered: text().array().$type<McpAskChoice[]>().notNull(),
     /**
      * `needed`: a turn asked for it and its card is not sent yet, so nothing
@@ -540,7 +557,7 @@ export const mcpAccountAsks = pgTable(
     ),
     check(
       "mcp_account_asks_slack_check",
-      sql`${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+      sql`num_nonnulls(${table.requesterSlackUserId}, ${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) IN (0, 4) AND ${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
     ),
     check(
       "mcp_account_asks_expiry_check",

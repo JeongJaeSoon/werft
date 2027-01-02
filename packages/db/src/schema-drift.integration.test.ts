@@ -190,8 +190,6 @@ const HAND_WRITTEN = [
   "function sessions_track_rested_at() trigger language plpgsql volatility=v parallel=u body md5 389e2811a65b7af48f55f2f45c038ae4",
   // 20261226050124: takes the old figures of a corrected usage row back off its session.
   "function sessions_uncount_provider_tokens() trigger language plpgsql volatility=v parallel=u body md5 4b8b873b9efedd07a067ef3ee8908323",
-  // A session start an earlier control-host writes keeps only the tools the rules allow.
-  "function sessions_workspace_mcp_tool_rules() trigger language plpgsql volatility=v parallel=u body md5 3440cf05be6d0b7beda94939dc03becb",
   "function settings_console_value_check() trigger language plpgsql volatility=v parallel=u body md5 e883e3d7e91c7d7d3c2696f163ccb436",
   // 0300: a live owner lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",
@@ -307,7 +305,6 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER sessions_track_paused_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN ((old.admission_state IS DISTINCT FROM new.admission_state)) EXECUTE FUNCTION sessions_track_paused_at() enabled=O",
   "trigger CREATE TRIGGER sessions_track_recovery_since BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN ((old.admission_state IS DISTINCT FROM new.admission_state)) EXECUTE FUNCTION sessions_track_recovery_since() enabled=O",
   "trigger CREATE TRIGGER sessions_track_rested_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN (((old.admission_state IS DISTINCT FROM new.admission_state) OR (old.execution_id IS DISTINCT FROM new.execution_id) OR (old.pod_id IS DISTINCT FROM new.pod_id))) EXECUTE FUNCTION sessions_track_rested_at() enabled=O",
-  "trigger CREATE TRIGGER sessions_workspace_mcp_tool_rules BEFORE INSERT OR UPDATE OF workspace_mcp_start ON public.sessions FOR EACH ROW WHEN ((new.workspace_mcp_start IS NOT NULL)) EXECUTE FUNCTION sessions_workspace_mcp_tool_rules() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_change AFTER UPDATE OF role, disabled_at ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL)))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_user_disable AFTER UPDATE OF disabled_at ON public.users FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
@@ -327,8 +324,18 @@ const HAND_WRITTEN = [
   // One place for each fact: what the release before still reads and writes,
   // kept the same as the place this one uses. They go with those tables and
   // columns.
-  "function agent_mcp_server_settings_from_old() trigger language plpgsql volatility=v parallel=u body md5 0b108dc975f0a6d47a063c98d35c68b8",
-  "function agent_mcp_server_settings_to_old() trigger language plpgsql volatility=v parallel=u body md5 efa77bd01613321f286f74b7f89e1650",
+  "function agent_mcp_blocks_from_list(of_server uuid, listed jsonb) void language plpgsql volatility=v parallel=u body md5 0a158ef8ad84072ebfb9f14416944abe",
+  "function agent_mcp_blocks_from_releases(of_workspace uuid, of_agent uuid, of_server uuid) void language plpgsql volatility=v parallel=u body md5 07a68a07adb6db234e6d14f8ae864b74",
+  "function agent_mcp_server_settings_from_old() trigger language plpgsql volatility=v parallel=u body md5 c0a04bcbedbbdba520ba339774f6ec71",
+  "function agents_keep_mcp_blocks() trigger language plpgsql volatility=v parallel=u body md5 f29a73e24b6f647cdbe6b6204734e5d6",
+  "function workspace_mcp_connections_keep_blocks() trigger language plpgsql volatility=v parallel=u body md5 658981eae1d6ae80a32d8135164e3dd7",
+  "function workspace_mcp_listed_names(of_server uuid) text[] language sql volatility=s parallel=u body md5 fcf52d291b5a328a251600069acc44a3",
+  "function workspace_mcp_servers_keep_blocks() trigger language plpgsql volatility=v parallel=u body md5 9f94be10d7611577e842057536392802",
+  "trigger CREATE TRIGGER agents_keep_mcp_blocks AFTER UPDATE OF release_denies_standing ON public.agents FOR EACH ROW WHEN ((old.release_denies_standing IS DISTINCT FROM new.release_denies_standing)) EXECUTE FUNCTION agents_keep_mcp_blocks() enabled=O",
+  "trigger CREATE TRIGGER workspace_mcp_connections_keep_blocks AFTER INSERT OR UPDATE OF tool_list ON public.workspace_mcp_connections FOR EACH ROW WHEN ((new.tool_list IS NOT NULL)) EXECUTE FUNCTION workspace_mcp_connections_keep_blocks() enabled=O",
+  "trigger CREATE TRIGGER workspace_mcp_servers_keep_blocks_insert AFTER INSERT ON public.workspace_mcp_servers FOR EACH ROW EXECUTE FUNCTION workspace_mcp_servers_keep_blocks() enabled=O",
+  "trigger CREATE TRIGGER workspace_mcp_servers_keep_blocks_update AFTER UPDATE OF tools ON public.workspace_mcp_servers FOR EACH ROW WHEN ((old.tools IS DISTINCT FROM new.tools)) EXECUTE FUNCTION workspace_mcp_servers_keep_blocks() enabled=O",
+  "function agent_mcp_server_settings_to_old() trigger language plpgsql volatility=v parallel=u body md5 745450cb503562a85b4663e435de8442",
   "function credential_bindings_follow_identity() trigger language plpgsql volatility=v parallel=u body md5 e1dd3ab57608789bb7cec48b416bdb4b",
   "function pull_requests_follow_outcome() trigger language plpgsql volatility=v parallel=u body md5 0b181d93335486d2de97a1adfc32a7b0",
   "function skill_git_sources_follow_repository() trigger language plpgsql volatility=v parallel=u body md5 0dd1980fd0d757d5e59095cd89bacd5c",

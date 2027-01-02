@@ -21,11 +21,8 @@ export const mcpToolChangesKo = {
   "mcpToolChanges.turnOn": "켜기",
   "mcpToolChanges.turnOnFor": "{names} 켜기",
   "mcpToolChanges.turnedOn": "도구를 켰습니다: {names}",
-  "mcpToolChanges.ownerTurnsOn": "워크스페이스 오너가 켤 수 있습니다.",
-  "mcpToolChanges.turnOnInSettings": "MCP 서버 설정에서 켜기",
   "mcpToolChanges.ownerAllows":
     "켜기가 없는 도구는 워크스페이스 오너가 허용해야 쓸 수 있습니다.",
-  "mcpToolChanges.off": "꺼짐",
   "mcpToolChanges.read":
     "{name}의 도구를 다시 읽었습니다. 도구 {count}개가 바뀌었습니다.",
   "mcpToolChanges.readSame":
@@ -58,11 +55,8 @@ export const mcpToolChangesEn: Record<keyof typeof mcpToolChangesKo, string> = {
   "mcpToolChanges.turnOn": "Turn on",
   "mcpToolChanges.turnOnFor": "Turn on {names}",
   "mcpToolChanges.turnedOn": "Turned on: {names}",
-  "mcpToolChanges.ownerTurnsOn": "A workspace owner can turn them on.",
-  "mcpToolChanges.turnOnInSettings": "Turn on in MCP server settings",
   "mcpToolChanges.ownerAllows":
     "A tool without a Turn on button needs a workspace owner to allow it first.",
-  "mcpToolChanges.off": "Off",
   "mcpToolChanges.read":
     "Read the tools of {name} again. Tools changed: {count}.",
   "mcpToolChanges.readSame":
@@ -96,11 +90,8 @@ export const mcpToolChangesJa: Record<keyof typeof mcpToolChangesKo, string> = {
   "mcpToolChanges.turnOn": "オンにする",
   "mcpToolChanges.turnOnFor": "{names} をオンにする",
   "mcpToolChanges.turnedOn": "ツールをオンにしました: {names}",
-  "mcpToolChanges.ownerTurnsOn": "ワークスペースのオーナーがオンにできます。",
-  "mcpToolChanges.turnOnInSettings": "MCP サーバーの設定でオンにする",
   "mcpToolChanges.ownerAllows":
     "「オンにする」がないツールは、ワークスペースのオーナーが許可すると使えます。",
-  "mcpToolChanges.off": "オフ",
   "mcpToolChanges.read":
     "{name} のツールを再読み込みしました。ツール {count} 個が変わりました。",
   "mcpToolChanges.readSame":

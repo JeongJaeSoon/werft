@@ -50,5 +50,6 @@ export * from "./slack-settings.ts";
 export * from "./slack-wait-notice.ts";
 export * from "./slack-werft-line.ts";
 export * from "./task.ts";
+export * from "./tool-permission.ts";
 export * from "./turn-file-unread.ts";
 export * from "./unconfirmed-work.ts";

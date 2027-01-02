@@ -79,6 +79,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * drop does not start. Not part of the checkpoint fingerprint.
    */
   disallowedTools?: readonly string[];
+  /** As `RuntimeProfileConfig.builtinTools`; see `BuiltinToolValues`. */
+  builtinTools?: { ask: readonly string[]; block: readonly string[] };
   /**
    * The fixed answer language. The engine gets it as its `language` setting,
    * which alone loses to an agent's instructions that name another one, so

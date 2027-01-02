@@ -5,7 +5,13 @@
 // is red until it is listed, and it is listed only if it says nothing of a
 // session, or judges who may see the session itself.
 import { expect, test } from "bun:test";
-import { DIRECT_SLACK_WRITE, uses } from "./slack-writers.ts";
+import {
+  DIRECT_SLACK_WRITE,
+  directSlackWrites,
+  inSlackCode,
+  SLACK_WRITES,
+  uses,
+} from "./slack-writers.ts";
 
 const db = "packages/db/src/surface";
 const slack = "packages/adapters/chat/slack/src";
@@ -55,6 +61,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/late-work.ts`]: 1,
     // The second names the places a run did not read, and nothing it read.
     [`${db}/look-around-posts.ts`]: 2,
+    // That a proposal was started, in fixed words.
+    [`${db}/look-around-start-posts.ts`]: 1,
     [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 1,
     // The name of a person's own routine, to that person alone.
@@ -174,8 +182,9 @@ test("no words of Werft's put an address in them as it is, but for one beside th
 });
 
 test("each call that writes in Slack is one of these", () => {
-  expect(uses(DIRECT_SLACK_WRITE)).toEqual({
+  expect(directSlackWrites()).toEqual({
     // Alone to the person who wrote or pressed.
+    [`${slack}/slack-ask-menu.ts`]: 1,
     [`${host}/slack/conversation-tasks.ts`]: 1,
     [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
@@ -196,21 +205,68 @@ test("each call that writes in Slack is one of these", () => {
     // The workspace's own app, to one member of their own account, and what
     // became of a request it sent an owner.
     [`${slack}/slack-member-notice.ts`]: 2,
-    // Proposals and routines, before any session of theirs.
-    [`${host}/wiring/slack-proposal-start.ts`]: 2,
+    // Why a proposal did not start.
+    [`${host}/wiring/slack-proposal-start.ts`]: 1,
     // The outbox's own sender, past `beginSend`.
     [`${slack}/outbox-delivery.ts`]: 6,
     // A file's bytes, judged as its answer is and seen by nobody until its
     // row goes.
     [`${slack}/slack-sent-files.ts`]: 1,
     // Posts already up: a card or a notice once it is over, a pressed button's.
-    [`${slack}/slack-card-settle.ts`]: 1,
+    [`${slack}/slack-card-settle.ts`]: 2,
     [`${slack}/slack-interactions.ts`]: 6,
+    // A card only its presser sees, closed or taken away.
+    [`${slack}/slack-close-card.ts`]: 1,
+    [`${slack}/slack-emoji-pick.ts`]: 1,
     // One of an emptied session: only how it ended, in fixed words.
-    [`${slack}/slack-post-removals.ts`]: 1,
+    [`${slack}/slack-post-removals.ts`]: 3,
+    // Joins a public channel, and says nothing there.
+    [`${slack}/slack-channel-join.ts`]: 1,
+    // A code channel made, named, filled with who asked and put away, and its
+    // pull request's state; what is said there goes by the outbox.
+    [`${slack}/slack-code-channel-pass.ts`]: 7,
     // A thread's status, claimed as the outbox claims, and that of a message
     // just taken into its session.
     [`${slack}/slack-session-handler.ts`]: 1,
     [`${slack}/slack-session-status.ts`]: 2,
   });
+});
+
+test("the list sees a call of every way to write in Slack, whatever its object is called", () => {
+  const calls = [
+    ...SLACK_WRITES.flatMap((name) => [
+      `await named.${name}(token, {`,
+      `deps.slack\n  .${name}?.(token, {`,
+    ]),
+    "await postWerftEphemeral(named, from, {",
+    "await emoji\n  .answer(payload.response_url, {",
+    "slack\n  .invite(token, {",
+  ];
+  expect(
+    calls.filter((call) => call.match(DIRECT_SLACK_WRITE)?.length !== 1),
+  ).toEqual([]);
+});
+
+test("Slack's own methods are named only where the functions above are made", () => {
+  const method =
+    /["`](?:chat\.(?!getPermalink)|views\.|reactions\.|files\.complete|conversations\.(?:open|join|invite|create|archive|rename|set)|agents\.(?:conversations|sessions)\.|assistant\.threads\.)[\w.]+["`]/g;
+  expect(Object.keys(inSlackCode(method))).toEqual([
+    `${slack}/slack-code-channel-api.ts`,
+    `${slack}/slack-config-api.ts`,
+    // The status it asks for, by name, and no call.
+    `${slack}/slack-session-status.ts`,
+  ]);
+});
+
+// A new post in a channel is judged as it goes, which only the outbox does.
+test("the function that puts up a new post is handed to the outbox alone", () => {
+  expect(Object.keys(inSlackCode(/\bpostMessage\b/g))).toEqual([
+    // A member's own direct message, from the workspace's app.
+    `${host}/slack/member-notices.ts`,
+    `${slack}/outbox-delivery.ts`,
+    `${slack}/slack-config-api.ts`,
+    `${slack}/slack-member-notice.ts`,
+    // The name of the field it draws.
+    `${slack}/slack-outbox-render.ts`,
+  ]);
 });

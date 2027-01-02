@@ -9,6 +9,7 @@ import {
   type CodeChannelRowAudience,
   type CodeChannelStore,
   codeChannelKeys,
+  type PostFact,
   type SurfaceOutboxClaim,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -25,6 +26,10 @@ const LIST_IS_NOW_MS = 10_000;
  * app right; a caller takes both as `no`.
  */
 export type CodeChannelJudged = "yes" | "no" | "unknown" | "refused";
+
+/** The same for a post about to go, which a person putting it right lets by. */
+export const codeChannelFact = (judged: CodeChannelJudged): PostFact =>
+  judged === "refused" ? "unknown" : judged;
 
 /** Whether words may pass between a code channel and where its work came from. */
 export function createCodeChannelGate(deps: {

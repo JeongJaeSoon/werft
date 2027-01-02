@@ -439,6 +439,25 @@ describe("the activity tab's record", () => {
     },
   );
 
+  test.each([
+    ["ko", "이 일에는 연결이 필요합니다. 에이전트 관리자에게 물어봐 주세요"],
+    ["en", "This needs a connection. Ask an agent manager about it"],
+    ["ja", "この作業には接続が必要です。エージェント管理者に相談してください"],
+  ] as const)(
+    "%s: one the turn does not name is said to need a connection",
+    (locale, said) => {
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            mcp_refusals: [{ server: "", reason: "new_key" }],
+          }),
+        ],
+      });
+      expect(rows.map((row) => row.what)).toContain(said);
+    },
+  );
+
   test("a server the reader is asked to sign in to again is not said to be cut off as well, another refusal of it is", () => {
     const { rows } = record({
       turns: [

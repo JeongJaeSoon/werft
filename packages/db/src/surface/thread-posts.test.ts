@@ -285,6 +285,28 @@ describe("a post of a session attached to a thread", () => {
     expect(JSON.stringify(await receiptRows())).not.toContain("design review");
   });
 
+  test("[보안] says under it whose account it was made with, and of which service to members alone", async () => {
+    const of = await session();
+    await client.query(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+       VALUES (gen_random_uuid(), $1, 'call_mcp',
+         jsonb_build_object('session_id', $2::text), 'accepted',
+         '{"server_id":"Linear","connection_owner":"user"}')`,
+      [OWNER, of.sessionId],
+    );
+    await posted(of, "The summary.");
+    expect(await outboxRows()).toMatchObject([
+      {
+        body: {
+          foot: {
+            text: "<@U0MINJI> 님의 계정을 씀",
+            for_members: "<@U0MINJI> 님의 Linear 계정을 씀",
+          },
+        },
+      },
+    ]);
+  });
+
   test("the same text again posts nothing more: one row, one receipt, and the call is told so", async () => {
     const of = await session();
     await posted(of, "The summary.");
@@ -942,6 +964,7 @@ describe("the place of the thread's channel, read again as the post is made", ()
       workspaceId: WORKSPACE,
       agentId: AGENT,
       channelId: "C0ROOM",
+      onWeb: false,
       place: "internal",
     });
     // Shared after the requester allowed posting.

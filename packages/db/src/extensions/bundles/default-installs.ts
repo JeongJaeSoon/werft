@@ -10,10 +10,9 @@ import { notDeleted } from "../../soft-delete.ts";
 
 /**
  * What a new agent starts with, written in the transaction that creates it:
- * every workspace MCP server is on for an agent unless turned off, so a
- * server left out of default installs, one not yet checked, or one whose
- * connection is not active, is turned off for it. Agents that exist are never
- * read here.
+ * every workspace MCP server is on for an agent unless turned off, so one not
+ * yet checked, or whose connection is not active, is turned off for it. Agents
+ * that exist are never read here.
  */
 export async function installDefaultsForNewAgent(
   tx: Database,
@@ -23,7 +22,6 @@ export async function installDefaultsForNewAgent(
   const servers = await tx
     .select({
       id: workspaceMcpServers.id,
-      defaultInstall: workspaceMcpServers.defaultInstall,
       authKind: workspaceMcpServers.authKind,
       network: workspaceMcpServers.network,
       state: workspaceMcpConnections.state,
@@ -46,7 +44,6 @@ export async function installDefaultsForNewAgent(
   const mcpServersOff = servers
     .filter(
       (server) =>
-        !server.defaultInstall ||
         server.network === "unchecked" ||
         (server.authKind !== "none" && server.state !== "active"),
     )

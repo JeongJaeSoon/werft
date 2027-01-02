@@ -18,6 +18,7 @@ import type {
 export type RuntimeProfileInput = {
   config: Omit<
     RuntimeStart["config"],
+    | "builtinTools"
     | "correlationId"
     | "disallowedTools"
     | "gitEnvironment"

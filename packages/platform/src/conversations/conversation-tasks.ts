@@ -40,7 +40,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
-import type { AnswerParts, AskedWords } from "./answer-words.ts";
+import type { AnswerParts, AskedPart, AskedWords } from "./answer-words.ts";
 import type {
   ChannelReadGate,
   ChannelReadStanding,
@@ -95,6 +95,12 @@ export type ConversationTurnSurfaceSubject = {
   firstAskedTs?: string;
   /** Of such an answer: what its turn's text is made of (`askedWordsOf`). */
   parts?: AnswerParts;
+  /**
+   * The posts it was asked with, when its text is not the one post: several
+   * mentions taken together, the one an emoji is on, an answer with the
+   * request it goes on.
+   */
+  asks?: readonly AskedPart[];
 };
 
 /** A mention turn whose spawn_task decision has had no effect yet. */

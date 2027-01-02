@@ -12,8 +12,8 @@ import {
 import type { SlackThreadMessage } from "./slack-config-api.ts";
 import {
   recordQuestionAnswer,
+  slackAboutSubject,
   slackAnsweredSchema,
-  slackAnswerSubject,
   slackMessageAbout,
   slackMessageToWork,
   slackPostsAbout,
@@ -341,11 +341,18 @@ describe("what a turn reads of an answer", () => {
         },
       };
       const text = slackMessageAbout("acme/web\n\nsoon", about);
-      const { firstAskedTs, parts } = slackAnswerSubject(
+      const { firstAskedTs, parts, asks } = slackAboutSubject(
         "acme/web\n\nsoon",
-        about,
+        { ...about, ts: "2.0" },
       );
       expect(firstAskedTs).toBe("1.0");
+      // Each post of theirs apart, and none of the agent's.
+      expect(asks?.map(({ ts }) => ts)).toEqual(["1.0", "2.0"]);
+      const [first, own] = (asks ?? []).map(({ at, end }) =>
+        text.slice(at, end),
+      );
+      expect(own).toBe("acme/web\n\nsoon");
+      expect(first).toStartWith("> look at CI & issues\n> \n> > as before");
       const words = askedWordsOf(text, parts);
       const whole = said.replaceAll("&amp;", "&").replaceAll("\r\n", "\n");
       expect(words.text).toEndWith("\n\nacme/web\n\nsoon");

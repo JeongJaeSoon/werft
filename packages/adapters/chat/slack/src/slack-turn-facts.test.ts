@@ -106,6 +106,12 @@ describe("[보안] a server that did not take a call, as the thread reads it", (
       `🚫 ${UNNAMED}`,
       "🚫 Linear의 이 도구는 쓰지 못하게 설정되어 있습니다. 필요하면 에이전트 관리자에게 물어봐 주세요.",
     ],
+    [
+      "a key made by someone not on the agent's side",
+      { server: "Linear", reason: "new_key" },
+      "🚫 이 API 키로는 에이전트에 연결된 서비스를 쓸 수 없습니다. 에이전트의 팀 사람이나 에이전트 관리자가 만든 새 키로 다시 부탁해 주세요.",
+      "🚫 이 API 키로는 에이전트에 연결된 서비스를 쓸 수 없습니다. 에이전트의 팀 사람이나 에이전트 관리자가 만든 새 키로 다시 부탁해 주세요.",
+    ],
     ...(
       [
         ["signed out", { reason: "reconnect", account: "own" }],

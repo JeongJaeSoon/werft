@@ -182,8 +182,8 @@ function leafChanges(
 
 /**
  * What going back from `current` to `target` changes. Saved settings pin the
- * GitHub settings of their day, but a session reads the agent's own, so a
- * rollback leaves them and they are not listed.
+ * GitHub settings and tool permissions of their day, but a session reads the
+ * agent's own, so a rollback leaves them and they are not listed.
  */
 export const rollbackChanges = (
   current: SavedSettings,
@@ -192,8 +192,10 @@ export const rollbackChanges = (
 ): SettingsChange[] =>
   settingsChanges(current, target, cardOf).filter(({ area, field }) =>
     "path" in field
-      ? !field.path.startsWith("github.")
-      : area !== "repositories" && field.key !== "actionsAllow",
+      ? area !== "tools" && !field.path.startsWith("github.")
+      : area !== "tools" &&
+        area !== "repositories" &&
+        field.key !== "actionsAllow",
   );
 
 /**

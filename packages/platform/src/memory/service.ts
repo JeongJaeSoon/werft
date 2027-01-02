@@ -14,7 +14,7 @@ import {
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
   type MemoryFolderDirectory,
-} from "./memory-folders.ts";
+} from "./ports/memory-folders.ts";
 import type {
   CheckedMemoryFile,
   MemoryActionResult,

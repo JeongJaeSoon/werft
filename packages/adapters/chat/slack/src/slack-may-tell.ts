@@ -1,10 +1,11 @@
 import type { SlackChannelSharing } from "@werft-ai/contracts";
-import type {
-  ChannelReadAudience,
-  ChannelReadGate,
-  SharedChannelUse,
-  SurfaceOutboxClaim,
-  SurfaceToldPlace,
+import {
+  type ChannelReadAudience,
+  type ChannelReadGate,
+  mayTellThere,
+  type SharedChannelUse,
+  type SurfaceOutboxClaim,
+  type SurfaceToldPlace,
 } from "@werft-ai/platform";
 import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -62,51 +63,40 @@ export const placeSharing = async (
 ): Promise<SlackChannelSharing | null> =>
   /^[CG]/.test(row.channelId) ? deps.sharingOf(row, use) : "internal";
 
-/**
- * Whether a session told of other channels may speak in a place now: who
- * reads there, then whether they could read each channel it was told of.
- */
+/** `mayTellThere`, asked of Slack and the store. */
 export const createSlackMayTell =
   (deps: SlackMayTellDeps & { logger: Pick<SlackInboxLogger, "warn"> }) =>
   async (told: SurfaceToldPlace): Promise<"yes" | "no" | "unknown"> => {
     const { channels, dm, personUserId, ...to } = told;
     try {
-      if (!dm) {
-        const [sharing, outsiders] = await Promise.all([
-          deps.sharingOf(to, "recall"),
-          deps.outsidersIn?.(to),
-        ]);
-        if (sharing === "external" || outsiders === "present") return "no";
-        if (sharing !== "internal" || outsiders !== "absent") return "unknown";
-        // Someone may have joined since: the stored list says so.
-        if (!(await deps.readByMembersOnly?.(to))) return "unknown";
-        // From before the channels were kept: its readers are all there is.
-        if (channels === null) return "yes";
-      } else if (personUserId === null) {
-        return "no";
-      }
-      if (channels === null || deps.channelReads === undefined) {
-        return "unknown";
-      }
-      return await deps.channelReads.mayTell(
-        {
-          ...to,
-          person:
-            personUserId === null || !dm
-              ? null
-              : {
-                  userId: personUserId,
-                  isIn: async (channelId) =>
-                    (await deps.members?.membership({
-                      workspaceId: to.workspaceId,
-                      agentId: to.agentId,
-                      channelId,
+      return await mayTellThere({
+        dm,
+        person: personUserId !== null,
+        channelsKept: channels !== null,
+        sharing: () => deps.sharingOf(to, "recall"),
+        outsiders: async () => (await deps.outsidersIn?.(to)) ?? "unknown",
+        membersAlone: async () => (await deps.readByMembersOnly?.(to)) ?? false,
+        couldRead: async () =>
+          (await deps.channelReads?.mayTell(
+            {
+              ...to,
+              person:
+                personUserId === null || !dm
+                  ? null
+                  : {
                       userId: personUserId,
-                    })) ?? "unconfirmed",
-                },
-        },
-        channels,
-      );
+                      isIn: async (channelId) =>
+                        (await deps.members?.membership({
+                          workspaceId: to.workspaceId,
+                          agentId: to.agentId,
+                          channelId,
+                          userId: personUserId,
+                        })) ?? "unconfirmed",
+                    },
+            },
+            channels ?? [],
+          )) ?? "unknown",
+      });
     } catch (error) {
       deps.logger.warn("Not judged whether a session may speak in Slack", {
         error,

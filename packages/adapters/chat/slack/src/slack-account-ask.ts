@@ -196,7 +196,7 @@ export async function judgeMcpAskPress(
   if (deps.asks === undefined) return { result: "unavailable" };
   const ask = await deps.asks.forPress(askId);
   if (
-    ask === null ||
+    !ask?.slack ||
     !same(ask.workspaceId, press.workspaceId) ||
     !same(ask.agentId, press.agentId) ||
     ask.slack.teamId !== press.teamId ||
@@ -205,7 +205,7 @@ export async function judgeMcpAskPress(
   ) {
     return { result: "changed" };
   }
-  if (ask.requesterSlackUserId !== press.slackUserId) {
+  if (ask.slack.requesterSlackUserId !== press.slackUserId) {
     return { result: "not_requester" };
   }
   const linked = await deps.links.resolveLinkedSubject({

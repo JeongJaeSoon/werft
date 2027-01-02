@@ -1,10 +1,10 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { MemoryAudience } from "../../access-control/index.ts";
 import type {
   AddressReader,
   FoundWork,
   WorkQuery,
 } from "../../extensions/index.ts";
-import type { MemoryAudience } from "../../memory/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 
 /** Where an agent tells of its work, by who reads it there. */

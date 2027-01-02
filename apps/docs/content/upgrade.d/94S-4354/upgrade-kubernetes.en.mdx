@@ -4,7 +4,7 @@ Auto mode judges only by Claude Code's default rules and the [allow rules](/agen
 
 If any agent uses a Claude model, do the following **before upgrading**.
 
-1. For each branch that matters, use a [GitHub ruleset](/integrations/github#default-branch-protection) to block force pushes and deletions and to require a review before merging.
+1. For each branch that matters, use a [GitHub ruleset](/integrations/github#default-branch-protection) to block force pushes and deletions and to require a review before merging. Set **Required approvals** to 1 or more.
 2. Leave MCP tools that write where other people read, such as a wiki, an issue or a message, off, or [block](/agents/mcp-servers#per-tool-permissions) them for that agent only.
 
 What the default rules lean toward blocking is in [What `auto` blocks](/agents/permissions#auto-blocks).

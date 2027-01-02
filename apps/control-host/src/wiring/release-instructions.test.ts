@@ -111,6 +111,8 @@ function wired(options: {
         : {
             kind: "connection",
             connection,
+            open: connection.credential,
+            openSession: null,
             connectionId: null,
             pinnedBy: null,
           };

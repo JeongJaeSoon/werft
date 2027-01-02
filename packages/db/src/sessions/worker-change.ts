@@ -11,6 +11,7 @@ import {
   attemptRequestersOf,
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
+import { builtinToolsMoved } from "./builtin-tools.ts";
 import type { AttemptRow, Fenced, SessionRow } from "./fence.ts";
 import {
   type FollowHost,
@@ -261,8 +262,9 @@ const WORKER_CHANGE = { stopBackground: true, workerChange: true } as const;
 /**
  * How a worker goes at a turn boundary instead of being handed the turn, or
  * null when it is handed it. The turn runs the agent's settings as they are
- * now, on the worker the next claim binds. So does one after a restart: this
- * engine holds the context given up. So does one whose engine was asked to be
+ * now, on the worker the next claim binds; its values of the engine's own
+ * tools even where the session is kept from the active release. So does one
+ * after a restart: this engine holds the context given up. So does one whose engine was asked to be
  * started again (`requestAttemptRelaunch`). And one with fewer limits than
  * this attempt has, whose worker first saves what it holds. Judged after
  * `savesBeforeTurn`.
@@ -282,7 +284,8 @@ export async function leavesAtBoundary(
   if (
     session.contextRestartRequestedAt !== null ||
     attempt.relaunchRequestedAt !== null ||
-    (await leavesForRelease(tx, sources, session, attempt, host, now))
+    (await leavesForRelease(tx, sources, session, attempt, host, now)) ||
+    (await builtinToolsMoved(tx, session, attempt))
   ) {
     return { draining: true };
   }

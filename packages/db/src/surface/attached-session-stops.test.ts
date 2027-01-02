@@ -324,6 +324,34 @@ test("a post lost another way is not marked as a stop's, and one of a deleted me
   }
 });
 
+test.each([
+  ["pending", "member_unconfirmed", "checking"],
+  ["failed", "not_member", "not_in_channel"],
+  ["failed", "member_unconfirmed", "not_checked"],
+  ["failed", "channel_not_found", undefined],
+] as const)(
+  "a post %s as %s is marked %s on its turn, and its person is told of it once",
+  async (status, errorCode, held) => {
+    const { id } = await threadPost({ status, errorCode });
+    const read = async () =>
+      (
+        await reader().listTurns(
+          place.workspaceId as never,
+          parseSessionId(sessionId),
+          { limit: 10 },
+        )
+      )?.items.map((turn) => turn.thread_post_held);
+    expect(await read()).toEqual([held]);
+    expect(await marksOf(sessionId)).toEqual([undefined]);
+    expect(await untold()).toEqual([held ?? "failed"]);
+    await place.post("notice", {
+      sessionId,
+      dedupeKey: `thread_post_${held === "checking" ? held : "end"}:${id}`,
+    });
+    expect(await untold()).toEqual([]);
+  },
+);
+
 test("a direct message of its work ends under a stop of the channel, and one of another channel's goes", async () => {
   const elsewhere = await attachedTo("C0OTHER");
   const its = await place.post("approval_dm", { sessionId });
@@ -434,10 +462,12 @@ test.each([...STOP_REACHES])(
           workspaceId: place.workspaceId,
           agentId: place.agentId,
           requesterUserId: requester,
-          requesterSlackUserId: "U0MINJI",
-          teamId: "T1",
-          channelId,
-          threadTs: "100.1",
+          slack: {
+            requesterSlackUserId: "U0MINJI",
+            teamId: "T1",
+            channelId,
+            threadTs: "100.1",
+          },
         },
       );
     }

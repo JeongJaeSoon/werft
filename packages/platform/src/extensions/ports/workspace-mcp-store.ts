@@ -1,6 +1,7 @@
 import type {
   AgentId,
   McpToolsUnread,
+  ToolPermission,
   UserId,
   UsingAgent,
   WorkspaceMcpConnectionLayer,
@@ -89,54 +90,56 @@ export const toolListIsWhole = (
   list.toolsIncomplete === null;
 
 /**
- * The tools whose stored allow the next save of tool words drops, in order:
- * those a `whole` list no longer holds. The one rule for the save and for
- * what a person is told before it.
- */
-export function droppedToolAllows(input: {
-  listed: ReadonlySet<string>;
-  whole: boolean;
-  stored: Readonly<Record<string, string>>;
-}): string[] {
-  if (!input.whole) return [];
-  return Object.entries(input.stored)
-    .filter(([name, word]) => word === "allow" && !input.listed.has(name))
-    .map(([name]) => name)
-    .sort();
-}
-
-/**
- * What a save of tool words makes of the ones stored. A client is shown the
- * words of listed tools only, so `stale` asks of those and of the ones it
- * says it read. Of the stored words for tools not listed, a block stays and
- * the allows of `droppedToolAllows` go: an allow left there would open the
- * tool if the server listed it again.
+ * What a save of owners' words, or the first read of an imported server, makes
+ * of the ones stored: `next` in place of its tools', and no allow or ask for a
+ * tool a `whole` list no longer holds (`dropped`), which would open it if the
+ * server listed it again.
  */
 export function savedToolWords(input: {
   listed: ReadonlySet<string>;
   whole: boolean;
   stored: Readonly<Record<string, string>>;
-  expected: Readonly<Record<string, string>>;
-  next: Readonly<Record<string, string>>;
-}): { stale: boolean; words: Record<string, string>; dropped: string[] } {
-  const { listed, stored, expected, next } = input;
-  const wordOf = (words: Readonly<Record<string, string>>, name: string) =>
-    Object.hasOwn(words, name) ? words[name] : undefined;
-  const dropped = droppedToolAllows(input);
+  next: Readonly<Record<string, ToolPermission>>;
+}): { words: Record<string, string>; dropped: string[] } {
+  const { listed, whole, stored, next } = input;
+  const dropped = Object.entries(stored)
+    .filter(
+      ([name, word]) =>
+        whole && !listed.has(name) && (word === "allow" || word === "ask"),
+    )
+    .map(([name]) => name)
+    .sort();
   return {
     dropped,
-    stale: [...listed, ...Object.keys(expected)].some(
-      (name) => wordOf(stored, name) !== wordOf(expected, name),
-    ),
     words: Object.fromEntries(
       [
         ...Object.entries(stored).filter(
-          ([name]) => !listed.has(name) && !dropped.includes(name),
+          ([name]) => !dropped.includes(name) && !Object.hasOwn(next, name),
         ),
         ...Object.entries(next),
       ].sort(([a], [b]) => (a < b ? -1 : 1)),
     ),
   };
+}
+
+/** What a save of permissions names, and what its client last read of them. */
+export type ToolPermissionsChange = {
+  permissions: Readonly<Record<string, ToolPermission>>;
+  expected: Readonly<Record<string, ToolPermission>>;
+};
+
+/** Why a save changes nothing; null when it may go on. */
+export function toolPermissionsRefusal(
+  { permissions, expected }: ToolPermissionsChange,
+  listed: ReadonlySet<string>,
+  now: (tool: string) => ToolPermission,
+): { outcome: "tool_unknown"; tool: string } | { outcome: "stale" } | null {
+  const names = Object.keys(permissions).sort();
+  const unknown = names.find((name) => !listed.has(name));
+  if (unknown !== undefined) return { outcome: "tool_unknown", tool: unknown };
+  return names.some((name) => now(name) !== expected[name])
+    ? { outcome: "stale" }
+    : null;
 }
 
 export type WorkspaceMcpNetwork = "public" | "private";
@@ -326,11 +329,6 @@ export type WorkspaceMcpServerRecord = {
   agentTools: ListedWorkspaceMcpTool[];
   /** The tools an agent's own connection is listed now, `agentTools` or not. */
   agentToolsNow: ReadonlySet<string>;
-  /**
-   * Whether every agent's own connection stands and was read whole: without
-   * it a tool in neither list may be unread, and not gone.
-   */
-  agentToolsWhole: boolean;
   toolsSkipped: number;
   /** Set when the last read stopped before the list's end: no session carries it. */
   toolsIncomplete: WorkspaceMcpToolsIncomplete | null;
@@ -338,8 +336,8 @@ export type WorkspaceMcpServerRecord = {
   /** From the list last read; null when sessions can read it. */
   toolsUnlistable: WorkspaceMcpUnlistableTool | null;
   /**
-   * What a tool no owner chose for gets: `read_only` (the read tools only)
-   * or `allow_all`; a value a later release stored reads as itself.
+   * What a tool no owner chose for starts with (`startingToolDefault`); a
+   * value a later release stored reads as itself.
    */
   toolDefault: string;
   /**
@@ -347,7 +345,7 @@ export type WorkspaceMcpServerRecord = {
    * empty when a release that kept no marks read that list.
    */
   toolsReadOnly: string[];
-  /** An owner's `allow` or `block` by tool name. */
+  /** An owner's `ToolPermission` by tool name. */
   toolChoices: Record<string, string>;
   /**
    * The tools found new or changed in the workspace's or an agent's list, off
@@ -355,8 +353,6 @@ export type WorkspaceMcpServerRecord = {
    * None has one in `toolChoices`.
    */
   toolsOff: McpToolsOff;
-  /** Whether an agent created from now on starts with the server on. */
-  defaultInstall: boolean;
   createdBy: WorkspaceMcpPerson | null;
   createdAt: Date;
   connection: WorkspaceMcpConnectionRecord;
@@ -599,23 +595,14 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "not_found" | "actor_inactive" | "already_checked" }
   >;
   /**
-   * A word for a tool that is off settles it: allowed, it is on. Replaces the
-   * server's default and every owner word for a listed tool, as
-   * `savedToolWords` says, with a receipt of both before and after and of the
-   * allows it dropped; `receiptId` is null when nothing changed. `expected` is what the caller last read: `stale`, and nothing
-   * changed, when they are others by now.
+   * Keeps the word of each named tool, which settles one that is off, with a
+   * receipt of what they were before and after and of the words it dropped
+   * (`savedToolWords`); `receiptId` is null when nothing changed. Refused as
+   * `toolPermissionsRefusal` says.
    */
-  setToolRules(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      toolDefault: "allow_all" | "read_only";
-      choices: Record<string, "allow" | "block">;
-      expected: {
-        toolDefault: "allow_all" | "read_only";
-        choices: Record<string, "allow" | "block">;
-      };
-    },
+  setToolPermissions(
+    input: ManagerCheck &
+      ToolPermissionsChange & { workspaceId: string; serverId: string },
   ): Promise<
     | {
         outcome: "saved";
@@ -624,25 +611,6 @@ export interface WorkspaceMcpServerStore {
       }
     | { outcome: "tool_unknown"; tool: string }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
-  >;
-  /**
-   * Sets whether an agent created from now on starts with the server on,
-   * with a receipt of before and after; `receiptId` is null when nothing
-   * changed. Agents that exist are not touched.
-   */
-  setDefaultInstall(
-    input: ManagerCheck & {
-      workspaceId: string;
-      serverId: string;
-      defaultInstall: boolean;
-    },
-  ): Promise<
-    | {
-        outcome: "saved";
-        record: WorkspaceMcpServerRecord;
-        receiptId: string | null;
-      }
-    | { outcome: "not_found" | "actor_inactive" }
   >;
   /**
    * Sets the kinds the server takes connections with, with a receipt of
