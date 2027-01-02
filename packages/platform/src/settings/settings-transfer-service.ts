@@ -20,10 +20,10 @@ import { isSettingsStale, settingsStale } from "../ports/setting-section.ts";
 import type { SettingsTransferStore } from "./ports/settings-transfer-store.ts";
 import type { EndpointNetwork } from "./settings-console-service.ts";
 import {
+  importedCosts,
   refuseCatalogMcp,
   type SettingsConnectionEntry,
   SettingsDocumentError,
-  zeroedModelsOfAdd,
 } from "./settings-document.ts";
 import {
   repositoryNetworkOf,
@@ -243,16 +243,6 @@ export function createSettingsTransferService(deps: {
     receiptIds: string[],
   ): ImportSettingsResponse => {
     const ref = ({ kind, id }: { kind: string; id: string }) => `${kind}:${id}`;
-    const zeroed = Object.fromEntries(
-      connections.flatMap(({ id, entry }) => {
-        const models = zeroedModelsOfAdd({
-          kind: "connection",
-          id,
-          ...(entry as SettingsConnectionEntry),
-        });
-        return models.length === 0 ? [] : [[id, models]];
-      }),
-    );
     return {
       outcome,
       added: plan.add.map(ref),
@@ -261,9 +251,13 @@ export function createSettingsTransferService(deps: {
       plan,
       needs_value: plan.add.filter(({ need }) => need !== null).map(ref),
       receipt_ids: receiptIds,
-      ...(Object.keys(zeroed).length === 0
-        ? {}
-        : { warning: "paid_model_zeroed" as const, zeroed_models: zeroed }),
+      ...importedCosts(
+        connections.map(({ id, entry }) => ({
+          kind: "connection",
+          id,
+          ...(entry as SettingsConnectionEntry),
+        })),
+      ),
     };
   };
 

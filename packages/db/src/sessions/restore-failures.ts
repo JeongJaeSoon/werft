@@ -56,6 +56,9 @@ export const INCOMPATIBLE_CHECKPOINT_REASON = "incompatible_checkpoint";
  */
 export const RUNTIME_RETIRED_REASON = "runtime_retired";
 
+/** No worker that can take the session on came in the time it waits for one. */
+export const WORKER_OUTDATED_REASON = "worker_outdated";
+
 /** Whether failed restores of its checkpoint are what stops the session. */
 export const stoppedByRestores = (
   session: Pick<SessionRow, "restoreFailureCount" | "restoreFailureReason">,
@@ -63,6 +66,7 @@ export const stoppedByRestores = (
   session.restoreFailureCount >= RESTORE_FAILURE_LIMIT ||
   session.restoreFailureReason === INCOMPATIBLE_CHECKPOINT_REASON ||
   session.restoreFailureReason === RUNTIME_RETIRED_REASON ||
+  session.restoreFailureReason === WORKER_OUTDATED_REASON ||
   isUnsupportedFeaturesReason(session.restoreFailureReason ?? "");
 
 /** Leaves room for the worker's error while keeping it one line of a row. */
@@ -74,6 +78,7 @@ export const RESTORE_FAILURES_CLEARED = {
   restoreFailureCount: 0,
   restoreRetryAt: null,
   restoreFailureReason: null,
+  workerWaitSince: null,
 } as const;
 
 /**
@@ -91,7 +96,7 @@ export const RESTORE_SUCCEEDED = {
  * and the engine to start. Judged on the row alone: a checkpoint commits
  * only from a worker that took input, which clears the count.
  */
-function startupFailure(
+export function startupFailure(
   session: Pick<
     SessionRow,
     | "checkpointPendingReason"
@@ -244,6 +249,84 @@ export async function noticeIfRefused(
 }
 
 /**
+ * Holds in recovery_required, its input kept, a session no worker of this
+ * installation can take on. The caller holds the session's row lock.
+ */
+export async function holdUnstarted(
+  tx: Database,
+  input: {
+    session: SessionRow;
+    reason:
+      | typeof INCOMPATIBLE_CHECKPOINT_REASON
+      | typeof RUNTIME_RETIRED_REASON
+      | typeof WORKER_OUTDATED_REASON;
+    now: Date;
+  },
+): Promise<void> {
+  const { session, reason, now } = input;
+  const failures = session.restoreFailureCount + 1;
+  await tx
+    .update(sessions)
+    .set({
+      restoreFailureCount: failures,
+      restoreFailureReason: reason,
+      restoreRetryAt: null,
+      workerWaitSince: null,
+      status: "failed",
+      admissionState: "recovery_required",
+      updatedAt: now,
+    })
+    .where(eq(sessions.id, session.id));
+  await tx
+    .delete(unassignedSessions)
+    .where(eq(unassignedSessions.sessionId, session.id));
+  await recordEvent(tx, {
+    sessionId: session.id,
+    type: "system",
+    payload: {
+      type: "system",
+      ...(startupFailure(session) === "restore"
+        ? {
+            subtype: "checkpoint_restore_failed",
+            checkpoint_revision: session.checkpointRevision,
+          }
+        : { subtype: "startup_failed" }),
+      detected_at: "launch",
+      failures,
+      limit: RESTORE_FAILURE_LIMIT,
+      reason,
+      retry_at: null,
+    },
+    turnRowId: null,
+    now,
+  });
+  // A resume from `paused` waits on its receipt, and no worker will ever
+  // report on this one: it ends here, as it does when a worker refuses the
+  // checkpoint.
+  const resumeFailed =
+    session.admissionState === "resuming"
+      ? startFailure("CHECKPOINT_UNAVAILABLE")
+      : null;
+  if (resumeFailed !== null) {
+    await tx
+      .update(receipts)
+      .set({ status: "failed", error: resumeFailed, updatedAt: now })
+      .where(openResumeReceipt(session.id));
+  }
+  await recordStatus(tx, {
+    sessionId: session.id,
+    phase: "failed",
+    extra: {
+      admission_state: "recovery_required",
+      reason,
+      ...(resumeFailed === null ? {} : { resume_failed: resumeFailed }),
+    },
+    turnRowId: null,
+    now,
+  });
+}
+
+/**
  * What a restore refusing the checkpoint as incompatible records, before
  * anything is launched: no launchable worker image can resume it
  * (`runtime_retired` when a retracted one could). Stale when the session
@@ -290,61 +373,7 @@ export async function holdIncompatibleBeforeLaunch(
       )
       .limit(1);
     if (open !== undefined) return "stale";
-    const failures = session.restoreFailureCount + 1;
-    await tx
-      .update(sessions)
-      .set({
-        restoreFailureCount: failures,
-        restoreFailureReason: input.reason,
-        restoreRetryAt: null,
-        status: "failed",
-        admissionState: "recovery_required",
-        updatedAt: input.now,
-      })
-      .where(eq(sessions.id, input.sessionId));
-    await tx
-      .delete(unassignedSessions)
-      .where(eq(unassignedSessions.sessionId, input.sessionId));
-    await recordEvent(tx, {
-      sessionId: input.sessionId,
-      type: "system",
-      payload: {
-        type: "system",
-        subtype: "checkpoint_restore_failed",
-        checkpoint_revision: input.checkpointRevision,
-        detected_at: "launch",
-        failures,
-        limit: RESTORE_FAILURE_LIMIT,
-        reason: input.reason,
-        retry_at: null,
-      },
-      turnRowId: null,
-      now: input.now,
-    });
-    // A resume from `paused` waits on its receipt, and no worker will ever
-    // report on this one: it ends here, as it does when a worker refuses the
-    // checkpoint.
-    const resumeFailed =
-      session.admissionState === "resuming"
-        ? startFailure("CHECKPOINT_UNAVAILABLE")
-        : null;
-    if (resumeFailed !== null) {
-      await tx
-        .update(receipts)
-        .set({ status: "failed", error: resumeFailed, updatedAt: input.now })
-        .where(openResumeReceipt(input.sessionId));
-    }
-    await recordStatus(tx, {
-      sessionId: input.sessionId,
-      phase: "failed",
-      extra: {
-        admission_state: "recovery_required",
-        reason: input.reason,
-        ...(resumeFailed === null ? {} : { resume_failed: resumeFailed }),
-      },
-      turnRowId: null,
-      now: input.now,
-    });
+    await holdUnstarted(tx, { session, reason: input.reason, now: input.now });
     // An incompatible checkpoint is the session's own state; a retracted
     // image is the installation's doing, which the creator would not see
     // coming.
@@ -360,7 +389,8 @@ export async function holdIncompatibleBeforeLaunch(
 
 /**
  * RESTORE_FAILED, or STARTUP_FAILED for a session with nothing to restore,
- * while its startups are failing, backing off or given up on.
+ * while its startups are failing, backing off or given up on, and while it
+ * waits for a worker that can take it on.
  */
 export function startupFailedAttention(
   session: Pick<
@@ -372,8 +402,25 @@ export function startupFailedAttention(
     | "restoreFailureCount"
     | "restoreFailureReason"
     | "restoreRetryAt"
+    | "status"
+    | "workerWaitSince"
   >,
 ): SessionAttention | null {
+  const code =
+    startupFailure(session) === "startup" ? "STARTUP_FAILED" : "RESTORE_FAILED";
+  if (
+    session.workerWaitSince !== null &&
+    (session.admissionState === "resuming" ||
+      (session.admissionState === "active" && session.status !== "idle"))
+  ) {
+    return {
+      code,
+      reason: WORKER_OUTDATED_REASON,
+      // A worker turned away spends no try, and the field takes no zero.
+      failures: Math.max(1, session.restoreFailureCount),
+      retry_at: session.restoreRetryAt?.toISOString() ?? null,
+    };
+  }
   if (
     session.restoreFailureCount === 0 ||
     (session.admissionState !== "active" &&
@@ -387,12 +434,10 @@ export function startupFailedAttention(
     failures: session.restoreFailureCount,
     retry_at: session.restoreRetryAt?.toISOString() ?? null,
   };
-  if (startupFailure(session) === "startup") {
-    return { code: "STARTUP_FAILED", ...shown };
-  }
+  if (code === "STARTUP_FAILED") return { code, ...shown };
   const attachedId = readRemoteBaseRefusal(reason)?.attachedId;
   return {
-    code: "RESTORE_FAILED",
+    code,
     ...shown,
     ...(attachedId === undefined ? {} : { repository_id: attachedId }),
   };

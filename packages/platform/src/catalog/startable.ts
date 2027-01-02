@@ -1,6 +1,7 @@
 import {
   type AgentGitHubSettingsRow,
   type AgentRelease,
+  calledModel,
   newSessionGitHubPolicy,
   type ProviderKind,
   type RepositoryCeiling,
@@ -21,6 +22,14 @@ export function connectionModels(connection: {
   models: readonly string[];
 }): string[] {
   return [...new Set(connection.models)];
+}
+
+/** Whether a connection offers `model`, by its own name or a family's. */
+export function connectionCalls(
+  connection: { models: readonly string[] },
+  model: string,
+): boolean {
+  return connection.models.some((name) => calledModel(name) === model);
 }
 
 /** Whether a release's runtime runs on the configured images. */

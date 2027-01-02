@@ -1,3 +1,4 @@
+import { calledModel } from "@werft-ai/contracts";
 import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type CatalogConnection,
@@ -137,7 +138,7 @@ export function titleRun(
   if (session.connectionId === null || session.model === null) return null;
   const connection = connectionOf(catalog, session.connectionId);
   if (!connection) return null;
-  return { connection, model: session.model };
+  return { connection, model: calledModel(session.model) };
 }
 
 function excerpt(text: string): string {

@@ -125,9 +125,7 @@ const followUp: Record<FollowUpSetRefusal | "tool_call_limit", Teller> = {
   budget_refused: (place) =>
     agentError("BUDGET_FOR_OWN_WORK", {
       place,
-      fill: {
-        why: "it stops at 80% of that budget, which is reached, or no budget is set",
-      },
+      fill: { why: "there is none left, or none is set" },
     }),
   waits_for_person: () =>
     agentError("NEEDS_A_PERSON_FIRST", {

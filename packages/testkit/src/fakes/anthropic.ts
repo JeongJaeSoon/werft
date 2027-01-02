@@ -181,26 +181,35 @@ export const FAKE_DECISIONS_USAGE = {
 
 type DecisionsBody = {
   model?: string;
+  input?: string;
   questions?: { name?: string; choices?: { value?: string }[] }[];
 };
 
 /**
  * Each question answered with its first choice, certain, in the shape of
- * packages/platform/src/achievements/decisions-api.fixture.ts.
+ * packages/platform/src/achievements/decisions-api.fixture.ts. A rule's
+ * definition that says `GATE-IF "<text>"` gets the last choice while its
+ * evidence does not hold the text.
  */
 function decisionsAnswer(body: DecisionsBody) {
   const { input_tokens, output_tokens } = FAKE_DECISIONS_USAGE;
+  const [definition = "", evidence = ""] = (body.input ?? "").split(
+    "</definition>",
+  );
+  const needs = /GATE-IF "([^"]+)"/.exec(definition)?.[1];
+  const met = needs === undefined || evidence.includes(needs);
   return {
     model: body.model ?? "gpt-6-luna",
     answers: (body.questions ?? []).map((question) => {
       const values = (question.choices ?? []).map(({ value }) => value);
+      const choice = values.at(met ? 0 : -1);
       return {
         type: "choice",
         name: question.name,
-        choice: values[0],
-        probabilities: values.map((value, index) => ({
+        choice,
+        probabilities: values.map((value) => ({
           value,
-          probability: index === 0 ? 1 : 0,
+          probability: value === choice ? 1 : 0,
         })),
         confidence: 1,
       };

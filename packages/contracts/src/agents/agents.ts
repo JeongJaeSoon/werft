@@ -828,7 +828,11 @@ export type Agent = z.infer<typeof agentSchema>;
 export type AgentSummary = z.infer<typeof agentSummarySchema>;
 export type AgentListItem = z.infer<typeof agentListItemSchema>;
 export type AgentVersion = z.infer<typeof agentVersionSchema>;
-export { releaseJudgmentModel, releaseModel } from "./release-model.ts";
+export {
+  releaseJudgmentModel,
+  releaseModel,
+  releaseTurnModel,
+} from "./release-model.ts";
 export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;

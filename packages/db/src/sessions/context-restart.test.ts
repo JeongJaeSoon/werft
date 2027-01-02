@@ -32,7 +32,11 @@ import {
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
-import { launchSession } from "../testing/launches.ts";
+import {
+  launchSession,
+  relaunchSession,
+  type TestLaunch,
+} from "../testing/launches.ts";
 import { markSession, SESSION_COLUMNS } from "../testing/session-marks.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -181,10 +185,11 @@ async function gone(worker: Worker) {
   });
 }
 
-async function launched(sessionId: string) {
-  const { executionId, generation, nonce } = await launchSession(db, {
-    sessionId,
-  });
+async function launched(
+  sessionId: string,
+  launch: Promise<TestLaunch> = launchSession(db, { sessionId }),
+) {
+  const { executionId, generation, nonce } = await launch;
   return {
     executionId,
     claim: (capabilities?: typeof CARRIES) =>
@@ -771,7 +776,8 @@ describe("the checkpoint kept for its workspace", () => {
       workspaceRestoreRevision: 0,
     });
 
-    expect(await launch.claim(CARRIES)).toMatchObject({
+    const next = await launched(session.id, relaunchSession(db, session.id));
+    expect(await next.claim(CARRIES)).toMatchObject({
       restore: null,
       workspace_restore: { revision: 0 },
     });

@@ -32,6 +32,11 @@ import { useOperationsMessages } from "./use-messages.ts";
 
 type Row = UsageBreakdownResponse["rows"][number];
 
+/** The conversation calls of unknown price; none from an API before the count. */
+export const unknownTalkCalls = (
+  part: Pick<UsageBreakdownResponse["totals"], "conversation">,
+): number => part.conversation?.unknown_price_calls?.call_count ?? 0;
+
 /** The rows past the first ten, summed into one row. */
 export interface UsageCostTableRest {
   readonly count: number;
@@ -40,8 +45,10 @@ export interface UsageCostTableRest {
   /** The conversation part included. */
   readonly costUsd: number;
   readonly conversationUsd: number;
-  /** The calls of unknown price `costUsd` leaves out. */
+  /** The sessions' calls of unknown price, which `costUsd` leaves out. */
   readonly unknownCalls: number;
+  /** The conversations' the same. */
+  readonly unknownConversationCalls: number;
   /** The whole period's cost the rest's share is of. */
   readonly totalUsd: number;
 }
@@ -139,44 +146,49 @@ export function UsageCostTable({
       {messages.tokens} {format.tokens(tokens)}
     </>
   );
-  // A sessions' cost of null, or of 0 with calls of unknown price, is no
-  // amount; what the conversations cost still is one.
+  // A null, or a 0 with calls of unknown price, is no amount: 0 would read as
+  // free.
+  const known = (usd: number | null, unknownCalls: number) =>
+    usd === null || (usd === 0 && unknownCalls > 0)
+      ? unknownPrice.noAmount
+      : format.usd(usd);
+  const atLeastKnown = (usd: number | null, unknownCalls: number) =>
+    usd !== null && usd > 0 && unknownCalls > 0
+      ? atLeast(format.usd(usd))
+      : known(usd, unknownCalls);
+  const callsLine = (unknownCalls: number) =>
+    unknownCalls > 0 ? [unknownPrice.calls(format.count(unknownCalls))] : [];
   const costOf = (
     sessions: number | null,
     talk: number,
     unknownCalls: number,
-  ) => {
-    const unknown = sessions === null || (sessions === 0 && unknownCalls > 0);
-    const usd = format.usd((sessions ?? 0) + talk);
-    return (
-      <Cost
-        parts={[
-          ...(conversation
-            ? [
-                costSplit(
-                  unknown ? unknownPrice.noAmount : format.usd(sessions),
-                  format.usd(talk),
-                ),
-              ]
-            : []),
-          ...(unknownCalls > 0
-            ? [unknownPrice.calls(format.count(unknownCalls))]
-            : []),
-        ]}
-      >
-        {unknown && talk === 0
-          ? unknownPrice.noAmount
-          : unknownCalls > 0
-            ? atLeast(usd)
-            : usd}
-      </Cost>
-    );
-  };
+    unknownTalk: number,
+  ) => (
+    <Cost
+      parts={[
+        ...(conversation
+          ? [costSplit(known(sessions, unknownCalls), known(talk, unknownTalk))]
+          : []),
+        ...callsLine(unknownCalls + unknownTalk),
+      ]}
+    >
+      {atLeastKnown(
+        sessions === null && talk === 0 ? null : (sessions ?? 0) + talk,
+        unknownCalls + unknownTalk,
+      )}
+    </Cost>
+  );
+  const talkCost = (talk: number, unknownTalk: number) => (
+    <Cost parts={callsLine(unknownTalk)}>
+      {atLeastKnown(talk, unknownTalk)}
+    </Cost>
+  );
   const restCost = rest
     ? costOf(
         rest.costUsd - rest.conversationUsd,
         rest.conversationUsd,
         rest.unknownCalls,
+        rest.unknownConversationCalls,
       )
     : null;
   const restShare = rest
@@ -222,10 +234,12 @@ export function UsageCostTable({
               const name = row.agent_hidden
                 ? messages.hiddenAgent
                 : (row.label ?? unnamed);
+              const unknownTalk = conversation ? unknownTalkCalls(row) : 0;
               const cost = costOf(
                 row.cost_usd === null ? null : Number(row.cost_usd),
                 talkOf(row),
                 row.unknown_price?.call_count ?? 0,
+                unknownTalk,
               );
               return (
                 <TableRow key={row.key ?? (row.agent_hidden ? "hidden" : "")}>
@@ -250,7 +264,7 @@ export function UsageCostTable({
                   </TableCell>
                   {conversation ? (
                     <TableCell variant="numeric">
-                      {format.usd(talkOf(row))}
+                      {talkCost(talkOf(row), unknownTalk)}
                     </TableCell>
                   ) : null}
                   <TableCell variant="numeric">{cost}</TableCell>
@@ -297,7 +311,10 @@ export function UsageCostTable({
               </TableCell>
               {conversation ? (
                 <TableCell variant="numeric">
-                  {format.usd(rest.conversationUsd)}
+                  {talkCost(
+                    rest.conversationUsd,
+                    rest.unknownConversationCalls,
+                  )}
                 </TableCell>
               ) : null}
               <TableCell variant="numeric">{restCost}</TableCell>

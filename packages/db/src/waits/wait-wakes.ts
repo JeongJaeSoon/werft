@@ -16,7 +16,7 @@ import {
   budgetExceeded,
   budgetHeldNextCheckAt,
   budgetHeldVerdict,
-  budgetTakesAgentWork,
+  budgetTakesWork,
   type DueWait,
   followedTurnInput,
   hasReview,
@@ -132,7 +132,7 @@ export type WaitWakeParts = CutTurnRequesterParticipation &
       tx: Database,
       workspaceId: string,
       agentId: string,
-    ): Promise<Parameters<typeof budgetTakesAgentWork>[0]>;
+    ): Promise<Parameters<typeof budgetTakesWork>[0]>;
     tell: WaitNotices;
   };
 
@@ -1170,13 +1170,13 @@ async function askAuthorsAgain(
 export async function staysHeldForBudget(
   tx: Database,
   wait: PlacedWait,
-  budgetTakesWork: boolean,
+  takes: boolean,
   now: Date,
 ): Promise<boolean> {
   const verdict = budgetHeldVerdict({
     now,
     expiresAt: wait.expiresAt,
-    budgetTakesAgentWork: budgetTakesWork,
+    budgetTakesWork: takes,
   });
   if (verdict.outcome !== "stay_held") return false;
   await tx.execute(sql`
@@ -1207,7 +1207,7 @@ async function resumeHeld(
     return "waiting";
   }
   if (heldReason === "budget") {
-    const takes = budgetTakesAgentWork(
+    const takes = budgetTakesWork(
       await parts.budgetOf(tx, wait.workspaceId, wait.agentId),
     );
     if (await staysHeldForBudget(tx, wait, takes, now)) return null;
@@ -1324,7 +1324,7 @@ async function judgeHappened(
           now,
           expiresAt: wait.expiresAt,
           place,
-          budgetTakesAgentWork: budgetTakesAgentWork(
+          budgetTakesWork: budgetTakesWork(
             await parts.budgetOf(tx, workspaceId, agentId),
           ),
           refusedBy,

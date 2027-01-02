@@ -16,13 +16,15 @@ afterEach(() => {
   server = undefined;
 });
 
-function decide(url: string) {
+function decide(
+  url: string,
+  definition = "A merged pull request.",
+  facts = ["turns: none"],
+) {
   return fetch(`${url}/v1/decisions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(
-      questionOf("A merged pull request.", "conversation", ["turns: none"]),
-    ),
+    body: JSON.stringify(questionOf(definition, "conversation", facts)),
   });
 }
 
@@ -52,6 +54,23 @@ describe("the stack's fake Decisions API", () => {
       achieved: true,
       probability: 1,
     });
+  });
+
+  test("a definition that names what its evidence has to hold is met only by evidence that holds it", async () => {
+    server = startFakeAnthropicServer(textReply("unused"));
+    const definition = 'Merged pull requests only. GATE-IF "state: merged"';
+    for (const [state, answer] of [
+      ["open", { achieved: false, refused: false }],
+      ["merged", { achieved: true, probability: 1 }],
+    ] as const) {
+      const response = await decide(server.url, definition, [
+        `state: ${state}`,
+      ]);
+      expect(
+        pairAnswerOf(decisionsResponseSchema.parse(await response.json()), 0.5),
+        state,
+      ).toEqual(answer);
+    }
   });
 
   test("keeps its answer back until a test lets it go", async () => {

@@ -135,7 +135,7 @@ export const overviewAgent = (
   ...own,
 });
 
-/** An agent's month, ten days in, its own work stopped from 80%. */
+/** An agent's month, ten days in. */
 export const monthOf = (
   id: string,
   spent: number,
@@ -150,7 +150,7 @@ export const monthOf = (
     revision: "1",
     usage: {
       time_zone: "UTC",
-      agent_stop_percent: 80,
+      agent_stop_percent: 100,
       estimated_call_count: 0,
       period_start: new Date(Date.now() - 10 * 86_400_000)
         .toISOString()
@@ -161,7 +161,7 @@ export const monthOf = (
         converted: 0,
         converted_in_workspace: false,
         reserved: 0,
-        agent_stopped: stopped || spent >= limit * 0.8,
+        agent_stopped: stopped,
         stopped,
       },
       tokens: { spent: 0, reserved: 0 },

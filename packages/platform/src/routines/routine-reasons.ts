@@ -19,7 +19,7 @@ export const SKIP_WORDS = {
   channel_guests:
     "the channel had a guest or someone of another organization, or whether it did could not be told",
   thread_work_stopped: "the work in the thread was stopped",
-  budget_refused: "the agent's budget took no more of its own work",
+  budget_refused: "the agent's budget for the month took no more work",
   budget_zero: "the agent had no budget",
   provider_refused: "the model provider refused the agent's connection",
   unchanged: "nothing it watches had changed",

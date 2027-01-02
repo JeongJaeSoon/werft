@@ -4,7 +4,11 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetRootKind } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { settleBudgetIn } from "../limits/budget-accounts.ts";
+import { readAgentBudget } from "../agents/agent-budget.ts";
+import {
+  markBudgetUnknownIn,
+  settleBudgetIn,
+} from "../limits/budget-accounts.ts";
 import {
   agentBudgetAlertsOf,
   reserveBudgetIn,
@@ -18,6 +22,11 @@ import {
   PUBLISHED_NOTICE_LOCALE_CASES,
   publishForNotice,
 } from "../testing/notice-locale-cases.ts";
+import {
+  activatedRelease,
+  makeFixtureRelease,
+  TEST_CONNECTION_ID,
+} from "../testing/spec-pins.ts";
 import { untoldBudgetAlerts } from "./budget-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -218,6 +227,22 @@ describe("the budget line the Slack pass tells the agent's home channel", () => 
     expect(await untold()).toEqual([]);
   });
 
+  test("calls refused and let through by turns leave the inbox and come back to it, and the channel is told of the stop once", async () => {
+    await spend(7);
+    expect(await reserve(4)).toMatchObject({ outcome: "refused" });
+    await enqueue();
+    expect(await sendable()).toEqual([["budget_notice", HOME, "100:short"]]);
+    await spend(0.5);
+    expect(await inbox()).toEqual([]);
+
+    await client.query("UPDATE budget_reservations SET cost_usd = 5");
+    expect(await reserve(4)).toMatchObject({ outcome: "refused" });
+    expect(await inbox()).toEqual(["100:short"]);
+    expect(await untold()).toEqual([]);
+    await enqueue();
+    expect(await sendable()).toEqual([]);
+  });
+
   test("a short budget still waiting to be told when it is used up is told as used up alone", async () => {
     await spend(9);
     await reserve(2);
@@ -281,10 +306,135 @@ describe("a line the agent no longer stands at", () => {
     expect(await inbox()).toEqual([]);
   });
 
-  test("after a raise from 100 the agent stands at 80 while its own work is still stopped", async () => {
+  test("after a raise from 100 that leaves it past 80% the agent stands at 80", async () => {
     await spend(9.5);
     await reserve(1);
     await budgetOf(11);
     expect(await inbox()).toEqual([80]);
+  });
+});
+
+describe("an agent is stopped short only while a turn's call on its model, as set now, does not fit", () => {
+  // No price table names it, so only the operator's rates price it.
+  const RATED = "werft-test-model-nothing-prices";
+  const STOPPED = { stopped: true, inbox: ["100:short"] };
+  const RUNS = { stopped: false, inbox: [] };
+
+  const runsOn = (model: string) =>
+    makeFixtureRelease(db, { workspaceId, agentId, model });
+
+  const read = () => readAgentBudget(db, workspaceId, agentId);
+
+  const turnCallUsd = async () => (await read())?.turnCallUsd as number;
+
+  /** What the checks before a run and the home screen are told. */
+  const told = async () => ({
+    stopped: (await read())?.usage.costUsd.stopped,
+    inbox: await inbox(),
+  });
+
+  const rates = (output: string) =>
+    client.query(
+      "UPDATE provider_connections SET billing_overrides = $1::jsonb",
+      [
+        JSON.stringify({
+          [RATED]: {
+            billing: "per_token",
+            rates: { input: "0", output },
+            changed_by: null,
+            changed_at: "2026-12-15T10:00:00Z",
+          },
+        }),
+      ],
+    );
+
+  test("the month's first call refused for its own size stops nothing, in a month after one of smaller calls too", async () => {
+    await runsOn("claude-haiku-5-5");
+    await budgetOf(2);
+    for (const before of [async () => {}, () => spend(0.1).then(lastMonth)]) {
+      await before();
+      expect(await reserve(3)).toMatchObject({
+        outcome: "refused",
+        limitBy: { reason: "reserve" },
+      });
+      expect(
+        (await client.query("SELECT line FROM agent_budget_alerts")).rows,
+      ).toEqual([]);
+      expect(await told()).toEqual(RUNS);
+      expect(await untold()).toEqual([]);
+    }
+  });
+
+  for (const [name, model, change] of [
+    [
+      "the model",
+      "claude-opus-5-5",
+      async (releaseId: string) => {
+        await activatedRelease(
+          db,
+          releaseId,
+          {},
+          { runtimeConfigSnapshot: { model: "claude-haiku-5-5" } as never },
+        );
+      },
+    ],
+    ["the operator's rates", RATED, () => rates("1")],
+    ["the budget", "claude-opus-5-5", () => budgetOf(100)],
+  ] as const) {
+    test(`a stop ends by itself when ${name} changes so that a turn's call fits, and what waits to be told of it is not sent`, async () => {
+      await client.exec("SET session_replication_role = replica");
+      await client.query(
+        `INSERT INTO provider_connections (id, definition, credential_source, origin, network)
+         VALUES ($1, $2::jsonb, 'stored', 'console', 'public')
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          TEST_CONNECTION_ID,
+          JSON.stringify({
+            kind: "litellm",
+            endpoint: "https://llm.example.com",
+            auth: {
+              kind: "api_key",
+              stored: `connection:${TEST_CONNECTION_ID}`,
+            },
+          }),
+        ],
+      );
+      await client.exec("SET session_replication_role = origin");
+      await rates("1000");
+      const releaseId = await runsOn(model);
+      const turn = await turnCallUsd();
+      await budgetOf(Math.floor(turn * 50) / 100);
+      expect(await reserve(turn)).toMatchObject({ outcome: "refused" });
+      expect(await told()).toEqual(STOPPED);
+      await enqueue();
+
+      await change(releaseId);
+      expect(await told()).toEqual(RUNS);
+      expect(await untold()).toEqual([]);
+      expect(await sendable()).toEqual([]);
+    });
+  }
+
+  test("one whose turn's call does not fit stays stopped, and a call of unknown end takes its room while a running one does not", async () => {
+    await runsOn("claude-haiku-5-5");
+    const turn = await turnCallUsd();
+    const callId = randomUUID();
+    await reserve(10 - turn / 2, "user", callId);
+    expect(await reserve(turn)).toMatchObject({
+      limitBy: { reason: "held" },
+    });
+    expect(await told()).toEqual({ stopped: false, inbox: [80] });
+    await markBudgetUnknownIn(db, callId, true);
+    expect(await reserve(turn)).toMatchObject({
+      limitBy: { reason: "reserve" },
+    });
+    expect(await told()).toEqual(STOPPED);
+    expect(await untold()).toEqual(["100:short"]);
+    await settleBudgetIn(db, {
+      callId,
+      actual: { costUsd: 10 - turn / 2, tokens: 0 },
+    });
+    await reserve(turn);
+    expect(await told()).toEqual(STOPPED);
   });
 });

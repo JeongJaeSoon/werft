@@ -417,12 +417,7 @@ describe("an overdue Slack deletion", () => {
 
 describe("a budget", () => {
   test.each([
-    [
-      85,
-      false,
-      "기다림 배포 지기의 예산 85% 사용",
-      /^스스로 하는 일이 멈춤 · 이 속도면 .+에 다 씀$/,
-    ],
+    [85, false, "기다림 배포 지기의 예산 85% 사용", /^이 속도면 .+에 다 씀$/],
     [
       100,
       true,
@@ -447,62 +442,42 @@ describe("a budget", () => {
 
   test.each([
     [
-      "for anyone",
-      100,
-      monthOf(AGENT_ID, 90),
+      "with some left",
+      monthOf(AGENT_ID, 60, { stopped: true }),
       "멈춤 배포 지기의 남은 예산이 모자람",
       "모델을 한 번 부르기에 모자라 멈춤 · 월 예산을 올리거나 다음 달 1일이 되면 풀림",
     ],
     [
-      "for its own work",
-      80,
-      monthOf(AGENT_ID, 60),
-      "기다림 배포 지기의 남은 예산이 모자람",
-      "모델을 한 번 부르기에 모자라 스스로 하는 일이 멈춤 · 월 예산을 올리거나 다음 달 1일이 되면 풀림",
-    ],
-    [
-      "for anyone, and is used up since",
-      100,
+      "and is used up since",
       monthOf(AGENT_ID, 100, { stopped: true }),
       "멈춤 배포 지기의 이번 달 예산을 다 씀",
       "다음 달 1일까지 새 호출을 시작하지 않음",
     ],
   ] as const)(
-    "too short for one call %s says so, and is told as used up only when it is",
-    async (_what, percent, month, title, note) => {
+    "that stopped the agent %s says so, and is told as used up only when it is",
+    async (_what, month, title, note) => {
       renderAt("/", {
         ...routes(),
         "GET /v1/agent-budgets": budgetList(["배포 지기", month]),
-        "GET /v1/agent-budget-alerts": budgetAlert(percent, true),
+        "GET /v1/agent-budget-alerts": budgetAlert(100, true),
       });
       expect(await rows()).toEqual([[title, note, "/operations/limits"]]);
     },
   );
 
-  test("that refused a call is a to-do though it has room", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/agent-budgets": budgetList(["배포 지기", monthOf(AGENT_ID, 20)]),
-      "GET /v1/agent-budget-alerts": budgetAlert(100),
-    });
-    expect((await rows()).map(([title]) => title)).toEqual([
-      "멈춤 배포 지기의 이번 달 예산을 다 씀",
-    ]);
-  });
-
   test.each([
-    ["its own work's line, since raised", 80, monthOf(AGENT_ID, 20)],
-    ["a budget of 0", 100, monthOf(AGENT_ID, 20, { limit: 0, stopped: true })],
-  ] as const)("%s is no to-do", async (_what, percent, month) => {
+    ["a stop its calls have passed since", monthOf(AGENT_ID, 20)],
+    ["a budget of 0", monthOf(AGENT_ID, 20, { limit: 0, stopped: true })],
+  ] as const)("%s is no to-do", async (_what, month) => {
     renderAt("/", {
       ...routes(),
       "GET /v1/agent-budgets": budgetList(["배포 지기", month]),
-      "GET /v1/agent-budget-alerts": budgetAlert(percent),
+      "GET /v1/agent-budget-alerts": budgetAlert(100),
     });
     await nothing();
   });
 
-  test("under its own work's stop is no to-do", async () => {
+  test("under 80% of it is no to-do", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/agent-budgets": budgetList(["배포 지기", monthOf(AGENT_ID, 79)]),

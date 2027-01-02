@@ -109,6 +109,7 @@ function world(
 ) {
   let clock = NOW.getTime();
   const notFound: string[] = [];
+  let home: string | null = null;
   const slack = createFakeSlackWebApi();
   const botToken = fakeSlackValue("xoxb");
   slack.apps.set(APP_ID, {
@@ -205,6 +206,7 @@ function world(
     },
     connected: async () =>
       new Set(["general", "dev-private"].map((name) => idOf(name))),
+    homeOf: async () => home,
     notFound: async (_workspace, _agent, channelId) => {
       notFound.push(channelId);
       return options.deleted?.includes(channelId) ?? false;
@@ -231,6 +233,9 @@ function world(
     listCalls,
     search: (q: string, more: Partial<SearchSlackChannelsQuery> = {}) =>
       service.searchSlackChannels(admin, AGENT, query(q, more)),
+    makeHome: (id: string) => {
+      home = id;
+    },
     advance: (ms: number) => {
       clock += ms;
     },
@@ -927,6 +932,35 @@ describe("searching an agent's Slack channels", () => {
         { id: ids[0], name: "dev-archived", state: "known", archived: true },
         { id: ids[1], name: "unknown", state: "unknown" },
       ] as never);
+    });
+
+    test("[보안] of channels whose names are withheld, the agent's home alone is said to be archived, to who may read the agent's settings", async () => {
+      const w = world();
+      const [home, other] = w.slack
+        .seedChannels(
+          ["closed-home", "closed"].map((name) => ({
+            name,
+            isPrivate: true,
+            isArchived: true,
+            members: [APP_ID],
+          })),
+        )
+        .map(({ id }) => id) as [string, string];
+      const open = w.idOf("dev-private");
+      w.makeHome(home);
+      const withheld = { name: "unknown", state: "unknown" } as const;
+      const ids = [home, other, open];
+      expect((await w.lookup(ids, outside)).items).toEqual([
+        { id: home, ...withheld, archived: true },
+        { id: other, ...withheld },
+        { id: open, ...withheld },
+      ]);
+      w.makeHome(open);
+      expect((await w.lookup(ids, outside)).items).toEqual(
+        ids.map((id) => ({ id, ...withheld })),
+      );
+      const refused = await refusal(w.lookup(ids, user("member")));
+      expect(refused.code).toBe("NOT_FOUND");
     });
 
     test("a connected channel Slack no longer finds is said to be deleted; another id it does not find is only unknown", async () => {

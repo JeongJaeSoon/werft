@@ -280,6 +280,7 @@ export const SESSION_COLUMN_ITEM = {
   restoreRetryAt: "lifecycle",
   restoreFailureReason: "lifecycle",
   restoreSuccessCount: "lifecycle",
+  workerWaitSince: "lifecycle",
   partition: "agent_settings",
   pauseReason: "lifecycle",
   pausedAt: "lifecycle",

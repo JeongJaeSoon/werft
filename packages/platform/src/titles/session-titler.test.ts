@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { calledModel } from "@werft-ai/contracts";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import {
   OutboundRefusedError,
@@ -92,6 +93,12 @@ describe("createSessionTitler", () => {
     expect(settled).toEqual([
       { tokenHash: issuedHashes[0] as Uint8Array, title: "Checkout fix" },
     ]);
+  });
+
+  test("a session on a family's name asks for the model it calls", async () => {
+    const { titler, calls } = harness({ issue: { ...issued, model: "opus" } });
+    expect(await titler.afterFirstTurn(session)).toBe("applied");
+    expect(JSON.parse(calls[0]?.body ?? "").model).toBe(calledModel("opus"));
   });
 
   test("a refused call settles with no title and reports why", async () => {

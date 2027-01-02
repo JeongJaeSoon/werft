@@ -1523,6 +1523,37 @@ describe("Slack management", () => {
     },
   );
 
+  test.each([
+    ["ko", "비공개 채널 (보관됨)"],
+    ["en", "Private channel (archived)"],
+    ["ja", "非公開チャンネル(アーカイブ済み)"],
+  ] as const)(
+    "an archived home channel whose name is withheld is a private, archived one, without its id: %s",
+    async (locale, shown) => {
+      renderAt(
+        DETAIL,
+        {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-channels`]: () =>
+            json(200, {
+              items: [
+                {
+                  id: "C123",
+                  name: "unknown",
+                  state: "unknown",
+                  archived: true,
+                },
+              ],
+            }),
+        },
+        locale,
+      );
+      await waitFor(() => expect(pageHead().textContent).toContain(shown));
+      expect(screen.getAllByText(shown)).toHaveLength(2);
+      expect(document.body.textContent).not.toContain("C123");
+    },
+  );
+
   test("connects a new channel in use", async () => {
     let items: (typeof BINDING)[] = [HOME_ROW];
     const { api } = renderAt(DETAIL, {
@@ -1769,7 +1800,7 @@ describe("Slack management", () => {
       {
         name: "an archived channel whose name is withheld is said to be private, without its id",
         item: { id: "C123", name: "unknown", state: "unknown" },
-        shown: "비공개 채널",
+        shown: "비공개 채널 (보관됨)",
       },
     ] as const) {
       test(lookedUp.name, async () => {

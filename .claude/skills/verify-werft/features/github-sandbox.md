@@ -10,7 +10,8 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 - `pull-request` `POST …/pull-requests` `{head, title, …}` → 201 `created: true`, 다시 부르면 `created: false`. 이 세션이 push하지 않은 브랜치는 `PUSH_NOT_PUSHED`. GitHub 작성자는 `app/werft-sandbox-agent`.
 - `dispatch` `POST /v1/sessions/{id}/github/workflow-dispatches` `{workflow, ref, inputs?}`. 게이트 순서대로 거절한다: 목록 밖 `403 workflow_not_allowed`, `agent/…` ref `403 agent_ref_refused`, 에이전트가 push하거나 병합한 적 있는 브랜치 `403 pushed_ref_refused`, App에 권한이 없으면 `409 app_permission_missing`(GitHub가 발급을 거절). 성공은 201 `{receipt_id, run}`.
 - `runs` `GET …/github/workflow-runs/{run_id}`(`actions_read`), `POST …/workflow-runs/{run_id}/rerun` `{failed_only?}`(플랫폼이 dispatch한 run만, 아니면 `403 run_ref_unprovable`).
-- `achievement` 바로 인정(`always`) 규칙이 있으면 PR 근거가 생긴 뒤 판정기 loop(마지막 trigger 2분 뒤, 30초마다)가 `GET /v1/sessions/{id}/achievements`에 성과를 남긴다: `title` `owner/repo#번호`, `judge: "always"`, `review_state: "auto"`, `payload`(PR 상태 복사), 판정 `trigger: "evidence"` `succeeded`, 비용 0. Luna 규칙은 연결 저장 전이라 `skipped`(`judge_unavailable`)다.
+- `achievement` 바로 인정(`always`) 규칙이 있으면 PR 근거가 생긴 뒤 판정기 loop(마지막 trigger 2분 뒤, 30초마다)가 `GET /v1/sessions/{id}/achievements`에 성과를 남긴다: `title` `owner/repo#번호`, `judge: "always"`, `review_state: "auto"`, `payload`(PR 상태 복사), 판정 `trigger: "evidence"` `succeeded`, 비용 0. 판정은 판정용 연결(`openai_decisions`)이 있어야 줄에 선다. overlay의 설정 문서가 가짜 판정기 `fake-luna`를 넣는다.
+- `luna` 판정기에 묻는 규칙. 가짜 판정기는 정의에 `GATE-IF "<글자>"`가 있으면 근거에 그 글자가 있을 때만 "예"라고 답한다. "병합된 PR만" 규칙은 PR이 열린 동안 성과를 내지 않고, 병합 뒤 다시 판정해 성과를 낸다(`probability: 1`). 실제 모델은 부르지 않는다.
 - `receipts` `GET /v1/receipts/{id}`(거절은 `error.details.receipt_id`), `GET /v1/agents/{id}/github/activity`(그 에이전트의 게이트 receipt 최근 20개).
 
 ## How to get to it (user POV)
@@ -64,15 +65,18 @@ printf 'AID=%s\nSETTINGS=%s\n' "$AID" "$SETTINGS"
 ```
 
 ```sh
-# 3b. 성과 규칙: pull_request type에 바로 인정 규칙 (세션 전에)
+# 3b. 성과 규칙: pull_request type에 바로 인정 규칙, 새 type에 "병합된 PR만" Luna 규칙 (세션 전에)
 . "$VERIFY_RUN/ids.sh"; ap_as owner
 PRT=$(ap_web GET /v1/achievement-types | head -1 | jq -r '.items[] | select(.["key"]=="pull_request") | .id')
 CAT=$(ap_web POST /v1/achievement-categories '{"name":"개발"}' | head -1 | jq -r .category.id)
 ap_web POST /v1/achievement-rules "$(jq -nc --arg c "$CAT" --arg t "$PRT" '{category_id:$c,title:"PR 열기",type_id:$t,definition:"세션이 연 PR",judge:"always"}')" | head -1 | jq -c '.rule | {title, judge, version}'
-ap_web GET "/v1/workspaces/$WS/achievement-judge" | head -1 | jq -c '.achievement_judge | {connection_id, on_evidence}'
+MT=$(ap_web POST /v1/achievement-types '{"key":"merged_pull_request","name":"병합된 PR","evidence_kind":"github_pull_request"}' | head -1 | jq -r .type.id)
+ap_web POST /v1/achievement-rules "$(jq -nc --arg c "$CAT" --arg t "$MT" '{category_id:$c,title:"PR 병합",type_id:$t,definition:"병합된 PR만 셉니다. GATE-IF \"state: merged\"",judge:"luna"}')" | head -1 | jq -c '.rule | {title, judge, version}'
+ap_store_keys
+ap_web PUT "/v1/workspaces/$WS/achievement-judge" '{"connection_id":"fake-luna"}' | head -1 | jq -c '.achievement_judge | {connection_id, on_evidence}'
 ```
 
-기대: 규칙 `{"title":"PR 열기","judge":"always","version":1}`, 판정 설정 `connection_id: null`, `on_evidence: true`. type의 key 칸은 jq에서 `.["key"]`로 읽는다(점 표기는 agent-guard의 키 파일 경로 패턴에 걸린다).
+기대: 규칙 `{"title":"PR 열기","judge":"always","version":1}`과 `{"title":"PR 병합","judge":"luna","version":1}`, 판정 설정 `connection_id: "fake-luna"`, `on_evidence: true`. `ap_store_keys`는 두 가짜 연결에 키를 넣는다. 키가 없는 연결은 `unknown_connection`으로 거절된다. type의 key 칸은 jq에서 `.["key"]`로 읽는다(점 표기는 agent-guard의 키 파일 경로 패턴에 걸린다).
 
 기대: 상한 PUT `200` `revision`이 읽은 값 + 1. 상한 PUT이 실패하면 설정 저장이 `actions_off`로 거절되어 위 `SETTINGS`가 비므로 먼저 이 응답을 본다. 설정 저장 `200` `settings.id`(`sha256:…`), 활성화 `200`. `GET …/github`는 `enabled: true`, `github`가 보낸 값, `active_settings_id`가 `SETTINGS`.
 
@@ -128,7 +132,25 @@ ap_web GET "/v1/usage/achievements?scope=me&since=$(date -u -v-1d +%FT%TZ)" | he
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select trigger, status, backend, calls, cost_usd, error_code from achievement_judgments where session_id = '$SID'"
 ```
 
-기대: PR 전 `items` 0, `judgment` null. PR 뒤 2~3분 안에 성과 하나: `title` `JeongJaeSoon/werft-sandbox#<n>`, `judge: "always"`, `review_state: "auto"`, `evidence_kind: "github_pull_request"`, `probability: null`, `payload.state: "open"`. 판정은 `trigger: "evidence"`, `status: "succeeded"`, `judge_cost_usd` 0. Luna를 부르지 않은 것은 DB 행의 `backend` 빈 값, `calls` 0, `cost_usd` 0으로 본다(API 판정에는 backend 칸이 없다). 사용량은 `achievement_count: 1`, `cost_per_achievement_usd`가 세션 비용과 같고 `judge_cost_usd`는 0.
+기대: PR 전 `items` 0, `judgment` null. PR 뒤 2~3분 안에 성과 하나: `title` `JeongJaeSoon/werft-sandbox#<n>`, `judge: "always"`, `review_state: "auto"`, `evidence_kind: "github_pull_request"`, `probability: null`, `payload.state: "open"`. "PR 병합" 규칙의 성과는 없다(가짜 판정기가 "아니요"라고 답했다). 판정은 `trigger: "evidence"`, `status: "succeeded"`, `judgment_count: 1`이고, DB 행의 `calls` 1과 `cost_usd`가 `judge_cost_usd`와 같다. 사용량은 `achievement_count: 1`이고 `judge_cost_usd`가 세션 비용(`cost_usd`)과 따로 나온다.
+
+병합은 사람이 한다. `main`의 ruleset이 승인 리뷰 1개를 요구하므로, 아래 두 줄을 사람에게 그대로 넘기고 병합됐다는 답을 기다린다. PR은 App이 열었으므로 저장소 주인이 승인할 수 있다.
+
+```sh
+gh pr review <n> -R JeongJaeSoon/werft-sandbox --approve
+gh pr merge <n> -R JeongJaeSoon/werft-sandbox --squash
+```
+
+```sh
+# 5c. 성과: 병합 → Luna 규칙의 다시 판정
+. "$VERIFY_RUN/ids.sh"; ap_as owner
+for i in $(seq 1 120); do n=$(ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq '[.items[] | select(.judge=="luna")] | length'); [ "$n" -gt 0 ] && break; sleep 5; done
+ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq -c '.items[] | {title, judge, type_key, review_state, probability, threshold, rejudged_after_merge, state: .payload.state}' | tee "$EVIDENCE/gh-achievement-merged.txt"
+ap_web GET "/v1/sessions/$SID/achievements" | head -1 | jq -c '{judgment: (.judgment | {trigger, status, evidence_change}), judgment_count, judge_cost_usd}'
+ap_compose exec -T postgres psql -U postgres -d sessions -c "select trigger, status, backend, calls, cost_usd, error_code from achievement_judgments where session_id = '$SID' order by created_at"
+```
+
+기대: reconciler가 열린 PR을 5분마다 다시 읽으므로 병합 뒤 10분 안에 `judge: "luna"`, `type_key: "merged_pull_request"`, `probability: 1`, `rejudged_after_merge: true`인 성과가 하나 생긴다. 판정은 `trigger: "evidence"`, `status: "succeeded"`, `evidence_change: "pr_merged"`, `judgment_count: 2`. DB에는 판정 행이 둘이고 둘 다 `succeeded`, `calls` 1이다.
 
 ```sh
 # 6. dispatch·run·rerun과 게이트 receipt
@@ -225,7 +247,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 
 - **운영자 단계에 달린 항목.** 목록 안 dispatch와 run 조회는 App의 Actions 권한 승인과 werft-sandbox `main`의 `.github/workflows/` 워크플로 배치에 달렸다. Actions 권한이 승인되지 않았으면 워크플로 배치와 무관하게 목록 안 dispatch가 `409 app_permission_missing`에서 멈춘다(GitHub가 `actions: write` 토큰 발급을 거절해 dispatch 호출까지 가지 않는다). run 조회(`actions_read`)도 같은 이유로 `409 app_permission_missing`이다. Actions 권한은 승인됐고 워크플로만 없으면 토큰은 발급되고 GitHub가 dispatch 호출에 404로 답한다. 이때 API 응답은 404가 아니라 `503 BACKEND_UNAVAILABLE`(`details.receipt_id`)이고, 그 `dispatch_workflow` failed receipt의 `result.status`가 `404`다. 성공·run 조회·rerun 성공은 둘 다 갖춘 뒤 같은 명령으로 확인한다.
 - **키 경로를 명령에 쓰지 않는다.** agent-guard가 키 파일 모양의 경로가 든 명령을 막는다. 다른 파일이면 `VERIFY_GITHUB_APP_KEY_FILE`을 따로 export하는 줄도 같은 이유로 막힐 수 있으니, 기본 경로에 둔다.
-- **머지는 사람의 리뷰가 있어야 한다.** werft-sandbox `main`의 ruleset이 승인 리뷰 1개를 요구해 `gh pr merge`가 거절된다. `--admin`으로 넘지 않는다. 그래서 머지 뒤 근거 상태(`merged`)와 Luna 규칙의 다시 판정은 이 절차로 보지 못한다(연결 저장 뒤 후속 검증).
+- **머지는 사람의 리뷰가 있어야 한다.** werft-sandbox `main`의 ruleset이 승인 리뷰 1개를 요구해 `gh pr merge`가 거절된다. `--admin`으로 넘지 않는다. 병합 뒤를 보는 5c는 사람이 승인하고 병합한 다음에 한다.
 - **sandbox 저장소는 공유 상태다.** 다른 카드가 연 PR·브랜치가 있다. `gh pr list -R JeongJaeSoon/werft-sandbox`로 자기 `agent/<SID>`만 골라 닫는다. 머지는 하지 않는다(auto mode가 [Merge Without Review]로 막는다. 필요하면 사람에게 명령 한 줄로 넘긴다).
 - **다른 run의 파일을 읽지 않는다.** 남겨 둔 run의 `state.env`는 agent-guard가 막는다. 자기 run을 새로 띄운다.
 - **repo 밖 overlay**(예: 저장소 밖 디렉터리의 카탈로그 App overlay)는 `up.sh`가 repo 기준으로 붙이므로 `../../…` 상대 경로로 넘긴다.

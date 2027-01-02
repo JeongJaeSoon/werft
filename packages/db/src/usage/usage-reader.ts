@@ -1,6 +1,5 @@
 import {
   INITIATOR_ROOT_KINDS,
-  INITIATOR_VALUES,
   TERMINAL_TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import {
@@ -8,7 +7,6 @@ import {
   type UsageAchievementCountsRecord,
   type UsageAchievementsFilter,
   type UsageAchievementsRecord,
-  type UsageConversationCostRecord,
   type UsageOutcomeFiguresRecord,
   type UsagePeopleRecord,
   type UsageReader,
@@ -74,6 +72,7 @@ import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readCostliestSessions } from "./costliest-sessions.ts";
 import { executeWithoutJit, readSnapshot } from "./execute-without-jit.ts";
+import { judgeSpendOf } from "./judge-spend.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -92,9 +91,14 @@ import {
   requesterSplit,
 } from "./session-figures.ts";
 import {
+  rootKindIn,
+  type TalkRow,
   talkCost,
+  talkFigures,
   talkFrom,
   talkIncomplete,
+  talkOf,
+  talkSelect,
   talkUnpriced,
 } from "./talk-cost.ts";
 import {
@@ -141,41 +145,6 @@ function callsOf(
   return sql`EXISTS (SELECT 1 FROM ${parts.sessions} WHERE ${parts.call})`;
 }
 
-// Each split of a conversation's cost is one FILTER list over the calls.
-const TALK_BY_CLASS = [
-  ["judgment_usd", sql`${conversationCalls.callClass} = 'm1'`],
-  ["turn_usd", sql`${conversationCalls.callClass} = 'm2'`],
-  ["summary_usd", sql`${conversationCalls.callClass} = 'summary'`],
-  ["other_usd", sql`${conversationCalls.callClass} IS NULL`],
-] as const;
-
-const rootKindIn = (kinds: readonly string[]) =>
-  sql`${conversationCalls.rootKind} IN (${sql.join(
-    kinds.map((kind) => sql`${kind}`),
-    sql`, `,
-  )})`;
-
-// Who started the call's chain, on the split the turn list filters by; every
-// root kind is on one side, so the sides add up to the cost.
-const TALK_BY_REQUESTER = INITIATOR_VALUES.map(
-  (side) => [`${side}_usd`, rootKindIn(INITIATOR_ROOT_KINDS[side])] as const,
-);
-
-const TALK_SPLITS = [...TALK_BY_CLASS, ...TALK_BY_REQUESTER];
-
-const talkFigures = sql.join(
-  [
-    sql`count(*) AS call_count`,
-    sql`coalesce(sum(${talkCost}), 0) AS cost_usd`,
-    sql`count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete`,
-    ...TALK_SPLITS.map(
-      ([name, where]) =>
-        sql`coalesce(sum(${talkCost}) FILTER (WHERE ${where}), 0) AS ${sql.raw(name)}`,
-    ),
-  ],
-  sql`, `,
-);
-
 function talkInPeriod(filter: UsageSummaryFilter, since: SQL, until: SQL) {
   return sql`${conversationCalls.createdAt} >= ${since}
     AND ${conversationCalls.createdAt} < ${until}
@@ -183,50 +152,7 @@ function talkInPeriod(filter: UsageSummaryFilter, since: SQL, until: SQL) {
     AND ${talkedBy(filter)}`;
 }
 
-type TalkColumns = {
-  talk_call_count: number;
-  talk_cost_usd: string;
-  talk_incomplete: number;
-  talk_judgment_usd: string;
-  talk_turn_usd: string;
-  talk_summary_usd: string;
-  talk_other_usd: string;
-  talk_person_usd: string;
-  talk_agent_usd: string;
-};
-
-const talkSelect = sql.join(
-  [
-    sql`coalesce(talk.call_count, 0)::int AS talk_call_count`,
-    sql`coalesce(talk.cost_usd, 0)::text AS talk_cost_usd`,
-    sql`coalesce(talk.incomplete, 0)::int AS talk_incomplete`,
-    ...TALK_SPLITS.map(
-      ([name]) =>
-        sql`coalesce(talk.${sql.raw(name)}, 0)::text AS ${sql.raw(`talk_${name}`)}`,
-    ),
-  ],
-  sql`, `,
-);
-
-function talkOf(row: TalkColumns): UsageConversationCostRecord {
-  return {
-    callCount: row.talk_call_count,
-    costUsd: row.talk_cost_usd,
-    incompleteCallCount: row.talk_incomplete,
-    byClass: {
-      judgmentUsd: row.talk_judgment_usd,
-      turnUsd: row.talk_turn_usd,
-      summaryUsd: row.talk_summary_usd,
-      otherUsd: row.talk_other_usd,
-    },
-    byRequester: {
-      personUsd: row.talk_person_usd,
-      agentUsd: row.talk_agent_usd,
-    },
-  };
-}
-
-type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
+type BreakdownRow = Partial<TalkRow> & BreakdownFiguresRow;
 
 // What a row counts under, read alike from the sessions, the rollup and the
 // conversation calls: the agent, the person who started the session or
@@ -542,16 +468,7 @@ async function usageAchievements(
           GROUP BY a.session_id
         ),
         ${incompleteOf(parts)},
-        j AS (
-          SELECT ${achievementJudgments.sessionId} AS session_id,
-                 count(*) FILTER (WHERE ${achievementJudgments.calls} > 0) AS judgments,
-                 sum(${achievementJudgments.calls}) AS calls,
-                 sum(${achievementJudgments.costUsd}) AS cost_usd,
-                 sum(${achievementJudgments.estimatedCalls}) AS estimated_calls
-          FROM ${achievementJudgments}
-          WHERE ${achievementJudgments.sessionId} IN (SELECT id FROM s)
-          GROUP BY ${achievementJudgments.sessionId}
-        ),
+        j AS (${judgeSpendOf(sql`SELECT id FROM s`)}),
         -- The judge's calls of a later part, and of the first those to take
         -- from it: they are told one by one, what no call explains is not.
         later AS (${
@@ -779,10 +696,11 @@ function groupRules(
 }
 
 // The model breakdown alone selects no talk columns.
+const withTalk = (row: BreakdownRow): row is BreakdownRow & TalkRow =>
+  row.talk_cost_usd !== undefined;
+
 function conversationOfRow(row: BreakdownRow) {
-  return row.talk_cost_usd === undefined
-    ? {}
-    : { conversation: talkOf(row as TalkColumns) };
+  return withTalk(row) ? { conversation: talkOf(row) } : {};
 }
 
 function counted(condition: SQL | undefined) {

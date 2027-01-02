@@ -8,7 +8,6 @@ import {
 } from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
-  budgetLinePercentSchema,
   SESSION_REFUSED_LIMIT_VALUES,
 } from "../domain/budget.ts";
 import { conversationIdSchema } from "../domain/conversation.ts";
@@ -271,12 +270,10 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
   // completes after it. With budget_short beside budget_owner, what the
-  // account spent was under its line: only that call's reserved cost
+  // account spent was under the budget: only that call's reserved cost
   // (budget_reserve_cost_usd) went past what was left (budget_left_usd),
   // both amounts there only for who may read the agent's budget, the second
-  // absent for an older refusal. budget_line_percent, beside the second, is
-  // the share of the monthly budget it was left of: 100 for work someone
-  // asked for, less for the agent's own. With budget_held beside it, other calls
+  // absent for an older refusal. With budget_held beside it, other calls
   // held what the call needed until its wait ended: it goes once they end.
   // budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
@@ -293,7 +290,6 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     budget_held: z.literal(true).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
     budget_left_usd: costUsdSchema.optional(),
-    budget_line_percent: budgetLinePercentSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),
     budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
@@ -335,10 +331,12 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // that lacks a feature the settings need after the first launch with
   // reason unsupported_features. What a worker said in its own words reads
   // worker_failed: the server log has them. A checkpoint only a retracted worker image
-  // restores stops before any launch with reason runtime_retired. After the
-  // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
-  // continues without it, close ends the session. A restore that succeeds
-  // clears it. When a repository attached to the session cannot be read, the
+  // restores stops before any launch with reason runtime_retired. While every
+  // worker that starts is one that cannot take the session on, the reason is
+  // worker_outdated: no try is spent, the input waits, and after a day
+  // retry_at is null and the session is held. After the cause is fixed,
+  // retry_restore tries the same checkpoint again; start_fresh continues
+  // without it, close ends the session. A restore that succeeds clears it. When a repository attached to the session cannot be read, the
   // reason is remote_base_refused and repository_id names it. An older API
   // leaves it out.
   z.object({
@@ -351,7 +349,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // The same for a session with no checkpoint to restore
   // workers kept ending before they were ready for input, while preparing
   // the workspace or starting the engine. An engine that lacks a feature
-  // the settings need stops it after the first launch. At the limit
+  // the settings need stops it after the first launch, and worker_outdated is
+  // as above. At the limit
   // start_fresh launches again once the cause is fixed; close ends the session.
   z.object({
     code: z.literal("STARTUP_FAILED"),

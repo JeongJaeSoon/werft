@@ -243,7 +243,16 @@ const ROWS: Row[] = [
       reason_code: "builtin",
     }),
   ],
-  ["archiveType", { outcome: "type_in_use" }, TYPE_IN_USE],
+  [
+    "archiveType",
+    { outcome: "type_in_use" },
+    error(
+      "REVISION_CONFLICT",
+      "A rule in use counts this type: disable that rule or give it another type first",
+      409,
+      { reason_code: "type_in_use" },
+    ),
+  ],
   ["archiveType", { outcome: "actor_inactive" }, OUTRANKED],
 
   ...ruleRows("createRule", "created"),

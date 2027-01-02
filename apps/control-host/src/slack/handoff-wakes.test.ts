@@ -223,7 +223,7 @@ describe("work handed on from a thread", () => {
     ]);
   });
 
-  test("past where the agent's own work stops it comes back still, as the person's; with the whole budget used the thread hears so once, and it comes once there is room, however late", async () => {
+  test("past 80% of the budget it comes back still, as the person's; with the whole budget used the thread hears so once, and it comes once there is room, however late", async () => {
     const said = async () =>
       (
         await w.client.query<{ thread_ts: string }>(

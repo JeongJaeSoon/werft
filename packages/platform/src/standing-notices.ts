@@ -198,6 +198,7 @@ export const STANDING_RULES = {
   botTalkWaitsForPerson: WORK,
   "model.removed": WORK,
   "session.runtime_retired": WORK,
+  "session.worker_outdated": WORK,
   "repository.base_refused": WORK,
   "transcript.full": WORK,
   "save.dropped": WORK,

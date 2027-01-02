@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type {
-  AgentBudgetAlertLine,
   BudgetAccountId,
   BudgetAccountKind,
   ReceiptOperation,
@@ -11,6 +10,7 @@ import {
   assertBudgetAmount,
   type BudgetActual,
   type BudgetAmount,
+  type BudgetHeld,
   type BudgetLimit,
   type BudgetOwner,
   type BudgetReleaseResult,
@@ -20,7 +20,7 @@ import {
   budgetAlertLines,
   budgetLeftUsd,
   budgetRefusalReason,
-  ROOT_NONE_LIMIT_PERCENT,
+  reachesBudgetShare,
 } from "@werft-ai/platform";
 import {
   type AnyColumn,
@@ -45,10 +45,17 @@ import {
 } from "../schema.ts";
 import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import {
+  endAgentBudgetStopIn,
   recordAgentBudgetAlertsIn,
-  standingShortLine,
+  stoppedShort,
 } from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
+import {
+  agentModelColumns,
+  turnCallFits,
+  unknownHeldOn,
+  unknownHeldUsd,
+} from "./budget-turn-call.ts";
 
 /** Whose budget a limit row is: an agent's. */
 export type BudgetLimitTarget = Extract<BudgetOwner, { kind: "agent" }>;
@@ -344,14 +351,38 @@ async function unknownHeldIn(
             ),
           })
           .from(budgetReservations)
-          .where(
-            and(
-              eq(budgetReservations.accountId, accountId),
-              eq(budgetReservations.state, "reserved"),
-              isNotNull(budgetReservations.unknownAt),
-            ),
-          );
+          .where(unknownHeldOn(sql`${accountId}::uuid`));
   return held ?? { costUsd: 0, tokens: 0 };
+}
+
+/**
+ * Whether a smaller call of the agent still fits in what is left, so the
+ * refusal of a larger one stops only its own work: a turn's call on its model
+ * as set now, or one like a call its account held before, this month.
+ */
+async function smallerCallFits(
+  tx: Database,
+  agentId: string,
+  accountId: BudgetAccountId,
+  budget: { limit: BudgetLimit | null; held: BudgetHeld | null },
+): Promise<boolean> {
+  const leftUsd = budgetLeftUsd(budget);
+  if (leftUsd === null) return true;
+  const [agent] = await tx
+    .select(agentModelColumns(sql`${agentId}::uuid`))
+    .from(sql`(SELECT 1) AS one`);
+  if (agent && turnCallFits(agent, budget)) return true;
+  const [held] = await tx
+    .select({ callId: budgetReservations.callId })
+    .from(budgetReservations)
+    .where(
+      and(
+        eq(budgetReservations.accountId, accountId),
+        sql`${budgetReservations.costUsd} < ${leftUsd}`,
+      ),
+    )
+    .limit(1);
+  return held !== undefined;
 }
 
 /**
@@ -402,26 +433,39 @@ export async function reserveBudgetIn(
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
-  // The lines of an agent's budget this reserve reached or, refused for its
-  // own size, stopped short of, kept once a month.
-  const alert = async (reserved: BudgetAmount, refusedShort: boolean) => {
+  // The lines of an agent's budget this reserve reached or stopped at.
+  const alert = async (
+    reserved: BudgetAmount,
+    stoppedBy: Parameters<typeof budgetAlertLines>[0]["stoppedBy"],
+  ) => {
     if (owner?.kind !== "agent" || account === null) return;
     await recordAgentBudgetAlertsIn(tx, {
       workspaceId: input.workspaceId,
       accountId: account.id,
       limitUsd: limit?.costUsd ?? 0,
-      lines: budgetAlertLines({ ...judged, reserved, refusedShort }),
+      lines: budgetAlertLines({ ...judged, reserved, stoppedBy }),
     });
   };
   if (!admitted) {
+    const unknownHeld = await unknownHeldIn(tx, accountId);
     const reason = budgetRefusalReason({
       ...judged,
-      unknownHeld: await unknownHeldIn(tx, accountId),
+      unknownHeld,
       reserve: { costUsd, tokens },
     });
     // What running calls hold comes back: the budget did not run out.
-    if (reason !== "held") {
-      await alert({ costUsd: 0, tokens: 0 }, reason === "reserve");
+    if (
+      owner?.kind === "agent" &&
+      account !== null &&
+      (reason === "spent" || reason === "reserve")
+    ) {
+      const stands =
+        reason === "spent" ||
+        !(await smallerCallFits(tx, owner.agentId, account.id, {
+          limit,
+          held: judged.held && { ...judged.held, reserved: unknownHeld },
+        }));
+      await alert({ costUsd: 0, tokens: 0 }, stands ? reason : null);
     }
     const amounts = {
       reserveUsd: costUsd,
@@ -474,8 +518,9 @@ export async function reserveBudgetIn(
         reservedTokens: sql`${budgetAccounts.reservedTokens} + ${tokens}`,
       })
       .where(eq(budgetAccounts.id, account.id));
+    if (owner?.kind === "agent") await endAgentBudgetStopIn(tx, account.id);
   }
-  await alert({ costUsd, tokens }, false);
+  await alert({ costUsd, tokens }, null);
   return { outcome: "reserved", accountId, rootKind: input.choice.rootKind };
 }
 
@@ -852,7 +897,6 @@ export type BudgetUsage = {
   periodStart: string;
   /** The budget time zone that cut this month. */
   timeZone: string;
-  agentStopPercent: number;
   /** Charged calls whose amount is still an estimate. */
   estimatedCallCount: number;
   /** The part of the dollars spent no provider bills, at list price. */
@@ -860,13 +904,11 @@ export type BudgetUsage = {
   /** Any agent of the workspace has such a part this month. */
   convertedInWorkspace: boolean;
   costUsd: BudgetPartUsage & {
-    /** The agent's own work is refused now. */
-    agentStopped: boolean;
-    /** Every call is refused now. */
+    /** No call gets through now, nor once the running ones end. */
     stopped: boolean;
+    /** Stopped with some of it left: no call fits in that. */
+    short: boolean;
   };
-  /** Of an agent: the line a call was refused short of, for its own size. */
-  shortOfPercent: AgentBudgetAlertLine | null;
   tokens: BudgetPartUsage;
 };
 
@@ -898,8 +940,10 @@ export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
 
 /**
  * What an owner's account of this month has spent and holds, read from its
- * row (none yet: nothing), the month cut as a reserve cuts it. Whether the
- * agent's own work stops is the reserve's own judgment of a call of nothing.
+ * row (none yet: nothing), the month cut as a reserve cuts it. It is the one
+ * place that says whether the agent is stopped: what it spent, calls of
+ * unknown end included, comes to the limit, or a call was refused for what is
+ * left and a turn's on the model it runs on now does not fit in that either.
  */
 export async function budgetUsageOf(
   db: Database,
@@ -924,28 +968,29 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  // A person's call (root `user`) is held to the whole limit.
-  const stopped = (rootKind: "none" | "user") =>
-    !admitsBudgetReserve({
-      rootKind,
-      limit,
-      held,
-      reserve: { costUsd: 0, tokens: 0 },
-    });
+  const budget = {
+    limit,
+    held: { ...held, reserved: { costUsd: row.unknownHeld ?? 0, tokens: 0 } },
+  };
+  const spent = reachesBudgetShare({
+    ...budget,
+    reserve: { costUsd: 0, tokens: 0 },
+    percent: 100,
+  });
+  const short =
+    !spent && row.stoppedShort === true && !turnCallFits(row, budget);
   return {
     periodStart: row.periodStart,
     timeZone: row.timeZone,
-    agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     convertedCostUsd: row.spentConvertedUsd ?? 0,
     convertedInWorkspace: row.convertedInWorkspace,
     costUsd: {
       spent: held.spent.costUsd,
       reserved: held.reserved.costUsd,
-      agentStopped: stopped("none"),
-      stopped: stopped("user"),
+      stopped: spent || short,
+      short,
     },
-    shortOfPercent: row.shortOf,
     tokens: { spent: held.spent.tokens, reserved: held.reserved.tokens },
   };
 }
@@ -978,7 +1023,10 @@ const accountNow = readEach(
             AND any_agent.spent_converted_usd > 0)`,
         reservedCostUsd: budgetAccounts.reservedCostUsd,
         reservedTokens: budgetAccounts.reservedTokens,
-        shortOf: standingShortLine(sql`${budgetAccounts.id}`),
+        unknownHeld: unknownHeldUsd(sql`${budgetAccounts.id}`),
+        stoppedShort: stoppedShort(sql`${budgetAccounts.id}`),
+        // An account of another owner has no stop, and no agent of its id.
+        ...agentModelColumns(sql`asked.owner_id`),
         estimated: sql<number>`(
           SELECT count(*) FROM ${budgetReservations}
           WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}

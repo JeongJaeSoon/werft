@@ -19,10 +19,12 @@ import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
+import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
+  events,
   executions,
   receipts,
   sessions,
@@ -31,7 +33,10 @@ import {
   workerLaunches,
   workspaces,
 } from "./schema.ts";
+import { availableActions } from "./sessions/available-actions.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
+import { startupFailedAttention } from "./sessions/restore-failures.ts";
+import { WORKER_WAIT_MS } from "./sessions/worker-wait.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
@@ -61,6 +66,7 @@ const REPOSITORY = {
 /** What this host runs: the test connection and the one repository. */
 const RUNNABLE = testClaimCatalog([REPOSITORY]);
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 };
+const MINUTE_MS = 60_000;
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -679,45 +685,178 @@ describe("claim lifecycle", () => {
     expect(session).toEqual({ executionId: null, restoreFailureCount: 0 });
   });
 
-  test("a claim and its retry refuse alike what the worker did not announce it can carry, and neither changes the session", async () => {
-    const cases = [
-      {
-        holds: {
-          extensions: [
-            {
-              bundle_id: crypto.randomUUID(),
-              name: "source-a:skill",
-              digest: "0".repeat(64),
-              scope: "agent",
-            },
-          ],
-        },
-        announcement: { qualifiedExtensionNames: true as const },
-        refusal: "qualified_extension_names_unsupported" as const,
+  const QUALIFIED = { qualifiedExtensionNames: true as const };
+  /** A session an older worker cannot take on, and what reads and moves it. */
+  async function heldByOlderWorkers() {
+    const backend = new NonceHoldingBackend();
+    const sessionId = await queuedSession();
+    const held = eq(sessions.id, sessionId);
+    await db
+      .update(sessions)
+      .set({
+        extensions: [
+          {
+            bundle_id: crypto.randomUUID(),
+            name: "source-a:skill",
+            digest: "0".repeat(64),
+            scope: "agent",
+          },
+        ],
+      })
+      .where(held);
+    const row = async () => {
+      const [found] = await db.select().from(sessions).where(held);
+      if (!found) throw new Error("the session vanished");
+      return found;
+    };
+    return {
+      backend,
+      sessionId,
+      row,
+      /** Its next launch, once the wait before it is over. */
+      async launch() {
+        // The launch before it, if any, is taken down here, and its slot comes
+        // back; the session is launched for no earlier than its wait allows.
+        const [first] = (await pass(backend)).launched;
+        if (first) return first;
+        await db
+          .update(sessions)
+          .set({ restoreRetryAt: new Date(Date.now() - 1_000) })
+          .where(held);
+        const [ref] = (await pass(backend)).launched;
+        if (!ref) throw new Error("nothing launched");
+        return ref;
       },
-    ];
-    for (const { holds, announcement, refusal } of cases) {
-      const backend = new NonceHoldingBackend();
-      const sessionId = await queuedSession();
-      await db.update(sessions).set(holds).where(eq(sessions.id, sessionId));
-      const [ref] = (await pass(backend)).launched;
-      if (!ref) throw new Error("nothing launched");
-      const nonce = backend.nonceOf(ref);
-      const row = async () =>
-        (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
+      /** An older worker asks for it, and exits as it is refused. */
+      async turnedAway(ref: ExecutionRef) {
+        const refused = await claim(ref, backend.nonceOf(ref));
+        backend.exit(ref);
+        return refused.outcome;
+      },
+      async turnStatuses() {
+        const found = await db
+          .select({ status: turns.status })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId));
+        return found.map(({ status }) => status);
+      },
+    };
+  }
 
-      // A new claim: nothing is bound, so a worker that carries it claims.
-      const unbound = await row();
-      expect((await claim(ref, nonce)).outcome).toBe(refusal);
-      expect(await row()).toEqual(unbound);
-      expect((await claim(ref, nonce, announcement)).outcome).toBe("claimed");
+  test("a claim's retry is refused what the worker did not announce it can carry, and changes nothing", async () => {
+    const { backend, launch, row } = await heldByOlderWorkers();
+    const ref = await launch();
+    const nonce = backend.nonceOf(ref);
+    expect((await claim(ref, nonce, QUALIFIED)).outcome).toBe("claimed");
+    const bound = await row();
+    expect((await claim(ref, nonce)).outcome).toBe(
+      "qualified_extension_names_unsupported",
+    );
+    expect(await row()).toEqual(bound);
+    expect((await claim(ref, nonce, QUALIFIED)).outcome).toBe("replayed");
+  });
 
-      // Its retry: refused before anything rotates.
-      const bound = await row();
-      expect((await claim(ref, nonce)).outcome).toBe(refusal);
-      expect(await row()).toEqual(bound);
-      expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
+  test("a message outlasts every worker that cannot take its session on, and the first one that can runs it", async () => {
+    const at = await heldByOlderWorkers();
+    let since: Date | null = null;
+    // More than the launches, and the startups, a session gives up after.
+    for (let worker = 0; worker < 8; worker += 1) {
+      const ref = await at.launch();
+      expect(await at.turnedAway(ref)).toBe(
+        "qualified_extension_names_unsupported",
+      );
+      const waiting = await at.row();
+      since ??= waiting.workerWaitSince;
+      expect(since).not.toBeNull();
+      expect(waiting).toMatchObject({
+        admissionState: "active",
+        podId: null,
+        restoreFailureCount: 0,
+        workerWaitSince: since,
+      });
+      expect(waiting.restoreRetryAt?.getTime()).toBeGreaterThan(Date.now());
+      expect(startupFailedAttention({ ...waiting, status: "queued" })).toEqual({
+        code: "STARTUP_FAILED",
+        reason: "worker_outdated",
+        failures: 1,
+        retry_at: waiting.restoreRetryAt?.toISOString() ?? null,
+      });
+      expect(await at.turnStatuses()).toEqual(["queued"]);
     }
+    // Each went on a launch of its own, so on the image configured by then.
+    expect(await launchesOf(at.sessionId)).toHaveLength(8);
+    // The stream says so once, not at every try.
+    const told = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.sessionId, at.sessionId));
+    expect(told.map(({ payload }) => payload)).toMatchObject([
+      { subtype: "startup_failed", reason: "worker_outdated" },
+    ]);
+
+    const ref = await at.launch();
+    const nonce = at.backend.nonceOf(ref);
+    expect((await claim(ref, nonce, QUALIFIED)).outcome).toBe("claimed");
+    expect((await at.row()).workerWaitSince).toBeNull();
+    expect(await at.turnStatuses()).toEqual(["queued"]);
+  });
+
+  test("while it waits, the session takes a message, a restart and a stop", async () => {
+    const at = await heldByOlderWorkers();
+    await at.turnedAway(await at.launch());
+    await pass(at.backend);
+    const { available_actions } = await availableActions(
+      db as unknown as Database,
+      await at.row(),
+      0,
+      null,
+    );
+    expect(available_actions).toEqual(["message", "restart", "terminate"]);
+  });
+
+  test("a day without a worker that can holds the session for a person, its message still waiting", async () => {
+    const at = await heldByOlderWorkers();
+    await at.turnedAway(await at.launch());
+    const ago = (ms: number) => new Date(Date.now() - ms);
+    const waitedFor = async (waited: number, lastTryDue: number) => {
+      const ref = await at.launch();
+      await db
+        .update(sessions)
+        .set({
+          workerWaitSince: ago(waited),
+          restoreRetryAt: ago(lastTryDue),
+        })
+        .where(eq(sessions.id, at.sessionId));
+      await at.turnedAway(ref);
+      return at.row();
+    };
+
+    expect(
+      await waitedFor(WORKER_WAIT_MS - MINUTE_MS, MINUTE_MS),
+    ).toMatchObject({ admissionState: "active", restoreFailureCount: 0 });
+    // Nothing waited in between, a paused session's say: a new wait.
+    const resumed = await waitedFor(WORKER_WAIT_MS * 2, WORKER_WAIT_MS);
+    expect(resumed.admissionState).toBe("active");
+    expect(resumed.workerWaitSince?.getTime()).toBeGreaterThan(
+      ago(MINUTE_MS).getTime(),
+    );
+
+    const held = await waitedFor(WORKER_WAIT_MS + MINUTE_MS, MINUTE_MS);
+    expect(held).toMatchObject({
+      admissionState: "recovery_required",
+      status: "failed",
+      restoreFailureReason: "worker_outdated",
+      restoreRetryAt: null,
+      workerWaitSince: null,
+    });
+    expect(startupFailedAttention(held)).toMatchObject({
+      reason: "worker_outdated",
+      retry_at: null,
+    });
+    expect(await at.turnStatuses()).toEqual(["queued"]);
+    // Nothing more is launched for it.
+    await pass(at.backend);
+    expect((await pass(at.backend)).launched).toEqual([]);
   });
 
   test("a session that pinned only bare extension names is claimed by a worker that announced nothing", async () => {
