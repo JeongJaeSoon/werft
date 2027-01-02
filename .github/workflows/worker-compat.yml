@@ -9,11 +9,13 @@
 #   plan    the old image sets (.github/scripts/worker-compat-plan.sh)
 #   compat  each set × engine, through tests/compat/run.sh
 #   resume  the same, then the new worker image resumes a checkpoint the old
-#           one sealed (stages 5 and 6): the restorable-runtimes artifact
+#           one sealed (stages 5 and 6): the restorable-runtimes-* artifact
 #           records whether the release may name the old build in its
 #           runtime's restorableRuntimes. A failure only leaves the build
 #           out: the job shows red and says why, and the run still passes
-#           (continue-on-error), so the release goes on.
+#           (continue-on-error), so the release goes on. With no old set
+#           `plan` leaves the record, which says so: a release without one
+#           stops (.github/scripts/restorable-runtimes.sh).
 #
 # main-rehearsal.yml calls it with the images main published of its commit, the
 # ones a release of that commit ships; a failure keeps it from being released.
@@ -77,6 +79,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/worker-compat-plan.sh
+      - if: steps.plan.outputs.olds == '[]'
+        name: No release to resume from
+        run: |
+          mkdir -p restorable
+          .github/scripts/restorable-runtimes.sh record-no-release >restorable/restorable-runtimes.json
+      - if: steps.plan.outputs.olds == '[]'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: restorable-runtimes-none
+          path: restorable/restorable-runtimes.json
+          if-no-files-found: error
 
   compat:
     needs: plan
@@ -253,8 +266,8 @@ jobs:
           OUTCOME: ${{ steps.run.outcome }}
         run: |
           mkdir -p restorable
-          .github/scripts/restorable-runtimes.sh record "$OUT" "$OLD" "$OUTCOME" |
-            tee restorable/restorable-runtimes.json
+          .github/scripts/restorable-runtimes.sh record "$OUT" "$OLD" "$OUTCOME" \
+            >restorable/restorable-runtimes.json
           reason="$(jq -r '.dropped.reason // ""' restorable/restorable-runtimes.json)"
           if [ -n "$reason" ]; then
             echo "::error::${OLD} is left out of restorableRuntimes: ${reason}"
@@ -272,7 +285,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: restorable-runtimes
+          name: restorable-runtimes-${{ matrix.old.name }}-${{ matrix.engine }}
           path: restorable/restorable-runtimes.json
           if-no-files-found: error
       - if: always()

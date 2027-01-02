@@ -1177,14 +1177,15 @@ jobs:
       - name: Stage main's digests as the release's
         run: .github/scripts/release-stage.sh staged-main unverified-release staged
       # A release's worker runtime names the old build whose checkpoints its
-      # image resumed in worker-compat.yml's `resume`; a pattern, because a
-      # release with none before it has no record.
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      # image resumed in worker-compat.yml's `resume`. A pattern finding
+      # nothing passes here; the script then fails.
+      - &resume-records
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: restorable-runtimes
+          pattern: restorable-runtimes-*
           path: restorable
       - name: The earlier builds the release's worker image resumes
-        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
+        run: .github/scripts/restorable-runtimes.sh merge restorable staged
       # `step`: this job logs in to ghcr.io, so only the pull goes without a
       # stored login. setup-buildx then finds the image locally.
       - uses: ./.github/actions/registry-mirror
@@ -1229,6 +1230,8 @@ jobs:
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      RELEASE_REF: refs/tags/${{ needs.release-detect.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1244,6 +1247,12 @@ jobs:
         with:
           name: chart-release
           path: chart-out
+      - *resume-records
+      # The manifest release-publish writes, from the same two artifacts.
+      - name: The chart and the manifest name the builds the resume test did
+        run: |
+          bun .github/scripts/release-manifest.ts published chart-out release-manifest.json
+          .github/scripts/restorable-runtimes.sh check restorable published chart-out release-manifest.json
       - name: What to confirm
         run: bun .github/scripts/release-pr.ts candidate published chart-out >>"$GITHUB_STEP_SUMMARY"
 
@@ -1396,17 +1405,11 @@ jobs:
         run: bun .github/scripts/release-manifest.ts published chart-out release-manifest.json
       - name: Build the single-server bundle
         run: .github/scripts/test-ops-bundle.sh "$TAG" release-manifest.json bundle-out
-      # By name, as every download of the release jobs: a release with none
-      # before it has no record, which only means no note.
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        continue-on-error: true
-        with:
-          name: restorable-runtimes
-          path: restorable/restorable-runtimes
+      - *resume-records
       # An old release whose sessions this one cannot resume says so first.
       - name: Write the release's text
         run: |
-          .github/scripts/restorable-runtimes.sh note restorable/restorable-runtimes/restorable-runtimes.json >note.md
+          .github/scripts/restorable-runtimes.sh note restorable >note.md
           bun .github/scripts/release-pr.ts notes "$TAG" >section.md
           { cat note.md; echo; cat section.md; } >release-notes.md
       - name: Publish the release

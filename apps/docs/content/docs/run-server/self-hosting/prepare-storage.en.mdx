@@ -158,7 +158,7 @@ kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 
 | Output | What to do |
 | --- | --- |
-| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again. If it is refused with `abandon or confirm it`, `abandon` that turn first, then send `start_fresh` |
+| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again. If it is refused with `abandon or confirm it`, `abandon` that turn first, then send `start_fresh`. If `start_fresh` is refused with `The previous execution has not been confirmed gone; decide once its termination is observed`, send the same request again after a short while |
 | `unchanged <session ID>` | Nothing |
 | `Nothing was changed` | If the name is this installation's bucket, run it again with that name as `--bucket`. If not, correct `S3_BUCKET` |
 | `The checkpoint bucket is …, not …` | The name you passed is not the configured bucket, so nothing was changed. Find out which is right |

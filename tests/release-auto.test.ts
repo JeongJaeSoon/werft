@@ -589,14 +589,19 @@ describe("the release jobs of a main run", () => {
     expect(names.get("unverified-sources-release")).toBe("sources-release");
     expect(names.get("chart")).toBe("chart-main");
     expect(names.get("chart-release")).toBe("chart-release");
-    // A download of the release jobs that is a pattern would match both chains.
+    // A pattern of the release jobs may match neither chain's artifacts.
     for (const name of [
+      "release-stage",
       "chart-release",
+      "release-candidate",
       "chart-publish-release",
       "release-publish",
     ]) {
       for (const step of jobs[name]?.steps ?? []) {
-        expect(step.with?.pattern).toBeUndefined();
+        const pattern = step.with?.pattern;
+        if (pattern === undefined) continue;
+        const glob = new Bun.Glob(pattern);
+        expect([...names.keys()].filter((key) => glob.match(key))).toEqual([]);
       }
     }
   });
