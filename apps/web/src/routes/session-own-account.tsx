@@ -491,7 +491,12 @@ function AskerSees({
   readonly pressed: Pressed | undefined;
 }) {
   const { t } = useI18n();
-  const { step, server_name: server, session_id: own } = mine;
+  const {
+    step,
+    server_name: server,
+    session_id: own,
+    held_back_for: held,
+  } = mine;
   const review = usePostToReview(own, step === "review");
   const open =
     own === null ? null : (
@@ -533,7 +538,15 @@ function AskerSees({
     case "unposted":
       return (
         <OnlyYou>
-          <Line mark={Ban}>{t("ownAccount.unposted")}</Line>
+          <Line mark={Ban}>
+            {t(
+              held === undefined
+                ? "ownAccount.unposted"
+                : held === "not_in_channel"
+                  ? "ownAccount.unposted.notInChannel"
+                  : "ownAccount.unposted.unconfirmed",
+            )}
+          </Line>
           {open}
         </OnlyYou>
       );

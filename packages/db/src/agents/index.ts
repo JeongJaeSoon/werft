@@ -50,7 +50,11 @@ export {
   packagesEnabledOfRelease,
 } from "./release-agent-name.ts";
 export { earlierInSecond, releaseLabel } from "./release-labels.ts";
-export { releaseDeniesOf, releaseMcpOf } from "./release-mcp.ts";
+export {
+  releaseDeniesIn,
+  releaseMcpOf,
+  releaseToolsOf,
+} from "./release-mcp.ts";
 export { releaseSuperseded } from "./release-reads.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
 export { turnOffAccountIfRelinked } from "./relinked-agent.ts";

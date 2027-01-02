@@ -37,6 +37,7 @@ export {
   accountsUsedIn,
   captureWorkspaceMcpStart,
   type SessionMcpTurn,
+  serversNotStarted,
   serversWithoutAccount,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";

@@ -21,10 +21,11 @@ import {
   workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
-import { releaseDeniesOf } from "../../agents/index.ts";
+import { releaseDeniesIn, releaseToolsOf } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentMcpServerSettings,
+  agents,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../../schema.ts";
@@ -389,24 +390,30 @@ export async function agentToolRulesOf(
   releaseId?: string,
 ): Promise<Map<string, HeldToolRules>> {
   if (serverIds.length === 0) return new Map();
-  const rows = await db
+  const read = await db
     .select({
-      serverId: agentMcpServerSettings.serverId,
-      blocked: agentMcpServerSettings.blockedTools,
-      asks: agentMcpServerSettings.askTools,
-      held: agentMcpServerSettings.releaseDeniesHeld,
+      own: {
+        serverId: agentMcpServerSettings.serverId,
+        blocked: agentMcpServerSettings.blockedTools,
+        asks: agentMcpServerSettings.askTools,
+        held: agentMcpServerSettings.releaseDeniesHeld,
+      },
+      releases: releaseToolsOf(releaseId),
     })
-    .from(agentMcpServerSettings)
-    .where(
+    .from(agents)
+    .leftJoin(
+      agentMcpServerSettings,
       and(
-        eq(agentMcpServerSettings.agentId, agentId),
+        eq(agentMcpServerSettings.agentId, agents.id),
         inArray(agentMcpServerSettings.serverId, [...serverIds]),
       ),
-    );
+    )
+    .where(eq(agents.id, agentId));
+  const rows = read.flatMap(({ own }) => own ?? []);
   const rules = new Map<string, HeldToolRules>(
     rows.map(({ serverId, blocked, asks }) => [serverId, { blocked, asks }]),
   );
-  const releases = await releaseDeniesOf(db, agentId, releaseId);
+  const releases = releaseDeniesIn(read[0]?.releases);
   if (releases.length === 0) return rules;
   const servers = await db
     .select({ id: workspaceMcpServers.id, name: workspaceMcpServers.name })

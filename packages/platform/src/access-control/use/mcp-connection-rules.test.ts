@@ -192,6 +192,27 @@ describe("what the agent is told of its account not being used", () => {
       { say: "new_key", named: true },
     ],
     [
+      "[보안] a key somebody from outside made, on the web",
+      {
+        askedFromOutside: "key",
+        place: { ...personal, todo: "new_key", outsidersKey: true },
+      },
+      { say: "ask_manager", named: false },
+    ],
+    [
+      "[보안] a key somebody from outside made, in a channel",
+      {
+        askedFromOutside: "key",
+        place: {
+          kind: "channels",
+          channels: [],
+          todo: "new_key",
+          outsidersKey: true,
+        },
+      },
+      { say: "ask_manager", named: false },
+    ],
+    [
       "a key in a channel",
       {
         askedFromOutside: "key",

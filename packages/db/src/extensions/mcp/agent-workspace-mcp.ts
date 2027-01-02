@@ -5,6 +5,7 @@ import {
   stricterPermission,
   type UserId,
   type WorkspaceMcpStart,
+  workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
   type AgentAccountSaid,
@@ -408,6 +409,25 @@ export async function serversWithoutAccount(
         ? said
         : null,
     }));
+}
+
+/**
+ * The servers the release's agent has on that `start`, what a session took of
+ * them, goes without for want of an account: not one left out whole for its
+ * tools.
+ */
+export async function serversNotStarted(
+  db: Database,
+  releaseId: string,
+  start: unknown,
+): Promise<{ name: string; takesOwn: boolean }[]> {
+  const taken = workspaceMcpStartSchema.safeParse(start).data;
+  const has = new Set(
+    [...(taken?.servers ?? []), ...(taken?.left_out ?? [])].map(({ id }) => id),
+  );
+  return (await serversOnFor(db, releaseId, false))
+    .filter(({ id }) => !has.has(id))
+    .map((row) => ({ name: row.name, takesOwn: takesOwnAccount(row) }));
 }
 
 /**

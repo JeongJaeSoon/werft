@@ -333,6 +333,25 @@ test("one that came to nothing says so to the one who asked", async () => {
 });
 
 test.each([
+  ["not_in_channel", "비공개 채널에 지금 없어서", "채널에 들어간 뒤"],
+  ["channel_unconfirmed", "확인하지 못해", "Slack 계정을 확인한 뒤"],
+] as const)(
+  "one held back over their place in a private channel says why and what to do: %s",
+  async (held_back_for, why, todo) => {
+    const work = mine("unposted");
+    const [item] = work.items;
+    const yours = item?.yours;
+    if (!yours) throw new Error("no item");
+    open(() => ({
+      ...work,
+      items: [{ ...item, yours: { ...yours, held_back_for } }],
+    }));
+    await says(why);
+    await says(todo);
+  },
+);
+
+test.each([
   ["ask", "확인 필요"],
   ["connect", "연결 필요"],
   ["review", "확인 필요"],

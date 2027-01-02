@@ -1,5 +1,5 @@
 import type { PendingQuestion, QuestionAnswer } from "@werft-ai/contracts";
-import { commentWords } from "@werft-ai/platform";
+import { commentWords, typedWords, unquoted } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
@@ -26,7 +26,8 @@ const cameFrom = (sessionId: string) => sql`WITH RECURSIVE came AS (
  * those sent with a key, their answers to its questions, what was said in the
  * conversation it carries on, the ask a conversation handed its work on for,
  * the saved instructions of a routine that runs in it, and a comment on GitHub
- * whose writer is known to be inside the agent.
+ * whose writer is known to be inside the agent. Of a message, what they typed
+ * (`typedWords`).
  * Nothing an agent or a bot wrote, and no message that was deleted.
  */
 export async function personWordsIn(
@@ -43,6 +44,8 @@ export async function personWordsIn(
     own: number | null;
     instructions: string | null;
     mentionId: string | null;
+    /** An emoji asked, and its message quotes the one the emoji is on. */
+    pointed: boolean;
   }>(
     await db.execute(sql`${came}
       SELECT t.requester_kind AS "requesterKind",
@@ -60,7 +63,12 @@ export async function personWordsIn(
         (SELECT g.id FROM github_mentions g
           WHERE t.requester_auth ->> 'method' = 'github_mention'
             AND g.id::text = t.requester_auth ->> 'mention_id'
-            AND g.source <> 'item') AS "mentionId"
+            AND g.source <> 'item') AS "mentionId",
+        EXISTS (SELECT 1 FROM slack_emoji_asks x
+          WHERE x.workspace_id = s.workspace_id
+            AND x.team_id = t.slack_message ->> 'team_id'
+            AND x.channel_id = t.slack_message ->> 'channel_id'
+            AND x.ts = t.slack_message ->> 'ts') AS pointed
       FROM came c JOIN turns t ON t.session_id = c.session_id
         AND t.created_at <= c.until
       JOIN sessions s ON s.id = t.session_id
@@ -91,25 +99,33 @@ export async function personWordsIn(
   );
   const begun = rowsOf<{ asked: string }>(
     await db.execute(sql`${came}
-      SELECT h.asked_text AS asked FROM came c
+      SELECT asked.post ->> 'text' AS asked FROM came c
       JOIN agent_handoffs h ON h.receiver_session_id = c.session_id
       JOIN handoff_messages m ON m.handoff_id = h.id AND m.kind = 'request'
-      WHERE h.asked_text IS NOT NULL AND m.body IS NOT NULL`),
+      CROSS JOIN LATERAL jsonb_array_elements(h.asked_posts)
+        WITH ORDINALITY AS asked (post, n)
+      WHERE asked.post ? 'text' AND m.body IS NOT NULL
+      ORDER BY h.created_at, asked.n`),
   );
   return [
-    ...begun.map(({ asked }) => asked),
-    ...said.flatMap(({ message, own, instructions, mentionId, ...turn }) => {
-      if (instructions !== null) return [instructions];
-      if (message === null) return [];
-      if (mentionId !== null) {
-        return inside.has(mentionId) ? [commentWords(message)] : [];
-      }
-      if (!personSpoke(turn) && !keySpoke(turn)) return [];
-      return [message.slice(0, own ?? undefined)];
-    }),
+    ...begun.map(({ asked }) => typedWords(asked)),
+    ...said.flatMap(
+      ({ message, own, instructions, mentionId, pointed, ...turn }) => {
+        if (instructions !== null) return [instructions];
+        if (message === null) return [];
+        if (mentionId !== null) {
+          return inside.has(mentionId) ? [commentWords(message)] : [];
+        }
+        if (!personSpoke(turn) && !keySpoke(turn)) return [];
+        const words = message.slice(0, own ?? undefined);
+        return [typedWords(pointed ? unquoted(words) : words)];
+      },
+    ),
     ...answered.flatMap(({ questions, answers }) =>
       (answers ?? []).flatMap((answer) => [
-        ...(answer.free_text === undefined ? [] : [answer.free_text]),
+        ...(answer.free_text === undefined
+          ? []
+          : [typedWords(answer.free_text)]),
         ...(questions ?? [])
           .filter(({ question_id }) => question_id === answer.question_id)
           .flatMap(({ options }) => options)
@@ -119,7 +135,7 @@ export async function personWordsIn(
           .map(({ label }) => label),
       ]),
     ),
-    ...carried.map(({ asked }) => asked),
+    ...carried.map(({ asked }) => typedWords(asked)),
   ];
 }
 

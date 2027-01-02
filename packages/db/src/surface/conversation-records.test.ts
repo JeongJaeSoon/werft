@@ -482,6 +482,12 @@ describe("a delete of a conversation's records", () => {
         throw error;
       },
     });
+    const post = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
+    // One of the two it was asked with is deleted in Slack already.
+    const askedPosts = [
+      { ...post, text: "Have them added up." },
+      { ...post, ts: "1700000001.000002" },
+    ];
     for (const place of [DELETED, KEPT]) {
       const { turnId } = await answered(place, "handed on");
       const made = await store.hand({
@@ -495,7 +501,7 @@ describe("a delete of a conversation's records", () => {
           turnId,
           earlierTurnIds: [],
           sourceTs: "1700000001.000001",
-          askedText: "Have them added up.",
+          askedPosts,
           shareScope: null,
           sources: null,
           textAuthors: [],
@@ -521,7 +527,7 @@ describe("a delete of a conversation's records", () => {
       upTo: new Date(Date.now() + 1_000).toISOString(),
     });
     const { rows } = await client.query(
-      `SELECT h.conversation_id, h.state, h.title, h.asked_text, m.body
+      `SELECT h.conversation_id, h.state, h.title, h.asked_posts, m.body
        FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
        ORDER BY h.created_at`,
     );
@@ -530,14 +536,14 @@ describe("a delete of a conversation's records", () => {
         conversation_id: DELETED.id,
         state: "ended",
         title: null,
-        asked_text: null,
+        asked_posts: null,
         body: null,
       },
       {
         conversation_id: KEPT.id,
         state: "opening",
         title: "The numbers",
-        asked_text: "Have them added up.",
+        asked_posts: askedPosts,
         body: "Add them up.",
       },
     ]);
@@ -661,6 +667,14 @@ describe("a delete of a conversation's records", () => {
         db,
         await makeFixtureRelease(db, { workspaceId: WORKSPACE }),
       );
+      const asked = [
+        {
+          team_id: "T1",
+          channel_id: "C1",
+          ts: "1700000001.000001",
+          text: "Have them added up.",
+        },
+      ];
       const handed = async (
         title: string | null,
         messages: { request?: string | null; answer?: null },
@@ -677,7 +691,7 @@ describe("a delete of a conversation's records", () => {
           conversationId: DELETED.id,
           sendKey: "call",
           title,
-          askedText: "Have them added up.",
+          askedPosts: asked,
           askedByUserId: ADMIN,
           personWroteAt: new Date(),
           nextOpenAt: new Date(),
@@ -706,16 +720,13 @@ describe("a delete of a conversation's records", () => {
       const left = await db
         .select({
           id: schema.agentHandoffs.id,
-          asked: schema.agentHandoffs.askedText,
+          posts: schema.agentHandoffs.askedPosts,
         })
         .from(schema.agentHandoffs);
-      expect(new Map(left.map(({ id, asked }) => [id, asked]))).toEqual(
+      expect(new Map(left.map(({ id, posts }) => [id, posts]))).toEqual(
         new Map([
           [emptied, null],
-          ...others.map((id): [HandoffId, string] => [
-            id,
-            "Have them added up.",
-          ]),
+          ...others.map((id): [HandoffId, typeof asked] => [id, asked]),
         ]),
       );
     });

@@ -93,7 +93,7 @@ const showToAnother = async () =>
 
 /** Work that is being done, by calls with these connections. */
 async function beingDone(
-  ...accounts: ("agent" | "workspace")[]
+  ...accounts: ("user" | "agent" | "workspace")[]
 ): Promise<{ id: HandoffId; sessionId: SessionId }> {
   const id = await handIn(db, world);
   await endLastTurn(db, world.giverSessionId, "completed", {
@@ -226,6 +226,18 @@ test("[보안] a question made with the account is kept from a session shared wi
   expect(told).toContain(id);
   expect(told).toContain(KEPT);
   expect(told).not.toContain("Gross or net?");
+});
+
+describe("[보안] an answer made with the asker's own account", () => {
+  test("goes back to them alone", async () => {
+    await share(world.giverSessionId, { scope: "private" });
+    expect(await answered(await beingDone("user"))).toContain(ANSWER);
+  });
+
+  test("is kept from a session its team reads too", async () => {
+    const work = await beingDone("user");
+    await expectKept(work, answered(work));
+  });
 });
 
 test("an answer made with the workspace's connection alone goes back however wide the session is", async () => {

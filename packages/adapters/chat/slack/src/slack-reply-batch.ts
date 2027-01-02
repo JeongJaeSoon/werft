@@ -1,6 +1,8 @@
 import type { SlackUserKind } from "@werft-ai/contracts";
 import {
+  type AskedPart,
   type CarriedPost,
+  type MentionTurnRequest,
   placeSource,
   type StoredSourceSet,
   storedSourceSet,
@@ -88,6 +90,27 @@ export function slackBatchMessage(
       (post) => `${headingOf(post.role, post.slackUserId)}\n${post.text}`,
     ),
   ].join("\n\n");
+}
+
+/** Mentions taken together, as one turn's message. */
+export type MentionsTaken = ReturnType<typeof slackMentionsMessage> & {
+  carried: NonNullable<MentionTurnRequest["carried"]>;
+  written: MentionTurnRequest["written"];
+};
+
+/** Mentions taken together as one message, and where each request is in it. */
+export function slackMentionsMessage(
+  posts: Pick<BatchPost, "ts" | "slackUserId" | "text" | "role">[],
+): { text: string; asks: AskedPart[] } {
+  const text = slackBatchMessage(posts, "mentions");
+  const asks: AskedPart[] = [];
+  let end = text.length;
+  for (const { ts, slackUserId, text: said, role } of [...posts].reverse()) {
+    const at = end - said.length;
+    if (role === "request") asks.unshift({ ts, at, end });
+    end = at - `\n\n${headingOf(role, slackUserId)}\n`.length;
+  }
+  return { text, asks };
 }
 
 const headingOf = (role: "request" | "context", slackUserId: string) =>

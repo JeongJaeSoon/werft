@@ -14,6 +14,7 @@ import {
   type SessionId,
 } from "@werft-ai/contracts";
 import {
+  type AskedPost,
   HANDOFF_WAKE_STATES,
   type HandoffReturnRef,
   type HandoffWakeState,
@@ -73,9 +74,9 @@ export const agentHandoffs = pgTable(
     sendKey: text("send_key").notNull(),
     // The giver's own words, so emptied with the messages.
     title: text(),
-    // Of a conversation's turn, what the person wrote that asked for it:
-    // compared with, never shown, and emptied with the messages too.
-    askedText: text("asked_text"),
+    // Of a conversation's turn, the posts a person asked for it with: compared
+    // with, never shown, and emptied with the messages or each with its post.
+    askedPosts: jsonb("asked_posts").$type<AskedPost[]>(),
     state: text().$type<HandoffState>().notNull().default("opening"),
     // The person whose request began it all, and the credential it came in on
     // (`turns.requester_auth`): each act for them is judged as theirs, now.
@@ -137,10 +138,11 @@ export const agentHandoffs = pgTable(
     index("agent_handoffs_untold_idx")
       .on(table.endedAt)
       .where(sql`${table.state} = 'ended' AND ${table.endToldAt} IS NULL`),
-    // Emptied by a release that did not know the ask; none, otherwise.
+    // Emptied by a release that did not know the ask, or with a post of it
+    // alone deleted.
     index("agent_handoffs_ask_left_idx")
       .on(table.id)
-      .where(sql`${table.askedText} IS NOT NULL AND ${table.title} IS NULL`),
+      .where(sql`${table.askedPosts} IS NOT NULL AND ${table.title} IS NULL`),
     index("agent_handoffs_giver_idx").on(
       table.workspaceId,
       table.giverAgentId,

@@ -22,6 +22,10 @@ export const ownAccountKo = {
   "ownAccount.declined":
     "이 세션에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 새 세션에서 부탁해 주세요.",
   "ownAccount.unposted": "올리지 않았습니다.",
+  "ownAccount.unposted.notInChannel":
+    "이 세션을 보는 비공개 채널에 지금 없어서 올리지 않았습니다. 채널에 들어간 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
+  "ownAccount.unposted.unconfirmed":
+    "이 세션을 보는 비공개 채널에 있는지 확인하지 못해 올리지 않았습니다. 연동 계정에서 Slack 계정을 확인한 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
   "ownAccount.stopped": "이 일은 여기서 멈췄습니다.",
   "ownAccount.state.confirm": "확인 필요",
   "ownAccount.state.connect": "연결 필요",
@@ -61,6 +65,10 @@ export const ownAccountEn: Record<keyof typeof ownAccountKo, string> = {
   "ownAccount.declined":
     "Your {server} account is not used in this session. To use it, ask in a new session.",
   "ownAccount.unposted": "Nothing was posted.",
+  "ownAccount.unposted.notInChannel":
+    "Nothing was posted: you are not in the private channel whose people see this session. Join the channel, then ask in your work to have it posted again.",
+  "ownAccount.unposted.unconfirmed":
+    "Nothing was posted: whether you are in the private channel whose people see this session could not be checked. Check your Slack account under Linked accounts, then ask in your work to have it posted again.",
   "ownAccount.stopped": "This work stopped here.",
   "ownAccount.state.confirm": "Needs your answer",
   "ownAccount.state.connect": "Needs your account",
@@ -89,11 +97,11 @@ export const ownAccountJa: Record<keyof typeof ownAccountKo, string> = {
     "アカウントを接続して戻ると、使うかどうかを確認します。",
   "ownAccount.review.title": "この回答をセッションに投稿しますか？",
   "ownAccount.review.body":
-    "投稿すると、このセッションを見られる人全員に表示されます。ツールの記録は投稿されません。",
+    "投稿すると、セッションを見られる人全員に表示されます。ツールの記録は投稿されません。",
   "ownAccount.review.bodySlack":
-    "投稿すると、このセッションを見られる人と、つながっている Slack チャンネルの人全員に表示されます。ツールの記録は投稿されません。",
+    "投稿すると、セッションを見られる人と、つながっている Slack チャンネルの人全員に表示されます。ツールの記録は投稿されません。",
   "ownAccount.review.bodyChannel":
-    "投稿すると、このセッションを見られる人と、Slack の #{channel} チャンネルの人全員に表示されます。ツールの記録は投稿されません。",
+    "投稿すると、セッションを見られる人と、Slack の #{channel} チャンネルの人全員に表示されます。ツールの記録は投稿されません。",
   "ownAccount.use": "使う",
   "ownAccount.decline": "使わない",
   "ownAccount.connect": "アカウントを接続",
@@ -104,6 +112,10 @@ export const ownAccountJa: Record<keyof typeof ownAccountKo, string> = {
   "ownAccount.declined":
     "このセッションでは自分の {server} アカウントを使いません。使うには、新しいセッションで依頼してください。",
   "ownAccount.unposted": "投稿しませんでした。",
+  "ownAccount.unposted.notInChannel":
+    "このセッションを見られる非公開チャンネルに今は参加していないため、投稿しませんでした。チャンネルに参加してから、自分の作業でもう一度投稿を依頼してください。",
+  "ownAccount.unposted.unconfirmed":
+    "このセッションを見られる非公開チャンネルに参加しているか確認できないため、投稿しませんでした。連携アカウントで Slack アカウントを確認してから、自分の作業でもう一度投稿を依頼してください。",
   "ownAccount.stopped": "この作業はここで止まりました。",
   "ownAccount.state.confirm": "確認が必要",
   "ownAccount.state.connect": "接続が必要",

@@ -1,11 +1,13 @@
 export { requestAttemptRelaunch } from "../attempt-relaunch.ts";
 export {
   askedInsideAgent,
+  askerOf,
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
   outsiderBefore,
+  outsidersKeysAmong,
   requestAskedOnlyBy,
   requesterSlackKindOf,
   runningTurnAskedInPersonBy,

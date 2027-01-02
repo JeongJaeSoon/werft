@@ -13,7 +13,12 @@ import {
 } from "../extensions/mcp/agent-workspace-mcp.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentMcpServerSettings, memberships, sessions } from "../schema.ts";
+import {
+  agentMcpServerSettings,
+  agentReleases,
+  memberships,
+  sessions,
+} from "../schema.ts";
 import {
   callGateway,
   callTool,
@@ -21,6 +26,7 @@ import {
   workingOnNotes,
 } from "../testing/assistant-calls.ts";
 import { idOf } from "../testing/people.ts";
+import { activatedRelease } from "../testing/spec-pins.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 // A release may deny tools by itself. Until the agent's own row holds what it
@@ -143,6 +149,20 @@ test("[보안] a tool the release denies is in no list, and no call of it goes o
     "mcp__notes__keep",
     "mcp__notes__look",
   ]);
+}, 60_000);
+
+test("[보안] a session still on that release goes without it, once the agent is on another", async () => {
+  const agent = await workingOnNotes(db, gateway, "agent");
+  const release = await releaseOf(agent);
+  const [made] = await db
+    .select({ policyPins: agentReleases.policyPins })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, release));
+  await denies(agent, perTool("mcp__notes__keep"));
+  await activatedRelease(db, release, {}, made);
+  expect(await shown(agent)).toEqual({ look: "allow", keep: "allow" });
+  expect(await claimed(agent)).toEqual(["mcp__notes__look"]);
+  expect(await call(agent, "keep")).toContain(BLOCKED);
 }, 60_000);
 
 test("[보안] a tool it denies is not asked about instead", async () => {

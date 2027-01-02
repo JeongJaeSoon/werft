@@ -293,6 +293,8 @@ const NOT_USED: Record<NonNullable<AgentAccountSaid>["say"], string> = {
     "say it cannot be used in this session, and that they can start a new session themselves and ask for it there",
   new_key:
     "say it cannot be used with the API key this was asked with, and that someone on the agent's team or an agent manager has to make a new key and ask again with it",
+  ask_manager:
+    "say only that it needs a connection, and that they can ask an agent manager about it, and name no service",
   not_for_comment:
     "say once, in your reply on the pull request, that the connection it needs cannot be used for this comment",
   not_here: "say only that it cannot be used in this session",

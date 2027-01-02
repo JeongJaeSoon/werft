@@ -673,12 +673,12 @@ integration("a delete of a conversation's records on PostgreSQL", () => {
       `WITH handed AS (
          INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
            receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
-           conversation_id, send_key, title, asked_text, asked_by_user_id,
+           conversation_id, send_key, title, asked_posts, asked_by_user_id,
            person_wrote_at, state, ended_at, end_reason)
          SELECT gen_random_uuid(), $1, $2, $3, gen_random_uuid(),
            gen_random_uuid(), '1793000000.000001', gen_random_uuid(), 'call',
-           'The numbers', 'Have them added up.', $4, now(), 'ended', now(),
-           'giver_stopped'
+           'The numbers', '[{"team_id":"T1","channel_id":"C1","ts":"1793000000.000001","text":"Have them added up."}]',
+           $4, now(), 'ended', now(), 'giver_stopped'
          FROM generate_series(1, 20000) RETURNING id)
        INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key, body)
        SELECT id, 1, 'request', 'request', 'Add them up.' FROM handed`,

@@ -352,7 +352,7 @@ Each SSE frame carries `event:`, `data:` (JSON with `schema_version`, `session_i
 | `event` | Inner `data` payload |
 | --- | --- |
 | `system` | Engine startup and runtime notices |
-| `assistant` | Model text (`text`) and thinking (`thinking`). A very long text comes as several events, and every one after the first has `continues: true` |
+| `assistant` | Model text (`text`) and thinking (`thinking`). A very long text comes as several events, and every one after the first has `continues: true`. A service that needs the account of whoever asked for the turn reads `[…]` to everyone else, and that turn's thinking goes only to whoever asked |
 | `tool_use` | Tool call (`tool_call.id`, `name`, `input`) |
 | `tool_result` | Tool output (`tool_result.tool_call_id`, `text`, `is_error: true` on failure) |
 | `question` | Permission request or question ([Approve and answer from the inbox](/sessions/waiting-and-resume)) |

@@ -153,7 +153,7 @@ export const toolPermissionsJa: Record<keyof typeof toolPermissionsKo, string> =
     "builtinTools.saved": "{name}: {value}。次のターンから適用されます。",
     "builtinTools.besides": "シェル除く",
     "builtinTools.shell": "シェル",
-    "builtinTools.shell.allow": "コマンドを実行します。",
+    "builtinTools.shell.allow": "コマンドとテストを実行します。",
     "builtinTools.shell.ask": "実行のたびに確認します。",
     "builtinTools.shell.block": "テスト、push も不可です。",
     "builtinTools.file_edit": "ファイルの変更",

@@ -83,6 +83,14 @@ export type WerftStatusReads = {
       workspaceId: string;
       agentId: string;
     }): Promise<StatusAddress[]>;
+    /**
+     * Whether its turn was asked for with a key somebody from outside made,
+     * who is not told what the agent would need to be connected to.
+     */
+    outsidersKey(
+      agent: { workspaceId: string },
+      sessionId: string,
+    ): Promise<boolean>;
   };
 };
 
@@ -202,7 +210,20 @@ export function createPostgresWerftStatusStore(
   }
 
   return {
-    connections: (ask) => connectionsOf(db, ask),
+    connections: async (ask) => {
+      const [told, outsiders] = await Promise.all([
+        connectionsOf(db, ask),
+        ask.sessionId !== null && session.outsidersKey(ask, ask.sessionId),
+      ]);
+      return told === null || !outsiders
+        ? told
+        : {
+            ...told,
+            mcpServers: told.mcpServers.filter(
+              ({ state }) => state === "connected",
+            ),
+          };
+    },
 
     async stopped(ask) {
       const { sessionId } = ask;

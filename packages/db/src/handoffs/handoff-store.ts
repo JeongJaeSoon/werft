@@ -236,7 +236,7 @@ export function createPostgresHandoffStore(
                 giverTopicId: giver.topicId,
                 giverTurnId: giver.turnId,
                 giverSourceTs: giver.sourceTs,
-                askedText: giver.askedText,
+                askedPosts: giver.askedPosts,
                 conversationId: giver.conversationId,
                 shareScope: giver.shareScope,
               };

@@ -51,6 +51,8 @@ const NOT_POSTED = {
   fenced: "TURN_OVER",
   external: "POST_PLACE_SHARED",
   unconfirmed: "AUDIENCE_UNCONFIRMED",
+  not_in_channel: "POST_NOT_IN_CHANNEL",
+  channel_unconfirmed: "POST_MEMBER_UNCONFIRMED",
   unreviewed: "POST_IN_REVIEW",
 } as const satisfies Record<
   Exclude<ThreadPostOutcome, keyof typeof ACCEPTED>,

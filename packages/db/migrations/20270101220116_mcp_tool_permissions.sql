@@ -3,7 +3,7 @@
 -- written out by tool, and what an agent's settings file said of its tools
 -- moves to the agent's own row. Every tool of every list and of every agent
 -- is then judged again: one that was blocked and would open stops the upgrade
--- with nothing changed.
+-- with no tool's value changed.
 SET lock_timeout = '30s';--> statement-breakpoint
 LOCK TABLE "workspace_mcp_servers", "workspace_mcp_connections", "agent_mcp_server_settings" IN SHARE ROW EXCLUSIVE MODE;--> statement-breakpoint
 -- The tools a server lists to each of its connections, and what the
@@ -160,7 +160,7 @@ BEGIN
           WHEN 'user' THEN 'a person''s connection' ELSE "whose" END), E'\n')
     INTO named
     FROM (SELECT * FROM "mcp_tools_opened" ORDER BY 1, 2, 3 LIMIT 50) AS first;
-    RAISE EXCEPTION E'% blocked MCP tools would open; nothing was changed:\n%', opened, named;
+    RAISE EXCEPTION E'% blocked MCP tools would open; no tool was changed:\n%', opened, named;
   END IF;
 END $$;--> statement-breakpoint
 DROP VIEW "mcp_agent_tools";--> statement-breakpoint

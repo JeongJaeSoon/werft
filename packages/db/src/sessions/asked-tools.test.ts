@@ -195,8 +195,14 @@ test.each([
     expect(await answer(from, requestId)).toBe("ok");
     expect(await call(from, tool, input)).toBe(REFUSED);
 
-    expect(await answer(from, await asked(from, tool, input))).toBe("ok");
+    // Of two cards for the call, the one that names the connection it goes
+    // out on is used up, though the other was answered last.
+    const older = await asked(from, tool, input);
+    await reconnected(3);
+    const newer = await asked(from, tool, input);
+    for (const id of [newer, older]) expect(await answer(from, id)).toBe("ok");
     expect(await call(from, tool, input)).toStartWith("granted");
+    expect(await call(from, tool, input)).toBe(REFUSED);
   },
   60_000,
 );

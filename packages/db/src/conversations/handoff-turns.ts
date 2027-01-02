@@ -5,6 +5,9 @@ import type {
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import {
+  type AskedPost,
+  askedPostsOf,
+  askedWordsOf,
   type ConversationHandingStore,
   type ConversationHandingTurn,
   type ConversationTurnSurfaceSubject,
@@ -20,10 +23,10 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { textAuthorsFor } from "../surface/index.ts";
 import { shareAgentRow } from "./conversation-call-store.ts";
+import { keptTurnRequest } from "./conversation-turn-queue.ts";
 import { personPostedAt } from "./follow-up-chain.ts";
 import { followUpSources, turnWoken } from "./follow-up-wake.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
-import { keptTurnWords } from "./turn-words.ts";
 
 // A conversation's turn as it hands work to another agent: who it is for,
 // from where, and what it has read.
@@ -45,7 +48,7 @@ type HandingRow = {
     asked_by_user_id: string;
     asked_auth: RequesterAuth | null;
     giver_source_ts: string;
-    asked_text: string | null;
+    asked_posts: AskedPost[] | null;
   } | null;
   person_at: Date | string;
   earlier: string[];
@@ -121,13 +124,21 @@ export function createPostgresConversationHandingStore(
   secretBox: SecretBox,
 ): ConversationHandingStore {
   /** The ask itself: a turn woken by what came back goes on with the first. */
-  const askedText = async (
-    { handed }: HandingRow,
+  async function askedPosts(
+    row: HandingRow,
     turnId: ConversationTurnId,
-  ): Promise<string | null> =>
-    handed === null
-      ? ((await keptTurnWords(db, secretBox, turnId))?.text ?? null)
-      : handed.asked_text;
+  ): Promise<AskedPost[] | null> {
+    if (row.handed !== null) return row.handed.asked_posts;
+    const text = await keptTurnRequest(db, secretBox, turnId);
+    if (text === null) return null;
+    const { asks, parts } = row.slack_subject ?? {};
+    const posts =
+      asks === undefined
+        ? [{ ts: row.mention_ts, text: askedWordsOf(text, parts).text }]
+        : askedPostsOf(text, asks);
+    const place = { team_id: row.team_id, channel_id: row.channel_id };
+    return posts.map((post) => ({ ...place, ...post }));
+  }
 
   return {
     async handingTurn(turnId) {
@@ -147,7 +158,7 @@ export function createPostgresConversationHandingStore(
               'asked_by_user_id', h.asked_by_user_id,
               'asked_auth', h.asked_auth,
               'giver_source_ts', h.giver_source_ts,
-              'asked_text', h.asked_text) END AS handed,
+              'asked_posts', h.asked_posts) END AS handed,
             -- A post the inbox no longer keeps is the turn's own at the latest.
             coalesce(greatest(h.person_wrote_at,
               ${personPostedAt(sql`t.agent_id`, sql`t.topic_id`)}),
@@ -168,9 +179,16 @@ export function createPostgresConversationHandingStore(
       if (row === undefined) return null;
       const ask = askOf(row);
       const told = await toldToTurn(db, turnId);
+      const posts = await askedPosts(row, turnId);
+      // The work goes with each post that asked, so it rests on every one.
+      const asked = new Set(
+        [ask.sourceTs, ...(posts ?? []).map(({ ts }) => ts)].filter(
+          (ts) => ts !== null,
+        ),
+      );
       return {
         ...ask,
-        askedText: await askedText(row, turnId),
+        askedPosts: posts,
         assistant: row.assistant,
         place:
           row.kind !== "channel" && row.installation_id === null
@@ -183,14 +201,15 @@ export function createPostgresConversationHandingStore(
             dm: row.kind === "dm",
             channelKind: row.channel_kind,
           }) ?? null,
-        sources:
-          ask.sourceTs === null
-            ? row.sources
-            : followUpSources(row.sources, {
-                teamId: row.team_id,
-                channelId: row.channel_id,
-                ts: ask.sourceTs,
-              }),
+        sources: [...asked].reduce<StoredSourceSet | null>(
+          (read, ts) =>
+            followUpSources(read, {
+              teamId: row.team_id,
+              channelId: row.channel_id,
+              ts,
+            }),
+          row.sources,
+        ),
         toldAuthors: told.flatMap(({ word }) => word?.textAuthors ?? []),
       };
     },

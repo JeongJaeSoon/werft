@@ -1035,8 +1035,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
   "agentAccountChannels.title": "エージェントアカウントを使うチャンネル",
-  "agentAccountChannels.label":
-    "全公開チャンネルでエージェントアカウントを使用",
+  "agentAccountChannels.label": "すべての公開チャンネルで使用",
   "agentAccountChannels.hint":
     "ボットが参加している公開チャンネルに適用されます。",
   "agentAccountChannels.about":

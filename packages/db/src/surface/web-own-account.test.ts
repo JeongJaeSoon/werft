@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -29,6 +30,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAccountNoticeStore,
   createPostgresMcpAccountAskStore,
+  createPostgresSessionReader,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -360,7 +362,18 @@ async function working(words?: string, inThread = false) {
   return { of, own };
 }
 
-const posts = () => createPostgresThreadPostStore(db);
+/** What Slack says of the poster and a channel, and what it was asked. */
+let inChannelNow: (channelId: string) => "member" | "not_member" | null;
+let askedOfMembers: { channelId: string; userId: string }[] = [];
+beforeEach(() => {
+  inChannelNow = () => null;
+  askedOfMembers = [];
+});
+const posts = () =>
+  createPostgresThreadPostStore(db, async ({ channelId, userId }) => {
+    askedOfMembers.push({ channelId, userId });
+    return inChannelNow(channelId) ?? "unconfirmed";
+  });
 const post = (of: Of, text: string) =>
   posts().post({ ...of, requestId: REQUEST, text });
 const approve = (of: Of, text: string, by = MINJI, open = false) =>
@@ -929,6 +942,504 @@ describe("in a session that answers in Slack too", () => {
     await run("UPDATE surface_bindings SET external_shared = true");
     expect(await post(own, TEXT)).toBe("external");
     expect((await seenBy(JUN, of)).posts).toEqual([]);
+  });
+
+  test("is read on the web once Slack is found to have taken one it never answered for, and till then is not posted", async () => {
+    const { of, own } = await working(undefined, true);
+    await approve(own, TEXT);
+    await post(own, TEXT);
+    await ended(own);
+    const settled = async (status: string) => {
+      await run("UPDATE slack_outbox SET status = $1, slack_ts = $2", [
+        status,
+        status === "sent" ? "1700000000.000900" : null,
+      ]);
+      await pass();
+      return [(await seenBy(JUN, of)).posts.length, await stepOf(of)];
+    };
+    expect(await settled("uncertain")).toEqual([0, ["unposted"]]);
+    expect(await settled("sent")).toEqual([1, ["posted"]]);
+  });
+});
+
+describe("[보안] in a session where two people were asked", () => {
+  const TEXT = "The launch notes list two open items.";
+  /** Jun's own question of the calendar, answered after Minji's. */
+  const junAllows = async () => {
+    const { of, own } = await working();
+    await run(
+      `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id, session_id, turn_sequence, requester_user_id, offered, state, chosen, remember, opened_at, chosen_at, carried_out_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 1, $6, '{review,decline}', 'chosen', 'review', false, now(), now() + interval '1 minute', now() + interval '1 minute', now() + interval '1 day')`,
+      [crypto.randomUUID(), WORKSPACE, AGENT, CALENDAR, of.sessionId, JUN],
+    );
+    return { of, own };
+  };
+
+  test("what one allowed opens nothing in the other's session", async () => {
+    const { own } = await junAllows();
+    expect(await serversAllowedInThread(db, own.sessionId)).toEqual(
+      new Set([LINEAR]),
+    );
+  });
+
+  test("neither is shown the other's session", async () => {
+    const { of, own } = await junAllows();
+    const mine = async (viewer: string) =>
+      (await seenBy(viewer, of)).items.flatMap(({ yours }) =>
+        yours === null ? [] : [yours.session_id],
+      );
+    expect(await mine(MINJI)).toEqual([own.sessionId]);
+    expect(await mine(JUN)).toEqual([null]);
+  });
+
+  test("a post is of its own person's question", async () => {
+    const { of, own } = await junAllows();
+    await approve(own, TEXT);
+    await post(own, TEXT);
+    const { work } = await createPostgresWebOwnAccountStore(db).list(
+      WORKSPACE,
+      of.sessionId,
+    );
+    expect(
+      new Map(work.map(({ requester, step }) => [requester.userId, step])),
+    ).toEqual(
+      new Map([
+        [MINJI, "posted"],
+        [JUN, "stopped"],
+      ]),
+    );
+  });
+});
+
+describe("[보안] who reads the session on the web decides where a post goes", () => {
+  const TEXT = "The launch notes list two open items.";
+
+  test.each([
+    ["external", "external_shared = true"],
+    ["unconfirmed", "external_shared_at = NULL"],
+  ] as const)(
+    "%s, of a person's session in no thread",
+    async (outcome, heard) => {
+      const { of, own } = await working();
+      await linked(of);
+      await approve(own, TEXT);
+      await run(`UPDATE surface_bindings SET ${heard}`);
+      expect(await post(own, TEXT)).toBe(outcome);
+      expect((await seenBy(JUN, of)).posts).toEqual([]);
+    },
+  );
+
+  test("external, of a channel a guest is in", async () => {
+    const { of, own } = await working();
+    await linked(of);
+    await approve(own, TEXT);
+    await run(
+      "INSERT INTO slack_channel_member_cache (installation_id, channel_id, member_ids, fetched_at) VALUES ($1, 'C0ROOM', ARRAY['U0MINJI', 'U0GUEST'], now())",
+      [INSTALL],
+    );
+    await run(
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', 'member', now()), ($1, 'U0GUEST', 'guest', now())",
+      [INSTALL],
+    );
+    await run(
+      "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+      [INSTALL],
+    );
+    const outcome = await post(own, TEXT);
+    await client.exec(
+      "DELETE FROM slack_channel_member_cache; DELETE FROM slack_people_kinds; DELETE FROM slack_people_reads",
+    );
+    expect(outcome).toBe("external");
+  });
+});
+
+describe("[보안] the events of a turn name no service to those who are not to hear of it", () => {
+  type Said = [type: string, data: object];
+  const named: Said[] = [
+    [
+      "assistant",
+      {
+        type: "assistant",
+        thinking: "They want their issues. I call needs_own_account.",
+        text: "Linear에서 찾으려면 계정이 필요합니다.",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "linear, then" },
+            { type: "text", text: "LINEAR's list" },
+          ],
+        },
+      },
+    ],
+    [
+      "tool_use",
+      {
+        type: "assistant",
+        tool_call: {
+          id: "a",
+          name: "mcp__linear__search",
+          input: { linear: "https://linear.app/x", note: "on linear" },
+        },
+      },
+    ],
+    [
+      "tool_result",
+      {
+        tool_result: {
+          tool_call_id: "a",
+          is_error: true,
+          text: "Nothing was asked for: linear is not one of them",
+        },
+      },
+    ],
+    [
+      "system",
+      {
+        type: "system",
+        subtype: "mcp_server_left_out",
+        server: "linear",
+        reason: "account",
+      },
+    ],
+    ["error", { message: "linear did not answer" }],
+  ];
+  const say = async (of: Of, events = named, turnSequence = 1) => {
+    await run("DELETE FROM events");
+    for (const [type, data] of events) {
+      await run(
+        "INSERT INTO events (session_id, type, payload, turn_id, attempt_id, occurred_at, source_sequence) SELECT $1, $2, $3::jsonb, t.id, $4, now(), (SELECT count(*) FROM events) FROM turns t WHERE t.session_id = $1 AND t.sequence = $5",
+        [of.sessionId, type, JSON.stringify(data), of.attemptId, turnSequence],
+      );
+    }
+  };
+  const read = async (
+    of: Of,
+    by: { userId: string | null; apiKeyId?: string } | undefined,
+  ) => {
+    const page = await createPostgresSessionReader(db).readEvents(
+      WORKSPACE,
+      of.sessionId,
+      { limit: 50, maxBytes: 1_000_000 },
+      by && (async () => ({ apiKeyId: null, agentIds: [], ...by })),
+    );
+    if (!page) throw new Error("no events");
+    return page.items.map(({ data }) => data.data as Record<string, unknown>);
+  };
+  const KEY = crypto.randomUUID();
+
+  test("nor what the model thought, whatever event it is, and its asker reads all", async () => {
+    const of = await asked();
+    await say(of);
+    for (const by of [
+      { userId: JUN },
+      { userId: null, apiKeyId: KEY },
+      // A key of the asker's own is not them.
+      { userId: MINJI, apiKeyId: KEY },
+    ]) {
+      const shown = await read(of, by);
+      expect(shown).toHaveLength(named.length);
+      const text = JSON.stringify(shown);
+      expect(text.toLowerCase()).not.toContain("linear");
+      expect(text).not.toContain("thinking");
+      expect(shown[0]?.text).toBe("[…]에서 찾으려면 계정이 필요합니다.");
+      expect(shown[1]?.tool_call).toMatchObject({
+        id: "a",
+        name: "mcp__[…]__search",
+      });
+      expect(shown[3]).toMatchObject({
+        subtype: "mcp_server_left_out",
+        reason: "account",
+      });
+    }
+    const theirs = await read(of, { userId: MINJI });
+    expect(theirs[0]).toMatchObject(named[0]?.[1] ?? {});
+    expect(JSON.stringify(theirs[1])).toContain("mcp__linear__search");
+  });
+
+  test("once the server is the session's to use, or was used in the turn, it is named", async () => {
+    const of = await asked();
+    await say(of);
+    await run("UPDATE sessions SET workspace_mcp_start = $2 WHERE id = $1", [
+      of.sessionId,
+      JSON.stringify({ servers: [{ id: LINEAR, name: "linear", tools: [] }] }),
+    ]);
+    expect(JSON.stringify(await read(of, { userId: JUN }))).toContain(
+      "mcp__linear__search",
+    );
+    await run("UPDATE sessions SET workspace_mcp_start = NULL");
+    await run(
+      `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result)
+       VALUES (gen_random_uuid(), $1, 'call_mcp', jsonb_build_object('session_id', $2::text, 'turn_id', '1'), 'accepted', '{"server_id":"linear"}')`,
+      [WORKSPACE, of.sessionId],
+    );
+    expect(JSON.stringify(await read(of, { userId: JUN }))).toContain(
+      "mcp__linear__search",
+    );
+  });
+
+  test("one it was asked about stays unnamed, turned off for the agent since", async () => {
+    const of = await asked();
+    await note(of);
+    await say(of);
+    await run(
+      "INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, state, state_by_user_id, state_at) VALUES ($1, $2, $3, 'off', $4, now())",
+      [AGENT, WORKSPACE, LINEAR, JUN],
+    );
+    const shown = JSON.stringify(await read(of, { userId: JUN }));
+    await run("DELETE FROM agent_mcp_server_settings");
+    expect(shown.toLowerCase()).not.toContain("linear");
+  });
+
+  describe("asked with a key", () => {
+    const byKey = async () => {
+      const of = await session(JUN, "people");
+      await turn(of, 1, "what is open?", {
+        kind: "api_key",
+        id: KEY,
+        auth: { method: "service_key" },
+      });
+      await run(
+        "UPDATE turns SET sign_in_again = $1::jsonb WHERE session_id = $2",
+        [
+          JSON.stringify(
+            ["linear", "calendar"].map((name) => ({
+              id: LINEAR,
+              name,
+              generation: 0,
+              todo: "new_key",
+            })),
+          ),
+          of.sessionId,
+        ],
+      );
+      await say(of);
+      return of;
+    };
+    const madeBy = async (kind: "member" | "external" | "guest") => {
+      await run("DELETE FROM api_keys");
+      await run(
+        "INSERT INTO api_keys (id, key_hash, owner_id, kind, workspace_id, created_by_user_id, scopes) VALUES ($1, $2, $3::text, 'personal', $3::text::uuid, $4, '{sessions:write}')",
+        [KEY, Buffer.from(KEY), WORKSPACE, MINJI],
+      );
+      await linkSlackAccount();
+      await run("DELETE FROM slack_people_kinds");
+      await run(
+        "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MINJI', $2, now())",
+        [INSTALL, kind],
+      );
+    };
+    const refusals = async (of: Of) =>
+      (
+        await createPostgresSessionReader(db).getTurn(
+          WORKSPACE,
+          of.sessionId,
+          "1",
+        )
+      )?.mcp_refusals;
+    afterEach(() => run("DELETE FROM slack_people_kinds"));
+
+    test.each(["external", "guest"] as const)(
+      "a %s made, to nobody, and the turn says it needs a connection and not at what",
+      async (kind) => {
+        await madeBy(kind);
+        const of = await byKey();
+        for (const by of [
+          { userId: JUN },
+          { userId: MINJI },
+          { userId: null, apiKeyId: KEY },
+        ]) {
+          const text = JSON.stringify(await read(of, by));
+          expect(text.toLowerCase()).not.toContain("linear");
+          expect(text).not.toContain("thinking");
+        }
+        expect(await refusals(of)).toEqual([{ server: "", reason: "new_key" }]);
+      },
+    );
+
+    test("a member made, as it is", async () => {
+      await madeBy("member");
+      const of = await byKey();
+      expect(
+        JSON.stringify(await read(of, { userId: null, apiKeyId: KEY })),
+      ).toContain("mcp__linear__search");
+      expect(await refusals(of)).toEqual([
+        { server: "calendar", reason: "new_key" },
+        { server: "linear", reason: "new_key" },
+      ]);
+    });
+  });
+});
+
+test("[보안] a post that waits for Slack is told of to no turn", async () => {
+  const { of, own } = await working(undefined, true);
+  const TEXT = "The launch notes list two open items.";
+  await run("UPDATE turns SET delivery_started_at = now() - interval '1 h'");
+  await approve(own, TEXT);
+  await post(own, TEXT);
+  await turn(of, 2, "what did it say?");
+  const told = () =>
+    threadPostsLine(
+      db,
+      { sessionId: of.sessionId, sequence: 2 },
+      { attemptId: of.attemptId, through: 1 },
+    );
+  for (const status of ["pending", "uncertain", "failed"]) {
+    await run("UPDATE slack_outbox SET status = $1", [status]);
+    expect(await told()).toBeNull();
+  }
+});
+
+test("[보안] a key is asked nothing and told of no service, its maker's work too", async () => {
+  const of = await asked();
+  await connect();
+  await note(of);
+  await ended(of);
+  await pass();
+  const key = callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE as never,
+      workspace_id: WORKSPACE as never,
+      scopes: [...scopesForRole("owner")],
+    },
+    { kind: "api" },
+    REQUEST,
+    { creatorId: MINJI, kind: "personal" },
+  );
+  const { items } = await createSessionOwnAccountWorkService({
+    authorization: allowAll,
+    store: createPostgresWebOwnAccountStore(db),
+  }).list(key, of.sessionId as SessionId);
+  expect(items.map(({ yours }) => yours)).toEqual([null]);
+  expect(JSON.stringify(items)).not.toContain("linear");
+});
+
+describe("[보안] a post a private channel's people read takes its person being in that channel as it goes", () => {
+  const TEXT = "The launch notes list two open items.";
+  const inPrivate = (kind = "private_channel") =>
+    run("UPDATE surface_bindings SET surface_kind = $1", [kind]);
+  afterEach(() => inPrivate("public_channel"));
+
+  const unlinked = async () => {
+    await inPrivate();
+    const made = await working(undefined, true);
+    await run("DELETE FROM linked_accounts");
+    return made;
+  };
+  const threadClosed = async () => {
+    await inPrivate();
+    const of = await asked();
+    await linked(of);
+    await linkSlackAccount();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    await run(
+      "UPDATE session_links SET closed_at = now(), closed_reason = 'completed'",
+    );
+    await answer(of, "use");
+    await pass();
+    return { of, own: opened.at(-1)?.of as Of };
+  };
+  /** Of the channel by where it was asked for alone: no thread of it. */
+  const ofChannel = async () => {
+    const made = await working();
+    await inPrivate();
+    const conversation = crypto.randomUUID();
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', 'T0ACME', 'C0ROOM') ON CONFLICT DO NOTHING",
+      [conversation, WORKSPACE, AGENT],
+    );
+    await run(
+      "UPDATE sessions SET parent_conversation_id = (SELECT id FROM conversations WHERE channel_id = 'C0ROOM') WHERE id = $1",
+      [made.of.sessionId],
+    );
+    return made;
+  };
+  const places = [
+    ["whose person's Slack account is gone", unlinked],
+    ["whose thread is closed", threadClosed],
+    ["with no thread", ofChannel],
+  ] as const;
+
+  test.each(places)("of a session %s", async (_which, made) => {
+    const { of, own } = await made();
+    await approve(own, TEXT);
+    for (const [says, outcome] of [
+      ["not_member", "not_in_channel"],
+      [null, "channel_unconfirmed"],
+    ] as const) {
+      inChannelNow = () => says;
+      expect(await post(own, TEXT)).toBe(outcome);
+    }
+    expect(
+      await createPostgresThreadPostStore(db).post({
+        ...own,
+        requestId: REQUEST,
+        text: TEXT,
+      }),
+    ).toBe("channel_unconfirmed");
+    expect((await seenBy(JUN, of)).posts).toEqual([]);
+    expect((await run("SELECT id FROM slack_outbox")).rows).toHaveLength(0);
+    expect(askedOfMembers).toContainEqual({
+      channelId: "C0ROOM",
+      userId: MINJI,
+    });
+    // The approval is still theirs to use once they are in it.
+    inChannelNow = () => "member";
+    expect(await post(own, TEXT)).toBe("posted");
+  });
+
+  test("and none when nothing says which channel it is", async () => {
+    const { of, own } = await working();
+    await shared(of.sessionId, "private_channel");
+    await run("UPDATE sessions SET created_by_user_id = $2 WHERE id = $1", [
+      of.sessionId,
+      MINJI,
+    ]);
+    await approve(own, TEXT);
+    inChannelNow = () => "member";
+    expect(await post(own, TEXT)).toBe("channel_unconfirmed");
+  });
+
+  test("and one that came to be read there while Slack was asked is not posted", async () => {
+    const { of, own } = await unlinked();
+    await approve(own, TEXT);
+    inChannelNow = () => "member";
+    const late = createPostgresThreadPostStore(db, async () => {
+      await run(
+        "INSERT INTO code_channels (id, workspace_id, agent_id, session_id, installation_id, origin_link_id, origin_channel_id, origin_thread_ts, origin_private, requested_slack_user_id, locale, channel_id, conversation_id, link_id, opened_at, state) VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), 'C0OTHER', '1700000000.000500', true, 'U0MINJI', 'ko', 'C0CODE', gen_random_uuid(), gen_random_uuid(), now(), 'open')",
+        [WORKSPACE, AGENT, of.sessionId, INSTALL],
+      );
+      return "member";
+    });
+    const outcome = await late.post({ ...own, requestId: REQUEST, text: TEXT });
+    await run("DELETE FROM code_channels");
+    expect(outcome).toBe("channel_unconfirmed");
+  });
+
+  test("and its person alone is told why", async () => {
+    const { of, own } = await unlinked();
+    await approve(own, TEXT);
+    inChannelNow = () => "not_member";
+    await post(own, TEXT);
+    await ended(own);
+    const yours = async (viewer: string) =>
+      (await seenBy(viewer, of)).items.map((item) => item.yours);
+    expect(await yours(MINJI)).toMatchObject([
+      { step: "unposted", held_back_for: "not_in_channel" },
+    ]);
+    expect(await yours(JUN)).toEqual([null]);
+    expect(JSON.stringify(await seenBy(JUN, of))).not.toContain("channel");
+  });
+
+  test("but in a public one nobody is asked", async () => {
+    const { own } = await working(undefined, true);
+    await approve(own, TEXT);
+    expect(await post(own, TEXT)).toBe("posted");
+    expect(askedOfMembers).toEqual([]);
   });
 });
 

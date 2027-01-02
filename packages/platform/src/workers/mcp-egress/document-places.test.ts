@@ -433,6 +433,22 @@ describe("a call that makes a file in Google", () => {
     expect(await gate(CALL, "folder-2")).not.toBeNull();
   });
 
+  test("in a person's own Drive a folder is taken only once their words named one", async () => {
+    const scene = inDm({ personConnection: person as never });
+    const { places, gate } = placesIn(scene);
+    await places.placeOf(CALL, "google");
+    expect(await gate(CALL, null)).toBeNull();
+    for (const folder of ["folder-of-the-role", "?"]) {
+      expect(await gate(CALL, folder)).toContain("names a folder no person");
+    }
+    await places.placeOf(CALL, "folder", "into the Archive folder");
+    expect(await gate(CALL, "folder-archive")).not.toBeNull();
+    await places.placeOf(CALL, "folder");
+    expect(await gate(CALL, "folder-archive")).toBeNull();
+    expect(await gate(CALL, null)).toBeNull();
+    expect(await gate(CALL, "?")).not.toBeNull();
+  });
+
   test("in a public channel it still goes to the default folder, and to no other", async () => {
     const { places, gate } = placesIn({ answersIn: PUBLIC });
     await places.placeOf(CALL, "folder", "into the Archive folder");

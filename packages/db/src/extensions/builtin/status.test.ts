@@ -22,9 +22,10 @@ import {
   placedBundle,
 } from "../../sessions/egress-destinations.ts";
 import { sessionStatusReads } from "../../sessions/status-reads.ts";
+import { toldPerson } from "../../testing/asking-session.ts";
 import { testWorkerGateway } from "../../testing/gateway.ts";
 import { CATALOG } from "../../testing/litellm-catalog.ts";
-import { newWorkspaceAdmin } from "../../testing/people.ts";
+import { idOf, newWorkspaceAdmin } from "../../testing/people.ts";
 import { claimedSession } from "../../testing/sessions.ts";
 import { openWaitsOf } from "../../waits/index.ts";
 import {
@@ -423,6 +424,47 @@ test("a server the agent's account is connected to is left out of a session with
   expect(
     told?.mcpServers.map(({ name, state }) => `${name}: ${state}`),
   ).toEqual(["agents-own: left_out", "no-account: sign_in_needed"]);
+
+  // To a turn of an outsider's key neither is named; to a member's, both are.
+  const installationId = randomUUID();
+  await db.insert(schema.slackInstallations).values({
+    id: installationId,
+    workspaceId: ask.workspaceId,
+    appId: "A0STATUS",
+    teamId: "T0ASKING",
+    botUserId: "U0BOT",
+    status: "verified",
+    verifiedAt: new Date(),
+  });
+  for (const [kind, named] of [
+    ["guest", 0],
+    ["external", 0],
+    ["member", 2],
+  ] as const) {
+    const maker = await toldPerson(
+      db,
+      { workspaceId: ask.workspaceId, releaseId: "", installationId },
+      kind,
+      "member",
+    );
+    const id = randomUUID();
+    await db.insert(schema.apiKeys).values({
+      id,
+      keyHash: Buffer.from(id),
+      ownerId: ask.workspaceId,
+      kind: "personal",
+      workspaceId: ask.workspaceId,
+      createdByUserId: idOf(maker),
+      scopes: ["sessions:write"],
+    });
+    const turn = await db
+      .update(schema.turns)
+      .set({ status: "running", requesterKind: "api_key", requesterId: id })
+      .where(eq(schema.turns.sessionId, ask.sessionId ?? ""))
+      .returning({ id: schema.turns.id });
+    expect(turn).toHaveLength(1);
+    expect((await store().connections(ask))?.mcpServers).toHaveLength(named);
+  }
 });
 
 test("the status of an agent of another workspace is as of one that is not there", async () => {

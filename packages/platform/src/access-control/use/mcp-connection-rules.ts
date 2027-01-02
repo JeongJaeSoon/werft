@@ -125,7 +125,7 @@ export const mcpConnectionServes = (
  * asks from outside.
  */
 export type AgentAccountSaid = {
-  say: AgentAccountOff["todo"] | "not_for_comment" | "not_here";
+  say: AgentAccountOff["todo"] | "ask_manager" | "not_for_comment" | "not_here";
   named: boolean;
 } | null;
 
@@ -143,7 +143,9 @@ export function agentAccountSaid(situation: McpSituation): AgentAccountSaid {
   }
   switch (place?.todo) {
     case "new_key":
-      return { say: "new_key", named: place.kind !== "channels" };
+      return place.outsidersKey === true
+        ? { say: "ask_manager", named: false }
+        : { say: "new_key", named: place.kind !== "channels" };
     case "new_session":
       return place.outsiderReads === true
         ? { say: "not_here", named: false }

@@ -77,7 +77,11 @@ export async function sessionMcpPlace(
   input: TurnOfSession,
 ): Promise<McpPlace> {
   const channels = answered.filter((channel) => channel.surfaceKind !== "dm");
-  const { fromOutside } = input.asked;
+  const { fromOutside, outsidersKey } = input.asked;
+  const newKey = async () => ({
+    todo: "new_key" as const,
+    ...((await outsidersKey()) ? { outsidersKey: true as const } : {}),
+  });
   if (channels.length > 0) {
     const on = channels.map(
       (channel): McpPlaceChannel => ({
@@ -93,7 +97,7 @@ export async function sessionMcpPlace(
     return {
       kind: "channels",
       channels: on,
-      ...(byKey ? { todo: "new_key" } : {}),
+      ...(byKey ? await newKey() : {}),
     };
   }
   const shown = await shownTo(db, input);
@@ -108,7 +112,7 @@ export async function sessionMcpPlace(
     // A key made by no one inside is used nowhere; whoever asked themselves
     // and is inside may start a session the account is used in.
     ...(fromOutside === "key"
-      ? { todo: "new_key" as const }
+      ? await newKey()
       : !insideAgent && fromOutside === null && (await input.asked.inside())
         ? {
             todo: "new_session" as const,

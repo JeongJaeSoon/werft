@@ -55,6 +55,9 @@ export type ThreadPostTarget = {
  * `unseen`: the text holds characters a person does not see, or that change
  * the order they read it in (`holdsUnseen`).
  * `unapproved`: no approval of the requester's for this text is left to use.
+ * `not_in_channel`: a private channel's people read the session it goes to,
+ * and the requester is not one of them now. `channel_unconfirmed`: that could
+ * not be told.
  */
 export type ThreadPostOutcome =
   | "posted"
@@ -68,6 +71,8 @@ export type ThreadPostOutcome =
   | "fenced"
   | "external"
   | "unconfirmed"
+  | "not_in_channel"
+  | "channel_unconfirmed"
   | "unreviewed";
 
 /**

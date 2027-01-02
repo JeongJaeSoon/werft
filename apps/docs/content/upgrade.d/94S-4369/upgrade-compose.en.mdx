@@ -32,7 +32,7 @@ UPDATE agent_caller_limits SET mcp_servers = NULL WHERE mcp_servers IS NOT NULL;
 
 The upgrade moves your tools like this.
 
-- **Tools that were on become Allow, and blocked tools become Block.** If even one blocked tool would open, the upgrade stops without changing anything and names the tool.
+- **Tools that were on become Allow, and blocked tools become Block.** If even one blocked tool would open, the upgrade stops and names the tool. No tool's value is changed then. Database changes that come earlier in the upgrade may already be in, and the earlier version goes on running on that database.
 - What an agent's settings file says of MCP tools becomes that agent's tool permissions. From then on the screen and the file read the same values, and the file only makes them stricter.
 - A server whose tool list was never read starts with only its reading tools at Allow.
 - Shell, file edits and web all start at Allow.

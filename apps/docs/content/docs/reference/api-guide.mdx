@@ -352,7 +352,7 @@ grep -q '^event: assistant' /tmp/api-guide-events.txt
 | `event` | 안쪽 `data` 내용 |
 | --- | --- |
 | `system` | 엔진 시작·설정 알림 |
-| `assistant` | 모델 응답(`text`)과 생각(`thinking`). 아주 긴 응답은 여러 이벤트로 나뉘고, 둘째부터 `continues: true`가 붙는다 |
+| `assistant` | 모델 응답(`text`)과 생각(`thinking`). 아주 긴 응답은 여러 이벤트로 나뉘고, 둘째부터 `continues: true`가 붙는다. 턴을 부탁한 사람의 계정이 필요한 서비스는 다른 사람에게 이름 대신 `[…]`로 나오고, 그 턴의 생각도 부탁한 사람에게만 나온다 |
 | `tool_use` | 호출한 도구와 입력(`tool_call.id`·`name`·`input`) |
 | `tool_result` | 도구 결과(`tool_result.tool_call_id`·`text`, 실패 시 `is_error: true`) |
 | `question` | 권한 요청·질문 발생([수신함에서 승인하고 답하기](/sessions/waiting-and-resume)) |

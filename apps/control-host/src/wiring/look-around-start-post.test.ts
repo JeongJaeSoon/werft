@@ -49,6 +49,11 @@ async function started() {
     ).rows;
   return {
     start,
+    reopen: () =>
+      db.execute(sql`
+        UPDATE task_proposals SET state = 'open', started_at = NULL,
+          started_by_user_id = NULL
+        WHERE id = ${stage.proposalId}::uuid`),
     rows,
     put: (waitMs: number) =>
       createPostgresLookAroundStartPosts(db, { waitMs })({
@@ -128,6 +133,37 @@ describe("a look-around start's post", () => {
       expect(await stage.put(0)).toBe("1793000000.000300");
       expect(await stage.rows()).toHaveLength(1);
     }
+  });
+
+  test.each([
+    ["waits", sql`status = 'pending'`],
+    [
+      "is being sent",
+      sql`status = 'sending', claim_token = gen_random_uuid(),
+        lease_expires_at = now() + interval '1 minute'`,
+    ],
+  ])("while it %s, another press waits for the same one", async (_how, as) => {
+    const stage = await started();
+    const first = stage.put(10_000);
+    while ((await stage.rows()).length === 0) await Bun.sleep(5);
+    await db.execute(
+      sql`UPDATE slack_outbox SET ${as} WHERE id = ${(await stage.rows())[0]?.id}::uuid`,
+    );
+    const second = stage.put(10_000);
+    await Bun.sleep(150);
+    expect(await stage.rows()).toHaveLength(1);
+    await stage.sent("1793000000.000500");
+    expect(await Promise.all([first, second])).toEqual([
+      "1793000000.000500",
+      "1793000000.000500",
+    ]);
+  });
+
+  test("of a proposal open again, none goes up", async () => {
+    const stage = await started();
+    await stage.reopen();
+    expect(await stage.put(0)).toBeNull();
+    expect(await stage.rows()).toHaveLength(0);
   });
 
   test("started over, it has a post of its own", async () => {

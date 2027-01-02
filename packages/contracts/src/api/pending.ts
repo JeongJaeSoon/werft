@@ -371,6 +371,13 @@ export const sessionOwnAccountWorkSchema = z.object({
           ]),
           server_name: z.string(),
           session_id: sessionIdSchema.nullable(),
+          held_back_for: z
+            .enum(["not_in_channel", "channel_unconfirmed"])
+            .optional()
+            .meta({
+              description:
+                "With step `unposted`: the answer was not posted because people of a private Slack channel read this session, and the requester is not in that channel (`not_in_channel`) or that could not be checked (`channel_unconfirmed`). Absent for any other reason.",
+            }),
         })
         .nullable(),
     }),

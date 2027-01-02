@@ -1,4 +1,19 @@
+import { MESSAGE_FILES_MARK } from "@werft-ai/contracts";
+
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">" };
+
+/** A line that names a message's files, wherever messages were put together. */
+const FILES_LINE = new RegExp(`^${MESSAGE_FILES_MARK} .*$`, "gmu");
+/** `>>>` quotes all that is under it, `>` its own line. */
+const QUOTED =
+  /^[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]+)*(?:(?:>|&gt;){3}[\s\S]*|(?:>|&gt;).*$)/gm;
+
+/**
+ * What a person typed in a message, without the names of its files and what
+ * they quote. Code stays: a folder's name is often written as code.
+ */
+export const typedWords = (message: string): string =>
+  message.replace(FILES_LINE, "").replace(QUOTED, "");
 
 /** `<@U1>`, `<#C1|name>` and `<!here>`, which an agent reads as a name or not. */
 const MENTION = /<[@#!][^<>]*>/g;
@@ -12,7 +27,8 @@ const lettersOf = (text: string) =>
   text
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+    // Nor what nobody sees, some of which counts as a letter.
+    .replace(/[^\p{L}\p{M}\p{N}]+|\p{Default_Ignorable_Code_Point}+/gu, "");
 
 /** The letters of a text, with its links whole, by label and by address. */
 function readingsOf(text: string): string[] {

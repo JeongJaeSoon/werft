@@ -74,6 +74,7 @@ export {
   heldRequesterKind,
   linkSpeaks,
   memberNow,
+  outsideKindOfUser,
   personalKeyOwner,
   slackAccountOf,
   storedRequester,

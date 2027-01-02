@@ -141,7 +141,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // What they handed to another agent, and what the two wrote.
   agent_handoffs:
-    "giver_source_ts share_scope told_channels send_key -title -asked_text asked_auth end_reason end_detail",
+    "giver_source_ts share_scope told_channels send_key -title -asked_posts asked_auth end_reason end_detail",
   handoff_lines: "channel_id look",
   handoff_messages: "written_key -body sources text_authors",
   handoff_wakes: "told",

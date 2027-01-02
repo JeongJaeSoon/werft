@@ -1,1 +1,0 @@
-ALTER TABLE "agent_handoffs" ADD COLUMN "asked_text" text;

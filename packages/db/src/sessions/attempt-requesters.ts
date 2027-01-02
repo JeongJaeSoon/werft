@@ -18,6 +18,7 @@ import {
   createPostgresSlackGuestSetting,
   heldRequesterKind,
   insideAgent,
+  outsideKindOfUser,
   personalKeyOwner,
   storedRequester,
   unkeptRoutineTurnKind,
@@ -86,7 +87,7 @@ type Asker = { kind: string | null; id: string | null };
  * for in a turn a wait woke has that turn as its root, so roots are followed
  * to the last.
  */
-function askerOf(turn: AskedTurn): Asker {
+export function askerOf(turn: AskedTurn): Asker {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
   const root = data !== undefined && "root" in data ? data.root : undefined;
   return root === undefined
@@ -980,12 +981,14 @@ export async function turnAskedFrom(
 ): Promise<{
   inside: () => Promise<boolean>;
   fromOutside: McpAskedFromOutside;
+  outsidersKey: () => Promise<boolean>;
 }> {
+  const none = async () => false;
   const at =
     ran?.own.length === 0 ? await turnsWithNext(db, sessionId, ran) : ran;
   const on = at?.own.at(-1);
   if (on === undefined) {
-    return { inside: async () => false, fromOutside: "unknown" };
+    return { inside: none, fromOutside: "unknown", outsidersKey: none };
   }
   const asked = at?.last ?? (await countedWith(db, on, at?.counted ?? []));
   const inside = () =>
@@ -994,13 +997,66 @@ export async function turnAskedFrom(
     ({ requesterAuth }) => mentionIdOf(requesterAuth) ?? [],
   );
   if (mentions.length > 0 && !(await callersInside(db, agent, mentions))) {
-    return { inside, fromOutside: "comment" };
+    return { inside, fromOutside: "comment", outsidersKey: none };
   }
   const keys = eachOnce(
     asked.map(askerOf).filter(({ kind }) => kind === "api_key"),
   ).map((key) => ({ ...key, team: null }));
   const known = keys.length === 0 || (await allInsideAgent(db, agent, keys));
-  return { inside, fromOutside: known ? null : "key" };
+  return {
+    inside,
+    fromOutside: known ? null : "key",
+    outsidersKey: async () =>
+      (
+        await outsidersKeysAmong(
+          db,
+          agent.workspaceId,
+          keys.flatMap(({ id }) => id ?? []),
+        )
+      ).size > 0,
+  };
+}
+
+/** Which of the keys a guest or another organization's person made. */
+export async function outsidersKeysAmong(
+  db: Database,
+  workspaceId: string,
+  keyIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (keyIds.length === 0) return new Set();
+  const made = rowsOf<{ id: string; maker: string }>(
+    await db.execute(sql`
+      SELECT k.id::text AS id, k.created_by_user_id AS maker FROM api_keys k
+      WHERE k.id::text = ANY(${sql.param(keyIds)}::text[])
+        AND k.created_by_user_id IS NOT NULL`),
+  );
+  const outside = new Set<string>();
+  for (const { id, maker } of made) {
+    if ((await outsideKindOfUser(db, workspaceId, maker)) !== null) {
+      outside.add(id);
+    }
+  }
+  return outside;
+}
+
+/** Whether the turn the session is on was asked for with such a key. */
+export async function onTurnOfOutsidersKey(
+  db: Database,
+  agent: { workspaceId: string },
+  sessionId: string,
+): Promise<boolean> {
+  const running = await db
+    .select({
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "running")));
+  const keys = running
+    .map(askerOf)
+    .flatMap(({ kind, id }) => (kind === "api_key" && id !== null ? [id] : []));
+  return (await outsidersKeysAmong(db, agent.workspaceId, keys)).size > 0;
 }
 
 /**

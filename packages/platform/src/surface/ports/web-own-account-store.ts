@@ -69,6 +69,11 @@ export type SessionOwnWork = {
     | "stopped";
   /** Their own session, once there is one. */
   ownSessionId: string | null;
+  /**
+   * Of `unposted`: a private channel's people read the session, and the person
+   * was not in it, or that could not be told. Null for any other reason.
+   */
+  heldBackFor: "not_in_channel" | "channel_unconfirmed" | null;
 };
 
 /** What a person posted to the session from their own. */

@@ -136,8 +136,12 @@ test("purging either side's session empties what the two wrote, and no other's",
   };
   const gone = await handFrom(own);
   const stays = await handFrom(await session());
-  const ASKED = "Have them added up.";
-  await db.update(agentHandoffs).set({ askedText: ASKED });
+  const post = { team_id: "T1", channel_id: "C1", ts: "1793000000.000001" };
+  const ASKED = [
+    { ...post, text: "Have them added up." },
+    { ...post, ts: "1793000000.000002" },
+  ];
+  await db.update(agentHandoffs).set({ askedPosts: ASKED });
   await slackSessionPurgeParticipation.clear(db, {
     sessionId: own,
     turnIds: [],
@@ -147,7 +151,7 @@ test("purging either side's session empties what the two wrote, and no other's",
       await db
         .select({
           title: agentHandoffs.title,
-          asked: agentHandoffs.askedText,
+          asked: agentHandoffs.askedPosts,
           body: handoffMessages.body,
         })
         .from(agentHandoffs)

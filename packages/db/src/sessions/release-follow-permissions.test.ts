@@ -14,6 +14,7 @@ import {
 import {
   type Caller,
   egressClientAddressOf,
+  guestUse,
   switchedOff,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -29,6 +30,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
+import { toldPerson } from "../testing/asking-session.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   finalizeTurn,
@@ -37,6 +39,7 @@ import {
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
+import { allowGuests } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   claimLaunch,
@@ -85,6 +88,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 
@@ -497,8 +501,11 @@ describe("a workspace server only the agent's own account is connected to", () =
       expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
     });
 
-    test("every turn a key asks for says that another key would, and its maker inside again has the tools back", async () => {
-      const scene = await offScene();
+    /** The scene started with a key `maker` made, which asks for each turn. */
+    async function startedWithKeyOf(
+      scene: Awaited<ReturnType<typeof offScene>>,
+      maker: string,
+    ) {
       const id = randomUUID();
       await db.insert(schema.apiKeys).values({
         id,
@@ -506,7 +513,7 @@ describe("a workspace server only the agent's own account is connected to", () =
         ownerId: scene.workspaceId,
         kind: "personal",
         workspaceId: scene.workspaceId,
-        createdByUserId: scene.outsider,
+        createdByUserId: maker,
         scopes: ["sessions:write"],
       });
       await scene.startedBy({ createdByUserId: null, createdByApiKeyId: id });
@@ -516,6 +523,53 @@ describe("a workspace server only the agent's own account is connected to", () =
           .set({ requesterKind: "api_key", requesterId: id })
           .where(eq(schema.turns.status, "queued"));
       await byKey();
+      return byKey;
+    }
+
+    test.each(["guest", "external"] as const)(
+      "[보안] a turn asked for with a key of a person who is %s says that it needs a connection, and of no server which",
+      async (kind) => {
+        const scene = await offScene();
+        guestUse.open = true;
+        await allowGuests(db, scene.workspaceId, true);
+        const installationId = randomUUID();
+        await db.insert(schema.slackInstallations).values({
+          id: installationId,
+          workspaceId: scene.workspaceId,
+          appId: "A0KEYS",
+          teamId: "T0ASKING",
+          botUserId: "U0BOT",
+          status: "verified",
+          verifiedAt: new Date(),
+        });
+        const maker = await toldPerson(
+          db,
+          {
+            workspaceId: scene.workspaceId,
+            releaseId: scene.releaseId,
+            installationId,
+          },
+          kind,
+          "member",
+        );
+        await db
+          .delete(schema.memberTeamMembers)
+          .where(eq(schema.memberTeamMembers.userId, idOf(maker)));
+        await startedWithKeyOf(scene, idOf(maker));
+        const { worker, config } = await scene.claimed();
+        expect(config.mcp_servers).toBeUndefined();
+        const { input } = await poll(worker);
+        expect(input?.message).toContain("manage");
+        expect(input?.message).not.toContain("wiki");
+        expect(await scene.said()).toEqual({
+          1: [{ server: "", reason: "new_key" }],
+        });
+      },
+    );
+
+    test("every turn a key asks for says that another key would, and its maker inside again has the tools back", async () => {
+      const scene = await offScene();
+      const byKey = await startedWithKeyOf(scene, scene.outsider);
       const { worker } = await scene.claimed();
       const LINE = [{ server: "wiki", reason: "new_key" }];
       const one = await poll(worker);

@@ -1,6 +1,6 @@
 import { MCP_TOOL_PREFIX, retiredCatalogServerOf } from "@werft-ai/contracts";
 import { mcpDenyOf } from "@werft-ai/platform";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, agentVersions } from "../schema.ts";
 
@@ -25,39 +25,32 @@ const denyOf = (snapshot: unknown, perTool: unknown): string[] => [
   ),
 ];
 
+type ReadRelease = { id: string; denied: unknown; perTool: unknown };
+
 /**
- * The MCP tools that the release the agent runs on denies, and `releaseId`'s
- * own, by release; one that denies none is left out.
+ * A column of a read of `agents`: what the release each runs on, and
+ * `releaseId`, say of MCP tools. `releaseDeniesIn` reads it.
  */
-export async function releaseDeniesOf(
-  db: Database,
-  agentId: string,
-  releaseId?: string,
-): Promise<{ releaseId: string; deny: string[] }[]> {
-  const rows = await db
-    .select({
-      releaseId: agentReleases.id,
-      denied: sql<unknown>`jsonb_build_object('mcp_deny', ${agentReleases.runtimeConfigSnapshot} -> 'mcp_deny')`,
-      perTool: sql<unknown>`${agentReleases.policyPins} #> '{tools,per_tool}'`,
-    })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(
-      and(
-        eq(agentReleases.agentId, agentId),
-        or(
-          eq(agentReleases.id, agents.activeReleaseId),
-          releaseId === undefined ? undefined : eq(agentReleases.id, releaseId),
-        ),
-      ),
-    );
-  return rows
-    .map((row) => ({
-      releaseId: row.releaseId,
-      deny: denyOf(row.denied, row.perTool),
+export const releaseToolsOf = (releaseId?: string) =>
+  sql<ReadRelease[] | null>`(
+    SELECT jsonb_agg(jsonb_build_object('id', r.id,
+      'denied', jsonb_build_object('mcp_deny',
+        r.runtime_config_snapshot -> 'mcp_deny'),
+      'perTool', r.policy_pins #> '{tools,per_tool}'))
+    FROM ${agentReleases} r
+    WHERE r.agent_id = ${agents.id}
+      AND r.id IN (${agents.activeReleaseId}, ${releaseId ?? null}::text))`;
+
+/** The MCP tools each release denies; one that denies none is left out. */
+export const releaseDeniesIn = (
+  read: readonly ReadRelease[] | null | undefined,
+): { releaseId: string; deny: string[] }[] =>
+  (read ?? [])
+    .map(({ id, denied, perTool }) => ({
+      releaseId: id,
+      deny: denyOf(denied, perTool),
     }))
     .filter(({ deny }) => deny.length > 0);
-}
 
 // Read off the stored card and pins without the full schemas: a release is
 // immutable and was parsed whole when it was made.

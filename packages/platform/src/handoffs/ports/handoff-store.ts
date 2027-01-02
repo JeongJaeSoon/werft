@@ -10,6 +10,14 @@ import type { EndingWork } from "../../sessions/ports/session-endings.ts";
 import type { ToldChannels } from "../../sessions/ports/session-unit-of-work.ts";
 import type { HandingTurn } from "../handoff-rules.ts";
 
+/** A Slack post that asked for work, as kept with it: no `text` once deleted. */
+export type AskedPost = {
+  team_id: string | null;
+  channel_id: string | null;
+  ts: string | null;
+  text?: string;
+};
+
 /**
  * The turn that hands work on, or answers a question about it. What a
  * session's turn read is on its own row; a conversation's says it here.
@@ -25,8 +33,8 @@ export type HandoffGiver =
       earlierTurnIds: readonly string[];
       /** The `ts` of the Slack post that asked for what the turn does. */
       sourceTs: string;
-      /** What that post says; null where it is not known. */
-      askedText: string | null;
+      /** That post and those it was asked with; null where none is known. */
+      askedPosts: AskedPost[] | null;
       /** Who may see what begins there; null for the agent's own share. */
       shareScope: "private" | "private_channel" | null;
       /** The Slack messages the turn read, as a turn's `sources`. */

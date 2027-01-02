@@ -1,7 +1,7 @@
 // What a person asked in a thread, kept with the work its agent hands to
 // others for it: the queue, the tools, both passes and the delete mark are
 // the real ones.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ConversationInputId, HandoffId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -9,7 +9,11 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
-import { HANDOFF_AGENTS_TOOL, READ_HANDOFFS_TOOL } from "@werft-ai/platform";
+import {
+  type ConversationTurnSurfaceSubject,
+  HANDOFF_AGENTS_TOOL,
+  READ_HANDOFFS_TOOL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { receiverSessionOf } from "../testing/handoffs.ts";
 import {
@@ -37,25 +41,40 @@ beforeEach(async () => {
 }, 60_000);
 afterEach(() => w.client.close());
 
+/** An answer to what the agent asked back, which quotes that. */
+const ANSWER = {
+  text: `${ASKED}\n\n${ASKED_BACK}`,
+  kept: {
+    parts: {
+      words: ASKED.length,
+      posts: [
+        {
+          at: ASKED.length + 2,
+          end: ASKED.length + 2 + ASKED_BACK.length,
+          own: true,
+        },
+      ],
+    },
+  },
+};
+
 /**
- * The person calls the agent in a thread, answering what it asked them, and
- * its turn hands the work on. The handoff, the post that asked and its thread.
+ * The person calls the agent in a thread, and its turn hands the work on. The
+ * handoff, the post that called and its thread.
  */
-async function handedOn() {
+async function handedOn({
+  text,
+  kept,
+}: {
+  text: string;
+  kept: Pick<ConversationTurnSurfaceSubject, "parts" | "asks">;
+} = ANSWER) {
   const { topicId } = await w.newThread();
   const { turnId, ts } = await w.askedTurn(topicId);
-  const text = `${ASKED}\n\n${ASKED_BACK}`;
   await w.client.query(
-    `UPDATE conversation_turns
-     SET slack_subject = slack_subject || jsonb_build_object('parts', $2::jsonb)
+    `UPDATE conversation_turns SET slack_subject = slack_subject || $2::jsonb
      WHERE id = $1`,
-    [
-      turnId,
-      JSON.stringify({
-        words: ASKED.length,
-        posts: [{ at: ASKED.length + 2, end: text.length, own: true }],
-      }),
-    ],
+    [turnId, JSON.stringify(kept)],
   );
   const queued = await schema
     .createPostgresConversationTurnQueue(w.db, w.secretKey)
@@ -99,14 +118,37 @@ async function handedOn() {
   return { id, ts, topicId };
 }
 
+/** What each work has kept of its ask, a post each; null once emptied. */
 const askedTexts = async () =>
-  (await h.given()).map(({ askedText }) => askedText);
+  (await h.given()).map(
+    ({ askedPosts }) => askedPosts?.map(({ text }) => text ?? null) ?? null,
+  );
+const deleted = (ts: string) =>
+  schema.createPostgresSlackSourceMarkStore(w.db, "disabled").markDeleted({
+    workspaceId: w.world.workspaceId,
+    teamId: FOLLOW_UP_TEAM,
+    channelId: FOLLOW_UP_CHANNEL,
+    ts,
+    at: new Date(),
+  });
+/** The work's answer wakes the agent, whose turn hands more of it on. */
+async function handedOnAgain(id: HandoffId) {
+  await w.endings();
+  await h.done(id, "It came to 412, in the folder Heron.");
+  await h.apiPass();
+  expect(await h.wakes()).toMatchObject({ queued: 1 });
+  const another = await h.receiver();
+  await w.runNext(REPLY, async (held) => {
+    expect(await h.handOff(held, another)).toMatchObject({ isError: false });
+  });
+  await h.apiPass();
+}
 const wordsOf = async (id: HandoffId) =>
   schema.personWordsIn(w.db, await receiverSessionOf(w.db, id));
 
 test("the ask alone is kept with the work, and is the person's there", async () => {
   const { id } = await handedOn();
-  expect(await askedTexts()).toEqual([ASKED]);
+  expect(await askedTexts()).toEqual([[ASKED]]);
   expect(await wordsOf(id)).toEqual([ASKED]);
 });
 
@@ -148,16 +190,8 @@ test("[보안] no one is shown it: neither agent, nor the console, nor a record"
 
 test("work the turn woken by its answer hands on is for the first ask too", async () => {
   const { id } = await handedOn();
-  await w.endings();
-  await h.done(id, "It came to 412, in the folder Heron.");
-  await h.apiPass();
-  expect(await h.wakes()).toMatchObject({ queued: 1 });
-  const another = await h.receiver();
-  await w.runNext(REPLY, async (held) => {
-    expect(await h.handOff(held, another)).toMatchObject({ isError: false });
-  });
-  await h.apiPass();
-  expect(await askedTexts()).toEqual([ASKED, ASKED]);
+  await handedOnAgain(id);
+  expect(await askedTexts()).toEqual([[ASKED], [ASKED]]);
   const second = (await h.given()).at(-1)?.id as HandoffId;
   expect(await wordsOf(second)).toEqual([ASKED]);
   expect(await wordsOf(id)).toEqual([ASKED]);
@@ -165,15 +199,81 @@ test("work the turn woken by its answer hands on is for the first ask too", asyn
 
 test("[보안] it goes with the post that asked", async () => {
   const { id, ts } = await handedOn();
-  await schema
-    .createPostgresSlackSourceMarkStore(w.db, "disabled")
-    .markDeleted({
-      workspaceId: w.world.workspaceId,
-      teamId: FOLLOW_UP_TEAM,
-      channelId: FOLLOW_UP_CHANNEL,
-      ts,
-      at: new Date(),
-    });
+  await deleted(ts);
   expect(await askedTexts()).toEqual([null]);
   expect(await wordsOf(id)).toEqual([]);
+});
+
+test("[보안] of an emoji, the one message it is on is kept, and goes with it", async () => {
+  const said = "The sales go in the folder Pelican.";
+  const head = "Please take this on.\n\nAn emoji, on this:\n\n";
+  const { id } = await handedOn({
+    text: `${head}> ${said}\n\nThe thread has an answer.`,
+    kept: {
+      asks: [
+        {
+          ts: "1793000000.000001",
+          at: head.length,
+          end: head.length + 2 + said.length,
+          quoted: true,
+        },
+      ],
+    },
+  });
+  expect(await askedTexts()).toEqual([[said]]);
+  expect(await wordsOf(id)).toEqual([said]);
+  await deleted("1793000000.000001");
+  expect(await askedTexts()).toEqual([null]);
+});
+
+describe("[보안] of mentions taken together", () => {
+  const SECOND = "And a chart in the folder Stork.";
+  const SEPARATE = "\n\nContext from <@U2>:\nIs it Friday?\n\n";
+  const together = {
+    text: `${ASKED}${SEPARATE}${SECOND}`,
+    kept: {
+      asks: [
+        { ts: "1793000000.000001", at: 0, end: ASKED.length },
+        {
+          ts: "1793000000.000002",
+          at: ASKED.length + SEPARATE.length,
+          end: ASKED.length + SEPARATE.length + SECOND.length,
+        },
+      ],
+    },
+  };
+
+  test("each is kept, and nothing else of the thread", async () => {
+    const { id } = await handedOn(together);
+    expect(await askedTexts()).toEqual([[ASKED, SECOND]]);
+    expect(await wordsOf(id)).toEqual([ASKED, SECOND]);
+  });
+
+  test.each([
+    ["the first", "1793000000.000001", [null, SECOND]],
+    ["another", "1793000000.000002", [ASKED, null]],
+  ])(
+    "with %s deleted, that one is emptied alone, in every copy",
+    async (_which, ts, left) => {
+      const { id } = await handedOn(together);
+      await handedOnAgain(id);
+      await deleted(ts);
+      expect(await askedTexts()).toEqual([left, left]);
+      // What an older release left behind is looked for every minute.
+      await schema.finishEarlierRecordDeletes(w.db, {
+        budgetMs: 1_000,
+        onFailure: (_id, error) => {
+          throw error;
+        },
+      });
+      expect(await askedTexts()).toEqual([left, left]);
+    },
+  );
+
+  test("with each deleted in turn, none is left", async () => {
+    await handedOn(together);
+    await deleted("1793000000.000002");
+    await deleted("1793000000.000001");
+    expect(await askedTexts()).toEqual([null]);
+  });
 });

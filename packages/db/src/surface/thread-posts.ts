@@ -52,7 +52,12 @@ import {
   type SessionSlackPlace,
   sessionSlackPlace,
 } from "./session-slack-place.ts";
-import { ownWorkOf, readersOf } from "./web-own-account.ts";
+import {
+  ownWorkOf,
+  POST_HELD_BACK,
+  privateChannelsReading,
+  readersOf,
+} from "./web-own-account.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -341,8 +346,56 @@ async function tellRequesterUnreviewed(
   if (row) await wakeSlack(tx, "outbox");
 }
 
-/** The posts of attached personal sessions; pass a transaction to share it. */
-export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
+/** Asks Slack itself, and no kept list, whether someone is in a channel. */
+type MembershipNow = (
+  question: ChannelMemberQuestion,
+) => Promise<"member" | "not_member" | "unconfirmed">;
+
+/**
+ * Asks whether the post's person is in each private channel whose people read
+ * the web session it goes to. What comes back says it of the channels found
+ * then: of one found since, nothing is known.
+ */
+async function posterInChannels(
+  db: Database,
+  membershipNow: MembershipNow,
+  web: OwnWork | null,
+): Promise<(tx: Database, to: OwnWork) => ReturnType<MembershipNow>> {
+  const keyOf = (at: { agentId: string; channelId: string }, user: string) =>
+    JSON.stringify([at.agentId, at.channelId, user]);
+  const answers = new Map<string, Awaited<ReturnType<MembershipNow>>>();
+  if (web !== null) {
+    const { workspaceId, requesterUserId: userId } = web;
+    const channels = await privateChannelsReading(db, web.ofSessionId);
+    await Promise.all(
+      (channels ?? []).map(async (channel) => {
+        answers.set(
+          keyOf(channel, userId),
+          await membershipNow({ ...channel, workspaceId, userId }),
+        );
+      }),
+    );
+  }
+  return async (tx, to) => {
+    const now = await privateChannelsReading(tx, to.ofSessionId);
+    if (now === null) return "unconfirmed";
+    const said = now.map((channel) =>
+      answers.get(keyOf(channel, to.requesterUserId)),
+    );
+    if (said.includes("not_member")) return "not_member";
+    return said.every((one) => one === "member") ? "member" : "unconfirmed";
+  };
+}
+
+/**
+ * The posts of attached personal sessions; pass a transaction to share it.
+ * With nobody to ask who is in a channel, nothing is posted where a private
+ * channel's people read it on the web.
+ */
+export function createPostgresThreadPostStore(
+  db: Database,
+  membershipNow: MembershipNow = async () => "unconfirmed",
+): ThreadPostStore {
   return {
     async target(sessionId) {
       const thread = await attachedThread(db, sessionId);
@@ -360,6 +413,12 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
 
     async post(input) {
       const { sessionId, attemptId } = input;
+      // Before the transaction: Slack is asked with nothing held.
+      const posterIn = await posterInChannels(
+        db,
+        membershipNow,
+        await ownWorkOf(db, sessionId),
+      );
       const outcome = await db.transaction(async (tx) => {
         // The session and attempt rows first, in a fence's order: a call of
         // an attempt that lost the session posts nothing.
@@ -458,6 +517,18 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
             ? await postedOnWeb(tx, { sessionId, text: input.text })
             : await postedBefore(tx, dedupeKey);
         if (before !== null && before !== "not_sent") return before;
+        const poster = web === null ? "member" : await posterIn(tx, web);
+        if (poster !== "member") {
+          const held =
+            poster === "not_member" ? "not_in_channel" : "channel_unconfirmed";
+          await refuse(
+            POST_HELD_BACK[held],
+            held === "not_in_channel"
+              ? "The session's requester is not in the private channel whose people read the post"
+              : "Slack did not confirm that the session's requester is in the private channel whose people read the post",
+          );
+          return held;
+        }
         const reviewed = await requesterApproved(tx, to, input);
         // One that never got to Slack goes again only on a new approval, as
         // a row of its own.

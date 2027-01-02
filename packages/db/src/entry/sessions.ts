@@ -39,6 +39,10 @@ import {
 import { withLateAnswers } from "../surface/late-answers.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
+import {
+  withoutOwnAccountNames,
+  withoutRefusedNames,
+} from "../surface/own-account-events.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { withUnreadFiles } from "../surface/session-files.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
@@ -132,6 +136,7 @@ export const createPostgresSessionReader = (
       withMessageFiles,
       withSentFiles,
       withoutWithheldFiles,
+      withoutRefusedNames,
     ]) {
       found = await read(db, sessionId, found);
     }
@@ -172,9 +177,10 @@ export const createPostgresSessionReader = (
       if (!page) return page;
       const kept = await withoutWithheldCalls(db, sessionId, page.items);
       const calls = await withoutUnseenCalls(db, sessionId, kept, readBy);
+      const places = await withoutUnseenChannels(db, sessionId, calls, readBy);
       return {
         ...page,
-        items: await withoutUnseenChannels(db, sessionId, calls, readBy),
+        items: await withoutOwnAccountNames(db, sessionId, places, readBy),
       };
     },
     async getReceipt(ownerId, receiptId) {

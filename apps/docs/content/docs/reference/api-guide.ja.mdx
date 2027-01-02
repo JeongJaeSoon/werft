@@ -352,7 +352,7 @@ grep -q '^event: assistant' /tmp/api-guide-events.txt
 | `event` | 内側 `data` の内容 |
 | --- | --- |
 | `system` | エンジンの起動・設定通知 |
-| `assistant` | モデルの応答（`text`）と思考（`thinking`）。とても長い応答は複数のイベントに分かれ、2 つ目からは `continues: true` が付きます |
+| `assistant` | モデルの応答（`text`）と思考（`thinking`）。とても長い応答は複数のイベントに分かれ、2 つ目からは `continues: true` が付きます。ターンを頼んだ人のアカウントが必要なサービスは、ほかの人には名前の代わりに `[…]` と表示され、そのターンの思考も頼んだ人だけに届きます |
 | `tool_use` | 呼び出したツールと入力（`tool_call.id`・`name`・`input`） |
 | `tool_result` | ツール出力（`tool_result.tool_call_id`・`text`、失敗時 `is_error: true`） |
 | `question` | 権限リクエスト・質問の発生（[受信トレイで承認して回答する](/sessions/waiting-and-resume)） |

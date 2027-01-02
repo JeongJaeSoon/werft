@@ -100,11 +100,16 @@ export function createDocumentGate(deps: DocumentPlacesDeps): DocumentGate {
     const kept = await deps.store.documentAsks(call);
     const said = OPENING_ASKS.filter((asked) => kept.includes(asked));
     let elsewhere = false;
+    let ownDrive = false;
     for (const asked of [...said, "not_said"] as const) {
       const place = (await placeOf(call, asked))?.place;
       if (place === undefined) break;
       if (takes(place, folderId)) return null;
       elsewhere ||= place.in === "folder" || place.in === "named_folder";
+      ownDrive ||= place.in === "own_drive";
+    }
+    if (ownDrive) {
+      return "`parentId` names a folder no person is known to have asked for. Give none, or call `document_place` with `folder` and the person's own words if they named one";
     }
     if (elsewhere) {
       return "`parentId` is not the folder `document_place` tells of. Make it there, or call `document_place` with `folder` and the person's own words if they named another one";
@@ -123,7 +128,7 @@ const takes = (place: DocumentPlace, folderId: string | null): boolean => {
       // `?`: one the proxy could not read.
       return folderId !== null && folderId !== "?";
     case "own_drive":
-      return true;
+      return folderId === null;
     default:
       return false;
   }

@@ -9,10 +9,29 @@ import { stopHandoffs } from "./handoff-stops.ts";
 // What the two agents wrote, taken out again with what it came from. The
 // rows stay, so who handed what to whom, and how it ended, still reads.
 
+/** The posts handoff `h` was asked with, as `p`, the `n`th. */
+const ASKED = sql`jsonb_array_elements(h.asked_posts)
+  WITH ORDINALITY AS asked (p, n)`;
+
+/** Whether post `p` is deleted in Slack, or was. */
+const GONE = sql`(NOT p ? 'text' OR (
+  SELECT true FROM deleted_sources d
+  WHERE d.workspace_id = h.workspace_id AND d.team_id = p ->> 'team_id'
+    AND d.channel_id = p ->> 'channel_id' AND d.ts = p ->> 'ts') IS TRUE)`;
+
+/**
+ * What stays of the ask as its request is emptied: the other posts where one
+ * of them is what was deleted, else nothing.
+ */
+const ASK_LEFT = sql`(
+  SELECT CASE WHEN bool_or(${GONE}) AND NOT bool_and(${GONE})
+    THEN jsonb_agg(CASE WHEN ${GONE} THEN p - 'text' ELSE p END ORDER BY n) END
+  FROM ${ASKED})`;
+
 /**
  * Empties the messages `which` picks out as `m`, of the handoffs as `h`, and
- * the title and the person's ask of one whose request is. Returns how many
- * messages it emptied.
+ * the title and the person's ask (`ASK_LEFT`) of one whose request is.
+ * Returns how many messages it emptied.
  */
 async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   const emptied = rowsOf<{ handoff_id: HandoffId; kind: string }>(
@@ -29,8 +48,8 @@ async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   const requests = emptied.filter(({ kind }) => kind === "request");
   if (requests.length > 0) {
     await tx.execute(sql`
-      UPDATE agent_handoffs SET title = NULL, asked_text = NULL
-      WHERE id IN (${sql.join(
+      UPDATE agent_handoffs h SET title = NULL, asked_posts = ${ASK_LEFT}
+      WHERE h.id IN (${sql.join(
         requests.map(({ handoff_id }) => sql`${handoff_id}::uuid`),
         sql`, `,
       )})`);
@@ -38,16 +57,31 @@ async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   return emptied.length;
 }
 
+/** The same of the handoffs `which` picks out as `h`, the whole ask too. */
+async function emptyHandoffs(tx: Database, which: SQL): Promise<number> {
+  const emptied = await emptyMessages(tx, which);
+  await tx.execute(sql`
+    UPDATE agent_handoffs h SET asked_posts = NULL
+    WHERE h.asked_posts IS NOT NULL AND ${which}`);
+  return emptied;
+}
+
 /**
- * Empties the ask of every handoff whose request a release that did not know
- * of asks has emptied, which empties the title too: read by that one's index.
+ * Empties the ask of every handoff whose request is emptied, which empties the
+ * title too, as far as it is not by now: by a release that did not know of
+ * asks, or before another post of it was deleted. Read by that one's index.
  */
-export const emptyAsksLeft = (db: Database) =>
+const emptyAsks = (db: Database, which: SQL) =>
   db.execute(sql`
-    UPDATE agent_handoffs h SET asked_text = NULL
+    UPDATE agent_handoffs h SET asked_posts = ${ASK_LEFT}
     FROM handoff_messages m
-    WHERE h.asked_text IS NOT NULL AND h.title IS NULL
-      AND m.handoff_id = h.id AND m.kind = 'request' AND m.body IS NULL`);
+    WHERE h.asked_posts IS NOT NULL AND h.title IS NULL
+      AND m.handoff_id = h.id AND m.kind = 'request' AND m.body IS NULL
+      AND ${which}
+      AND (SELECT NOT bool_or(${GONE}) OR bool_or(${GONE} AND p ? 'text')
+        FROM ${ASKED})`);
+
+export const emptyAsksLeft = (db: Database) => emptyAsks(db, sql`true`);
 
 /** All of one handoff: the work rested on a message that is deleted. */
 export const emptyHandoffWords = (
@@ -55,8 +89,8 @@ export const emptyHandoffWords = (
   id: HandoffId,
 ): Promise<number> => emptyMessages(tx, sql`h.id = ${id}::uuid`);
 
-/** Those written by a turn that had read the Slack message. */
-export function emptyHandoffWordsOfSource(
+/** Those written by a turn that had read the Slack message, marked deleted. */
+export async function emptyHandoffWordsOfSource(
   tx: Database,
   mark: { workspaceId: string; teamId: string; channelId: string; ts: string },
 ): Promise<number> {
@@ -66,11 +100,11 @@ export function emptyHandoffWordsOfSource(
         { team_id: mark.teamId, channel_id: mark.channelId, ts: mark.ts },
       ],
     })}::jsonb`;
-  return emptyMessages(
-    tx,
-    sql`h.workspace_id = ${mark.workspaceId}::uuid
-      AND (${holds("direct")} OR ${holds("inherited")})`,
-  );
+  const read = sql`h.workspace_id = ${mark.workspaceId}::uuid
+    AND (${holds("direct")} OR ${holds("inherited")})`;
+  const emptied = await emptyMessages(tx, read);
+  await emptyAsks(tx, read);
+  return emptied;
 }
 
 /** Those of the work a session handed on, or was handed. */
@@ -78,7 +112,7 @@ export const emptyHandoffWordsOfSession = (
   tx: Database,
   sessionId: string,
 ): Promise<number> =>
-  emptyMessages(
+  emptyHandoffs(
     tx,
     sql`(h.giver_session_id = ${sessionId}::uuid
       OR h.receiver_session_id = ${sessionId}::uuid)`,
@@ -97,5 +131,5 @@ export async function forgetHandoffsOfTurns(
     sql`${agentHandoffs.giverTurnId} IN (${turnIds})`,
     "giver_stopped",
   );
-  return emptyMessages(tx, sql`h.giver_turn_id IN (${turnIds})`);
+  return emptyHandoffs(tx, sql`h.giver_turn_id IN (${turnIds})`);
 }

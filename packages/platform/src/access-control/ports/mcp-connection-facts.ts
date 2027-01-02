@@ -32,10 +32,13 @@ export type McpAskedFromOutside = "key" | "comment" | "unknown" | null;
  * What would have the agent's own account used, where that is known.
  * `outsiderReads`: someone outside the agent reads the answer, and is not to
  * hear from it that the agent has an account.
+ * `outsidersKey`: a guest or another organization's person made the key, and
+ * is named no service.
  */
 type AgentAccountTodo = {
   todo?: AgentAccountOff["todo"];
   outsiderReads?: true;
+  outsidersKey?: true;
 };
 
 /**

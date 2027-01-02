@@ -5,6 +5,7 @@ import {
   GITHUB_LINK_TENANT,
   type HandoffId,
   type SessionId,
+  textWithFileNames,
 } from "@werft-ai/contracts";
 import {
   dataBlock,
@@ -193,6 +194,47 @@ test("what the platform put under a message is not", async () => {
   expect(await words()).toEqual(["mine"]);
 });
 
+test("nor are the names of its files and what it quotes, wherever it was written", async () => {
+  const message = textWithFileNames("> in Archive\n\nmake a table", [
+    "in Archive.xlsx",
+  ]);
+  await turn(1, message);
+  await carried({ asked: message });
+  await db.update(sessions).set({
+    taskRequest: { inputId: randomUUID(), text: message } as never,
+  });
+  await turn(2, "more");
+  const all = await words();
+  expect(all).toHaveLength(3);
+  expect(all.join("\n")).not.toContain("Archive");
+  expect(all.filter((text) => text.includes("make a table"))).toHaveLength(2);
+});
+
+test("the message an emoji is on is what its person asked with, without what it quotes", async () => {
+  const at = { team_id: "T1", channel_id: "C1" };
+  await db.insert(schema.slackEmojiAsks).values({
+    workspaceId: world.workspaceId,
+    teamId: at.team_id,
+    channelId: at.channel_id,
+    postTs: "1700000000.000100",
+    ask: "take",
+    ts: "1700000000.000200",
+    agentId: world.agentId,
+  });
+  const message =
+    "Please take this on.\n\nAn emoji, on this:\n\n> in the folder Sales\n> > in Archive";
+  for (const [i, ts] of ["1700000000.000200", "1700000000.000300"].entries()) {
+    await turn(i + 1, message, {
+      ...person,
+      slackMessage: { ...at, ts, thread_ts: null, permalink: null },
+    });
+  }
+  const [pointed, typed] = await words();
+  expect(pointed).toContain("in the folder Sales");
+  expect(pointed).not.toContain("Archive");
+  expect(typed).not.toContain("Sales");
+});
+
 test("of a task, the request it was opened from and not the agent's first message", async () => {
   await turn(1, "Goal: a sheet in Archive", { ...person, handedOn: true });
   expect(await words()).toEqual([]);
@@ -311,6 +353,18 @@ describe("a comment on GitHub", () => {
     const [said = "", ...others] = await words();
     expect(others).toEqual([]);
     expect(said.trim()).toBe("in the folder Sales");
+  });
+
+  test("is nobody's once they took their account away", async () => {
+    await commented();
+    await linked(true);
+    expect(await words()).toHaveLength(1);
+    await db.update(linkedAccounts).set({
+      status: "revoked",
+      revokedAt: new Date(),
+      revokedReason: "unlinked",
+    });
+    expect(await words()).toEqual([]);
   });
 
   test("is nobody's while its writer is not", async () => {
@@ -437,6 +491,13 @@ describe("work another agent handed on", () => {
     ]);
   });
 
+  const asked = (ts: string, text?: string) => ({
+    team_id: "T1",
+    channel_id: "C1",
+    ts,
+    ...(text === undefined ? {} : { text }),
+  });
+
   test("has the ask a conversation handed it on for, through every hand, while the words of it are kept", async () => {
     const first = await spokenIn("first", []);
     await handed(
@@ -446,12 +507,16 @@ describe("work another agent handed on", () => {
         giverTurnId: randomUUID(),
         giverSourceTs: "1700000000.000100",
         conversationId: randomUUID(),
-        askedText: "in the folder Sales",
+        askedPosts: [
+          asked("1700000000.000100", "in the folder Sales"),
+          asked("1700000000.000200", "and a chart"),
+          asked("1700000000.000300"),
+        ],
       },
       [["request", at(2)]],
     );
     await handed(world.sessionId, bySession(first), [["request", at(6)]]);
-    expect(await words()).toEqual(["in the folder Sales"]);
+    expect(await words()).toEqual(["in the folder Sales", "and a chart"]);
     await db.update(handoffMessages).set({ body: null });
     expect(await words()).toEqual([]);
   });

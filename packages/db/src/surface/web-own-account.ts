@@ -10,7 +10,11 @@ import {
   type WebOwnAccountStore,
 } from "@werft-ai/platform";
 import { and, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
-import { sessionShownToPerson } from "../access-control/index.ts";
+import {
+  behindPrivateChannel,
+  createPostgresSessionShareStore,
+  sessionShownToPerson,
+} from "../access-control/index.ts";
 import {
   conversationChannelOf,
   turnSourcesStand,
@@ -48,6 +52,7 @@ import { linkDetached } from "./detached-threads.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import {
   type SessionSlackPlace,
+  sessionSlackChannels,
   sessionSlackPlace,
   slackSessionPlaceParticipation,
 } from "./session-slack-place.ts";
@@ -153,12 +158,57 @@ export async function readersOf(
   };
 }
 
+/**
+ * The private channels whose people read the session, whether or not it still
+ * answers there; one not known to be public counts. Null when it is such
+ * people's and no channel of theirs can be asked about.
+ */
+export async function privateChannelsReading(
+  db: Database,
+  sessionId: string,
+): Promise<{ agentId: string; channelId: string }[] | null> {
+  const [session] = await db
+    .select({
+      ownerId: sessions.ownerId,
+      parent: sessions.parentConversationId,
+      agentId: agentReleases.agentId,
+      behind: sql<boolean>`${behindPrivateChannel}`,
+    })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .where(eq(sessions.id, sessionId));
+  if (session === undefined) return null;
+  const { ownerId, parent, agentId } = session;
+  const shares = createPostgresSessionShareStore(db);
+  const behind = await shares.privateChannels(ownerId, sessionId);
+  const linked = await sessionSlackChannels(db, {
+    sessionId,
+    agentId,
+    channelId: parent === null ? null : await conversationChannelOf(db, parent),
+  });
+  const asked = new Map<string, { agentId: string; channelId: string }>();
+  const ask = (of: string, channelId: string) =>
+    asked.set(`${of}:${channelId}`, { agentId: of, channelId });
+  for (const { agentId: of, channelId, openedFromChannelId } of behind) {
+    ask(of, channelId);
+    if (openedFromChannelId !== undefined) ask(of, openedFromChannelId);
+  }
+  for (const channel of linked) {
+    if (channel === undefined) continue;
+    const { surfaceKind, channelId } = channel;
+    if (surfaceKind === "dm" || surfaceKind === "public_channel") continue;
+    if (channelId === null) return null;
+    ask(channel.agentId, channelId);
+  }
+  return session.behind && asked.size === 0 ? null : [...asked.values()];
+}
+
 /** Whether the person may still open the session: none that is put away. */
 export const stillReads = (db: Database, sessionId: SQL, userId: SQL) =>
   sessionShownToPerson(db, {
     sessionId,
     userId,
-    // What goes to a private channel is asked of Slack before it goes.
+    // Slack is asked of each as a post goes (`privateChannelsReading`).
     presentIn: () => sql`true`,
   });
 
@@ -209,13 +259,32 @@ const stepOf = () => sql`CASE
     WHERE pr.session_id = own.id AND pr.resolved_at IS NULL
       AND pr.kind = 'permission' AND pr.payload ->> 'tool' =${THREAD_POST_REQUEST_TOOL})
     THEN 'review'
-  WHEN EXISTS (SELECT 1 FROM session_posts sp WHERE sp.ask_id = a.id)
+  WHEN EXISTS (SELECT 1 FROM session_posts sp
+      JOIN slack_outbox o ON o.id = sp.awaits_slack_post
+      WHERE sp.ask_id = a.id AND o.status <> 'uncertain')
     OR ${workGoing(
       expression(sql`own.id`),
       expression(sql`(SELECT max(coalesce(lt.asked_sequence, lt.sequence))
         FROM turns lt WHERE lt.session_id = own.id)`),
     )} THEN 'working'
   ELSE 'unposted' END`;
+
+/** The receipt's word for a post held back over its person's place. */
+export const POST_HELD_BACK = {
+  not_in_channel: "post_not_in_channel",
+  channel_unconfirmed: "post_member_unconfirmed",
+} as const;
+
+/** Why the latest post of session `own` for question `a` was held back. */
+const heldBackFor = sql`(SELECT CASE r.result ->> 'reason'
+    WHEN ${POST_HELD_BACK.not_in_channel} THEN 'not_in_channel'
+    ELSE 'channel_unconfirmed' END
+  FROM receipts r
+  WHERE r.target_ref ->> 'session_id' = own.id::text
+    AND r.operation = 'call_mcp' AND r.created_at >= a.carried_out_at
+    AND r.result ->> 'reason' IN (${POST_HELD_BACK.not_in_channel},
+      ${POST_HELD_BACK.channel_unconfirmed})
+  ORDER BY r.created_at DESC LIMIT 1)`;
 
 /** The questions about people's own accounts that come up on the web. */
 export function createPostgresWebOwnAccountStore(
@@ -380,7 +449,8 @@ export function createPostgresWebOwnAccountStore(
         DELETE FROM session_posts sp
         WHERE sp.awaits_slack_post IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM slack_outbox o WHERE o.id = sp.awaits_slack_post
-            AND o.status IN ('pending', 'sending', 'sent'))`);
+            -- Slack may say later that it took one it never answered for.
+            AND o.status IN ('pending', 'sending', 'sent', 'uncertain'))`);
     },
 
     async list(workspaceId, sessionId) {
@@ -397,7 +467,8 @@ export function createPostgresWebOwnAccountStore(
             a.requester_user_id AS "userId",
             ${named(sql`a.requester_user_id`)} AS name,
             sv.name AS "serverName", ${stepOf()} AS step,
-            own.id AS "ownSessionId"
+            own.id AS "ownSessionId",
+            ${heldBackFor} AS "heldBackFor"
           ${fromAsks}
           CROSS JOIN LATERAL (SELECT ${ownSession()} AS id) own
           WHERE ${ofWeb} AND a.session_id = ${sessionId}::uuid
@@ -411,8 +482,9 @@ export function createPostgresWebOwnAccountStore(
                 AND la.turn_sequence > a.turn_sequence
                 AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork}))
           ORDER BY a.turn_sequence, a.opened_at, a.id`),
-      ).map(({ userId, name, ...one }) => ({
+      ).map(({ userId, name, heldBackFor: why, ...one }) => ({
         ...one,
+        heldBackFor: one.step === "unposted" ? why : null,
         requester: { userId, name },
       }));
       const posts = rowsOf<

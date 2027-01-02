@@ -224,6 +224,9 @@ export function createSessionOwnAccountWorkService(deps: {
               step: one.step,
               server_name: one.serverName,
               session_id: one.ownSessionId,
+              ...(one.heldBackFor !== null && {
+                held_back_for: one.heldBackFor,
+              }),
             },
           });
           continue;
