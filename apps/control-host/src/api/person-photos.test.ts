@@ -248,6 +248,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "type_name",
   ],
   "a file or a folder": [
+    "blocked_files.name",
     "files.name",
     "folder.name",
     "folders.name",

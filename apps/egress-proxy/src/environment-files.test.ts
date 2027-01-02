@@ -368,7 +368,14 @@ describe("[보안] what nothing says of is not given, and is named", () => {
     expect(await status("open/a")).toBe(200);
     expect(await status("open/not")).toBe(403);
     expect(await status("else")).toBe(403);
-    expect(received).toHaveLength(1);
+    // What is blocked goes before Werft's list; what is only not opened does not.
+    for (const path of ["open/not", "else"]) {
+      const known = { state: "listed", sha256: sha256("x") } as const;
+      list.set(`https://files.example/${path}`, known);
+    }
+    expect(await status("open/not")).toBe(403);
+    expect(await status("else")).toBe(200);
+    expect(received).toHaveLength(2);
   });
 
   test("where an allowed address leads is judged as it was", async () => {
