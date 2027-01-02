@@ -1,7 +1,4 @@
-import {
-  conversationRefusalError,
-  type ScheduledWorkRefusal,
-} from "@werft-ai/contracts";
+import type { ScheduledWorkRefusal } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
 import type { Caller } from "../access-control/index.ts";
 import {
@@ -21,7 +18,7 @@ import type {
   RoutineRequest,
   RoutineRequestRefusal,
 } from "./routine-cards.ts";
-import { scheduledWorkTool } from "./scheduled-work-definition.ts";
+import { scheduledWorkTool, TEAM_TALK } from "./scheduled-work-definition.ts";
 import {
   CHANNEL_NOT_THERE,
   COVERS_READ_SO,
@@ -32,6 +29,7 @@ import {
   type RoutinesCovered,
   routineChangesOf,
   routinePages,
+  routineRefusalError,
   type ToldRoutine,
   toldChannelNames,
   toldRoutine,
@@ -46,8 +44,8 @@ type Turn = NonNullable<Awaited<ReturnType<WorkReadStore["callingTurn"]>>>;
 type Person = { workspaceId: string; agentId: string; userId: string };
 type Offered = Awaited<ReturnType<RoutineCards["offer"]>>;
 
-const refused = (reason: ScheduledWorkRefusal) =>
-  errorResult(conversationRefusalError("scheduled_work", { reason }));
+const refused = (reason: ScheduledWorkRefusal | RoutineRequestRefusal) =>
+  errorResult(routineRefusalError(reason));
 
 /**
  * An agent's routines in a session: told to those who read it, as a
@@ -56,7 +54,7 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * and a turn no person's own message started put up none.
  */
 export function sessionRoutinesPart(deps: {
-  cards: Pick<RoutineCards, "offer">;
+  cards: Pick<RoutineCards, "offer" | "makesInTalk">;
   reads: Pick<WorkReadStore, "callingTurn" | "tellOfRoutines">;
   readers: SessionPlaceReaders;
   /** The agent's routines that have not ended. */
@@ -78,6 +76,13 @@ export function sessionRoutinesPart(deps: {
     channelId: string;
     threadTs: string;
   } | null>;
+  /** The team whose talk with the agent is open now; null for none. */
+  talkTeamOf(agent: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<string | null>;
+  /** Whether the session is a thread of that talk. */
+  inTeamTalk(sessionId: string): Promise<boolean>;
   /** The channel's name for the person, or for anyone; null when not told. */
   channelName(
     person: Omit<Person, "userId"> & { userId: string | null },
@@ -138,13 +143,19 @@ export function sessionRoutinesPart(deps: {
     // One channel's session, whose own routines everyone in it sees.
     const here =
       rest.length === 0 && first?.kind === "channel" ? first.channelId : null;
+    // Read by the managing team alone, who all read the talk it has.
+    const team =
+      audiences.length > 0 &&
+      audiences.every(({ kind }) => kind === "managing_team");
     return {
       covers: "public_channels",
       // A guest may read there, or be let in later.
       items: all.filter(
         (routine) =>
           !routine.closedToGuests &&
-          (routine.public || (here !== null && routine.channelId === here)),
+          (routine.public ||
+            (here !== null && routine.channelId === here) ||
+            (team && routine.inTeamTalk)),
       ),
       unread: false,
     };
@@ -217,6 +228,22 @@ export function sessionRoutinesPart(deps: {
     return refused(why);
   }
 
+  /** Whether one of those whose messages are in the turn may make one in the talk. */
+  async function someMakesInTalk(
+    { workspaceId, agentId, askers }: Turn,
+    call: WerftMcpCall,
+    times: Parameters<RoutineCards["makesInTalk"]>[3],
+  ): Promise<boolean> {
+    const talkTeamId = await deps.talkTeamOf({ workspaceId, agentId });
+    for (const userId of askers) {
+      const caller = deps.callerOf(workspaceId, userId, call.requestId);
+      if (await deps.cards.makesInTalk(caller, agentId, talkTeamId, times)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** The turn, where its people may have a routine made or changed at all. */
   async function turnThatMay(
     call: WerftMcpCall,
@@ -252,7 +279,7 @@ export function sessionRoutinesPart(deps: {
         }
         return offerFor(turn, call, {
           routineId: id,
-          ...routineChangesOf(args),
+          ...routineChangesOf(args, await deps.talkTeamOf(turn)),
         });
       }),
       proposeRoutineTool<WerftMcpCall>(async (args, call) => {
@@ -266,10 +293,21 @@ export function sessionRoutinesPart(deps: {
           call,
         );
         const thread = await deps.threadOf(call.sessionId);
-        const { schedule } = args;
-        if (args.channel === undefined && thread === null) {
+        const { name, instructions, schedule, results_in } = args;
+        const talkTeamId =
+          args.channel === undefined &&
+          (results_in === TEAM_TALK ||
+            (thread === null && (await deps.inTeamTalk(call.sessionId))))
+            ? await deps.talkTeamOf(turn)
+            : null;
+        if (
+          args.channel === undefined &&
+          thread === null &&
+          talkTeamId === null
+        ) {
           if (schedule.kind === "once") return jsonResult(ONE_TIME_BY.session);
           const alone = aloneThere(audiences, askers);
+          const hasApp = await deps.hasSlackApp(workspaceId, agentId);
           const told = ownWorkAnswer(
             { ...args, schedule },
             {
@@ -278,7 +316,13 @@ export function sessionRoutinesPart(deps: {
                 alone === null
                   ? null
                   : await deps.hasAssistant(workspaceId, alone),
-              hasApp: await deps.hasSlackApp(workspaceId, agentId),
+              hasApp,
+              teamTalk:
+                !hasApp &&
+                (await someMakesInTalk(turn, call, {
+                  schedule,
+                  timeZone: args.time_zone ?? own ?? "UTC",
+                })),
             },
             now(),
           );
@@ -289,6 +333,14 @@ export function sessionRoutinesPart(deps: {
         const timeZone = args.time_zone ?? own;
         if (timeZone === null) {
           return errorResult(agentError("SCHEDULE_UNCLEAR"));
+        }
+        if (talkTeamId !== null) {
+          return offerFor(turn, call, {
+            act: "make",
+            agentId,
+            words: { name, instructions, schedule, timeZone },
+            target: { talkTeamId, runTokenMax: null },
+          });
         }
         const target =
           args.channel === undefined
@@ -303,16 +355,17 @@ export function sessionRoutinesPart(deps: {
               );
         if (target === null) return errorResult(CHANNEL_NOT_THERE());
         if (target === "unavailable") return refused("unavailable");
-        const { name, instructions, results_in } = args;
         const here = target.channelId === thread?.channelId;
         return offerFor(turn, call, {
           act: "make",
           agentId,
           words: { name, instructions, schedule, timeZone },
-          bindingId: target.bindingId,
-          channelId: target.channelId,
-          threadTs: here && results_in === "thread" ? thread.threadTs : null,
-          runTokenMax: null,
+          target: {
+            bindingId: target.bindingId,
+            channelId: target.channelId,
+            threadTs: here && results_in === "thread" ? thread.threadTs : null,
+            runTokenMax: null,
+          },
         });
       }),
     ],

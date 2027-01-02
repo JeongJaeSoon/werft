@@ -49,11 +49,15 @@ export const routineCardSchema = z
     }),
     channel_id: z.string().nullable().meta({
       description:
-        "Where its results go. Null when the channel is not told to the caller.",
+        "Where its results go. Null when the channel is not told to the caller, and with `in_team_talk`.",
     }),
     channel_name: z.string().nullable(),
     in_thread: z.boolean().meta({
       description: "Its results go in one thread rather than a new one a run.",
+    }),
+    in_team_talk: z.boolean().optional().meta({
+      description:
+        "Its results go to the agent's talk with its team, each run as a thread of its own; `channel_id` is null then. Absent from a server older than the field.",
     }),
     turn_id: z.string().meta({
       description:

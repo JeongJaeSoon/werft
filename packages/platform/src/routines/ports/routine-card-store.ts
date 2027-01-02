@@ -16,12 +16,15 @@ export type RoutineCardPlace =
 /** The same without the turn: the cards of one place. */
 export type RoutineCardsOf = { sessionId: string } | { topicId: string };
 
-/** Where a routine made from a card has its results. */
-export type RoutineCardTarget = {
-  bindingId: string;
-  channelId: string;
-  threadTs: string | null;
-  runTokenMax: number | null;
+/** Where a routine made from a card has its results: a channel, or a talk. */
+export type RoutineCardTarget = { runTokenMax: number | null } & (
+  | { bindingId: string; channelId: string; threadTs: string | null }
+  | { talkTeamId: string }
+);
+
+/** What a card changes; `talkTeamId`: the results go to that team's talk. */
+export type RoutineCardChanges = Partial<RoutineWords> & {
+  talkTeamId?: string;
 };
 
 export type RoutineCard = {
@@ -40,12 +43,13 @@ export type RoutineCard = {
   /** The routine's `revision` it was read at; null on a `make`. */
   revision: number | null;
   /** What a `change` changes, or all of a `make`. */
-  changes: Partial<RoutineWords>;
+  changes: RoutineCardChanges;
   /** Only of a `make`. */
   target: RoutineCardTarget | null;
-  /** Where the results of its routine go. */
-  channelId: string;
+  /** Where the results go once it is pressed: a channel, or a team's talk. */
+  channelId: string | null;
   threadTs: string | null;
+  talkTeamId: string | null;
   /** No guest is to know of its routine. */
   closedToGuests: boolean;
   decidedByUserId: string | null;
@@ -59,7 +63,7 @@ export type RoutineCardAsk = Pick<
 > &
   (
     | { act: "make"; words: RoutineWords; target: RoutineCardTarget }
-    | { act: "change"; routine: RoutineRecord; changes: Partial<RoutineWords> }
+    | { act: "change"; routine: RoutineRecord; changes: RoutineCardChanges }
     | { act: "stop" | "run_now" | "resume"; routine: RoutineRecord }
   );
 

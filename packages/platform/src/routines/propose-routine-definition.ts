@@ -8,6 +8,7 @@ import {
   askedIn,
   routineChannel,
   routineFields,
+  TEAM_TALK,
 } from "./scheduled-work-definition.ts";
 
 const input = z.strictObject({
@@ -22,10 +23,10 @@ const input = z.strictObject({
       "An IANA name, only when the person says one: left out, their own is meant.",
     ),
   results_in: z
-    .enum(["thread", "channel"])
+    .enum(["thread", "channel", TEAM_TALK])
     .default("thread")
     .describe(
-      "Where each run's result goes: this session's Slack thread, or a new thread in its channel when the person says so.",
+      "Where each run's result goes: this session's Slack thread, or a new thread in its channel when the person says so; or a new thread in your talk with your team on the web, when they say so. In a session of that talk it goes there whatever this says.",
     ),
   channel: routineChannel
     .optional()

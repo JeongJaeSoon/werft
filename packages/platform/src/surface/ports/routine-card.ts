@@ -18,6 +18,8 @@ export type SurfaceRoutineCard = {
   /** Its results go in the card's own channel (null) or another. */
   channel_id: string | null;
   in_thread: boolean;
+  /** Its results go to the agent's talk with its team, in no channel. */
+  in_team_talk?: true;
   /** Set once pressed: by whom, where their Slack account is known. */
   done?: { by: string | null };
 };

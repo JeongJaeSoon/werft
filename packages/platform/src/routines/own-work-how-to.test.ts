@@ -16,13 +16,15 @@ const answerOf = (
     zone,
     assistant = true,
     slack = true,
+    teamTalk = false,
     language,
     now = NOW,
   }: {
     words?: string;
     zone?: string;
-    assistant?: boolean;
+    assistant?: boolean | null;
     slack?: boolean;
+    teamTalk?: boolean;
     language?: "ko" | "en" | "ja";
     now?: Date;
   } = {},
@@ -35,7 +37,7 @@ const answerOf = (
       time_zone: zone,
       language,
     },
-    { timeZone: "Asia/Seoul", assistant, hasApp: slack },
+    { timeZone: "Asia/Seoul", assistant, hasApp: slack, teamTalk },
     now,
   );
   if (told === null) throw new Error("no answer");
@@ -245,24 +247,46 @@ describe("how a person makes a task of their own in Slack", () => {
     }
   });
 
-  test.each([
-    [true, "ko", "Werft 비서에게", true],
-    [true, "en", "the Werft Assistant", true],
-    [true, "ja", "Werft アシスタントに", true],
-    [false, "ko", "에이전트 관리자에게", false],
-    [false, "en", "an agent manager", false],
-    [false, "ja", "エージェント管理者に", false],
-  ] as const)(
-    "an agent with no Slack app says what there is instead of a tab or a channel (assistant: %p, %s)",
-    (assistant, language, who, pastes) => {
+  // Each as the owner wrote it, beside the words to paste.
+  const ALONE = {
+    ko: "혼자 받으려면 아래 글에 받을 때를 덧붙여 Werft 비서에게 보내 주세요.",
+    en: "To get this just for yourself, add when you want it to the text below and send it to the Werft Assistant.",
+    ja: "自分だけで受け取るには、下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。",
+  };
+  const OR_TALK = {
+    ko: " 팀과 함께 봐도 되면 말해 주세요. 결과를 팀 대화에 올리는 루틴으로 만들겠습니다.",
+    en: " If your team may see it too, tell me and I will make a routine that posts in the team conversation.",
+    ja: "チームと一緒に見てもよければ教えてください。結果をチームの会話に投稿するルーティンを作成します。",
+  };
+  const TALK = {
+    ko: "결과를 팀 대화에 올려도 되면 말해 주세요. 루틴으로 만들겠습니다.",
+    en: "If the results may go in the team conversation, tell me and I will make a routine.",
+    ja: "結果をチームの会話に投稿してよければ教えてください。ルーティンを作成します。",
+  };
+  const NEITHER = {
+    ko: "이 에이전트의 루틴은 팀 대화에 쓸 수 있는 사람만 만들 수 있습니다. 그 사람에게 부탁해 주세요.",
+    en: "Only people who can write in the team conversation can create routines for this agent. Please ask one of them.",
+    ja: "このエージェントのルーティンを作成できるのは、チームの会話に書ける人だけです。その人に依頼してください。",
+  };
+
+  test.each(["ko", "en", "ja"] as const)(
+    "with no Slack app, they are told of the assistant and of the team's talk each only where they may: %s",
+    (language) => {
       const words = WORDS[language];
-      const answer = answerOf(
-        { kind: "daily", time: "09:00" },
-        { words, assistant, slack: false },
+      const told = (assistant: boolean | null, teamTalk: boolean) =>
+        answerOf(
+          { kind: "daily", time: "09:00" },
+          { words, assistant, teamTalk, slack: false },
+        );
+      const paste = `\n\n\`\`\`\n${words}\n\`\`\``;
+      expect(told(true, true)).toBe(
+        `${ALONE[language]}${OR_TALK[language]}${paste}`,
       );
-      expect(answer).toContain(who);
-      expect(answer).not.toMatch(/탭|Tasks tab|タブ|채널|channel|チャンネル/);
-      expect(answer.includes(`\`\`\`\n${words}\n\`\`\``)).toBe(pastes);
+      expect(told(true, false)).toBe(`${ALONE[language]}${paste}`);
+      for (const assistant of [false, null]) {
+        expect(told(assistant, true)).toBe(TALK[language]);
+        expect(told(assistant, false)).toBe(NEITHER[language]);
+      }
     },
   );
 

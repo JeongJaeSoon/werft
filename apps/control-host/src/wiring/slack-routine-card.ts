@@ -25,6 +25,7 @@ const REFUSED: Record<RoutineRequestRefusal, Pressed> = {
   running: "running",
   not_runnable: "unavailable",
   unavailable: "unavailable",
+  place_needed: "unavailable",
   // A card is not put up for these, and one already so settles as done.
   already_stopped: "over",
   already_on: "over",

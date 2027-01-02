@@ -104,6 +104,7 @@ export function agentSettingRoutes(deps: {
   routineCards: Pick<RoutineCards, "press">;
   sessions: Pick<SessionService, "getSession">;
   directMessages: Pick<DirectMessageReadService, "readTopic">;
+  teamTalk: Parameters<typeof consoleRoutineCards>[0]["teamTalk"];
   /** For the memory that a conversation's sessions wrote. */
   hiding: Pick<ConversationHidingService, "sessionsSeen">;
   deletionRecords: DeletionRecords;

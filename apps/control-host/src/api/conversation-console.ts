@@ -54,6 +54,7 @@ import {
   type SessionCatalog,
   type SessionStartChannels,
   type StoppedWaitService,
+  type TeamTalkService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -115,6 +116,7 @@ export function conversationConsoleRoutes(deps: {
   talks: {
     /** Whose one-to-one conversation it is, for what else is shown there. */
     directMessages: Pick<DirectMessageReadService, "readTopic">;
+    teamTalk: Pick<TeamTalkService, "read">;
     hiding: Pick<ConversationHidingService, "sessionsSeen">;
   };
 } {
@@ -214,7 +216,7 @@ export function conversationConsoleRoutes(deps: {
     logger: deps.logger,
   });
   return {
-    talks: { directMessages, hiding },
+    talks: { directMessages, teamTalk, hiding },
     register(router) {
       registerConversationTurnRoutes(router, turnList);
       registerConversationFollowUpRoutes(router, followUps);

@@ -9,6 +9,7 @@ import {
   type RoutineAsked,
   type RoutineCard,
   type RoutineCardAsk,
+  type RoutineCardChanges,
   RoutineCardMovedError,
   type RoutineCardStore,
   type RoutineCardTarget,
@@ -59,9 +60,10 @@ type CardRow = {
   version: number;
   before: RoutineWords | null;
   revision: number | null;
-  changes: Partial<RoutineWords>;
+  changes: RoutineCardChanges;
   target: RoutineCardTarget | null;
-  channel_id: string;
+  talk_team_id: string | null;
+  channel_id: string | null;
   thread_ts: string | null;
   closed_to_guests: boolean;
   decided_by_user_id: string | null;
@@ -86,6 +88,7 @@ const cardOf = (row: CardRow): RoutineCard => ({
   target: row.target,
   channelId: row.channel_id,
   threadTs: row.thread_ts,
+  talkTeamId: row.talk_team_id,
   closedToGuests: row.closed_to_guests,
   decidedByUserId: row.decided_by_user_id,
   decidedAt: row.decided_at === null ? null : new Date(row.decided_at),
@@ -109,6 +112,28 @@ type Post = {
   fixed_locale: UserLocale | null;
   person_locale: UserLocale | null;
 };
+
+/** Where the results go once the card is pressed. */
+function goesTo(
+  ask: RoutineCardAsk,
+  { talkTeamId }: RoutineCardChanges,
+): Pick<RoutineCard, "channelId" | "threadTs" | "talkTeamId"> {
+  const talk = (team: string) => ({
+    channelId: null,
+    threadTs: null,
+    talkTeamId: team,
+  });
+  if (talkTeamId !== undefined) return talk(talkTeamId);
+  if (ask.act !== "make") {
+    const { channelId, threadTs, talk: now } = ask.routine;
+    return now === null
+      ? { channelId, threadTs, talkTeamId: null }
+      : talk(now.teamId);
+  }
+  if ("talkTeamId" in ask.target) return talk(ask.target.talkTeamId);
+  const { channelId, threadTs } = ask.target;
+  return { channelId, threadTs, talkTeamId: null };
+}
 
 /** The Slack thread the card was asked for in; null where there is none. */
 async function postOf(tx: Database, card: RoutineCard): Promise<Post | null> {
@@ -207,6 +232,7 @@ async function post(tx: Database, card: RoutineCard): Promise<void> {
     after: surfaceWords(after),
     channel_id: card.channelId === to.channel_id ? null : card.channelId,
     in_thread: card.threadTs !== null,
+    ...(card.talkTeamId !== null && { in_team_talk: true as const }),
     ...(card.state === "done" && {
       done: { by: await presserOf(tx, card, to.installation_id) },
     }),
@@ -349,7 +375,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
           }::uuid AND subject = ${subject} AND decided_at IS NULL`,
           true,
         );
-        const changes: Partial<RoutineWords> =
+        const changes: RoutineCardChanges =
           ask.act === "make"
             ? wordsOf(ask.words)
             : ask.act === "change"
@@ -363,8 +389,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
           before: routine === null ? null : JSON.stringify(wordsOf(routine)),
           changes: JSON.stringify(changes),
           target: target === null ? null : JSON.stringify(target),
-          channelId: (target ?? (routine as RoutineRecord)).channelId,
-          threadTs: (target ?? (routine as RoutineRecord)).threadTs,
+          ...goesTo(ask, changes),
         };
         const [row] = rowsOf<CardRow>(
           open === null
@@ -372,7 +397,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
                 INSERT INTO routine_cards (id, workspace_id, agent_id, act,
                   subject, routine_id, session_id, turn_sequence, topic_id,
                   turn_id, before, revision, changes, target, channel_id,
-                  thread_ts, closed_to_guests)
+                  thread_ts, talk_team_id, closed_to_guests)
                 VALUES (${randomUUID()}::uuid, ${ask.workspaceId}::uuid,
                   ${ask.agentId}::uuid, ${ask.act}, ${subject},
                   ${routine?.id ?? null}::uuid,
@@ -383,6 +408,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
                   ${kept.before}::jsonb, ${routine?.revision ?? null}::int,
                   ${kept.changes}::jsonb, ${kept.target}::jsonb,
                   ${kept.channelId}, ${kept.threadTs},
+                  ${kept.talkTeamId}::uuid,
                   ${routine?.closedToGuests ?? false})
                 RETURNING *`)
             : await tx.execute(sql`
@@ -392,6 +418,7 @@ export function createPostgresRoutineCardStore(db: Database): RoutineCardStore {
                   changes = ${kept.changes}::jsonb,
                   target = ${kept.target}::jsonb,
                   channel_id = ${kept.channelId}, thread_ts = ${kept.threadTs},
+                  talk_team_id = ${kept.talkTeamId}::uuid,
                   turn_sequence = ${inSession ? place.turnSequence : null}::int,
                   turn_id = ${inSession ? null : place.turnId}::uuid,
                   version = version + 1

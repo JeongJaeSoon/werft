@@ -47,6 +47,7 @@ const rig = (
     changes: { name: "Evening notes" },
     target: null,
     channelId: "C0PLANS",
+    talkTeamId: null,
     threadTs: null,
     closedToGuests: over.closed ?? false,
     decidedByUserId: null,

@@ -244,6 +244,10 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "werft_rule",
     "Nothing was put up: you were told here what a package update says of vulnerable packages, and guests may read this routine. The person can write it on the agent's routines page in the Werft console.",
   ),
+  ROUTINE_PLACE_NEEDED: asksRequester(
+    "werft_rule",
+    "It was not turned on: its results went to the talk of a team that no longer manages you. Ask the person where they go from now on. For your talk with your team now, change it with `results_in` first; for a Slack channel, they choose it on its page in the Werft console.",
+  ),
   ROUTINE_NOT_RUN: told("conflict", {
     type: "cause_unknown",
     message:

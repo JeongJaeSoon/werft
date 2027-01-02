@@ -29,6 +29,7 @@ import {
 
 const id = () => crypto.randomUUID();
 const HERE = "C0HERE";
+const TEAM = id();
 const ASKER = id();
 
 const channel = (isPrivate = false): ConversationToolTurn["place"] => ({
@@ -57,6 +58,7 @@ const routine = (
   closedToGuests: more.closedToGuests ?? false,
   channelId,
   public: more.public ?? false,
+  inTeamTalk: false,
   madeBy: "Dana",
   schedule: { kind: "daily", time: "09:00" },
   timeZone: more.timeZone ?? "UTC",
@@ -103,6 +105,8 @@ function rig(
     /** The person may ask the assistant. */
     hasAssistant?: boolean;
     hasSlackApp?: boolean;
+    /** The console lets the person make a routine in the team's talk. */
+    makesInTalk?: boolean;
   } = {},
 ) {
   const seen = {
@@ -166,12 +170,15 @@ function rig(
       options.zone === undefined ? "Asia/Seoul" : options.zone,
     now: () => new Date("2026-12-26T00:00:00.000Z"),
     consoleOrigin: "https://werft.example/",
+    talkTeamOf: async () => TEAM,
     ofAssistant: async () => options.assistant ?? false,
     channelNamed: async (_turn, _caller, name) =>
       name === "#deploys" ? { bindingId: "b1", channelId: HERE } : null,
     hasAssistant: async () => options.hasAssistant ?? true,
     hasSlackApp: async () => options.hasSlackApp ?? true,
     routineCards: {
+      makesInTalk: async (_caller, _agentId, team) =>
+        team === TEAM && (options.makesInTalk ?? false),
       offer: async (_caller, request) => {
         if (options.refusal !== undefined) {
           return { outcome: "refused", reason: options.refusal };
@@ -538,6 +545,19 @@ describe("what is told", () => {
   });
 });
 
+test("[보안] the routines of the team's talk are told in it, and in no channel", async () => {
+  const work = { ...routine("In talk", HERE), channelId: null } as never;
+  const inTalk = { ...(work as ScheduledWork), inTeamTalk: true } as never;
+  const team = { kind: "team" as const, managingTeamId: TEAM };
+  for (const [place, told] of [
+    [team, ["In talk"]],
+    [channel(), []],
+  ] as const) {
+    const { list } = rig([inTalk, routine("Hidden", "C0HIDDEN")], { place });
+    expect(names(await list())).toEqual([...told]);
+  }
+});
+
 describe("who may ask", () => {
   test.each([
     [
@@ -687,10 +707,27 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
   test("an agent with no Slack app never names the Tasks tab", async () => {
     for (const hasAssistant of [true, false]) {
       const { use } = rig([], { place: DM, hasAssistant, hasSlackApp: false });
-      const { answer } = await use(MAKE);
-      expect(answer).not.toContain("탭");
-      expect(answer).toContain("Slack에 연결되어");
+      expect((await use(MAKE)).answer).not.toContain("탭");
     }
+  });
+
+  test("[보안] with no Slack app, the team's talk is offered only to one the console lets make a routine there", async () => {
+    const answerOf = async (options: Parameters<typeof rig>[1]) => {
+      const { use, seen } = rig([], {
+        place: DM,
+        hasSlackApp: false,
+        ...options,
+      });
+      const { answer } = await use(MAKE);
+      expect(seen.offered).toEqual([]);
+      return answer;
+    };
+    const offer = "결과를 팀 대화에 올리는 루틴으로 만들겠습니다";
+    expect(await answerOf({ makesInTalk: true })).toContain(offer);
+    expect(await answerOf({ makesInTalk: false })).not.toContain("팀 대화");
+    expect(
+      await answerOf({ makesInTalk: true, standing: "unlinked" }),
+    ).not.toContain("말해 주세요");
   });
 
   test("one time alone is for a task, which sets it itself; in a channel it is a routine's card", async () => {
@@ -727,9 +764,7 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
     expect(seen.offered).toMatchObject([
       {
         act: "make",
-        bindingId: "b1",
-        channelId: HERE,
-        threadTs: null,
+        target: { bindingId: "b1", channelId: HERE, threadTs: null },
         words: {
           instructions: MAKE.changes.instructions,
           timeZone: "Asia/Seoul",
@@ -761,12 +796,8 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
     expect(elsewhere.seen.offered).toEqual([]);
   });
 
-  test("in a channel, in a team's talk, and of the assistant, it is refused", async () => {
-    for (const options of [
-      {},
-      { place: { kind: "team" as const, managingTeamId: id() } },
-      { place: DM, assistant: true },
-    ]) {
+  test("in a channel, and of the assistant, it is refused", async () => {
+    for (const options of [{}, { place: DM, assistant: true }]) {
       const { use, seen } = rig([], options);
       expect((await use(MAKE)).refused).toBeDefined();
       expect(
@@ -774,6 +805,25 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
       ).toBeDefined();
       expect(seen.offered).toEqual([]);
     }
+  });
+
+  test("in the agent's talk with its team, and where they say that talk, its results go there", async () => {
+    const team = { kind: "team" as const, managingTeamId: TEAM };
+    const target = { talkTeamId: TEAM, runTokenMax: null };
+    const said = {
+      ...MAKE,
+      changes: { ...MAKE.changes, results_in: "team_talk" },
+    };
+    for (const [place, asked] of [
+      [team, MAKE],
+      [DM, said],
+    ] as const) {
+      const { use, seen } = rig([], { place, hasSlackApp: false });
+      expect(await use(asked)).toMatchObject({ state: "card_shown" });
+      expect(seen.offered).toMatchObject([{ act: "make", target }]);
+    }
+    const refused = rig([], { place: team, refusal: "no_right" });
+    expect((await refused.use(MAKE)).refused).toBe("schedule_not_theirs");
   });
 
   test("a time that never comes, and a call that says too little, make nothing", async () => {

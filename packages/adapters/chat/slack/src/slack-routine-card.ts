@@ -37,6 +37,7 @@ const COPY: Readonly<
       hereInThread: string;
       there: string;
       thereInThread: string;
+      teamTalk: string;
       tooLong: string;
       unpressed: string;
       press: Record<RoutineCardAct, string>;
@@ -55,6 +56,7 @@ const COPY: Readonly<
     hereInThread: "이 채널의 정해 둔 스레드",
     there: "{channel}에 회차마다 새 스레드",
     thereInThread: "{channel}의 정해 둔 스레드",
+    teamTalk: "팀 대화",
     tooLong:
       "작업 내용이 길어서 여기에 다 보일 수 없어요. 웹 콘솔에서 이 대화를 열어 전체를 보고 눌러 주세요",
     unpressed: "누르기 전에는 아무것도 바뀌지 않아요",
@@ -84,6 +86,7 @@ const COPY: Readonly<
     hereInThread: "このチャンネルの決まったスレッド",
     there: "{channel} に実行ごとに新しいスレッド",
     thereInThread: "{channel} の決まったスレッド",
+    teamTalk: "チームの会話",
     tooLong:
       "作業内容が長いため、ここにはすべて表示できません。Webコンソールでこの会話を開き、全文を確認してから押してください",
     unpressed: "押すまで何も変わりません",
@@ -113,6 +116,7 @@ const COPY: Readonly<
     hereInThread: "A set thread in this channel",
     there: "A new thread in {channel} each run",
     thereInThread: "A set thread in {channel}",
+    teamTalk: "the team conversation",
     tooLong:
       "The task is too long to show here in full. Open this conversation in the web console, read all of it and press there",
     unpressed: "Nothing changes until someone presses",
@@ -173,8 +177,9 @@ export function slackRoutineCardBlocks(
       ? `${label}: ${now}`
       : `${label}: ${was}\n  → ${copy.after}: ${now}`;
   };
-  const channel =
-    card.channel_id !== null && /^[A-Z0-9]+$/.test(card.channel_id)
+  const channel = card.in_team_talk
+    ? copy.teamTalk
+    : card.channel_id !== null && /^[A-Z0-9]+$/.test(card.channel_id)
       ? `<#${card.channel_id}>`
       : null;
   const place =

@@ -44,8 +44,17 @@ type Copy = {
   doItNow: string;
   noTab: { assistant: string; none: string };
   channel: string;
-  /** Of an agent no Slack app is connected to: no tab, and no channel. */
-  noSlack: { assistant: string; none: string };
+  /**
+   * Of an agent no Slack app is connected to: no tab, and no channel. Its
+   * talk with its team is offered to those alone who may write there.
+   */
+  noSlack: {
+    /** Over the words to paste. */
+    assistant: string;
+    assistantOrTalk: string;
+    talk: string;
+    none: string;
+  };
 };
 
 /** What repeats: one time alone the agent sets by itself. */
@@ -116,8 +125,11 @@ const COPY: Record<UserLocale, Copy> = {
       "팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
     noSlack: {
       assistant:
-        "저는 Slack에 연결되어 있지 않아 되풀이하는 일을 맡을 수 없어요. 아래 글에 언제 받을지를 덧붙여 Werft 비서에게 보내 주세요.",
-      none: "되풀이하는 일은 제가 Slack에 연결되어야 맡을 수 있어요. 에이전트 관리자에게 연결해 달라고 부탁하세요.",
+        "혼자 받으려면 아래 글에 받을 때를 덧붙여 Werft 비서에게 보내 주세요.",
+      assistantOrTalk:
+        "혼자 받으려면 아래 글에 받을 때를 덧붙여 Werft 비서에게 보내 주세요. 팀과 함께 봐도 되면 말해 주세요. 결과를 팀 대화에 올리는 루틴으로 만들겠습니다.",
+      talk: "결과를 팀 대화에 올려도 되면 말해 주세요. 루틴으로 만들겠습니다.",
+      none: "이 에이전트의 루틴은 팀 대화에 쓸 수 있는 사람만 만들 수 있습니다. 그 사람에게 부탁해 주세요.",
     },
   },
   en: {
@@ -157,8 +169,11 @@ const COPY: Record<UserLocale, Copy> = {
       "To share it with your team, tell me which channel to post in and I will make it a routine.",
     noSlack: {
       assistant:
-        "I am not connected to Slack, so I cannot take on work that repeats. Add when you want it to the text below and send it to the Werft Assistant.",
-      none: "I can take on work that repeats only once I am connected to Slack. Ask an agent manager to connect me.",
+        "To get this just for yourself, add when you want it to the text below and send it to the Werft Assistant.",
+      assistantOrTalk:
+        "To get this just for yourself, add when you want it to the text below and send it to the Werft Assistant. If your team may see it too, tell me and I will make a routine that posts in the team conversation.",
+      talk: "If the results may go in the team conversation, tell me and I will make a routine.",
+      none: "Only people who can write in the team conversation can create routines for this agent. Please ask one of them.",
     },
   },
   ja: {
@@ -199,8 +214,11 @@ const COPY: Record<UserLocale, Copy> = {
       "チームと一緒に見るには、どのチャンネルに投稿するかを教えてください。私がルーティンにします。",
     noSlack: {
       assistant:
-        "私はSlackに接続されていないため、繰り返す仕事は引き受けられません。下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。",
-      none: "繰り返す仕事は、私がSlackに接続されてから引き受けられます。エージェント管理者に接続を頼んでください。",
+        "自分だけで受け取るには、下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。",
+      assistantOrTalk:
+        "自分だけで受け取るには、下の文に受け取りたい日時を書き足して、Werft アシスタントに送ってください。チームと一緒に見てもよければ教えてください。結果をチームの会話に投稿するルーティンを作成します。",
+      talk: "結果をチームの会話に投稿してよければ教えてください。ルーティンを作成します。",
+      none: "このエージェントのルーティンを作成できるのは、チームの会話に書ける人だけです。その人に依頼してください。",
     },
   },
 };
@@ -336,6 +354,8 @@ export function ownWorkAnswer(
     assistant: boolean | null;
     /** Whether the agent's own Slack app is there to hold a task. */
     hasApp: boolean;
+    /** Whether the console lets them make one in the agent's talk with its team. */
+    teamTalk: boolean;
   },
   now: Date,
 ) {
@@ -348,12 +368,11 @@ export function ownWorkAnswer(
   const locale = language ?? textLanguage(instructions) ?? DEFAULT_USER_LOCALE;
   if (!person.hasApp) {
     const { noSlack } = COPY[locale];
-    return {
-      ...TOLD,
-      answer: person.assistant
-        ? `${noSlack.assistant}\n\n${toPaste(instructions)}`
-        : noSlack.none,
-    };
+    if (!person.assistant) {
+      return { ...TOLD, answer: person.teamTalk ? noSlack.talk : noSlack.none };
+    }
+    const how = person.teamTalk ? noSlack.assistantOrTalk : noSlack.assistant;
+    return { ...TOLD, answer: `${how}\n\n${toPaste(instructions)}` };
   }
   const nextDaily = nextOf({ kind: "daily", time: read.schedule.time });
   return {

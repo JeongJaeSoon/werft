@@ -29,6 +29,7 @@ import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { takeWords } from "../conversations/index.ts";
+import { createPostgresTeamTalkReadStore } from "../conversations/team-talk-reads.ts";
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentGitHubStore,
@@ -143,6 +144,7 @@ describe("a routine's card", () => {
       threads: { find: async () => "found" },
       sharingOf: async () => null,
       guestsIn: async () => "absent",
+      teamTalk: createPostgresTeamTalkReadStore(db).teamTalk,
       watchChannel: async () => "not_in_channel",
       runs: {
         placeOf: async () => ({ block: null }),
@@ -340,10 +342,12 @@ describe("a routine's card", () => {
       schedule: TEN,
       timeZone: "Asia/Seoul",
     },
-    bindingId: binding,
-    channelId: "C1",
-    threadTs: null,
-    runTokenMax: null,
+    target: {
+      bindingId: binding,
+      channelId: "C1",
+      threadTs: null,
+      runTokenMax: null,
+    },
   });
   const made = async () =>
     (
@@ -543,6 +547,34 @@ describe("a routine's card", () => {
       expect(await receipts(routine)).toEqual(before);
     },
   );
+
+  test("takes a channel's routine to the agent's talk with its team, and says so where it was asked for", async () => {
+    const routine = await routineOf();
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT managing_team_id AS id FROM agents WHERE id = $1",
+      [world.agentId],
+    );
+    const talkTeamId = rows[0]?.id as string;
+    const change = (team: string): RoutineRequest => ({
+      act: "change",
+      place: place(),
+      routineId: routine.id,
+      changes: { talkTeamId: team },
+    });
+    expect(
+      await service().offer(caller(), change(crypto.randomUUID())),
+    ).toEqual({ outcome: "refused", reason: "no_right" });
+    const { card } = await offered(change(talkTeamId));
+    expect((await posts(card))[0]?.card).toMatchObject({ in_team_talk: true });
+    expect((await now(routine)).channelId).toBe("C1");
+    expect((await press(card)).outcome).toBe("done");
+    expect(await now(routine)).toMatchObject({
+      channelId: null,
+      threadTs: null,
+      talk: { teamId: talkTeamId, byUserId: user },
+      state: "on",
+    });
+  });
 
   test("asked for again as it is pressed, does not do what it said before", async () => {
     const routine = await routineOf();

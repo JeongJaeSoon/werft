@@ -2,7 +2,11 @@ import {
   ROUTINE_CARD_ACT_VALUES,
   type RoutineCardAct,
 } from "@werft-ai/contracts";
-import type { RoutineCardTarget, RoutineWords } from "@werft-ai/platform";
+import type {
+  RoutineCardChanges,
+  RoutineCardTarget,
+  RoutineWords,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -50,9 +54,12 @@ export const routineCards = pgTable(
     version: integer().notNull().default(1),
     before: jsonb().$type<RoutineWords>(),
     revision: integer(),
-    changes: jsonb().$type<Partial<RoutineWords>>().notNull(),
+    changes: jsonb().$type<RoutineCardChanges>().notNull(),
     target: jsonb().$type<RoutineCardTarget>(),
-    channelId: text("channel_id").notNull(),
+    // Where the results go once it is pressed: a channel, or the agent's talk
+    // with a team.
+    channelId: text("channel_id"),
+    talkTeamId: uuid("talk_team_id"),
     threadTs: text("thread_ts"),
     // Its routine is one no guest is to know of.
     closedToGuests: boolean("closed_to_guests").notNull(),

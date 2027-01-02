@@ -133,11 +133,34 @@ export function wireScheduledWorkTool(
     };
   }
 
+  /**
+   * Who writes in the agent's talk with its team: on the web alone, where they
+   * are signed in. The turn ran because the talk is theirs, and what they do
+   * is judged for them again.
+   */
+  const inTeamTalk = ({
+    workspaceId,
+    place,
+    requester,
+  }: ConversationToolTurn): Awaited<ReturnType<typeof personOf>> =>
+    place.kind === "team" && requester.kind === "user"
+      ? {
+          standing: "confirmed",
+          caller: askerCaller(
+            workspaceId,
+            { userId: requester.id, auth: null },
+            crypto.randomUUID(),
+          ),
+          say: async () => {},
+          slackUserId: null,
+        }
+      : null;
+
   async function askerOf(
     turn: ConversationToolTurn,
   ): Promise<ScheduledWorkAsker | null> {
     const { workspaceId, agentId } = turn;
-    const person = await personOf(turn);
+    const person = inTeamTalk(turn) ?? (await personOf(turn));
     if (person === null) return null;
     const { slackUserId, ...asker } = person;
     const { caller } = asker;
@@ -205,6 +228,7 @@ export function wireScheduledWorkTool(
         agentDoorOf(db).assistant(workspaceId, agentId),
       channelNamed: (turn, caller, name) =>
         channelNamed(turn, caller.actor?.userId ?? null, name),
+      talkTeamOf: stored.talkTeamOf,
       hasAssistant: hasAssistantIn(db),
       hasSlackApp: hasSlackAppIn(deps.appStore),
       workOf: async ({ workspaceId, agentId }) => [

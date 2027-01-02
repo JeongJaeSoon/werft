@@ -16,8 +16,10 @@ import {
   type RoutineAsked,
   type RoutineCard,
   type RoutineCardAsk,
+  type RoutineCardChanges,
   RoutineCardMovedError,
   type RoutineCardStore,
+  type RoutineCardTarget,
   type RoutineWords,
   routineCardAfter,
 } from "./ports/routine-card-store.ts";
@@ -35,10 +37,7 @@ export type RoutineRequest = Pick<RoutineCardAsk, "place"> &
           schedule: Routine["schedule"];
           timeZone: string;
         };
-        bindingId: string;
-        channelId: string;
-        threadTs: string | null;
-        runTokenMax: number | null;
+        target: RoutineCardTarget;
       }
     | {
         act: "change";
@@ -47,6 +46,8 @@ export type RoutineRequest = Pick<RoutineCardAsk, "place"> &
           Pick<RoutineWords, "name" | "instructions"> & {
             schedule: Routine["schedule"];
             timeZone: string;
+            /** Its results go to the agent's talk with this team from then on. */
+            talkTeamId: string;
           }
         >;
       }
@@ -70,12 +71,19 @@ export type RoutineRequestRefusal =
   /** A run of it is open, or none may open now. */
   | "running"
   | "not_runnable"
+  /** It was in the talk of a team that manages the agent no more. */
+  | "place_needed"
   /** It may say what a package update does, where a guest reads it. */
   | "holds_update"
   | "unavailable";
 
-const asWritten = (schedule: RoutineSchedule) =>
+const asWritten = (schedule: RoutineSchedule | Routine["schedule"]) =>
   schedule as RoutineScheduleInput;
+
+const placeOf = (target: RoutineCardTarget) =>
+  "talkTeamId" in target
+    ? { talk_team_id: target.talkTeamId }
+    : { binding_id: target.bindingId };
 
 /** What the console refused the person with; anything else is thrown on. */
 export const routineRefusalOf = (error: unknown): RoutineRequestRefusal => {
@@ -150,9 +158,55 @@ export function createRoutineCards(deps: {
     }
     if (state === "ended") return "no_run_left";
     if (act === "stop" && state === "paused") return "already_stopped";
-    if (act === "resume" && state === "on") return "already_on";
+    if (act === "resume") {
+      if (state === "on") return "already_on";
+      if (got.routine.talk?.team === null) return "place_needed";
+    }
     return record;
   }
+
+  /**
+   * Judges where results are to go as a routine made there is. A talk that is
+   * not theirs is refused as one they may not use, there or not.
+   */
+  async function previewed(
+    caller: Caller,
+    agentId: string,
+    target: RoutineCardTarget,
+    times: {
+      schedule: RoutineSchedule | Routine["schedule"];
+      timeZone: string;
+    },
+  ) {
+    try {
+      await deps.console.preview(caller, agentId, {
+        ...placeOf(target),
+        schedule: asWritten(times.schedule),
+        time_zone: times.timeZone,
+      });
+      return null;
+    } catch (error) {
+      const reason = routineRefusalOf(error);
+      return "talkTeamId" in target && reason === "not_found"
+        ? "no_right"
+        : reason;
+    }
+  }
+
+  /** Whether the console lets the person make one in the agent's talk with its team. */
+  const makesInTalk = async (
+    caller: Caller,
+    agentId: string,
+    talkTeamId: string | null,
+    times: Parameters<typeof previewed>[3],
+  ): Promise<boolean> =>
+    talkTeamId !== null &&
+    (await previewed(
+      caller,
+      agentId,
+      { talkTeamId, runTokenMax: null },
+      times,
+    )) === null;
 
   /** Puts up what was asked for as a card; nothing else changes. */
   async function offer(
@@ -170,12 +224,9 @@ export function createRoutineCards(deps: {
     const { ownerId: workspaceId } = caller;
     try {
       if (request.act === "make") {
-        const { agentId, words, bindingId, channelId, threadTs } = request;
-        await deps.console.preview(caller, agentId, {
-          binding_id: bindingId,
-          schedule: words.schedule,
-          time_zone: words.timeZone,
-        });
+        const { agentId, words, target } = request;
+        const kept = await previewed(caller, agentId, target, words);
+        if (kept !== null) return refused(kept);
         const read = readRoutineSchedule(words.schedule, words.timeZone);
         if ("problem" in read) return refused("bad_time");
         if (await cards.holdsUpdate(place)) return refused("holds_update");
@@ -189,12 +240,7 @@ export function createRoutineCards(deps: {
             instructions: words.instructions,
             ...read,
           },
-          target: {
-            bindingId,
-            channelId,
-            threadTs,
-            runTokenMax: request.runTokenMax,
-          },
+          target,
         });
       }
       const routine = await judged(caller, request.routineId, request.act);
@@ -204,7 +250,7 @@ export function createRoutineCards(deps: {
       if (request.act !== "change") {
         return await shown({ ...card, act: request.act });
       }
-      const { instructions, schedule, timeZone } = request.changes;
+      const { instructions, schedule, timeZone, talkTeamId } = request.changes;
       const name =
         request.changes.name && normalizeSessionTitle(request.changes.name);
       const read = readRoutineSchedule(
@@ -212,7 +258,20 @@ export function createRoutineCards(deps: {
         timeZone ?? routine.timeZone,
       );
       if ("problem" in read) return refused("bad_time");
-      const changes: Partial<RoutineWords> = {
+      const moves =
+        talkTeamId !== undefined && talkTeamId !== routine.talk?.teamId;
+      if (moves) {
+        if (routine.kind !== "task") return refused("no_right");
+        const kept = await previewed(
+          caller,
+          routine.agentId,
+          { talkTeamId, runTokenMax: null },
+          read,
+        );
+        if (kept !== null) return refused(kept);
+      }
+      const changes: RoutineCardChanges = {
+        ...(moves && { talkTeamId }),
         ...(name && name !== routine.name && { name }),
         ...(instructions !== undefined &&
           instructions !== routine.instructions && { instructions }),
@@ -279,12 +338,12 @@ export function createRoutineCards(deps: {
       await service.create(caller, card.agentId, {
         idempotencyKey: `routine-card:${card.id}`,
         body: {
-          binding_id: target.bindingId,
+          ...placeOf(target),
           name: after.name,
           instructions: after.instructions,
           schedule: asWritten(after.schedule),
           time_zone: after.timeZone,
-          thread_ts: target.threadTs,
+          thread_ts: "talkTeamId" in target ? null : target.threadTs,
           run_token_max: target.runTokenMax,
           kind: "task",
           sources: null,
@@ -303,6 +362,9 @@ export function createRoutineCards(deps: {
           instructions: after.instructions,
           schedule: asWritten(after.schedule),
           time_zone: after.timeZone,
+          ...(card.changes.talkTeamId !== undefined && {
+            talk_team_id: card.changes.talkTeamId,
+          }),
           revision,
         });
         return;
@@ -377,7 +439,7 @@ export function createRoutineCards(deps: {
     return cards.refresh(card, routine);
   }
 
-  return { offer, doNow, press };
+  return { makesInTalk, offer, doNow, press };
 }
 
 export type RoutineCards = ReturnType<typeof createRoutineCards>;

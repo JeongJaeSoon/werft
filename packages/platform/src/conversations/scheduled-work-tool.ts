@@ -28,6 +28,7 @@ import {
   type RoutinesCovered,
   routineChangesOf,
   routinePages,
+  routineRefusalError,
   type ScheduledWorkArgs,
   type TalkWorkArgs,
   type ToldRoutine,
@@ -116,7 +117,7 @@ type Acted =
         | (typeof ONE_TIME_BY)["conversation"];
     }
   | { outcome: "not_made"; error: AgentError }
-  | { outcome: "refused"; reason: ScheduledWorkRefusal };
+  | { outcome: "refused"; reason: ScheduledWorkRefusal | "place_needed" };
 
 const LIST_READ_SO = [
   ROUTINES_READ_SO,
@@ -130,7 +131,7 @@ const OWN_ROUTINES_ELSEWHERE =
 const toldToMembersAlone = (work: ScheduledWork) =>
   work.kind === "routine" && work.closedToGuests;
 
-const refused = (reason: ScheduledWorkRefusal) =>
+const refused = <Reason extends ScheduledWorkRefusal>(reason: Reason) =>
   ({ outcome: "refused", reason }) as const;
 
 /**
@@ -161,7 +162,7 @@ export function createScheduledWorkTool(deps: {
   workOf(turn: ConversationToolTurn): Promise<ScheduledWork[]>;
   /** Null for a turn no person's message asked for. */
   askerOf(turn: ConversationToolTurn): Promise<ScheduledWorkAsker | null>;
-  routineCards: Pick<RoutineCards, "offer" | "doNow">;
+  routineCards: Pick<RoutineCards, "offer" | "doNow" | "makesInTalk">;
   /** The channel's name for whoever the turn answers; null when not told. */
   channelName(
     turn: ConversationToolTurn,
@@ -172,6 +173,11 @@ export function createScheduledWorkTool(deps: {
   consoleOrigin: string | null;
   /** Whether the turn is of the assistant, whose routines are its person's own. */
   ofAssistant(turn: ConversationToolTurn): Promise<boolean>;
+  /** The team whose talk with the agent is open now; null for none. */
+  talkTeamOf(agent: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<string | null>;
   /** The channel by the name the person gave, if it may be told to them. */
   channelNamed(
     turn: ConversationToolTurn,
@@ -213,7 +219,9 @@ export function createScheduledWorkTool(deps: {
     if (place.kind === "team") {
       return {
         covers: "public_channels",
-        items: all.filter((work) => work.public),
+        items: all.filter(
+          (work) => work.public || (work.kind === "routine" && work.inTeamTalk),
+        ),
       };
     }
     if (place.kind === "dm") {
@@ -367,7 +375,7 @@ export function createScheduledWorkTool(deps: {
     const offered = await deps.routineCards.offer(caller, {
       place,
       routineId: work.id,
-      ...routineChangesOf(args),
+      ...routineChangesOf(args, await deps.talkTeamOf(turn)),
     });
     return offered.outcome === "refused"
       ? offered
@@ -375,34 +383,49 @@ export function createScheduledWorkTool(deps: {
   }
 
   /**
-   * New work at a set time, asked for in a one-to-one talk. Results for the
-   * person alone are a task they make in Slack, never a routine of the
-   * agent's; in a channel they are a routine's, whose card goes up here.
+   * New work at a set time, asked for in a talk with the agent. Results for
+   * the person alone are a task they make in Slack, never a routine of the
+   * agent's; in a channel, or the agent's talk with its team, they are a
+   * routine's, whose card goes up here. Asked for in that talk, they go there.
    */
   async function make(
     turn: ConversationToolTurn,
     asker: ScheduledWorkAsker,
-    { routine, channel }: Extract<TalkWorkArgs, { action: "make" }>,
+    { routine, channel, teamTalk }: Extract<TalkWorkArgs, { action: "make" }>,
   ): Promise<Acted> {
     const { workspaceId, agentId, topicId, turnId, place } = turn;
-    if (place.kind !== "dm" || (await deps.ofAssistant(turn))) {
+    if (place.kind === "channel" || (await deps.ofAssistant(turn))) {
       return refused("tool_not_allowed");
     }
     const { caller } = asker;
     const own = await deps.timeZoneOf(turn);
-    if (channel === undefined) {
+    const talkTeamId =
+      channel === undefined && (teamTalk || place.kind === "team")
+        ? await deps.talkTeamOf(turn)
+        : null;
+    if (channel === undefined && talkTeamId === null) {
       const { schedule } = routine;
       if (schedule.kind === "once") {
         return { outcome: "to_do_themselves", told: ONE_TIME_BY.conversation };
       }
       const userId = caller?.actor?.userId ?? null;
+      const hasApp = await deps.hasSlackApp(workspaceId, agentId);
       const told = ownWorkAnswer(
         { ...routine, schedule },
         {
           timeZone: own,
           assistant:
             userId !== null && (await deps.hasAssistant(workspaceId, userId)),
-          hasApp: await deps.hasSlackApp(workspaceId, agentId),
+          hasApp,
+          teamTalk:
+            !hasApp &&
+            caller !== null &&
+            (await deps.routineCards.makesInTalk(
+              caller,
+              agentId,
+              await deps.talkTeamOf(turn),
+              { schedule, timeZone: routine.time_zone ?? own ?? "UTC" },
+            )),
         },
         now(),
       );
@@ -415,20 +438,27 @@ export function createScheduledWorkTool(deps: {
     if (timeZone === null) {
       return { outcome: "not_made", error: agentError("SCHEDULE_UNCLEAR") };
     }
-    const target = await deps.channelNamed(turn, caller, channel);
+    const named =
+      channel === undefined
+        ? null
+        : await deps.channelNamed(turn, caller, channel);
+    if (named === "unavailable") return refused("unavailable");
+    const target =
+      named !== null
+        ? { ...named, threadTs: null }
+        : talkTeamId !== null
+          ? { talkTeamId }
+          : null;
     if (target === null) {
       return { outcome: "not_made", error: CHANNEL_NOT_THERE() };
     }
-    if (target === "unavailable") return refused("unavailable");
     const { name, instructions, schedule } = routine;
     const offered = await deps.routineCards.offer(caller, {
       act: "make",
       place: { topicId, turnId },
       agentId,
       words: { name, instructions, schedule, timeZone },
-      ...target,
-      threadTs: null,
-      runTokenMax: null,
+      target: { ...target, runTokenMax: null },
     });
     return offered.outcome === "refused"
       ? offered
@@ -503,10 +533,11 @@ export function createScheduledWorkTool(deps: {
           case "not_holder":
           case "refused":
             return errorResult(
-              conversationRefusalError("scheduled_work", {
-                reason:
-                  acted.outcome === "refused" ? acted.reason : "turn_not_held",
-              }),
+              acted.outcome === "refused"
+                ? routineRefusalError(acted.reason)
+                : conversationRefusalError("scheduled_work", {
+                    reason: "turn_not_held",
+                  }),
             );
         }
       },
@@ -545,8 +576,11 @@ export function createScheduledWorkTool(deps: {
         case "to_do_themselves":
         case "not_made":
           throw new Error("A runtime from before it asks for no such thing");
-        case "listed":
         case "refused":
+          return refused(
+            acted.reason === "place_needed" ? "not_runnable" : acted.reason,
+          );
+        case "listed":
           return acted;
         default:
           return { outcome: acted.outcome };

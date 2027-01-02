@@ -14,7 +14,7 @@ import {
   type ToldRoutine,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { channelKindOf } from "../access-control/index.ts";
+import { channelKindOf, teamTalkOpen } from "../access-control/index.ts";
 import { leftForLaterTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -62,8 +62,9 @@ export function createPostgresScheduledWork(db: Database) {
         time_zone: string;
         next_run_at: Date | string | null;
         paused: boolean;
-        channel_id: string;
+        channel_id: string | null;
         channel_kind: string | null;
+        in_talk: boolean;
         made_by: string | null;
         running: boolean;
         last_at: Date | string | null;
@@ -76,8 +77,10 @@ export function createPostgresScheduledWork(db: Database) {
         turn_answered: boolean | null;
       }>(
         await db.execute(sql`
-          SELECT r.id, r.name, r.schedule, r.time_zone, r.next_run_at,
+          SELECT r.id, r.name, r.schedule, r.time_zone,
+            coalesce(r.next_run_at, r.talk_next_run_at) AS next_run_at,
             r.told_updates IS NOT NULL AS closed, r.state = 'paused' AS paused, r.channel_id,
+            r.talk_team_id IS NOT NULL AS in_talk,
             b.surface_kind AS channel_kind, u.display_name AS made_by,
             EXISTS (SELECT 1 FROM routine_runs o
               WHERE o.routine_id = r.id AND o.state = 'open') AS running,
@@ -149,8 +152,37 @@ export function createPostgresScheduledWork(db: Database) {
               },
         channelId: row.channel_id,
         public: row.channel_kind === "public_channel",
+        inTeamTalk: row.in_talk,
         madeBy: row.made_by,
       }));
+    },
+
+    /** The team whose talk with the agent is open now; null for none. */
+    async talkTeamOf(agent: {
+      workspaceId: string;
+      agentId: string;
+    }): Promise<string | null> {
+      const [row] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT managing_team_id AS id FROM agents
+          WHERE workspace_id = ${agent.workspaceId}::uuid
+            AND id = ${agent.agentId}::uuid AND deleted_at IS NULL
+            AND kind <> 'assistant' AND managing_team_id IS NOT NULL`),
+      );
+      return row?.id ?? null;
+    },
+
+    /** Whether the session is a thread of the agent's talk with its team now. */
+    async inTeamTalk(sessionId: string): Promise<boolean> {
+      return (
+        rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM conversation_topics tp
+            JOIN conversations c ON c.id = tp.conversation_id
+            WHERE tp.session_id = ${sessionId}::uuid AND c.kind = 'team'
+              AND ${teamTalkOpen(sql`c`)}`),
+        ).length > 0
+      );
     },
 
     /** The channel thread the session answers in; null for none in a channel. */

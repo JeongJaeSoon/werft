@@ -84,6 +84,8 @@ export function saidWorkParts(
           privateChannels,
         ),
       threadOf: stored.threadOf,
+      talkTeamOf: stored.talkTeamOf,
+      inTeamTalk: stored.inTeamTalk,
       channelName: async ({ workspaceId, agentId, userId }, channelId) =>
         (
           await deps.startChannels.named({

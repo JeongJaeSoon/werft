@@ -52,11 +52,10 @@ export function createRoutineCardViews(deps: {
     caller: Caller,
     card: RoutineCard,
   ): Promise<RoutineCardView> => {
-    const channel = await deps.channelNamed(
-      caller,
-      card.agentId,
-      card.channelId,
-    );
+    const channel =
+      card.channelId === null
+        ? null
+        : await deps.channelNamed(caller, card.agentId, card.channelId);
     return {
       id: card.id,
       agent_id: card.agentId,
@@ -69,6 +68,7 @@ export function createRoutineCardViews(deps: {
       channel_id: channel === null ? null : card.channelId,
       channel_name: channel?.name ?? null,
       in_thread: card.threadTs !== null,
+      in_team_talk: card.talkTeamId !== null,
       turn_id:
         "sessionId" in card.place
           ? String(card.place.turnSequence)

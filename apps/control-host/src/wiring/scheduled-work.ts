@@ -15,6 +15,7 @@ import {
   createPostgresRoutineStore,
   createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamTalkReadStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -164,12 +165,14 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
             switchesOf: createPostgresSharedChannelReader(db).switchesOf,
           }),
     guestsIn: deps.guestsIn ?? (async () => "unknown"),
+    teamTalk: createPostgresTeamTalkReadStore(db).teamTalk,
     // Only making a routine and running one now ask these, and neither is
     // done here.
     threads: { find: async () => "unavailable" },
     watchChannel: async () => "not_in_channel",
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
+      talkPlaceOf: async () => ({ block: "place_unreachable" }),
       watched: async () => ({ unreadable: [] }),
       packageUpdates: async () => ({ block: "unchanged" }),
     },

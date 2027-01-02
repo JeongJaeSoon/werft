@@ -26,6 +26,7 @@ const routine = (
   closedToGuests: false,
   channelId,
   public: open,
+  inTeamTalk: false,
   madeBy: "Dana",
   schedule: { kind: "daily", time: "09:00" },
   timeZone: "Asia/Seoul",
@@ -37,6 +38,13 @@ const routine = (
 const here = routine("Here", HERE);
 const open = routine("Public", "C0OPEN", true);
 const hidden = routine("Hidden", "C0HIDDEN");
+
+const inTalk: ToldRoutine = {
+  ...routine("In talk", HERE),
+  channelId: null,
+  inTeamTalk: true,
+};
+const TEAM = id();
 
 const DRAFT = {
   name: "Weekly check",
@@ -55,7 +63,11 @@ function rig(
     unread?: boolean;
     kept?: boolean;
     thread?: boolean;
+    /** The session is a thread of the agent's talk with its team. */
+    teamTalk?: boolean;
     slackApp?: boolean;
+    /** Whom the console lets make one in the team's talk. */
+    makesInTalk?: string[];
     zone?: string | null;
     routines?: ToldRoutine[];
     /** Why the console refuses each of them; may do it when absent. */
@@ -70,6 +82,9 @@ function rig(
   const call = { sessionId: id(), attemptId: "att_1", requestId: "r1" };
   const { tools = [] } = sessionRoutinesPart({
     cards: {
+      makesInTalk: async ({ actor }, _agentId, team) =>
+        team === TEAM &&
+        (options.makesInTalk ?? []).includes(actor?.userId ?? ""),
       offer: async (caller, request) => {
         const by = caller.actor?.userId ?? "";
         const reason = options.refusals?.[by];
@@ -112,6 +127,8 @@ function rig(
       (options.thread ?? true)
         ? { bindingId: "b1", channelId: HERE, threadTs: "1.2" }
         : null,
+    talkTeamOf: async () => TEAM,
+    inTeamTalk: async () => options.teamTalk ?? false,
     channelName: async (_person, channelId) =>
       channelId === HERE ? "deploys" : null,
     timeZoneOf: async () =>
@@ -236,6 +253,20 @@ describe("the routines a session is told of", () => {
   });
 });
 
+test("[보안] a routine of the team's talk is told where that team alone reads, and nowhere others do", async () => {
+  const team = { kind: "managing_team" } as MemoryAudience;
+  const told = async (audiences: MemoryAudience[]) => {
+    const { use } = rig({ audiences, routines: [inTalk, hidden] });
+    const { routines } = (await use("scheduled_work", { action: "list" })) as {
+      routines: { name: string; in_team_talk?: boolean }[];
+    };
+    return routines.map(({ name, in_team_talk }) => [name, in_team_talk]);
+  };
+  expect(await told([team])).toEqual([["In talk", true]]);
+  expect(await told([team, person(ben)])).toEqual([]);
+  expect(await told([inChannel("channel")])).toEqual([]);
+});
+
 describe("[보안] a change asked for in a session", () => {
   test.each(CHANGES)(
     "%s %p is a card, and nothing else",
@@ -300,8 +331,16 @@ describe("a routine drafted in a session", () => {
       time_zone: "Asia/Tokyo",
     });
     expect(offered.map(({ request }) => request)).toMatchObject([
-      { act: "make", threadTs: "1.2", words: { timeZone: "Asia/Seoul" } },
-      { act: "make", threadTs: null, words: { timeZone: "Asia/Tokyo" } },
+      {
+        act: "make",
+        target: { threadTs: "1.2" },
+        words: { timeZone: "Asia/Seoul" },
+      },
+      {
+        act: "make",
+        target: { threadTs: null },
+        words: { timeZone: "Asia/Tokyo" },
+      },
     ]);
   });
 
@@ -343,6 +382,24 @@ describe("a routine drafted in a session", () => {
     }
   });
 
+  test("[보안] with no Slack app, the team's talk is offered where one who asked may make a routine there", async () => {
+    const answer = async (makesInTalk: string[], askers = [ada]) => {
+      const { use } = rig({
+        thread: false,
+        slackApp: false,
+        audiences: [person(ada), person(ben)],
+        askers,
+        makesInTalk,
+      });
+      const asked = { ...DRAFT, language: "ko" };
+      return String((await use("propose_routine", asked)).answer);
+    };
+    const offer = "결과를 팀 대화에 올려도 되면 말해 주세요.";
+    expect(await answer([ada])).toStartWith(offer);
+    expect(await answer([ben], [ada, ben])).toStartWith(offer);
+    expect(await answer([ben])).not.toContain("말해 주세요");
+  });
+
   test("one time alone is set in the session itself, and is no routine", async () => {
     const schedule = { kind: "once", date: "2027-01-05", time: "09:00" };
     const { use, offered } = rig({ thread: false });
@@ -357,14 +414,13 @@ describe("a routine drafted in a session", () => {
       const { use, offered } = rig({ thread });
       await use("propose_routine", { ...DRAFT, channel: "#releases" });
       expect(offered.map(({ request }) => request)).toMatchObject([
-        { bindingId: "b2", channelId: "C0OPEN", threadTs: null },
+        { target: { bindingId: "b2", channelId: "C0OPEN", threadTs: null } },
       ]);
     }
     const { use, offered } = rig();
     await use("propose_routine", { ...DRAFT, channel: "#deploys" });
     expect(offered[0]?.request).toMatchObject({
-      channelId: HERE,
-      threadTs: "1.2",
+      target: { channelId: HERE, threadTs: "1.2" },
     });
     // Slack does not answer: not that there is no such channel.
     expect(
@@ -382,6 +438,28 @@ describe("a routine drafted in a session", () => {
     };
     expect(await asked()).toEqual([ada]);
     expect(await asked([inChannel("channel")])).toEqual([null]);
+  });
+
+  test("goes to the agent's talk with its team when they say so, and unasked where that is where they said it", async () => {
+    const target = { talkTeamId: TEAM, runTokenMax: null };
+    const said = { ...DRAFT, results_in: "team_talk" };
+    for (const [options, draft] of [
+      [{}, said],
+      [{ thread: false }, said],
+      [{ thread: false, teamTalk: true, slackApp: false }, DRAFT],
+    ] as const) {
+      const { use, offered } = rig(options);
+      await use("propose_routine", draft);
+      expect(offered.map(({ request }) => request)).toMatchObject([
+        { act: "make", target },
+      ]);
+    }
+    // A channel they name goes before where they said it.
+    const { use, offered } = rig({ thread: false, teamTalk: true });
+    await use("propose_routine", { ...DRAFT, channel: "#releases" });
+    expect(offered.map(({ request }) => request)).toMatchObject([
+      { target: { channelId: "C0OPEN" } },
+    ]);
   });
 
   test("is none where there is no zone to run it on", async () => {
