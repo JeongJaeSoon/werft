@@ -4311,6 +4311,7 @@ type ComposeService = {
   environment?: Record<string, string>;
   healthcheck?: { test?: string[] };
   labels?: Record<string, string>;
+  networks?: string[];
   pid?: string;
   ports?: (string | { host_ip?: string })[];
   restart?: string;

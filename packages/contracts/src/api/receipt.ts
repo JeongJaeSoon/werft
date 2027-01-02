@@ -328,6 +328,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // Whether audit reads leave out what people wrote in Slack; the result
   // holds the value before and after.
   "set_audit_slack_text",
+  // How long a workspace keeps its sessions' outputs; the result holds the
+  // days before and after, null for no end, and how many ends a null took off.
+  "set_output_retention",
   "rejudge_session",
   "review_achievement",
   // User variables (E-41). Names, kinds and versions only: a value is never

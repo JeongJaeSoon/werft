@@ -75,6 +75,7 @@
 | `github_setup_skipped` | 지금 상태 |  | `workspaces.settings` | `workspace.manage` | `now` | `set_github_setup_skipped` | × `state` |
 | `audit_retention_days` | 숫자 | 30 day ~ 3650 day | `workspaces.settings` | `audit_retention.manage` | `now` | `set_audit_retention` | ○ |
 | `audit_slack_text_hidden` | 켜고 끄기 |  | `workspaces.settings` | `audit_slack_text.manage` | `now` | `set_audit_slack_text` | ○ |
+| `output_retention_days` | 숫자 | 7 day, 30 day, 90 day, 비움 | `workspaces.settings` | `session_cleanup.manage` | `now` | `set_output_retention` | ○ |
 | `achievement_judge` | 묶음 | `connection_id`: 200자까지<br>`threshold`: 0 ratio ~ 1 ratio<br>`on_evidence`: 켜고 끄기<br>`every_n_turns`: 5 turn ~ 100 turn, 비움<br>`on_idle`: 켜고 끄기<br>`transcript`: `none`, `recent`<br>`daily_budget_usd`: 0 usd부터<br>`max_per_session`: 1 times부터 | `workspaces.settings` | `achievement_rule.manage` | `next_run` | `set_achievement_judge` | ○ |
 | `kill_switch` | 지금 상태 |  | `workspaces.settings` | `workspace.emergency_stop` | `now` | `emergency_stop_workspace` | × `state` |
 | `slack_guest_enabled` | 켜고 끄기 |  | `workspaces.settings` | `workspace.manage` | `now` | 없음 | × `retired` |

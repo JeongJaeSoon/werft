@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { createPostgresAuditRetention } from "./authz-decisions.ts";
 import { createPostgresLoginSettingsStore } from "./login-settings.ts";
+import { createPostgresOutputRetentionSetting } from "./output-retention.ts";
 import { requestAuditOf } from "./request-audit.ts";
 import {
   createPostgresAuditSlackTextSetting,
@@ -153,6 +154,15 @@ export const workspaceSettingsSection: SettingValueSection<Database> = {
         written(
           await createPostgresAuditSlackTextSetting(tx).setAuditSlackTextHidden(
             { ...by, hidden: after.audit_slack_text_hidden },
+          ),
+        ),
+      );
+    }
+    if (any("output_retention_days")) {
+      receipts.push(
+        written(
+          await createPostgresOutputRetentionSetting(tx).setOutputRetentionDays(
+            { ...by, days: after.output_retention_days },
           ),
         ),
       );

@@ -203,7 +203,9 @@ describe("the page", () => {
     ).toEqual(["시간과 비용", "보관과 삭제", "설치된 프로그램", "고급"]);
     for (const { id, rows } of LIMITS) {
       const section = document.getElementById(id) as HTMLElement;
-      const limits = rows.filter(isLimit);
+      const limits = rows.filter(
+        (row) => isLimit(row) || row === "output_retention_days",
+      );
       const controls = [
         ...within(section).queryAllByRole("button", { name: / 변경$/ }),
         ...within(section).queryAllByRole("switch"),
@@ -1347,6 +1349,113 @@ describe("what a field takes is what the server takes", () => {
     );
     for (const text of ["", "-1", "1e3", "0x10", "1,000"])
       expect(savedValue(seconds, { text, unit: "sec" })).toBe(null);
+  });
+});
+
+describe("how long output files are kept", () => {
+  const TITLE = "결과물 보존 기간";
+  const LOST = "기간이 지나 삭제된 파일은 되살릴 수 없습니다.";
+  const NEW =
+    "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.";
+  const SAVE = `/v1/workspaces/${me().workspace?.id}/output-retention`;
+  const button = () =>
+    screen.findByRole("button", {
+      name: `${TITLE} 변경`,
+    }) as Promise<HTMLButtonElement>;
+
+  /** A server that keeps the period, as the primary owner sees it. */
+  function kept(start: number | null | undefined) {
+    let days = start;
+    const sent: unknown[] = [];
+    open(DEFAULTS, {
+      "GET /v1/auth/me": () => {
+        const self = me();
+        if (!self.workspace) throw new Error("no workspace");
+        return json(200, {
+          ...self,
+          workspace: {
+            ...self.workspace,
+            settings: {
+              ...self.workspace.settings,
+              output_retention_days: days,
+            },
+          },
+        });
+      },
+      [`POST ${SAVE}`]: async (request) => {
+        const body = (await request.json()) as {
+          output_retention_days: number | null;
+        };
+        sent.push(body);
+        days = body.output_retention_days;
+        return json(200, { ...body, receipt_id: RECEIPT });
+      },
+    });
+    return sent;
+  }
+  const openPeriods = async (user: User) => {
+    await user.click(await button());
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    return {
+      dialog,
+      choice: within(dialog).getByLabelText(TITLE) as HTMLSelectElement,
+    };
+  };
+
+  test("the primary owner reads what a period does before saving it", async () => {
+    const sent = kept(null);
+    const user = await setupUser();
+    expect(
+      (await button()).closest("li")?.previousElementSibling?.id ?? null,
+    ).toBe("session_cleanup_after_days");
+    const { dialog, choice } = await openPeriods(user);
+    expect([...choice.options].map(({ text }) => text)).toEqual([
+      "삭제하지 않음",
+      "7일",
+      "30일",
+      "90일",
+    ]);
+    await user.selectOptions(choice, "30");
+    expect(described(choice)).toContain(LOST);
+    expect(described(choice)).toContain(NEW);
+    expect(sent).toEqual([]);
+    await save(user, dialog);
+    await closed();
+    expect(sent).toEqual([{ output_retention_days: 30 }]);
+    await waitFor(() =>
+      expect(
+        document.getElementById("output_retention_days")?.textContent,
+      ).toContain("30일"),
+    );
+  });
+
+  test("going back to keeping them says every scheduled deletion is canceled", async () => {
+    const sent = kept(7);
+    const user = await setupUser();
+    const { dialog, choice } = await openPeriods(user);
+    expect(described(choice)).not.toContain("취소");
+    await user.selectOptions(choice, "never");
+    expect(described(choice)).toContain(
+      "이미 정해진 삭제 예정도 모두 취소됩니다.",
+    );
+    await save(user, dialog);
+    await closed();
+    expect(sent).toEqual([{ output_retention_days: null }]);
+  });
+
+  test("[보안] another owner finds it locked, with who may change it", async () => {
+    open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
+    const change = await button();
+    expect(change.disabled).toBe(true);
+    expect(described(change)).toContain("프라이머리 오너만 바꿀 수 있습니다");
+  });
+
+  test("an API older than the setting gets no row for it", async () => {
+    kept(undefined);
+    await changeButton("session_cleanup_after_days");
+    expect(document.getElementById("output_retention_days") === null).toBe(
+      true,
+    );
   });
 });
 

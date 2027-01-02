@@ -324,8 +324,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // How people sign in: login providers, closing password sign-in and the
   // emergency login. The primary owner's alone.
   "login_method.manage",
-  // Turning on the cleanup of unused sessions and its period: it deletes what
-  // an audit would read, so it is the primary owner's alone.
+  // The periods after which unused sessions and sessions' outputs are deleted:
+  // what an audit would read goes with them, so it is the primary owner's alone.
   "session_cleanup.manage",
   // Hand the primary owner role to another owner: its holder alone.
   "primary_owner.transfer",

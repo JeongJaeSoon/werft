@@ -151,6 +151,7 @@ export const EXAMPLE_WORKSPACE = {
     daily_cost_limit_usd: null,
     idle_pause_minutes: 30,
     audit_retention_days: 90,
+    output_retention_days: null,
     slack_guest_enabled: false,
     web_fetch_preflight: false,
     audit_slack_text_hidden: false,

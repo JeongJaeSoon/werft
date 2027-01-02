@@ -73,7 +73,11 @@ function useSettingValueText() {
       return t(value === true ? "limits.switch.on" : "limits.switch.off");
     if (rule.kind === "number")
       return value === null
-        ? t("credentialLifetimes.noMaximum")
+        ? t(
+            id === "output_retention_days"
+              ? "setting.output_retention_days.never"
+              : "credentialLifetimes.noMaximum",
+          )
         : numberText(rule as NumberValue, value as number);
     return otherText(t, id, value);
   };

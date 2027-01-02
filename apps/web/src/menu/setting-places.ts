@@ -119,7 +119,10 @@ const PLACES = {
           "session_cost_limit_usd",
           "session_token_limit",
         ]),
-        section("keep", "limits.section.keep", ["session_cleanup_after_days"]),
+        section("keep", "limits.section.keep", [
+          "session_cleanup_after_days",
+          "output_retention_days",
+        ]),
       ],
       advanced: [
         section("retry", "limits.group.retry", [
@@ -280,6 +283,7 @@ const OWN_PERMISSION: Partial<Record<SettingId, AuthorizationAction>> = {
   permission_policy: "member.manage",
   password_login: "login_method.manage",
   session_cleanup_after_days: "session_cleanup.manage",
+  output_retention_days: "session_cleanup.manage",
   slack_events_address: "installation.settings.manage",
   github_webhook_address: "installation.settings.manage",
   web_session_max_days: "installation.settings.manage",

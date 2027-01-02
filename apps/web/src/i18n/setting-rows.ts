@@ -200,6 +200,16 @@ export const settingRowsKo = {
   "setting.session_cleanup_after_days.zero": "삭제하지 않음",
   "setting.session_cleanup_after_days.refused":
     "정리가 아무 세션도 알리거나 숨기지 않습니다.",
+  "setting.output_retention_days.name": "결과물 보존 기간",
+  "setting.output_retention_days.hint":
+    "기간이 지나면 버전째 삭제되어 내려받을 수 없습니다. 세션의 작업 파일과 Slack에 이미 올린 파일은 남습니다.",
+  "setting.output_retention_days.never": "삭제하지 않음",
+  "setting.output_retention_days.lost":
+    "기간이 지나 삭제된 파일은 되살릴 수 없습니다.",
+  "setting.output_retention_days.new":
+    "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.",
+  "setting.output_retention_days.off":
+    "이미 정해진 삭제 예정도 모두 취소됩니다. 나중에 기간을 다시 골라도 그 결과물에는 적용되지 않습니다.",
   "setting.slack_close_links.name": "종료된 세션의 Slack 연결 해제",
   "setting.slack_close_links.hint":
     "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
@@ -447,6 +457,16 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.zero": "Not deleted",
   "setting.session_cleanup_after_days.refused":
     "the cleanup neither announces nor hides any session.",
+  "setting.output_retention_days.name": "How long output files are kept",
+  "setting.output_retention_days.hint":
+    "After this long, every version is deleted and can no longer be downloaded. The session's working files and files already posted to Slack stay.",
+  "setting.output_retention_days.never": "Not deleted",
+  "setting.output_retention_days.lost":
+    "Files deleted after this period cannot be recovered.",
+  "setting.output_retention_days.new":
+    "A change applies to output files collected from now on. It does not apply to those already collected.",
+  "setting.output_retention_days.off":
+    "Deletions already scheduled are all canceled. Choosing a period again later does not apply to those files.",
   "setting.slack_close_links.name": "Unlink ended sessions from Slack",
   "setting.slack_close_links.hint":
     "Calling again in the thread starts a new session.",
@@ -694,6 +714,16 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.zero": "削除しない",
   "setting.session_cleanup_after_days.refused":
     "整理はどのセッションもお知らせせず、非表示にもしません。",
+  "setting.output_retention_days.name": "成果物の保存期間",
+  "setting.output_retention_days.hint":
+    "期間が過ぎるとすべてのバージョンが削除され、ダウンロードできなくなります。セッションの作業ファイルと、Slack に投稿済みのファイルは残ります。",
+  "setting.output_retention_days.never": "削除しない",
+  "setting.output_retention_days.lost":
+    "期間が過ぎて削除されたファイルは復元できません。",
+  "setting.output_retention_days.new":
+    "変更は、これから集まる成果物に適用されます。すでに集まっている成果物には適用されません。",
+  "setting.output_retention_days.off":
+    "すでに決まっている削除の予定もすべて取り消されます。あとで期間を選び直しても、その成果物には適用されません。",
   "setting.slack_close_links.name": "終了したセッションの Slack 連携を解除",
   "setting.slack_close_links.hint":
     "そのスレッドで再び呼ぶと新しいセッションになります。",
