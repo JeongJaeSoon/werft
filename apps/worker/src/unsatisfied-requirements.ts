@@ -56,6 +56,10 @@ function takesSemver(version: string, range: string): boolean {
 
 const LETTER = /[a-z]/i;
 
+/** As Ruby, Python and, for what follows a `-`, npm, Go and cargo name one. */
+export const isPrerelease = (version: string): boolean =>
+  LETTER.test(version.replace(/^v|\+.*$/g, ""));
+
 /** Ruby's and Python's comparisons, which read alike but for `~>` and `~=`. */
 function takes(named: string, range: string): boolean {
   // A gem built for one platform has it after the version.
@@ -68,7 +72,7 @@ function takes(named: string, range: string): boolean {
     if (wanted.endsWith(".*")) {
       return startsWith(version, wanted.slice(0, -2)) === (op !== "!=");
     }
-    const order = compare(version, wanted);
+    const order = compareVersions(version, wanted);
     switch (op) {
       case "=":
       case "==":
@@ -98,10 +102,10 @@ const parts = (version: string) => version.split(".");
 const startsWith = (version: string, prefix: string) =>
   prefix === "" ||
   parts(prefix).every(
-    (part, at) => compare(parts(version)[at] ?? "0", part) === 0,
+    (part, at) => compareVersions(parts(version)[at] ?? "0", part) === 0,
   );
 
-function compare(a: string, b: string): number {
+export function compareVersions(a: string, b: string): number {
   const [left, right] = [parts(a), parts(b)];
   for (let at = 0; at < Math.max(left.length, right.length); at++) {
     const order = (left[at] ?? "0").localeCompare(right[at] ?? "0", "en", {

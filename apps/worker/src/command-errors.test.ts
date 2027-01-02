@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ToldError } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
-import { commandErrors, STOPPED_LINE } from "./command-errors.ts";
+import { commandErrors, STOPPED_LINE, WAITING_LINE } from "./command-errors.ts";
 
 const told = (address: string, ...names: string[]): ToldError => ({
   error: agentError("ADDRESS_NOT_ALLOWED", { fill: { host: address } }),
@@ -78,7 +78,8 @@ describe("what goes under a command's result", () => {
       names: ["demo-pkg", version],
     });
     const first = waiting("2.0.1", "2027-01-05T00:00:00.000Z");
-    const errors = [waiting("2.1.0", "2027-01-07T00:00:00.000Z"), first];
+    const highest = waiting("2.1.0", "2027-01-07T00:00:00.000Z");
+    const errors = [highest, first];
 
     test.each([
       pip("<3,>=2"),
@@ -170,8 +171,53 @@ describe("what goes under a command's result", () => {
       bundler("~> 3.0"),
       bundler("= 2.0.2"),
       through("> 2.1"),
-    ])("is nothing when none left out is in it: %s", async (output) => {
-      expect(await after(errors, "make install", output)).toBeUndefined();
+    ])(
+      "is the highest that waits when none left out is in it: %s",
+      async (output) => {
+        expect(await after(errors, "make install", output)).toBe(
+          `${under(highest)}\n${WAITING_LINE}`,
+        );
+      },
+    );
+
+    test.each([
+      ["npm view demo-pkg versions", "[ '1.0.0' ]"],
+      ["npm i demo-pkg@latest", "added 1 package"],
+      [
+        "npm outdated",
+        "Package   Current  Wanted  Latest\ndemo-pkg  0.9.0 1.0.0 1.0.0",
+      ],
+      ["pip index versions demo_pkg", "demo_pkg (1.0)"],
+      ["curl -s https://registry.npmjs.org/demo-pkg", "{}"],
+      // A client whose words for it name no range that is read.
+      ["bun add demo-pkg@9.9.9", 'error: No version matching "9.9.9" found'],
+      ["cargo add demo-pkg", "failed to select a version for the requirement"],
+    ])(
+      "is the highest that waits for one that looks at a package's versions: %s",
+      async (command, output) => {
+        for (const all of [errors, errors.toReversed()]) {
+          expect(await after(all, command, output)).toBe(
+            `${under(highest)}\n${WAITING_LINE}`,
+          );
+        }
+      },
+    );
+
+    test("is no release that waits, when the one looked at is another, a prerelease or malicious", async () => {
+      const looks = "npm view demo-pkg versions";
+      expect(await after(errors, "npm view demo versions")).toBeUndefined();
+      expect(
+        await after([waiting("3.0.0-rc.1", "2027-01-05T00:00:00.000Z")], looks),
+      ).toBeUndefined();
+      const malicious = agentError("PACKAGE_MALICIOUS", {
+        fill: { package: "demo-pkg@3.0.0", advisory: "MAL-1", other: "" },
+      });
+      expect(
+        await after(
+          [{ error: malicious, names: ["demo-pkg", "3.0.0"] }],
+          looks,
+        ),
+      ).toBeUndefined();
     });
 
     test("is nothing of a prerelease, another package, or an install that went well", async () => {
