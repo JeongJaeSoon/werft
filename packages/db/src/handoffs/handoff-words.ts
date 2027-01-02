@@ -11,7 +11,8 @@ import { stopHandoffs } from "./handoff-stops.ts";
 
 /**
  * Empties the messages `which` picks out as `m`, of the handoffs as `h`, and
- * the title of one whose request is. Returns how many messages it emptied.
+ * the title and the person's ask of one whose request is. Returns how many
+ * messages it emptied.
  */
 async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   const emptied = rowsOf<{ handoff_id: HandoffId; kind: string }>(
@@ -28,7 +29,7 @@ async function emptyMessages(tx: Database, which: SQL): Promise<number> {
   const requests = emptied.filter(({ kind }) => kind === "request");
   if (requests.length > 0) {
     await tx.execute(sql`
-      UPDATE agent_handoffs SET title = NULL
+      UPDATE agent_handoffs SET title = NULL, asked_text = NULL
       WHERE id IN (${sql.join(
         requests.map(({ handoff_id }) => sql`${handoff_id}::uuid`),
         sql`, `,

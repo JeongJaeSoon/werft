@@ -677,6 +677,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
             turnId,
             earlierTurnIds: [],
             sourceTs: "1700000000.000001",
+            askedText: null,
             shareScope: null,
             sources: null,
             textAuthors: [],

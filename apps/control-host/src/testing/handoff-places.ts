@@ -111,6 +111,7 @@ export const handInThread = async (
       ...(await runningTurnIn(db, conversationId)),
       earlierTurnIds: [],
       sourceTs: "1700000000.000100",
+      askedText: null,
       shareScope,
       sources,
       textAuthors: [],

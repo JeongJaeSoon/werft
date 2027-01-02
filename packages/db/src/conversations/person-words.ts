@@ -24,8 +24,9 @@ const cameFrom = (sessionId: string) => sql`WITH RECURSIVE came AS (
  * What people wrote in the session and where its work was handed on from, a
  * text each: their own messages without what the platform put under them,
  * those sent with a key, their answers to its questions, what was said in the
- * conversation it carries on, the saved instructions of a routine that runs in
- * it, and a comment on GitHub whose writer is known to be inside the agent.
+ * conversation it carries on, the ask a conversation handed its work on for,
+ * the saved instructions of a routine that runs in it, and a comment on GitHub
+ * whose writer is known to be inside the agent.
  * Nothing an agent or a bot wrote, and no message that was deleted.
  */
 export async function personWordsIn(
@@ -88,7 +89,15 @@ export async function personWordsIn(
       WHERE b.asked IS NOT NULL
         AND ${sourceDeletedAt(sql`b.sources`, sql`s.workspace_id`)} IS NULL`),
   );
+  const begun = rowsOf<{ asked: string }>(
+    await db.execute(sql`${came}
+      SELECT h.asked_text AS asked FROM came c
+      JOIN agent_handoffs h ON h.receiver_session_id = c.session_id
+      JOIN handoff_messages m ON m.handoff_id = h.id AND m.kind = 'request'
+      WHERE h.asked_text IS NOT NULL AND m.body IS NOT NULL`),
+  );
   return [
+    ...begun.map(({ asked }) => asked),
     ...said.flatMap(({ message, own, instructions, mentionId, ...turn }) => {
       if (instructions !== null) return [instructions];
       if (message === null) return [];

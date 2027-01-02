@@ -494,6 +494,7 @@ describe("a delete of a conversation's records", () => {
           turnId,
           earlierTurnIds: [],
           sourceTs: "1700000001.000001",
+          askedText: "Have them added up.",
           shareScope: null,
           sources: null,
           textAuthors: [],
@@ -519,7 +520,7 @@ describe("a delete of a conversation's records", () => {
       upTo: new Date(Date.now() + 1_000).toISOString(),
     });
     const { rows } = await client.query(
-      `SELECT h.conversation_id, h.state, h.title, m.body
+      `SELECT h.conversation_id, h.state, h.title, h.asked_text, m.body
        FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
        ORDER BY h.created_at`,
     );
@@ -528,12 +529,14 @@ describe("a delete of a conversation's records", () => {
         conversation_id: DELETED.id,
         state: "ended",
         title: null,
+        asked_text: null,
         body: null,
       },
       {
         conversation_id: KEPT.id,
         state: "opening",
         title: "The numbers",
+        asked_text: "Have them added up.",
         body: "Add them up.",
       },
     ]);

@@ -14,6 +14,8 @@ export type ConversationHandingTurn = Pick<
   asker: HandoffAsker | null;
   /** Their post that asked; null on the web, and where no person's post did. */
   sourceTs: string | null;
+  /** What they asked there, in their own words; null where it is not kept. */
+  askedText: string | null;
   /** When a person last wrote in the thread. */
   personWroteAt: Date;
   /** The turns before it that were given the same input, and decided nothing. */

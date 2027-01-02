@@ -73,6 +73,9 @@ export const agentHandoffs = pgTable(
     sendKey: text("send_key").notNull(),
     // The giver's own words, so emptied with the messages.
     title: text(),
+    // Of a conversation's turn, what the person wrote that asked for it:
+    // compared with, never shown, and emptied with the messages too.
+    askedText: text("asked_text"),
     state: text().$type<HandoffState>().notNull().default("opening"),
     // The person whose request began it all, and the credential it came in on
     // (`turns.requester_auth`): each act for them is judged as theirs, now.

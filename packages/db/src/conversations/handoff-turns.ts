@@ -1,5 +1,6 @@
 import type {
   ConversationKind,
+  ConversationTurnId,
   RequesterAuth,
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
@@ -8,6 +9,7 @@ import {
   type ConversationHandingTurn,
   type ConversationTurnSurfaceSubject,
   type HandoffAsker,
+  type SecretBox,
   type StoredSourceSet,
   shareScopeOf,
 } from "@werft-ai/platform";
@@ -21,6 +23,7 @@ import { shareAgentRow } from "./conversation-call-store.ts";
 import { personPostedAt } from "./follow-up-chain.ts";
 import { followUpSources, turnWoken } from "./follow-up-wake.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
+import { keptTurnWords } from "./turn-words.ts";
 
 // A conversation's turn as it hands work to another agent: who it is for,
 // from where, and what it has read.
@@ -42,6 +45,7 @@ type HandingRow = {
     asked_by_user_id: string;
     asked_auth: RequesterAuth | null;
     giver_source_ts: string;
+    asked_text: string | null;
   } | null;
   person_at: Date | string;
   earlier: string[];
@@ -114,7 +118,19 @@ function askOf(
 
 export function createPostgresConversationHandingStore(
   db: Database,
+  secretBox: SecretBox,
 ): ConversationHandingStore {
+  /** The ask itself: a turn woken by what came back goes on with the first. */
+  async function askedText(
+    { handed }: HandingRow,
+    { asker, wokenBy }: ReturnType<typeof askOf>,
+    turnId: ConversationTurnId,
+  ): Promise<string | null> {
+    if (handed !== null) return handed.asked_text;
+    if (asker === null || wokenBy !== "person") return null;
+    return (await keptTurnWords(db, secretBox, turnId))?.text ?? null;
+  }
+
   return {
     async handingTurn(turnId) {
       const [row] = rowsOf<HandingRow>(
@@ -132,7 +148,8 @@ export function createPostgresConversationHandingStore(
             CASE WHEN h.id IS NOT NULL THEN jsonb_build_object(
               'asked_by_user_id', h.asked_by_user_id,
               'asked_auth', h.asked_auth,
-              'giver_source_ts', h.giver_source_ts) END AS handed,
+              'giver_source_ts', h.giver_source_ts,
+              'asked_text', h.asked_text) END AS handed,
             -- A post the inbox no longer keeps is the turn's own at the latest.
             coalesce(greatest(h.person_wrote_at,
               ${personPostedAt(sql`t.agent_id`, sql`t.topic_id`)}),
@@ -155,6 +172,7 @@ export function createPostgresConversationHandingStore(
       const told = await toldToTurn(db, turnId);
       return {
         ...ask,
+        askedText: await askedText(row, ask, turnId),
         assistant: row.assistant,
         place:
           row.kind !== "channel" && row.installation_id === null

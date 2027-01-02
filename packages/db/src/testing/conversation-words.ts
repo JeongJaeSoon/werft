@@ -359,10 +359,10 @@ async function handedOn(
   const { agentId: receiverId } = await besideAgent(db, world);
   await db.execute(sql`
     INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
-      receiver_agent_id, send_key, title, asked_by_user_id, person_wrote_at,
-      next_open_at, ${giver.columns})
+      receiver_agent_id, send_key, title, asked_text, asked_by_user_id,
+      person_wrote_at, next_open_at, ${giver.columns})
     VALUES (${id}::uuid, ${world.workspaceId}::uuid, ${world.agentId}::uuid,
-      ${receiverId}::uuid, ${randomUUID()}, ${word},
+      ${receiverId}::uuid, ${randomUUID()}, ${word}, ${word},
       ${idOf(world.member)}::uuid, now(), now(), ${giver.values})`);
   await db.execute(sql`
     INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key,

@@ -433,6 +433,25 @@ describe("work another agent handed on", () => {
     ]);
   });
 
+  test("has the ask a conversation handed it on for, through every hand, while the words of it are kept", async () => {
+    const first = await spokenIn("first", []);
+    await handed(
+      first,
+      {
+        giverTopicId: randomUUID(),
+        giverTurnId: randomUUID(),
+        giverSourceTs: "1700000000.000100",
+        conversationId: randomUUID(),
+        askedText: "in the folder Sales",
+      },
+      [["request", at(2)]],
+    );
+    await handed(world.sessionId, bySession(first), [["request", at(6)]]);
+    expect(await words()).toEqual(["in the folder Sales"]);
+    await db.update(handoffMessages).set({ body: null });
+    expect(await words()).toEqual([]);
+  });
+
   test("has none of what the agents wrote to each other", async () => {
     const giver = await spokenIn("giver", []);
     await turn(1, "in the folder Agents", {

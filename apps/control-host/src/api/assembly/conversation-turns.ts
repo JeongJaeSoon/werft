@@ -84,6 +84,7 @@ export function wireConversationTurns(
     agents,
     routineCards,
     workStops,
+    secretKey,
   });
   const agentMemory = startAgentMemory(
     db,

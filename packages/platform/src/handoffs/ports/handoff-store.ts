@@ -25,6 +25,8 @@ export type HandoffGiver =
       earlierTurnIds: readonly string[];
       /** The `ts` of the Slack post that asked for what the turn does. */
       sourceTs: string;
+      /** What that post says; null where it is not known. */
+      askedText: string | null;
       /** Who may see what begins there; null for the agent's own share. */
       shareScope: "private" | "private_channel" | null;
       /** The Slack messages the turn read, as a turn's `sources`. */
