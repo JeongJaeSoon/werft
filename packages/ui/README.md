@@ -282,6 +282,14 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 화면(`apps/web`)은 간격을 스스로 정하지 않는다. 부품(`Section`, `FieldGroup`, `RowList`, `FilterBar`, `FormActions`)이나, 무엇을 쌓는지로 고르는 `STACK`(`name` 4, `lines` 8, `titled` 12, `blocks` 16, `groups` 24, `sections` 32)을 쓴다. 화면에 간격을 새로 적거나, 일곱 값이 아닌 간격을 쓰거나, 본문의 자리와 너비를 따로 정하면 `tests/architecture.screen-gaps.test.ts`가 실패한다. 아직 화면에 남은 수와 본문의 자리를 스스로 정하는 네 파일의 까닭은 `tests/screen-gaps-allowlist.ts`에 있고, 그 수는 줄기만 한다.
 
+부품이 적은 사이는 일곱 값과 탭의 20뿐이다. 화면에서 글자와 글자 사이를 재면 다른 수가 나오는데, 아래 셋이 더해진 값이라 부품의 값을 고치지 않는다.
+
+| 재면 나오는 수 | 적힌 값과 더해진 것 |
+|---|---|
+| 묶음 이름의 위와 아래(위 44–53, 아래 10·21·29) | 이름 줄은 높이가 32px(휴대폰 28px)이고 이름은 그 가운데에 선다. 운영 화면의 묶음은 위의 선까지 24, 선에서 24다 |
+| 태블릿과 휴대폰에서 단추·입력칸의 위와 아래(6·8·10·14·18·26·28) | 누르는 자리 44px이 줄의 높이 밖으로 위아래 6px씩 나간다. 자리는 줄의 높이만 차지한다 |
+| 저장 줄이나 쪽 번호의 아래(22·48·60·80) | 그 줄의 안쪽 여백 16과 줄의 가운데 맞춤이 다음 묶음과의 32나 64에 더해진다 |
+
 까닭이 있어 다르게 둔 것:
 
 | 무엇 | 값 | 까닭 |
@@ -327,6 +335,18 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 | patterns · `src/patterns/` | primitives | `ConfirmDialog`(결과 설명이 필수다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), 목록 위 필터 줄 `FilterBar`, `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatNotice`(대화에서 Werft가 알리는 말. 얼굴과 이름 없이 가운데에 작은 회색 글자로 서고, 누를 링크가 있으면 보통 글자다)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 3분의 2를 넘지 않는다)과 그 안의 요청 한 줄 `RequestLine`(제목을 누르면 접고 편다. 답은 `RequestAnswers`·`RequestAnswer`·`RequestSplitAnswer`이고, 넓으면 제목 옆에, 좁으면 카드 맨 아래에 반씩 선다)·`RequestCommand`(한 줄에서 잘리는 명령)·`RequestMark`(누구 차례인지, 어떻게 끝났는지의 아이콘)·`RequestPages`(여럿을 하나씩 넘긴다)·`RequestNotice`(요청은 아니지만 보는 사람이 할 일이 있는 안내. 답 하나, 접지 않음. 링크로 답하면 `REQUEST_ANSWER_LINK`), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `guidanceFor`(`error.code`별 "할 일"), `Session*`·`Message`·`Composer`·`ApprovalCard`·`QuestionCard`.
+
+디렉터리가 곧 계층이다. 새 파일은 아는 것이 가장 적은 자리에 둔다.
+
+| 계층 | 디렉터리 | 그 안에서 한 계층 위인 것 |
+|---|---|---|
+| tokens | `packages/ui/src/foundations` | |
+| atoms | `packages/ui/src/primitives` | `dialog`·`sheet`·`table`·`grid-table`·`row-list`·`field`는 molecules |
+| molecules | `packages/ui/src/patterns`, `packages/react/src/components` | `app-nav`·`phone-nav`·`chat`·`request-stack`·`command-search`는 organisms. `page-frame`·`page-header`·`detail-panel`은 templates |
+| organisms | `packages/react/src/blocks`, `apps/web/src/components` | `main`·`auth-page`·`connection-page`는 templates |
+| pages | `apps/web/src/routes` | |
+
+글(`messages`·`i18n`)과 서버 상태를 읽는 hook은 계층에 들지 않는다. `packages/ui`는 그리기만 하고 `packages/react`는 계약 타입과 서버 상태를 안다. 이 경계와 그것을 지키는 `package.test.ts`는 그대로 둔다: 부품을 데이터 없이 그려 볼 수 있어야 시안과 시험이 실제 부품을 쓴다.
 
 ### 시안은 실제 부품으로만 만든다
 

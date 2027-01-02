@@ -815,7 +815,6 @@ function Inbox() {
             <DetailPanel
               label={t("inbox.panel")}
               closeLabel={t("inbox.panelClose")}
-              className="p-5"
               // The list's own place says that it loads or could not be read.
               hidden={
                 picked === undefined && (tab === "notice" || !notices.known)

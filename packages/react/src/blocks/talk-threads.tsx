@@ -238,7 +238,7 @@ export function ThreadList({
   const cut = more ? threads.at(-1)?.group : undefined;
   if (threads.length === 0)
     return (
-      <p className="m-0 pt-1.5 text-description text-muted-foreground">
+      <p className="m-0 pt-2 text-description text-muted-foreground">
         {t("talk.threads.none")}
       </p>
     );
