@@ -40,6 +40,7 @@ import {
 } from "../../schema.ts";
 import { lastWorkspaceMcpCalls } from "../../sessions/index.ts";
 import { notDeleted } from "../../soft-delete.ts";
+import { rowsOf } from "../../statement-rows.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { takesOwnAccount } from "./account-asks.ts";
 import {
@@ -879,16 +880,27 @@ export function createPostgresAgentWorkspaceMcpStore(
             ...names.filter(has),
           ].sort();
         const { only } = held;
+        // By name too where all but `only` is blocked: an earlier release
+        // reads no other column. Of every account's list, people's own too,
+        // which is stored and never told.
+        const [every] =
+          only === undefined
+            ? []
+            : rowsOf<{ names: string[] }>(
+                await tx.execute(
+                  sql`SELECT workspace_mcp_listed_names(${server.id}::uuid) AS names`,
+                ),
+              );
         const saved = {
-          // By name too where all but `only` is blocked: an earlier release
-          // reads no other column.
           blockedTools: kept(
             only === undefined
               ? held.blocked
               : [
                   ...new Set([
                     ...held.blocked,
-                    ...[...listed].filter((name) => !only.includes(name)),
+                    ...(every?.names ?? []).filter(
+                      (name) => !only.includes(name),
+                    ),
                   ]),
                 ],
             (name) => wanted(name) !== "allow",

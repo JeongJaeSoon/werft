@@ -35,7 +35,9 @@ import {
   agentReleases,
   agents,
   sessionOwnWork,
+  sessionPosts,
   sessions,
+  slackOutbox,
   threadPersonalSessions,
   workspaceMcpConnections,
   workspaceMcpServers,
@@ -49,6 +51,7 @@ import {
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { closedAs } from "./attached-outbox-rows.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import {
@@ -57,6 +60,7 @@ import {
   sessionSlackPlace,
   slackSessionPlaceParticipation,
 } from "./session-slack-place.ts";
+import { released } from "./slack-shared.ts";
 
 // The fragments that read another module's are functions: this one may load
 // while that is still loading.
@@ -527,10 +531,81 @@ export function createPostgresWebOwnAccountStore(
 }
 
 /**
+ * Where a post of what the person allowed under question `askId` may go now:
+ * the session it came up in, and with it the thread their own session is
+ * attached to, while that is the session's. Nowhere, null, once they may not
+ * write in the session, or it lost the thread since they chose.
+ */
+async function ownPostReaches(
+  db: Database,
+  of: {
+    ownSessionId: string;
+    ofSessionId: string;
+    requesterUserId: string;
+    askId: string;
+  },
+): Promise<{ thread: boolean } | null> {
+  const ofSession = sql`${of.ofSessionId}::uuid`;
+  const links = sql`FROM session_links l
+    JOIN thread_personal_sessions p ON p.installation_id = l.installation_id
+      AND p.channel_id = l.channel_id AND p.thread_ts = l.thread_id
+    WHERE p.session_id = ${of.ownSessionId}::uuid
+      AND l.session_id = ${ofSession}`;
+  const [now] = rowsOf<{ reads: boolean; stands: boolean; left: boolean }>(
+    await db.execute(sql`
+      SELECT ${stillReads(db, ofSession, sql`${of.requesterUserId}::uuid`)} AS reads,
+        EXISTS (SELECT 1 ${links} AND NOT ${linkDetached()}) AS stands,
+        EXISTS (SELECT 1 ${links} AND ${linkDetached()}
+          AND (l.closed_at IS NULL OR l.closed_at >= a.chosen_at)) AS left
+      FROM mcp_account_asks a WHERE a.id = ${of.askId}::uuid`),
+  );
+  if (
+    !now?.reads ||
+    (now.left && !now.stands) ||
+    (await onlyViews(db, of.ofSessionId, of.requesterUserId))
+  ) {
+    return null;
+  }
+  return { thread: now.stands };
+}
+
+/**
+ * Ends outbox row `outboxId` unsent when it is a post of the web's that may go
+ * to its thread no more (`ownPostReaches`), and says whether it did. Nobody
+ * reads it on the web then either (`settlePosts`).
+ */
+export async function endLostPost(
+  tx: Database,
+  outboxId: string,
+): Promise<boolean> {
+  const [post] = await tx
+    .select({
+      ownSessionId: sessionPosts.fromSessionId,
+      ofSessionId: sessionPosts.sessionId,
+      requesterUserId: sessionPosts.requesterUserId,
+      askId: sessionPosts.askId,
+    })
+    .from(sessionPosts)
+    .where(eq(sessionPosts.awaitsSlackPost, outboxId));
+  if (post === undefined || (await ownPostReaches(tx, post))?.thread) {
+    return false;
+  }
+  await tx
+    .update(slackOutbox)
+    .set({
+      status: "failed",
+      errorCode: closedAs(sql.raw('"slack_outbox"')),
+      ...released,
+    })
+    .where(eq(slackOutbox.id, outboxId));
+  return true;
+}
+
+/**
  * The session `sessionId` posts to on the web: the one it does its person's
- * own work for, under the question it was last given. None once the person may
- * not write in that session, or when its last question came up in Slack, whose
- * answer goes to the thread alone.
+ * own work for, under the question it was last given, and where a post of it
+ * may go now. None when its last question came up in Slack, whose answer goes
+ * to the thread alone.
  */
 export async function ownWorkOf(db: Database, sessionId: string) {
   const [row] = rowsOf<{
@@ -556,16 +631,14 @@ export async function ownWorkOf(db: Database, sessionId: string) {
           AND a.requester_user_id = w.requester_user_id
           AND a.carried_out_at IS NOT NULL AND a.chosen <> 'decline'
         ORDER BY a.carried_out_at DESC, a.id LIMIT 1) a ON ${ofWeb}
-      WHERE w.session_id = ${sessionId}::uuid
-        AND ${stillReads(db, sql`w.of_session_id`, sql`w.requester_user_id`)}`),
+      WHERE w.session_id = ${sessionId}::uuid`),
   );
-  if (
-    row === undefined ||
-    (await onlyViews(db, row.ofSessionId, row.requesterUserId))
-  ) {
-    return null;
-  }
-  return { ...row, attachedAt: new Date(row.attachedAt) };
+  if (row === undefined) return null;
+  return {
+    ...row,
+    attachedAt: new Date(row.attachedAt),
+    reaches: await ownPostReaches(db, { ...row, ownSessionId: sessionId }),
+  };
 }
 
 /**

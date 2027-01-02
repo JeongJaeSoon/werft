@@ -20,6 +20,7 @@ import {
 } from "../conversations/deleted-sources.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import { conversationSessionSourceParticipation } from "../conversations/session-source-participation.ts";
+import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import {
   createPostgresTopicHandoffWakes,
   createWithheldFilesReader,
@@ -819,6 +820,61 @@ describe("work handed to another agent", () => {
       });
     },
   );
+
+  /** Work like `handoff` that turn `turnId` handed on, asked with `text`. */
+  async function alsoHanded(handoff: string, turnId: string, text: string) {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+        receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+        conversation_id, send_key, title, state, asked_by_user_id,
+        person_wrote_at, next_open_at, asked_posts)
+      SELECT ${id}::uuid, workspace_id, giver_agent_id, receiver_agent_id,
+        giver_topic_id, ${turnId}::uuid, giver_source_ts, conversation_id,
+        ${randomUUID()}, title, 'opening', asked_by_user_id, person_wrote_at,
+        now(), ${JSON.stringify([{ text }])}::jsonb
+      FROM agent_handoffs WHERE id = ${handoff}::uuid`);
+  }
+
+  test("keeps the message that asked for it while the turn that handed it on is under way", async () => {
+    const word = randomUUID();
+    const { s, id } = await handed("look", "Asked.");
+    const { turnId } = await s.dm.writeInSlack("and this");
+    expect(
+      rowsOf(
+        await db.execute(sql`
+          SELECT decision, decision_reason FROM conversation_turns
+          WHERE id = ${turnId}::uuid`),
+      ),
+    ).toEqual([{ decision: null, decision_reason: null }]);
+    await alsoHanded(id, turnId, word);
+    await finishEarlierRecordDeletes(db, {
+      budgetMs: 1_000,
+      onFailure: (_id, error) => {
+        throw error;
+      },
+    });
+    expect(await rowsHolding(db, word)).toEqual({
+      "agent_handoffs.asked_posts": 1,
+    });
+  });
+
+  test("[보안] leaves no copy of the message that asked for it where it was handed on in turn, once its turn is deleted", async () => {
+    const word = randomUUID();
+    const { said, id } = await handed("look", "Asked.");
+    const woken = randomUUID();
+    await db.execute(sql`
+      INSERT INTO handoff_wakes (turn_id, handoff_id, input_id, attempt, told)
+      VALUES (${woken}::uuid, ${id}::uuid, ${randomUUID()}::uuid, 1, '[]')`);
+    await alsoHanded(id, woken, word);
+    await db.transaction((tx) =>
+      forgetHandoffsOfTurns(
+        tx as unknown as Database,
+        sql`${said.turnId}::uuid`,
+      ),
+    );
+    expect(await rowsHolding(db, word)).toEqual({});
+  });
 
   test.each([false, true])(
     "[보안] the turn what came back wakes has heard of work one not known called for where the work had: %s",

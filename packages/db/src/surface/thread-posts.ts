@@ -177,6 +177,19 @@ export async function threadPosterToAsk(
 
 type OwnWork = NonNullable<Awaited<ReturnType<typeof ownWorkOf>>>;
 
+/**
+ * Where the session's posts go now: its thread, the session it does work of
+ * the web for, or both; null for nowhere.
+ */
+async function placesOf(db: Database, sessionId: string) {
+  const attached = await attachedThread(db, sessionId);
+  const web = await ownWorkOf(db, sessionId);
+  if (web !== null && web.reaches === null) return null;
+  const thread = web?.reaches?.thread === false ? undefined : attached;
+  const to = thread ?? web;
+  return to && { thread, web, to };
+}
+
 /** Who reads what the session posts, in the thread and on the web: the widest. */
 async function readBy(
   db: Database,
@@ -398,10 +411,9 @@ export function createPostgresThreadPostStore(
 ): ThreadPostStore {
   return {
     async target(sessionId) {
-      const thread = await attachedThread(db, sessionId);
-      const web = await ownWorkOf(db, sessionId);
-      const to = thread ?? web;
-      if (!to) return null;
+      const places = await placesOf(db, sessionId);
+      if (places === null) return null;
+      const { thread, web, to } = places;
       return {
         workspaceId: to.workspaceId,
         agentId: to.agentId,
@@ -417,7 +429,7 @@ export function createPostgresThreadPostStore(
       const posterIn = await posterInChannels(
         db,
         membershipNow,
-        await ownWorkOf(db, sessionId),
+        (await placesOf(db, sessionId))?.web ?? null,
       );
       const outcome = await db.transaction(async (tx) => {
         // The session and attempt rows first, in a fence's order: a call of
@@ -425,10 +437,9 @@ export function createPostgresThreadPostStore(
         if (await holdAttemptFence(tx, { sessionId, attemptId })) {
           return "fenced";
         }
-        const thread = await attachedThread(tx, sessionId);
-        const web = await ownWorkOf(tx, sessionId);
-        const to = thread ?? web;
-        if (!to) return "not_attached";
+        const places = await placesOf(tx, sessionId);
+        if (places === null) return "not_attached";
+        const { thread, web, to } = places;
         const turnId = await runningTurnId(tx, { sessionId, attemptId });
         const receipt = {
           ownerId: to.ownerId,

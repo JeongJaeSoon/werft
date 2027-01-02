@@ -379,7 +379,13 @@ async function denying(slug: string, ...denied: string[]) {
   return deny(made.active_settings?.id, ...denied);
 }
 /** Has the settings the agent is on deny these by themselves. */
-async function deny(first: string | undefined, ...denied: string[]) {
+const deny = (first: string | undefined, ...denied: string[]) =>
+  denyIn(first, { denied, inConfig: [] });
+/** The same, by the tools' own rules (`denied`) or the settings file. */
+async function denyIn(
+  first: string | undefined,
+  { denied, inConfig }: { denied: string[]; inConfig: string[] },
+) {
   if (first === undefined) throw new Error("no settings");
   const [release] = (
     await client.query<Parameters<typeof deriveReleaseId>[0]>(
@@ -398,11 +404,24 @@ async function deny(first: string | undefined, ...denied: string[]) {
       },
     },
   };
-  const id = deriveReleaseId({ ...release, policy_pins });
+  const runtime_config_snapshot =
+    inConfig.length === 0
+      ? release.runtime_config_snapshot
+      : { ...release.runtime_config_snapshot, mcp_deny: inConfig };
+  const id = deriveReleaseId({
+    ...release,
+    policy_pins,
+    runtime_config_snapshot,
+  });
   await client.exec("SET session_replication_role = replica");
   await client.query(
-    "UPDATE agent_releases SET id = $1, policy_pins = $2 WHERE id = $3",
-    [id, JSON.stringify(policy_pins), first],
+    "UPDATE agent_releases SET id = $1, policy_pins = $2, runtime_config_snapshot = $4 WHERE id = $3",
+    [
+      id,
+      JSON.stringify(policy_pins),
+      first,
+      JSON.stringify(runtime_config_snapshot),
+    ],
   );
   await client.query(
     "UPDATE agents SET active_release_id = $1 WHERE active_release_id = $2",
@@ -778,30 +797,81 @@ test("[보안] a server or a list is stored with the blocks of it or not at all,
   ).toEqual([]);
 });
 
-test("[보안] a tool only a person's own account is listed is blocked for the agent and named to nobody else", async () => {
-  const id = await register("mine", ["one", "two"]);
-  await denying("own-list", "mcp__mine__*");
-  await chosen(id, { one: "allow" }, { one: "block" });
-  await listedTo(id, `user:${idOf(teamMember)}`, ["one", "only_theirs"]);
-  expect(await asEarlierRead(id)).toMatchObject({ only_theirs: "block" });
-
-  await chosen(id, { two: "ask" }, { two: "block" });
+test("[보안] a tool set to always ask is blocked once the settings deny it and others are saved", async () => {
+  const id = await register("asked", ["one", "two"]);
+  await denying("asked-then-denied");
+  await chosen(id, { one: "ask", two: "ask" }, { one: "allow", two: "allow" });
+  await deny(await settingsNow(), "mcp__asked__one");
   await save(undefined, "other words");
-  await save(
-    { per_tool: { mcp__mine__one: "block", mcp__mine__two: "block" } },
-    "and others",
-  );
-  const refused = (tool: string) =>
-    chosen(id, { [tool]: "block" }, { [tool]: "block" }).then(
-      () => "saved",
-      (error: unknown) => JSON.stringify(error).replaceAll(tool, "TOOL"),
-    );
-  expect(await refused("only_theirs")).toBe(await refused("never_listed"));
-  const told = JSON.stringify([
-    await mcp.list(owner, agentId),
-    await agents.getAgent(owner, agentId),
-    (await client.query("SELECT * FROM receipts")).rows,
-  ]);
-  expect(told).toContain("mine");
-  expect(told).not.toContain("only_theirs");
+  expect(await screen(id)).toEqual({ one: "block", two: "ask" });
+  expect(await asEarlierRead(id)).toEqual({ one: "block", two: "block" });
 });
+
+test("[보안] v0.10.0 and v0.8.0 read a tool a settings file denied as blocked after other settings are saved", async () => {
+  const id = await register("filed", ["one", "two"]);
+  await denying("denied-in-file");
+  await denyIn(await settingsNow(), {
+    denied: [],
+    inConfig: ["mcp__filed__one"],
+  });
+  await save(undefined, "other words");
+  const kept = { one: "block", two: "allow" } as const;
+  expect((await rowOf(id))?.blocked_tools).toEqual(["one"]);
+  expect(await asEarlierRead(id)).toEqual(kept);
+  expect(await screen(id)).toEqual(kept);
+});
+
+test("[보안] of a server denied whole, v0.10.0 and v0.8.0 read as blocked what the agent's own account alone was listed before", async () => {
+  const id = await register("wholly", ["one"]);
+  await denying("listed-first", "mcp__wholly__*");
+  await listedTo(id, `agent:${agentId}`, ["one", "own"]);
+  await save(undefined, "other words");
+  expect(await rowOf(id)).toEqual({
+    blocked_tools: ["one", "own"],
+    only_tools: [],
+  });
+  expect(await asEarlierRead(id)).toEqual({ one: "block", own: "block" });
+});
+
+test.each(["after", "before"] as const)(
+  "[보안] a tool only a person's own account is listed, %s a manager allows another, is blocked for the agent and named to nobody else",
+  async (when) => {
+    const name = `mine_${when}`;
+    const id = await register(name, ["one", "two"]);
+    await denying(`own-list-${when}`, `mcp__${name}__*`);
+    const list = () =>
+      listedTo(id, `user:${idOf(teamMember)}`, ["one", "only_theirs"]);
+    if (when === "before") await list();
+    await chosen(id, { one: "allow" }, { one: "block" });
+    if (when === "after") await list();
+    expect(await rowOf(id)).toEqual({
+      blocked_tools: ["only_theirs", "two"],
+      only_tools: ["one"],
+    });
+    await chosen(id, { two: "ask" }, { two: "block" });
+    await save(undefined, "other words");
+    expect(await asEarlierRead(id)).toMatchObject({ only_theirs: "block" });
+    await save(
+      {
+        per_tool: {
+          [`mcp__${name}__one`]: "block",
+          [`mcp__${name}__two`]: "block",
+        },
+      },
+      "and others",
+    );
+    const refused = (tool: string) =>
+      chosen(id, { [tool]: "block" }, { [tool]: "block" }).then(
+        () => "saved",
+        (error: unknown) => JSON.stringify(error).replaceAll(tool, "TOOL"),
+      );
+    expect(await refused("only_theirs")).toBe(await refused("never_listed"));
+    const told = JSON.stringify([
+      await mcp.list(owner, agentId),
+      await agents.getAgent(owner, agentId),
+      (await client.query("SELECT * FROM receipts")).rows,
+    ]);
+    expect(told).toContain(name);
+    expect(told).not.toContain("only_theirs");
+  },
+);

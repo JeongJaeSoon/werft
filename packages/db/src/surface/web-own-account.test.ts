@@ -46,11 +46,14 @@ import {
   absentConnectionsLine,
   createPostgresAccountNeedStore,
 } from "./account-needs.ts";
+import { detachLinks } from "./detached-threads.ts";
 import { heldAt } from "./hiding-places.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { threadPostsLine } from "./thread-post-words.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
 import {
+  attachOwnWork,
   createPostgresWebOwnAccountStore,
   stillReads,
 } from "./web-own-account.ts";
@@ -996,6 +999,173 @@ describe("in a session that answers in Slack too", () => {
     };
     expect(await settled("uncertain")).toEqual([0, ["unposted"]]);
     expect(await settled("sent")).toEqual([1, ["posted"]]);
+  });
+});
+
+describe("[보안] in another's session that answers in Slack too", () => {
+  const TEXT = "The launch notes list two open items.";
+
+  /** Jun's session of a channel's thread, where Minji allowed her account. */
+  const inThread = async () => {
+    const of = await asked();
+    await linked(of);
+    const conversation = crypto.randomUUID();
+    await run("DELETE FROM conversations");
+    await run(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', 'T0ACME', 'C0ROOM')",
+      [conversation, WORKSPACE, AGENT],
+    );
+    await run(
+      "UPDATE sessions SET created_by_user_id = $2, parent_conversation_id = $3 WHERE id = $1",
+      [of.sessionId, JUN, conversation],
+    );
+    await linkSlackAccount();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    await answer(of, "use");
+    await pass();
+    const own = opened.at(-1)?.of;
+    if (own === undefined) throw new Error("no session opened");
+    await approve(own, TEXT);
+    return { of, own };
+  };
+  const narrowed = (of: Of) => shared(of.sessionId, "people");
+  /** A folder of Jun's alone was read in the session. */
+  const readJunsMemory = async (of: Of) => {
+    const folder = crypto.randomUUID();
+    await run(
+      "INSERT INTO memory_folders (id, workspace_id, agent_id, kind, user_id, key) VALUES ($1, $2, $3, 'person', $4, $5) ON CONFLICT DO NOTHING",
+      [folder, WORKSPACE, AGENT, JUN, `person:${JUN}`],
+    );
+    await run(
+      "UPDATE turns SET memory_folder_ids = ARRAY(SELECT id FROM memory_folders WHERE user_id = $2) WHERE session_id = $1",
+      [of.sessionId, JUN],
+    );
+  };
+  const LATER: [string, (of: Of) => Promise<unknown>][] = [
+    [
+      "they only view it, by its share",
+      async (of) => {
+        await narrowed(of);
+        await viewsOnly(of);
+      },
+    ],
+    ["they only view it, by the memory it read", readJunsMemory],
+    ["they may not read it", (of) => shared(of.sessionId, "private")],
+    ["it left the thread", narrowed],
+    [
+      "its thread was detached",
+      async (of) => {
+        await narrowed(of);
+        await detachLinks(db);
+      },
+    ],
+  ];
+  const rows = async () =>
+    (
+      await run(
+        "SELECT status, error_code FROM slack_outbox WHERE kind = 'thread_post'",
+      )
+    ).rows;
+  const nowhere = async (of: Of, own: Of) => {
+    await pass();
+    await ended(own);
+    expect(await statusFor(of)).toEqual(["stopped"]);
+    expect((await seenBy(JUN, of)).posts).toEqual([]);
+    const { work, posts: kept } = await createPostgresWebOwnAccountStore(
+      db,
+    ).list(WORKSPACE, of.sessionId);
+    expect(work.map(({ step }) => step)).toEqual(["unposted"]);
+    expect(kept).toEqual([]);
+  };
+  const send = async () => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    const claims = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+    const claim = claims.find(({ kind }) => kind === "thread_post");
+    if (claim === undefined) throw new Error("no post to send");
+    return { begin: () => outbox.beginSend(claim) };
+  };
+
+  test.each(LATER)("a post goes nowhere once %s", async (_, later) => {
+    const { of, own } = await inThread();
+    await later(of);
+    expect(await posts().target(own.sessionId)).toBeNull();
+    expect(await post(own, TEXT)).toBe("not_attached");
+    expect(await rows()).toEqual([]);
+    await nowhere(of, own);
+  });
+
+  test.each(LATER)("a post in line goes nowhere once %s", async (_, later) => {
+    const { of, own } = await inThread();
+    expect(await post(own, TEXT)).toBe("posted");
+    const { begin } = await send();
+    await later(of);
+    expect(await begin()).toBe(false);
+    expect(await rows()).toEqual([
+      { status: "failed", error_code: "attachment_closed" },
+    ]);
+    await nowhere(of, own);
+  });
+
+  test("a post goes to both while they may write and the thread is its", async () => {
+    const { own } = await inThread();
+    expect(await post(own, TEXT)).toBe("posted");
+    expect(await (await send()).begin()).not.toBe(false);
+  });
+
+  test("what they ask once it has left the thread is posted in the session alone", async () => {
+    const { of, own } = await inThread();
+    await narrowed(of);
+    await detachLinks(db);
+    await ended(own);
+    await turn(of, 2, "and next week?");
+    await note(of);
+    await ended(of);
+    await pass();
+    await approve(own, TEXT);
+    expect(await posts().target(own.sessionId)).toMatchObject({
+      channelId: null,
+      onWeb: true,
+    });
+    expect(await post(own, TEXT)).toBe("posted");
+    expect(await rows()).toEqual([]);
+    expect((await seenBy(JUN, of)).posts).toHaveLength(1);
+  });
+
+  test("what they asked in Slack is posted in the thread alone", async () => {
+    const { of, own } = await inThread();
+    await run(
+      "UPDATE mcp_account_asks SET slack_channel_id = 'C0ROOM', slack_team_id = 'T0ACME', requester_slack_user_id = 'U0MINJI', slack_thread_ts = $2 WHERE session_id = $1",
+      [of.sessionId, THREAD],
+    );
+    expect(await posts().target(own.sessionId)).toMatchObject({
+      channelId: "C0ROOM",
+      onWeb: false,
+    });
+    expect(await post(own, TEXT)).toBe("posted");
+    expect(await (await send()).begin()).not.toBe(false);
+    expect((await run("SELECT 1 FROM session_posts")).rows).toEqual([]);
+  });
+
+  test("no session is attached to the question of one who only views it", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    await answer(of, "use");
+    const [ask] = (await seenBy(MINJI, of)).items;
+    const own = await session(MINJI, "private");
+    await viewsOnly(of);
+    await expect(
+      attachOwnWork(db, {
+        askId: ask?.yours?.ask_id as string,
+        ownSessionId: own.sessionId,
+      }),
+    ).rejects.toThrow("opens no session");
+    expect((await run("SELECT 1 FROM session_own_work")).rows).toEqual([]);
   });
 });
 
