@@ -115,6 +115,11 @@ export function useSessionOwnAccount(
       [...turns].map((turnId) => [
         turnId,
         <div key={turnId} className="flex min-w-0 flex-col gap-3">
+          {posts
+            .filter(({ turn_id }) => turn_id === turnId)
+            .map((post) => (
+              <Posted key={post.id} post={post} />
+            ))}
           {items
             .filter(({ turn_id }) => turn_id === turnId)
             .map((item) =>
@@ -128,11 +133,6 @@ export function useSessionOwnAccount(
                 />
               ),
             )}
-          {posts
-            .filter(({ turn_id }) => turn_id === turnId)
-            .map((post) => (
-              <Posted key={post.id} post={post} />
-            ))}
         </div>,
       ]),
     );

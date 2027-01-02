@@ -256,6 +256,9 @@ test("the one who posted it still finds their own work", async () => {
   open(() => posted(mine("posted")));
   const link = await screen.findByRole("link", { name: "내 작업 보기" });
   expect(link.getAttribute("href")).toBe(`/sessions/${OWN}`);
+  const shown = document.body.textContent ?? "";
+  expect(shown.indexOf(ANSWER)).toBeGreaterThan(-1);
+  expect(shown.indexOf(ANSWER)).toBeLessThan(shown.indexOf("내 작업 보기"));
 });
 
 test("one that came to nothing says so to the one who asked", async () => {

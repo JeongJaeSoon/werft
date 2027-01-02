@@ -894,14 +894,20 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
-                <TalkState
-                  agent={detail.agent}
-                  state={state}
-                  onSeen={setStateSeen}
-                >
-                  {standing}
+                {/* The room goes to what the host's question is about: the
+                    head says the state meanwhile. */}
+                {asks.length > 0 ? (
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
-                </TalkState>
+                ) : (
+                  <TalkState
+                    agent={detail.agent}
+                    state={state}
+                    onSeen={setStateSeen}
+                  >
+                    {standing}
+                    <StreamRestMark rest={events.rest} onWake={events.wake} />
+                  </TalkState>
+                )}
                 {/* `RecoveryDecisions` says it, with what to do about it. */}
                 {unopenedOf(detail) && turns.data !== undefined ? null : (
                   <SessionBlocked session={said} steps={steps} />
