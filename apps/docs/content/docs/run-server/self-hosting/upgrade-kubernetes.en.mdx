@@ -251,6 +251,28 @@ This lists only what to do on Kubernetes, newest release first. Links in the tab
 
 <NextRelease />
 
+### Release that sets up repository environments ahead [#저장소의-환경을-미리-준비하는-릴리스]
+
+After the upgrade, repositories whose `.werft/config.yaml` has a `setup` start being [set up ahead](/sessions/repository-config#prepared) on their own. One at a time is set up, in a slot no session needs, so sessions do not wait.
+
+- If you use a bucket without versioning and narrowed its permissions, give `s3:DeleteObject` on `environments/` alone. Without it, files no longer used stay in the bucket. Other buckets need no new permission.
+- If `setup` has something each session must do, such as seeding a database or signing in to a server, write `when: [session_start]` on that line. Sessions start as before even if you do not.
+- You can go back to `v0.11.0`. Sessions then install from scratch as before. The new tables and the files kept under `environments/` in the bucket stay, and files no longer used are deleted once you upgrade again.
+
+### Release that uses the agent's account in channels only for people on its side [#채널에서도-안쪽-사람이-시킨-일에만-에이전트-계정을-쓰는-릴리스]
+
+Even in a channel where the agent's account is on, work asked for with an API key or begun by a GitHub comment uses the agent's MCP account only while whoever made the key, or wrote the comment, is on the agent's side. For what to check before you upgrade, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#채널에서도-안쪽-사람이-시킨-일에만-에이전트-계정을-쓰는-릴리스).
+
+### Release that sets each tool to Allow, Always ask or Block [#도구마다-허용-항상-묻기-차단을-정하는-릴리스]
+
+If even one caller limit still narrows, over the API, the MCP servers a team or a channel may use, the migration stops without changing anything. **Before you upgrade**, check with `narrowed.sql` from [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#도구마다-허용-항상-묻기-차단을-정하는-릴리스). If no line comes out, there is nothing to do; otherwise follow the steps there.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f narrowed.sql
+```
+
+That section also says how your tools are moved and what to do before and after you go back.
+
 ### Release that shares a session as view only [#세션을-보기만으로-공유하는-릴리스]
 
 When you share a session, pick **Can continue** or **View only** for each person and team ([Share scope](/sessions/start#공유-범위)). Everyone a session is shared with now stays **Can continue**, and there is nothing to do for the upgrade. It adds the column `view_only` to the table `session_share_targets`.

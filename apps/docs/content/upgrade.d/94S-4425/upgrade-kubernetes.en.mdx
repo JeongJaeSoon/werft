@@ -1,7 +1,0 @@
-### Release that sets up repository environments ahead [#저장소의-환경을-미리-준비하는-릴리스]
-
-After the upgrade, repositories whose `.werft/config.yaml` has a `setup` start being [set up ahead](/sessions/repository-config#prepared) on their own. One at a time is set up, in a slot no session needs, so sessions do not wait.
-
-- If you use a bucket without versioning and narrowed its permissions, give `s3:DeleteObject` on `environments/` alone. Without it, files no longer used stay in the bucket. Other buckets need no new permission.
-- If `setup` has something each session must do, such as seeding a database or signing in to a server, write `when: [session_start]` on that line. Sessions start as before even if you do not.
-- You can go back to `vPREVIOUS`. Sessions then install from scratch as before. The new tables and the files kept under `environments/` in the bucket stay, and files no longer used are deleted once you upgrade again.

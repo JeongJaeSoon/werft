@@ -139,6 +139,74 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-si
 
 <NextRelease />
 
+<a id="v0110-다음-판으로-올릴-때" />
+### Upgrading past `v0.11.0`
+
+#### Release that sets up repository environments ahead [#저장소의-환경을-미리-준비하는-릴리스]
+
+After the upgrade, repositories whose `.werft/config.yaml` has a `setup` start being [set up ahead](/sessions/repository-config#prepared) on their own. One at a time is set up, in a slot no session needs, so sessions do not wait.
+
+- If you use a bucket without versioning and narrowed its permissions, give `s3:DeleteObject` on `environments/` alone. Without it, files no longer used stay in the bucket. Other buckets need no new permission.
+- If `setup` has something each session must do, such as seeding a database or signing in to a server, write `when: [session_start]` on that line. Sessions start as before even if you do not.
+- You can go back to `v0.11.0`. Sessions then install from scratch as before. The new tables and the files kept under `environments/` in the bucket stay, and files no longer used are deleted once you upgrade again.
+
+#### Release that uses the agent's account in channels only for people on its side [#채널에서도-안쪽-사람이-시킨-일에만-에이전트-계정을-쓰는-릴리스]
+
+Even in a channel where the agent's account is on, the agent's MCP account is used **for work asked for with an API key only while whoever made the key is on the agent's side, and for work begun by a GitHub comment only while whoever wrote the comment is**. On the agent's side are the people of its managing team and added teams, its managers, and the workspace's owners. Otherwise the workspace's connection is used, and with no such connection that server's tools do not appear.
+
+If you connected an MCP server with the agent's account only, check these **before you upgrade**.
+
+1. For each automation that gives work in a channel, see who made the API key it uses. If they are not on the agent's side, someone who is makes a new key for it, or an owner connects the workspace's account to that server.
+2. People who call the agent on GitHub [link their GitHub account under My account](/my-account#github). Someone who linked none does not count as on the agent's side.
+
+Changing, asking about or stopping a PR the agent has looks only at [write access to the repository](/integrations/github-work#who-may-call). For the connections used in each place, see [What the agent uses and who sees it](/agents/access-by-place).
+
+#### Release that sets each tool to Allow, Always ask or Block [#도구마다-허용-항상-묻기-차단을-정하는-릴리스]
+
+Each MCP tool, and each of the tools every agent comes with (shell, file edits, web), is set to **Allow**, **Always ask** or **Block**. For what the three mean, see [Set each tool](/agents/permissions#set-tools).
+
+**Before you upgrade**, check whether any caller limit narrows MCP servers. The API (`PUT /v1/agents/{id}/caller-limits`) can no longer narrow the MCP servers a team or a channel may use. If even one such limit is left, the upgrade stops without changing anything and says which agent and what it is. This never had a screen, so if you never set it over the API, no line comes out.
+
+Save this as `narrowed.sql`.
+
+```sql
+SELECT coalesce(a.name, '') AS agent, l.agent_id, l.target_kind AS kind,
+  coalesce(t.name, l.channel_id, l.user_id::text) AS target, l.mcp_servers AS servers
+FROM agent_caller_limits l
+LEFT JOIN agents a ON a.id = l.agent_id
+LEFT JOIN member_teams t ON t.id = l.team_id
+WHERE l.mcp_servers IS NOT NULL
+ORDER BY a.name, l.agent_id, l.target_kind, target;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < narrowed.sql
+```
+
+**If no line comes out, there is nothing to do.** If lines come out, do this on the version you have now.
+
+1. Make a separate agent for each team that needs other servers, and turn off the servers it should not use on that agent's **MCP servers** page.
+2. Once the teams and channels in those lines use the new agents, save this as `clear-narrowed.sql` and run it with the same command. **From then on, those teams and channels use every server the agent has on.** What the limits narrow of tools and repositories stays.
+
+```sql
+UPDATE agent_caller_limits SET mcp_servers = NULL WHERE mcp_servers IS NOT NULL;
+```
+
+The upgrade moves your tools like this.
+
+- **Tools that were on become Allow, and blocked tools become Block.** If even one blocked tool would open, the upgrade stops and names the tool. No tool's value is changed then. Database changes that come earlier in the upgrade may already be in, and the earlier version goes on running on that database.
+- What an agent's settings file says of MCP tools becomes that agent's tool permissions. From then on the screen and the file read the same values, and the file only makes them stricter.
+- A server whose tool list was never read starts with only its reading tools at Allow.
+- Shell, file edits and web all start at Allow.
+- A new agent starts with every connected MCP server on. The default install you set for each server is gone. Turn off the servers an agent should not use on its **MCP servers** page.
+
+If you go back to `v0.11.0`, MCP tools set to **Block** or **Always ask** stay blocked. **`v0.11.0` does not read what you set for the shell, file edits and the web.** If an agent relies on those settings, use its [emergency stop](/agents/create#emergency-stop) before you go back.
+
+- **If you go back to `v0.10.0` or `v0.11.0`**, a server with even one tool set to **Always ask** in the workspace refuses every save of its tool permissions with `412`. If you need to change that server's tools while you are back, set **Always ask** to **Block** before you go back. Blocking tools for one agent still works.
+- **After you go back to `v0.11.0` and upgrade again**, check **Tool permissions** of each agent whose settings file blocks every tool of a server. A tool you allowed while you were back may be blocked again.
+- **After you go back to `v0.8.0`**, open **Tool permissions** of each server. See whether any tool that this release listed under **New tools**, or that appeared since you went back, is now allowed. `v0.8.0` does not keep new tools blocked until someone chooses, so a tool the server says only reads is allowed at once. Set the tools you do not want to **Block**.
+
 <a id="v0100-다음-판으로-올릴-때" />
 ### Upgrading past `v0.10.0`
 
