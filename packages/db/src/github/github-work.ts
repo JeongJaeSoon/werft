@@ -29,7 +29,7 @@ import {
   sessionPushes,
   sessions,
 } from "../schema.ts";
-import { isPullRequestRow } from "../sessions/index.ts";
+import { isPullRequestRow, readStatesNext } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -557,15 +557,14 @@ export function seenOver(): SQL {
 
 /**
  * Has the state of the pull requests read next where GitHub told that one of
- * `its` work, a condition on `k`, was closed and no wait of it reads that. A
- * read under way from before has no say.
+ * `its` work, a condition on `k`, was closed and no wait of it reads that.
  */
 export const readOverNow = (db: Database, its: SQL) =>
-  db.execute(sql`
-    UPDATE session_outcomes o SET state_checked_at = NULL,
-      lease_token = NULL, lease_expires_at = NULL
-    FROM github_work k
-    WHERE ${itsOutcome()} AND ${its} AND k.replies_off_at IS NOT NULL`);
+  readStatesNext(
+    db,
+    sql`EXISTS (SELECT 1 FROM github_work k
+      WHERE ${itsOutcome()} AND ${its} AND k.replies_off_at IS NOT NULL)`,
+  );
 
 /**
  * Ends the work whose pull request was merged or closed, or whose session is

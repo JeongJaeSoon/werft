@@ -1,4 +1,4 @@
-export { isPullRequestRow } from "../pull-request-rows.ts";
+export { isPullRequestRow, readStatesNext } from "../pull-request-rows.ts";
 export { pushStopped, sessionPushStopped } from "../push-stop.ts";
 export {
   CONFIG_WAIT_MS,
