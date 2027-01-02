@@ -731,6 +731,10 @@ export function createPostgresGitHubSettingsStore(
         }
         const revision = input.revision + 1;
         const { repositoryCeiling } = input;
+        const ceiling = {
+          ...input.ceiling,
+          merge: input.ceiling.merge ?? ceilingOf(held?.ceiling).merge,
+        };
         const reaches =
           repositoryCeiling === undefined ? {} : { repositoryCeiling };
         if (held === undefined) {
@@ -739,7 +743,7 @@ export function createPostgresGitHubSettingsStore(
             .insert(githubWorkspaceSettings)
             .values({
               workspaceId: input.workspaceId,
-              ceiling: input.ceiling,
+              ceiling,
               ...reaches,
               revision,
               updatedBy: input.updatedBy,
@@ -753,7 +757,7 @@ export function createPostgresGitHubSettingsStore(
           await tx
             .update(githubWorkspaceSettings)
             .set({
-              ceiling: input.ceiling,
+              ceiling,
               ...reaches,
               revision,
               updatedBy: input.updatedBy,
@@ -774,7 +778,7 @@ export function createPostgresGitHubSettingsStore(
           status: "succeeded",
           result: {
             before: held === undefined ? null : ceilingOf(held.ceiling),
-            after: input.ceiling,
+            after: ceiling,
             ...(repositoryCeiling === undefined
               ? {}
               : {
@@ -788,7 +792,7 @@ export function createPostgresGitHubSettingsStore(
         });
         return {
           outcome: "stored" as const,
-          settings: { ceiling: input.ceiling, revision },
+          settings: { ceiling, revision },
         };
       });
     },

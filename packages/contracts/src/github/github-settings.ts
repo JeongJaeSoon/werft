@@ -74,6 +74,18 @@ export const githubCeilingSchema = z
   })
   .strict();
 
+/** A ceiling as a save sends it: left out, `merge` stays as it is stored. */
+export const githubCeilingInputSchema = z
+  .object({
+    ...githubFeatureFields,
+    merge: z.boolean().optional().meta({
+      description:
+        "Lets an agent merge pull requests, whoever opened them. Left out, it stays as it is.",
+    }),
+  })
+  .strict();
+export type GitHubCeilingInput = z.infer<typeof githubCeilingInputSchema>;
+
 export const GITHUB_FEATURES_NONE: GitHubFeatures = {
   workflows: false,
   actions: false,
@@ -542,7 +554,7 @@ export const githubSettingsResponseSchema = z.object({
 /** CAS on `revision`: a stale one answers 409 REVISION_CONFLICT. */
 export const putGitHubSettingsRequestSchema = z
   .object({
-    ceiling: githubCeilingSchema,
+    ceiling: githubCeilingInputSchema,
     revision: z.number().int().nonnegative(),
   })
   .strict();

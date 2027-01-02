@@ -265,12 +265,16 @@ function harness(
       if (input.revision !== settings.revision) {
         return { outcome: "revision_conflict" };
       }
+      const ceiling = {
+        ...input.ceiling,
+        merge: input.ceiling.merge ?? settings.ceiling.merge,
+      };
       puts.push({
         updatedBy: input.updatedBy,
-        ceiling: input.ceiling,
+        ceiling,
         requestId: input.requestId,
       });
-      settings = { ceiling: input.ceiling, revision: settings.revision + 1 };
+      settings = { ceiling, revision: settings.revision + 1 };
       return { outcome: "stored", settings };
     },
   };

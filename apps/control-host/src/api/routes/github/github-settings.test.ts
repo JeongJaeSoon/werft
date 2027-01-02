@@ -53,8 +53,12 @@ function memoryStore() {
       if (input.revision !== held.revision) {
         return { outcome: "revision_conflict" };
       }
-      held = { ceiling: input.ceiling, revision: held.revision + 1 };
-      writes.push({ updatedBy: input.updatedBy, ceiling: input.ceiling });
+      const ceiling = {
+        ...input.ceiling,
+        merge: input.ceiling.merge ?? held.ceiling.merge,
+      };
+      held = { ceiling, revision: held.revision + 1 };
+      writes.push({ updatedBy: input.updatedBy, ceiling });
       return { outcome: "stored", settings: held };
     },
   };
