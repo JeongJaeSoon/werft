@@ -266,6 +266,7 @@ outcome: "지표 이름과 라벨과 집계 기준을 확인한다"
 | `context_gaps_total` | control-host | `1` | `detected_at`(`claim`, `execution_gone`) |
 | `session_reattach_seconds` | control-host | worker가 세션을 돌려준 뒤 다시 claim될 때까지의 초 | 없음 |
 | `storage_unavailable_total` | control-host | `1`, 객체 저장소 때문에 API 요청이 503일 때 | `route_template` |
+| `local_disk_full_total` | control-host | `1`, API 서버 자신의 임시 폴더에 자리가 없어 worker의 저장이나 복원 요청이 503일 때. 자리를 비우면 worker가 스스로 다시 한다 | `route_template` |
 
 `workspace_reuse_declined`의 `reason`은 아래 값만 나온다.
 

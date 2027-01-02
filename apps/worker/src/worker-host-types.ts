@@ -530,6 +530,17 @@ export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
   "reason_code" in details &&
   details.reason_code === WAITS_FOR_SESSION_REASON;
 export const GATEWAY_RETRY_MS = 500;
+const GATEWAY_RETRY_MAX_MS = 5_000;
+/**
+ * The wait before try `tries + 2` of a gateway call. One that got an answer
+ * waits longer each time, as what it asks for may be costly and the server
+ * says it cannot; one that got none, a server starting again, is tried at the
+ * same pace.
+ */
+export const gatewayRetryMs = (error: unknown, tries: number) =>
+  error instanceof WorkerGatewayRequestError
+    ? Math.min(GATEWAY_RETRY_MS * 2 ** tries, GATEWAY_RETRY_MAX_MS)
+    : GATEWAY_RETRY_MS;
 // How long a turn's memory harvest is waited for. The turn is finalized by
 // then; past this the folder is put back and the next input is asked for.
 export const MEMORY_HARVEST_BUDGET_MS = 30_000;

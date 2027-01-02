@@ -49,6 +49,7 @@ import {
   InvalidCursorError,
   isKeyServiceAway,
   KeyServiceError,
+  localDiskFull,
   type ResolvedWebSession,
   reasonCodeOf,
   roleHolds,
@@ -766,6 +767,13 @@ function useErrorHandlers(
           code: error.code,
           method: context.req.method,
           path: context.req.path,
+          ...(localDiskFull(error.cause)
+            ? {
+                route_template: routeTemplate(context),
+                metric: "local_disk_full_total",
+                value: 1,
+              }
+            : {}),
         });
       }
       if (answer.retryAfterSeconds !== undefined) {

@@ -91,6 +91,7 @@ import {
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
+  gatewayRetryMs,
   INTERRUPT_GRACE_MS,
   inputUuid,
   limitTerminal,
@@ -3221,15 +3222,14 @@ export class WorkerHost {
   }
 
   /**
-   * Retries a transient failure until `giveUp` says the result is no longer
-   * wanted: by default any stop, but a finalize keeps trying for as long as
-   * the drain budget lasts.
+   * Retries a transient failure until `giveUp` says the result is not wanted:
+   * by default any stop, for a finalize the end of the drain budget.
    */
   private async withRetry<T>(
     call: () => Promise<T>,
     giveUp: () => boolean = () => this.stopping !== undefined,
   ): Promise<T> {
-    for (;;) {
+    for (let tries = 0; ; tries += 1) {
       try {
         return await call();
       } catch (error) {
@@ -3239,7 +3239,7 @@ export class WorkerHost {
         }
         if (!isRetryable(error) || giveUp()) throw error;
         this.logger.warn("worker.gateway.retry", { reason: describe(error) });
-        await this.sleep(GATEWAY_RETRY_MS);
+        await this.sleep(gatewayRetryMs(error, tries));
         // What gave up during the backoff sends nothing more.
         if (giveUp()) throw error;
       }

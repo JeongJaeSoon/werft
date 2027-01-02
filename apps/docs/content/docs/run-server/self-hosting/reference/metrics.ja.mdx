@@ -276,6 +276,7 @@ outcome: "メトリクス名、label、集計基準を確認します"
 | `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
 | `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
 | `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
+| `local_disk_full_total` | control-host | API サーバー自身の一時フォルダーに空きがなく、worker の保存や復元のリクエストが 503 になるときに `1`。空きができれば worker が自分でやり直します | `route_template` |
 
 `workspace_reuse_declined` の `reason` は次の値だけです。
 

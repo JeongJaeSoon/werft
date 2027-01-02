@@ -91,6 +91,7 @@ import {
   sessionObjectPrefix,
 } from "../checkpoints/index.ts";
 import type { CheckpointVerifier } from "../checkpoints/ports/checkpoint-verifier.ts";
+import { localDiskFull } from "../disk-spool.ts";
 import {
   absentMcpServers,
   attachedMcpServers,
@@ -395,7 +396,7 @@ function unreadable(what: string, cause: unknown): WorkerGatewayError {
   const error = new WorkerGatewayError(
     503,
     "BACKEND_UNAVAILABLE",
-    `${what} could not be read`,
+    `${localDiskFull(cause) ? "The server's disk is full: " : ""}${what} could not be read`,
   );
   error.cause = cause;
   return error;

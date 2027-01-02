@@ -638,7 +638,7 @@ describe("a dropped session's directory", () => {
     const s = held();
     const t = topic();
     const opening = s.sessions.open(t, (_directory, _key, engines) => {
-      engines.onSpawn(4242);
+      engines.onSpawn(4242, () => {});
       throw new Error("no start");
     });
     await s.asked();

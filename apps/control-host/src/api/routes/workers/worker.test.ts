@@ -1874,6 +1874,69 @@ describe("/internal/worker over storage that fails a query", () => {
       })),
     );
   });
+
+  test("says that it is this server's own disk that is full, and counts it", async () => {
+    const full = async (): Promise<never> => {
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), {
+        code: "ENOSPC",
+      });
+    };
+    const sink = new MemoryLogSink();
+    const fullApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: full,
+              getRestorePlan: full,
+              protectedCommits: full,
+            },
+            options: {
+              sessionBudget: { costUsd: 1_000, tokens: null },
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+
+    const answer = await fullApp.request("/internal/worker/protected-commits", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+      },
+      body: JSON.stringify(scope(binding)),
+    });
+
+    expect(answer.status).toBe(503);
+    expect(
+      apiErrorResponseSchema.parse(await answer.json()).error,
+    ).toMatchObject({
+      message:
+        "The server's disk is full: Checkpoint storage could not be read",
+      retryable: true,
+    });
+    expect(
+      sink.records.filter(
+        (record) => record.fields?.metric === "local_disk_full_total",
+      ),
+    ).toMatchObject([
+      {
+        level: "warn",
+        fields: {
+          value: 1,
+          route_template: "/internal/worker/protected-commits",
+        },
+      },
+    ]);
+  });
 });
 
 describe("/internal/worker/pending-control whose caller left while it waited for storage", () => {
