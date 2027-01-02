@@ -6701,6 +6701,48 @@ describe("session runtime", () => {
     },
   );
 
+  test.each([
+    [
+      "can be taken back",
+      ["resume", "terminate"],
+      "ko",
+      "멈추는 중입니다. 메시지를 보내려면 다시 시작하세요.",
+    ],
+    [
+      "can be taken back",
+      ["resume", "terminate"],
+      "en",
+      "This session is stopping. To send a message, resume it.",
+    ],
+    [
+      "can be taken back",
+      ["resume", "terminate"],
+      "ja",
+      "停止中です。メッセージを送るには、再開してください。",
+    ],
+    [
+      "can only finish",
+      ["terminate"],
+      "ko",
+      "멈추는 중입니다. 멈춘 뒤에 다시 시작해 보내세요.",
+    ],
+  ] as const)(
+    "the message box of a session whose pause %s says it is stopping: %p, in %s",
+    async (_pause, available_actions, locale, text) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        detailWith({
+          admission_state: "pausing",
+          status: "running",
+          current_turn_id: null,
+          available_actions,
+        }),
+        locale,
+      );
+      expect(await screen.findByText(text)).toBeTruthy();
+    },
+  );
+
   test("a stopped session offers resume and takes no message", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailWith({

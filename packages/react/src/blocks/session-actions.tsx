@@ -40,6 +40,7 @@ import {
   Composer,
   filesUnavailable,
   QuestionCard,
+  sessionStateName,
   useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
@@ -1197,8 +1198,12 @@ export function SessionComposer({
         ? t(
             CLOSING_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.closed"
-              : session.admission_state === "stopping"
-                ? "session.composer.stopping"
+              : sessionStateName(session) === "stopping"
+                ? // A pause is taken back at once while its worker still holds
+                  // the session; any other stop has to end first.
+                  actionsFor(session).includes("resume")
+                  ? "session.composer.pausing"
+                  : "session.composer.stopping"
                 : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
                     session.available_actions?.includes("resume")
                   ? "session.composer.inactive"
