@@ -121,6 +121,12 @@ const TARGETS: Record<string, Shape> = {
 };
 
 const addOrRemove = (name: string) => () => ({ body: { [name]: [] } });
+const toolPermission = (tool: string) => () => ({
+  body: {
+    permissions: { [tool]: "ask" },
+    expected_permissions: { [tool]: "allow" },
+  },
+});
 const schedule = { kind: "daily", time: "09:00" };
 const time = { schedule, time_zone: "Asia/Seoul" };
 const routine: Shape = (world) => ({
@@ -253,6 +259,8 @@ const REQUESTS: Record<string, Shape> = {
     body: { invite_token: links.invite },
   }),
   createSession: (world) => ({ body: { agent_id: world.agentId } }),
+  // Without an endpoint, so that the answer waits for no name to resolve.
+  createSettingsConnection: () => ({ body: { kind: "litellm" } }),
   createWorkspaceMcpServer: () => ({
     body: { url: "https://mcp.example.com/", auth_kind: "none" },
   }),
@@ -293,6 +301,7 @@ const REQUESTS: Record<string, Shape> = {
     body: { document_ids: [world.memoryFile] },
   }),
   putAchievementJudge: () => ({ body: { on_idle: true } }),
+  putAgentBuiltinTools: toolPermission("web"),
   putAgentRoutineDigest: () => ({ body: { enabled: true } }),
   setChannelReading: () => ({ body: { channel_search: true } }),
   setSharedChannels: () => ({ body: { shared_channel_files: true } }),
@@ -300,6 +309,8 @@ const REQUESTS: Record<string, Shape> = {
   updateAuthMe: () => ({ body: { display_name: "a name" } }),
   updatePullRequest: () => ({ body: { title: "a title" } }),
   putAgentWorkspaceMcpServers: addOrRemove("add_server_ids"),
+  putAgentWorkspaceMcpTools: toolPermission("a_tool"),
+  putWorkspaceMcpTools: toolPermission("a_tool"),
   putSlackAppBots: addOrRemove("add_user_ids"),
   readViewMark: home,
   setAgentManagingTeam: (world) => ({ body: { team_id: world.otherTeamId } }),
