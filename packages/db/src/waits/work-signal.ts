@@ -1,6 +1,6 @@
 import type { GitHubPullRequestSignal } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { workSignalled } from "../github/index.ts";
+import { readOverNow, workSignalled } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -14,7 +14,7 @@ const READING = sql`k.reading_since > now() - interval '2 minutes'`;
  * sessions there were. Nothing is lost where the server stops here: the
  * wait is read in its own time all the same.
  */
-export function signalWork(
+export async function signalWork(
   db: Database,
   signal: GitHubPullRequestSignal & { workspaceIds: readonly string[] },
 ): Promise<number> {
@@ -24,7 +24,7 @@ export function signalWork(
       sql`, `,
     );
   const { workspaceIds, repositoryId, pullRequestNumbers, headSha } = signal;
-  if (workspaceIds.length === 0) return Promise.resolve(0);
+  if (workspaceIds.length === 0) return 0;
   const its = sql`k.ended_at IS NULL AND k.role = 'holder'
     AND k.workspace_id::text IN (${list(workspaceIds)})
     AND k.github_repository_id = ${repositoryId}
@@ -32,6 +32,8 @@ export function signalWork(
       OR EXISTS (SELECT 1 FROM session_pushes p
         WHERE p.session_id = k.session_id AND p.repository_id = k.repository_id
           AND p.commit = ${headSha}))`;
+  // Apart from the rows below: who saves a pull request locks its outcome first.
+  if (signal.closed) await readOverNow(db, its);
   return db.transaction(async (tx) => {
     // The wait before its work, as a read of it locks them.
     const waits = rowsOf<{ id: string }>(

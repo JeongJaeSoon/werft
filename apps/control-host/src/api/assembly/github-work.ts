@@ -164,13 +164,19 @@ export function wireGitHubWorkParts(
 
 export function publicGithubWorkRoutes(
   router: ApiRouter,
-  parts: Environment & GitHubApp & Extensions & Handoffs & Judgments,
+  parts: Environment &
+    GitHubApp &
+    Extensions &
+    Handoffs &
+    Judgments &
+    Pick<GitHubWork, "outcomeRefresher">,
 ) {
   const {
     githubAppStore,
     registeredGitHub,
     skillRepositories,
     dueReads,
+    outcomeRefresher,
     mentions,
     githubWebhookDeliveries,
     logger,
@@ -180,7 +186,10 @@ export function publicGithubWorkRoutes(
       webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
       installationChanged: registeredGitHub.installationChanged,
       skillRepositories,
-      pullRequestSignalled: dueReads.signalled,
+      pullRequestSignalled: async (signal) => {
+        await dueReads.signalled(signal);
+        if (signal.closed) outcomeRefresher.wake();
+      },
       wordsWritten: mentions.wordsWritten,
       log: githubWebhookDeliveries,
       logger,
