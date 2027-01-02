@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   storedPendingReasonBlocks,
   storedPendingReasonHoldsWork,
@@ -134,4 +135,25 @@ export async function detachedReclaimable(
  */
 export function detachedSince(before: SQL): SQL {
   return sql`(${sessions.admissionState} = 'active' AND ${sessions.checkpointRevision} IS NOT NULL AND ${sessions.executionId} IS NULL AND ${sessions.podId} IS NULL AND ${restedAt()} <= ${before})`;
+}
+
+/**
+ * Opens an attempt at removing the session's workspace, under a claim id of
+ * its own. A retry names no `workspaceId`: the first attempt's stands.
+ */
+export async function openReclaimAttempt(
+  tx: Database,
+  sessionId: string,
+  attempt: { at: Date; workspaceId?: string },
+): Promise<string> {
+  const claimId = randomUUID();
+  await tx
+    .update(sessions)
+    .set({
+      workspaceReclaimClaimedAt: attempt.at,
+      workspaceReclaimId: claimId,
+      workspaceReclaimWorkspaceId: attempt.workspaceId,
+    })
+    .where(eq(sessions.id, sessionId));
+  return claimId;
 }

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { FINAL_ADMISSION_STATES } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -71,6 +70,7 @@ import {
   idleSince,
   idleWorkerCondition,
   launchRefusal,
+  openReclaimAttempt,
   readLineFacts,
   recordQueueSample,
   recordRoomWait,
@@ -1141,16 +1141,11 @@ export function createPostgresSchedulerStore(
         ) {
           return { kind: "retained" };
         }
-        const claim = randomUUID();
-        await tx
-          .update(sessions)
-          .set({
-            workspaceReclaimClaimedAt: now,
-            workspaceReclaimId: claim,
-            workspaceReclaimWorkspaceId: workspaceId,
-          })
-          .where(eq(sessions.id, sessionId));
-        return { kind: "claimed", claimId: claim };
+        const claimId = await openReclaimAttempt(tx, sessionId, {
+          at: now,
+          workspaceId,
+        });
+        return { kind: "claimed", claimId };
       });
     },
 
@@ -1159,14 +1154,9 @@ export function createPostgresSchedulerStore(
         const leave = await lockForReclaim(tx, sessionId);
         if (typeof leave === "string" || leave.session.pendingClaim !== pending)
           return { kind: "retained" };
-        const claimId = randomUUID();
-        await tx
-          .update(sessions)
-          .set({
-            workspaceReclaimClaimedAt: leave.now,
-            workspaceReclaimId: claimId,
-          })
-          .where(eq(sessions.id, sessionId));
+        const claimId = await openReclaimAttempt(tx, sessionId, {
+          at: leave.now,
+        });
         return { kind: "claimed", claimId };
       });
     },

@@ -52,5 +52,6 @@ export {
 export {
   detachedReclaimable,
   detachedSince,
+  openReclaimAttempt,
   restedAt,
 } from "../workspace-reclaim.ts";
