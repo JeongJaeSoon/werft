@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { McpServerFile } from "@werft-ai/contracts";
 import {
+  fileToolDefault,
   mcpServerNeed,
   type SettingListSection,
   settingsStale,
+  startingToolDefault,
   WORKSPACE_MCP_WORKSPACE,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
@@ -44,7 +46,10 @@ export const mcpServersSection: SettingListSection<Database> = {
         connection_layers: [
           ...layersOf(row),
         ] as McpServerFile["connection_layers"],
-        tool_default: row.toolDefault,
+        ...(row.toolDefault === "read_only" &&
+        startingToolDefault(row.url) !== "read_only"
+          ? { tool_default: row.toolDefault }
+          : {}),
         tools: {
           ...row.toolChoices,
           // Off here until an owner turns it on, so off there too.
@@ -52,7 +57,6 @@ export const mcpServersSection: SettingListSection<Database> = {
             Object.keys(row.toolsOff).map((name) => [name, "block"]),
           ),
         } as McpServerFile["tools"],
-        default_install: row.defaultInstall,
       } satisfies McpServerFile;
       return {
         id: row.name,
@@ -88,9 +92,8 @@ export const mcpServersSection: SettingListSection<Database> = {
         connectionLayers: layers,
         network: "unchecked",
         oauth: null,
-        toolDefault: file.tool_default,
+        toolDefault: fileToolDefault(file),
         toolChoices: file.tools,
-        defaultInstall: file.default_install,
         createdByUserId: userId,
       });
       await tx.insert(workspaceMcpConnections).values({
@@ -110,7 +113,6 @@ export const mcpServersSection: SettingListSection<Database> = {
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
             connection_layers: layers,
             network: "unchecked",
-            tool_default: file.tool_default,
           },
         }),
       );

@@ -17,6 +17,15 @@ export function permissionPolicyDigest(config: RuntimeConfig): string {
         permission_mode: config.permission_mode,
         tools: sorted(config.tools),
         disallowed_tools: sorted(config.disallowed_tools),
+        // Left out where nothing is set, as a worker before it reads it.
+        ...(config.builtin_tools === undefined
+          ? {}
+          : {
+              builtin_tools: {
+                ask: sorted(config.builtin_tools.ask),
+                block: sorted(config.builtin_tools.block),
+              },
+            }),
         engine_settings: config.engine_settings ?? null,
         mcp_servers: (config.mcp_servers ?? [])
           .map((server) => ({

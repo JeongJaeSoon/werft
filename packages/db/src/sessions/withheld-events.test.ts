@@ -32,6 +32,53 @@ test("a stored change of the agent's settings is shown under its name of now, a 
   }
 });
 
+test("[보안] which server needs the account of the person who asked is in no event, and every other tool's call and result is whole", () => {
+  const shown = (payload: SessionEventPayload) =>
+    eventShown(payload, { withheld: false, titleDeleted: false });
+  const call = (name: string): SessionEventPayload => {
+    const input = { server: "calendar" };
+    return {
+      event: "assistant",
+      data: {
+        type: "assistant",
+        message: { content: [{ type: "tool_use", id: "call-1", name, input }] },
+        tool_call: { id: "call-1", name, input },
+      },
+    };
+  };
+  const result = (text: string): SessionEventPayload => ({
+    event: "tool_result",
+    data: {
+      type: "tool_result",
+      content: text,
+      tool_result: { tool_call_id: "call-1", is_error: false, text },
+    },
+  });
+  const asked = "mcp__werft__needs_own_account";
+  expect(shown(call(asked))).toEqual({
+    event: "assistant",
+    data: {
+      type: "assistant",
+      tool_call: { id: "call-1", name: asked, input: {} },
+    },
+  });
+  expect(
+    shown(
+      result(
+        "MCP servers usable here only with the account of the person asking: calendar",
+      ),
+    ),
+  ).toEqual({
+    event: "tool_result",
+    data: {
+      tool_result: { tool_call_id: "call-1", is_error: false, text: "" },
+    },
+  });
+  for (const other of [call("mcp__calendar__list"), result("calendar")]) {
+    expect(shown(other)).toBe(other);
+  }
+});
+
 describe("withheldEventPayload", () => {
   const cases: [SessionEventPayload, SessionEventPayload][] = [
     [

@@ -1,5 +1,7 @@
 import {
   ENGINE_REQUEST_FAILED,
+  MCP_SERVER_LEFT_OUT_SUBTYPE,
+  type McpServerLeftOutFor,
   type PendingQuestion,
   type QuestionAnswer,
   type SessionEvent,
@@ -248,6 +250,20 @@ export function noteUndeliveredEvent(
     type: "system",
     subtype: "warning",
     message: `The approver's instruction for the ${tool} call ${toolUseId} was not handed to the model: ${why}`,
+  });
+}
+
+/** That a turn runs without an MCP server's tools (`mcpServerLeftOutOf`). */
+export function mcpServerLeftOutEvent(
+  id: string,
+  server: string,
+  reason: McpServerLeftOutFor,
+): SessionEvent {
+  return event(id, "system", {
+    type: "system",
+    subtype: MCP_SERVER_LEFT_OUT_SUBTYPE,
+    server,
+    reason,
   });
 }
 

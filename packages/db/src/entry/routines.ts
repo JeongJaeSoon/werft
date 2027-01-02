@@ -15,6 +15,7 @@ export { createPostgresLookAroundMarks } from "../routines/look-around-marks.ts"
 export { createPostgresLookAroundReads } from "../routines/look-around-reads.ts";
 export { createPostgresAgentRoutineDigestStore } from "../routines/routine-digest-settings.ts";
 export * from "../surface/look-around-posts.ts";
+export { createPostgresLookAroundStartPosts } from "../surface/look-around-start-posts.ts";
 export { createPostgresRoutineCardStore } from "../surface/routine-cards.ts";
 export {
   routineContinueKey,

@@ -1,28 +1,33 @@
 import {
+  MCP_TOOL_PREFIX,
   type McpToolsUnread,
   mcpPartsOf,
   OPTIONAL_MCP_PARTS,
+  type ToolPermission,
 } from "@werft-ai/contracts";
 import {
+  type AgentMcpToolRules,
   type McpToolMarks,
-  type McpToolsOff,
   mcpToolsOffFor,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
+  type ToolPermissionsChange,
   toolListIsWhole,
+  toolPermissionsRefusal,
   unreadMcpTools,
   type WorkspaceMcpHeldToolList,
   type WorkspaceMcpListedTools,
-  type WorkspaceMcpServerStore,
   type WorkspaceMcpToolRules,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { releaseDeniesIn, releaseToolsOf } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentMcpServerSettings,
+  agents,
   workspaceMcpConnections,
-  type workspaceMcpServers,
+  workspaceMcpServers,
 } from "../../schema.ts";
 
 type RuleColumns = Pick<
@@ -76,11 +81,10 @@ export const ownToolAllowed = (
   row: RuleColumns,
   { name, readOnly }: { name: string; readOnly: boolean },
 ): boolean =>
-  workspaceMcpToolBlocker(
+  workspaceMcpToolPermission(
     { ...toolRulesOf(row), readOnly: readOnly ? [name] : [] },
     name,
-    [],
-  ) === null;
+  ).value !== "block";
 
 /**
  * What the server listed to an agent's or a person's connection as it is now.
@@ -273,21 +277,32 @@ export async function agentOnlyToolsOf(
   );
 }
 
+/** What each named tool has for the workspace, `readOnly` marking its own. */
+export const workspacePermissionOf = (
+  server: RuleColumns,
+  ownTools: WorkspaceMcpHeldToolList["tools"],
+): ((tool: string) => ToolPermission) => {
+  const rules = toolRulesOf(server);
+  const readOnly = [
+    ...rules.readOnly,
+    ...ownTools.flatMap((tool) => (tool.readOnly ? [tool.name] : [])),
+  ];
+  return (tool) =>
+    workspaceMcpToolPermission({ ...rules, readOnly }, tool).value;
+};
+
 /**
- * What a save of the server's tool rules comes to: the words it keeps, the
- * tools still off, which are those it gives no word, and its receipt's
- * `result`, null when it changes nothing. `dropped_allows`
- * names the tools whose allow went because the server lists them no more, to
- * the workspace's connection or to an agent's own.
+ * What a save of the server's tool permissions comes to: the words it keeps,
+ * the tools still off, which are those it does not name, and its receipt's
+ * `result`, null when it changes nothing. `dropped_allows` names the tools
+ * whose word went because the server lists them no more, to the workspace's
+ * connection or to an agent's own.
  */
-export async function toolRulesSave(
+export async function toolPermissionsSave(
   tx: Database,
   server: typeof workspaceMcpServers.$inferSelect,
   connection: typeof workspaceMcpConnections.$inferSelect,
-  input: Pick<
-    Parameters<WorkspaceMcpServerStore["setToolRules"]>[0],
-    "toolDefault" | "choices" | "expected"
-  >,
+  input: ToolPermissionsChange,
 ) {
   const agents = (await agentOnlyToolsOf(tx, [server])).get(server.id);
   // One that is off may be in a list no owner sees, and still take a word.
@@ -295,59 +310,42 @@ export async function toolRulesSave(
     ...[...server.tools, ...(agents?.tools ?? [])].map((tool) => tool.name),
     ...Object.keys(server.toolsOff),
   ]);
-  const { stale, words, dropped } = savedToolWords({
+  const now = workspacePermissionOf(server, agents?.tools ?? []);
+  const refusal = toolPermissionsRefusal(input, listed, now);
+  if (refusal !== null) return refusal;
+  const { words, dropped } = savedToolWords({
     listed,
     whole: toolListIsWhole(server, connection) && agents?.whole === true,
     stored: server.toolChoices,
-    expected: input.expected.choices,
-    next: input.choices,
+    next: input.permissions,
   });
-  if (stale || server.toolDefault !== input.expected.toolDefault) {
-    return { outcome: "stale" as const };
-  }
-  const unknown = Object.keys(input.choices)
-    .sort()
-    .find((name) => !listed.has(name));
-  if (unknown !== undefined) {
-    return { outcome: "tool_unknown" as const, tool: unknown };
-  }
+  const names = Object.keys(input.permissions).sort();
   const off = Object.fromEntries(
-    Object.entries(server.toolsOff).filter(
-      ([name]) => !Object.hasOwn(input.choices, name),
-    ),
+    Object.entries(server.toolsOff).filter(([name]) => !names.includes(name)),
   );
-  const offInReceipt = (names: McpToolsOff) =>
-    Object.keys(names).length === 0
-      ? {}
-      : { tools_off: Object.keys(names).sort() };
-  const after = {
-    tool_default: input.toolDefault,
-    tool_choices: words,
-    ...offInReceipt(off),
-  };
-  const before = {
-    tool_default: server.toolDefault,
-    tool_choices: Object.fromEntries(
-      Object.keys(server.toolChoices)
-        .sort()
-        .map((name) => [name, server.toolChoices[name]]),
-    ),
-    ...offInReceipt(server.toolsOff),
-  };
+  const unchanged =
+    dropped.length === 0 &&
+    names.every(
+      (name) =>
+        !Object.hasOwn(server.toolsOff, name) &&
+        Object.hasOwn(server.toolChoices, name) &&
+        server.toolChoices[name] === input.permissions[name],
+    );
   return {
     outcome: "saved" as const,
     words,
     off,
-    result:
-      JSON.stringify(before) === JSON.stringify(after)
-        ? null
-        : {
-            server_id: server.id,
-            name: server.name,
-            before,
-            after,
-            ...(dropped.length > 0 && { dropped_allows: dropped }),
-          },
+    result: unchanged
+      ? null
+      : {
+          server_id: server.id,
+          name: server.name,
+          before: Object.fromEntries(names.map((name) => [name, now(name)])),
+          after: Object.fromEntries(
+            names.map((name) => [name, input.permissions[name]]),
+          ),
+          ...(dropped.length > 0 && { dropped_allows: dropped }),
+        },
   };
 }
 
@@ -359,18 +357,14 @@ export function importedToolWords(
   stored: Readonly<Record<string, string>>,
   listed: WorkspaceMcpListedTools,
 ) {
-  const names = new Set(listed.tools.map((tool) => tool.name));
   const { words, dropped } = savedToolWords({
-    listed: names,
+    listed: new Set(listed.tools.map((tool) => tool.name)),
     whole: toolListIsWhole(
       { toolsReadAt: listed.readAt, toolsIncomplete: listed.incomplete },
       { state: "active" },
     ),
     stored,
-    expected: stored,
-    next: Object.fromEntries(
-      Object.entries(stored).filter(([name]) => names.has(name)),
-    ),
+    next: {},
   });
   return {
     toolChoices: words,
@@ -378,24 +372,89 @@ export function importedToolWords(
   };
 }
 
-/** The tools agent managers blocked for the agent, by server id. */
-export async function agentBlockedToolsOf(
+/**
+ * `releaseDeniesHeld`: what the row's column of that name becomes once the
+ * row holds these rules; unset where they are the row's already.
+ */
+type HeldToolRules = AgentMcpToolRules & { releaseDeniesHeld?: string[] };
+
+/**
+ * What makes the agent's tools stricter, by server id: what its managers
+ * chose, and what a release it runs on, ran on before, or `releaseId` denies
+ * by itself while the agent's row does not hold that release's denies yet.
+ */
+export async function agentToolRulesOf(
   db: Database,
   agentId: string,
   serverIds: readonly string[],
-): Promise<Map<string, string[]>> {
+  releaseId?: string,
+): Promise<Map<string, HeldToolRules>> {
   if (serverIds.length === 0) return new Map();
-  const rows = await db
+  const read = await db
     .select({
-      serverId: agentMcpServerSettings.serverId,
-      blocked: agentMcpServerSettings.blockedTools,
+      own: {
+        serverId: agentMcpServerSettings.serverId,
+        blocked: agentMcpServerSettings.blockedTools,
+        asks: agentMcpServerSettings.askTools,
+        only: agentMcpServerSettings.onlyTools,
+        held: agentMcpServerSettings.releaseDeniesHeld,
+      },
+      releases: releaseToolsOf(releaseId),
     })
-    .from(agentMcpServerSettings)
-    .where(
+    .from(agents)
+    .leftJoin(
+      agentMcpServerSettings,
       and(
-        eq(agentMcpServerSettings.agentId, agentId),
+        eq(agentMcpServerSettings.agentId, agents.id),
         inArray(agentMcpServerSettings.serverId, [...serverIds]),
       ),
-    );
-  return new Map(rows.map((row) => [row.serverId, row.blocked]));
+    )
+    .where(eq(agents.id, agentId));
+  const rows = read.flatMap(({ own }) => own ?? []);
+  const rules = new Map<string, HeldToolRules>(
+    rows.map(({ serverId, blocked, asks, only }) => [
+      serverId,
+      { blocked, asks, ...(only && { only }) },
+    ]),
+  );
+  const releases = releaseDeniesIn(read[0]?.releases);
+  if (releases.length === 0) return rules;
+  const servers = await db
+    .select({ id: workspaceMcpServers.id, name: workspaceMcpServers.name })
+    .from(workspaceMcpServers)
+    .where(inArray(workspaceMcpServers.id, [...serverIds]));
+  for (const { id, name } of servers) {
+    const prefix = `${MCP_TOOL_PREFIX}${name}__`;
+    const held = rows.find(({ serverId }) => serverId === id)?.held ?? [];
+    const counted = releases
+      .filter((release) => !held.includes(release.releaseId))
+      .map((release) => ({
+        releaseId: release.releaseId,
+        tools: release.deny.flatMap((tool) =>
+          tool.startsWith(prefix) && tool.length > prefix.length
+            ? [tool.slice(prefix.length)]
+            : [],
+        ),
+      }))
+      .filter(({ tools }) => tools.length > 0);
+    if (counted.length === 0) continue;
+    const denied = new Set(counted.flatMap(({ tools }) => tools));
+    const own = rules.get(id);
+    rules.set(id, {
+      ...own,
+      blocked: [
+        ...new Set([
+          ...(own?.blocked ?? []),
+          ...[...denied].filter((tool) => tool !== "*"),
+        ]),
+      ],
+      asks: (own?.asks ?? []).filter((tool) => !denied.has(tool)),
+      ...(denied.has("*") ? { only: [] } : {}),
+      releaseDeniesHeld: [
+        ...held,
+        ...counted.map((release) => release.releaseId),
+      ],
+    });
+  }
+  return rules;
 }

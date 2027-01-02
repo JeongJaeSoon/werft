@@ -51,6 +51,7 @@ export {
 } from "./parts/look-around.ts";
 export {
   CONNECTION_TOOL,
+  OWN_ACCOUNT_SERVERS_LISTED,
   OWN_ACCOUNT_TOOL,
   ownAccountPart,
 } from "./parts/own-account.ts";

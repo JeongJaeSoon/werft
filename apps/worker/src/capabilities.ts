@@ -9,6 +9,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   approval_remember: true,
   platform_tool_trust: true,
   permission_rules: true,
+  // composition.ts hands `runtime_config.builtin_tools` to the runtime, and
+  // the Claude adapter keeps them (builtin-tools.ts).
+  builtin_tool_values: true,
   // composition.ts hands `runtime_config.response_language` to the runtime,
   // and the Claude adapter appends its instruction.
   response_language: true,

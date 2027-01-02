@@ -47,6 +47,7 @@ export {
 export { CONNECTION_KINDS, connectionKindOf } from "./connection-kinds.ts";
 export {
   CatalogCredentialError,
+  credentialProblem,
   credentialRefOf,
   MIN_CREDENTIAL_BYTES,
   resolveCredential,
@@ -60,14 +61,15 @@ export {
   repositoryUpstreamOf,
 } from "./egress-upstreams.ts";
 export {
-  blockedWorkspaceMcpTools,
+  type AgentMcpToolRules,
+  agentToolPermission,
+  judgedWorkspaceMcpTools,
   mcpToolDenied,
+  NO_AGENT_TOOL_RULES,
   visibleMcpTools,
   type WorkspaceMcpToolBlocker,
-  type WorkspaceMcpToolChoice,
-  type WorkspaceMcpToolDefault,
   type WorkspaceMcpToolRules,
-  workspaceMcpToolBlocker,
+  workspaceMcpToolPermission,
 } from "./mcp-tool-decision.ts";
 export { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 export {

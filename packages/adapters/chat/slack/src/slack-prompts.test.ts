@@ -479,6 +479,40 @@ describe("Slack prompt cards", () => {
     expect(JSON.stringify(blocks)).not.toContain("<!here");
   });
 
+  test.each([
+    [
+      "ko",
+      { does: "문의를 닫습니다.", account: { owner: "workspace", name: "김" } },
+      "하는 일 · 문의를 닫습니다.\n계정 · 김 · 워크스페이스 연결",
+    ],
+    [
+      "en",
+      { does: null, account: { owner: "agent", name: null } },
+      "Account · Agent connection",
+    ],
+    [
+      "ja",
+      { does: HOSTILE, account: { owner: "user", name: HOSTILE } },
+      `すること · ${HOSTILE}\nアカウント · ${HOSTILE} · 個人の接続`,
+    ],
+  ] as const)(
+    "a connected tool's card says what it does and whose connection it uses (%s)",
+    (locale, connected, said) => {
+      const { blocks } = slackPromptMessage(
+        permission(
+          { ticket: "4821" },
+          { tool: "mcp__helpdesk__close_ticket", context: { connected } },
+        ),
+        { locale, requesterSlackUserId: "U0ASKER", linkUrl: LINK },
+      );
+      expect(blocks[2]).toEqual({
+        type: "section",
+        text: { type: "plain_text", text: said, emoji: false },
+      });
+      expect(mrkdwnTexts(blocks)).not.toContain("evil.example");
+    },
+  );
+
   test("a tool card: title, the request in plain words, the raw input folded, buttons, meta", () => {
     const { blocks, text } = slackPromptMessage(
       permission({ command: "npm test", description: "Run the tests" }),

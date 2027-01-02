@@ -38,6 +38,14 @@ export const mayBeInSlack = (row: SQL) => sql`(
   ${row}.status = 'uncertain'
   OR (${row}.status = 'failed' AND ${row}.error_code IS NOT DISTINCT FROM 'missing_ts'))`;
 
+/**
+ * Outbox row `row` is a post that waits for Slack to say whether the person
+ * who had it posted is in the channel.
+ */
+export const waitsForSlack = (row: SQL) => sql`(
+  ${row}.kind = 'thread_post' AND ${row}.status IN ('pending', 'sending')
+  AND ${row}.error_code = 'member_unconfirmed')`;
+
 /** The code of a post that never got to Slack, once its text is posted again. */
 export const POSTED_AGAIN = "posted_again";
 

@@ -60,10 +60,13 @@ describe("what a read leaves off", () => {
     });
   }
 
-  test("an allow kept from when the server last listed it opens no new tool, and a block needs no mark", () => {
-    const choices = { again: "allow", never: "block" };
-    const now = { again: true, never: true };
-    expect(offAfter({ before: {}, now, choices })).toEqual({ again: "new" });
+  test("an allow or an ask kept from when the server last listed it opens no new tool, and a block needs no mark", () => {
+    const choices = { again: "allow", asked: "ask", never: "block" };
+    const now = { again: true, asked: true, never: true };
+    expect(offAfter({ before: {}, now, choices })).toEqual({
+      again: "new",
+      asked: "new",
+    });
   });
 
   test("one the workspace's own list has goes by the rules that stand; one another agent's alone has does once an owner allowed it", () => {
@@ -80,18 +83,22 @@ describe("what a read leaves off", () => {
     });
   });
 
-  test("where only reading tools go through, a mark that changed turns off either way", () => {
-    const before = { edits: true, looks: false, allowed: true };
-    const now = { edits: false, looks: true, allowed: false };
-    const choices = { allowed: "allow" };
-    expect(offAfter({ before, now, choices })).toEqual({
+  test("one that now writes turns off whatever the server's default, and one that now reads where only reading tools start allowed", () => {
+    const before = { edits: true, looks: false, allowed: true, asked: true };
+    const now = { edits: false, looks: true, allowed: false, asked: false };
+    const choices = { allowed: "allow", asked: "ask" };
+    const writes = {
       edits: "now_writes",
-      looks: "now_reads",
       allowed: "now_writes",
+      asked: "now_writes",
+    } as const;
+    expect(offAfter({ before, now, choices })).toEqual({
+      ...writes,
+      looks: "now_reads",
     });
     expect(
       offAfter({ before, now, choices, toolDefault: "allow_all" }),
-    ).toEqual({});
+    ).toEqual(writes);
   });
 
   test("a tool an owner allowed as one that writes stays on once it reads", () => {

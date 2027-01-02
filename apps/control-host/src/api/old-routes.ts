@@ -367,7 +367,6 @@ export const OLD_ROUTES = [
   "putWorkspaceMcpBearerToken",
   "putWorkspaceMcpConnectionLayers",
   "putWorkspaceMcpDefaultFolder",
-  "putWorkspaceMcpDefaultInstall",
   "putWorkspaceMcpOAuthClient",
   "putWorkspaceMcpServiceAccount",
   "putWorkspaceMcpTools",

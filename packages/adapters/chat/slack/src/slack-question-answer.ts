@@ -292,7 +292,7 @@ export const slackMessageAbout = (
   { reacted, answered }: SlackAbout,
 ): string =>
   reacted !== undefined
-    ? slackReactedMessage(words, reacted)
+    ? slackReactedMessage(words, reacted).text
     : answered !== undefined
       ? slackAnsweredMessage(words, answered).text
       : words;
@@ -309,17 +309,37 @@ export function slackMessageToWork(words: string, about: SlackAbout): string {
   return askedWordsOf(text, parts).text;
 }
 
-/** What an answer's turn keeps beside its text (`slackMessageAbout`). */
-export function slackAnswerSubject(
+/**
+ * What the turn of a message about other posts keeps beside its text
+ * (`slackMessageAbout`). An emoji itself says nothing of its person's.
+ */
+export function slackAboutSubject(
   words: string,
-  { answered }: SlackAbout,
-): Pick<ConversationTurnSurfaceSubject, "firstAskedTs" | "parts"> {
+  { ts, reacted, answered }: SlackAbout & { ts: string },
+): Pick<ConversationTurnSurfaceSubject, "firstAskedTs" | "parts" | "asks"> {
+  if (reacted !== undefined) {
+    const { at, end } = slackReactedMessage(words, reacted);
+    return { asks: [{ ts: reacted.ts, at, end, quoted: true }] };
+  }
   if (answered === undefined) return {};
   const first = answered.posts.find(({ own }) => !own);
   const { parts } = slackAnsweredMessage(words, answered);
   return {
     ...(first === undefined ? {} : { firstAskedTs: first.ts }),
-    ...(parts === undefined ? {} : { parts }),
+    ...(parts === undefined
+      ? {}
+      : {
+          parts,
+          asks: [
+            ...parts.posts.flatMap(({ own, at, end }, i) => {
+              const post = answered.posts[i];
+              return own || post === undefined
+                ? []
+                : [{ ts: post.ts, at, end, quoted: true as const }];
+            }),
+            { ts, at: 0, end: parts.words },
+          ],
+        }),
   };
 }
 

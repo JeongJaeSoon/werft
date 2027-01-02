@@ -3,6 +3,7 @@ import { CONNECTION_KIND_VALUES } from "../shared/provider-kind.ts";
 import {
   createSettingsConnectionRequestSchema,
   setConnectionModelBillingRequestSchema,
+  setSettingsCredentialRequestSchema,
 } from "./installation-settings.ts";
 
 // A connection is the installation's own key for a provider API: an API key,
@@ -35,6 +36,22 @@ describe("creating a connection takes only the installation's API key", () => {
           }).success,
         ).toBe(true);
       }
+    }
+  });
+
+  test("a value of fewer than 8 characters is refused, as the server refuses it", () => {
+    for (const [length, success] of [
+      [7, false],
+      [8, true],
+    ] as const) {
+      const value = "k".repeat(length);
+      expect(
+        createSettingsConnectionRequestSchema.safeParse({ ...valid, value })
+          .success,
+      ).toBe(success);
+      expect(
+        setSettingsCredentialRequestSchema.safeParse({ value }).success,
+      ).toBe(success);
     }
   });
 

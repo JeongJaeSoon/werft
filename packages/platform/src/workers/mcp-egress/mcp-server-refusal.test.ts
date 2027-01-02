@@ -31,6 +31,7 @@ const state: WorkspaceMcpSessionState = {
   personConnection: null,
   place: null,
   askedBy: "user",
+  askedFromOutside: null,
   tools: ["mcp__linear__create_issue"],
   toolBlocks: {},
   turnId: "3",

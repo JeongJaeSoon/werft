@@ -230,12 +230,9 @@ describe("[보안] a write its server asks a person about", () => {
   };
   let google: NotesWorker;
   beforeAll(async () => {
-    google = await workingOnNotes(
-      db,
-      gateway,
-      "assistant",
-      GOOGLE_DRIVE_MCP.url,
-    );
+    google = await workingOnNotes(db, gateway, "assistant", {
+      url: GOOGLE_DRIVE_MCP.url,
+    });
   }, 60_000);
 
   const serverAsks = async (

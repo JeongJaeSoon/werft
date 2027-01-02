@@ -1,10 +1,16 @@
 import type { SlackUserKind } from "@werft-ai/contracts";
 import {
+  type AskedPart,
   type CarriedPost,
+  type MentionTurnRequest,
+  type PostRole,
   placeSource,
+  postHeading,
+  postsTogether,
   type StoredSourceSet,
   storedSourceSet,
   type TurnInputTopic,
+  underHeading,
 } from "@werft-ai/platform";
 import type { SlackPostFile } from "./slack-post-files.ts";
 
@@ -18,7 +24,7 @@ export type BatchPost = {
   /** As the turn reads it: decoded, the agent's mention taken out. */
   text: string;
   /** `request`: M1 sent it to the work, by a person who may submit. */
-  role: "request" | "context";
+  role: PostRole;
   requester: CarriedPost["requester"];
   /** Its inbox row; null for the claim's own. */
   inboundEventId: string | null;
@@ -77,22 +83,33 @@ export function carriedSourcesOf(
  * each post in order under its poster, the requests apart from the context.
  */
 export function slackBatchMessage(
-  posts: { slackUserId: string; text: string; role: "request" | "context" }[],
+  posts: { slackUserId: string; text: string; role: PostRole }[],
   of: "replies" | "mentions" = "replies",
 ): string {
-  return [
-    of === "replies"
-      ? "Replies in this thread, oldest first. Act on the requests; the context is there to read."
-      : "Messages in this thread, oldest first. Answer every request in one reply, saying whose request each part answers; the context is there to read.",
-    ...posts.map(
-      (post) => `${headingOf(post.role, post.slackUserId)}\n${post.text}`,
-    ),
-  ].join("\n\n");
+  return postsTogether(posts, of);
 }
 
-const headingOf = (role: "request" | "context", slackUserId: string) =>
-  `${role === "request" ? "Request" : "Context"} from <@${slackUserId}>:`;
+/** Mentions taken together, as one turn's message. */
+export type MentionsTaken = ReturnType<typeof slackMentionsMessage> & {
+  carried: NonNullable<MentionTurnRequest["carried"]>;
+  written: MentionTurnRequest["written"];
+};
+
+/** Mentions taken together as one message, and where each request is in it. */
+export function slackMentionsMessage(
+  posts: Pick<BatchPost, "ts" | "slackUserId" | "text" | "role">[],
+): { text: string; asks: AskedPart[] } {
+  const text = slackBatchMessage(posts, "mentions");
+  const asks: AskedPart[] = [];
+  let end = text.length;
+  for (const { ts, slackUserId, text: said, role } of [...posts].reverse()) {
+    const at = end - underHeading(said).length;
+    if (role === "request") asks.unshift({ ts, at, end });
+    end = at - `\n\n${postHeading(role, slackUserId)}\n`.length;
+  }
+  return { text, asks };
+}
 
 /** Whether a batch's message holds a request of the person. */
 export const batchAsksFor = (message: string, slackUserId: string) =>
-  message.includes(`\n\n${headingOf("request", slackUserId)}\n`);
+  message.includes(`\n\n${postHeading("request", slackUserId)}\n`);

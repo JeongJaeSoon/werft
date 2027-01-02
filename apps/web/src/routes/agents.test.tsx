@@ -2348,7 +2348,7 @@ describe("새 에이전트", () => {
     },
   );
 
-  test("초안을 다시 저장해도 다른 곳에서 넣은 도구 정책은 그대로 남는다", async () => {
+  test("초안을 다시 저장할 때 다른 곳에서 넣은 도구 권한은 보내지 않아 그대로 남는다", async () => {
     const server = agentServer();
     const { api, history } = renderAt("/agents/new", {
       ...meOk,
@@ -2383,7 +2383,7 @@ describe("새 에이전트", () => {
         card: { capabilities: unknown; language: string };
       }
     ).card;
-    expect(card.capabilities).toEqual(capabilities);
+    expect(card.capabilities).toEqual({ mcp: null });
     expect(card.language).toBe("en");
   });
 
@@ -4689,7 +4689,9 @@ describe("릴리스 되돌리기", () => {
       dialog.getByRole("region", { name: "설정 값" }).textContent,
     ).toContain("anthropic-fast → anthropic-main");
     expect(
-      dialog.getByText("저장소, GitHub, MCP 서버는 지금 그대로입니다."),
+      dialog.getByText(
+        "도구 권한, 저장소, GitHub, MCP 서버는 지금 그대로입니다.",
+      ),
     ).toBeDefined();
     expect(dialog.getByText(/연결이 꺼졌거나/)).toBeDefined();
   });

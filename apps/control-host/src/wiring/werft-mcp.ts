@@ -11,10 +11,15 @@ import {
   sessionResponseLanguage,
 } from "@werft-ai/db";
 import { createAssistantRoutines } from "@werft-ai/platform";
+import type { wireAuthorization } from "./authorization.ts";
 
 export function wireWerftMcpStores(
   db: Database,
   consoleOrigin: string | null = null,
+  members?: Pick<
+    ReturnType<typeof wireAuthorization>["channelMembers"],
+    "membershipNow"
+  >,
 ) {
   return {
     progressNotes: createPostgresProgressNoteStore(db),
@@ -22,7 +27,7 @@ export function wireWerftMcpStores(
     threadPeople: createPostgresThreadPeopleReader(db),
     repositoryCommands: createPostgresRepositoryCommandStore(db),
     waitArms: createPostgresWaitArmStore(db),
-    threadPosts: createPostgresThreadPostStore(db),
+    threadPosts: createPostgresThreadPostStore(db, members?.membershipNow),
     accountNeeds: createPostgresAccountNeedStore(db),
     ownRoutines: createAssistantRoutines({
       calls: createPostgresAssistantRoutineCalls(db),

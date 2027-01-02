@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createSlackCodeChannelApi } from "../packages/adapters/chat/slack/src/slack-code-channel-api.ts";
 import { CODE_CHANNEL_OUTBOX_PLACES } from "../packages/platform/src/surface/ports/code-channel-store.ts";
-import { DIRECT_SLACK_WRITE, uses } from "./slack-writers.ts";
+import { directSlackWrites } from "./slack-writers.ts";
 
 const guide = await readFile(
   join(import.meta.dir, "../docs/architecture/code-channels.md"),
@@ -40,7 +40,7 @@ test("each kind of outbox row is in the table as the code judges it", () => {
 });
 
 test("each file that writes in Slack past the outbox is in the table", () => {
-  expect(named("direct")).toEqual(Object.keys(uses(DIRECT_SLACK_WRITE)).sort());
+  expect(named("direct")).toEqual(Object.keys(directSlackWrites()).sort());
 });
 
 test("each call made for a code channel is in the table", () => {

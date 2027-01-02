@@ -18,8 +18,13 @@ export type McpAccountAskForPress = {
   /** The MCP server's name as it is now. */
   serverName: string;
   requesterUserId: UserId;
-  requesterSlackUserId: string;
-  slack: { teamId: string; channelId: string; threadTs: string };
+  /** The thread it was asked in; null for one asked on the web. */
+  slack: {
+    requesterSlackUserId: string;
+    teamId: string;
+    channelId: string;
+    threadTs: string;
+  } | null;
   offered: readonly McpAskChoice[];
   /** The turn's requester as its row holds it; null for one not a person. */
   turnRequesterUserId: UserId | null;
@@ -31,8 +36,8 @@ export type McpAccountAskForPress = {
 };
 
 /**
- * The questions to one turn's requester alone, in the Slack thread the turn
- * answered in, about using their own account of an MCP server.
+ * The questions to one turn's requester alone, where the turn was asked, about
+ * using their own account of an MCP server.
  */
 export type McpAccountAskStore = {
   forPress(id: string): Promise<McpAccountAskForPress | null>;

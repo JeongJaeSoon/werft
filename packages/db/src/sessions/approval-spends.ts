@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import { type CallApproval, permissionEffect } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import {
   readPermissionSources,
   requestPlace,
@@ -53,6 +53,8 @@ export async function spendCallApproval(
     shownHash: string | null;
     /** The engine asks a person about this tool in auto mode too. */
     askedInAuto?: true;
+    /** The only one-time allows that count; unset, any for the call. */
+    requestIds?: readonly string[];
   },
 ): Promise<CallApproval> {
   const [session] = await db
@@ -151,6 +153,8 @@ export async function spendCallApproval(
       and(
         allowed,
         eq(pendingRequests.inputHash, input.inputHash),
+        input.requestIds &&
+          inArray(pendingRequests.requestId, [...input.requestIds]),
         // An allow given before the column allows nothing.
         sql`${pendingRequests.allowSubject} IS NOT NULL`,
         allowRunsOwnCall(db),
