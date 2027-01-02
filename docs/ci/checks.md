@@ -369,6 +369,13 @@ bun run check:fast
 - 고칠 행이나 schema가 있으면 새 migration을 넣는다. 들어간 파일은 고치지 않는다.
 - 행의 차례는 같은 PR에서 `migration-order.integration.test.ts`의 `READ_TOGETHER`에 짝과 지금 맞는 까닭을 적는다.
 
+**표나 열을 지울 때.** 두 릴리스로 나눈다. 올리는 동안에는 앞선 판과 새 판이 같은 DB를 함께 쓰고, `helm rollback`은 DB를 되돌리지 않기 때문이다.
+
+1. 첫 릴리스에서 코드가 그 표나 열을 읽지도 쓰지도 않게 한다. 남겨야 할 값은 이때 새 자리로 옮긴다. `NOT NULL`인 열은 기본값을 두거나 `NOT NULL`을 푼다. 표와 열은 그대로 둔다.
+2. 다음 릴리스부터 지울 수 있다. 지우는 PR은 롤백 하한을 1의 릴리스로 올리고, 업그레이드 문서의 [실행 전 게이트](../../apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx#실행-전-게이트)와 그 릴리스의 절에 적는다.
+
+이름을 바꾸거나 형을 바꾸는 것도 새 열을 더하고 옛 열을 지우는 일이므로 같다. 되돌리는 차례는 공개 문서의 [되돌리기](../../apps/docs/content/docs/run-server/self-hosting/upgrade-compose.mdx#되돌리기)를 따른다. 하한보다 앞선 판으로는 올리기 전에 받은 백업으로만 돌아간다. 병합하기 전에 `gh workflow run k8s-upgrade.yml --ref <브랜치> -f from_release=<하한>`으로 하한에서 올리고 되돌리는 것을 해 보고, run의 주소와 결과를 PR 본문에 적는다.
+
 **API에서 만드는 파일.** `docs/openapi.json`, `packages/client/src/schema.gen.ts`, `packages/core/src/schemas/responses.gen.ts`는 저장소에 없다. `bun install`, 타입 검사, 시험, 웹과 문서의 개발 서버가 정의가 바뀌었을 때만 다시 만든다. 직접 만들려면 `bun run api:generate`를 돌린다. 옛 가지를 합치다 이 파일에서 충돌이 나면 `git rm`으로 지운다.
 
 ## 규칙

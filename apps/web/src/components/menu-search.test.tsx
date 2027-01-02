@@ -875,6 +875,20 @@ describe("menu search", () => {
       },
     );
 
+    test.each([
+      ["ko", "안 쓰는 세션 삭제", "미사용 세션 삭제"],
+      ["ja", "使っていないセッションの削除", "未使用セッションの削除"],
+    ] as const)(
+      "in %s the deletion of unused sessions is found by %s and by %s, and shown by the first alone",
+      async (locale, name, former) => {
+        await open(everything, locale);
+        expect(typed(name)).toContain(name);
+        const byFormer = typed(former);
+        expect(byFormer).toContain(name);
+        expect(byFormer).not.toContain(former);
+      },
+    );
+
     // What the reader may not change is not offered, whoever they are.
     test.each([
       ["an owner who is not the primary owner", coAdminMe().permissions],

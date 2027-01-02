@@ -253,6 +253,7 @@ export function wireSessionFiles(deps: {
   };
   return {
     upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
+    erased: (sessionId) => files.erased(sessionId),
     async noteStored(sessionId) {
       const unnoted = new Set(
         [...(await files.unnoted(sessionId))].flatMap(([id, unread]) =>

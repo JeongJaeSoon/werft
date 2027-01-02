@@ -1,0 +1,7 @@
+### Release that leaves a receipt of pushes that ended [#끝난-push의-기록을-영수증에-남기는-릴리스]
+
+Earlier releases had a person approve an agent's push. Where a record from then had no receipt, migrate writes one: for a push that ended before it was sent, and for a pull request that was not opened after its push. It holds who asked, the repository and the branch, when it ended and the code of why, and none of the text. An installation with no such records gets none.
+
+If you export the audit records, these receipts are exported too. Their time is when the push or the pull request ended.
+
+There is nothing to do, and you can go back to `vPREVIOUS`. The receipts stay when you do.

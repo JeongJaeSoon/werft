@@ -90,7 +90,6 @@ import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
 import { toolPermissionsKo } from "./tool-permissions.ts";
-import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
 import { watchedWaitsKo } from "./watched-waits.ts";
@@ -560,7 +559,6 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
-  ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...allowRulesKo,

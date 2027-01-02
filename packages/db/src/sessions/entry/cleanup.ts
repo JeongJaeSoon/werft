@@ -21,12 +21,6 @@ export {
   startCleanupOver,
 } from "../cleanup-sweep.ts";
 export {
-  detachedReclaimable,
-  detachedSince,
-  keptWithoutClaim,
-  setAsideReclaimable,
-} from "../dormant.ts";
-export {
   type HiddenSession,
   hiddenSession,
   sessionHidden,
@@ -38,7 +32,7 @@ export {
   purgeSessionAgain,
   recordSessionPurge,
 } from "../purge-again.ts";
-export { bringBack, moveHidden, putAway } from "../put-away.ts";
+export { bringBack, moveHidden, putAway, returnable } from "../put-away.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,
@@ -49,3 +43,8 @@ export {
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
 } from "../source-deletion.ts";
+export {
+  detachedReclaimable,
+  detachedSince,
+  restedAt,
+} from "../workspace-reclaim.ts";

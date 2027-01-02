@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import {
   MESSAGE_FILES_MAX,
@@ -14,6 +14,9 @@ import type {
   CheckpointObjectStore,
   WorkerGatewayClient,
 } from "@werft-ai/runtime-core";
+import { digestFile } from "./file-digests.ts";
+import { isCheckout, repositoryContents } from "./repository-contents.ts";
+import { entriesIn, openDirectories } from "./workspace-tree.ts";
 
 /** Where the files people attached to the session's messages are laid out. */
 export const turnFilesDirectory = (home: string) => join(home, "attachments");
@@ -91,6 +94,46 @@ const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
 ]);
 
 /**
+ * Removes each file under `directory` whose digest is one of `digests`, but
+ * for what the repository it is in had itself (`repositoryContents`). A link
+ * is not followed. Answers how many could not be looked at or removed.
+ */
+async function removeCopies(
+  directory: string | Buffer,
+  digests: ReadonlySet<string>,
+  around: ReturnType<typeof repositoryContents> = async () => false,
+): Promise<number> {
+  let failed = 0;
+  const had = (await isCheckout(directory))
+    ? repositoryContents(directory.toString())
+    : around;
+  for (const { path } of await entriesIn(directory)) {
+    try {
+      const found = await lstat(path);
+      if (found.isDirectory()) {
+        failed += await removeCopies(path, digests, had);
+        continue;
+      }
+      if (
+        !found.isFile() ||
+        found.size === 0 ||
+        found.size > TURN_FILE_MAX_BYTES
+      ) {
+        continue;
+      }
+      const { sha256 } = await digestFile(path);
+      if (digests.has(sha256) && !(await had(path, sha256))) {
+        await rm(path, { force: true });
+      }
+    } catch (error) {
+      // The engine's tools run beside this process: one may have taken it.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") failed += 1;
+    }
+  }
+  return failed;
+}
+
+/**
  * The files attached to the session's messages, under the engine's HOME and
  * outside its workspace: no commit or output takes them. Each is in a folder
  * named by its id, under its own name. Nothing is unpacked here: a file is
@@ -98,6 +141,7 @@ const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
  */
 export function sessionTurnFiles(options: {
   home: string;
+  workspace: string;
   gateway: Pick<WorkerGatewayClient, "sessionFile">;
   objects: Pick<CheckpointObjectStore, "get">;
   warn: (message: string, fields: Record<string, unknown>) => void;
@@ -110,6 +154,8 @@ export function sessionTurnFiles(options: {
   let told: { turn: string | null; ids: Set<string> } | undefined;
   const pathOf = (file: TurnFile) =>
     join(directory, file.id, savedFileName(file));
+
+  const erased = new Set<string>();
 
   // The scope of the last `take`, for a file the agent opens in that turn.
   let running: WorkerScope | undefined;
@@ -167,7 +213,7 @@ export function sessionTurnFiles(options: {
     }
   };
 
-  return {
+  const files = {
     directory,
     /**
      * Lays out the files of the session's messages so far that are not there
@@ -176,18 +222,18 @@ export function sessionTurnFiles(options: {
      */
     async take(
       scope: WorkerScope,
-      files: readonly TurnFile[] = [],
+      attached: readonly TurnFile[] = [],
     ): Promise<string | undefined> {
       running = scope;
       // The engine's tools run beside this process: one may have taken it.
       makeTurnFilesDirectory(options.home);
-      const named = new Set(files.map(({ id }) => id));
+      const named = new Set(attached.map(({ id }) => id));
       for (const entry of readdirSync(directory)) {
         if (!named.has(entry)) {
           rmSync(join(directory, entry), { recursive: true, force: true });
         }
       }
-      const left = [...files];
+      const left = [...attached];
       const missing = new Map<string, TurnFileUnread>();
       await Promise.all(
         Array.from({ length: AT_ONCE }, async () => {
@@ -201,7 +247,7 @@ export function sessionTurnFiles(options: {
         told = { turn: scope.turn_id, ids: new Set() };
       }
       const { ids } = told;
-      const own = files.filter(
+      const own = attached.filter(
         (file) => file.this_turn === true && !ids.has(file.id),
       );
       for (const { id } of own) ids.add(id);
@@ -212,6 +258,34 @@ export function sessionTurnFiles(options: {
           reason: missing.get(file.id),
         })),
       );
+    },
+
+    /**
+     * Takes files with these digests out of the workspace, each digest once
+     * the workspace was gone through whole: one left is looked for again at
+     * the next turn.
+     */
+    async erase(digests: readonly string[]): Promise<void> {
+      const left = new Set(digests.filter((one) => !erased.has(one)));
+      if (left.size === 0) return;
+      try {
+        await openDirectories(options.workspace);
+        const failed = await removeCopies(options.workspace, left);
+        if (failed === 0) for (const one of left) erased.add(one);
+        else options.warn("worker.erased_files.left", { count: failed });
+      } catch (error) {
+        options.warn("worker.erased_files.left", {
+          error_name: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
+    },
+
+    async ofInput(
+      scope: WorkerScope,
+      input: { files?: readonly TurnFile[]; erased_files?: readonly string[] },
+    ): Promise<string | undefined> {
+      await files.erase(input.erased_files ?? []);
+      return files.take(scope, input.files);
     },
 
     /**
@@ -246,6 +320,7 @@ export function sessionTurnFiles(options: {
       );
     },
   };
+  return files;
 }
 
 /** Names are quoted as JSON: one with a line break stays one line's name. */

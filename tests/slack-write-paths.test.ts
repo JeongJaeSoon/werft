@@ -119,7 +119,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/muted-lines.ts`]: 1,
     [`${db}/outside-stop-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
-    [`${db}/session-cleanup-notice.ts`]: 2,
+    [`${db}/session-cleanup-notice.ts`]: 1,
     [`${db}/session-signals-notices.ts`]: 1,
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,

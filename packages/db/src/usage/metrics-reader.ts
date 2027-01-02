@@ -185,8 +185,8 @@ export const TOOL_DENIAL_BASES = TOOL_AUDIT_BASIS_VALUES.filter(
 
 /**
  * What an open session holds, each session under the first that fits: a
- * worker slot (an open launch), a pause, a restore point it was set aside to
- * (its volume reclaimable), or else its workspace volume with no worker.
+ * worker slot (an open launch), a pause, a checkpoint alone (its workspace
+ * volume taken back since it came to rest), or else that volume with no worker.
  */
 export const OPEN_SESSION_HOLDINGS = [
   "seat",
@@ -676,7 +676,8 @@ async function readOpenSessions(db: Database): Promise<OpenSessionRow[]> {
         CASE
           WHEN l.session_id IS NOT NULL THEN 'seat'
           WHEN s.admission_state IN ('pausing', 'paused') THEN 'paused'
-          WHEN s.dormant_since IS NOT NULL THEN 'checkpoint'
+          WHEN s.admission_state = 'active' AND s.workspace_reclaimed_at
+            >= coalesce(s.rested_at, s.workspace_reclaimed_at) THEN 'checkpoint'
           ELSE 'volume'
         END AS holding,
         count(*) AS n

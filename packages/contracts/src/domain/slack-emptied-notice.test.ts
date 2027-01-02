@@ -65,7 +65,6 @@ describe("what a notice becomes once its session is emptied", () => {
     "threadMovedOn",
     "restarted",
     "codeChannelOpened",
-    "cleanupDeferredSession",
     "replyUndelivered",
     "returnsBudget",
     "routine.digest",

@@ -472,7 +472,9 @@ export function SessionDetail({
     );
     const page =
       hidden &&
-      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+      // What hid it is the host's to say, a session nobody used included.
+      (cleanedUp !== undefined ||
+        notFoundDetails(session.error)?.reason_code === "conversation_hidden")
         ? hidden(words)
         : words;
     return thread ? page : <PageFrame>{page}</PageFrame>;

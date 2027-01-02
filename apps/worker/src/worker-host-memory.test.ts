@@ -79,6 +79,7 @@ function setup(
     memory?: WorkerHostOptions["memory"];
     /** What the engine does with each input before it ends the turn. */
     onInput?: (message: string) => void;
+    turnFiles?: WorkerHostOptions["turnFiles"];
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -144,6 +145,7 @@ function setup(
     } satisfies RuntimeEvent);
   };
   const worker = new WorkerHost({
+    ...(options.turnFiles && { turnFiles: options.turnFiles }),
     checkpoints: { restorePlan: async () => ({ mode: "new" }) } as never,
     execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
     gateway,
@@ -1142,6 +1144,26 @@ describe("a turn's clock note", () => {
       "input three",
     ]);
   });
+});
+
+test("[보안] files of a thread deleted since are out of the workspace before the engine is sent the turn", async () => {
+  const done: string[] = [];
+  const { gateway, worker } = setup({
+    turnFiles: {
+      ofInput: async (_scope, { erased_files }) => {
+        await Bun.sleep(5);
+        done.push(`erased ${erased_files?.join() ?? "none"}`);
+        return undefined;
+      },
+      take: async () => undefined,
+    },
+    onInput: (message) => void done.push(message),
+  });
+  const digest = "a".repeat(64);
+  gateway.enqueue("one", { erasedFiles: [digest] });
+  gateway.enqueue("two");
+  await worker.runLoop();
+  expect(done).toEqual([`erased ${digest}`, "one", "erased none", "two"]);
 });
 
 describe("a turn's preface", () => {

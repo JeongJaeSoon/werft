@@ -84,35 +84,35 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 ## 데이터별 보존
 
-대부분의 데이터는 저절로 지워지지 않는다. 내용이 지워지는 길은 둘이다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켜거나, 오너가 콘솔에서 [대화를 삭제](/hidden-conversations#once-deleted)한다. 표의 `대화 삭제`가 뒤의 것이다. API key로 부르는 삭제 API는 없다.
+대부분의 데이터는 저절로 지워지지 않는다. 내용이 지워지는 길은 둘이다. [안 쓰는 세션 삭제](#안-쓰는-세션-정리)를 켜거나, 오너가 콘솔에서 [대화를 삭제](/hidden-conversations#once-deleted)한다. 표의 `대화 삭제`가 뒤의 것이다. API key로 부르는 삭제 API는 없다.
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
-| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 정리 시 본문·push 기록만 삭제 | 세션 규칙 "미사용 세션 삭제" |
+| 세션·turn·입력·receipt·도구·PR·사용량 원장 | PostgreSQL | 무기한 | 안 쓰는 세션 삭제 시 본문·push 기록만 삭제 | 세션 규칙 "안 쓰는 세션 삭제" |
 | 모델 호출의 결과와 걸린 시간(`model_calls`) | PostgreSQL / `model-call-archive/` | 무기한. [오래된 날의 호출은 bucket으로 옮길 수 있다](#모델-호출-보관). 적는 칸은 표 아래에 있다 | 없음(세션을 정리해도 남는다) | 없음 |
-| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "기록 옮기기"·"미사용 세션 삭제" |
+| 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "기록 옮기기"·"안 쓰는 세션 삭제" |
 | 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
-| 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
-| 패키지 보안의 상태(`package_allowances`·`package_alerts`·`package_update_sessions`·`session_package_notices`와 저장소의 lockfile·취약점·Dependabot 알림) | PostgreSQL | 허용한 버전, 뒤늦게 악성으로 확인된 버전, 세션이 맡은 업데이트는 무기한. 저장소의 상태는 마지막으로 읽은 것만 | 에이전트에게 알린 버전만 안 쓰는 세션 정리와 대화 삭제 때 | 없음 |
+| 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 삭제와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
+| 패키지 보안의 상태(`package_allowances`·`package_alerts`·`package_update_sessions`·`session_package_notices`와 저장소의 lockfile·취약점·Dependabot 알림) | PostgreSQL | 허용한 버전, 뒤늦게 악성으로 확인된 버전, 세션이 맡은 업데이트는 무기한. 저장소의 상태는 마지막으로 읽은 것만 | 에이전트에게 알린 버전만 안 쓰는 세션 삭제와 대화 삭제 때 | 없음 |
 | [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 감사 기록 > 기록 보관 > 감사 기록 사본 |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 이벤트 inbox 원문(`payload`) | PostgreSQL | 처리 완료까지(실패 시 `7`일) | slack 역할 즉시·reconciler(`7`일) | 없음 |
 | 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
 | 읽은 Slack 글의 글쓴이(`slack_post_authors`, id만) | PostgreSQL | 그 글을 출처로 쓰는 기록이 있는 동안(하루에 한 번 확인) | reconciler·출처 삭제·앱 삭제 | 없음 |
 | 대화의 입력·관여 기록·턴(`conversation_inputs`·`conversation_engagements`·`conversation_turns`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
-| 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 글만 | 없음 |
+| 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 삭제 purge 시, 대화 삭제 시 글만 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
 | 에이전트가 찾아 받은 자기 작업(`agent_work_reads`, 번호와 채널 id, 내용까지 받았는지, 패키지 업데이트의 것인지만) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
-| Werft가 막은 것을 세션의 에이전트에게 말한 글(`told_errors`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
-| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
+| Werft가 막은 것을 세션의 에이전트에게 말한 글(`told_errors`) | PostgreSQL | 무기한 | 안 쓰는 세션 삭제 purge 시 | 없음 |
+| Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 삭제 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 비운 세션의 안내 가운데 Slack에서 지우거나 고칠 글의 위치와 대신 넣을 정해진 문구(`slack_post_removals`, 세션의 내용 없음) | PostgreSQL | 지우거나 고칠 때까지, 최대 `30`일 | slack 역할 | 없음 |
 | 숨긴 대화(`hidden_conversations`·`hidden_sessions`)와 앞선 릴리스에서 받은 숨기기 부탁(`conversation_hide_requests`), 내용 없음 | PostgreSQL | 무기한(다시 보이게 하면 숨긴 줄은 삭제) | 다시 보이기 | 없음 |
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
-| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "미사용 세션 삭제" |
+| 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
@@ -123,19 +123,19 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 <a id="끝을-모르는-예산-예약" />
 
-## 안 쓰는 세션 정리
+## 안 쓰는 세션 삭제 [#안-쓰는-세션-정리]
 
-<Callout type="warn" title="켜면 오래 쉰 세션의 본문이 영구히 삭제된다">
-다시 보이게 할 수 있는 기간은 숨긴 뒤 `7`일뿐이다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
+<Callout type="warn" title="켜면 오래 쉰 세션의 기록과 파일이 영구히 삭제된다">
+취소할 수 있는 기간은 삭제 예정이 된 것을 알린 뒤 `7`일뿐이다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
 </Callout>
 
-프라이머리 오너가 `session_cleanup_after_days`를 정한다. 기본은 `0`(꺼짐)이고 `30`–`3650`일 가운데 고른다.
+프라이머리 오너가 `session_cleanup_after_days`를 정한다. 기본은 `0`(꺼짐)이고 `30`–`3650`일 가운데 고른다. 저장하는 창에 곧바로 삭제 예정이 될 세션의 수가 나온다.
 
-1. 만료 `7`일 전에 스레드와 콘솔에 알린다.
-2. 만료되면 숨긴다. `7`일 동안 다시 보이게 할 수 있다.
-3. 그 뒤 세션을 닫고, 매일 도는 작업이 내용을 삭제한다.
+1. 정한 날만큼 쓰지 않은 세션은 삭제 예정이 되고 화면에서 사라진다. 그때 그 스레드에 알리고, **숨긴 대화**에 취소할 수 있는 마지막 시각과 함께 나온다.
+2. 알림이 나간 때부터 `7`일 동안 [취소할 수 있다](/hidden-conversations#unused). 보낼 스레드가 없으면 **숨긴 대화**에 나온 때부터 센다.
+3. `7`일이 지나면 하루 한 번 도는 작업이 세션을 닫고 기록과 파일을 지운다.
 
-알린 뒤 스레드에 활동이 있거나, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션은 알리지도 숨기지도 않는다.
+숨긴 대화의 세션과, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션도 빠진다. 알림을 볼 사람이 없는 세션은 [그대로 남고](/hidden-conversations#unused), 창에 나오는 수에도 들지 않는다. 설정을 끄거나 기간을 늘려도 이미 삭제 예정인 세션은 그대로 삭제된다.
 
 | 삭제되는 것 | 남는 것 |
 | --- | --- |
@@ -146,7 +146,9 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 - Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 한 번 돌린다. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)과 겹치지 않게 한다.
 - 삭제하기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 bucket에 쓴다. object store가 멈추면 삭제도 미뤄진다.
-- 정리가 하루 넘게 돌지 않았거나 백업을 복원했으면 알림부터 다시 시작한다. 설정을 읽지 못하면 아무것도 삭제하지 않는다.
+- 같은 작업이 [7일이 지난 대화](/hidden-conversations#once-deleted)도 지운다. 도중에 멈추면 다음 날 이어서 한다.
+- 작업이 하루 넘게 돌지 않았거나 백업을 복원했으면 삭제 예정인 세션의 `7`일을 새로 센다. 설정을 읽지 못하면 아무것도 삭제하지 않는다.
+- 앞선 릴리스에서 삭제한 대화도 같은 규칙을 따른다. 무엇을 몇 개 지웠는지는 작업의 로그에 나온다.
 
 바로 돌리려면 다음을 실행한다.
 

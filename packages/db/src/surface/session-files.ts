@@ -14,7 +14,7 @@ import {
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { noteGiven, unnotedFiles } from "./file-origins.ts";
+import { contentsGone, noteGiven, unnotedFiles } from "./file-origins.ts";
 import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -162,6 +162,12 @@ export function createPostgresSessionFiles(db: Database) {
         ...(own ? { this_turn: true as const } : {}),
       }));
     },
+    /**
+     * The digests of files from threads deleted since, which no message still
+     * there has. A copy of a session, or one given work by it, has what it had
+     * in its own workspace.
+     */
+    erased: (sessionId: string) => contentsGone(db, sessionId),
     /**
      * Whose app reads the file, or why nobody's does, when every message of
      * the session that has it holds it; null for one no message has, or only

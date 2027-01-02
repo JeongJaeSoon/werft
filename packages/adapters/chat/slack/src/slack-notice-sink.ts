@@ -66,11 +66,10 @@ export type SlackThreadNoticeRecord = Omit<
   readerSlackUserId?: string;
   /**
    * On the line of stopped work, written with its row: the earliest ts of
-   * the replies it is said for, and the session's last turn then. `hidden`:
-   * the line of a session the cleanup hides. `bots`: the line of a bot talk
-   * that waited for a person.
+   * the replies it is said for, and the session's last turn then. `bots`: the
+   * line of a bot talk that waited for a person.
    */
-  held?: { fromTs: string; turns: number; hidden?: true; bots?: true };
+  held?: { fromTs: string; turns: number; bots?: true };
   /** Posted as a connect card: the words over a button to `link_url`. */
   connectCard?: true;
   /** On a restart's line: what it ended, listed below with [Wait again]. */

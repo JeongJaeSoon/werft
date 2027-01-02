@@ -75,19 +75,28 @@ export const executionLimitsKo = {
   "limits.archive.unavailable.unversioned":
     "파일 저장소가 옛 버전을 지켜 주지 않아(CHECKPOINT_OBJECT_PROTECTION=unversioned) 지금은 기록을 옮기지 않습니다. 값은 저장해 둘 수 있고, 옮길 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.cleanup.offCount":
-    "이미 숨긴 세션 {count}개는 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
+    "이미 삭제 예정인 세션 {count}개는 취소하지 않으면 정해진 날에 삭제됩니다.",
   "limits.cleanup.offPlain":
-    "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
-  "limits.cleanup.offLink": "숨긴 세션 보기",
-  "limits.cleanup.confirmTitle": "미사용 세션 삭제를 켤까요?",
+    "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.",
+  "limits.cleanup.offLink": "삭제 예정인 세션 보기",
+  "limits.cleanup.confirmTitle": "안 쓰는 세션 삭제를 켤까요?",
+  "limits.cleanup.confirmShorter": "안 쓰는 세션을 더 일찍 삭제할까요?",
+  "limits.cleanup.dueCounting": "곧바로 삭제 예정이 될 세션을 세는 중입니다.",
+  "limits.cleanup.dueUnknown":
+    "곧바로 삭제 예정이 될 세션의 수를 세지 못했습니다.",
+  "limits.cleanup.dueNone": "곧바로 삭제 예정이 될 세션은 없습니다.",
+  "limits.cleanup.due":
+    "지금 세션 {count}개가 {days}일 넘게 쓰이지 않았습니다. 저장하면 하루 안에 삭제 예정이 됩니다.",
+  "limits.cleanup.dueMore":
+    "지금 세션 {count}개 이상이 {days}일 넘게 쓰이지 않았습니다. 저장하면 하루 안에 삭제 예정이 됩니다.",
   "limits.cleanup.confirmDelete":
-    "{days}일 동안 쓰지 않은 세션을 숨깁니다. 숨기기 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다.",
+    "{days}일 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다.",
   "limits.cleanup.confirmRestore":
-    "숨긴 세션은 7일 동안 워크스페이스 오너가 다시 보이게 할 수 있습니다. 그 뒤에는 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다.",
+    "7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다.",
   "limits.cleanup.confirmKeep":
-    "비용 기록, 감사 기록, PR 목록과 밖에 남긴 결과(PR·commit·Slack 글)는 남습니다.",
+    "지금까지 나눈 글, 비용 기록, 감사 기록, PR 목록과 밖에 남긴 결과(PR·commit·Slack 글)는 남습니다.",
   "limits.cleanup.confirmSpared":
-    "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 숨기지 않습니다.",
+    "숨긴 대화의 세션, 답을 기다리거나 지금 일하는 세션은 삭제 예정이 되지 않습니다.",
   "limits.cleanup.confirm": "켜기",
   "limits.conversationTurns.title": "동시 대화 수",
   "limits.conversationTurns.hint": "응답 서버가 메모리에 맞춰 정합니다.",
@@ -172,19 +181,29 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "File storage does not protect older versions (CHECKPOINT_OBJECT_PROTECTION=unversioned), so no history is moved now. The values can still be saved, and apply from the first run after moving becomes possible.",
     "limits.cleanup.offCount":
-      "The {count} sessions already hidden are still deleted on their set dates unless shown again.",
+      "The {count} sessions already going to be deleted are still deleted on their set dates unless cancelled.",
     "limits.cleanup.offPlain":
-      "Sessions already hidden are still deleted on their set dates unless shown again.",
-    "limits.cleanup.offLink": "See hidden sessions",
-    "limits.cleanup.confirmTitle": "Turn on deletion of unused sessions?",
+      "Sessions already going to be deleted are still deleted on their set dates unless cancelled.",
+    "limits.cleanup.offLink": "See sessions going to be deleted",
+    "limits.cleanup.confirmTitle": "Turn on deleting unused sessions?",
+    "limits.cleanup.confirmShorter": "Delete unused sessions sooner?",
+    "limits.cleanup.dueCounting":
+      "Counting the sessions this affects right away.",
+    "limits.cleanup.dueUnknown":
+      "The sessions this affects right away could not be counted.",
+    "limits.cleanup.dueNone": "No session is affected right away.",
+    "limits.cleanup.due":
+      "{count} sessions have gone unused for more than {days} days. Once saved, they are set to be deleted within a day.",
+    "limits.cleanup.dueMore":
+      "At least {count} sessions have gone unused for more than {days} days. Once saved, they are set to be deleted within a day.",
     "limits.cleanup.confirmDelete":
-      "Sessions unused for {days} days are hidden. The Slack thread and the list of hidden conversations say so 7 days before.",
+      "A session unused for {days} days is set to be deleted. The Slack thread and the list of hidden conversations say so then.",
     "limits.cleanup.confirmRestore":
-      "A workspace owner can show a hidden session again for 7 days. After that its conversation, saved copies and workspace files are deleted for good.",
+      "It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone.",
     "limits.cleanup.confirmKeep":
-      "Cost records, the audit log, the pull request list and what it left outside (pull requests, commits, Slack posts) stay.",
+      "The messages exchanged so far, cost records, the audit log, the pull request list and what it left outside (pull requests, commits, Slack posts) stay.",
     "limits.cleanup.confirmSpared":
-      "Sessions replied to after the notice, waiting for an answer, or working now are not hidden.",
+      "Sessions of a hidden conversation, waiting for an answer or working now are left alone.",
     "limits.cleanup.confirm": "Turn on",
     "limits.conversationTurns.title": "Concurrent conversations",
     "limits.conversationTurns.hint":
@@ -272,19 +291,31 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "ファイル保存先が古い版を守らない (CHECKPOINT_OBJECT_PROTECTION=unversioned) ため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
     "limits.cleanup.offCount":
-      "すでに非表示のセッション{count}件は、再表示しなければ決められた日に削除されます。",
+      "すでに削除予定のセッション{count}件は、取り消さなければ決められた日に削除されます。",
     "limits.cleanup.offPlain":
-      "すでに非表示のセッションは、再表示しなければ決められた日に削除されます。",
-    "limits.cleanup.offLink": "非表示のセッションを見る",
-    "limits.cleanup.confirmTitle": "未使用セッションの削除をオンにしますか？",
+      "すでに削除予定のセッションは、取り消さなければ決められた日に削除されます。",
+    "limits.cleanup.offLink": "削除予定のセッションを見る",
+    "limits.cleanup.confirmTitle":
+      "使っていないセッションの削除をオンにしますか？",
+    "limits.cleanup.confirmShorter":
+      "使っていないセッションをもっと早く削除しますか？",
+    "limits.cleanup.dueCounting":
+      "すぐに削除予定になるセッションを数えています。",
+    "limits.cleanup.dueUnknown":
+      "すぐに削除予定になるセッションの数を数えられませんでした。",
+    "limits.cleanup.dueNone": "すぐに削除予定になるセッションはありません。",
+    "limits.cleanup.due":
+      "今、セッション{count}件が{days}日を超えて使われていません。保存すると 1 日以内に削除予定になります。",
+    "limits.cleanup.dueMore":
+      "今、セッション{count}件以上が{days}日を超えて使われていません。保存すると 1 日以内に削除予定になります。",
     "limits.cleanup.confirmDelete":
-      "{days}日間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。",
+      "{days}日間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。",
     "limits.cleanup.confirmRestore":
-      "非表示のセッションは7日間ワークスペースオーナーが再表示できます。その後は会話の記録、保存データ、作業スペースのファイルを完全に削除します。",
+      "7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。",
     "limits.cleanup.confirmKeep":
-      "コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
+      "これまでのメッセージ、コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
     "limits.cleanup.confirmSpared":
-      "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは非表示にしません。",
+      "非表示の会話のセッション、返答を待つセッション、いま作業しているセッションは削除予定になりません。",
     "limits.cleanup.confirm": "オンにする",
     "limits.conversationTurns.title": "同時会話数",
     "limits.conversationTurns.hint": "応答サーバーがメモリに応じて決めます。",

@@ -86,10 +86,6 @@
     "ok": "primary_owner",
     "role": "owner named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
   },
-  "workspace: session.cleanup_restore": {
-    "ok": "primary_owner owner",
-    "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"
-  },
   "workspace: conversation.hide": {
     "ok": "primary_owner owner",
     "role": "named_manager managing_team_manager managing_team_member additional_team_manager additional_team_member agent_member outsider agent_key managing_team_manager_key managing_team_member_key"

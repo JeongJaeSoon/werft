@@ -150,7 +150,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "unsaved_work_dropped",
   // A session went on from its last save (continuedFromSaveOf).
   "continued_from_save",
-  // A task its time rules set aside, open, by the rule that came due.
+  // A task an earlier release set aside, open, by the rule that came due.
   "task_dormant",
   // A turn stopped before a tool to give its slot to another owner's
   // session, and the start of the turn that carries it on.

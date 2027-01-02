@@ -79,7 +79,7 @@ import type {
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
-  SessionCleanupAdminService,
+  SessionCleanup,
   SessionOutcomeService,
   SessionOutputService,
   SessionOwnAccountWorkService,
@@ -213,10 +213,10 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
-import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerUnusedSessionRoutes } from "./routes/sessions/unused-sessions.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
@@ -304,7 +304,11 @@ function apiApp() {
         {} as SessionShareService,
         {} as SessionService,
       );
-      registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerUnusedSessionRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as SessionCleanup,
+      );
       registerPackageSecurityRoutes(router, {} as PackageSecurityService);
       registerExecutionRevocationRoutes(
         router,

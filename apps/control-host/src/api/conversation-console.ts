@@ -19,6 +19,7 @@ import {
   createPostgresWaitListStore,
   createPostgresWebOwnAccountStore,
   createPostgresWebTaskDrafts,
+  releaseUnusedOfTopic,
   rolloutOf,
 } from "@werft-ai/db";
 import { createPostgresSystemNoticeStore } from "@werft-ai/db/system-notices";
@@ -198,6 +199,7 @@ export function conversationConsoleRoutes(deps: {
     usage: { usageOf },
     dms,
     moves: deps.moves,
+    useAgain: (thread) => releaseUnusedOfTopic(db, thread),
   });
   const teamTalk = createTeamTalkService({
     ...talkReads,

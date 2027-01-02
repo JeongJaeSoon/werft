@@ -740,10 +740,8 @@ describe("calling a deletion off", () => {
       state: "hidden",
     });
     await book(id);
-    expect(await book(id)).toEqual({
-      outcome: "wrong_state",
-      state: "delete_scheduled",
-    });
+    // Asked again by who did it: done already.
+    expect(await book(id)).toEqual({ outcome: "hidden", hiddenId: id });
     expect(await restore(id)).toEqual({
       outcome: "wrong_state",
       state: "delete_scheduled",
@@ -812,7 +810,7 @@ describe("calling a deletion off", () => {
       WHERE id = ${id}::uuid`);
     expect(await cancel(id)).toEqual({
       outcome: "wrong_state",
-      state: "delete_scheduled",
+      state: "deleting",
     });
     await pass();
     expect(await cancel(id)).toEqual({
@@ -901,7 +899,7 @@ test.each([
       hidingOf().cancelDeletion({ ...actIn(world, world.admin), hiddenId });
     expect(await cancel(due)).toEqual({
       outcome: "wrong_state",
-      state: "delete_scheduled",
+      state: "deleting",
     });
     expect(await cancel(soon)).toEqual({ outcome: "done" });
     expect(await pass()).toEqual({ finished: 0, waiting: 1, failed: 0 });

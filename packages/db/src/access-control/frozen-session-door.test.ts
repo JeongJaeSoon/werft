@@ -20,12 +20,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
-  createPostgresSessionCleanupAdmin,
   createPostgresSessionControl,
   createPostgresSessionOutcomes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { releaseUnusedSession } from "../surface/unused-deletions.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
@@ -602,32 +602,20 @@ describe("frozen sessions and the owner's acts", () => {
     }
   });
 
-  test("the list and a restore", async () => {
+  test("the list, and its deletion called off", async () => {
     const frozen = await frozenSession({ inChannel: true });
     const before = await frozenList();
     expect(await listedRow(frozen)).toBeDefined();
     await hide(frozen);
     expect(await listedRow(frozen)).toBeUndefined();
     expect((await frozenList()).total).toBe(before.total - 1);
-    const cleanups = createPostgresSessionCleanupAdmin(db);
-    const { items } = await cleanups.list({
-      workspaceId: ws,
-      viewer: { userId: admin, apiKeyId: null, agentIds: [] },
-      list: "deleted",
-      cursor: undefined,
-      limit: 50,
-    });
-    expect(items.find((item) => item.sessionId === frozen)).toMatchObject({
-      title: null,
-      slackPermalink: null,
-    });
-    await cleanups.restore({
-      workspaceId: ws,
-      sessionId: frozen,
-      userId: admin,
-      principal: callerOf(admin).caller,
-      receiptId: randomUUID(),
-    });
+    expect(
+      await releaseUnusedSession(db, frozen, {
+        principal: callerOf(admin).caller,
+        userId: admin,
+        receiptId: randomUUID(),
+      }),
+    ).toBe(true);
     expect(await listedRow(frozen)).toBeDefined();
     expect((await frozenList()).total).toBe(before.total);
     expect(await answerOf(close(frozen))).toEqual({

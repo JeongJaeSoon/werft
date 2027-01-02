@@ -18,6 +18,7 @@ import {
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
+import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -256,6 +257,7 @@ function world(
     dms: schema.createPostgresDirectMessageReadStore(db),
     files: schema.createPostgresMessageFiles(db),
     drafts: schema.createPostgresWebTaskDrafts(db, null),
+    useAgain: (thread) => schema.releaseUnusedOfTopic(db, thread),
     inputs: options.keepFails
       ? {
           ...inputs,
@@ -379,6 +381,68 @@ describe("writing to an agent in the person's own DM", () => {
       ["called", { kind: "user", id: me }, 1],
       ["called", { kind: "user", id: me }, 1],
     ]);
+  });
+
+  test("a message in a thread whose session is to be deleted unused keeps that session, and one elsewhere does not", async () => {
+    const agentId = await agent();
+    const me = await person();
+    const { service } = world();
+    const post = async (topic_id: unknown = null) =>
+      (
+        await service.post(callerOf(me), agentId, async () =>
+          message({ topic_id }),
+        )
+      ).topic_id;
+    await post();
+    const [thread, other] = [randomUUID(), randomUUID()];
+    for (const id of [thread, other]) {
+      await client.query(
+        `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+           conversation_id, conversation_kind)
+         SELECT $1, workspace_id, agent_id, conversation_id, conversation_kind
+         FROM conversation_topics WHERE agent_id = $2 AND floor`,
+        [id, agentId],
+      );
+    }
+    const sessionId = randomUUID();
+    await client.query(
+      `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode)
+       VALUES ($1, $2::uuid, $2::uuid::text, 'none')`,
+      [sessionId, workspaceId],
+    );
+    await client.query(
+      "UPDATE conversation_topics SET session_id = $1 WHERE id = $2",
+      [sessionId, thread],
+    );
+    const state = async () =>
+      (
+        await client.query<{ state: string }>(
+          `SELECT c.state FROM session_cleanups c WHERE c.session_id = $1`,
+          [sessionId],
+        )
+      ).rows[0]?.state;
+    await seedSessionCleanup(db, { sessionId, workspaceId, state: "deleted" });
+    await post(other);
+    // Another person's topic, named in one's own DM, is none of it.
+    const stranger = await person();
+    await refusal(
+      service.post(callerOf(stranger), agentId, async () =>
+        message({ topic_id: thread }),
+      ),
+    );
+    expect(await state()).toBe("deleted");
+    await post(thread);
+    expect(await state()).toBe("restored");
+
+    // Its days are over: nothing brings it back.
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId,
+      state: "deleted",
+      purgeAfter: new Date(Date.now() - 1000),
+    });
+    await post(thread);
+    expect(await state()).toBe("deleted");
   });
 
   test("a turn of someone in no team of the agent is handed what the place table says", async () => {

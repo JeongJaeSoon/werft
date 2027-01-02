@@ -91,7 +91,6 @@ import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
 import { toolPermissionsEn } from "./tool-permissions.ts";
-import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -563,7 +562,6 @@ export const en: Record<MessageKey, string> = {
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionEmergencyStopEn,
-  ...unusedSessionsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...allowRulesEn,

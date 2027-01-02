@@ -288,11 +288,6 @@ import {
   toolPermissionsJa,
   toolPermissionsKo,
 } from "./tool-permissions.ts";
-import {
-  unusedSessionsEn,
-  unusedSessionsJa,
-  unusedSessionsKo,
-} from "./unused-sessions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -666,8 +661,8 @@ describe("i18n", () => {
     ["en", "Settings > Workspace > External addresses"],
     ["en", "Settings > Workspace > Skill library"],
     ["en", "Settings > Workspace > Packages"],
-    ["en", "Settings > Workspace > Unused session cleanup"],
-    ["en", "Workspace > Unused session cleanup turns it off."],
+    ["en", "Settings > Workspace > Delete unused sessions"],
+    ["en", "Workspace > Delete unused sessions turns it off."],
     ["en", "Workspace > Packages lists the worker images."],
     ["en", "Workspace > Packages lists every worker image."],
     ["en", "Settings › Workspace › Execution settings"],
@@ -970,7 +965,6 @@ describe("i18n", () => {
         ownAccountKo,
         sessionTaskKo,
         agentEmergencyStopKo,
-        unusedSessionsKo,
         runtimePackagesKo,
         allowRulesKo,
         apiKeysKo,
@@ -1075,7 +1069,6 @@ describe("i18n", () => {
         ownAccountJa,
         sessionTaskJa,
         agentEmergencyStopJa,
-        unusedSessionsJa,
         runtimePackagesJa,
         allowRulesJa,
         apiKeysJa,
@@ -1180,7 +1173,6 @@ describe("i18n", () => {
         ownAccountEn,
         sessionTaskEn,
         agentEmergencyStopEn,
-        unusedSessionsEn,
         runtimePackagesEn,
         allowRulesEn,
         apiKeysEn,

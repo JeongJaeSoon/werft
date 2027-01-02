@@ -444,12 +444,8 @@ export const SLACK_NOTICE_KINDS = {
   "wait.not_turned_off": own("not_done"),
 
   // The cleanup of sessions long unused, and hiding.
-  cleanupNoticeTask: turn("your_turn"),
+  cleanupNoticeOwn: turn("your_turn"),
   cleanupNoticeSession: turn("your_turn"),
-  cleanupHiddenTask: log("note"),
-  cleanupHiddenSession: log("note"),
-  cleanupDeferredTask: log("note"),
-  cleanupDeferredSession: log("note"),
   writeInNewThread: own("note"),
   hideInConsole: own("note"),
 

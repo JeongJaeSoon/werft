@@ -18,21 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
-import { hidingQuery } from "./hidden-conversation.tsx";
-
-/** In place of a conversation that is deleted, or on its way to be. */
-export const DELETION = {
-  deleting: {
-    title: "hiddenConversations.gone.deletingTitle",
-    body: "hiddenConversations.gone.deletingBody",
-    topic: "hiddenConversations.gone.deletingTopic",
-  },
-  deleted: {
-    title: "hiddenConversations.gone.deletedTitle",
-    body: "hiddenConversations.gone.deletedBody",
-    topic: "hiddenConversations.gone.deletedTopic",
-  },
-} as const;
+import { bookedWords, hidingQuery } from "./hidden-conversation.tsx";
 
 /** The address of a person's own 1:1, or of a thread in it. */
 export const topicLink = (agentId: string, topicId: string) =>
@@ -95,11 +81,7 @@ export function HiddenSession({
   const { id, restored_by, deletion, delete_after: booked } = hidden;
   const more = [
     booked
-      ? t(
-          hidden.returns_when_cancelled
-            ? "hiddenConversations.bookedOwnerReturns"
-            : "hiddenConversations.bookedOwner",
-        )
+      ? bookedWords(t, hidden, false)
       : deletion || restored_by === "you"
         ? ""
         : t(RESTORED_BY[restored_by]),
@@ -109,9 +91,11 @@ export function HiddenSession({
     <Page
       title={t(
         deletion
-          ? DELETION[deletion].title
+          ? "hiddenConversations.gone.deletedTitle"
           : booked
-            ? "hiddenConversations.gone.bookedTitle"
+            ? hidden.unused
+              ? "hiddenConversations.gone.bookedUnusedTitle"
+              : "hiddenConversations.gone.bookedTitle"
             : "hiddenConversations.gone.title",
       )}
       // The shell's own trail goes with a session it cannot read.
@@ -127,7 +111,7 @@ export function HiddenSession({
         <div className="flex flex-col gap-1">
           <Text>
             {deletion
-              ? t(DELETION[deletion].body)
+              ? t("hiddenConversations.gone.deletedBody")
               : booked
                 ? t("hiddenConversations.booked", {
                     at: formatTableDateTime(booked, locale, {
@@ -169,7 +153,9 @@ export function HiddenTopicText({
   return (
     <Text as="span" variant="meta">
       {t(
-        deletion ? DELETION[deletion].topic : "hiddenConversations.gone.topic",
+        deletion
+          ? "hiddenConversations.gone.deletedTopic"
+          : "hiddenConversations.gone.topic",
       )}
       {in_slack ? ` ${t("hiddenConversations.gone.slack")}` : null}
       {deletion ? null : (

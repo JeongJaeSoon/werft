@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   advanceHiddenDeletion,
+  deletedBefore,
   deleteInputs,
   deleteTopicContents,
   deleteTurns,
@@ -15,6 +16,7 @@ import {
   emptyTurns,
   forgetToldOf,
   inputsWithWords,
+  markCleared,
   messagesGoneTo,
   POSTS_OF_TURN,
   proposalsOfHidden,
@@ -49,6 +51,7 @@ import { dropRoutineDraftsOfHidden } from "./assistant-deletions.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
 import { shutDeletedCodeChannels } from "./code-channels.ts";
 import {
+  type HiddenRow,
   hiddenWith,
   lockedHidden,
   placeOfHidden,
@@ -73,12 +76,10 @@ import { deleteLookAroundProposals } from "./look-around-posts.ts";
 import { bookPostRemovals } from "./post-removals.ts";
 import { settleDeletionNotices } from "./system-notices.ts";
 
-// Deleting a hidden conversation for good: carried out by the reconciler days
+// Deleting a hidden conversation for good: carried out by the daily job days
 // after it was booked, and again in a database restored from a backup. Its
 // row stays, so the thread it was in stays closed. Memory files are not
 // reached, and in Slack only Werft's own notices are.
-
-const DELETIONS_PER_RUN = 20;
 
 export type ConversationDeletionRun = {
   /** Conversations with nothing left to delete. */
@@ -88,10 +89,32 @@ export type ConversationDeletionRun = {
   failed: number;
 };
 
+/** What one run did of the deletions not marked as gone over to their end. */
+export type EarlierDeletionsRun = {
+  /** Conversations gone over, each once. */
+  conversations: number;
+  /** Posts, messages, answers and handed files it deleted. */
+  items: number;
+  /** Left as they are: someone went on in the place since. */
+  inUse: number;
+  failed: number;
+};
+
 /** How many rows one statement of a deletion takes. */
 const ROWS_AT_ONCE = 1_000;
-/** How long one run goes on deleting by parts; the next takes up the rest. */
-const RUN_BUDGET_MS = 30_000;
+
+/** Counts what a deletion finds to delete. */
+type Found = { items: number };
+
+/** Deleted, and not marked as gone over to its end. */
+const deletedEarlier = (row: HiddenRow) =>
+  row.state === "deleted" &&
+  row.only_session_id === null &&
+  row.cleared_at === null;
+
+/** Its words go. */
+const underway = (row: HiddenRow | null): row is HiddenRow =>
+  row !== null && (row.state === "deleting" || deletedEarlier(row));
 
 const NO_WORDS = sql`'{"text": ""}'::jsonb`;
 
@@ -222,6 +245,7 @@ async function deleteAround(
   hiddenId: string,
   sessionIds: readonly string[],
   now: Date,
+  found: Found,
 ): Promise<void> {
   const { workspaceId, thread } = place;
   const topics = topicsWithCodeChannelsAt(place);
@@ -235,6 +259,7 @@ async function deleteAround(
     sessionIds,
     talks.map(({ id }) => id),
   );
+  found.items += handedOn.length;
   await keepEarlierFiles(tx, workspaceId, handedOn);
   await forgetToldOf(tx, {
     topics,
@@ -321,14 +346,14 @@ async function deleteRest(
 }
 
 /**
- * Carries out, once their days are over, the deletions the primary owner
- * booked. Each begins by a record outside the database, or not at all: from
+ * Carries out, once their days are over, the deletions that owners booked. Each begins by a record outside the database, or not at all: from
  * there it cannot be called off, and a restore finishes it. A pass cut short
  * is taken up by the next, as every step finds only what is left.
  */
 export function createPostgresConversationDeletion(
   db: Database,
   records: DeletionRecords,
+  /** With a budget a run stops part way; the next takes up the rest. */
   options: { budgetMs?: number } = {},
 ) {
   /** Whether the deletion is under way; false for one called off. */
@@ -370,7 +395,7 @@ export function createPostgresConversationDeletion(
   const keepOrigins = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
-      if (row?.state !== "deleting") return;
+      if (!underway(row)) return;
       for (const { id } of await sessionsOf(tx, hiddenId)) {
         await keepFileOrigins(tx, id);
       }
@@ -385,7 +410,7 @@ export function createPostgresConversationDeletion(
   const forgetFileNames = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
-      if (row?.state !== "deleting") return;
+      if (!underway(row)) return;
       const place = placeOfHidden(workspaceId, row);
       const topics = topicsAt(place);
       // The messages that are deleted, wherever in the channel they were
@@ -418,6 +443,27 @@ export function createPostgresConversationDeletion(
       }
     });
 
+  /**
+   * Whether someone went on in the place since an earlier release deleted it:
+   * what is there then is theirs, and is not gone over.
+   */
+  const setAsideInUse = (workspaceId: string, hiddenId: string) =>
+    db.transaction(async (tx) => {
+      const row = await lockedHidden(tx, workspaceId, hiddenId);
+      if (row === null || !deletedEarlier(row)) return false;
+      const topics = topicsWithCodeChannelsAt(placeOfHidden(workspaceId, row));
+      const since = rowsOf(
+        await tx.execute(sql`
+          SELECT 1 FROM conversation_inputs i
+          WHERE i.topic_id IN (${topics}) AND i.received_at
+            > ${new Date(row.deleted_at ?? 0).toISOString()}::timestamptz
+          LIMIT 1`),
+      );
+      if (since.length === 0) return false;
+      await markCleared(tx, hiddenId);
+      return true;
+    });
+
   /** The sessions hidden with it, and those whose content is not gone yet. */
   const sessionsOf = async (tx: Database, hiddenId: string) =>
     rowsOf<{ id: string; state: string | null }>(
@@ -436,14 +482,13 @@ export function createPostgresConversationDeletion(
     workspaceId: string,
     hiddenId: string,
     till: number,
+    took: Found,
   ): Promise<boolean> => {
     /** Null for one no longer being deleted. */
     const part = <T>(work: (tx: Database, place: HidingPlace) => Promise<T>) =>
       db.transaction(async (tx) => {
         const row = await lockedHidden(tx, workspaceId, hiddenId);
-        return row?.state === "deleting"
-          ? work(tx, placeOfHidden(workspaceId, row))
-          : null;
+        return underway(row) ? work(tx, placeOfHidden(workspaceId, row)) : null;
       });
     const idsIn = async (tx: Database, query: SQL) =>
       rowsOf<{ id: string }>(await tx.execute(query)).map(({ id }) => id);
@@ -469,6 +514,7 @@ export function createPostgresConversationDeletion(
       return { spots, posts, agents };
     });
     if (found === null) return true;
+    took.items += found.posts.length;
     for (let at = 0; at < found.posts.length; at += ROWS_AT_ONCE) {
       const ids = these(found.posts.slice(at, at + ROWS_AT_ONCE));
       await part((tx) => emptyPosts(tx, sql`o.id IN (${ids})`));
@@ -476,7 +522,14 @@ export function createPostgresConversationDeletion(
     }
     await part(async (tx, place) => {
       const sessionIds = (await sessionsOf(tx, hiddenId)).map(({ id }) => id);
-      await deleteAround(tx, place, hiddenId, sessionIds, await dbNow(tx));
+      await deleteAround(
+        tx,
+        place,
+        hiddenId,
+        sessionIds,
+        await dbNow(tx),
+        took,
+      );
     });
     // To their end, however long: only then may a message go.
     for (const spot of found.spots) {
@@ -522,6 +575,7 @@ export function createPostgresConversationDeletion(
           if (ids.length > 0) await goes(tx, these(ids));
           return ids.length;
         });
+        took.items += taken ?? 0;
         // With none of these left, a run out of time still begins on the next.
         if (taken === ROWS_AT_ONCE && Date.now() > till) return false;
       } while (taken === ROWS_AT_ONCE);
@@ -532,18 +586,22 @@ export function createPostgresConversationDeletion(
   const finish = (workspaceId: string, hiddenId: string) =>
     db.transaction(async (tx) => {
       const row = await lockedHidden(tx, workspaceId, hiddenId);
-      if (row?.state !== "deleting") return undefined;
+      if (!underway(row)) return undefined;
       const now = await dbNow(tx);
       const sessions = await sessionsOf(tx, hiddenId);
       const sessionIds = sessions.map((session) => session.id);
       const place = placeOfHidden(workspaceId, row);
-      await deleteAround(tx, place, hiddenId, sessionIds, now);
+      await deleteAround(tx, place, hiddenId, sessionIds, now, { items: 0 });
       await deleteRest(tx, place, sessionIds);
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;
       }
       // Not before: what still ends or is tried again reads them.
       await emptyFailuresOf(tx, workspaceId, sessionIds);
+      if (deletedEarlier(row)) {
+        await markCleared(tx, hiddenId);
+        return "finished" as const;
+      }
       await advanceHiddenDeletion(tx, hiddenId, "deleted", now);
       await settleDeletionNotices(
         tx,
@@ -585,11 +643,11 @@ export function createPostgresConversationDeletion(
           SELECT id::text AS id, workspace_id::text AS workspace_id
           FROM hidden_conversations
           WHERE state IN ('delete_scheduled', 'deleting')
-            AND delete_after <= now()
-          ORDER BY random() LIMIT ${DELETIONS_PER_RUN}`),
+            AND only_session_id IS NULL AND delete_after <= now()
+          ORDER BY random()`),
       );
       const run = { finished: 0, waiting: 0, failed: 0 };
-      const till = Date.now() + (options.budgetMs ?? RUN_BUDGET_MS);
+      const till = Date.now() + (options.budgetMs ?? Number.POSITIVE_INFINITY);
       for (const { id, workspace_id: workspaceId } of due) {
         try {
           if (!(await begin(workspaceId, id))) continue;
@@ -600,7 +658,9 @@ export function createPostgresConversationDeletion(
               await handOver(session.id);
             }
           }
-          const outcome = (await deleteByParts(workspaceId, id, till))
+          const outcome = (await deleteByParts(workspaceId, id, till, {
+            items: 0,
+          }))
             ? await finish(workspaceId, id)
             : "waiting";
           if (outcome) run[outcome] += 1;
@@ -609,6 +669,42 @@ export function createPostgresConversationDeletion(
           onFailure(error);
           // The store would keep each of the rest waiting as long.
           if (deletionRecordNotWritten(error)) break;
+        }
+      }
+      return run;
+    },
+
+    /**
+     * Goes once over each deletion not marked as gone over to its end. After
+     * the purge of its sessions, which does the same.
+     */
+    async goOverEarlier(
+      onFailure: (error: unknown) => void,
+    ): Promise<EarlierDeletionsRun> {
+      const earlier = rowsOf<{ id: string; workspace_id: string }>(
+        await db.execute(sql`
+          SELECT hc.id::text AS id, hc.workspace_id::text AS workspace_id
+          FROM hidden_conversations hc WHERE ${deletedBefore}
+          ORDER BY random()`),
+      );
+      const run = { conversations: 0, items: 0, inUse: 0, failed: 0 };
+      for (const { id, workspace_id: workspaceId } of earlier) {
+        try {
+          if (await setAsideInUse(workspaceId, id)) {
+            run.inUse += 1;
+            continue;
+          }
+          await forgetFileNames(workspaceId, id);
+          const took = { items: 0 };
+          const till = Number.POSITIVE_INFINITY;
+          await deleteByParts(workspaceId, id, till, took);
+          run.items += took.items;
+          if ((await finish(workspaceId, id)) === "finished") {
+            run.conversations += 1;
+          }
+        } catch (error) {
+          run.failed += 1;
+          onFailure(error);
         }
       }
       return run;

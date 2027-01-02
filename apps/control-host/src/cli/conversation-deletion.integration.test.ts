@@ -132,7 +132,7 @@ integration("a conversation deleted for good", () => {
     await schema.markDeletionsReplayed(db, await schema.servedBy(db));
     const records = deletionRecordStore(bucket.objects, quiet);
     await bookedByAnOwner(db, world, records, marked.delete);
-    await carriedOut(db, records, () => purge(source, bucket));
+    await carriedOut(() => purge(source, bucket));
     const none = { rows: {}, objects: [] };
     expect(await holding(db, bucket.objects, word)).toEqual(none);
     expect(await holding(db, bucket.objects, kept)).toEqual(beside);
@@ -140,13 +140,13 @@ integration("a conversation deleted for good", () => {
     const back = serving(backup).db;
     expect(await holding(back, restored.objects, word)).toEqual(before);
     await copy(bucket, restored, "deletions/");
-    const again = await replayedAtStart({
+    await replayedAtStart({
       db: back,
       logger: quiet,
       objects: restored.objects,
       startupWait: (_name, step) => step(),
     });
-    await carriedOut(back, again, () => purge(backup, restored));
+    await carriedOut(() => purge(backup, restored));
     expect(await holding(back, restored.objects, word)).toEqual(none);
     expect(await holding(back, restored.objects, kept)).toEqual(beside);
   }, 120_000);
@@ -178,7 +178,7 @@ integration("a conversation deleted for good", () => {
       [mine.sessionId, beside.sessionId],
       [mine, beside],
     );
-    await carriedOut(db, records, () => purge(source, bucket));
+    await carriedOut(() => purge(source, bucket));
     // Nobody deleted a message yet: the copies are as they were.
     expect(await both(db)).toEqual([null, null]);
     await messageDeleted(db, world, records, asked);
@@ -190,14 +190,14 @@ integration("a conversation deleted for good", () => {
       await Bun.sleep(50);
     }
     await copy(bucket, restored, "deletions/");
-    const again = await replayedAtStart({
+    await replayedAtStart({
       db: back,
       logger: quiet,
       objects: restored.objects,
       startupWait: (_name, step) => step(),
     });
     expect(await both(back)).toEqual(["copied_request", null]);
-    await carriedOut(back, again, () => purge(backup, restored));
+    await carriedOut(() => purge(backup, restored));
     expect(await both(back)).toEqual(["copied_request", null]);
   }, 120_000);
 });

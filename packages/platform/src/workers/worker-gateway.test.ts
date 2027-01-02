@@ -488,6 +488,34 @@ describe("WorkerGateway", () => {
     expect(asked).toEqual([`${scope.session_id} 1`, `${scope.session_id} 1`]);
   });
 
+  test("[보안] nextInput names what was in files of threads deleted since, and nothing where there are none", async () => {
+    let erased = ["a".repeat(64)];
+    const instance = createWorkerGateway({
+      work: work({
+        nextInputAtomic: async (input) => ({
+          outcome: "ok",
+          leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+          input: GO(input.now),
+        }),
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      sessionFiles: {
+        upToTurn: async () => [],
+        erased: async () => erased,
+        noteStored: async () => {},
+      } as never,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const next = async () => (await instance.nextInput(principal, scope)).input;
+    expect((await next())?.erased_files).toEqual(erased);
+    erased = [];
+    expect(await next()).not.toHaveProperty("erased_files");
+  });
+
   test("nextInput that cannot read the stall time hands out nothing and answers a retryable 503", async () => {
     let fenced = 0;
     const { instance } = gateway(
