@@ -415,9 +415,6 @@ const heldInput = sql`EXISTS (
 const ownsHeldText = (row: Pick<WaitingRow, "grade" | "held">) =>
   row.held && row.grade !== "m1_to_task";
 
-// Lock order, as the switch's lowering and an owner's delete take theirs:
-// the agent (the gate), then buffered inputs, then judgment rows.
-
 /** A held reply of work going on (`m1_to_task`), its text the receive path's. */
 const heldForWork = (row: Pick<WaitingRow, "grade" | "held">) =>
   row.held && row.grade === "m1_to_task";

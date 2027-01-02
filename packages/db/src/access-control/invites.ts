@@ -85,10 +85,6 @@ import { unlinkedFrom } from "./unlinked-members.ts";
 import { shownEmail } from "./user-names.ts";
 import { lockManager } from "./workspace-settings.ts";
 
-// Invites and roles. Lock order, everywhere here: invite, then
-// user, then membership, then web session — the user -> link -> session
-// order of identity.ts with the invite in front of it.
-
 type InviteRow = typeof invites.$inferSelect;
 
 function statusOf(row: InviteRow, now: Date): InviteRecord["status"] {
@@ -167,7 +163,7 @@ async function createInvite(
       isNull(invites.acceptedAt),
       isNull(invites.revokedAt),
     );
-    // Invite rows before the actor's membership: the lock order above.
+    // Invite rows before the actor's membership (lock-order.md).
     await tx.select({ id: invites.id }).from(invites).where(live).for("update");
     if (!(await lockMemberManager(tx, actor))) {
       return { outcome: "actor_inactive" };

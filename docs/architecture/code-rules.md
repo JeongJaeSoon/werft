@@ -19,6 +19,7 @@
 | 대화 rollout 스위치 (`off`, `shadow`, `on`) | [`CONVERSATION_ROLLOUT_VALUES`](../../packages/contracts/src/agents/surfaces.ts) |
 
 - PR 본문에 그 기계의 전이 표를 적습니다: 지금 상태 → 다음 상태, 조건, 누가 일으키는지.
+- 세션 admission은 [`admissionBy`](../../packages/platform/src/sessions/admission-machine.ts)로만 적습니다. 까닭(cause)마다 갈 수 있는 상태를 `ADMISSION_TARGETS`에 적고, 거기에 없는 상태는 타입 검사가 막습니다.
 - 허용하는 전이마다 성공 시험을, 막을 전이마다 거절 시험을 하나씩 둡니다.
 - 지켜야 할 성질(예: rollout `on`은 `shadow`에서만 감)을 적고 시험으로 고정합니다.
 

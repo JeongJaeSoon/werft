@@ -13,6 +13,7 @@ import {
   readRemoteBaseRefusal,
 } from "@werft-ai/runtime-core";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -346,7 +347,7 @@ export async function holdIncompatibleBeforeLaunch(
     now: Date;
   },
 ): Promise<"held" | "stale"> {
-  return db.transaction(async (tx) => {
+  return transactionWithBindingRetry(db, async (tx) => {
     const [session] = await tx
       .select()
       .from(sessions)

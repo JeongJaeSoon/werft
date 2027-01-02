@@ -53,9 +53,6 @@ import { liveMembership, lockedRole } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
 
-// Keys issued from the web or the API. Lock order: the actor's
-// membership, then the agent, then the key, as the agent store takes them.
-
 // Taken before any row lock by both an agent key's issue and the agent's
 // archive: a key issued after the archive locked the agent's keys would
 // otherwise reach the archive's revoke while a session start holds it.

@@ -150,10 +150,9 @@ export async function holdForAccess(
       .orderBy(asc(invites.id))
       .for("update");
   }
-  // Lock order: invite, user, membership, web session. The user rows
-  // come first even when only a membership changes: re-checked after a
-  // membership lock wait, a joined row is still the old snapshot's, so an
-  // account disabled meanwhile would read as live.
+  // The user rows come first even when only a membership changes: re-checked
+  // after a membership lock wait, a joined row is still the old snapshot's,
+  // so an account disabled meanwhile would read as live.
   const accounts = await tx
     .select({ id: users.id, disabledAt: users.disabledAt })
     .from(users)

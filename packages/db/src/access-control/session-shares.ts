@@ -193,10 +193,6 @@ function behindDoor(scope: SQL): SQL {
 /** Its parent conversation is a channel a binding calls public. */
 export const inPublicChannel = sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${sessions}.parent_conversation_id AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
 
-// Session share scopes. Lock order: the people involved (users, then
-// memberships), the session, the named teams, then the share row; the whole
-// order is in requester-locks.ts.
-
 // The creator branches of sessionVisibleTo: the caller holds the session
 // now, which is not the starter for one taken over before takeover was removed.
 function ownedBy(viewer: SessionViewerIdentity): SQL[] {

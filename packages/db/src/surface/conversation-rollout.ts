@@ -103,8 +103,6 @@ export async function setConversationRollout(
   },
 ): Promise<ConversationRolloutChange> {
   return db.transaction(async (tx) => {
-    // Lock order: the actor's membership, then the agent, as the identity and
-    // binding stores take theirs.
     if (!(await lockManager(tx, input.workspaceId, input.by.userId))) {
       return { outcome: "not_admin" };
     }

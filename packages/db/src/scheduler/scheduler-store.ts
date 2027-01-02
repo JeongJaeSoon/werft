@@ -144,9 +144,7 @@ function holdsSlot() {
 
 /**
  * What every attempt at a workspace is judged under, the first and each retry:
- * the bound launch locked, then the session, in resume's order
- * (`lockSessionForControl`). The other way round would deadlock against a
- * resume waiting on the session with the launch in hand. `retained` for a
+ * the bound launch locked, then the session. `retained` for a
  * launch holding its slot, an attempt that has not ended and a close that
  * still keeps the workspace.
  */

@@ -76,6 +76,7 @@ always_with:
       - packages/db/src/sessions/worker-unit-of-work.integration.test.ts
       - packages/db/src/surface/channel-introduction-wake-locks.integration.test.ts
       - packages/db/src/surface/conversation-rollout-locks.integration.test.ts
+      - packages/db/src/surface/slack-uninstall-purge-locks.integration.test.ts
       - packages/db/src/workspace-reclaim.integration.test.ts
       - tests/lease-clock.integration.test.ts
       - tests/scheduler-launch-claim.integration.test.ts
@@ -185,6 +186,7 @@ domains:
       - packages/db/
       - packages/testkit/src/postgres.
       - packages/testkit/src/pglite.
+      - packages/testkit/src/lock-order.
   # The session queue on PostgreSQL: sessions and their turns, the
   # scheduler's claims, worker leases and fencing, parked and pending
   # requests. Split from `db`, whose suite alone outran every other

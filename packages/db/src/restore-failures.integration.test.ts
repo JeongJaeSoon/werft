@@ -40,6 +40,7 @@ import {
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
+import { backendPid, waitsOn } from "./testing/lock-wait.ts";
 import {
   newPartitionedSession,
   sessionRow as readSession,
@@ -470,6 +471,41 @@ integration("startup failures before ready on PostgreSQL", () => {
     });
     expect(await launchable(session)).toBe(true);
   });
+
+  test("holds the checkpoint all the same after losing a deadlock with a claim", async () => {
+    const session = await checkpointedSession("launch-hold-deadlock");
+    let hold: Promise<"held" | "stale"> | undefined;
+    await db.transaction(async (tx) => {
+      // As a claim locks: the signal, then the session. The hold waits first,
+      // so it is the one PostgreSQL ends.
+      await tx.execute(sql`SET LOCAL deadlock_timeout = '30s'`);
+      await tx
+        .select()
+        .from(unassignedSessions)
+        .where(eq(unassignedSessions.sessionId, session.sessionId))
+        .for("update");
+      let settled = false;
+      hold = scheduler()
+        .holdIncompatibleBeforeLaunch({
+          sessionId: session.sessionId,
+          checkpointRevision: 0,
+          reason: INCOMPATIBLE_CHECKPOINT_REASON,
+          detail: "no configured worker image runs sdkVersion 0.3.260",
+          now: new Date(),
+        })
+        .finally(() => {
+          settled = true;
+        });
+      expect(await waitsOn(db, await backendPid(tx), () => settled)).toBe(true);
+      await tx
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, session.sessionId))
+        .for("update");
+    });
+    expect(await hold).toBe("held");
+    expect((await sessionRow(session.sessionId)).restoreFailureCount).toBe(1);
+  }, 30_000);
 
   test("holds a checkpoint no configured image can restore before anything launches, and retry_restore lets it back", async () => {
     const fresh = await newSession("launch-hold-none");

@@ -53,23 +53,10 @@ import { openedToTeam } from "./session-team.ts";
 // A session create, input or answer is decided by the policy before its
 // write opens, so the write judges the requester and their reach again over
 // share-locked rows: a revocation that commits since either waits for the
-// write or is seen by it. Every such write, and every write that
-// revokes what they rely on, takes rows in this one order:
-//
-//   user → membership → linked account → api key → session → workspace →
-//   agent → agent_usage → agent_admins → member_teams (id order) →
-//   agent_admin_teams · agent_usage_targets · session_shares ·
-//   session_share_targets → member_team_members (id order)
-//
-// A person's input to a session takes the workspace before the session, as
-// the workspace's emergency stop does. A session's start takes, after all of
+// write or is seen by it. Every such write, and every write that revokes
+// what they rely on, takes its rows in the order of
+// docs/architecture/lock-order.md. A session's start takes, after all of
 // these, skill_repositories → skill_repository_skills of its skills.
-//
-// A routine's run has none of the first four: its routine row is taken in
-// their place, before the session.
-//
-// A team's archive takes the agent_usage rows of the agents that list it,
-// in id order, before the team (member-teams.ts, delete).
 
 export type Requester = {
   userId: string | null;

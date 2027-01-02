@@ -77,10 +77,8 @@ export type RevokeExecutionResult =
  * receipt stays `accepted` until the execution is observed gone and goes
  * `unknown` past the terminate deadline, as a terminate's does.
  *
- * Lock order is launch, then session (lockSessionForControl), the order of
- * every gateway path: a finalize or heartbeat that took the session lock
- * first commits and is then fenced out with the rest; one that waits on it
- * fails its fence.
+ * A finalize or heartbeat that took the session lock first commits and is
+ * then fenced out with the rest; one that waits on it fails its fence.
  */
 export async function revokeExecutionAtomic(
   db: Database,

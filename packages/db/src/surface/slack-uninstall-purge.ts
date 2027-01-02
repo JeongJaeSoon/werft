@@ -307,7 +307,7 @@ export function createPostgresSlackUninstallPurge(
   deletions: DeletionRecords,
 ) {
   const purgeRecords = (now: Date, bookingId: string, busy: number) =>
-    db.transaction(async (tx) => {
+    transactionWithBindingRetry(db, async (tx) => {
       // A reinstall verifies under this lock, so it either cancels the booking
       // first or waits until this pass is over.
       await tx.execute(sql`
@@ -411,7 +411,7 @@ export function purgeSlackInstallAgain(
   db: Database,
   record: SurfaceInstallPurgeRecord,
 ): Promise<boolean | "other_workspace"> {
-  return db.transaction(async (tx) => {
+  return transactionWithBindingRetry(db, async (tx) => {
     const [install] = rowsOf<Install>(
       await tx.execute(sql`
         SELECT id AS installation_id, workspace_id, app_id, team_id

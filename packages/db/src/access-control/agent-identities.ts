@@ -26,10 +26,6 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { holdsRight } from "./api-keys.ts";
 import { lockedRole } from "./people-locks.ts";
 
-// Lock order: the actor's membership, the agent, the install, the identity
-// rows, then the agent's surface bindings, as the api key and surface binding
-// stores take theirs.
-
 const columns = {
   id: agentIdentities.id,
   workspaceId: agentIdentities.workspaceId,
