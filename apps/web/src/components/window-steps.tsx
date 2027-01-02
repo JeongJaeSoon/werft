@@ -1,5 +1,6 @@
 import {
   type RouterHistory,
+  useBlocker,
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
@@ -125,6 +126,71 @@ function useSteps(): Steps {
     made.set(router, steps);
   }
   return steps;
+}
+
+/** The place in the history of an entry's state. */
+const placeOf = (state: unknown) =>
+  (state as { readonly __TSR_index?: number } | null)?.__TSR_index ?? 0;
+
+interface Address {
+  readonly pathname: string;
+  readonly search: object;
+}
+
+interface Held {
+  readonly go: () => void;
+  readonly stay?: () => void;
+}
+
+/**
+ * Asks before a move that loses something: what it returns goes to the
+ * `ConfirmDialog` that asks. `hold` asks before one the screen itself makes.
+ */
+export function useAskFirst(
+  loses: (from: Address, to: Address) => boolean,
+  /** The same for closing the tab or loading it again. */
+  closing: () => boolean,
+) {
+  const router = useRouter();
+  const steps = useSteps();
+  const [held, hold] = useState<Held | null>(null);
+  useBlocker({
+    shouldBlockFn: ({ action, current, next }) => {
+      if (!loses(current, next)) return false;
+      if (action === "PUSH" || action === "REPLACE")
+        return new Promise<boolean>((refuse) =>
+          hold({ go: () => refuse(false), stay: () => refuse(true) }),
+        );
+      const to = placeOf(window.history.state);
+      // The browser has moved already, and the router moves it back. The
+      // question has a step of its own on a phone, which must come after that.
+      window.addEventListener(
+        "popstate",
+        () =>
+          hold({
+            go: () => steps.leave(placeOf(router.history.location.state) - to),
+          }),
+        { once: true },
+      );
+      return true;
+    },
+    enableBeforeUnload: closing,
+  });
+  return {
+    hold: (go: () => void) => hold({ go }),
+    asking: {
+      open: held !== null,
+      onOpenChange: (open: boolean) => {
+        if (open) return;
+        held?.stay?.();
+        hold(null);
+      },
+      onConfirm: () => {
+        hold(null);
+        held?.go();
+      },
+    },
+  };
 }
 
 export function WindowSteps({ children }: { readonly children: ReactNode }) {

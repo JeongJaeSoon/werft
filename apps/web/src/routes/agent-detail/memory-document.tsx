@@ -15,6 +15,8 @@ import {
   cn,
   Heading,
   RefusalNote,
+  RowMenu,
+  RowMenuItem,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -182,11 +184,13 @@ type DocumentProps = {
   readonly teamId: string | null;
   /** The place whose reading the list shows; null for every folder. */
   readonly place?: MemoryPlace | null;
-  /** Beside a conversation: the file alone, with no column about it. */
-  readonly alone?: boolean;
-  readonly onBack: () => void;
+  /**
+   * Beside a conversation: back to the list. The file is alone there, with no
+   * column about it.
+   */
+  readonly onBack?: () => void;
   readonly onSeeAll?: () => void;
-  readonly onMove: (() => void) | null;
+  readonly onMove: () => void;
   readonly onDelete: () => void;
   /** Whether the page holds words that are not saved. */
   readonly onUnsaved: (unsaved: boolean) => void;
@@ -200,7 +204,6 @@ export function MemoryDocument({
   folders,
   teamId,
   place = null,
-  alone = false,
   onBack,
   onSeeAll,
   onMove,
@@ -219,6 +222,7 @@ export function MemoryDocument({
   const page = useRef<HTMLElement>(null);
   const titleId = useId();
   const { folder } = file;
+  const alone = onBack !== undefined;
   // Where the file takes the list's place, the keyboard goes with it.
   useEffect(() => {
     if (phone || alone) title.current?.focus();
@@ -237,20 +241,23 @@ export function MemoryDocument({
         aria-labelledby={titleId}
         className="flex min-w-0 flex-col gap-3"
       >
-        <Button
-          type="button"
-          variant="link"
-          className={cn("w-fit px-0", !alone && "md:hidden")}
-          onClick={onBack}
-        >
-          <ArrowLeft aria-hidden="true" />
-          {t("agent.memory.files.back")}
-        </Button>
+        {onBack ? (
+          <Button
+            type="button"
+            variant="link"
+            className="w-fit px-0"
+            onClick={onBack}
+          >
+            <ArrowLeft aria-hidden="true" />
+            {t("agent.memory.files.back")}
+          </Button>
+        ) : null}
         <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-2">
           <Text
             variant="sub"
-            className="flex min-w-0 flex-wrap items-center gap-x-2"
+            className="flex min-w-0 flex-wrap items-center gap-x-2 [&>*:not(:last-child)]:md:hidden"
           >
+            {/* Beside the list its folder is in sight. */}
             {folder?.kind === "channel" ? (
               <Lock
                 aria-hidden="true"
@@ -381,6 +388,7 @@ export function MemoryDocument({
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="max-md:hidden"
                   onClick={() => show({ as: "cut" })}
                 >
                   <ListMinus aria-hidden="true" />
@@ -388,13 +396,14 @@ export function MemoryDocument({
                 </Button>
               </>
             )}
-            {!file.movable ? (
+            {folder?.kind === "person" ? null : !file.movable ? (
               <Text variant="sub">{t("agent.memory.files.notMovable")}</Text>
-            ) : onMove === null ? null : (
+            ) : (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="max-md:hidden"
                 onClick={onMove}
               >
                 <FolderInput aria-hidden="true" />
@@ -405,12 +414,52 @@ export function MemoryDocument({
               type="button"
               variant="danger"
               size="sm"
-              className="ml-auto"
+              className="ml-auto max-md:hidden"
               onClick={onDelete}
             >
               <Trash2 aria-hidden="true" />
               {t("agent.memory.files.deleteFile")}
             </Button>
+            <span className="ml-auto md:hidden">
+              <RowMenu
+                label={nameOf(file)}
+                trigger={{ variant: "outline", className: "size-9" }}
+              >
+                {(close) => (
+                  <>
+                    {folder === null ? null : (
+                      <RowMenuItem
+                        onSelect={() => {
+                          close();
+                          show({ as: "cut" });
+                        }}
+                      >
+                        {t("agent.memory.files.cut")}
+                      </RowMenuItem>
+                    )}
+                    {file.movable ? (
+                      <RowMenuItem
+                        onSelect={() => {
+                          close()?.focus();
+                          onMove();
+                        }}
+                      >
+                        {t("agent.memory.files.moveFile")}
+                      </RowMenuItem>
+                    ) : null}
+                    <RowMenuItem
+                      tone="danger"
+                      onSelect={() => {
+                        close()?.focus();
+                        onDelete();
+                      }}
+                    >
+                      {t("agent.memory.files.deleteFile")}
+                    </RowMenuItem>
+                  </>
+                )}
+              </RowMenu>
+            </span>
           </div>
         )}
         {changing || found.length === 0 ? null : (

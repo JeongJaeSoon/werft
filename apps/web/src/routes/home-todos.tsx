@@ -640,7 +640,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
         <ul
           ref={rows}
           aria-label={t("home.todo.title")}
-          className="m-0 list-none p-0"
+          className="m-0 list-none p-0 max-md:[&>li:first-child>*]:pt-0! max-md:[&>li:last-child>*]:pb-0! [&>li:last-child]:border-b-0"
         >
           {shown.map((todo) => (
             <li key={todo.id} className="border-b">

@@ -54,7 +54,8 @@ export const filesIn = (folders: readonly Folder[]): MemoryFile[] =>
     folder.files.map(({ first_written_at, written_at, ...file }) => ({
       ...file,
       folder,
-      movable: true,
+      // One's own has nowhere else to go.
+      movable: folder.kind !== "person",
       firstWrittenAt: first_written_at,
       writtenAt: written_at,
     })),

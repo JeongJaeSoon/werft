@@ -161,9 +161,8 @@ describe("기억 쪽의 폴더와 파일", () => {
     );
     const { user, tree } = await opened();
     await article("결제사 응답 다시 보내기");
-    expect(screen.getByText("파일 3개").parentElement?.textContent).toBe(
-      "파일 3개지난 7일에 새로 1개",
-    );
+    tree.getByRole("button", { name: "전체 3" });
+    tree.getByRole("button", { name: "새 파일 1" });
     const about = () =>
       screen.getByRole("complementary", { name: "이 파일에 대해" });
     expect(about().textContent).toContain("멤버 모두");
@@ -179,7 +178,7 @@ describe("기억 쪽의 폴더와 파일", () => {
       .getAllByRole("listitem")
       .map((row) => row.textContent);
     expect(read).toContain("비공개 채널이 채널만");
-    expect(read).toContain("공개 채널읽지 않음");
+    expect(read).toContain("공개 채널, 읽지 않음");
   });
 
   test("a file with lines that look like a secret is marked, and its lines are gone to, cut and edited from there", async () => {
@@ -987,9 +986,11 @@ describe("폰에서 보는 기억 쪽", () => {
     expect(
       within(doc).queryAllByRole("button", { name: "이 줄 고치기" }),
     ).toHaveLength(0);
-    await user.click(within(doc).getByRole("button", { name: "기억 파일" }));
-    expect(screen.queryByRole("article")).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(row));
+    await user.click(screen.getByRole("link", { name: "뒤로" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("article") === null).toBe(true),
+    );
+    expect(document.activeElement === row).toBe(true);
   });
 
   test("words typed into the file shown unasked stay when the window becomes a phone's", async () => {
@@ -1004,7 +1005,7 @@ describe("폰에서 보는 기억 쪽", () => {
       removeEventListener: (_: string, told: () => void) =>
         watchers.delete(told),
     })) as never;
-    renderAt(
+    const { history } = renderAt(
       TAB,
       world(() => [EVERYONE, OURS]),
     );
@@ -1015,6 +1016,7 @@ describe("폰에서 보는 기억 쪽", () => {
     fireEvent.change(await doc.findByRole("textbox", { name: "고치기" }), {
       target: { value: typed },
     });
+    await waitFor(() => expect(history.location.search).toContain("file="));
     act(() => {
       wide = false;
       for (const told of watchers) told();

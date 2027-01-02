@@ -706,7 +706,7 @@ function AgentTable({
     </TableContainer>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-3">
       {table}
       <Text variant="meta" className="max-md:hidden">
         {t("agents.costOf")}

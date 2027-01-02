@@ -104,7 +104,6 @@ export function OwnMemory({
       {file ? (
         <MemoryDocument
           key={file.document_id}
-          alone
           agentId={agent.id}
           file={file}
           folders={folders}
@@ -119,10 +118,7 @@ export function OwnMemory({
               );
             })
           }
-          // One's own has nowhere else to go.
-          onMove={
-            file.folder === null ? () => actions.ask("move", [file]) : null
-          }
+          onMove={() => actions.ask("move", [file])}
           onDelete={() => actions.ask("delete", [file])}
           onUnsaved={onUnsaved}
           onDone={actions.say}

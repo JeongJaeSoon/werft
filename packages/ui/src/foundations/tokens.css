@@ -355,13 +355,15 @@
     --werft-layout-sidebar-rail-width: 3rem;
     /* What narrows a list, beside it: two columns. */
     --werft-layout-facets-width: 12.5rem;
+    /* A document between the list it is from and what is known of it: six. */
+    --werft-layout-document-width: 41.5rem;
     /*
      * The columns every page shares: 84px each and 32px between, counted from
      * the frame's left edge, so a line stands every 116px. Twelve fit in the
      * widest frame, ten in a 1440px window; what is left over goes to the last
-     * part. A settings page's body is eight (896px). What stands to the right of something starts at 928px
-     * where twelve fit, at 812px where ten do, then at 696px and 580px. The
-     * percentages resolve where a token is used.
+     * part. A settings page's body is eight (896px). What stands to the right
+     * of something starts at 928px where twelve fit, at 812px where ten do,
+     * then at 696px and 580px. The percentages resolve where a token is used.
      */
     --werft-column-gap: 2rem;
     --werft-line-side: calc(

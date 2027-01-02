@@ -1,5 +1,4 @@
 import { useMutation } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   MemoryMoveRefusal,
@@ -17,6 +16,7 @@ import {
   useState,
 } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
+import { useAskFirst } from "../../components/window-steps.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { DeleteFiles, MoveFiles } from "./memory-dialogs.tsx";
 import {
@@ -338,37 +338,32 @@ function WhatWasDone({
  * runs what would lose them, at once when there are none; `openedBy` is the
  * part of the address that keeps what holds them open.
  */
-export function useUnsaved(openedBy?: string): {
+export function useUnsaved(openedBy: string): {
   readonly onUnsaved: (unsaved: boolean) => void;
   readonly leave: (go: () => void) => void;
   readonly window: ReactNode;
 } {
   const { t } = useI18n();
   const unsaved = useRef(false);
-  const [going, setGoing] = useState<{ readonly go: () => void } | null>(null);
-  const page = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
+  const opened = (search: object) =>
+    (search as Record<string, unknown>)[openedBy];
+  const { hold, asking } = useAskFirst(
+    (from, to) =>
       unsaved.current &&
-      (current.pathname !== next.pathname ||
-        (openedBy !== undefined &&
-          (current.search as Record<string, unknown>)[openedBy] !==
-            (next.search as Record<string, unknown>)[openedBy])),
-    enableBeforeUnload: () => unsaved.current,
-    withResolver: true,
-  });
+      (from.pathname !== to.pathname ||
+        // What is open gets its name in the address as it is first changed.
+        (opened(from.search) !== undefined &&
+          opened(from.search) !== opened(to.search))),
+    () => unsaved.current,
+  );
   return {
     onUnsaved: useCallback((next: boolean) => {
       unsaved.current = next;
     }, []),
-    leave: (go) => (unsaved.current ? setGoing({ go }) : go()),
+    leave: (go) => (unsaved.current ? hold(go) : go()),
     window: (
       <ConfirmDialog
-        open={going !== null || page.status === "blocked"}
-        onOpenChange={(open) => {
-          if (open) return;
-          setGoing(null);
-          page.reset?.();
-        }}
+        {...asking}
         title={t("agent.memory.files.dropAsk")}
         consequence={t("agent.memory.files.dropBody")}
         confirmLabel={t("agent.memory.files.drop")}
@@ -376,9 +371,7 @@ export function useUnsaved(openedBy?: string): {
         tone="danger"
         onConfirm={() => {
           unsaved.current = false;
-          setGoing(null);
-          going?.go();
-          page.proceed?.();
+          asking.onConfirm();
         }}
       />
     ),

@@ -615,6 +615,43 @@ describe("on a phone", () => {
     expect(wrong).toEqual([]);
   }, 120_000);
 
+  test("Back asks each time before words that are not saved are lost, and goes once told to", async () => {
+    const page = await phonePage("ko-KR");
+    await go(page, agentTab("memory"));
+    const list = page.url();
+    await page
+      .getByRole("navigation", { name: "기억 파일" })
+      .locator("li li button:visible")
+      .first()
+      .click();
+    await page.getByRole("button", { name: "고치기" }).click();
+    const field = page.getByRole("textbox", { name: "고치기" });
+    await field.fill("아직 저장하지 않은 글");
+    const file = page.url();
+    expect(file).not.toBe(list);
+    const question = page.getByRole("dialog", {
+      name: "고친 내용을 버릴까요?",
+    });
+    const back = async (answer: string) => {
+      await page.goBack();
+      await question.waitFor();
+      // A window takes no press as it rises.
+      await page.waitForTimeout(500);
+      await question.getByRole("button", { name: answer }).click();
+      await question.waitFor({ state: "detached" });
+      await page.waitForTimeout(150);
+    };
+    for (const _ of ["once", "and again"]) {
+      await back("취소");
+      expect(page.url()).toBe(file);
+      expect(await field.inputValue()).toBe("아직 저장하지 않은 글");
+    }
+    await back("버리기");
+    expect(page.url()).toBe(list);
+    expect(await field.count()).toBe(0);
+    await page.context().close();
+  }, 60_000);
+
   test("whatever waits in the inbox has its answers at the window's foot", async () => {
     const page = await phonePage("ko-KR");
     await go(page, "/inbox");

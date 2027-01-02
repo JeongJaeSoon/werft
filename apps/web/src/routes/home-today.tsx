@@ -34,7 +34,7 @@ export function HomeToday({
       {none ? (
         <Text variant="sub">{t("home.today.none")}</Text>
       ) : (
-        <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 md:grid-cols-4 md:gap-3">
+        <ul className="m-0 grid list-none grid-cols-2 gap-4 p-0 md:grid-cols-4 md:gap-x-(--werft-column-gap)">
           <Figure
             label={t("home.today.finished")}
             value={day.finished}

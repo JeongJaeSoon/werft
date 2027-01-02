@@ -44,6 +44,7 @@ import {
 } from "./memory-folder-words.ts";
 import { FoundMark, withFound } from "./memory-found.tsx";
 import { MemoryPlacePicker } from "./memory-place.tsx";
+import { shownPath } from "./memory-text.ts";
 
 /** What stands beside the list when it is not a file. */
 export type Page = "contents" | "unwritten";
@@ -248,26 +249,27 @@ export function MemoryTree({
     );
   // The one folder nobody but its person sees: that it is there is all that
   // is said of it here.
-  const own = narrowed ? null : (
-    <li className="flex min-h-11 items-start gap-2 py-1 pr-1 pl-7 text-muted-foreground">
-      <Lock
-        aria-hidden="true"
-        className="mt-0.5 size-4 shrink-0"
-        strokeWidth={1.5}
-      />
-      <span className="flex min-w-0 flex-col">
-        <Text as="span" weight="medium" className="flex flex-wrap gap-x-1">
-          {t("agent.memory.files.own")}
-          {place?.writes === "person" && access === "read_write" ? (
-            <Writes />
-          ) : null}
-        </Text>
-        <Text as="span" variant="meta">
-          {t("agent.memory.files.ownSub")}
-        </Text>
-      </span>
-    </li>
-  );
+  const own =
+    narrowed || folders.some(({ kind }) => kind === "person") ? null : (
+      <li className="flex min-h-11 items-center gap-2 py-1 pr-1 pl-7 text-muted-foreground">
+        <Lock
+          aria-hidden="true"
+          className="size-4 shrink-0"
+          strokeWidth={1.5}
+        />
+        <span className="flex min-w-0 flex-col">
+          <Text as="span" weight="medium" className="flex flex-wrap gap-x-1">
+            {t("agent.memory.files.own")}
+            {place?.writes === "person" && access === "read_write" ? (
+              <Writes />
+            ) : null}
+          </Text>
+          <Text as="span" variant="meta">
+            {t("agent.memory.files.ownSub")}
+          </Text>
+        </span>
+      </li>
+    );
   const ownIsRead = place === null || place.reads.includes("person");
   return (
     <nav
@@ -301,7 +303,7 @@ export function MemoryTree({
             onValueChange={(value) => onFresh(value === "fresh")}
           >
             <SegmentedControlItem value="all">
-              {t("agent.memory.files.shownAll")}
+              {t("agent.memory.files.shownAll", { count: files.length })}
             </SegmentedControlItem>
             <SegmentedControlItem value="fresh">
               {t("agent.memory.files.shownNew", {
@@ -530,7 +532,7 @@ function TreeFolder({
   const Icon =
     folder === null
       ? EyeOff
-      : folder.kind === "channel"
+      : folder.kind === "channel" || folder.kind === "person"
         ? Lock
         : unfolded
           ? FolderOpen
@@ -561,14 +563,13 @@ function TreeFolder({
           aria-expanded={unfolded}
           aria-controls={panelId}
           onClick={() => onUnfold(!unfolded)}
-          // As many lines as its words take: what stands beside them keeps to
-          // the first.
-          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-control border-0 bg-transparent px-1 py-1 text-left text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+          title={sub}
+          className="flex min-h-8.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-1 py-1 text-left text-foreground hover:bg-hover max-lg:min-h-11 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
         >
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
               unfolded && "rotate-90",
             )}
             strokeWidth={1.5}
@@ -577,7 +578,7 @@ function TreeFolder({
             <Icon
               aria-hidden="true"
               className={cn(
-                "mt-0.5 size-4 shrink-0",
+                "size-4 shrink-0",
                 folder === null || unread
                   ? "text-muted-foreground"
                   : "text-link",
@@ -601,9 +602,14 @@ function TreeFolder({
               </span>
               {writes ? <Writes /> : null}
             </span>
-            <Text as="span" variant="meta">
-              {sub}
-            </Text>
+            {/* Who sees it stands beside the file that is open. */}
+            {folder === null || folder.in_use === false ? (
+              <Text as="span" variant="meta">
+                {sub}
+              </Text>
+            ) : (
+              <span className="sr-only">{sub}</span>
+            )}
           </span>
           <Text
             as="span"
@@ -620,7 +626,7 @@ function TreeFolder({
             {narrowed && shown.length !== all.length
               ? `${shown.length} / ${all.length}`
               : all.length}
-            {fresh > 0 && !narrowed ? (
+            {fresh > 0 && !narrowed && !unfolded ? (
               <New
                 title={t("agent.memory.files.folderNew", { count: fresh })}
               />
@@ -692,7 +698,7 @@ function FileRow({
   return (
     <li
       className={cn(
-        "flex min-w-0 items-center gap-1 rounded-control pl-5",
+        "flex min-w-0 items-center gap-1 rounded-control pl-5 max-md:min-h-(--werft-phone-row-two) max-md:rounded-none max-md:border-b max-md:pl-0",
         current ? "bg-sidebar-selected" : "hover:bg-hover",
       )}
     >
@@ -717,40 +723,39 @@ function FileRow({
         onClick={() => onOpen(id)}
         className={cn(
           ROW_BUTTON,
+          "max-md:self-stretch",
           picked === null ? "pl-1" : "pl-2",
           current
             ? "font-medium text-sidebar-selected-text"
             : "text-foreground",
         )}
       >
-        {/* As in a folder's row: beside the first line of a long name. */}
-        <span className="flex min-w-0 flex-1 items-start gap-2 leading-5">
-          {picked === null ? (
-            <FileText
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-              strokeWidth={1.5}
-            />
-          ) : null}
-          <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
+        {picked === null ? (
+          <FileText
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+            strokeWidth={1.5}
+          />
+        ) : null}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="min-w-0 truncate" title={name}>
             {name}
-            {apart === null ? null : (
-              <Text as="span" variant="meta">
-                {apart}
-              </Text>
-            )}
           </span>
-          {file.secret_lines.length > 0 ? (
-            <span className="flex h-5 shrink-0 items-center">
-              <FoundMark title={t("agent.memory.found.file")} />
-            </span>
-          ) : null}
-          {isNew(file) ? (
-            <span className="flex h-5 shrink-0 items-center">
-              <New title={t("agent.memory.files.isNew")} />
-            </span>
+          {apart === null ? null : (
+            <Text as="span" variant="meta">
+              {apart}
+            </Text>
+          )}
+          {apart === null && file.description ? (
+            <Text as="span" variant="sub" truncate className="md:hidden">
+              {shownPath(file.description)}
+            </Text>
           ) : null}
         </span>
+        {file.secret_lines.length > 0 ? (
+          <FoundMark title={t("agent.memory.found.file")} />
+        ) : null}
+        {isNew(file) ? <New title={t("agent.memory.files.isNew")} /> : null}
       </button>
     </li>
   );

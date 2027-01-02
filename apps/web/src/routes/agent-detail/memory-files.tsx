@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { isApiError } from "@werft-ai/client";
 import type { MemoryPlace } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -13,7 +14,6 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import {
-  ArrowLeft,
   EyeOff,
   Folder as FolderIcon,
   Lock,
@@ -30,13 +30,11 @@ import {
   type Folder,
   filesIn,
   filesInNone,
-  isNew,
   type MemoryFile,
   memoryFilesQuery,
   memorySearchQuery,
   nameOf,
   unplacedQuery,
-  useAskedFile,
 } from "./memory-files-data.ts";
 import {
   folderText,
@@ -47,14 +45,16 @@ import {
 import { withFound } from "./memory-found.tsx";
 import { useMemoryAccess } from "./memory-settings.tsx";
 import { shownPath } from "./memory-text.ts";
-import { MemoryTree, type Page, samePlace } from "./memory-tree.tsx";
+import { MemoryTree, samePlace } from "./memory-tree.tsx";
 
 /** How long typing rests before the server looks for it. */
 const TYPED_MS = 300;
 
-/** The folders and files the tab shows: a person's own stand beside their chat. */
+/** All the reader may see: their own folder too, last. */
 const shownFolders = (folders: readonly Folder[]) =>
-  folders.filter((folder) => folder.kind !== "person");
+  [...folders].sort(
+    (a, b) => Number(a.kind === "person") - Number(b.kind === "person"),
+  );
 
 function useMemoryList(agentId: string, enabled: boolean) {
   const { client } = useWerft();
@@ -78,11 +78,11 @@ export function MemoryCount({
 }) {
   const { t } = useI18n();
   const access = useMemoryAccess(agentId, enabled);
-  const { list, folders, unplaced } = useMemoryList(agentId, enabled);
+  const { folders, unplaced } = useMemoryList(agentId, enabled);
   const files = [...unplaced, ...filesIn(folders)];
-  if (list.data === undefined || files.length === 0) return null;
-  const fresh = files.filter((file) => isNew(file)).length;
   const found = withFound(files);
+  if (files.length === 0 || (access === "read_write" && found === 0))
+    return null;
   return (
     <Text
       variant="sub"
@@ -98,22 +98,9 @@ export function MemoryCount({
           {t("agent.memory.files.off")}
         </span>
       ) : (
-        <>
-          <span className="font-medium text-foreground">
-            {t("agent.memory.files.total", { count: files.length })}
-          </span>
-          {access === "read_only" ? (
-            <span>{t("agent.memory.files.readOnly")}</span>
-          ) : fresh > 0 ? (
-            <span className="flex items-center gap-2">
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-primary"
-              />
-              {t("agent.memory.files.fresh", { count: fresh })}
-            </span>
-          ) : null}
-        </>
+        access === "read_only" && (
+          <span>{t("agent.memory.files.readOnly")}</span>
+        )
       )}
       {found > 0 ? (
         <span className="flex items-center gap-1">
@@ -147,17 +134,17 @@ export function MemoryFiles({
   const access = useMemoryAccess(agentId, enabled);
   const { list, none, folders, unplaced } = useMemoryList(agentId, enabled);
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
-  const asked = useAskedFile();
-  const [openId, setOpenId] = useState<string | Page | null>(asked);
-  /** On a phone: what is open stands in the list's place. */
-  const [reading, setReading] = useState(asked !== null);
+  const navigate = useNavigate();
+  /** A file or a `Page`. On a phone it stands in the list's place. */
+  const opened = useOpened("file", "open");
+  const openId = (phone || opened.open ? opened.id : null) ?? null;
   const [placeAt, setPlaceAt] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [typed, setTyped] = useState("");
   const [fresh, setFresh] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const rowId = useId();
-  const { onUnsaved, leave, window: dropWindow } = useUnsaved();
+  const { onUnsaved, leave, window: dropWindow } = useUnsaved("file");
   const actions = useMemoryActions({
     agentId,
     teamId,
@@ -174,11 +161,22 @@ export function MemoryFiles({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `leave` is new at every render, and only the window opening asks.
   useEffect(() => {
     if (!heldOpen || openId === "unwritten") return;
-    leave(() => {
-      setOpenId("unwritten");
-      setReading(true);
-    });
+    leave(
+      () =>
+        void navigate({
+          to: ".",
+          search: ((now: object) => ({ ...now, file: "unwritten" })) as never,
+          state: true,
+          replace: true,
+        }),
+    );
   }, [heldOpen]);
+  const wasOpen = useRef(opened.open);
+  useEffect(() => {
+    if (phone && wasOpen.current && !opened.open)
+      document.getElementById(`${rowId}-${openId}`)?.focus();
+    wasOpen.current = opened.open;
+  }, [phone, opened.open, openId, rowId]);
 
   if (list.data === undefined || none.isPending) {
     // An api from before the files were listed answers 404 for the path.
@@ -236,24 +234,10 @@ export function MemoryFiles({
             )
             .map((one) => one.document_id),
         ]);
-  const back = () =>
-    leave(() => {
-      const from = file?.document_id ?? page ?? "";
-      setReading(false);
-      requestAnimationFrame(() =>
-        document.getElementById(`${rowId}-${from}`)?.focus(),
-      );
-    });
-  // Of a file that an address names and that is gone, the list is left.
-  const gone =
-    asked !== null && openId === asked && file?.document_id !== asked;
-  const inPlace = reading && !gone;
+  // Of a file that is gone, the list is left.
+  const inPlace =
+    opened.open && (page !== null || file?.document_id === openId);
   const shown = !phone || inPlace;
-  const beside = (children: ReactNode, title: string) => (
-    <PageBeside title={title} onBack={back}>
-      {children}
-    </PageBeside>
-  );
   // One frame for both, so that the notice of what emptied it, or filled it
   // again, is not drawn anew and does not lose the keyboard.
   const empty = (
@@ -277,7 +261,7 @@ export function MemoryFiles({
           onRetry={() => void search.refetch()}
         />
       ) : null}
-      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] xl:grid-cols-[var(--werft-layout-toc-width)_minmax(0,--spacing(166))_minmax(var(--werft-layout-toc-width),1fr)]">
+      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] talk-beside:grid-cols-[var(--werft-layout-toc-width)_minmax(0,var(--werft-layout-document-width))_minmax(var(--werft-layout-toc-width),1fr)]">
         <MemoryTree
           folders={folders}
           unplaced={unplaced}
@@ -302,8 +286,7 @@ export function MemoryFiles({
             if (shown && next === (page ?? file?.document_id)) return;
             leave(() => {
               actions.hush();
-              setOpenId(next);
-              setReading(true);
+              opened.show(next);
             });
           }}
           rowId={rowId}
@@ -314,23 +297,22 @@ export function MemoryFiles({
           }}
           onMove={(of) => actions.ask("move", of)}
           onDelete={(of) => actions.ask("delete", of)}
-          className={cn("md:max-xl:row-span-2", inPlace && "max-md:hidden")}
+          className={cn(
+            "md:max-talk-beside:row-span-2",
+            inPlace && "max-md:hidden",
+          )}
         />
         {!shown ? null : page === "unwritten" ? (
-          beside(unwritten, t("agent.memory.title"))
+          <PageBeside title={t("agent.memory.title")}>{unwritten}</PageBeside>
         ) : file === null || page === "contents" ? (
-          beside(
+          <PageBeside title={t("agent.memory.files.contents")}>
             <Contents
               folders={folders}
               place={place}
               teamId={teamId}
-              onOpen={(id) => {
-                setOpenId(id);
-                setReading(true);
-              }}
-            />,
-            t("agent.memory.files.contents"),
-          )
+              onOpen={opened.show}
+            />
+          </PageBeside>
         ) : (
           <MemoryDocument
             key={file.document_id}
@@ -340,16 +322,13 @@ export function MemoryFiles({
             teamId={teamId}
             place={place}
             onSeeAll={() => setPlaceAt(null)}
-            onBack={back}
             onMove={() => actions.ask("move", [file])}
             onDelete={() => actions.ask("delete", [file])}
             onUnsaved={(next) => {
               // Shown as the newest it would give way to a newer one, and in a
               // window made as narrow as a phone's to the list.
-              if (next) {
-                setOpenId(file.document_id);
-                setReading(true);
-              }
+              if (next && opened.id !== file.document_id)
+                opened.show(file.document_id);
               onUnsaved(next);
             }}
             onDone={actions.say}
@@ -372,14 +351,11 @@ export function MemoryFiles({
 /** What is not a file, over the file's two columns. */
 function PageBeside({
   title,
-  onBack,
   children,
 }: {
   readonly title: string;
-  readonly onBack: () => void;
   readonly children: ReactNode;
 }) {
-  const { t } = useI18n();
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const top = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -390,17 +366,8 @@ function PageBeside({
       ref={top}
       tabIndex={-1}
       aria-label={title}
-      className="flex min-w-0 flex-col gap-3 outline-none xl:col-span-2"
+      className="flex min-w-0 flex-col gap-3 outline-none talk-beside:col-span-2"
     >
-      <Button
-        type="button"
-        variant="link"
-        className="w-fit px-0 md:hidden"
-        onClick={onBack}
-      >
-        <ArrowLeft aria-hidden="true" />
-        {t("agent.memory.files.back")}
-      </Button>
       {children}
     </section>
   );

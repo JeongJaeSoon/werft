@@ -3,12 +3,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Link,
-  lazyRouteComponent,
-  useBlocker,
-  useRouter,
-} from "@tanstack/react-router";
+import { Link, lazyRouteComponent, useRouter } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentCharacter,
@@ -113,6 +108,7 @@ import { characterIn, sameCharacter } from "./character-value.ts";
 import { LoadFailure } from "./load-failure.tsx";
 import { useTeamChoices } from "./managing-team.tsx";
 import { StepHeading, useStepMoved } from "./step-heading.tsx";
+import { useAskFirst } from "./window-steps.tsx";
 
 const SlackConnect = lazyRouteComponent(
   () => import("../routes/agent-detail/slack.tsx"),
@@ -462,12 +458,10 @@ export function NewAgentFlow({
     budgetUsdOf(budget) !== kept.budgetUsd ||
     instructions !== kept.instructions ||
     canonical(cardInput) !== canonical(kept.card);
-  const leaving = useBlocker({
-    shouldBlockFn: ({ current, next }) =>
-      unsaved.current && current.pathname !== next.pathname,
-    enableBeforeUnload: () => unsaved.current,
-    withResolver: true,
-  });
+  const { asking } = useAskFirst(
+    (from, to) => unsaved.current && from.pathname !== to.pathname,
+    () => unsaved.current,
+  );
   const catalog = useQuery(connectionsQuery(client));
   const published = funnel.step === "channels";
   const moved = useStepMoved(funnel.step);
@@ -794,16 +788,12 @@ export function NewAgentFlow({
         />
       </div>
       <ConfirmDialog
-        open={leaving.status === "blocked"}
-        onOpenChange={(open) => {
-          if (!open) leaving.reset?.();
-        }}
+        {...asking}
         title={t("agents.flow.leaveTitle")}
         consequence={t("agents.flow.leaveConsequence")}
         confirmLabel={t("agents.flow.leave")}
         cancelLabel={t("agents.flow.stay")}
         tone="danger"
-        onConfirm={() => leaving.proceed?.()}
       />
     </>
   );

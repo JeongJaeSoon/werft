@@ -66,7 +66,7 @@ export function MemoryPlacePicker({
               type="button"
               disabled={off}
               aria-haspopup="listbox"
-              className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control border-0 bg-transparent px-3 py-1 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground"
+              className="flex min-h-7.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-3 py-1 max-md:min-h-8.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground"
             >
               <Icon
                 aria-hidden="true"
@@ -84,15 +84,19 @@ export function MemoryPlacePicker({
                     ? t("agent.memory.files.place.all")
                     : placeName(t, place)}
                 </Text>
-                <Text as="span" variant="meta">
-                  {t(
-                    off
-                      ? "agent.memory.files.place.off"
-                      : place === null
+                {off ? (
+                  <Text as="span" variant="meta" truncate>
+                    {t("agent.memory.files.place.off")}
+                  </Text>
+                ) : (
+                  <span className="sr-only">
+                    {t(
+                      place === null
                         ? "agent.memory.files.place.byPlace"
                         : "agent.memory.files.place.onlyHere",
-                  )}
-                </Text>
+                    )}
+                  </span>
+                )}
               </span>
               <ChevronDown
                 aria-hidden="true"

@@ -106,6 +106,7 @@ import {
 } from "../menu/parts.tsx";
 import { SCREENS } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
+import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
 import { threadTitle } from "./dm-state.ts";
@@ -454,7 +455,8 @@ interface PhoneHead {
     | { readonly list: string }
     /** An agent's overview. */
     | { readonly agent: string }
-    /** An agent's routines. */
+    /** The list of an agent's memory, or of its routines. */
+    | { readonly memoryOf: string }
     | { readonly routinesOf: string }
     /**
      * The person's own talk with an agent, or the list of its threads; or the
@@ -493,6 +495,12 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
       to: "/agents/$id",
       params: { id: back.agent },
       search: {},
+    } as const;
+  if ("memoryOf" in back)
+    return {
+      to: "/agents/$id",
+      params: { id: back.memoryOf },
+      search: { tab: "memory" },
     } as const;
   return {
     to: "/agents/$id",
@@ -555,8 +563,16 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     enabled: false,
   });
   const agentTab = useAgentTab();
+  const file = useAskedFile();
   if (managed.data && !managed.isError) {
     const { id, name } = managed.data.agent;
+    // The page's own title says which file it is.
+    if (agentTab === "memory" && file !== null)
+      return {
+        title: t(AGENT_TAB_LABEL.memory),
+        own: false,
+        back: { memoryOf: id },
+      };
     return agentTab === "overview"
       ? { title: name, own: true, back: "/agents" }
       : {
