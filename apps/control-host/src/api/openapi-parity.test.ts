@@ -15,6 +15,7 @@ import type {
   AgentAdminService,
   AgentBudgetAlertService,
   AgentBudgetService,
+  AgentBuiltinToolsService,
   AgentCallerLimitsService,
   AgentChannelSearchService,
   AgentEmergencyStopService,
@@ -83,6 +84,7 @@ import type {
   SessionCleanup,
   SessionOutcomeService,
   SessionOutputService,
+  SessionOwnAccountWorkService,
   SessionPushList,
   SessionRestartService,
   SessionService,
@@ -154,6 +156,7 @@ import { registerAgentHistoryRoutes } from "./routes/agents/agent-history.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
+import { registerAgentBuiltinToolsRoutes } from "./routes/agents/builtin-tools.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -225,6 +228,7 @@ import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rol
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerOwnAccountWorkRoutes } from "./routes/surface/own-account-work.ts";
 import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
@@ -359,6 +363,7 @@ function apiApp() {
         {} as EndingNoticeService,
         {} as AccountNoticeService,
       );
+      registerOwnAccountWorkRoutes(router, {} as SessionOwnAccountWorkService);
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,
@@ -372,6 +377,7 @@ function apiApp() {
       registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerAgentBuiltinToolsRoutes(router, {} as AgentBuiltinToolsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);

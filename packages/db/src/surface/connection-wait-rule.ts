@@ -22,6 +22,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { agentAccountOn, bindingNowOf } from "./channel-agent-account.ts";
 import { linkDetached } from "./detached-threads.ts";
+import { connectedToolsServe } from "./shared-channel-sql.ts";
 
 /** Whose account of a server it is: the asker's own, or one shared. */
 export type McpAccountOwner = "own" | "agent" | "workspace";
@@ -121,7 +122,7 @@ export const waitMendedBy = (db: Database, account: McpAccountOwner) => {
       ELSE ${inChannel(sql`${agentAccountOn()}
         AND surface_bindings.agent_account_guest_paused_at IS NULL`)} END`,
     workspace: sql`(${inDirectMessage}
-      OR NOT ${inChannel(sql`surface_bindings.external_shared`)})`,
+      OR ${inChannel(connectedToolsServe("surface_bindings"))})`,
   }[account];
   return sql`(coalesce(w.account, ${named}) = ${named}
     ${account === "own" ? sql`` : sql`AND ag.kind <> 'assistant'`}

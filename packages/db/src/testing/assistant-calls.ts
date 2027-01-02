@@ -10,6 +10,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentMcpServerSettings,
   receipts,
   sessions,
   workspaceMcpConnections,
@@ -54,7 +55,19 @@ export async function workingOnNotes(
   db: Database,
   gateway: WorkerGateway,
   kind: "assistant" | "agent",
-  url = "https://notes.example.com/mcp",
+  {
+    url = "https://notes.example.com/mcp",
+    choices = {},
+    agentAsks = [],
+    workerAsks = true,
+  }: {
+    url?: string;
+    /** The owners' words for its tools, and what the agent's managers ask about. */
+    choices?: Record<string, "allow" | "ask" | "block">;
+    agentAsks?: string[];
+    /** A worker that says it knows of tools to ask about. */
+    workerAsks?: boolean;
+  } = {},
 ) {
   const world = await dmTalkWorld(db, { kind });
   const { workspaceId } = world;
@@ -75,7 +88,18 @@ export async function workingOnNotes(
     ],
     toolsReadOnly: ["look"],
     toolDefault: "allow_all",
+    toolChoices: choices,
   });
+  if (agentAsks.length > 0) {
+    await db.insert(agentMcpServerSettings).values({
+      agentId: world.agentId,
+      workspaceId,
+      serverId,
+      blockedTools: agentAsks,
+      askTools: agentAsks,
+      blockedAt: new Date(),
+    });
+  }
   await db.insert(workspaceMcpConnections).values({
     serverId,
     subject: "workspace",
@@ -103,7 +127,7 @@ export async function workingOnNotes(
   const { claimed, worker } = await claimLaunch(db, gateway, sessionId, {
     egress_start_bind: true,
     workspace_mcp: true,
-    workspace_mcp_asks: true,
+    ...(workerAsks ? { workspace_mcp_asks: true as const } : {}),
     werft_mcp: true,
     permission_rules: true,
   });

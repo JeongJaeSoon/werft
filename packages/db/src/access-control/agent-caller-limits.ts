@@ -5,7 +5,6 @@ import {
   type AuthorizationSubject,
   effectiveGitHubPolicy,
   effectiveToolsSchema,
-  GITHUB_MCP_SERVER,
   MCP_TOOL_PREFIX,
   retiredCatalogServerOf,
   type WorkspaceMcpStart,
@@ -82,7 +81,6 @@ function ruleOf(row: Row): CallerLimitRuleFacts {
     target,
     tools_deny: sorted(row.toolsDeny) ?? [],
     repositories: sorted(row.repositories),
-    mcp_servers: sorted(row.mcpServers),
   };
 }
 
@@ -303,9 +301,9 @@ async function releaseFacts(
 }
 
 // The union of what the card and the release declare and what the built-in
-// GitHub server exposes to the session: a tool or server any of them reaches
-// counts. A workspace server counts with every tool it had when the session
-// started, connected or not. The retired catalog server is no reach.
+// GitHub server exposes to the session: a tool any of them reaches counts. A
+// workspace server counts with every tool it had when the session started,
+// connected or not. The retired catalog server is no reach.
 async function reachOf(
   tx: Database,
   releaseId: string,
@@ -322,22 +320,18 @@ async function reachOf(
     agentReleaseId: releaseId,
     githubPolicySource: input.githubPolicySource,
   });
-  const servers = new Set<string>();
-  if (github !== null && github.tools.length > 0)
-    servers.add(GITHUB_MCP_SERVER);
-  const workspaceServers = input.workspaceMcpStart?.servers ?? [];
-  for (const server of workspaceServers) servers.add(server.name);
   return {
     tools: [
       ...new Set([
         ...input.builtinTools,
         ...release.mcpTools,
         ...(github?.tools ?? []),
-        ...workspaceServers.flatMap((server) => server.tools),
+        ...(input.workspaceMcpStart?.servers ?? []).flatMap(
+          (server) => server.tools,
+        ),
       ]),
     ],
     repositories: input.repositories,
-    mcp_servers: [...servers],
   };
 }
 
@@ -424,7 +418,6 @@ export async function sessionStartsNow(
   const workspaceMcpStart = await captureWorkspaceMcpStart(
     tx,
     releaseId,
-    limit?.mcp_servers ?? null,
     false,
     nextTurn,
   );
@@ -621,11 +614,7 @@ export function createPostgresCallerLimitGate(
       if (limit === null) return null;
       const reach = await startReach(db, {
         releaseId: input.releaseId,
-        workspaceMcpStart: await captureWorkspaceMcpStart(
-          db,
-          input.releaseId,
-          limit.mcp_servers,
-        ),
+        workspaceMcpStart: await captureWorkspaceMcpStart(db, input.releaseId),
         githubPolicySource: input.githubPolicySource,
         repositoryIds: input.repositoryIds,
       });
@@ -677,7 +666,6 @@ async function put(
           : rule.target,
       tools_deny: sorted(rule.tools_deny) ?? [],
       repositories: sorted(rule.repositories),
-      mcp_servers: sorted(rule.mcp_servers),
     })),
   );
   return db.transaction(async (tx) => {
@@ -775,7 +763,6 @@ async function put(
           channelId: rule.target.kind === "channel" ? rule.target.id : null,
           toolsDeny: rule.tools_deny,
           repositories: rule.repositories,
-          mcpServers: rule.mcp_servers,
           createdBy: actor.userId,
         })),
       );

@@ -1,0 +1,10 @@
+#### Release that uses the agent's account in channels only for people on its side [#채널에서도-안쪽-사람이-시킨-일에만-에이전트-계정을-쓰는-릴리스]
+
+Even in a channel where the agent's account is on, the agent's MCP account is used **for work asked for with an API key only while whoever made the key is on the agent's side, and for work begun by a GitHub comment only while whoever wrote the comment is**. On the agent's side are the people of its managing team and added teams, its managers, and the workspace's owners. Otherwise the workspace's connection is used, and with no such connection that server's tools do not appear.
+
+If you connected an MCP server with the agent's account only, check these **before you upgrade**.
+
+1. For each automation that gives work in a channel, see who made the API key it uses. If they are not on the agent's side, someone who is makes a new key for it, or an owner connects the workspace's account to that server.
+2. People who call the agent on GitHub [link their GitHub account under My account](/my-account#github). Someone who linked none does not count as on the agent's side.
+
+Changing, asking about or stopping a PR the agent has looks only at [write access to the repository](/integrations/github-work#who-may-call). For the connections used in each place, see [What the agent uses and who sees it](/agents/access-by-place).

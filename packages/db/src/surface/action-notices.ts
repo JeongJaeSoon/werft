@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CallerLimitDimension,
+  sessionThreadOf,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
@@ -73,22 +74,18 @@ export async function enqueueNoApproverNotice(
 }
 
 /**
- * The thread a session's notices go to: its primary live Slack link that
- * still reports turns, the oldest if there are several; undefined for a
- * session with none (started from the web or the API, or its thread muted,
- * silent or closed). The language is the one of whoever started the session.
+ * The thread a session's notices go to, of its primary links that are not
+ * revoked (`sessionThreadOf`); undefined for a session with none (started from
+ * the web or the API, or its thread muted, silent or closed). The language is
+ * the one of whoever started the session.
  * Share-locked against closeFinishedLinks: a closed link takes no new row.
- * `through_mute` is for a line `!mute` does not keep back (mutedWorkTakes).
- * `any` is for the one line that tells a session it is about to be deleted:
- * its open primary link, else the one closed last, muted or silent too, as
- * long as it is not revoked.
  */
 export async function sessionNoticeThread(
   tx: Database,
   sessionId: string,
-  which: "reporting" | "through_mute" | "any" = "reporting",
+  tells: Parameters<typeof sessionThreadOf>[1] = "reporting",
 ) {
-  const [link] = await tx
+  const links = await tx
     .select({
       id: sessionLinks.id,
       workspaceId: sessionLinks.workspaceId,
@@ -98,6 +95,9 @@ export async function sessionNoticeThread(
       channelId: sessionLinks.channelId,
       threadTs: sessionLinks.threadId,
       muted: sessionLinks.muted,
+      reports: sql<boolean>`${reportsTurns(sql.raw('"session_links"'))}`,
+      closedAt: sessionLinks.closedAt,
+      createdAt: sessionLinks.createdAt,
       locale: sessionNoticeLocale(
         expression(sql`"session_links"."session_id"`),
         sql`${sessionLinks.createdBy}`,
@@ -114,24 +114,12 @@ export async function sessionNoticeThread(
         eq(sessionLinks.sessionId, sessionId),
         eq(sessionLinks.role, "primary"),
         isNull(sessionLinks.revokedAt),
-        ...(which === "any"
-          ? []
-          : [
-              which === "reporting" ? eq(sessionLinks.muted, false) : undefined,
-              reportsTurns(sql.raw('"session_links"')),
-              isNull(sessionLinks.closedAt),
-            ]),
         ne(slackInstallations.status, "revoked"),
       ),
     )
-    .orderBy(
-      // An open link first; of the closed, the one closed last.
-      sql`${sessionLinks.closedAt} DESC NULLS FIRST`,
-      asc(sessionLinks.createdAt),
-    )
-    .limit(1)
+    .orderBy(asc(sessionLinks.id))
     .for("share", { of: sessionLinks });
-  return link;
+  return sessionThreadOf(links, tells);
 }
 
 // The lines an input refused for a caller limit gets in Slack, by dimension.

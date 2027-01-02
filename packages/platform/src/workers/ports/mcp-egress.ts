@@ -72,6 +72,8 @@ export type McpCallRefusalReason =
   | "server_off"
   // The session names no one who started it, for the call to act as.
   | "no_actor"
+  // It would make a file in Google where none is to go (`DocumentGate`).
+  | "document_place"
   // The one receipt standing for a turn's refusals past its cap.
   | "more_refusals";
 

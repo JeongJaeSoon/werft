@@ -13,6 +13,7 @@ import { and, eq, gt, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { mcpAccountAsks, turns, workspaceMcpServers } from "../../schema.ts";
+import { wakeSlack } from "../../slack-wake.ts";
 import { notDeleted } from "../../soft-delete.ts";
 
 const asks = mcpAccountAsks;
@@ -31,15 +32,17 @@ export const takesOwnAccount = (
   (server.acceptedAuthKinds !== null || server.authKind !== "none") &&
   (server.connectionLayers?.includes("user") ?? true);
 
-/** Whose turn it was, and the channel thread they asked in. */
+/** Whose turn it was, and the channel thread they asked in; null on the web. */
 export type AccountNeedOf = {
   workspaceId: string;
   agentId: string;
   requesterUserId: string;
-  requesterSlackUserId: string;
-  teamId: string;
-  channelId: string;
-  threadTs: string;
+  slack: {
+    requesterSlackUserId: string;
+    teamId: string;
+    channelId: string;
+    threadTs: string;
+  } | null;
 };
 
 /**
@@ -79,10 +82,10 @@ export async function insertAccountNeed(
     sessionId: need.sessionId,
     turnSequence: need.turn,
     requesterUserId: of.requesterUserId,
-    requesterSlackUserId: of.requesterSlackUserId,
-    slackTeamId: of.teamId,
-    slackChannelId: of.channelId,
-    slackThreadTs: of.threadTs,
+    requesterSlackUserId: of.slack?.requesterSlackUserId,
+    slackTeamId: of.slack?.teamId,
+    slackChannelId: of.slack?.channelId,
+    slackThreadTs: of.slack?.threadTs,
     offered: [],
     state: "needed",
     ...(answeredRest === undefined ? {} : { answeredRest }),
@@ -153,13 +156,13 @@ export async function openAccountAsk(
 }
 
 /**
- * A need of a person who allowed the server in this thread before is as if
- * chosen so again, with no card. False when it is no need any more.
+ * A need of a person who chose here before of the server is as if chosen so
+ * again, with no card. False when it is no need any more.
  */
 export async function chooseAsBefore(
   db: Database,
   id: string,
-  choice: Exclude<McpAskChoice, "decline">,
+  choice: McpAskChoice,
 ): Promise<boolean> {
   const rows = await db
     .update(asks)
@@ -266,12 +269,18 @@ export function createPostgresMcpAccountAskStore(
         agentId: parseAgentId(row.agentId),
         serverName: row.serverName,
         requesterUserId: parseUserId(row.requesterUserId),
-        requesterSlackUserId: row.requesterSlackUserId,
-        slack: {
-          teamId: row.teamId,
-          channelId: row.channelId,
-          threadTs: row.threadTs,
-        },
+        slack:
+          row.requesterSlackUserId === null ||
+          row.teamId === null ||
+          row.channelId === null ||
+          row.threadTs === null
+            ? null
+            : {
+                requesterSlackUserId: row.requesterSlackUserId,
+                teamId: row.teamId,
+                channelId: row.channelId,
+                threadTs: row.threadTs,
+              },
         offered: row.offered,
         turnRequesterUserId: turnRequester?.success ? turnRequester.data : null,
         standing:
@@ -301,7 +310,10 @@ export function createPostgresMcpAccountAskStore(
           ),
         )
         .returning({ id: asks.id });
-      return taken.length === 1;
+      if (taken.length === 0) return false;
+      // The pass that carries it out is the Slack role's, on the web too.
+      await wakeSlack(db, "outbox");
+      return true;
     },
   };
 }

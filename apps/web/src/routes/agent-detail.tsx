@@ -95,6 +95,7 @@ import {
 } from "./agent-detail/settings-activation.tsx";
 import { AgentSkills } from "./agent-detail/skills.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
+import { useAgentMcpTitle } from "./agent-detail/workspace-mcp-data.ts";
 
 // Sections 32px apart.
 const PANEL =
@@ -167,8 +168,9 @@ function AgentView({
   const { t } = useI18n();
   // Validated again: the root route passes the raw query through, so an
   // unknown `tab` still reaches this route's search.
-  const urlTab: AgentTab =
-    agentSearch(useSearch({ from: "/authed/agents/$id" })).tab ?? "overview";
+  const { tab: urlTab = "overview", server } = agentSearch(
+    useSearch({ from: "/authed/agents/$id" }),
+  );
   const navigate = useNavigate({ from: "/agents/$id" });
   const { tab, open, openPlace, hasShown } = useAgentTabs(urlTab, (next) => {
     void navigate({
@@ -203,6 +205,7 @@ function AgentView({
       pageName.current?.focus();
   }, [tab]);
   const newSession = useNewSessionStart(detail);
+  const serverTitle = useAgentMcpTitle(agent.id, server);
   const managers = useAgentManagerNames(agent.id);
   const canStop =
     actions.includes("agent.emergency_stop") &&
@@ -378,7 +381,12 @@ function AgentView({
               </>
             ),
           }
-        : { title: name(t(AGENT_TAB_LABEL[tab])) })}
+        : {
+            title: name(
+              (tab === "mcp" ? serverTitle : undefined) ??
+                t(AGENT_TAB_LABEL[tab]),
+            ),
+          })}
     >
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
       <EmergencyStopBanner

@@ -92,7 +92,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason -checkpoint_pending_cause checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message -talk_before -edited_message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message -talk_before -edited_message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again document_asks",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -107,7 +107,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
   agent_work_reads: "channel_ids",
   attempts:
-    "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+    "id execution_id state -end_reason model agent_release_id builtin_tools image_packages_digest egress_ca_fingerprints",
   github_mention_reads: "repository_id app_slug",
   // `heard` is a digest of the ids GitHub gave the comments after it.
   github_mentions:
@@ -141,7 +141,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // What they handed to another agent, and what the two wrote.
   agent_handoffs:
-    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason end_detail",
+    "giver_source_ts share_scope told_channels send_key -title -asked_posts asked_auth end_reason end_detail",
   handoff_lines: "channel_id look",
   handoff_messages: "written_key -body sources text_authors",
   handoff_wakes: "told",
@@ -269,7 +269,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
-  agent_mcp_server_settings: "state blocked_tools",
+  agent_mcp_server_settings:
+    "state blocked_tools ask_tools release_denies_held only_tools",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
   agent_routine_digests: "starts_at ends_at time_zone",
@@ -278,7 +279,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
+    "slug name active_release_id builtin_tools release_denies_standing description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",

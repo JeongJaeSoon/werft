@@ -192,8 +192,12 @@ describe("a press of the card, judged against the stored question", () => {
       agentId: parseAgentId(agentId),
       serverName: "Linear",
       requesterUserId: parseUserId(userId),
-      requesterSlackUserId: "U0ASKED",
-      slack: { teamId: "T0TEAM", channelId: "C0ROOM", threadTs: "1700.0001" },
+      slack: {
+        requesterSlackUserId: "U0ASKED",
+        teamId: "T0TEAM",
+        channelId: "C0ROOM",
+        threadTs: "1700.0001",
+      },
       // As a card of an earlier release offered: the widest there is.
       offered: ["allow", "review", "decline"],
       turnRequesterUserId: parseUserId(userId),
@@ -320,6 +324,12 @@ describe("a press of the card, judged against the stored question", () => {
     expect(await result({ teamId: "T0ELSE" })).toBe("changed");
     expect(await result({ agentId: crypto.randomUUID() })).toBe("changed");
     expect(await result({ workspaceId: crypto.randomUUID() })).toBe("changed");
+    expect(chosen).toEqual([]);
+  });
+
+  test("a question that came up on the web takes no press from Slack", async () => {
+    ask = { ...ask, slack: null };
+    expect(await result()).not.toBe("chosen");
     expect(chosen).toEqual([]);
   });
 

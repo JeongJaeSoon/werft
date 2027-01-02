@@ -3,6 +3,7 @@ import {
   githubActionFailureOf,
   inputWaitNoticeStage,
   isUnattendedRefusal,
+  mcpServerLeftOutOf,
   pullRequestFoundOf,
   replacedBaseOf,
   stashLeftOutOf,
@@ -41,6 +42,7 @@ export const isSaidInChat = (data: Record<string, unknown>): boolean =>
   replacedBaseOf(data) !== null ||
   unsavedWorkOf(data) !== null ||
   pullRequestFoundOf(data) !== null ||
+  mcpServerLeftOutOf(data) !== null ||
   inputWaitNoticeStage(data) !== null ||
   githubActionFailureOf(data) !== null ||
   stoppedEarly(data) ||

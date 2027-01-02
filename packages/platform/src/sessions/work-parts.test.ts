@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readAgentError } from "@werft-ai/contracts/agent-error";
-import { type MemoryAudience, UPDATE_NOT_SAVED } from "../memory/index.ts";
+import {
+  type MemoryAudience,
+  UPDATE_NOT_SAVED,
+} from "../access-control/index.ts";
 import { aloneThere, findWorkPart } from "./find-work-part.ts";
 import type { WorkPlace } from "./ports/work-store.ts";
 import { assistantThere, sessionStatusPart } from "./status-part.ts";

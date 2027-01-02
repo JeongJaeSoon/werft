@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { userPrincipal } from "@werft-ai/testkit/callers";
-import { type Caller, callerFor } from "../access-control/index.ts";
+import {
+  type Caller,
+  callerFor,
+  type MemoryAudience,
+} from "../access-control/index.ts";
 import { jsonResult, type WerftMcpCall } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
 import { sessionStopWorkPart } from "./session-stop-work.ts";
 
 const workspaceId = crypto.randomUUID();

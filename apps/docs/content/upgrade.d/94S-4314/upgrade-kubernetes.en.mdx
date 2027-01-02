@@ -1,3 +1,0 @@
-### Release that recommends a seccomp setting for dedicated VMs [#전용-vm의-seccomp-설정을-권하는-릴리스]
-
-Nothing has to be done. If your installation uses `worker.vm.runtimeClassName`, we recommend setting `disable_guest_seccomp = false` in the Kata Containers configuration file, then checking the value in a worker Pod started afterwards. Without it, the installation and its sessions run as before. [Step 6](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택) shows how. You can do this before or after you upgrade. You can roll back to `vPREVIOUS`.

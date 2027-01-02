@@ -1,6 +1,7 @@
 import { GITHUB_LINK_TENANT } from "@werft-ai/contracts";
 import { UNKNOWN_AUTHOR } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { insideAgent } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanupHid } from "./cleanup-hidden.ts";
@@ -22,6 +23,11 @@ type WorkBack = {
 };
 
 const SESSIONS_AT_ONCE = 100;
+
+/** Whether account `l` is the one whoever wrote comment `m` linked. */
+const linkedTo = (m: SQL, l: SQL) => sql`${l}.workspace_id = ${m}.workspace_id
+    AND ${l}.provider = 'github' AND ${l}.external_tenant = ${GITHUB_LINK_TENANT}
+    AND ${l}.external_user_id = ${m}.author_id::text AND ${l}.status = 'active'`;
 
 /**
  * Who called for the turns on GitHub, of rows of their columns. What a purge
@@ -51,9 +57,7 @@ const callersOf = (turns: SQL, kept = true) => sql`
       AND c.received_at <= t.until
     WHERE t.requester_auth IS NULL
       AND ${sessionCleanupHid(sql`t.session_id`)}) m
-  LEFT JOIN linked_accounts l ON l.workspace_id = m.workspace_id
-    AND l.provider = 'github' AND l.external_tenant = ${GITHUB_LINK_TENANT}
-    AND l.external_user_id = m.author_id::text AND l.status = 'active'`;
+  LEFT JOIN linked_accounts l ON ${linkedTo(sql`m`, sql`l`)}`;
 
 const calledBy = (until: SQL) => sql`r.session_id, r.sequence, r.requester_auth,
   r.caller_unknown, ${until} AS until`;
@@ -68,6 +72,30 @@ export const turnCallers = (ids: readonly number[], kept = true) =>
     WHERE r.id = ANY(${sql.param(ids)}::bigint[])`,
     kept,
   );
+
+/**
+ * Whether whoever wrote each of these comments on GitHub is known, by the
+ * account they linked, to be somebody inside the agent now.
+ */
+export async function callersInside(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  mentionIds: readonly string[],
+): Promise<boolean> {
+  const [row] = rowsOf<{ inside: boolean | null }>(
+    await db.execute(sql`
+      SELECT bool_and(l.user_id IS NOT NULL AND ${insideAgent(
+        db,
+        agent.workspaceId,
+        sql`l.user_id`,
+        agent.agentId,
+      )}) AS inside
+      FROM unnest(${sql.param(mentionIds)}::uuid[]) AS called (id)
+      LEFT JOIN github_mentions m ON m.id = called.id
+      LEFT JOIN linked_accounts l ON ${linkedTo(sql`m`, sql`l`)}`),
+  );
+  return row?.inside === true;
+}
 
 /**
  * The same of the sessions whose work came back to the turns, as of when it

@@ -12,11 +12,11 @@ import {
   mcpFolderListSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
-  putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
   putMcpDefaultFolderRequestSchema,
   putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
+  putMcpToolPermissionsRequestSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
@@ -76,7 +76,7 @@ export function registerAgentWorkspaceMcpRoutes(
     const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
     const body = await parseJsonBody(
       context,
-      putAgentWorkspaceMcpToolsRequestSchema,
+      putMcpToolPermissionsRequestSchema,
     );
     return jsonWithSchema(
       context,

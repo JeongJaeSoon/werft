@@ -11,6 +11,7 @@ import {
   asWerftNotice,
   type ConversationTaskDraft,
   type LookAroundPlaceRead,
+  lookAroundChannel,
   type SurfaceOutboxBody,
   type SurfaceOutboxWriter,
   storedSourceSet,
@@ -173,6 +174,25 @@ export async function lookAroundCardLocale(
   return card?.locale ?? null;
 }
 
+/**
+ * Where run `rr` of routine `r` posts, to be judged with the rest of its
+ * statement; the row goes where `lookAroundChannel` says.
+ */
+const placeOf = (home: SQL) => sql`(
+  SELECT watched.others AS members_only, watched.home,
+    CASE WHEN watched.others THEN watched.home ELSE r.channel_id END AS channel_id
+  FROM (SELECT ${keptFromGuests()} AS others, ${home} AS home) watched)`;
+
+const channelOf = (row: Owed | Untold): string => {
+  const channel = lookAroundChannel({
+    watchedOthers: row.members_only,
+    routineChannel: row.routine_channel,
+    home: row.home,
+  });
+  if (channel === null) throw new Error("look-around post: no channel");
+  return channel;
+};
+
 type Owed = {
   id: TaskProposalId;
   run_id: string;
@@ -182,7 +202,9 @@ type Owed = {
   agent_id: string;
   installation_id: string;
   team_id: string;
-  channel_id: string;
+  routine_channel: string;
+  /** Where the run's post is, else the agent's home channel now. */
+  home: string | null;
   /** Its run watched other channels: no guest may read it. */
   members_only: boolean;
   looked_at: { id: string }[];
@@ -201,7 +223,8 @@ type Untold = Pick<
   | "workspace_id"
   | "agent_id"
   | "installation_id"
-  | "channel_id"
+  | "routine_channel"
+  | "home"
   | "members_only"
   | "routine_name"
   | "app_id"
@@ -257,7 +280,8 @@ export function createPostgresLookAroundPosts(
             AND place_reads @? '$[*].news')
         SELECT rr.id AS run_id, rr.place_reads, r.sources, r.workspace_id,
           r.agent_id,
-          r.installation_id, r.name AS routine_name, place.channel_id,
+          r.installation_id, r.name AS routine_name,
+          r.channel_id AS routine_channel, place.home,
           place.members_only, sa.id AS app_id,
           ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
           (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
@@ -266,11 +290,7 @@ export function createPostgresLookAroundPosts(
         JOIN agents a ON a.id = r.agent_id
         JOIN slack_installations i ON i.id = r.installation_id
         JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = r.agent_id
-        JOIN LATERAL (SELECT watched.others AS members_only,
-            CASE WHEN watched.others THEN ${liveHome}
-              ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${keptFromGuests()} AS others) watched) place
-          ON place.channel_id IS NOT NULL
+        JOIN LATERAL ${placeOf(liveHome)} place ON place.channel_id IS NOT NULL
         WHERE r.kind = 'look_around' AND r.state <> 'deleted'
           AND NOT ${lookAroundKeptFrom(sql`place.channel_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox o
@@ -298,7 +318,7 @@ export function createPostgresLookAroundPosts(
         agentId: row.agent_id,
         appId: row.app_id,
         installationId: row.installation_id,
-        channelId: row.channel_id,
+        channelId: channelOf(row),
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
@@ -325,8 +345,8 @@ export function createPostgresLookAroundPosts(
     const owed = rowsOf<Owed>(
       await db.execute(sql`
         SELECT p.id, p.routine_run_id AS run_id, p.draft, p.workspace_id,
-          p.agent_id, r.installation_id, i.team_id, place.channel_id,
-          place.members_only, r.name AS routine_name,
+          p.agent_id, r.installation_id, i.team_id,
+          r.channel_id AS routine_channel, place.home, place.members_only, r.name AS routine_name,
           ${lookedAtChannels} AS looked_at,
           count(*) OVER (PARTITION BY p.routine_run_id)::int AS run_count,
           sa.id AS app_id,
@@ -343,12 +363,8 @@ export function createPostgresLookAroundPosts(
         JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = p.agent_id
         LEFT JOIN slack_outbox post
           ON post.dedupe_key = 'look_around_post:' || p.routine_run_id::text
-        JOIN LATERAL (SELECT watched.others AS members_only,
-            CASE WHEN watched.others
-              THEN coalesce(post.channel_id, ${liveHome})
-              ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${keptFromGuests()} AS others) watched) place
-          ON place.channel_id IS NOT NULL
+        JOIN LATERAL ${placeOf(sql`coalesce(post.channel_id, ${liveHome})`)}
+          place ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
           AND p.expires_at > now() AND NOT ${proposalOfHidden()}
           AND (post.id IS NULL OR post.status = 'sent')
@@ -370,7 +386,7 @@ export function createPostgresLookAroundPosts(
         agentId: row.agent_id,
         appId: row.app_id,
         installationId: row.installation_id,
-        channelId: row.channel_id,
+        channelId: channelOf(row),
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,
@@ -408,7 +424,7 @@ export function createPostgresLookAroundPosts(
             workspaceId: row.workspace_id,
             agentId: row.agent_id,
             teamId: row.team_id,
-            channelId: row.channel_id,
+            channelId: place.channelId,
           });
         }
         await card(row.post_ts ?? "");

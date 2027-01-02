@@ -141,7 +141,7 @@ describe("settingsChanges", () => {
     ]);
   });
 
-  test("a rollback lists what it brings back, and leaves out the GitHub settings it does not", () => {
+  test("a rollback lists what it brings back, and leaves out the GitHub settings and tool permissions it does not", () => {
     const withGitHub = (item: SavedSettings, on: boolean) =>
       saved({
         ...item,
@@ -169,7 +169,9 @@ describe("settingsChanges", () => {
     expect(github(all).length).toBeGreaterThan(2);
     const kept = rollbackChanges(current, target, (id) => cards.get(id));
     expect(github(kept)).toEqual([]);
-    expect(kept).toHaveLength(all.length - github(all).length);
+    const tools = all.filter(({ area }) => area === "tools");
+    expect(tools.length).toBeGreaterThan(0);
+    expect(kept).toHaveLength(all.length - github(all).length - tools.length);
     expect(kept).toContainEqual({
       area: "model",
       field: { key: "model" },
@@ -177,6 +179,22 @@ describe("settingsChanges", () => {
       before: "claude-opus-5",
       after: "claude-sonnet-5",
     });
+  });
+
+  test("a rollback does not list the tool permissions saved settings still hold", () => {
+    const target = saved({
+      policy_pins: {
+        tools: {
+          default: { builtin: "deny", mcp: "ask" },
+          per_tool: { Bash: "deny" },
+        },
+      },
+    });
+    const areas = (changes: ReturnType<typeof settingsChanges>) =>
+      changes.map(({ area }) => area);
+    const cardOf = () => undefined;
+    expect(areas(settingsChanges(saved(), target, cardOf))).toContain("tools");
+    expect(rollbackChanges(saved(), target, cardOf)).toHaveLength(0);
   });
 
   test("the MCP server and its tools belong to the agent, so saved settings do not list them", () => {

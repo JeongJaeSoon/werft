@@ -11,6 +11,7 @@ import {
 import { releaseIn } from "../apps/control-host/src/testing/releases.ts";
 import {
   type AccessCase,
+  ASSISTANT_CONNECTIONS,
   type AskedBy,
   CASES,
   CONNECTIONS_BY_ASKER,
@@ -23,6 +24,7 @@ import {
 import {
   type AuthorizationAction,
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  GITHUB_LINK_TENANT,
   type SessionId,
   type SessionShareScope,
   scopesForRole,
@@ -51,12 +53,13 @@ import { idOf, person, teamPerson } from "../packages/db/src/testing/people.ts";
 import { databasePolicy } from "../packages/db/src/testing/policy.ts";
 import { routineInput } from "../packages/db/src/testing/routines.ts";
 import {
+  makeFixtureRelease,
   releaseAgent,
   sessionPinColumns,
 } from "../packages/db/src/testing/spec-pins.ts";
 import { createMcpConnections } from "../packages/platform/src/access-control/index.ts";
 import { createAgentPublicWebReadService } from "../packages/platform/src/agents/agent-public-web-read.ts";
-import { workspaceMcpToolBlocker } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
+import { workspaceMcpToolPermission } from "../packages/platform/src/catalog/mcp-tool-decision.ts";
 import { createApiConnectionService } from "../packages/platform/src/extensions/api-connections/service.ts";
 import { createAgentGitHubService } from "../packages/platform/src/github/service/agent-github-service.ts";
 import { HAND_OFF_TOOL } from "../packages/platform/src/handoffs/handoff-tool-names.ts";
@@ -716,6 +719,7 @@ async function goesOutOn({ id, attemptId }: Session) {
   })({ sessionId: id, attemptId }, {
     server: SERVER.name,
     registeredUpstream: true,
+    toolInput: true,
     rpc: { method: "tools/call", tool: TOOL.split("__")[2] ?? "" },
   } as never);
   if (decision?.kind === "granted") return { used, refused: null };
@@ -928,6 +932,63 @@ async function keyOf(maker: string) {
   return { requesterKind: "api_key", requesterId: id, requesterAuth: null };
 }
 
+let comments = 0;
+/** A comment on GitHub by `writer`, or by someone who linked no account. */
+async function commentOf({ id, starter }: Session, writer: string | null) {
+  comments += 1;
+  const mentionId = randomUUID();
+  await db.insert(schema.githubMentions).values({
+    id: mentionId,
+    workspaceId: WORKSPACE,
+    githubRepositoryId: 77,
+    repositoryId: "sample-app",
+    number: 7,
+    source: "comment",
+    commentId: comments,
+    authorId: comments,
+    authorLogin: "mina",
+    state: "working",
+    agentId,
+    sessionId: id,
+    turnSequence: 1,
+  });
+  if (writer !== null) {
+    await db
+      .delete(schema.linkedAccounts)
+      .where(
+        and(
+          eq(schema.linkedAccounts.userId, writer),
+          eq(schema.linkedAccounts.provider, "github"),
+        ),
+      );
+    await db.insert(schema.linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: WORKSPACE,
+      userId: writer,
+      provider: "github",
+      externalTenant: GITHUB_LINK_TENANT,
+      externalUserId: String(comments),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+  }
+  return {
+    requesterKind: "agent",
+    requesterId: agentId,
+    requesterAuth: {
+      method: "github_mention",
+      mention_id: mentionId,
+      root: {
+        requester_kind: "user",
+        requester_id: starter,
+        requester_auth: byPerson(starter ?? "").requesterAuth,
+        mention_id: mentionId,
+        via: [],
+      },
+    },
+  };
+}
+
 const writtenBy = (id: string) => ({
   textAuthors: [{ kind: "user", id }] as never,
 });
@@ -969,20 +1030,9 @@ const ASKED: Record<AskedBy, (of: Session) => Promise<Session>> = (() => {
       requesterId: randomUUID(),
       requesterAuth: null,
     })),
-    github_comment: as(({ starter }) => ({
-      requesterKind: "agent",
-      requesterId: agentId,
-      requesterAuth: {
-        method: "github_mention",
-        mention_id: randomUUID(),
-        root: {
-          requester_kind: "user",
-          requester_id: starter,
-          requester_auth: byPerson(starter ?? "").requesterAuth,
-          via: [],
-        },
-      },
-    })),
+    comment_inside: as((of) => commentOf(of, people.inside)),
+    comment_outside: as((of) => commentOf(of, people.other)),
+    comment_unknown: as((of) => commentOf(of, null)),
     agent_itself: (of) =>
       nextTurn(
         of,
@@ -1003,7 +1053,6 @@ async function listedFor({ id, attemptId }: Session): Promise<Connection[]> {
   const used = await accountsUsedIn(
     db,
     releaseId,
-    null,
     runningMcpTurn(db, slackSessionPlaceParticipation, row, attemptId),
   );
   return (used.get(SERVER.id) ?? []).map((account) =>
@@ -1291,6 +1340,54 @@ test("a connection to be signed in to again: the next is used in place of a pers
   });
 });
 
+test("the assistant uses its person's own account, and the company's only where a server takes none", async () => {
+  const release = await makeFixtureRelease(db, {
+    workspaceId: WORKSPACE,
+    assistant: true,
+  });
+  const { requesterKind, requesterId, requesterAuth } = byPerson(people.inside);
+  const root = {
+    requester_kind: requesterKind,
+    requester_id: requesterId,
+    requester_auth: requesterAuth,
+    via: [],
+  };
+  const asked = {
+    "in person": byPerson(people.inside),
+    "by a routine of theirs": {
+      requesterKind: "agent",
+      requesterId: null,
+      requesterAuth: {
+        method: "person_routine",
+        routine_id: randomUUID(),
+        root,
+      },
+    },
+  };
+  const setAuthKind = (authKind: "oauth" | "none") =>
+    db
+      .update(schema.workspaceMcpServers)
+      .set({ authKind, acceptedAuthKinds: null })
+      .where(eq(schema.workspaceMcpServers.id, SERVER.id));
+  const used: Record<string, unknown> = {};
+  for (const [how, by] of Object.entries(asked)) {
+    const made = await session({
+      scope: "private",
+      starter: people.inside,
+      asked: by as never,
+      row: { agentReleaseId: release },
+    });
+    const takes_account = await connectionsOf(made);
+    await setAuthKind("none");
+    used[how] = { takes_account, takes_none: await connectionsOf(made) };
+    await setAuthKind("oauth");
+  }
+  expect(used).toEqual({
+    "in person": ASSISTANT_CONNECTIONS,
+    "by a routine of theirs": ASSISTANT_CONNECTIONS,
+  });
+});
+
 test("a tool is blocked by the first of its rules that says anything", () => {
   const by = {
     agent: "agent",
@@ -1309,7 +1406,10 @@ test("a tool is blocked by the first of its rules that says anything", () => {
       choices: choice === undefined ? {} : { write: choice },
       off,
     };
-    const found = workspaceMcpToolBlocker(rules, "write", agent);
+    const { blocker: found } = workspaceMcpToolPermission(rules, "write", {
+      blocked: agent,
+      asks: [],
+    });
     return found === null ? null : by[found as keyof typeof by];
   };
   const [first, second, third, last] = OVERLAPS.tool;

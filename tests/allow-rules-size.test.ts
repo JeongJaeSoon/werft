@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   AUTO_MODE_ALLOW_RULE_LIMITS,
+  BUILTIN_TOOL_GROUPS,
   GITHUB_MCP_FIXED_TOOLS,
 } from "@werft-ai/contracts";
 import {
@@ -24,7 +25,7 @@ import {
   rulesSize,
 } from "../packages/adapters/runtimes/claude/src/workspace-permissions.ts";
 import { trustedGitHubTools } from "../packages/platform/src/catalog/bindings.ts";
-import { webToolsConfigOf } from "../packages/platform/src/workers/worker-gateway-egress-record.ts";
+import { engineToolsConfigOf } from "../packages/platform/src/workers/worker-gateway-egress-record.ts";
 
 // Whether all an owner may write still fits what the engine sends the judge,
 // beside the most tools a session is allowed by name and its private
@@ -85,6 +86,9 @@ const WEB_TOOLS = {
   "web search on": {},
   "web search off": { webSearchOff: true },
   "both web tools off": { webSearchOff: true, webFetchOff: true },
+  "every built-in tool off": {
+    builtinTools: { ask: [], block: Object.values(BUILTIN_TOOL_GROUPS).flat() },
+  },
 };
 const SESSIONS = {
   // One attached to a thread too: its claim trusts no GitHub tool.
@@ -101,7 +105,7 @@ const repositories = (count: number) =>
 function roomOf(
   folders: (typeof BACKENDS)["Docker"],
   session: { trusted: boolean },
-  web: Parameters<typeof webToolsConfigOf>[0],
+  web: Parameters<typeof engineToolsConfigOf>[0],
 ) {
   const settings = modeSettings({
     cwd: folders.cwd,
@@ -115,7 +119,7 @@ function roomOf(
   }
   const { autoMode, permissions } = settings;
   const { ask, deny } = permissions;
-  const off = webToolsConfigOf(web, { permission_rules: true });
+  const off = engineToolsConfigOf(web, { permission_rules: true });
   const rules = { ask, deny: [...deny, ...(off.disallowed_tools ?? [])] };
   return { autoMode, room: RULES_SIZE - rulesSize(rules, autoMode, folders) };
 }
@@ -169,7 +173,11 @@ for (const [backend, folders] of Object.entries(BACKENDS)) {
               expect(sent.allow).toEqual([...autoMode.allow, ...written]);
               expect(left.rules).toBe(0);
               const told = held - left.names;
-              expect(told).toBeGreaterThanOrEqual(29);
+              // With each refused by name, fewer repositories fit: the judge
+              // then asks more, and is told of every rule all the same.
+              expect(told).toBeGreaterThanOrEqual(
+                "builtinTools" in web ? 20 : 29,
+              );
               expect(sent.environment.at(-1)).toContain(
                 names
                   .slice(0, told)

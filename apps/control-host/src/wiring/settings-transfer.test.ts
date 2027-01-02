@@ -272,9 +272,7 @@ const FILE = {
       url: "https://mcp.example.com/docs",
       auth_kind: "bearer",
       accepted_auth_kinds: ["bearer"],
-      tool_default: "allow_all",
-      tools: { search: "block" },
-      default_install: false,
+      tools: { find: "allow", search: "block", send: "ask" },
     },
     open: { url: "https://open.example.com/mcp", auth_kind: "none" },
   },
@@ -433,7 +431,12 @@ describe("an export", () => {
     const document = await exported(source, source.owner);
     expect(
       (document.mcp_servers as Record<string, { tools: unknown }>).docs?.tools,
-    ).toEqual({ search: "block", create: "block" });
+    ).toEqual({
+      find: "allow",
+      search: "block",
+      send: "ask",
+      create: "block",
+    });
   });
 
   test("leaves out what the person may not see, and a member gets none", async () => {
@@ -495,7 +498,7 @@ describe("an import", () => {
     expect(rows).toEqual([{ by: idOf(target.owner) }]);
   });
 
-  test("what opens the outside, takes every tool or points inside is told in the plan", async () => {
+  test("what opens the outside, allows a tool or points inside is told in the plan", async () => {
     const plan = await planOf(target, target.owner, FILE);
     const noted = (note: string) =>
       names(
@@ -514,7 +517,7 @@ describe("an import", () => {
       "setting:shared_channel_tools",
       "setting:web_search",
     ]);
-    expect(noted("all_tools")).toEqual(["mcp_server:docs"]);
+    expect(noted("more_tools")).toEqual(["mcp_server:docs"]);
     expect(noted("private_address")).toEqual(["connection:relay"]);
   });
 

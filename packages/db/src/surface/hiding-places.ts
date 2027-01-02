@@ -366,8 +366,11 @@ function sessionsInSlack(installs: SQL, channelId: SQL, threadTs?: string) {
         AND p.channel_id = ${channelId} ${inThread(sql`p.thread_ts`)}`;
 }
 
+/** The session, and those of people's own that do work asked for in it. */
 const itselfAt = ({ sessionId }: HidingPlace) =>
-  sql`SELECT s.id FROM sessions s WHERE s.id = ${sessionId}::uuid`;
+  sql`SELECT s.id FROM sessions s WHERE s.id = ${sessionId}::uuid
+    UNION SELECT w.session_id FROM session_own_work w
+      WHERE w.of_session_id = ${sessionId}::uuid`;
 
 /**
  * The ids of the sessions opened from the conversation where it began, as a

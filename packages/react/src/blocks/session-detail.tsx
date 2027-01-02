@@ -122,6 +122,8 @@ import {
   accountsAsked,
   ClosedRequests,
   cutTurnAsks,
+  type HostAsk,
+  type HostState,
   noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
@@ -208,6 +210,10 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
   readonly addressAsk?: SessionChatProps["addressAsk"];
   readonly underAnswers?: SessionChatProps["underAnswers"];
+  /** What the host asks the viewer over the message box. */
+  readonly asks?: readonly HostAsk[] | undefined;
+  /** Said in the place of the session's own state. */
+  readonly hostState?: HostState | undefined;
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -304,6 +310,8 @@ function cleanedUpAt(error: unknown): string | undefined {
     : undefined;
 }
 
+const NO_ASKS: readonly HostAsk[] = [];
+
 export function SessionDetail({
   id,
   loading,
@@ -323,6 +331,8 @@ export function SessionDetail({
   noApproverAction,
   addressAsk,
   underAnswers,
+  asks = NO_ASKS,
+  hostState,
   shareAction,
   carryOn,
   dockerGuide,
@@ -599,7 +609,8 @@ export function SessionDetail({
   const stays = cutLast && noContinueWords(cutLast, detail);
   const goesOnFrom = stays === null ? cutLast : undefined;
   const cutShown = stays === undefined ? undefined : cutLast;
-  const asksReader = cutShown !== undefined || accounts.length > 0;
+  const asksReader =
+    cutShown !== undefined || accounts.length > 0 || asks.length > 0;
   const atBox = foot === "composer" && !saveNoted;
   // An answered request stays in sight until its answer settles.
   const requested = requests.length > 0 || answering.has(id);
@@ -628,7 +639,7 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  const standing = <SessionStanding session={detail} />;
+  const standing = <SessionStanding session={detail} hostState={hostState} />;
   const again = goesOnFrom?.answer_not_saved === true;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
@@ -854,7 +865,7 @@ export function SessionDetail({
                 : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
-            standing={t(`sessions.status.${state}`)}
+            standing={hostState?.words ?? t(`sessions.status.${state}`)}
             finishedAt={
               // What the last turn came to is not known until its worker is gone.
               detail.admission_state === "closed" && detail.ending !== true
@@ -889,14 +900,20 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
-                <TalkState
-                  agent={detail.agent}
-                  state={state}
-                  onSeen={setStateSeen}
-                >
-                  {standing}
+                {/* The room goes to what the host's question is about: the
+                    head says the state meanwhile. */}
+                {asks.some(({ readsAbove }) => readsAbove) ? (
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
-                </TalkState>
+                ) : (
+                  <TalkState
+                    agent={detail.agent}
+                    state={hostState?.state ?? state}
+                    onSeen={setStateSeen}
+                  >
+                    {standing}
+                    <StreamRestMark rest={events.rest} onWake={events.wake} />
+                  </TalkState>
+                )}
                 {/* `RecoveryDecisions` says it, with what to do about it. */}
                 {unopenedOf(detail) && turns.data !== undefined ? null : (
                   <SessionBlocked session={said} steps={steps} />
@@ -965,6 +982,7 @@ export function SessionDetail({
             goOn={continueTurn({ answers: true })}
             stays={stays ? t(stays) : null}
             accounts={accounts}
+            asks={asks}
             alone={share.data?.scope === "private"}
             joined={atBox && !requested}
           />
@@ -1066,7 +1084,12 @@ export function SessionDetail({
     >
       {/* overflow-y-hidden: the active underline overhangs the row by 1px. */}
       <div className="overflow-x-auto overflow-y-hidden border-b">
-        <TabsList variant="line" aria-label={t("session.tabs.label")}>
+        <TabsList
+          variant="line"
+          aria-label={t("session.tabs.label")}
+          // A phone has the tabs under its title while the panel is shut.
+          onClick={phone ? () => setSheetOpen(true) : undefined}
+        >
           {given.length > 0 ? (
             <TabsTrigger
               value="handoffs"

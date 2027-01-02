@@ -311,11 +311,11 @@ describe("with the company's accounts", () => {
 
   const listed = async (
     { releaseId }: Working,
-    turn?: Parameters<typeof captureWorkspaceMcpStart>[4],
+    turn?: Parameters<typeof captureWorkspaceMcpStart>[3],
   ) =>
-    (
-      await captureWorkspaceMcpStart(db, releaseId, null, false, turn)
-    )?.servers.map(({ name }) => name);
+    (await captureWorkspaceMcpStart(db, releaseId, false, turn))?.servers.map(
+      ({ name }) => name,
+    );
 
   test("[보안] an MCP server signed in to for the company is not there, one that takes no account is", async () => {
     expect(await listed(assistant)).toEqual(["open"]);
@@ -368,6 +368,7 @@ describe("with the company's accounts", () => {
       situationOf: async () => ({
         place: { kind: "personal" as const, insideAgent: true },
         askedBy: "user",
+        askedFromOutside: null,
         guests: "unknown" as const,
       }),
       ownAccountOn: async () => ownOn,

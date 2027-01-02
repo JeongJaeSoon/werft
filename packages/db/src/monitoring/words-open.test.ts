@@ -15,6 +15,7 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
   SCHEDULED_WORK_TOOL,
+  type SessionId,
 } from "@werft-ai/contracts";
 import {
   type ContextFragment,
@@ -760,6 +761,42 @@ describe("[보안] the words of what read only what every owner may open leave W
     expect(await session(sessionId)).toBe(false);
   });
 
+  test("of a session asked in another, and of that one once it was posted to, while the other is open", async () => {
+    const [asked, own, beside] = [
+      await openedSession(db, world, world.member, null),
+      await openedSession(db, world, world.member, null),
+      await openedSession(db, world, world.member, null),
+    ];
+    const requesterUserId = idOf(world.member);
+    const { workspaceId, agentId } = world;
+    await db.insert(schema.sessionOwnWork).values({
+      sessionId: own as SessionId,
+      ofSessionId: asked as SessionId,
+      workspaceId,
+      agentId,
+      requesterUserId,
+    });
+    expect(await session(own)).toBe(true);
+    await share(asked, "private");
+    expect(await session(own)).toBe(false);
+    await share(beside, "private");
+    await db.insert(schema.sessionPosts).values({
+      id: randomUUID(),
+      sessionId: own as SessionId,
+      askId: randomUUID(),
+      turnSequence: 1,
+      fromSessionId: beside,
+      requesterUserId,
+      text: "412",
+      textHash: "h",
+      servers: [],
+    });
+    await db.delete(schema.sessionOwnWork);
+    expect(await session(own)).toBe(false);
+    await db.delete(schema.sessionPosts);
+    expect(await session(own)).toBe(true);
+  });
+
   /** Of a session begun from a proposal, a routine's run or its routine. */
   async function routine(sessionId: string | null) {
     const [routineId, runId] = [randomUUID(), randomUUID()];
@@ -1054,6 +1091,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "conversation_turns.routed_session_id",
         "message_files.from_session_ids",
         "session_carried_turns.from_session_id",
+        "session_own_work.of_session_id",
+        "session_posts.from_session_id",
         "sessions.forked_from_session_id",
         "sessions.handed_from_session_id",
         "task_proposals.started_session_id",

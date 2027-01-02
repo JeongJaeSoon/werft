@@ -109,6 +109,7 @@ import { SCREENS } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
+import { useAgentMcpTitle } from "./agent-detail/workspace-mcp-data.ts";
 import { threadTitle } from "./dm-state.ts";
 import { useOpenThread } from "./dm-talk-data.ts";
 import { environmentQuery } from "./repository-environments.tsx";
@@ -209,8 +210,10 @@ function useFocusOnPageChange() {
   // onRendered: ShellMain swaps the page's frame in that render, which
   // remounts a title focused any earlier.
   const pathname = useRouterState({
-    select: ({ resolvedLocation: at }) =>
-      at && `${at.pathname} ${agentPageOf(at)?.tab ?? ""}`,
+    select: ({ resolvedLocation: at }) => {
+      const page = at && agentPageOf(at);
+      return at && `${at.pathname} ${page?.tab ?? ""} ${page?.server ?? ""}`;
+    },
   });
   const shown = useRef(pathname);
   useEffect(() => {
@@ -451,8 +454,8 @@ interface PhoneHead {
     | "/my-sessions"
     | "/settings/workspace/integrations/github"
     | { readonly session: string }
-    /** An agent's overview, or the page one of its items is listed on. */
-    | { readonly agent: string; readonly tab?: "routines" | "github" }
+    /** A page of an agent, its overview without one. */
+    | { readonly agent: string; readonly tab?: "routines" | "github" | "mcp" }
     /** The person's own talk with an agent, or the list of its threads. */
     | { readonly talkWith: string; readonly threads: boolean };
 }
@@ -524,15 +527,16 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     enabled: false,
   });
   const agentTab = useAgentTab();
+  const server = useAgentMcpTitle(managedId ?? "", useAgentServer());
   if (managed.data && !managed.isError) {
     const { id, name } = managed.data.agent;
     return agentTab === "overview"
       ? { title: name, own: true, back: "/agents" }
       : {
-          title: t(AGENT_TAB_LABEL[agentTab]),
+          title: server ?? t(AGENT_TAB_LABEL[agentTab]),
           sub: name,
           own: true,
-          back: { agent: id },
+          back: server ? { agent: id, tab: "mcp" } : { agent: id },
         };
   }
   if (managedId === "new")
@@ -861,6 +865,14 @@ function useAgentTab() {
   });
 }
 
+/** The MCP server whose page under an agent is on show. */
+function useAgentServer() {
+  return useRouterState({
+    select: (state) =>
+      agentPageOf(state.resolvedLocation ?? state.location)?.server,
+  });
+}
+
 /**
  * Whether the address is a screen under a sidebar item, not the item's own
  * list, that has its title: a session or an agent the screen has read, or the
@@ -897,6 +909,7 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const here = rowAt([...screens.work, ...screens.rest], pathname);
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
+  const server = useAgentServer();
   // The teams are a settings page only to who manages them.
   if (isSettingsPath(pathname) && !(here && screens.work.includes(here))) {
     // On every settings page, also on one the viewer's settings list leaves
@@ -939,6 +952,18 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
             activeOptions={{ exact: true, includeSearch: true }}
           >
             {agent.name}
+          </Link>
+        </PageBreadcrumbLink>
+      ) : null}
+      {agent && server ? (
+        <PageBreadcrumbLink asChild>
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "mcp" }}
+            activeOptions={{ exact: true, includeSearch: true }}
+          >
+            {t("menu.mcp")}
           </Link>
         </PageBreadcrumbLink>
       ) : null}

@@ -210,6 +210,7 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import { ownAccountEn, ownAccountJa, ownAccountKo } from "./own-account.ts";
 import {
   packageSecurityEn,
   packageSecurityJa,
@@ -292,6 +293,11 @@ import {
   slackApprovalsKo,
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
+import {
+  toolPermissionsEn,
+  toolPermissionsJa,
+  toolPermissionsKo,
+} from "./tool-permissions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -950,6 +956,7 @@ describe("i18n", () => {
         linkedKo,
         personalMcpKo,
         mcpToolChangesKo,
+        toolPermissionsKo,
         loginMethodsKo,
         loginDirectoryKo,
         loginProvidersKo,
@@ -966,6 +973,7 @@ describe("i18n", () => {
         auditLogKo,
         auditViewKo,
         outputsKo,
+        ownAccountKo,
         sessionTaskKo,
         agentEmergencyStopKo,
         runtimePackagesKo,
@@ -1054,6 +1062,7 @@ describe("i18n", () => {
         linkedJa,
         personalMcpJa,
         mcpToolChangesJa,
+        toolPermissionsJa,
         loginMethodsJa,
         loginDirectoryJa,
         loginProvidersJa,
@@ -1070,6 +1079,7 @@ describe("i18n", () => {
         auditLogJa,
         auditViewJa,
         outputsJa,
+        ownAccountJa,
         sessionTaskJa,
         agentEmergencyStopJa,
         runtimePackagesJa,
@@ -1158,6 +1168,7 @@ describe("i18n", () => {
         linkedEn,
         personalMcpEn,
         mcpToolChangesEn,
+        toolPermissionsEn,
         loginMethodsEn,
         loginDirectoryEn,
         loginProvidersEn,
@@ -1174,6 +1185,7 @@ describe("i18n", () => {
         auditLogEn,
         auditViewEn,
         outputsEn,
+        ownAccountEn,
         sessionTaskEn,
         agentEmergencyStopEn,
         runtimePackagesEn,

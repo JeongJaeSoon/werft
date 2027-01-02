@@ -5,8 +5,13 @@ import {
   judgeEntryRequest,
 } from "@werft-ai/system/entry-rules";
 import {
+  type ApiConnectionKey,
+  type ApiConnectionKeyLevel,
+  type ApiConnectionKeyOf,
+  type ApiConnections,
   type AttemptRequesters,
-  attemptRequesterRefusal,
+  createApiConnections,
+  type GitHubIdentityLender,
   type SessionToolsGate,
 } from "../../access-control/index.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
@@ -22,8 +27,6 @@ import { apiConnectionStandIn, apiConnectionStandInKey } from "./stand-in.ts";
  * there is refused, so no one else's key leaves through the address. A row is
  * written before the answer, so no key leaves without one.
  */
-
-export type ApiConnectionKeyLevel = "agent" | "workspace";
 
 type RequestRules = { methods: string[] | null; pathPatterns: string[] };
 
@@ -94,12 +97,7 @@ export type ApiConnectionRequestStore = {
     port: number;
   }): Promise<ApiConnectionRequestField[]>;
   /** One level's key; null when that level has none. */
-  key(of: {
-    workspaceId: string;
-    agentId: string;
-    connectionId: string;
-    level: ApiConnectionKeyLevel;
-  }): Promise<{ version: number; values: Map<number, string> } | null>;
+  keyFor(of: ApiConnectionKeyOf): Promise<ApiConnectionKey | null>;
   /**
    * The entries that open `host:port` without any connection; null when no
    * allowed address does.
@@ -170,23 +168,14 @@ export type SessionGitHubApi = {
 };
 
 /** What lends the App's name to a session's own requests to GitHub. */
-export type SessionGitHubIdentity = {
-  /** Null when the address is no GitHub API the session may go to so. */
-  api(
-    sessionId: string,
-    at: { host: string; port: number },
-  ): Promise<SessionGitHubApi | null>;
-  /** Why not for what the attempt does now; null when it may. */
-  refusal(
-    caller: ApiConnectionCaller,
-  ): Promise<"access_lost" | "budget_spent" | null>;
-  /** A token that only reads; null when no App serves the session. */
-  readToken(
-    sessionId: string,
-    wanted: { owner: string; name: string } | null,
-    at: { host: string; port: number },
-  ): Promise<string | null>;
-};
+export type SessionGitHubIdentity =
+  GitHubIdentityLender<ApiConnectionCaller> & {
+    /** Null when the address is no GitHub API the session may go to so. */
+    api(
+      sessionId: string,
+      at: { host: string; port: number },
+    ): Promise<SessionGitHubApi | null>;
+  };
 
 export const isGitHubApi = (of: { host: string; port: number }) =>
   of.host === "api.github.com" && of.port === 443;
@@ -295,54 +284,23 @@ function keyWriter(
   return sent === standIn ? (key) => key : null;
 }
 
-type KeyPlaces = {
-  store: Pick<ApiConnectionRequestStore, "caller">;
-  tools: SessionToolsGate;
-};
-
-/**
- * Whether a request may carry a key: not where a guest takes part, or where
- * the session's channel keeps it from connected tools. In a channel another
- * organization shares, only the workspace's own key goes.
- */
-const keyPlaces =
-  ({ store, tools: toolsOf }: KeyPlaces) =>
-  async (
-    tokenHash: Uint8Array,
-    { sessionId }: ApiConnectionCaller,
-    level: ApiConnectionKeyLevel,
-  ): Promise<boolean> => {
-    const tools = await toolsOf({ sessionId });
-    if (tools.refused !== null || (tools.shared && level === "agent")) {
-      return false;
-    }
-    // Read again: a guest's turn may have started while Slack was asked.
-    const now = await store.caller(tokenHash);
-    return (
-      now !== null &&
-      attemptRequesterRefusal(now, { connecting: false }) === null
-    );
-  };
-
-/** Whether a request of the token's session may carry a key of any of the levels. */
-export function createSecretPlaces(deps: KeyPlaces) {
-  const takesKey = keyPlaces(deps);
-  return async (
-    tokenHash: Uint8Array,
-    levels: readonly ApiConnectionKeyLevel[],
-  ): Promise<boolean> => {
-    const caller = await deps.store.caller(tokenHash);
-    if (caller === null || caller.readOnly) return false;
-    for (const level of levels) {
-      if (await takesKey(tokenHash, caller, level)) return true;
-    }
-    return false;
-  };
-}
-
-export function createApiConnectionRequestService(deps: {
+/** The store's key read goes to what judges each request, and no further. */
+export function createApiConnectionRequestService({
+  store: { keyFor, ...store },
+  tools,
+  ...deps
+}: Omit<Parameters<typeof answering>[0], "store" | "connections"> & {
   store: ApiConnectionRequestStore;
   tools: SessionToolsGate;
+}) {
+  const { caller } = store;
+  const connections = createApiConnections({ tools, caller, keyFor });
+  return answering({ ...deps, store, connections });
+}
+
+function answering(deps: {
+  store: Omit<ApiConnectionRequestStore, "keyFor">;
+  connections: ApiConnections<ApiConnectionCaller>;
   /** The installation's key; throws where there is none. */
   secretKey: () => SecretBox;
   /** `token` when the attempt's token is live and held to `client`. */
@@ -361,7 +319,6 @@ export function createApiConnectionRequestService(deps: {
     decision: "deny",
     reason,
   });
-  const takesKey = keyPlaces(deps);
 
   /**
    * A request to GitHub's API that names no connection. Its stand-in becomes
@@ -406,18 +363,18 @@ export function createApiConnectionRequestService(deps: {
     }
     let token: string | null = null;
     if (sent === standIn) {
-      if (!(await takesKey(question.tokenHash, caller, "workspace"))) {
-        return refuse("place");
-      }
-      const refusal = await github.refusal(caller);
-      if (refusal !== null) return refuse(refusal);
+      const judged = await deps.connections.github(
+        question.tokenHash,
+        caller,
+        github,
+      );
+      if (judged.outcome === "refused") return refuse(judged.why);
       const [, owner, name] = /^\/repos\/([^/]+)\/([^/]+)/.exec(path) ?? [];
       try {
-        token = await github.readToken(
-          sessionId,
-          owner && name ? { owner, name } : null,
-          { host, port },
-        );
+        token = await judged.open(owner && name ? { owner, name } : null, {
+          host,
+          port,
+        });
       } catch (error) {
         // The gate left the receipt that says why.
         if (error instanceof GitHubGateError || error instanceof OutsideError) {
@@ -586,15 +543,13 @@ export function createApiConnectionRequestService(deps: {
     const headers: Record<string, string> = {};
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
-      if (caller.readOnly) return refuse("look_around");
       const level = chosen.agentId === null ? "workspace" : "agent";
-      if (!(await takesKey(tokenHash, caller, level))) return refuse("place");
-      const found = await deps.store.key({
-        workspaceId,
-        agentId,
+      const judged = await deps.connections.key(tokenHash, caller, {
         connectionId: chosen.connectionId,
         level,
       });
+      if (judged.outcome === "refused") return refuse(judged.why);
+      const found = await judged.open();
       if (found === null) return refuse("no_key");
       for (const [header, field] of matched) {
         const value = found.values.get(field.fieldNo);
