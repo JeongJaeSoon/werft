@@ -9,25 +9,25 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { TOOL_VERSIONS_SUBTYPE, type ToolOutcome } from "@werft-ai/contracts";
+import {
+  choose,
+  FILES_IN_ORDER,
+  meets,
+  type ReadFile,
+  VERSION_FILES,
+  type Wanted,
+} from "@werft-ai/contracts/version-files";
 import { TOOLS, type ToolName } from "@werft-ai/system/tools";
 import type { EngineNotes } from "../engine-notes.ts";
 import type { EventPublisher } from "../event-publisher.ts";
 import { messageOf } from "../message-of.ts";
 import { runGit } from "../workspace.ts";
 import {
-  choose,
-  FILES_IN_ORDER,
-  meets,
-  type ReadFile,
-  type Wanted,
-} from "./choose.ts";
-import {
   type InstalledTool,
   type ToolInstaller,
   ToolUnavailable,
 } from "./installer.ts";
 import { type FolderAsks, outcomesNote } from "./outcomes-note.ts";
-import { VERSION_FILES } from "./version-files.ts";
 
 /**
  * All a message's commands wait for, from its start: reading the files and

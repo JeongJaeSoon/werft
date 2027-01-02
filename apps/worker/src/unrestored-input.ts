@@ -1,6 +1,6 @@
 import type { LostBranches, StashLeftOut } from "@werft-ai/contracts";
+import { repositoryWord } from "@werft-ai/system/repository-word";
 import type { ReplacedWorkspace } from "./replaced-workspace.ts";
-import { repositoryWord } from "./repository-word.ts";
 
 /**
  * The notice a restored session's first input goes with: the engine finds

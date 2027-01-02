@@ -1,4 +1,4 @@
-import type { ToolSkipped } from "@werft-ai/contracts";
+import type { ToolSkipped } from "../agents/tool-outcome.ts";
 
 /** A tool and version as a file writes them, neither checked yet. */
 export type Asked = { tool: string; version: string };

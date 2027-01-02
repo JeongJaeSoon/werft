@@ -29,6 +29,12 @@ export type WerftConfigParse =
   | {
       readonly kind: "ok";
       readonly config: WerftConfig;
+      /**
+       * The setup lines that name no `when`, in order: those the repository's
+       * environment is prepared with. `config` fills in both moments for
+       * them, so it no longer tells them from lines that name both.
+       */
+      readonly prepared: readonly string[];
       /** Names of fields this version does not know, cut in number and length. */
       readonly ignored: readonly string[];
     }
@@ -193,5 +199,14 @@ export function parseWerftConfig(bytes: Uint8Array): WerftConfigParse {
     )
     .slice(0, WERFT_CONFIG_LIMITS.ignoredNames)
     .map((name) => name.slice(0, WERFT_CONFIG_LIMITS.ignoredNameLength));
-  return { kind: "ok", config: { version: 1, ...parsed.data }, ignored };
+  const written = given.setup as readonly unknown[] | undefined;
+  const prepared = parsed.data.setup
+    .filter((_, at) => !Object.hasOwn(Object(written?.[at]), "when"))
+    .map(({ run }) => run);
+  return {
+    kind: "ok",
+    config: { version: 1, ...parsed.data },
+    prepared,
+    ignored,
+  };
 }

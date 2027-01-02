@@ -5,6 +5,7 @@ import {
   namedCommittedInstructions,
   type RepositoryGuide,
 } from "@werft-ai/runtime-core";
+import { repositoryWord } from "@werft-ai/system/repository-word";
 import {
   type CommittedSkill,
   committedSkills,
@@ -13,7 +14,6 @@ import {
 } from "./committed-skills.ts";
 import { discard } from "./extension-bundles.ts";
 import { messageOf } from "./message-of.ts";
-import { repositoryWord } from "./repository-word.ts";
 import { gitTree, runGit } from "./workspace.ts";
 import type { InstructionsPin } from "./workspace-capture.ts";
 

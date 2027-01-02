@@ -56,6 +56,7 @@ describe("a file that is right", () => {
   test("the design's example file reads to the values it shows", () => {
     expect(parse(EXAMPLE)).toEqual({
       kind: "ok",
+      prepared: ["cp .env.example .env", "npm ci"],
       ignored: [],
       config: {
         version: 1,
@@ -89,6 +90,7 @@ describe("a file that is right", () => {
   test("`version: 1` alone is a file; every other field has its default", () => {
     expect(parse("version: 1\n")).toEqual({
       kind: "ok",
+      prepared: [],
       ignored: [],
       config: {
         version: 1,

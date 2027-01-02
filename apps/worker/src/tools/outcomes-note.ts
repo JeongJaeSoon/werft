@@ -3,7 +3,7 @@ import type {
   ToolSkipped,
   ToolUnavailable,
 } from "@werft-ai/contracts";
-import { repositoryWord } from "../repository-word.ts";
+import { repositoryWord } from "@werft-ai/system/repository-word";
 
 /** A folder's file that asks for another version than the one that runs. */
 export type FolderAsks = {
