@@ -74,10 +74,8 @@ let calls: string[];
 let edits: string[];
 
 beforeEach(async () => {
-  client = await migratedPGlite();
-  // Planning the outbox's statements is most of a pass. No join order is worth
-  // the search over these few rows.
-  await client.exec("SET join_collapse_limit = 1; SET from_collapse_limit = 1");
+  // Only the rows the outbox and the checks read.
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
   slack = {
     in: { [HERE]: ["U0PERSON", "U0MATE"], C0PRIV: ["U0PERSON"] },
@@ -99,8 +97,6 @@ beforeEach(async () => {
     slug: "told",
     name: "Told",
   });
-  // Only the rows the outbox and the checks read.
-  await client.exec("SET session_replication_role = replica");
   await client.query(
     `INSERT INTO users (id, email, display_name)
      VALUES ($1, $2, 'Kim')`,

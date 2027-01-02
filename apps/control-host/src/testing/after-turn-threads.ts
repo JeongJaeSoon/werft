@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach } from "bun:test";
+import { afterEach, beforeEach } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import { createPostgresSlackOutboxStore } from "@werft-ai/db";
@@ -38,11 +38,12 @@ export const inThread = (at: Work, ...texts: string[]) =>
   texts.map((text) => `${at.place}:${at.thread} ${text}`);
 
 /**
- * Slack threads an agent works from, over one stored outbox for the calling
- * file, `open`ed once, and the pass the slack role runs. Each test starts with
- * none.
+ * Slack threads an agent works from, over a stored outbox `open`ed for each
+ * test of the calling file, and the pass the slack role runs.
  */
-export function afterTurnThreads(open: () => Promise<PGlite>) {
+export function afterTurnThreads(
+  open: (options: { replica: boolean }) => Promise<PGlite>,
+) {
   let client: PGlite;
   let db: Database;
   let threads = 0;
@@ -50,22 +51,14 @@ export function afterTurnThreads(open: () => Promise<PGlite>) {
   /** Whether Slack takes a send, and what the passes warned of. */
   const slack = { answers: true, warned: [] as string[] };
 
-  beforeAll(async () => {
-    client = await open();
-    db = drizzle(client, { schema }) as unknown as Database;
-  }, 60_000);
-
-  afterAll(() => client.close());
+  afterEach(() => client.close());
 
   beforeEach(async () => {
     slack.answers = true;
     slack.warned = [];
-    // A pass reads the threads of every workspace there is.
-    await client.exec(
-      `SET session_replication_role = replica;
-       TRUNCATE workspaces, users CASCADE;
-       SET session_replication_role = DEFAULT`,
-    );
+    // Only the rows the outbox reads; their foreign keys are not under test.
+    client = await open({ replica: true });
+    db = drizzle(client, { schema }) as unknown as Database;
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'after', 'after')",
       [WORKSPACE],
@@ -77,8 +70,6 @@ export function afterTurnThreads(open: () => Promise<PGlite>) {
       slug: "after",
       name: "After",
     });
-    // Only the rows the outbox reads; their foreign keys are not under test.
-    await client.exec("SET session_replication_role = replica");
     // Answers when called: a thread that picks no report mode has `progress`.
     await client.query(
       "UPDATE agents SET conversation_rollout = 'on' WHERE id = $1",
