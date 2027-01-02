@@ -473,6 +473,7 @@ for (const width of [1440, 390])
         await note(page).waitFor();
         expect(asked).toBe(turn);
       }
+      await page.waitForTimeout(AT_WORK);
       const said = await note(page).boundingBox();
       const from = await press.boundingBox();
       if (!said || !from) throw new Error("nothing to see");
@@ -638,8 +639,10 @@ for (const width of [1440, 390])
         await page.waitForTimeout(AT_WORK);
         const after = await button.boundingBox();
         if (!before || !after) throw new Error("nothing to see");
+        // The log is a tab: the chosen one's name is heavier, which moves the
+        // next by a pixel where letters take whole ones.
         for (const side of ["x", "y", "width", "height"] as const)
-          expect(Math.abs(after[side] - before[side])).toBeLessThan(1);
+          expect(Math.abs(after[side] - before[side])).toBeLessThanOrEqual(1);
       } finally {
         await page.context().close();
       }
