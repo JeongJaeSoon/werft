@@ -545,6 +545,7 @@ rb_direct() {
   step "rolled back to ${FROM_RELEASE}"
   rb_back "direct"
   rb_running "after the rollback" old
+  rb_expect "scheduler's workers after the rollback" "$(env_of scheduler WORKER_IMAGES)" "$old_workers"
   open_api
   rb_stage=back
   gh_new between '[]'
