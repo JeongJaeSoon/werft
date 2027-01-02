@@ -5,7 +5,6 @@ import {
   photoUrlSchema,
   timestampSchema,
 } from "../shared/index.ts";
-import { principalKindSchema } from "./authorization.ts";
 
 export const AUDIT_EVENT_KIND_VALUES = ["decision", "receipt"] as const;
 export const auditEventKindSchema = z.enum(AUDIT_EVENT_KIND_VALUES);
@@ -21,7 +20,10 @@ export const auditEventSchema = z
     request_id: z.string().nullable(),
     actor: z
       .object({
-        principal_kind: principalKindSchema.nullable(),
+        principal_kind: z.string().nullable().meta({
+          description:
+            "What asked: `user`, `api_key` or `installation`. A later version may store others; each is given as it is stored.",
+        }),
         principal_id: z.string().nullable(),
         user_id: z.string().nullable(),
         agent_id: z.string().nullable(),

@@ -295,7 +295,7 @@ export const STANDING_RULES = {
   "wait.needs_person": WORK,
   "wait.fixes_stopped": WORK,
 
-  cleanupNoticeTask: CLEANUP,
+  cleanupNoticeOwn: CLEANUP,
   cleanupNoticeSession: CLEANUP,
 
   codeChannelHeld: SESSION,

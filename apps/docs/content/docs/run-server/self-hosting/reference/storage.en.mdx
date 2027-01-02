@@ -80,29 +80,29 @@ The default protection mode is `locked`. Turn on versioning, Object Lock, and SS
 
 ## Per-data retention [#데이터별-보존]
 
-Most data is never deleted by itself. Content is deleted in two ways: you turn on [Unused session cleanup](#안-쓰는-세션-정리), or an owner [deletes a conversation](/hidden-conversations#once-deleted) in the console. The table calls the second one conversation deletion. No delete API can be called with an API key.
+Most data is never deleted by itself. Content is deleted in two ways: you turn on [Delete unused sessions](#안-쓰는-세션-정리), or an owner [deletes a conversation](/hidden-conversations#once-deleted) in the console. The table calls the second one conversation deletion. No delete API can be called with an API key.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
-| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push records | Session rule "Delete unused sessions" |
+| Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Deletion of unused sessions clears content and push records | Session rule "Delete unused sessions" |
 | Result and timing of each model call (`model_calls`) | PostgreSQL / `model-call-archive/` | Indefinite. [Calls of old days can be moved to the bucket](#모델-호출-보관). The fields are listed below the table | None (kept when sessions are cleaned up) | None |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Session rules "Record archiving" / "Delete unused sessions" |
 | Authorization decisions, tool call audits, outbound access (addresses reached, addresses blocked, requests sent through a registered connection) | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | How each worker was decided to run, what set an agent moving, and removals of a Slack app | PostgreSQL | Indefinite | None | None |
 | Installed versions of public packages (`package_versions`, `session_package_versions`) | PostgreSQL | Indefinite. When each version was first and last installed, and the versions each session installed. A version fetched without waiting also says why | The per-session rows go when unused sessions are cleaned up or a conversation is deleted. The version rows stay (they name no session) | None |
-| Package security state (`package_allowances`, `package_alerts`, `package_update_sessions`, `session_package_notices`, and each repository's lockfile, vulnerabilities, and Dependabot alerts) | PostgreSQL | Allowed versions, versions later found malicious, and updates a session took on, indefinitely. A repository's state only as last read | Only the versions an agent was told of, at unused session cleanup and conversation deletion | None |
+| Package security state (`package_allowances`, `package_alerts`, `package_update_sessions`, `session_package_notices`, and each repository's lockfile, vulnerabilities, and Dependabot alerts) | PostgreSQL | Allowed versions, versions later found malicious, and updates a session took on, indefinitely. A repository's state only as last read | Only the versions an agent was told of, at deletion of unused sessions and conversation deletion | None |
 | [Copy of the audit log](#감사-기록의-사본) | Checkpoint bucket `audit-log/` | Only where it is turned on; indefinite | None. An operator deletes from the bucket | Audit log > Record keeping > Audit log copy |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
 | Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
 | Writers of Slack messages read (`slack_post_authors`, ids only) | PostgreSQL | While a record uses the message as a source (checked once a day) | Reconciler, source delete, app removal | None |
 | Conversation inputs, engagement records, and turns (`conversation_inputs`, `conversation_engagements`, `conversation_turns`) | PostgreSQL | Indefinite | Conversation deletion | None |
-| Work handed to another agent and what the two wrote (`agent_handoffs`, `handoff_messages`) | PostgreSQL | Indefinite | Unused session cleanup purge and conversation deletion, the text only | None |
+| Work handed to another agent and what the two wrote (`agent_handoffs`, `handoff_messages`) | PostgreSQL | Indefinite | Deletion of unused sessions purge and conversation deletion, the text only | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, conversation deletion | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
 | The agent's own work it looked up (`agent_work_reads`, only the ids of the work and its channels, whether its words were given, and whether it is of a package update) | PostgreSQL | Indefinite | Conversation deletion | None |
-| What Werft told a session's agent it blocked (`told_errors`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
-| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
+| What Werft told a session's agent it blocked (`told_errors`) | PostgreSQL | Indefinite | Deletion of unused sessions purge | None |
+| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Deletion of unused sessions purge; conversation deletion, the text only | None |
 | Locations of the notices of deleted sessions still to be deleted or changed in Slack, with the fixed words to put there (`slack_post_removals`, no session content) | PostgreSQL | Until deleted or changed, at most `30` days | slack role | None |
 | Hidden conversations (`hidden_conversations`, `hidden_sessions`) and requests to hide received by an earlier release (`conversation_hide_requests`); no content | PostgreSQL | Indefinite (the hidden rows go when it is shown again) | Showing it again | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced). When a message is edited before it is handled, the edited text is kept encrypted for at most `15`m | Reconciler | None |
@@ -118,19 +118,19 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 - A model call whose usage was never reported counts as having spent the reserved amount, or an estimate from the request size. If the real usage arrives later, it is corrected. Nobody has to do anything.
 
 <a id="끝을-모르는-예산-예약" />
-## Unused session cleanup [#안-쓰는-세션-정리]
+## Deletion of unused sessions [#안-쓰는-세션-정리]
 
-<Callout type="warn" title="Turning it on deletes the content of long-idle sessions for good">
-You can show a session again only for `7` days after it is hidden. Before you turn it on, upgrade every component to a release that has this setting.
+<Callout type="warn" title="Turning it on deletes the records and files of long-idle sessions for good">
+A deletion can be cancelled only for `7` days after the notice of it. Before you turn it on, upgrade every component to a release that has this setting.
 </Callout>
 
-The primary owner sets `session_cleanup_after_days`. The default is `0` (off), and you can choose `30`–`3650` days.
+The primary owner sets `session_cleanup_after_days`. The default is `0` (off), and you can choose `30`–`3650` days. The window that saves it says how many sessions would be scheduled for deletion right away.
 
-1. `7` days before expiry, Werft tells the thread and the console.
-2. On expiry it hides the session. You can show it again for `7` days.
-3. After that it closes the session, and a daily job deletes the content.
+1. A session nobody used for the set days is scheduled for deletion and leaves the screens. Its thread is told then, and **Hidden conversations** shows it with the last time to cancel.
+2. It [can be cancelled](/hidden-conversations#unused) for `7` days from that notice. With no thread to tell, the days count from when **Hidden conversations** shows it.
+3. After `7` days, a job that runs once a day closes the session and deletes its records and files.
 
-A session whose thread had activity after the notice, or that is waiting or running, is left out. A session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come is neither told nor hidden.
+Sessions of a hidden conversation, and sessions waiting or running, are left out. So is a session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come. A session with nobody to see the notice [stays as it is](/hidden-conversations#unused), and the window does not count it. Turning the setting off or choosing a longer period does not cancel a deletion already scheduled.
 
 | Deleted | Kept |
 | --- | --- |
@@ -141,7 +141,9 @@ A session whose thread had activity after the notice, or that is waiting or runn
 
 - Helm runs it on `sessionPurge.schedule` (default `0 6 * * *`), and Compose `maintenance` once a day. Keep it clear of [backups](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 - Before deleting, it writes a [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) to the bucket. While the object store is down, deletion waits too.
-- If the cleanup has not run for more than a day, or the database was restored from a backup, it starts over from the notice. If settings cannot be read, it deletes nothing.
+- The same job deletes [conversations whose 7 days are over](/hidden-conversations#once-deleted). If it stops partway, it goes on the next day.
+- If the job has not run for more than a day, or the database was restored from a backup, the `7` days of scheduled sessions start over. If settings cannot be read, it deletes nothing.
+- Conversations deleted in an earlier release follow the same rule. The job's log says what it deleted and how many.
 
 To run it now:
 

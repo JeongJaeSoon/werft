@@ -183,7 +183,11 @@ test("a hidden channel's conversation is the owners' who see it, and a 1:1 its p
     "wrong_state",
     "ok",
   ]);
-  expect(await afterHiding(own, other)).toEqual(OUT);
+  expect(await afterHiding(own, other)).toEqual([
+    "not there",
+    "NOT_FOUND",
+    "NOT_FOUND",
+  ]);
   for (const who of [admin, primaryOwner]) {
     // An owner may delete it by its link, so they are told how it stands.
     expect(await afterHiding(own, who)).toEqual([
@@ -192,7 +196,11 @@ test("a hidden channel's conversation is the owners' who see it, and a 1:1 its p
       "conversation_unseen",
     ]);
   }
-  expect(await afterHiding(own, member)).toEqual(["whole", "role", "ok"]);
+  expect(await afterHiding(own, member)).toEqual([
+    "whole",
+    "wrong_state",
+    "ok",
+  ]);
 });
 
 test("one whose deletion is booked is answered as it stands to who would hide it, and named by nothing to who knows only what went on from it", async () => {

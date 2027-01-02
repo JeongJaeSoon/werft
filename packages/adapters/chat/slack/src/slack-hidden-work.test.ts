@@ -4,10 +4,8 @@ import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type { HiddenWork, SurfaceInboundClaim } from "@werft-ai/platform";
 import {
   adminHiddenLineKey,
-  earliestTs,
   hiddenWorkLineKey,
-  hiddenWorkNotice,
-  tellHiddenWork,
+  tellHiddenThread,
 } from "./slack-hidden-work.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
@@ -142,130 +140,116 @@ describe("a post in a thread an owner hid", () => {
   });
 });
 
-describe("a post in the thread of work the cleanup hides", () => {
-  const purgeAfter = new Date("2026-12-20T09:30:41.500Z");
-  const ids = {
-    sessionId: randomUUID(),
-    sessionLinkId: randomUUID(),
-    noticeId: randomUUID(),
+describe("a post in the thread of a session whose deletion is booked as unused", () => {
+  const post = {
     workspaceId: randomUUID(),
     agentId: randomUUID(),
     installationId: randomUUID(),
+    slackAppId: "A0APP",
+    teamId: "T0TEAM",
+    channelId: "C0CHAN",
+    threadTs: "100.000000",
+    surfaceRef: "C0CHAN:100.000000",
+    ts: "100.000300",
+    slackUserId: "U0ALICE",
+    fromBot: false,
   };
   const hidden: HiddenWork = {
-    sessionId: ids.sessionId,
-    sessionLinkId: ids.sessionLinkId,
-    noticeId: ids.noticeId,
-    task: true,
-    purgeAfter,
-    turns: 3,
-    language: null,
+    sessionId: randomUUID(),
+    sessionLinkId: randomUUID(),
+    noticeId: randomUUID(),
+    returnable: true,
+    language: "ja",
   };
 
-  function told(options: { fromBot?: boolean; deleted?: boolean } = {}) {
+  /** What came of a post there: whether it ends here, its lines, its use. */
+  async function told(
+    options: {
+      fromBot?: boolean;
+      deleted?: boolean;
+      returnable?: boolean;
+      heard?: boolean;
+      /** Its days ran out between the look and the use. */
+      late?: boolean;
+    } = {},
+  ) {
     const lines: SlackThreadNoticeRecord[] = [];
-    const holds: unknown[] = [];
-    const run = tellHiddenWork(
+    const used: unknown[] = [];
+    const ended = await tellHiddenThread(
       {
         boundReplies: {
+          hiddenByAdmin: async () => null,
+          hiddenWork: async () => ({
+            ...hidden,
+            returnable: options.returnable ?? true,
+          }),
           deletedPosts: async (_place, tss) =>
             options.deleted === true ? [...tss] : [],
-          holdFrom: async (hold) => {
-            holds.push(hold);
+          useAgain: async (sessionId, who) => {
+            used.push([sessionId, who.slackUserId]);
+            return options.late !== true;
           },
         },
+        audience: {
+          unheardReason: async () =>
+            options.heard === false ? "guest_author" : null,
+        },
+        botToken: async () => null,
         notices: {
           recordInThread: async (line) => {
             lines.push(line);
           },
         },
+        logger: { info: () => {} },
       },
-      {
-        hidden,
-        workspaceId: ids.workspaceId,
-        agentId: ids.agentId,
-        installationId: ids.installationId,
-        slackAppId: "A0APP",
-        teamId: "T0TEAM",
-        channelId: "C0CHAN",
-        threadTs: "100.000000",
-        surfaceRef: "slack:T0TEAM:C0CHAN:100.000000",
-        ts: "100.000300",
-        batchTs: ["100.000400", "100.000200"],
-        slackUserId: "U0ALICE",
-        fromBot: options.fromBot ?? false,
-      },
+      {},
+      { ...post, fromBot: options.fromBot ?? false },
     );
-    return run.then(() => ({ lines, holds }));
+    return { ended, lines, used };
   }
 
-  test("a person's post enqueues the deletion's one line, marked from the earliest post it goes with, as a hidden session's", async () => {
-    const onceKey = `session_cleanup_notice:${ids.installationId}:slack:T0TEAM:C0CHAN:100.000000:session_hidden:${ids.sessionId}:${ids.noticeId}`;
-    expect(
-      hiddenWorkLineKey(
-        {
-          installationId: ids.installationId,
-          surfaceRef: "slack:T0TEAM:C0CHAN:100.000000",
-          sessionId: ids.sessionId,
-        },
-        ids.noticeId,
-      ),
-    ).toBe(onceKey);
+  test("of a person the agent hears calls it off, and goes on as any other", async () => {
     expect(await told()).toEqual({
-      lines: [
+      ended: false,
+      lines: [],
+      used: [[hidden.sessionId, "U0ALICE"]],
+    });
+  });
+
+  test("of a bot, of one the agent does not hear, and one deleted since, does nothing", async () => {
+    for (const of of [{ fromBot: true }, { heard: false }, { deleted: true }]) {
+      expect(await told(of)).toEqual({ ended: true, lines: [], used: [] });
+    }
+  });
+
+  test.each([
+    ["once its days are over", { returnable: false }, 0],
+    ["as its days run out", { late: true }, 1],
+  ] as const)(
+    "%s is asked for a new thread, by one line a deletion",
+    async (_when, options, uses) => {
+      const { ended, lines, used } = await told(options);
+      expect([ended, used.length]).toEqual([true, uses]);
+      expect(lines).toMatchObject([
         {
-          workspaceId: ids.workspaceId,
-          agentId: ids.agentId,
-          installationId: ids.installationId,
-          slackAppId: "A0APP",
-          teamId: "T0TEAM",
-          channelId: "C0CHAN",
-          threadTs: "100.000000",
-          sessionId: ids.sessionId,
-          sessionLinkId: ids.sessionLinkId,
-          notice: { message: "cleanupHiddenTask", time: purgeAfter },
-          onceKey,
+          threadTs: post.threadTs,
+          sessionId: hidden.sessionId,
+          sessionLinkId: hidden.sessionLinkId,
+          notice: { message: "writeInNewThread" },
+          locale: "ja",
+          onceKey: hiddenWorkLineKey(
+            { ...post, sessionId: hidden.sessionId },
+            hidden.noticeId,
+          ),
           readerSlackUserId: "U0ALICE",
-          held: { fromTs: "100.000200", turns: 3, hidden: true },
         },
-      ],
-      holds: [
-        {
-          sessionId: ids.sessionId,
-          // The outbox's key as it is: its start is what a muted thread's
-          // claim lets through.
-          dedupeKey: onceKey,
-          ts: "100.000200",
-          turns: 3,
-          hidden: true,
-        },
-      ],
-    });
-  });
+      ]);
+    },
+  );
 
-  test("a bot's post, and one with a delete mark, has nothing enqueued", async () => {
-    expect(await told({ fromBot: true })).toEqual({ lines: [], holds: [] });
-    expect(await told({ deleted: true })).toEqual({ lines: [], holds: [] });
-  });
-
-  test("a task is told as one, any other session as a session, with the last moment it may be restored", () => {
-    expect(hiddenWorkNotice({ task: true, purgeAfter })).toEqual({
-      message: "cleanupHiddenTask",
-      time: purgeAfter,
-    });
-    expect(hiddenWorkNotice({ task: false, purgeAfter })).toEqual({
-      message: "cleanupHiddenSession",
-      time: purgeAfter,
-    });
-  });
-
-  test("the earliest ts is read as Slack orders it, past a double's digits", () => {
-    expect(earliestTs("100.000300", [])).toBe("100.000300");
-    expect(earliestTs("100.000300", ["100.00001", "99.999999"])).toBe(
-      "99.999999",
-    );
-    expect(earliestTs("1700000000.000002", ["1700000000.000001"])).toBe(
-      "1700000000.000001",
+  test("the line's key starts as the cleanup's do, so a muted thread is told it", () => {
+    expect(hiddenWorkLineKey({ ...post, sessionId: "s" }, "n")).toBe(
+      `session_cleanup_notice:${post.installationId}:${post.surfaceRef}:session_hidden:s:n`,
     );
   });
 });

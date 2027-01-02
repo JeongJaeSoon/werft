@@ -103,7 +103,6 @@ const AREA_OF: Record<AuthorizationAction, Area> = {
   "session.audit_read": "session",
   "session.workspace_list": "session",
   "session.close_pull_requests": "session",
-  "session.cleanup_restore": "session",
   "session.execution_revoke": "session",
   "session_cleanup.manage": "session",
   "audit_target.list": "session",

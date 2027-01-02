@@ -10,7 +10,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type CheckpointCollectorDependencies,
   createCheckpointCollector,
-  InstallationConfigUnavailableError,
   UsageError,
 } from "@werft-ai/platform";
 import {
@@ -19,12 +18,16 @@ import {
 } from "@werft-ai/storage";
 import {
   API_CHECKPOINT_CODECS,
-  assertCheckpointBucketProtection,
-  type CheckpointStorageEnvironment,
-  checkpointStorageConfigFromEnv,
+  type CheckpointStorageConfig,
 } from "../api/checkpoints.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
-import { exitWithJob, openJobConnections } from "./one-shot-job.ts";
+import {
+  exitWithJob,
+  heldBucket,
+  type JobEnvironment,
+  openJobConnections,
+  runScheduledJob,
+} from "./one-shot-job.ts";
 
 const BATCH_SIZE = 100;
 
@@ -47,7 +50,7 @@ const BATCH_SIZE = 100;
  */
 export async function runCheckpointGc(input: {
   argv?: readonly string[];
-  environment: CheckpointStorageEnvironment & { DATABASE_URL?: string };
+  environment: JobEnvironment;
   logger: StructuredLogger;
   /**
    * Tests substitute the stores; the product path checks the bucket holds
@@ -75,92 +78,71 @@ export async function runCheckpointGc(input: {
   if (argv.some((arg) => arg !== "--dry-run")) {
     throw new UsageError("Usage: checkpoint-gc.ts [--dry-run]");
   }
-  const config = checkpointStorageConfigFromEnv(environment);
-  if (config === "disabled" || config.protection !== "locked") {
-    logger.info("Checkpoint GC skipped", {
-      reason:
-        config === "disabled"
-          ? "CHECKPOINT_OBJECT_STORE=disabled"
-          : "CHECKPOINT_OBJECT_PROTECTION=unversioned holds nothing and pins no versions",
-    });
+  const held = heldBucket(environment, "holds nothing and pins no versions");
+  if (held.config === null) {
+    logger.info("Checkpoint GC skipped", { reason: held.reason });
     return 0;
   }
-  const databaseUrl = environment.DATABASE_URL;
-  if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  const stores = await (input.connect ?? connect(config, logger))({
-    bucket: config.bucket,
-    databaseUrl,
+  const { config } = held;
+  const { bucket } = config;
+  return runScheduledJob({
+    environment,
+    logger,
+    connect: (databaseUrl) =>
+      (input.connect ?? connect(config, logger))({ bucket, databaseUrl }),
+    settings: async (stores) =>
+      argv.includes("--dry-run") || (await stores.dryRun()),
+    refused: "Checkpoint GC refused: its setting cannot be read",
+    async pass(stores, dryRun) {
+      const collector = createCheckpointCollector({
+        ...stores,
+        codecs: API_CHECKPOINT_CODECS,
+        objectProtection: config.protection,
+      });
+      const totals = await collector.collect({
+        batchSize: BATCH_SIZE,
+        dryRun,
+        onSession(sessionId, result) {
+          if (result.status === "failed") {
+            logger.error("Checkpoint GC failed for a session", {
+              error: String(result.error),
+              session_id: sessionId,
+            });
+          } else if (result.status === "skipped") {
+            logger.info("Checkpoint GC skipped a session", {
+              reason: result.reason,
+              session_id: sessionId,
+            });
+          } else if (result.purged > 0) {
+            logger.info("Checkpoint GC collected a session", {
+              dry_run: dryRun,
+              kept: result.kept,
+              purged: result.purged,
+              session_id: sessionId,
+            });
+          }
+        },
+      });
+      // What the copies of failed forks left: the copy pass records the
+      // failure and deletes nothing, so this is where they go.
+      const forks = await collector.purgeFailedForks({
+        batchSize: BATCH_SIZE,
+        dryRun,
+      });
+      const uploads = await collector.purgeUploads({ dryRun });
+      logger.info("Checkpoint GC completed", {
+        dry_run: dryRun,
+        ...totals,
+        uploads,
+        failed_forks: forks.forks,
+        failed_fork_objects: forks.purged,
+      });
+      return totals.failed > 0 ? 1 : 0;
+    },
   });
-  try {
-    let dryRun = argv.includes("--dry-run");
-    if (!dryRun) {
-      try {
-        dryRun = await stores.dryRun();
-      } catch (error) {
-        if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-        logger.error("Checkpoint GC refused: its setting cannot be read", {
-          error: error.message,
-          setting: error.key,
-        });
-        return 1;
-      }
-    }
-    const collector = createCheckpointCollector({
-      ...stores,
-      codecs: API_CHECKPOINT_CODECS,
-      objectProtection: config.protection,
-    });
-    const totals = await collector.collect({
-      batchSize: BATCH_SIZE,
-      dryRun,
-      onSession(sessionId, result) {
-        if (result.status === "failed") {
-          logger.error("Checkpoint GC failed for a session", {
-            error: String(result.error),
-            session_id: sessionId,
-          });
-        } else if (result.status === "skipped") {
-          logger.info("Checkpoint GC skipped a session", {
-            reason: result.reason,
-            session_id: sessionId,
-          });
-        } else if (result.purged > 0) {
-          logger.info("Checkpoint GC collected a session", {
-            dry_run: dryRun,
-            kept: result.kept,
-            purged: result.purged,
-            session_id: sessionId,
-          });
-        }
-      },
-    });
-    // What the copies of failed forks left: the copy pass records the
-    // failure and deletes nothing, so this is where they go.
-    const forks = await collector.purgeFailedForks({
-      batchSize: BATCH_SIZE,
-      dryRun,
-    });
-    const uploads = await collector.purgeUploads({ dryRun });
-    logger.info("Checkpoint GC completed", {
-      dry_run: dryRun,
-      ...totals,
-      uploads,
-      failed_forks: forks.forks,
-      failed_fork_objects: forks.purged,
-    });
-    return totals.failed > 0 ? 1 : 0;
-  } finally {
-    await stores.close();
-  }
 }
 
-function connect(
-  config: Exclude<
-    ReturnType<typeof checkpointStorageConfigFromEnv>,
-    "disabled"
-  >,
-  logger: StructuredLogger,
-) {
+function connect(config: CheckpointStorageConfig, logger: StructuredLogger) {
   return async ({
     bucket,
     databaseUrl,
@@ -168,8 +150,7 @@ function connect(
     bucket: string;
     databaseUrl: string;
   }) => {
-    await assertCheckpointBucketProtection(config);
-    const { client, db, close } = openJobConnections({
+    const { client, db, close } = await openJobConnections({
       s3: config,
       databaseUrl,
       logger,

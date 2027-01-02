@@ -27,7 +27,6 @@ import {
   createPostgresHandoffReader,
   createPostgresModelCallStore,
   createPostgresPendingRequests,
-  createPostgresSessionCleanupAdmin,
   createPostgresSessionControl,
   createPostgresSessionFleet,
   createPostgresSessionReader,
@@ -367,14 +366,6 @@ const READS: Record<string, (viewer: SessionViewer) => Promise<unknown>> = {
         .getSession(ws, id, viewer)
         .then((session) => session?.carried_from),
     ),
-  "the sessions the cleanup is to delete": (viewer) =>
-    createPostgresSessionCleanupAdmin(db).list({
-      workspaceId: ws,
-      viewer,
-      list: "notified",
-      cursor: undefined,
-      limit: 10,
-    }),
   "the conversation an owner is to hide": (viewer) =>
     each(({ id }) =>
       createPostgresConversationHiding(db, "disabled").preview({

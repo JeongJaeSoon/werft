@@ -237,7 +237,8 @@ export const unreadableReleaseReasonSchema = z.enum(
  */
 export const unreadableReleaseSchema = z
   .object({
-    id: agentReleaseIdSchema,
+    // As stored: the id may be what this build cannot read.
+    id: z.string(),
     reason_code: unreadableReleaseReasonSchema,
   })
   .strict();

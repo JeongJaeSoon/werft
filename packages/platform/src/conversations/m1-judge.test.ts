@@ -2007,7 +2007,7 @@ describe("M1 told by the proxy to wait its turn in the provider's line", () => {
           headers: new Headers(),
         };
       },
-      logger: { warn: () => {} },
+      logger: { info: () => {}, warn: () => {} },
     });
     const { judge, runs } = judgeWith([], {
       clock: time.clock,

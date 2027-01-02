@@ -1840,7 +1840,6 @@ export function createSlackSessionHandler(
       threadTs,
       surfaceRef,
       ts: event.ts,
-      batchTs: (batch?.posts ?? []).map((p) => p.ts),
       slackUserId: event.user,
       fromBot,
     });

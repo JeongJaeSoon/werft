@@ -112,6 +112,7 @@ export type ConversationCallResult<T> =
   | { outcome: "malformed"; callId: ConversationCallId; retryable: true };
 
 type Logger = {
+  info(message: string, fields?: Readonly<Record<string, unknown>>): void;
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
 
@@ -173,6 +174,16 @@ export function createConversationCallExecutor(deps: {
           error: error instanceof Error ? error.name : "error",
         });
         return { outcome: "issue_failed" };
+      }
+      if (issued.outcome === "refused") {
+        deps.logger.info("Conversation call refused", {
+          agent_id: input.agentId,
+          conversation_id: input.conversationId,
+          call_class: input.callClass,
+          reason_code: issued.by,
+          budget_root_kind: issued.rootKind,
+          budget_account_id: issued.accountId,
+        });
       }
       if (issued.outcome !== "issued") return issued;
       const { callId } = issued;

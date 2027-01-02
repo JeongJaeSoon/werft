@@ -78,11 +78,11 @@ import { pendingApi } from "./sessions/pending.ts";
 import { receiptsApi } from "./sessions/receipts.ts";
 import { restartApi } from "./sessions/restart.ts";
 import { sessionCarryApi } from "./sessions/session-carry.ts";
-import { sessionCleanupsApi } from "./sessions/session-cleanups.ts";
 import { sessionThreadsApi } from "./sessions/session-threads.ts";
 import { sessionsApi } from "./sessions/sessions.ts";
 import { timelineApi } from "./sessions/timeline.ts";
 import { turnToolCallsApi } from "./sessions/turn-tool-calls.ts";
+import { unusedSessionsApi } from "./sessions/unused-sessions.ts";
 import { agentProactiveApi } from "./surface/agent-proactive.ts";
 import { agentRoutineDigestApi } from "./surface/agent-routine-digest.ts";
 import { conversationFollowUpsApi } from "./surface/conversation-follow-ups.ts";
@@ -152,7 +152,7 @@ export const API = {
   ...overviewApi,
   ...timelineApi,
   ...sessionSharesApi,
-  ...sessionCleanupsApi,
+  ...unusedSessionsApi,
   ...conversationHidingApi,
   ...pullRequestsApi,
   ...executionRevocationsApi,

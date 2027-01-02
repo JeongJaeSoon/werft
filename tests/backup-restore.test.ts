@@ -357,7 +357,7 @@ case "$1" in
     echo "$at $keys" >> "${fake}/steps"
     echo "$keys" | wc -w ;;
   repin) echo "$at" >> "${fake}/steps" ;;
-  restart-cleanups)
+  leave-to-purge)
     echo "$at" >> "${fake}/steps"
     echo 4 ;;
 esac
@@ -420,10 +420,10 @@ esac
       "fresh@http://target upload deletions/memory/1.json",
       "fresh@http://target repin",
       "fresh@http://target upload deletions/memory/2.json deletions/memory/3.json",
-      "fresh@http://target restart-cleanups",
+      "fresh@http://target leave-to-purge",
     ]);
     expect(result.stderr).toContain(
-      "4 sessions the cleanup had told or hidden are shown again and told anew",
+      "4 unused sessions past their seven days are left to the daily deletion",
     );
   }, 30_000);
 
@@ -441,7 +441,7 @@ esac
       "fresh@http://target upload",
       "fresh@http://target repin",
       "fresh@http://target upload deletions/memory/1.json",
-      "fresh@http://target restart-cleanups",
+      "fresh@http://target leave-to-purge",
     ]);
   }, 30_000);
 

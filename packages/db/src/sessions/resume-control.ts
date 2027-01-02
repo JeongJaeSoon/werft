@@ -27,7 +27,6 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
-import { wakeDormant } from "./dormant.ts";
 import { RESUME } from "./drain.ts";
 import { attemptHolds, leaseHeld } from "./fence.ts";
 import {
@@ -426,7 +425,6 @@ export async function moveToResuming(
       workspaceReclaimedAt: null,
     })
     .where(eq(sessions.id, session.id));
-  await wakeDormant(tx, session.id);
   // Signalled whether or not input is queued: the receipt waits on a worker
   // proving the checkpoint restores, and nothing else would launch one.
   await tx

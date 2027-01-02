@@ -31,6 +31,7 @@ import { useState } from "react";
 import { ConversationMemoryRow } from "../components/conversation-memory.tsx";
 import { DeleteConversationDialog } from "../components/delete-conversation.tsx";
 import {
+  bookedWords,
   counted,
   HiddenListCrumb,
   hiddenByText,
@@ -145,18 +146,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {t("hiddenConversations.booked", { at: at(row.delete_after) })}
             </AlertTitle>
             <AlertDescription>
-              {row.deletion_cancellable
-                ? t(
-                    row.returns_when_cancelled
-                      ? "hiddenConversations.bookedHintReturns"
-                      : "hiddenConversations.bookedHint",
-                    { at: at(row.delete_after) },
-                  )
-                : t(
-                    row.returns_when_cancelled
-                      ? "hiddenConversations.bookedOwnerReturns"
-                      : "hiddenConversations.bookedOwner",
-                  )}
+              {bookedWords(t, row, row.deletion_cancellable === true)}
             </AlertDescription>
             {row.deletion_cancellable ? (
               <AlertActions>
@@ -177,34 +167,18 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               </AlertActions>
             ) : null}
           </Alert>
-        ) : row.state === "deleting" ? (
-          <Alert variant="red">
-            <AlertTitle>{t("hiddenConversations.deleting")}</AlertTitle>
-            <AlertDescription>
-              {t("hiddenConversations.deletingHint")}
-            </AlertDescription>
-          </Alert>
-        ) : row.state === "deleted" && row.deleted_at ? (
+        ) : readable ? null : (
           <Alert>
             <AlertTitle>
-              {t("hiddenConversations.deleted", { at: at(row.deleted_at) })}
+              {row.deleted_at
+                ? t("hiddenConversations.deleted", { at: at(row.deleted_at) })
+                : t("hiddenConversations.gone.deletedTitle")}
             </AlertTitle>
             <AlertDescription>
               {t("hiddenConversations.lostKeeps")}
             </AlertDescription>
           </Alert>
-        ) : row.deletion_released_at ? (
-          <Alert variant="amber">
-            <AlertTitle>
-              {t("hiddenConversations.released", {
-                at: at(row.deletion_released_at),
-              })}
-            </AlertTitle>
-            <AlertDescription>
-              {t("hiddenConversations.releasedHint")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        )}
         <div className="flex flex-col gap-3">
           <KeyValueList
             variant="grid"

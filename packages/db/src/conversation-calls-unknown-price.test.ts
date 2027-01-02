@@ -653,6 +653,50 @@ describe("a conversation call and a model of unknown price, by account and month
     );
   });
 
+  test("an account's calls are found by their ids, however many calls the installation has made", async () => {
+    const { agentId } = await agentOf();
+    await used(
+      await issued(agentId, person(randomUUID()), PRICED),
+      usageOf(UNPRICED, 900),
+    );
+    const [held] = await db.select().from(budgetReservations);
+    if (!held?.accountId) throw new Error("the call is on no account");
+    // 20,000 more calls, each held on another account.
+    await client.exec(`
+      INSERT INTO conversation_calls
+      SELECT copy.* FROM (SELECT * FROM conversation_calls LIMIT 1) AS one,
+        generate_series(1, 20000) AS n,
+        jsonb_populate_record(one::conversation_calls, jsonb_build_object(
+          'id', gen_random_uuid(), 'exchange_id', gen_random_uuid(),
+          'call_key', NULL, 'conversation_id', NULL, 'topic_id', NULL,
+          'call_class', NULL, 'release_id', NULL, 'attempt', NULL,
+          'token_hash', '\\x' || md5(n::text) || md5(n::text))) AS copy;
+      INSERT INTO budget_reservations
+      SELECT copy.* FROM (SELECT * FROM budget_reservations LIMIT 1) AS one,
+        conversation_calls AS c,
+        jsonb_populate_record(one::budget_reservations, jsonb_build_object(
+          'call_id', c.id, 'account_id', gen_random_uuid())) AS copy
+      WHERE c.id::text <> one.call_id;
+      ANALYZE conversation_calls; ANALYZE budget_reservations;`);
+    const sent: { query: string; params: unknown[] }[] = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: { logQuery: (query, params) => sent.push({ query, params }) },
+    }) as unknown as Database;
+    expect(
+      await unknownPriceCallsIn(logged, held.accountId, agentId, new Date()),
+    ).toBe(1);
+    const [statement] = sent;
+    if (!statement) throw new Error("nothing was asked");
+    const { rows } = await client.query<Record<string, string>>(
+      `EXPLAIN ${statement.query}`,
+      statement.params,
+    );
+    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+    expect(plan).toContain("conversation_calls_pkey");
+    expect(plan).not.toContain("Seq Scan on conversation_calls");
+  });
+
   /** A call of unknown price left on no account, as an older image held the call of an agent whose team is archived. */
   async function heldOnNoAccount(agentId: string) {
     await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));

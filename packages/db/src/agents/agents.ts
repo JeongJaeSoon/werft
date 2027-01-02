@@ -6,7 +6,6 @@ import {
   type AgentStatus,
   type AgentVersion,
   agentIdSchema,
-  agentReleaseIdSchema,
   agentReleaseSchema,
   behaviorKey,
   parseAgentId,
@@ -230,8 +229,7 @@ function releaseOf(
   if (read.success) return read.data;
   return {
     unreadable: {
-      // The primary key every build writes; one that fails is not a row to name.
-      id: agentReleaseIdSchema.parse(row.id),
+      id: row.id,
       reason_code: read.error.issues.every(
         (issue) => issue.path[0] === "policy_pins",
       )

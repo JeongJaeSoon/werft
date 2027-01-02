@@ -1,7 +1,7 @@
 // What a thread of a DM took from the ones before it, once one of those is
 // hidden or deleted: its words and the files as it handed them on go with it.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ChangedOutput } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -192,8 +192,17 @@ test("[보안] a thread deleted takes its words and files out of the one that go
   ]);
   await db.execute(sql`UPDATE sessions
     SET checkpoint_collection_settled_at = now() WHERE id = ${next}::uuid`);
-  await deleted(await deletedBy(db, world, owner, first.topicId));
+  const copy = await copyOf(next, 1, []);
+  const erased = (of: string) => createPostgresSessionFiles(db).erased(of);
+  const booked = await deletedBy(db, world, owner, first.topicId);
+  expect(await erased(next)).toEqual([]);
+  await deleted(booked);
   expect(await rowsHolding(db, words[0])).toEqual({});
+  // Its worker takes them out of its workspace, and a copy's out of that one.
+  expect([await erased(next), await erased(copy)]).toEqual([
+    [a.sha256],
+    [a.sha256],
+  ]);
   expect(await told(next)).toContain(words[1]);
   expect(nameless(await filesOf(next))).toEqual(["own.txt", b.name]);
   // The collection of stored objects looks at the session again.
@@ -402,4 +411,108 @@ test("[보안] a file passed on as it was goes with the thread it first came fro
   await deleted(hiddenId);
   expect(nameless(await filesOf(third.sessionId))).toEqual(["changed.md"]);
   expect(await told(third.sessionId)).toContain("made it: two");
+});
+
+/** A session given work by `giver`, in its first turn. */
+async function givenWorkBy(giver: string) {
+  const id = await copyOf(giver, 1, []);
+  await client.exec(`
+    SET session_replication_role = replica;
+    UPDATE sessions SET forked_from_session_id = NULL,
+      forked_from_revision = NULL WHERE id = '${id}';
+    INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+      receiver_agent_id, giver_session_id, giver_turn_sequence, send_key,
+      asked_by_user_id, person_wrote_at, state, receiver_session_id, opened_at)
+    VALUES (gen_random_uuid(), '${world.workspaceId}', '${world.agentId}',
+      gen_random_uuid(), '${giver}', 1, '${id}', gen_random_uuid(), now(),
+      'working', '${id}', now());
+    SET session_replication_role = origin;`);
+  return id;
+}
+
+/** A file came with a message in Slack, as `scope` has it. */
+const inSlack = (
+  sessionId: string,
+  scope: "given" | "sent",
+  sha256: string,
+  ts = world.nextTs(),
+) =>
+  client.query(
+    `INSERT INTO session_file_origins (session_id, workspace_id, team_id,
+       channel_id, ts, scope, file_id, file_sha256)
+     VALUES ($1, $2, $3, 'D0MINE', $4, $5,
+       CASE WHEN $5 = 'given' THEN 'F0MINE' END, $6)`,
+    [sessionId, world.workspaceId, world.teamId, ts, scope, sha256],
+  );
+
+const bytesOf = (sha: string) => createHash("sha256").update(sha).digest("hex");
+
+test.each(["uploaded", "given", "sent"] as const)(
+  "a file a message of the session still there brought too, %s, is not among what its worker and those of its copies erase",
+  async (how) => {
+    const owner = await person(db, world.workspaceId, "owner");
+    const dm = await world.person({ linked: false });
+    const text = randomUUID();
+    const both = bytesOf(text);
+    const passedOn = digest();
+    const first = await work.askedFor(dm, "make a form");
+    await came(first.sessionId, "one", { name: "form.md", sha256: both });
+    await client.query(
+      `INSERT INTO session_sent_files (id, session_id, turn_sequence,
+         attempt_id, position, path, sha256, bytes, object_key)
+       VALUES (gen_random_uuid(), $1, 1, 'a', 1, 'out/other.md', $2, 3, 'c')`,
+      [first.sessionId, passedOn],
+    );
+    const own =
+      how === "uploaded"
+        ? [await work.uploaded(dm, "mine.md", new TextEncoder().encode(text))]
+        : [];
+    const next = (await work.askedFor(dm, "use my form", own)).sessionId;
+    if (how !== "uploaded") await inSlack(next, how, both);
+    await wrote(next, []);
+    const sessions = [next, await copyOf(next, 1, []), await givenWorkBy(next)];
+    await deleted(await deletedBy(db, world, owner, first.topicId));
+    for (const of of sessions) {
+      expect(await createPostgresSessionFiles(db).erased(of)).toEqual([
+        passedOn,
+      ]);
+    }
+  },
+);
+
+test("a file that came with a message deleted in Slack is not erased with those of an earlier thread", async () => {
+  const owner = await person(db, world.workspaceId, "owner");
+  const dm = await world.person({ linked: false });
+  const passedOn = digest();
+  const first = await work.askedFor(dm, "make a form");
+  await came(first.sessionId, "one", { name: "form.md", sha256: passedOn });
+  const next = (await work.askedFor(dm, "use it")).sessionId;
+  const ts = world.nextTs();
+  await inSlack(next, "sent", digest(), ts);
+  await client.query(
+    `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+       deleted_at) VALUES ($1, $2, 'D0MINE', $3, now())`,
+    [world.workspaceId, world.teamId, ts],
+  );
+  await deleted(await deletedBy(db, world, owner, first.topicId));
+  expect(await createPostgresSessionFiles(db).erased(next)).toEqual([passedOn]);
+});
+
+test("a file a later thread passed on stays with that one deleted, and goes with the thread it first came from", async () => {
+  const owner = await person(db, world.workspaceId, "owner");
+  const dm = await world.person({ linked: false });
+  const same = digest();
+  const handed = async (name: string) => {
+    const thread = await work.askedFor(dm, "make a form");
+    await came(thread.sessionId, name, { name, sha256: same });
+    return thread.topicId;
+  };
+  const first = await handed("form.md");
+  const later = await handed("again.md");
+  const next = (await work.askedFor(dm, "use it")).sessionId;
+  const erased = () => createPostgresSessionFiles(db).erased(next);
+  await deleted(await deletedBy(db, world, owner, later));
+  expect(await erased()).toEqual([]);
+  await deleted(await deletedBy(db, world, owner, first));
+  expect(await erased()).toEqual([same]);
 });

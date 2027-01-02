@@ -520,9 +520,8 @@ export type WorkspaceTtls = {
   /** Absent: a paused session's workspace is never reclaimed. */
   pausedTtlMs?: number;
   /**
-   * For an active session no worker serves, from when its row last changed:
-   * its worker leaving stamps it, so never earlier than that. Absent: its
-   * workspace is never reclaimed.
+   * For an active session no worker serves, from when its last one left.
+   * Absent: its workspace is never reclaimed.
    */
   detachedTtlMs?: number;
   /**
@@ -984,7 +983,7 @@ export interface SchedulerStore extends WarmLaunchStore {
    * the removal needs no claim. `claimed`: a stopped session past its TTL, or
    * a paused one past its TTL with a checkpoint its resume would restore, or
    * an active one no worker served for `detachedTtlMs` whose checkpoint
-   * covers its last turn and never failed a restore;
+   * covers its last turn and was not refused by a restore;
    * resume, an answer that would resume it and a parked turn's interrupt
    * refuse until `finishWorkspaceReclaim` settles the claim. Anything else —
    * resumed since, stopped or paused too recently, no restorable checkpoint,

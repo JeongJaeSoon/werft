@@ -87,6 +87,7 @@ import {
   carryUnrestorableManifests,
   claimedSessionOf,
   describeMismatches,
+  LEAVE_TO_PURGE_SQL,
   legacyConfigKey,
   manifestBindingProblem,
   parseImageRuntime,
@@ -95,7 +96,6 @@ import {
   planProblems,
   planRepin,
   planRuntime,
-  RESTORED_CLEANUPS_SQL,
   recordRepinned,
   refsOf,
   restoreClaims,
@@ -2308,14 +2308,18 @@ describe("a backup that overlaps the session purge, restored", () => {
           await client.exec(
             "INSERT INTO session_cleanup_sweep (last_run_at) VALUES (now() - interval '3 days')",
           );
-          await client.query(RESTORED_CLEANUPS_SQL);
+          await client.query(LEAVE_TO_PURGE_SQL);
           expect(
             (
               await client.query<{ session_id: string; state: string }>(
-                "SELECT session_id, state FROM session_cleanups",
+                "SELECT session_id, state FROM session_cleanups ORDER BY state",
               )
             ).rows,
-          ).toEqual([{ session_id: w.due.row.sessionId, state: "purging" }]);
+            // One within its seven days stays booked: the API counts them anew.
+          ).toEqual([
+            { session_id: w.kept.row.sessionId, state: "deleted" },
+            { session_id: w.due.row.sessionId, state: "purging" },
+          ]);
 
           const db = drizzle(client, { schema });
           const bucket = bucketServer();

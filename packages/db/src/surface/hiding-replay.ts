@@ -17,18 +17,16 @@ import {
   type HiddenRow,
   hiddenById,
   hideAlso,
-  leaveHidden,
   lockedHidden,
   lockPlace,
   ofPlace,
-  partiesOf,
   readHidden,
   sameKind,
   splitCopies,
-  unhide,
   withdraw,
 } from "./conversation-hiding.ts";
-import type { HidingPlace } from "./hiding-places.ts";
+import { leaveHidden, unhide } from "./hidden-back.ts";
+import { type HidingPlace, partiesOf } from "./hiding-places.ts";
 
 // What the records of hidden conversations do again in a restored database.
 
@@ -40,8 +38,8 @@ export type WithdrawalUnkept =
 
 /**
  * Hides again, in a restored database, what an owner had hidden: by no one,
- * as its record names no one. A booked deletion is booked again, for the
- * release that follows to let it go. False when it was already.
+ * as its record names no one. A booked deletion is booked again, and what
+ * follows counts its days anew. False when it was already.
  */
 export function hideConversationAgain(
   db: Database,

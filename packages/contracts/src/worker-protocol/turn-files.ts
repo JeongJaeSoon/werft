@@ -28,6 +28,18 @@ export const turnFileSchema = z.object({
 });
 export type TurnFile = z.infer<typeof turnFileSchema>;
 
+/** What a turn's input says of files. */
+export const turnInputFilesFields = {
+  // The files attached to the session's messages so far, this turn's
+  // marked. A worker older than the field drops it, and the turn runs
+  // with the names its message says alone.
+  files: z.array(turnFileSchema).min(1).optional(),
+  // The digests of what was in files the session was handed from threads
+  // deleted since: the worker takes each copy still the same out of the
+  // workspace. A worker older than the field drops it.
+  erased_files: z.array(sha256HexSchema).min(1).optional(),
+};
+
 /**
  * One file a turn's input named, to be read from the session's objects; with
  * `open`, one of the session's thread its agent opens, the session's from the

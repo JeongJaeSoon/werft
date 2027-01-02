@@ -125,7 +125,10 @@ function faultOf(former: FormerPolicy) {
 }
 
 /** Nothing is judged by these any more, so a rule on one decides nothing. */
-const RETIRED_ACTIONS = new Set<unknown>(["conversation.hide_request"]);
+const RETIRED_ACTIONS = new Set<unknown>([
+  "conversation.hide_request",
+  "session.cleanup_restore",
+]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

@@ -80,10 +80,10 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 
 DB를 복원한 뒤 서비스를 띄우기 전에 한 번 실행한다. 스냅샷이나 시점 복원으로 되돌린 DB에서도 날을 처음부터 다시 센다.
 
-- [안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)가 알림부터 다시 시작한다. 정리가 숨긴 세션은 다시 보인다.
-- 백업 파일로 복원했을 때와 같이 예약한 대화 삭제가 모두 풀리고, 대화는 삭제를 누르기 전으로 돌아간다. 프라이머리 오너에게 알린다.
+- 삭제 예정인 대화와 세션이 모두 그날부터 `7`일을 새로 센다. 프라이머리 오너에게 알린다.
+- 백업 파일로 복원했을 때와 같다. 백업 뒤에 취소한 삭제는 다시 삭제 예정으로 보이니, **숨긴 대화**에서 다시 취소한다.
 
-`--dry-run`은 무엇을 몇 개 다시 세는지만 보여 준다. 확인한 뒤 빼고 실행한다. 두 번 실행해도 된다. 다만 그 사이에 새로 예약한 삭제도 풀린다.
+`--dry-run`은 무엇을 몇 개 다시 세는지만 보여 준다. 확인한 뒤 빼고 실행한다. 두 번 실행해도 된다. 실행할 때마다 `7`일을 새로 센다.
 
 ```bash
 # Count first, then run it again without --dry-run
@@ -103,7 +103,7 @@ kubectl -n werft logs job/restart-cleanup-days
 kubectl -n werft delete job restart-cleanup-days
 ```
 
-`sessions_told`는 정리가 알린 세션, `sessions_hidden`은 정리가 숨긴 세션, `booked_deletions`는 예약한 대화 삭제의 수다. 종료 코드가 `0`이 아니면 서비스를 띄우지 말고 오류를 먼저 푼다.
+`unused_sessions`는 쓰지 않아 삭제 예정인 세션, `booked_deletions`는 삭제 예정인 대화의 수다. 종료 코드가 `0`이 아니면 서비스를 띄우지 말고 오류를 먼저 푼다.
 
 ### 감사 기록의 사본
 
