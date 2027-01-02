@@ -11,6 +11,9 @@ import * as schema from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { activatedRelease, makeFixtureRelease } from "../testing/spec-pins.ts";
 import {
   budgetUsageOf,
   markBudgetUnknownIn,
@@ -18,7 +21,11 @@ import {
   saveBudgetLimit,
   settleBudgetIn,
 } from "./budget-accounts.ts";
-import { standingAgentBudgetAlerts } from "./budget-alerts.ts";
+import {
+  agentBudgetAlertsOf,
+  endPassedBudgetStops,
+  standingAgentBudgetAlerts,
+} from "./budget-alerts.ts";
 
 let client: PGlite;
 let db: Database;
@@ -360,5 +367,142 @@ describe("the lines a reserve of an agent's account keeps", () => {
     await reserve(4);
     await reserve(4);
     expect(woken).toEqual(["outbox"]);
+  });
+});
+
+describe("the stops a turn's call has fitted in again since", () => {
+  /** An agent at 80% of its budget, stopped short: a turn's call costs more than is left. */
+  async function stoppedAgent(workspaceId: string): Promise<string> {
+    const agentId = randomUUID();
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      slug: `a-${agentId}`,
+      name: "agent",
+      managingTeamId: await fixtureTeam(db, workspaceId),
+    });
+    await makeFixtureRelease(db, {
+      workspaceId,
+      agentId,
+      model: "claude-opus-5-6",
+    });
+    const owner = { kind: "agent" as const, agentId };
+    await saveBudgetLimit(db, workspaceId, owner, { costUsd: 2 });
+    const reserveOf = (callId: string, costUsd: number) =>
+      reserveBudgetIn(db, {
+        callId,
+        workspaceId,
+        choice: { rootKind: "user", owner },
+        reserve: { costUsd, tokens: 0 },
+        unmetered: false,
+      });
+    const callId = randomUUID();
+    await reserveOf(callId, 1.8);
+    await settleBudgetIn(db, {
+      callId,
+      actual: { costUsd: 1.8, tokens: 0 },
+    });
+    expect(await reserveOf(randomUUID(), 1)).toMatchObject({
+      outcome: "refused",
+      limitBy: { reason: "reserve" },
+    });
+    return agentId;
+  }
+
+  /** The agents run on a model whose turn's call fits in what is left. */
+  async function runCheaper(...agentIds: string[]) {
+    const model = "claude-haiku-5-5";
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT active_release_id AS id FROM agents WHERE id = ANY($1::uuid[])",
+      [agentIds],
+    );
+    for (const { id } of rows) {
+      await activatedRelease(
+        db,
+        id,
+        { model },
+        { runtimeConfigSnapshot: { model } },
+      );
+    }
+  }
+
+  /** The lines kept of the agent, as `said` has them. */
+  const keptOf = async (agentId: string) =>
+    (
+      await client.query<{ said: string }>(
+        `SELECT al.line || CASE WHEN al.short THEN ' short' ELSE '' END AS said
+         FROM agent_budget_alerts al
+         JOIN budget_accounts ac ON ac.id = al.account_id
+         WHERE ac.owner_id = $1 ORDER BY al.line`,
+        [agentId],
+      )
+    ).rows.map((row) => row.said);
+
+  test("only they end, of several agents in two workspaces: the other stops stand, and every agent keeps its 80", async () => {
+    const other = randomUUID();
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
+      [other, `ws-${other}`],
+    );
+    const going = await stoppedAgent(workspaceId);
+    const stopped = await stoppedAgent(workspaceId);
+    const otherGoing = await stoppedAgent(other);
+    const otherStopped = await stoppedAgent(other);
+    const shown = async (workspaceId: string) =>
+      new Map(
+        (await agentBudgetAlertsOf(db, workspaceId)).map((row) => [
+          row.agentId,
+          `${row.line}${row.short ? " short" : ""}`,
+        ]),
+      );
+    expect(await shown(workspaceId)).toEqual(
+      new Map([
+        [going, "100 short"],
+        [stopped, "100 short"],
+      ]),
+    );
+
+    await runCheaper(going, otherGoing);
+    // Read the same before the rows of the stops that are over go and after.
+    const reads = async () => {
+      expect(await shown(workspaceId)).toEqual(
+        new Map([
+          [going, "80"],
+          [stopped, "100 short"],
+        ]),
+      );
+      expect(await shown(other)).toEqual(
+        new Map([
+          [otherGoing, "80"],
+          [otherStopped, "100 short"],
+        ]),
+      );
+    };
+    await reads();
+    await endPassedBudgetStops(db);
+    expect(await keptOf(going)).toEqual(["80"]);
+    expect(await keptOf(otherGoing)).toEqual(["80"]);
+    expect(await keptOf(stopped)).toEqual(["80", "100 short"]);
+    expect(await keptOf(otherStopped)).toEqual(["80", "100 short"]);
+    await reads();
+  });
+
+  test("a stop that became one of the whole budget meanwhile is kept, and so is an 80 an older image kept as short", async () => {
+    const agentId = await stoppedAgent(workspaceId);
+    await client.query(
+      "UPDATE agent_budget_alerts SET short = true WHERE line = 80",
+    );
+    await runCheaper(agentId);
+    const spentMeanwhile: Database = Object.assign(Object.create(db), {
+      execute: async (query: Parameters<Database["execute"]>[0]) => {
+        const result = await db.execute(query);
+        await client.query(
+          "UPDATE agent_budget_alerts SET short = false WHERE line = 100",
+        );
+        return result;
+      },
+    });
+    await endPassedBudgetStops(spentMeanwhile);
+    expect(await keptOf(agentId)).toEqual(["80 short", "100"]);
   });
 });
