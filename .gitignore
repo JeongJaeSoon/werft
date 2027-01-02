@@ -12,6 +12,7 @@ backups/
 .scratch/
 package-advisories-v1.gz
 tool-versions-v1.gz
+fetched-files-v1.gz
 # Made from the API's definitions: scripts/generate-api.ts
 /docs/openapi.json
 /packages/client/src/schema.gen.ts
