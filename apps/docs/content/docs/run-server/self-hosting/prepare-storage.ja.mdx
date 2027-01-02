@@ -158,7 +158,7 @@ kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 
 | 出力 | すること |
 | --- | --- |
-| `recovery_required <セッション ID>` | [復旧の決定](/sessions/lifecycle#recovery-decision)で `start_fresh` か `close` を送ります。もう一度開くことはできません。`abandon or confirm it` で拒否されたら、そのターンを `abandon` してから `start_fresh` を送ります |
+| `recovery_required <セッション ID>` | [復旧の決定](/sessions/lifecycle#recovery-decision)で `start_fresh` か `close` を送ります。もう一度開くことはできません。`abandon or confirm it` で拒否されたら、そのターンを `abandon` してから `start_fresh` を送ります。`start_fresh` が `The previous execution has not been confirmed gone; decide once its termination is observed` で拒否されたら、少し待って同じリクエストをもう一度送ります |
 | `unchanged <セッション ID>` | ありません |
 | `Nothing was changed` | この設置の bucket の名前なら、`--bucket` に書いてもう一度実行します。違えば `S3_BUCKET` を直します |
 | `The checkpoint bucket is …, not …` | 書いた名前が設定の bucket と違うため、何も変えていません。どちらが正しいかを確かめます |
