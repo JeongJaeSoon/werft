@@ -698,11 +698,13 @@ if [ -n "$FROM_RELEASE" ]; then
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
   # A session nobody used for long, out of sight and to be deleted in five days.
+  # The setting is on, or its booking is let go, and by more days than s_old has.
+  console PATCH /v1/installation-config '{"session_cleanup_after_days":50}' >/dev/null
   s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
   wait_turn "$s_unused" 1
   pause_session "$s_unused"
   turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
-    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 50, now() - interval '60 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
     FROM sessions WHERE id = '${s_unused}';
     INSERT INTO hidden_conversations (id, workspace_id, only_session_id, state, reason, hider_saw, hidden_at, deletion_hid)
     SELECT gen_random_uuid(), workspace_id, id, 'delete_scheduled', 'other', false, now() - interval '2 days', true
