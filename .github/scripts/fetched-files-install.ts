@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { $ } from "bun";
-import type { Plan, Seen } from "./fetched-files.ts";
+import { isPackage, type Plan, type Seen } from "./fetched-files.ts";
 import type { Note } from "./fetched-files-proxy.ts";
 import { atMost, sleep } from "./tool-versions.ts";
 
@@ -55,12 +55,55 @@ export function saidOf(
   return given || alone ? "other" : undefined;
 }
 
-const nameOf = (url: string) =>
-  decodeURIComponent(new URL(url).pathname.split("/").at(-1) ?? "");
+function nameOf(url: string): string {
+  const name = new URL(url).pathname.split("/").at(-1) ?? "";
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+type Locked = {
+  name?: string;
+  version?: string;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
+};
+
+/** The packages a lock file installs on a platform, as `name@version`. */
+export function packagesIn(
+  lock: { packages: Record<string, Locked> },
+  arch: string,
+): string[] {
+  const suits = (named: string[] | undefined, own: string) =>
+    named === undefined ||
+    named.includes(own) ||
+    (named.some((one) => one.startsWith("!")) && !named.includes(`!${own}`));
+  const all = Object.entries(lock.packages).flatMap(([folder, one]) =>
+    folder !== "" &&
+    suits(one.os, "linux") &&
+    suits(one.cpu, arch) &&
+    suits(one.libc, "glibc")
+      ? [`${one.name ?? folder.split("node_modules/").at(-1)}@${one.version}`]
+      : [],
+  );
+  const odd = all.find((one) => !isPackage(one));
+  if (odd !== undefined) throw new Error(`not a package: ${odd}`);
+  return [...new Set(all)];
+}
+
+/** Runs in the container: $1 is the package. Nothing of a package runs. */
+const LOCK = `
+cd /workspace && npm init -y >/dev/null || exit 1
+npm install "$1" --package-lock-only --ignore-scripts --no-audit --no-fund >&2 || exit 1
+head -c 16000000 package-lock.json
+`;
 
 /** Runs in the container: $1 is the package, $2 the command after it. */
 const INSTALL = `
-cd /workspace && npm init -y >/dev/null || exit 1
+cd /workspace || exit 1
 npm install "$1" --ignore-scripts=false --foreground-scripts --no-audit --no-fund || exit 1
 [ -z "$2" ] || sh -c "$2"
 `;
@@ -70,14 +113,14 @@ async function install(
   from: string,
   command: string,
   { image, ca }: { image: string; ca: string },
-): Promise<Pick<Seen, "files"> & { ok: boolean; log: string }> {
+): Promise<Pick<Seen, "files"> & { ok: boolean; with: string[]; log: string }> {
   const inside =
     `--user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory 3g --pids-limit 1024 --volume ${id}:/workspace`.split(
       " ",
     );
   try {
     await $`docker network create --internal ${id}`.quiet();
-    await $`docker create --name ${id}-proxy --volume ${resolve(import.meta.dir, "../..")}:/repo:ro --volume ${ca}:/ca:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-proxy.ts /ca 8080`.quiet();
+    await $`docker create --name ${id}-proxy --memory 1g --pids-limit 1024 --volume ${resolve(import.meta.dir, "../..")}:/repo:ro --volume ${ca}:/ca:ro --workdir /repo --entrypoint bun ${image} .github/scripts/fetched-files-proxy.ts /ca 8080`.quiet();
     await $`docker network connect --alias proxy ${id} ${id}-proxy`.quiet();
     await $`docker start ${id}-proxy`.quiet();
     for (let tried = 0; tried < 50; tried += 1) {
@@ -103,8 +146,24 @@ async function install(
       REQUESTS_CA_BUNDLE: "/ca.crt",
       npm_config_update_notifier: "false",
     }).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
+    const run = [
+      ...`docker run --rm --name ${id} --network ${id} --log-driver none`.split(
+        " ",
+      ),
+      ...inside,
+      ...`--volume ${ca}/ca.crt:/ca.crt:ro`.split(" "),
+      ...env,
+      ...`--entrypoint sh ${image} -c`.split(" "),
+    ];
+    // Read before any of them runs, which could write what it likes.
+    const lock =
+      await $`timeout --kill-after 10 120 ${run} ${LOCK} lock ${from}`.quiet();
+    const packages = packagesIn(
+      lock.json(),
+      process.arch === "arm64" ? "arm64" : "x64",
+    ).filter((one) => one !== from);
     const ran =
-      await $`timeout --kill-after 10 ${INSTALL_WITHIN} docker run --rm --name ${id} --network ${id} ${inside} --volume ${ca}/ca.crt:/ca.crt:ro ${env} --entrypoint sh ${image} -c ${INSTALL} install ${from} ${command} 2>&1`
+      await $`bash -c ${'set -o pipefail; "$@" 2>&1 | tail -c 2000'} run timeout --kill-after 10 ${INSTALL_WITHIN} ${run} ${INSTALL} install ${from} ${command}`
         .quiet()
         .nothrow();
     await $`docker rm --force ${id}`.quiet().nothrow();
@@ -132,7 +191,7 @@ async function install(
       ]);
       // In a container of its own: what the install left may not touch it.
       words =
-        await $`docker run --rm --network none ${inside}:ro --entrypoint sh ${image} -c ${'grep -rhIoE "$1" /workspace/node_modules | head -c 4000000'} words ${near.join("|")}`
+        await $`timeout --kill-after 10 120 docker run --rm --name ${id} --network none ${inside}:ro --entrypoint sh ${image} -c ${'grep -rhIoE "$1" /workspace/node_modules | head -c 4000000'} words ${near.join("|")}`
           .quiet()
           .nothrow()
           .text();
@@ -144,10 +203,9 @@ async function install(
     );
     return {
       ok: ran.exitCode === 0 && unanswered.length === 0,
+      with: packages,
       log: [
-        ran.exitCode === 0
-          ? ""
-          : `exit ${ran.exitCode}: ${ran.text().slice(-2_000)}`,
+        ran.exitCode === 0 ? "" : `exit ${ran.exitCode}: ${ran.text()}`,
         said.stderr.toString().slice(-2_000),
         ...unanswered.map(({ url, unanswered }) => `${url}: ${unanswered}`),
       ].join("\n"),
@@ -165,6 +223,17 @@ async function install(
     await $`docker network rm ${id}`.quiet().nothrow();
   }
 }
+
+/** Whatever it was, it is this install's alone, and counts as its failure. */
+export const failedInstall = (error: unknown) => ({
+  ok: false,
+  with: [],
+  files: [],
+  log: [
+    String(error),
+    String((error as { stderr?: unknown }).stderr ?? "").slice(-2_000),
+  ].join("\n"),
+});
 
 if (import.meta.main) {
   const { values } = parseArgs({
@@ -198,13 +267,16 @@ if (import.meta.main) {
     const from = `${name}@${version}`;
     started += 1;
     const begun = Date.now();
-    const { ok, log, files } = await install(
-      `fetched-files-${started}`,
-      from,
-      command ?? "",
-      { image, ca },
-    );
-    seen.installs.push({ from, ok });
+    const {
+      ok,
+      log,
+      files,
+      with: others,
+    } = await install(`fetched-files-${started}`, from, command ?? "", {
+      image,
+      ca,
+    }).catch(failedInstall);
+    seen.installs.push({ from, ok, with: others });
     seen.files.push(...files);
     if (files.length > 0) downloads.add(name);
     // A stranger's words: the runner is not to take them for its own commands.

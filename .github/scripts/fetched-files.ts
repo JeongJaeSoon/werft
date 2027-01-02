@@ -14,9 +14,10 @@
  *     --seen <folder> --advisories <file> [--previous <list>]
  *
  * writes the list anew. A line starts as `waiting` and is `listed` once the
- * same bytes came again a week later. Its hash never changes. What could not
- * be done is in `failed` of GITHUB_OUTPUT, and the rest is written all the
- * same.
+ * same bytes came again a week later. Its hash never changes. What an install
+ * says of a file counts for as long as none of its packages is known to be
+ * malicious. What could not be done is in `failed` of GITHUB_OUTPUT, and the
+ * rest is written all the same.
  */
 import { createHash } from "node:crypto";
 import { appendFile, readdir } from "node:fs/promises";
@@ -58,9 +59,25 @@ export const WAIT_MS = 7 * DAY_MS;
 const PUBLISHED_WITHIN_MS = 365 * DAY_MS;
 /** An install that keeps failing is given up after this many runs. */
 const TRIES = 3;
+/** The packages are picked by then, or without those not read yet. */
+const PICKED_WITHIN_MS = 20 * 60_000;
 /** What is not downloaded again by then waits for the next run. */
 const AGAIN_WITHIN_MS = 40 * 60_000;
+const ONE_WITHIN_MS = 5 * 60_000;
+const AGAIN_AT_ONCE = 8;
+/** Of those, how many from one host. */
+const OF_A_HOST = 4;
 const MAX_LIST_BYTES = 16 * 1024 * 1024;
+const MAX_SEEN_BYTES = 256 * 1024 * 1024;
+/**
+ * Nothing is added to a list this long. The rest is for what its lines still
+ * become.
+ */
+export const FULL_CHARS = 12 * 1024 * 1024;
+/** What the installs of one package may add to the list, over all its time. */
+export const OF_A_PACKAGE = { files: 5_000, chars: 2 * 1024 * 1024 };
+/** About what each takes, beside the names and the address in it. */
+const CHARS = { line: 220, evidence: 35, install: 5, place: 7, tried: 40 };
 
 const FORMAT = 1;
 const STATES = [
@@ -69,29 +86,47 @@ const STATES = [
   "listed",
   /** Other bytes came from the address before it was listed. */
   "changed",
-  /** The maker's own checksum is of other bytes. */
+  /** The checksum in the one package that downloads it is of other bytes. */
   "disowned",
-  /** Every package it came from is known to be malicious. */
+  /** The same, in some of the packages that download it. */
+  "disputed",
+  /** A malicious package was in every install it came from. */
   "withdrawn",
 ] as const;
 
 export type FetchedFile = {
   sha256: string;
   bytes: number;
-  /** When it was written down. */
+  /** When it was written down, or came back after it was withdrawn. */
   at: string;
   state: (typeof STATES)[number];
   /** When it became what `state` says. */
   since: string;
-  /** Its maker publishes this hash, in the package or beside the file. */
-  vouched: boolean;
-  /** The packages that asked for it, as `name@version`. */
-  from: string[];
+  /** How often it could not be downloaded again. */
+  missed?: number;
+  /** The installs it came from, by their place in the list. */
+  from: Evidence[];
+};
+
+export type Evidence = {
+  install: number;
+  /**
+   * What the checksum in the package, or beside the file, says of it. Words of
+   * an install, for people to read: nothing is listed because of them.
+   */
+  maker?: "same" | "other";
 };
 
 export type FetchedFileList = {
   generated_at: string;
   files: Record<string, FetchedFile>;
+  /** The packages of the installs, as `name@version`. */
+  packages: string[];
+  /**
+   * The installs that downloaded a file, each as its packages by their place:
+   * the one that was asked for, then those that came with it.
+   */
+  installs: number[][];
   /** Installs so far: 0 for one that went well, else how many failed. */
   tried: Record<string, Partial<Record<ToolPlatform, number>>>;
 };
@@ -99,7 +134,8 @@ export type FetchedFileList = {
 /** What one runner's installs asked for. */
 export type Seen = {
   platform: ToolPlatform;
-  installs: { from: string; ok: boolean }[];
+  /** `with` are the packages that came with it. */
+  installs: { from: string; ok: boolean; with: string[] }[];
   files: {
     url: string;
     sha256: string;
@@ -121,10 +157,13 @@ export type Ask = {
 };
 export type Plan = {
   installs: Record<ToolPlatform, Ask[]>;
-  again: { url: string; sha256: string }[];
+  /** What came of the week-old files; null for one that could not be had. */
+  again: { url: string; got: Bytes | null }[];
 };
+export type Bytes = { sha256: string; bytes: number };
 
-const NAME = /^(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/;
+// The oldest packages have capital letters.
+const NAME = /^(?:@[\w~][\w.~-]*\/)?[\w~][\w.~-]*$/;
 const VERSION = /^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const HOST = /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/;
@@ -139,8 +178,9 @@ const isDate = (value: unknown) =>
 const nameOf = (from: string) => from.slice(0, from.lastIndexOf("@"));
 const versionOf = (from: string) => from.slice(from.lastIndexOf("@") + 1);
 
-const isPackage = (value: unknown) =>
+export const isPackage = (value: unknown): value is string =>
   typeof value === "string" &&
+  value.length <= 300 &&
   NAME.test(nameOf(value)) &&
   VERSION.test(versionOf(value));
 
@@ -162,6 +202,14 @@ const isHashed = (value: Record<string, unknown>) =>
   Number.isSafeInteger(value.bytes) &&
   (value.bytes as number) > 0;
 
+const isMaker = (value: unknown) =>
+  [undefined, "same", "other"].includes(value as string | undefined);
+
+const isPlaceIn = (list: unknown, value: unknown) =>
+  Number.isSafeInteger(value) &&
+  (value as number) >= 0 &&
+  (value as number) < (list as unknown[]).length;
+
 /** What a runner says it saw, without the lines that are not what they have to be. */
 export function readSeen(value: unknown): { seen: Seen[]; refused: number } {
   if (
@@ -174,7 +222,11 @@ export function readSeen(value: unknown): { seen: Seen[]; refused: number } {
   }
   const installs = value.installs.filter(
     (one) =>
-      isRecord(one) && isPackage(one.from) && typeof one.ok === "boolean",
+      isRecord(one) &&
+      isPackage(one.from) &&
+      typeof one.ok === "boolean" &&
+      Array.isArray(one.with) &&
+      one.with.every(isPackage),
   );
   const files = value.files.filter(
     (one) =>
@@ -182,7 +234,7 @@ export function readSeen(value: unknown): { seen: Seen[]; refused: number } {
       isFileUrl(one.url) &&
       isHashed(one) &&
       isPackage(one.from) &&
-      [undefined, "same", "other"].includes(one.maker as string | undefined),
+      isMaker(one.maker),
   );
   const given = value.installs.length + value.files.length;
   return {
@@ -194,6 +246,8 @@ export function readSeen(value: unknown): { seen: Seen[]; refused: number } {
 export const NO_LIST: FetchedFileList = {
   generated_at: new Date(0).toISOString(),
   files: {},
+  packages: [],
+  installs: [],
   tried: {},
 };
 
@@ -210,7 +264,16 @@ export function unpackFetchedFiles(packed: Uint8Array): FetchedFileList {
     value.format !== FORMAT ||
     !isDate(value.generated_at) ||
     !isRecord(value.files) ||
-    !isRecord(value.tried)
+    !isRecord(value.tried) ||
+    !Array.isArray(value.packages) ||
+    !value.packages.every(isPackage) ||
+    !Array.isArray(value.installs) ||
+    !value.installs.every(
+      (one) =>
+        Array.isArray(one) &&
+        one.length > 0 &&
+        one.every((place) => isPlaceIn(value.packages, place)),
+    )
   ) {
     throw new Error("not a list of fetched files");
   }
@@ -222,15 +285,20 @@ export function unpackFetchedFiles(packed: Uint8Array): FetchedFileList {
       !isDate(line.at) ||
       !isDate(line.since) ||
       !STATES.includes(line.state as FetchedFile["state"]) ||
-      typeof line.vouched !== "boolean" ||
+      !(line.missed === undefined || Number.isSafeInteger(line.missed)) ||
       !Array.isArray(line.from) ||
-      !line.from.every(isPackage)
+      !line.from.every(
+        (one) =>
+          isRecord(one) &&
+          isPlaceIn(value.installs, one.install) &&
+          isMaker(one.maker),
+      )
     ) {
       throw new Error(`not a line of the list: ${url}`);
     }
   }
-  const { generated_at, files, tried } = value;
-  return { generated_at, files, tried } as FetchedFileList;
+  const { generated_at, files, packages, installs, tried } = value;
+  return { generated_at, files, packages, installs, tried } as FetchedFileList;
 }
 
 export function packFetchedFiles(
@@ -248,6 +316,75 @@ export function packFetchedFiles(
 const isDue = ({ state, at }: FetchedFile, now: number) =>
   state === "waiting" && now - Date.parse(at) >= WAIT_MS;
 
+/** The package an install was asked for, as `name@version`. */
+const askedFor = ({ packages, installs }: FetchedFileList, install: number) =>
+  packages[installs[install]?.[0] ?? -1] as string;
+
+/** How much each package's installs have added, and room for more. */
+function roomIn(list: FetchedFileList, tell: (why: string) => void) {
+  let size = JSON.stringify(list).length;
+  const taken = new Map<string, { files: number; chars: number }>();
+  const add = (name: string, files: number, chars: number) => {
+    const own = taken.get(name) ?? { files: 0, chars: 0 };
+    taken.set(name, { files: own.files + files, chars: own.chars + chars });
+  };
+  const ofInstall = (places: readonly unknown[], names: readonly string[]) =>
+    CHARS.install +
+    places.length * CHARS.place +
+    names.reduce((sum, name) => sum + name.length + 3, 0);
+
+  // A name is on the account of the first install it came with.
+  const met = new Set<number>();
+  list.installs.forEach((places, install) => {
+    const names = places
+      .filter((place) => !met.has(place))
+      .map((place) => list.packages[place] as string);
+    for (const place of places) met.add(place);
+    add(nameOf(askedFor(list, install)), 0, ofInstall(places, names));
+  });
+  for (const [url, { from }] of Object.entries(list.files)) {
+    from.forEach(({ install }, order) => {
+      const line = order === 0 ? CHARS.line + url.length : 0;
+      add(nameOf(askedFor(list, install)), 1, CHARS.evidence + line);
+    });
+  }
+
+  const isFull = (chars: number) => {
+    if (size + chars <= FULL_CHARS) return false;
+    tell("the list is full");
+    return true;
+  };
+  return {
+    forTried(from: string): boolean {
+      const chars = CHARS.tried + from.length;
+      if (isFull(chars)) return false;
+      size += chars;
+      return true;
+    },
+    forFile(
+      name: string,
+      { url, install }: { url?: string; install?: [string[], string[]] },
+    ): boolean {
+      const chars =
+        CHARS.evidence +
+        (url === undefined ? 0 : CHARS.line + url.length) +
+        (install === undefined ? 0 : ofInstall(...install));
+      if (isFull(chars)) return false;
+      const own = taken.get(name) ?? { files: 0, chars: 0 };
+      if (
+        own.files >= OF_A_PACKAGE.files ||
+        own.chars + chars > OF_A_PACKAGE.chars
+      ) {
+        tell(`${name} downloads more than the list takes of one package`);
+        return false;
+      }
+      add(name, 1, chars);
+      size += chars;
+      return true;
+    },
+  };
+}
+
 /**
  * The list with what was seen since. A hash that was written down stays,
  * whatever comes from its address later. `failed` says what a person should
@@ -262,85 +399,166 @@ export function settled(
     now: number;
   },
 ): { list: FetchedFileList; failed: string[] } {
-  const { files, tried } = structuredClone(held);
-  const failed: string[] = [];
+  const list = structuredClone(held);
+  const { files, packages, installs, tried } = list;
+  const failed = new Set<string>();
   const now = new Date(found.now).toISOString();
   const become = (line: FetchedFile, state: FetchedFile["state"]) => {
     line.state = state;
     line.since = now;
   };
   const differs = (url: string, line: FetchedFile) => {
-    if (line.state !== "waiting" && line.state !== "listed") return;
-    failed.push(`${url} is not what it was written down as`);
-    if (line.state === "waiting") become(line, "changed");
+    if (line.state === "changed" || line.state === "withdrawn") return;
+    failed.add(`${url} is not what it was written down as`);
+    if (line.state !== "listed") become(line, "changed");
+  };
+  const isMalicious = (one: string) =>
+    found.advisories.malicious("npm", nameOf(one), versionOf(one)) !== null;
+
+  const room = roomIn(list, (why) => failed.add(why));
+  const places = new Map(packages.map((one, place) => [one, place]));
+  const known = new Map(installs.map((one, install) => [one.join(), install]));
+  const placeOf = (one: string) => {
+    const place = places.get(one) ?? packages.push(one) - 1;
+    places.set(one, place);
+    return place;
   };
 
-  for (const { platform, installs, files: fetched } of found.seen) {
+  for (const { platform, installs: ran, files: fetched } of found.seen) {
     const asked = new Set(
       found.plan.installs[platform].flatMap(({ name, versions }) =>
         versions.map((version) => `${name}@${version}`),
       ),
     );
-    for (const { from, ok } of installs) {
-      if (!asked.has(from)) continue;
-      const before = tried[from]?.[platform] ?? 0;
-      tried[from] = { ...tried[from], [platform]: ok ? 0 : before + 1 };
-    }
+    const packagesOf = new Map(
+      ran
+        .filter(({ from }) => asked.has(from))
+        .map((one) => [
+          one.from,
+          [one.from, ...new Set([...one.with].sort())].filter(
+            (name, order) => order === 0 || name !== one.from,
+          ),
+        ]),
+    );
+    const unwell = new Set(
+      [...packagesOf].flatMap(([from, all]) =>
+        all.some(isMalicious) ? [from] : [],
+      ),
+    );
     for (const { url, sha256, bytes, from, maker } of fetched) {
-      if (!asked.has(from)) continue;
-      const line = files[url] ?? {
-        sha256,
-        bytes,
-        at: now,
-        state: "waiting",
-        since: now,
-        vouched: false,
-        from: [],
-      };
-      files[url] = line;
-      if (line.sha256 !== sha256) {
-        differs(url, line);
+      const all = packagesOf.get(from);
+      if (all === undefined) continue;
+      const line = files[url];
+      if (line !== undefined && line.sha256 !== sha256) {
+        if (!unwell.has(from)) differs(url, line);
         continue;
       }
-      if (!line.from.includes(from)) line.from.push(from);
-      if (maker === "same") line.vouched = true;
-      if (maker === "other" && line.state === "waiting") {
-        failed.push(`${url} is not what its maker's checksum says`);
-        become(line, "disowned");
+      const fresh = all.filter((one) => !places.has(one));
+      const at =
+        fresh.length > 0 ? undefined : known.get(all.map(placeOf).join());
+      let evidence = line?.from.find(({ install }) => install === at);
+      if (evidence === undefined) {
+        const fits = room.forFile(nameOf(from), {
+          ...(line === undefined ? { url } : {}),
+          ...(at === undefined ? { install: [all, fresh] } : {}),
+        });
+        if (!fits) {
+          unwell.add(from);
+          continue;
+        }
+        const own = all.map(placeOf);
+        const install = at ?? installs.push(own) - 1;
+        known.set(own.join(), install);
+        evidence = { install };
+        if (line !== undefined) line.from.push(evidence);
+        else {
+          files[url] = {
+            sha256,
+            bytes,
+            at: now,
+            state: "waiting",
+            since: now,
+            from: [evidence],
+          };
+        }
+      }
+      if (maker !== undefined && evidence.maker !== "other") {
+        evidence.maker = maker;
+        if (maker === "other" && line?.state === "listed") {
+          failed.add(`${url} is not what a checksum in ${from} says`);
+        }
       }
     }
-  }
-
-  for (const { url, sha256 } of found.plan.again) {
-    const line = files[url];
-    if (line === undefined || !isDue(line, found.now)) continue;
-    if (line.sha256 === sha256) become(line, "listed");
-    else differs(url, line);
-  }
-
-  const isMalicious = (from: string) =>
-    found.advisories.malicious("npm", nameOf(from), versionOf(from)) !== null;
-  for (const line of Object.values(files)) {
-    if (line.state !== "withdrawn" && line.from.every(isMalicious)) {
-      become(line, "withdrawn");
+    for (const { from, ok } of ran) {
+      if (!asked.has(from)) continue;
+      const before = tried[from]?.[platform];
+      if (before === undefined && !room.forTried(from)) continue;
+      const count = ok && !unwell.has(from) ? 0 : (before ?? 0) + 1;
+      tried[from] = { ...tried[from], [platform]: count };
     }
   }
 
-  const same =
-    JSON.stringify([held.files, held.tried]) === JSON.stringify([files, tried]);
+  const sound = installs.map(
+    (one) => !one.some((place) => isMalicious(packages[place] as string)),
+  );
+  for (const [url, line] of Object.entries(files)) {
+    if (line.state === "changed") continue;
+    const from = line.from.filter(({ install }) => sound[install]);
+    if (from.length === 0) {
+      if (line.state === "withdrawn") continue;
+      become(line, "withdrawn");
+      // What is not malicious itself may come without the one that is.
+      for (const { install } of line.from) {
+        const one = askedFor(list, install);
+        if (!isMalicious(one)) delete tried[one];
+      }
+      continue;
+    }
+    if (line.state === "listed") continue;
+    const names = new Set(
+      from.map(({ install }) => nameOf(askedFor(list, install))),
+    );
+    const state = !from.some(({ maker }) => maker === "other")
+      ? "waiting"
+      : names.size === 1
+        ? "disowned"
+        : "disputed";
+    if (state === line.state) continue;
+    if (line.state === "withdrawn") line.at = now;
+    become(line, state);
+    if (state !== "waiting") {
+      failed.add(`${url} is not what its maker's checksum says`);
+    }
+  }
+
+  for (const { url, got } of found.plan.again) {
+    const line = files[url];
+    if (line === undefined || !isDue(line, found.now)) continue;
+    if (got === null) line.missed = (line.missed ?? 0) + 1;
+    else if (got.sha256 !== line.sha256) differs(url, line);
+    else {
+      if (got.bytes !== line.bytes) {
+        failed.add(`${url} is ${got.bytes} bytes, not ${line.bytes}`);
+        line.bytes = got.bytes;
+      }
+      become(line, "listed");
+    }
+  }
+
   return {
     // Nothing new: the file stays as it was, and so does its branch.
-    list: same ? held : { generated_at: now, files, tried },
-    failed,
+    list: Bun.deepEquals(list, held) ? held : { ...list, generated_at: now },
+    failed: [...failed],
   };
 }
 
-/** When a registry that said "later" may be asked again, by anyone here. */
-let quietUntil = 0;
+/** When a host that said "later" may be asked again, by anyone here. */
+const quietUntil = new Map<string, number>();
 
 /**
  * An answer other than "later" (408, 425, 429) and the server's own failures
- * (5xx), which are asked again. One 429 holds every question back.
+ * (5xx), which are asked again. One 429 holds back every question to its
+ * host. Throws at `until`, or as soon as the host says it is later than that.
  */
 export async function asked(
   url: string,
@@ -348,17 +566,28 @@ export async function asked(
     headers = {},
     timeoutMs = 60_000,
     pauseMs = 1_000,
+    until = Date.now() + PICKED_WITHIN_MS,
   }: {
     headers?: Record<string, string>;
     timeoutMs?: number;
     pauseMs?: number;
+    until?: number;
   } = {},
 ): Promise<Response> {
+  const { host } = new URL(url);
+  let next = 0;
   for (let tried = 1; ; tried += 1) {
-    while (quietUntil > Date.now()) await sleep(quietUntil - Date.now());
+    for (;;) {
+      const at = Math.max(next, quietUntil.get(host) ?? 0);
+      if (Math.max(at, Date.now()) >= until) {
+        throw new Error(`no answer in time for ${url}`);
+      }
+      if (at <= Date.now()) break;
+      await sleep(at - Date.now());
+    }
     const response = await fetch(url, {
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(Math.min(timeoutMs, until - Date.now())),
     }).catch((error: unknown) => String(error));
     if (typeof response !== "string" && !isLater(response.status)) {
       return response;
@@ -370,10 +599,11 @@ export async function asked(
         ? 0
         : Number(response.headers.get("retry-after") ?? 0) * 1_000;
     const pause = told > 0 ? told : Math.min(pauseMs * 2 ** tried, 120_000);
+    next = Date.now() + pause;
     if (said === 429) {
       console.error(`${url} says later: ${pause / 1_000} s`);
-      quietUntil = Math.max(quietUntil, Date.now() + pause);
-    } else await sleep(pause);
+      quietUntil.set(host, Math.max(quietUntil.get(host) ?? 0, next));
+    }
   }
 }
 
@@ -384,16 +614,68 @@ export const isLater = (status: number) =>
 /** A file's bytes as they are, not as a server compresses them on the way. */
 export const AS_IT_IS = { "accept-encoding": "identity" };
 
-/** The SHA-256 an address gives now; null when it gives no file. */
-export async function sha256At(url: string): Promise<string | null> {
+/** What an address gives now; null when it gives no file. */
+export async function bytesAt(
+  url: string,
+  until = Date.now() + ONE_WITHIN_MS,
+): Promise<Bytes | null> {
   const response = await asked(url, {
     headers: AS_IT_IS,
-    timeoutMs: 10 * 60_000,
+    timeoutMs: ONE_WITHIN_MS,
+    until,
   });
   if (!response.ok || response.body === null) return null;
   const hash = createHash("sha256");
-  for await (const piece of response.body) hash.update(piece);
-  return hash.digest("hex");
+  let bytes = 0;
+  for await (const piece of response.body) {
+    hash.update(piece);
+    bytes += piece.byteLength;
+  }
+  return { sha256: hash.digest("hex"), bytes };
+}
+
+/** The week-old files of a list, those that could not be had before last. */
+export const dueIn = ({ files }: FetchedFileList, now: number): string[] =>
+  Object.entries(files)
+    .filter(([, line]) => isDue(line, now))
+    .sort(
+      ([, a], [, b]) =>
+        (a.missed ?? 0) - (b.missed ?? 0) ||
+        Date.parse(a.at) - Date.parse(b.at),
+    )
+    .map(([url]) => url);
+
+/** Downloads them again, in turn, until the time is over. */
+export async function again(
+  due: readonly string[],
+  { withinMs = AGAIN_WITHIN_MS, oneMs = ONE_WITHIN_MS } = {},
+): Promise<Plan["again"]> {
+  const until = Date.now() + withinMs;
+  const queue = [...due];
+  const busy = new Map<string, number>();
+  const came: Plan["again"] = [];
+  const next = () =>
+    queue.findIndex((url) => (busy.get(new URL(url).host) ?? 0) < OF_A_HOST);
+  await Promise.all(
+    Array.from({ length: AGAIN_AT_ONCE }, async () => {
+      // What is left when none is next is for those busy with its host.
+      for (let at = next(); at >= 0 && Date.now() < until; at = next()) {
+        const [url = ""] = queue.splice(at, 1);
+        const { host } = new URL(url);
+        busy.set(host, (busy.get(host) ?? 0) + 1);
+        const got = await bytesAt(
+          url,
+          Math.min(until, Date.now() + oneMs),
+        ).catch((error: unknown) => {
+          console.error(`${url}: ${error}`);
+          return null;
+        });
+        came.push({ url, got });
+        busy.set(host, (busy.get(host) ?? 0) - 1);
+      }
+    }),
+  );
+  return came;
 }
 
 export type Manifest = {
@@ -446,8 +728,8 @@ export function askOf(
   };
   const downloads =
     name in COMMANDS ||
-    Object.values(held.files).some(({ from }) =>
-      from.some((one) => nameOf(one) === name),
+    held.installs.some(
+      (_, install) => nameOf(askedFor(held, install)) === name,
     );
   const command = COMMANDS[name];
   const asks = downloads || left(versions[0]) ? versions.filter(left) : [];
@@ -465,12 +747,12 @@ const addressOf = (name: string) =>
   `${REGISTRY}/${name.replaceAll("/", "%2f")}`;
 
 /** The names of the most used packages, as `npm-high-impact` orders them. */
-async function mostUsed(): Promise<string[]> {
+async function mostUsed(until: number): Promise<string[]> {
   const about = (await (
-    await asked(`${REGISTRY}/npm-high-impact/latest`)
+    await asked(`${REGISTRY}/npm-high-impact/latest`, { until })
   ).json()) as { dist: { tarball: string } };
   const archive = new Bun.Archive(
-    await (await asked(about.dist.tarball)).bytes(),
+    await (await asked(about.dist.tarball, { until })).bytes(),
   );
   const top = await (await archive.files()).get("package/lib/top.js")?.text();
   // Read as text: nothing of a package runs here.
@@ -483,28 +765,34 @@ async function mostUsed(): Promise<string[]> {
   return names.slice(0, MOST_USED);
 }
 
-async function pick(
+export async function pick(
   held: FetchedFileList,
-  advisories: AdvisoryList,
+  advisories: Pick<AdvisoryList, "malicious">,
   newestOnly: boolean,
 ): Promise<{ plan: Plan; failed: string[] }> {
   const failed: string[] = [];
   const installs: Plan["installs"] = { "linux-x64": [], "linux-arm64": [] };
   const chosen: string[] = [];
   const unread: string[] = [];
-  const names = new Set([...Object.keys(COMMANDS), ...(await mostUsed())]);
+  const until = Date.now() + PICKED_WITHIN_MS;
+  const used = await mostUsed(until).catch((error: unknown) => {
+    failed.push(`no list of the most used packages: ${error}`);
+    return [];
+  });
+  const names = new Set([...Object.keys(COMMANDS), ...used]);
   await atMost(24, [...names], async (name) => {
     try {
-      let response = await asked(`${COPIES}/${name}/package.json`);
+      let response = await asked(`${COPIES}/${name}/package.json`, { until });
       // It keeps no copy of the largest.
-      if (!response.ok) response = await asked(`${addressOf(name)}/latest`);
+      if (!response.ok)
+        response = await asked(`${addressOf(name)}/latest`, { until });
       // Unpublished since it was counted.
       if (response.status === 404) return;
       if (!response.ok) throw new Error(`${response.status} for ${name}`);
       const manifest = (await response.json()) as Manifest;
       if (!(name in COMMANDS) && !runsOnInstall(manifest)) return;
       const packument = (await (
-        await asked(addressOf(name))
+        await asked(addressOf(name), { until })
       ).json()) as Packument;
       // Every version of it was unpublished.
       if (packument.versions === undefined) return;
@@ -542,28 +830,20 @@ async function pick(
     ].join("\n"),
   );
 
-  const again: Plan["again"] = [];
-  const until = Date.now() + AGAIN_WITHIN_MS;
-  const due = Object.entries(held.files)
-    .filter(([, line]) => isDue(line, Date.now()))
-    .map(([url]) => url);
-  await atMost(8, due, async (url) => {
-    if (Date.now() > until) return;
-    try {
-      const sha256 = await sha256At(url);
-      if (sha256 !== null) again.push({ url, sha256 });
-    } catch (error) {
-      console.error(String(error));
-    }
-  });
-  console.log(`Downloaded again: ${again.length} of ${due.length} files due\n`);
-  return { plan: { installs, again }, failed };
+  const due = dueIn(held, Date.now());
+  const came = await again(due);
+  const had = came.filter(({ got }) => got !== null).length;
+  console.log(`Downloaded again: ${had} of ${due.length} files due\n`);
+  return { plan: { installs, again: came }, failed };
 }
 
-function described({ files, generated_at }: FetchedFileList): string {
+function described(list: FetchedFileList): string {
+  const { files, generated_at } = list;
   const packages = new Map<string, FetchedFile[]>();
   for (const line of Object.values(files)) {
-    for (const name of new Set(line.from.map(nameOf))) {
+    for (const name of new Set(
+      line.from.map(({ install }) => nameOf(askedFor(list, install))),
+    )) {
       packages.set(name, [...(packages.get(name) ?? []), line]);
     }
   }
@@ -572,7 +852,8 @@ function described({ files, generated_at }: FetchedFileList): string {
       name,
       lines.length,
       Math.round(lines.reduce((sum, { bytes }) => sum + bytes, 0) / 1e6),
-      lines.filter(({ vouched }) => vouched).length,
+      lines.filter(({ from }) => from.some(({ maker }) => maker === "same"))
+        .length,
       ...STATES.map(
         (state) => lines.filter((line) => line.state === state).length,
       ),
@@ -584,6 +865,8 @@ function described({ files, generated_at }: FetchedFileList): string {
     `| --- |${" --- |".repeat(3 + STATES.length)}`,
     ...[...packages].map(([name, lines]) => row(name, lines)).sort(),
     row("All", Object.values(files)),
+    "",
+    `${list.installs.length} installs of ${list.packages.length} packages, ${Math.round(JSON.stringify(list).length / 1_000)} KB`,
     "",
   ].join("\n");
 }
@@ -618,13 +901,14 @@ if (import.meta.main) {
     await Bun.write(out, JSON.stringify(picked.plan));
   } else if (positionals[0] === "settle" && plan && folder) {
     const given = await Promise.all(
-      (await readdir(folder)).map(async (name) =>
-        readSeen(
-          await Bun.file(join(folder, name))
-            .json()
-            .catch(() => null),
-        ),
-      ),
+      (await readdir(folder)).map(async (name) => {
+        const file = Bun.file(join(folder, name));
+        return readSeen(
+          file.size > MAX_SEEN_BYTES
+            ? null
+            : await file.json().catch(() => null),
+        );
+      }),
     );
     const refused = given.reduce((sum, one) => sum + one.refused, 0);
     const next = settled(held, {
@@ -637,6 +921,11 @@ if (import.meta.main) {
     if (refused > 0) failed.push(`${refused} lines had another shape`);
     await Bun.write(out, packFetchedFiles(next.list));
     console.log(described(next.list));
+    for (const [url, { state }] of Object.entries(next.list.files)) {
+      if (state === "disputed") {
+        console.error(`::warning::${url} waits: its checksums differ`);
+      }
+    }
   } else throw new Error("pick or settle");
 
   for (const one of failed) console.error(`::error::${one}`);

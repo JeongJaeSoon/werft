@@ -9,31 +9,41 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
 import {
+  again,
   asked,
   askOf,
+  bytesAt,
   COMMANDS,
+  dueIn,
   type FetchedFile,
   type FetchedFileList,
+  FULL_CHARS,
   NO_LIST,
+  OF_A_PACKAGE,
   type Plan,
   packFetchedFiles,
+  pick,
   readSeen,
   runsOnInstall,
   type Seen,
   settled,
-  sha256At,
   unpackFetchedFiles,
   versionsToTry,
   WAIT_MS,
 } from "./fetched-files.ts";
-import { saidOf } from "./fetched-files-install.ts";
-import { answer, listen, type Note } from "./fetched-files-proxy.ts";
+import { packagesIn, saidOf } from "./fetched-files-install.ts";
+import {
+  answer,
+  atMostNotes,
+  listen,
+  type Note,
+} from "./fetched-files-proxy.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -47,61 +57,79 @@ const DAY = 86_400_000;
 const URL_ = "https://cdn.example.com/engine/1.0.0/engine.zip";
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
+const ENGINE = "engine@1.0.0";
+const READER = "reader@1.0.0";
+
 const line = (more: Partial<FetchedFile> = {}): FetchedFile => ({
   sha256: hashOf("engine"),
   bytes: 6,
   at: ago(WAIT_MS),
   state: "waiting",
   since: ago(WAIT_MS),
-  vouched: false,
-  from: ["engine@1.0.0"],
+  from: [{ install: 0 }],
   ...more,
 });
-const list = (files: FetchedFileList["files"] = {}): FetchedFileList => ({
-  ...NO_LIST,
-  files,
-});
-const plan = (more: Partial<Plan> = {}): Plan => {
-  const asks = [
-    { name: "engine", downloads: true, versions: ["1.1.0", "1.0.0"] },
-  ];
+/** A list whose installs are each the packages named. */
+const list = (
+  files: FetchedFileList["files"] = {},
+  installs: string[][] = [[ENGINE]],
+): FetchedFileList => {
+  const packages = [...new Set(installs.flat())];
   return {
-    installs: { "linux-x64": asks, "linux-arm64": asks },
-    again: [],
-    ...more,
+    ...NO_LIST,
+    files,
+    packages,
+    installs: installs.map((all) => all.map((one) => packages.indexOf(one))),
   };
+};
+const plan = (again: Plan["again"] = []): Plan => {
+  const asks = ["engine", "reader"].map((name) => ({
+    name,
+    downloads: true,
+    versions: ["1.1.0", "1.0.0"],
+  }));
+  return { installs: { "linux-x64": asks, "linux-arm64": asks }, again };
 };
 const seen = (
   content: string,
-  more: Partial<Seen["files"][number]> = {},
-): Seen => ({
-  platform: "linux-x64",
-  installs: [{ from: "engine@1.0.0", ok: true }],
-  files: [
-    {
-      url: URL_,
-      sha256: hashOf(content),
-      bytes: content.length,
-      from: "engine@1.0.0",
-      ...more,
-    },
-  ],
-});
+  {
+    with: others = [],
+    ok = true,
+    ...more
+  }: Partial<Seen["files"][number]> & { with?: string[]; ok?: boolean } = {},
+): Seen => {
+  const from = more.from ?? ENGINE;
+  return {
+    platform: "linux-x64",
+    installs: [{ from, ok, with: others }],
+    files: [
+      {
+        url: URL_,
+        sha256: hashOf(content),
+        bytes: content.length,
+        from,
+        ...more,
+      },
+    ],
+  };
+};
 const settle = (
   held: FetchedFileList,
   found: {
     seen?: Seen[];
-    again?: string;
+    /** What comes from the address a week later; null for nothing. */
+    again?: string | null;
     malicious?: string[];
+    now?: number;
   },
-) =>
-  settled(held, {
-    plan: plan({
-      again:
-        found.again === undefined
-          ? []
-          : [{ url: URL_, sha256: hashOf(found.again) }],
-    }),
+) => {
+  const { again: came } = found;
+  const got =
+    typeof came === "string"
+      ? { sha256: hashOf(came), bytes: came.length }
+      : null;
+  return settled(held, {
+    plan: plan(came === undefined ? [] : [{ url: URL_, got }]),
     seen: found.seen ?? [],
     advisories: {
       malicious: (_, name, version) =>
@@ -109,15 +137,35 @@ const settle = (
           ? { id: "MAL-1", everyVersion: false }
           : null,
     },
-    now: NOW,
+    now: found.now ?? NOW,
   });
+};
 
 describe("a file an install downloaded", () => {
-  test("waits with its hash, its size and where it came from", () => {
-    const { list: next, failed } = settle(NO_LIST, { seen: [seen("engine")] });
-    expect(next.files[URL_]).toEqual(line({ at: ago(0), since: ago(0) }));
-    expect(next.tried).toEqual({ "engine@1.0.0": { "linux-x64": 0 } });
+  test("waits with its hash, its size and the packages it came with", () => {
+    const { list: next, failed } = settle(NO_LIST, {
+      seen: [seen("engine", { with: ["zip@2.0.0", "JSONStream@1.3.5"] })],
+    });
+    expect(next).toMatchObject({
+      files: { [URL_]: line({ at: ago(0), since: ago(0) }) },
+      packages: [ENGINE, "JSONStream@1.3.5", "zip@2.0.0"],
+      installs: [[0, 1, 2]],
+      tried: { [ENGINE]: { "linux-x64": 0 } },
+    });
     expect(failed).toEqual([]);
+  });
+
+  test("names an install of the same packages once", () => {
+    const first = settle(NO_LIST, { seen: [seen("engine")] }).list;
+    const arm = { ...seen("engine"), platform: "linux-arm64" as const };
+    expect(settle(first, { seen: [arm] }).list.installs).toEqual([[0]]);
+    const { list: next } = settle(first, {
+      seen: [
+        { ...arm, installs: [{ from: ENGINE, ok: true, with: [READER] }] },
+      ],
+    });
+    expect(next.installs).toEqual([[0], [0, 1]]);
+    expect(next.files[URL_]?.from).toEqual([{ install: 0 }, { install: 1 }]);
   });
 
   test("is listed when the same bytes come again a week later", () => {
@@ -127,9 +175,26 @@ describe("a file an install downloaded", () => {
     expect(next.files[URL_]).toEqual(line({ state: "listed", since: ago(0) }));
   });
 
+  test("[보안] is listed with the size counted then, and another is told", () => {
+    const { list: next, failed } = settle(
+      list({ [URL_]: line({ bytes: 1 }) }),
+      {
+        again: "engine",
+      },
+    );
+    expect(next.files[URL_]).toMatchObject({ state: "listed", bytes: 6 });
+    expect(failed).toEqual([`${URL_} is 6 bytes, not 1`]);
+  });
+
   test("is not listed before the week is over", () => {
     const held = list({ [URL_]: line({ at: ago(WAIT_MS - 1) }) });
     expect(settle(held, { again: "engine" }).list).toBe(held);
+  });
+
+  test("is not listed when it cannot be had a week later, and that is counted", () => {
+    const once = settle(list({ [URL_]: line() }), { again: null }).list;
+    expect(once.files[URL_]).toEqual(line({ missed: 1 }));
+    expect(settle(once, { again: null }).list.files[URL_]?.missed).toBe(2);
   });
 
   test("is not listed when other bytes come a week later, and that is told once", () => {
@@ -153,34 +218,246 @@ describe("a file an install downloaded", () => {
     expect(failed).toHaveLength(1);
   });
 
-  test("is vouched for by its maker's checksum, and not listed against it", () => {
-    const same = settle(NO_LIST, { seen: [seen("engine", { maker: "same" })] });
-    expect(same.list.files[URL_]).toMatchObject({
-      state: "waiting",
-      vouched: true,
+  test("[보안] is not taken from a package nobody asked to install", () => {
+    const stray = seen("engine", { from: "stranger@1.0.0" });
+    expect(settle(NO_LIST, { seen: [stray] }).list).toBe(NO_LIST);
+  });
+});
+
+describe("the maker's checksum", () => {
+  const disputed = list(
+    {
+      [URL_]: line({
+        state: "disputed",
+        from: [
+          { install: 0, maker: "same" },
+          { install: 1, maker: "other" },
+        ],
+      }),
+    },
+    [[ENGINE], [READER]],
+  );
+
+  test("of these bytes is written down, and lists nothing", () => {
+    const { list: next } = settle(NO_LIST, {
+      seen: [seen("engine", { maker: "same" })],
     });
-    const other = settle(list({ [URL_]: line() }), {
+    expect(next.files[URL_]).toMatchObject({
+      state: "waiting",
+      from: [{ install: 0, maker: "same" }],
+    });
+  });
+
+  test("of other bytes ends a file that one package downloads", () => {
+    const { list: next, failed } = settle(list({ [URL_]: line() }), {
       seen: [seen("engine", { maker: "other" })],
       again: "engine",
     });
-    expect(other.list.files[URL_]?.state).toBe("disowned");
-    expect(other.failed).toHaveLength(1);
-  });
-
-  test("[보안] is withdrawn once all it came from is malicious, and stays so", () => {
-    const from = ["engine@1.0.0", "engine@1.1.0"];
-    const held = list({ [URL_]: line({ state: "listed", from }) });
-    expect(settle(held, { malicious: ["engine@1.0.0"] }).list).toBe(held);
-    const { list: next } = settle(held, { malicious: from });
-    expect(next.files[URL_]?.state).toBe("withdrawn");
+    expect(next.files[URL_]?.state).toBe("disowned");
+    expect(failed).toHaveLength(1);
     expect(settle(next, { again: "engine" }).list).toBe(next);
-    expect(settle(next, { malicious: from }).list).toBe(next);
   });
 
-  test("[보안] is not taken from a package nobody asked to install", () => {
-    const stray = seen("engine", { from: "stranger@1.0.0" });
-    stray.installs = [{ from: "stranger@1.0.0", ok: true }];
-    expect(settle(NO_LIST, { seen: [stray] }).list).toBe(NO_LIST);
+  test("[보안] of other bytes holds a file that others download, and does not end it", () => {
+    const first = settle(
+      list({ [URL_]: line({ from: [{ install: 0, maker: "same" }] }) }),
+      {
+        seen: [seen("engine", { from: READER, maker: "other" })],
+        again: "engine",
+      },
+    );
+    expect(first.list.files[URL_]?.state).toBe("disputed");
+    expect(first.failed).toHaveLength(1);
+    // The other package's checksum is no reason to list it.
+    const later = settle(first.list, {
+      seen: [seen("engine", { maker: "same" })],
+      again: "engine",
+    });
+    expect(later.list.files[URL_]?.state).toBe("disputed");
+  });
+
+  test("[보안] holds a file it would have ended, once another package downloads it", () => {
+    const held = list({
+      [URL_]: line({
+        state: "disowned",
+        from: [{ install: 0, maker: "other" }],
+      }),
+    });
+    const { list: next } = settle(held, {
+      seen: [seen("engine", { from: READER })],
+    });
+    expect(next.files[URL_]?.state).toBe("disputed");
+  });
+
+  test("[보안] counts no more once its package is malicious", () => {
+    expect(
+      settle(disputed, { malicious: [READER], again: "engine" }).list.files[
+        URL_
+      ]?.state,
+    ).toBe("listed");
+    // What is left is one package's word against the file.
+    expect(
+      settle(disputed, { malicious: [ENGINE], again: "engine" }).list.files[
+        URL_
+      ]?.state,
+    ).toBe("disowned");
+  });
+
+  test("[보안] does not take a file from the list, and is told", () => {
+    const { list: next, failed } = settle(
+      list({ [URL_]: line({ state: "listed" }) }),
+      { seen: [seen("engine", { from: READER, maker: "other" })] },
+    );
+    expect(next.files[URL_]?.state).toBe("listed");
+    expect(failed).toHaveLength(1);
+  });
+
+  test("[보안] that differs leaves other bytes their say", () => {
+    const { list: next } = settle(disputed, { seen: [seen("other")] });
+    expect(next.files[URL_]?.state).toBe("changed");
+  });
+});
+
+describe("[보안] a malicious package", () => {
+  const WORM = "worm@1.0.0";
+
+  test("withdraws the files of its own installs, for as long as it is one", () => {
+    const held = list(
+      {
+        [URL_]: line({
+          state: "listed",
+          from: [{ install: 0 }, { install: 1 }],
+        }),
+      },
+      [[ENGINE], ["engine@1.1.0"]],
+    );
+    expect(settle(held, { malicious: [ENGINE] }).list).toBe(held);
+    const malicious = [ENGINE, "engine@1.1.0"];
+    const { list: next } = settle(held, { malicious });
+    expect(next.files[URL_]).toEqual({
+      ...(held.files[URL_] as FetchedFile),
+      state: "withdrawn",
+      since: ago(0),
+    });
+    expect(settle(next, { malicious, again: "engine" }).list).toBe(next);
+  });
+
+  test("withdraws the files of every install it came with, and those are tried again", () => {
+    const held = {
+      ...list({ [URL_]: line({ state: "listed" }) }, [[ENGINE, WORM]]),
+      tried: { [ENGINE]: { "linux-x64": 0 } },
+    };
+    const { list: next } = settle(held, { malicious: [WORM] });
+    expect(next.files[URL_]?.state).toBe("withdrawn");
+    expect(next.tried).toEqual({});
+  });
+
+  test("leaves a file that an install without it downloaded too", () => {
+    const held = list(
+      {
+        [URL_]: line({
+          state: "listed",
+          from: [{ install: 0 }, { install: 1 }],
+        }),
+      },
+      [[ENGINE, WORM], [ENGINE]],
+    );
+    expect(settle(held, { malicious: [WORM] }).list).toBe(held);
+  });
+
+  test("is no reason against a file, which waits a week from the first install without it", () => {
+    const held = list({ [URL_]: line({ state: "withdrawn" }) }, [
+      [ENGINE, WORM],
+    ]);
+    const { list: next } = settle(held, {
+      malicious: [WORM],
+      seen: [seen("engine")],
+      again: "engine",
+    });
+    expect(next.files[URL_]).toMatchObject({ state: "waiting", at: ago(0) });
+  });
+
+  test("has no say over the files of others, and its install counts as failed", () => {
+    const held = list({ [URL_]: line() });
+    const { list: next, failed } = settle(held, {
+      malicious: [WORM],
+      seen: [seen("other", { from: READER, with: [WORM] })],
+    });
+    expect(next.files).toEqual(held.files);
+    expect(next.tried).toEqual({ [READER]: { "linux-x64": 1 } });
+    expect(failed).toEqual([]);
+  });
+});
+
+describe("[보안] the room in the list", () => {
+  const address = (n: number, length = 100) =>
+    `https://cdn.example.com/${n}/`.padEnd(length, "a");
+  /** An install that downloads many files. */
+  const many = (count: number, from = ENGINE, length = 100): Seen => ({
+    ...seen("engine", { from }),
+    files: Array.from({ length: count }, (_, n) => ({
+      url: address(n, length),
+      sha256: hashOf("engine"),
+      bytes: 6,
+      from,
+    })),
+  });
+  const own = seen("engine", { from: READER });
+
+  test.each([
+    ["files", many(OF_A_PACKAGE.files + 10)],
+    ["characters", many(2_000, ENGINE, 2_000)],
+  ])("is not one package's alone: %s", (_, flood) => {
+    const { list: next, failed } = settle(NO_LIST, { seen: [flood, own] });
+    const count = Object.keys(next.files).length - 1;
+    expect(count).toBeGreaterThan(900);
+    expect(count).toBeLessThanOrEqual(OF_A_PACKAGE.files);
+    expect(next.files[URL_]?.state).toBe("waiting");
+    expect(failed).toEqual([
+      "engine downloads more than the list takes of one package",
+    ]);
+    expect(next.tried).toEqual({
+      [ENGINE]: { "linux-x64": 1 },
+      [READER]: { "linux-x64": 0 },
+    });
+    // The same the next day: what was taken counts.
+    const rest = { ...flood, files: [...flood.files].reverse() };
+    const after = settle(next, { seen: [rest] }).list;
+    expect(Object.keys(after.files)).toHaveLength(count + 1);
+  });
+
+  test("is not one package's for the packages that come with it", () => {
+    const others = Array.from({ length: 100_000 }, (_, n) => `part-${n}@1.0.0`);
+    const { list: next, failed } = settle(NO_LIST, {
+      seen: [seen("engine", { with: others }), own],
+    });
+    expect(next.packages).toEqual([READER]);
+    expect(failed).toHaveLength(1);
+  });
+
+  test("that is full takes nothing new, and what it holds still changes", () => {
+    const length = 2_000;
+    const one = JSON.stringify({ [address(0, length)]: line() }).length - 1;
+    const files = Object.fromEntries(
+      Array.from({ length: Math.floor(FULL_CHARS / one) }, (_, n) => [
+        address(n, length),
+        line(),
+      ]),
+    );
+    const held = list({ ...files, [URL_]: line() });
+    const waiting = settle(held, { seen: [own], again: "engine" });
+    expect(waiting.failed).toEqual(["the list is full"]);
+    expect(waiting.list.files[URL_]).toEqual(
+      line({ state: "listed", since: ago(0) }),
+    );
+    expect(waiting.list.tried).toEqual({});
+    const gone = settle(held, { malicious: [ENGINE] }).list;
+    expect(
+      Object.values(gone.files).every(({ state }) => state === "withdrawn"),
+    ).toBe(true);
+    expect(
+      Object.keys(unpackFetchedFiles(packFetchedFiles(gone)).files),
+    ).toEqual(Object.keys(held.files));
   });
 });
 
@@ -201,6 +478,7 @@ describe("[보안] a line of another shape", () => {
     { bytes: "6" },
     { from: "engine" },
     { from: "../engine@1.0.0" },
+    { from: `engine@1.0.0-${"a".repeat(300)}` },
     { maker: "trust me" },
   ])("is left out: %p", (wrong) => {
     const given = {
@@ -210,6 +488,19 @@ describe("[보안] a line of another shape", () => {
     expect(readSeen(given)).toEqual({ seen: [seen("engine")], refused: 1 });
   });
 
+  test.each([
+    { with: undefined },
+    { with: ["zip"] },
+    { with: ["zip@1.0.0", "zip@latest"] },
+    { ok: "yes" },
+  ])("is left out as an install, and so are its files: %p", (wrong) => {
+    const [install] = seen("engine").installs;
+    const given = { ...seen("engine"), installs: [{ ...install, ...wrong }] };
+    const { seen: read, refused } = readSeen(given);
+    expect(refused).toBe(1);
+    expect(settle(NO_LIST, { seen: read }).list).toBe(NO_LIST);
+  });
+
   test("is left out when it is no runner's word at all", () => {
     for (const wrong of [null, [], {}, { ...seen("a"), platform: "darwin" }]) {
       expect(readSeen(wrong)).toEqual({ seen: [], refused: 1 });
@@ -217,12 +508,21 @@ describe("[보안] a line of another shape", () => {
   });
 
   test("makes the published list unreadable, not shorter", () => {
-    const held = { ...list({ [URL_]: line() }), tried: {} };
-    expect(unpackFetchedFiles(packFetchedFiles(held))).toEqual(held);
-    const broken = list({ [URL_]: line({ sha256: "x" }) });
-    expect(() => unpackFetchedFiles(packFetchedFiles(broken))).toThrow(
-      "not a line of the list",
+    const held = list(
+      { [URL_]: line({ missed: 1, from: [{ install: 1, maker: "same" }] }) },
+      [[ENGINE], [ENGINE, READER]],
     );
+    expect(unpackFetchedFiles(packFetchedFiles(held))).toEqual(held);
+    for (const broken of [
+      list({ [URL_]: line({ sha256: "x" }) }),
+      list({ [URL_]: line({ from: [{ install: 1 }] }) }),
+      { ...held, installs: [[0], [0, 2]] },
+      { ...held, packages: ["engine", "reader"] },
+    ]) {
+      expect(() => unpackFetchedFiles(packFetchedFiles(broken))).toThrow(
+        /not a (line of the list|list of fetched files)/,
+      );
+    }
   });
 });
 
@@ -278,7 +578,7 @@ describe("what is installed next", () => {
   });
 
   test("is nothing older of a package that downloads nothing", () => {
-    const held = { ...list(), tried: tried({ "engine@2.0.0": 0 }) };
+    const held = { ...NO_LIST, tried: tried({ "engine@2.0.0": 0 }) };
     expect(ask(["2.0.0", "1.0.0"], held)).toEqual([]);
     expect(ask(["3.0.0", "2.0.0", "1.0.0"], held)).toEqual(["3.0.0", "1.0.0"]);
   });
@@ -296,8 +596,8 @@ describe("what is installed next", () => {
   });
 });
 
-describe("the registry's 'later'", () => {
-  test("holds every question back, and all are asked again", async () => {
+describe("a host's 'later'", () => {
+  test("holds every question to it back, and all are asked again", async () => {
     const at: number[] = [];
     let refusals = 1;
     const server = Bun.serve({
@@ -318,6 +618,109 @@ describe("the registry's 'later'", () => {
     expect(await (await second).text()).toBe("yes");
     expect(at).toHaveLength(3);
     expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThan(900);
+  });
+
+  /** A host that answers as it is told. */
+  const host = (fetch: () => Response | Promise<Response>) => {
+    const server = Bun.serve({ port: 0, idleTimeout: 0, fetch });
+    cleanups.push(() => server.stop(true));
+    return `${server.url.href}file`;
+  };
+  const later = (after: string) =>
+    host(
+      () =>
+        new Response(null, { status: 429, headers: { "retry-after": after } }),
+    );
+
+  test("is not waited for when it is too late, and holds no other host back", async () => {
+    for (const after of ["86400", "Infinity", "1e300"]) {
+      const begun = Date.now();
+      await expect(
+        asked(later(after), { until: begun + 60_000 }),
+      ).rejects.toThrow("no answer in time");
+      expect(Date.now() - begun).toBeLessThan(2_000);
+    }
+    const other = host(() => new Response("yes"));
+    expect(await bytesAt(other)).toEqual({ sha256: hashOf("yes"), bytes: 3 });
+  });
+
+  test("and silence, and an answer without end, leave time for the files of others", async () => {
+    const endless = () =>
+      new Response(
+        new ReadableStream({
+          async pull(to) {
+            await Bun.sleep(20);
+            to.enqueue("x");
+          },
+        }),
+      );
+    const bad = [
+      later("86400"),
+      host(() => new Promise<Response>(() => undefined)),
+      host(endless),
+      host(() => new Response(null, { status: 404 })),
+      host(() => new Response(null, { status: 503 })),
+    ];
+    // More files of each than are downloaded at once.
+    const due = bad.flatMap((url) =>
+      Array.from({ length: 10 }, (_, n) => `${url}?${n}`),
+    );
+    const good = host(() => new Response("yes"));
+    const begun = Date.now();
+    const came = await again([...due, good], { withinMs: 4_000, oneMs: 200 });
+    expect(Date.now() - begun).toBeLessThan(4_500);
+    expect(came.filter(({ got }) => got !== null)).toEqual([
+      { url: good, got: { sha256: hashOf("yes"), bytes: 3 } },
+    ]);
+  }, 15_000);
+
+  test("of one host leaves room for another at the same time", async () => {
+    const silent = host(() => new Promise<Response>(() => undefined));
+    const good = host(() => new Response("yes"));
+    const due = Array.from({ length: 20 }, (_, n) => `${silent}?${n}`);
+    const came = await again([...due, good], {
+      withinMs: 1_000,
+      oneMs: 60_000,
+    });
+    expect(came.find(({ url }) => url === good)?.got?.bytes).toBe(3);
+    // Nothing is waited for past the end.
+    expect(came).toHaveLength(5);
+  });
+
+  test("puts a file behind those that were not missed", () => {
+    const at = (n: number) => `${URL_}?${n}`;
+    const held = list({
+      [at(1)]: line({ missed: 2 }),
+      [at(2)]: line({ missed: 1 }),
+      [at(3)]: line(),
+      [at(4)]: line({ at: ago(WAIT_MS + DAY) }),
+      [at(5)]: line({ state: "listed" }),
+      [at(6)]: line({ at: ago(DAY) }),
+    });
+    expect(dueIn(held, NOW)).toEqual([at(4), at(3), at(2), at(1)]);
+  });
+
+  test("from everyone still leaves a plan, and is told", async () => {
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(
+      (async () =>
+        new Response(null, {
+          status: 429,
+          headers: { "retry-after": "86400" },
+        })) as unknown as typeof fetch,
+    );
+    cleanups.push(() => fetched.mockRestore());
+    const url = "https://later.example.com/engine.zip";
+    const old = line({ at: new Date(Date.now() - WAIT_MS).toISOString() });
+    const { plan: made, failed } = await pick(
+      list({ [url]: old }),
+      { malicious: () => null },
+      false,
+    );
+    expect(made).toEqual({
+      installs: { "linux-x64": [], "linux-arm64": [] },
+      again: [{ url, got: null }],
+    });
+    expect(failed).toHaveLength(2);
   });
 
   test("is given up after ten, as a server that fails is", async () => {
@@ -413,8 +816,22 @@ describe("what goes through the proxy", () => {
 
   test("is the same a week later, asked for without the proxy", async () => {
     const { at } = maker();
-    expect(await sha256At(`${at}first`)).toBe(hashOf("engine"));
-    expect(await sha256At(`${at}missing`)).toBeNull();
+    expect(await bytesAt(`${at}first`)).toEqual({
+      sha256: hashOf("engine"),
+      bytes: 6,
+    });
+    expect(await bytesAt(`${at}missing`)).toBeNull();
+  });
+
+  test("is noted up to a number, and then that there is more", () => {
+    const notes: Note[] = [];
+    const say = atMostNotes((note) => notes.push(note), 2);
+    for (const url of ["a", "b", "c", "d"]) say({ url, unanswered: "503" });
+    expect(notes).toEqual([
+      { url: "a", unanswered: "503" },
+      { url: "b", unanswered: "503" },
+      { url: "", unanswered: "more than 2 downloads" },
+    ]);
   });
 
   test("[보안] is only a read", async () => {
@@ -438,9 +855,9 @@ describe("what goes through the proxy", () => {
       url: string,
       init: RequestInit,
     ) =>
-      url === URL_
-        ? new Response("engine")
-        : real(url, init)) as unknown as typeof fetch);
+      new URL(url).hostname === "127.0.0.1"
+        ? real(url, init)
+        : new Response("engine")) as unknown as typeof fetch);
     cleanups.push(() => upstream.mockRestore());
     const notes: Note[] = [];
     const server = listen(ca, 0, (note) => notes.push(note));
@@ -451,6 +868,10 @@ describe("what goes through the proxy", () => {
       await $`curl -sS --max-time 20 --proxy http://127.0.0.1:${port} --cacert ${ca}/ca.crt ${URL_}`.text();
     expect(got).toBe("engine");
     expect(notes).toMatchObject([{ url: URL_, sha256: hashOf("engine") }]);
+    // A path like a host's name is still a path.
+    notes.length = 0;
+    await $`curl -s -o /dev/null --proxy http://127.0.0.1:${port} --cacert ${ca}/ca.crt https://cdn.example.com//other.example.com/x`.nothrow();
+    expect(notes[0]?.url).toBe("https://cdn.example.com//other.example.com/x");
     // The host's certificate is there by now: what is left is the wait.
     const answered =
       await $`curl -s -o /dev/null -w ${"%{time_appconnect}"} --proxy http://127.0.0.1:${port} --cacert ${ca}/ca.crt ${URL_}`.text();
@@ -459,6 +880,127 @@ describe("what goes through the proxy", () => {
       await $`curl -s -o /dev/null -w ${"%{http_code}"} --proxy http://127.0.0.1:${port} http://cdn.example.com/`.text();
     expect(plain).toBe("403");
   });
+});
+
+describe("the installs of a runner", () => {
+  const PLATFORM = process.arch === "arm64" ? "linux-arm64" : "linux-x64";
+
+  test("are the packages a lock file has for the platform", () => {
+    const lock = {
+      packages: {
+        "": { version: "1.0.0" },
+        "node_modules/engine": { version: "1.0.0" },
+        "node_modules/@scope/zip": { version: "2.0.0", os: ["!win32"] },
+        "node_modules/engine/node_modules/zip": { version: "3.0.0" },
+        "node_modules/other/node_modules/zip": { version: "3.0.0" },
+        "node_modules/alias": { name: "JSONStream", version: "1.3.5" },
+        "node_modules/mac": { version: "1.0.0", os: ["darwin"] },
+        "node_modules/arm": { version: "1.0.0", os: ["linux"], cpu: ["arm64"] },
+        "node_modules/musl": { version: "1.0.0", libc: ["musl"] },
+      },
+    };
+    const all = [
+      "engine@1.0.0",
+      "@scope/zip@2.0.0",
+      "zip@3.0.0",
+      "JSONStream@1.3.5",
+    ];
+    expect(packagesIn(lock, "x64")).toEqual(all);
+    expect(packagesIn(lock, "arm64")).toEqual([...all, "arm@1.0.0"]);
+    expect(() =>
+      packagesIn({ packages: { "node_modules/x": {} } }, "x64"),
+    ).toThrow("not a package");
+  });
+
+  test("[보안] lose nothing by one that goes wrong, and run shut in", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "fetched-files-install-"));
+    cleanups.push(() => rm(folder, { recursive: true, force: true }));
+    const note = (url: string) =>
+      JSON.stringify({
+        url,
+        sha256: hashOf("engine"),
+        sha512: hashOf("engine", "sha512"),
+        bytes: 6,
+      });
+    // Stands in for docker: no package is installed here.
+    await Bun.write(
+      join(folder, "docker"),
+      `#!/bin/sh
+printf '%s\\n' "$(echo "$*" | tr '\\n' ' ')" >>${folder}/calls
+case "$*" in
+  "network create --internal fetched-files-1") echo "no more networks" >&2; exit 1 ;;
+  *" lock broken@"*) echo "no lock" ;;
+  *" lock "*) echo '{"packages":{"node_modules/zip":{"version":"2.0.0"}}}' ;;
+  *" install loud@"*) head -c 50000000 /dev/zero | tr '\\0' x; exit 3 ;;
+  "logs fetched-files-3-proxy") echo '{"url": cut short' ;;
+  "logs fetched-files-5-proxy") echo '${note("https://cdn.example.com/%zz")}' ;;
+  "logs fetched-files-6-proxy") echo '${note(URL_)}' ;;
+esac
+`,
+    );
+    await Bun.write(join(folder, "timeout"), '#!/bin/sh\nshift 3\nexec "$@"\n');
+    for (const name of ["docker", "timeout"]) {
+      await chmod(join(folder, name), 0o755);
+    }
+    const names = [
+      "no-network",
+      "broken",
+      "garbled",
+      "loud",
+      "percent",
+      "good",
+    ];
+    const asks = names.map((name) => ({
+      name,
+      downloads: false,
+      versions: ["1.0.0"],
+    }));
+    await Bun.write(
+      join(folder, "plan.json"),
+      JSON.stringify({ installs: { [PLATFORM]: asks }, again: [] }),
+    );
+    const log =
+      await $`bun ${join(import.meta.dir, "fetched-files-install.ts")} --plan ${folder}/plan.json --image image --out ${folder}/seen.json`
+        .env({ PATH: `${folder}:${process.env.PATH}` })
+        .text();
+    expect(log.length).toBeLessThan(20_000);
+
+    const { seen: [read] = [], refused } = readSeen(
+      await Bun.file(join(folder, "seen.json")).json(),
+    );
+    expect(refused).toBe(0);
+    expect(
+      Object.fromEntries(
+        read?.installs.map(({ from, ok }) => [from, ok]) ?? [],
+      ),
+    ).toEqual({
+      "no-network@1.0.0": false,
+      "broken@1.0.0": false,
+      "garbled@1.0.0": false,
+      "loud@1.0.0": false,
+      "percent@1.0.0": true,
+      "good@1.0.0": true,
+    });
+    expect(read?.files.map(({ url }) => url).sort()).toEqual([
+      "https://cdn.example.com/%zz",
+      URL_,
+    ]);
+    expect(read?.installs.at(-1)?.with).toEqual(["zip@2.0.0"]);
+
+    const calls = (await Bun.file(join(folder, "calls")).text()).split("\n");
+    const networks = calls.filter((call) => call.startsWith("network create"));
+    expect(networks).toHaveLength(names.length);
+    for (const call of networks) expect(call).toContain(" --internal ");
+    const runs = calls.filter((call) => call.startsWith("run "));
+    expect(runs.length).toBeGreaterThan(names.length);
+    for (const call of runs) {
+      expect(call).toContain(
+        " --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges ",
+      );
+      expect(call).toMatch(/ --network (fetched-files-\d+|none) /);
+      expect(call).not.toContain("ca.key");
+    }
+  }, 30_000);
 });
 
 describe("the maker's words on a file", () => {
@@ -502,17 +1044,59 @@ describe("the maker's words on a file", () => {
 });
 
 describe("the workflow", () => {
-  const { jobs } = Bun.YAML.parse(
+  const { jobs, "cache-mode": cache } = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../workflows/fetched-files.yml"),
       "utf8",
     ),
   ) as {
+    "cache-mode"?: string;
     jobs: Record<
       string,
-      { if?: string; permissions?: Record<string, string>; steps: unknown[] }
+      {
+        if?: string;
+        permissions?: Record<string, string>;
+        "cache-mode"?: string;
+        steps: { uses?: string; with?: Record<string, unknown> }[];
+      }
     >;
   };
+
+  test("[보안] gives no job a cache", () => {
+    expect(cache).toBe("none");
+    for (const job of Object.values(jobs)) {
+      expect(job).not.toHaveProperty("cache-mode");
+    }
+  });
+
+  test("[보안] takes the plan by the number the job that made it gave", () => {
+    const taken = Object.fromEntries(
+      Object.entries(jobs).map(([name, { steps }]) => [
+        name,
+        steps
+          .filter(({ uses }) => uses?.startsWith("actions/download-artifact@"))
+          .map((step) => step.with),
+      ]),
+    );
+    const byNumber = {
+      "artifact-ids": expect.stringMatching(
+        /^\$\{\{ needs\.pick\.outputs\.plan \}\}$/,
+      ),
+    };
+    const seenFiles = {
+      pattern: "seen-*",
+      path: "seen",
+      "merge-multiple": true,
+    };
+    expect(taken).toEqual({
+      test: [],
+      pick: [],
+      install: [byNumber],
+      preview: [byNumber, seenFiles],
+      publish: [byNumber, seenFiles],
+      report: [],
+    });
+  });
 
   test("[보안] runs the installs with no secret and no permission", () => {
     expect(jobs.install?.permissions).toEqual({});

@@ -30,6 +30,8 @@ export type Note =
   | { url: string; unanswered: string };
 
 const SHORT = 64 * 1024;
+/** What one install may download; the largest so far takes six. */
+const MOST_NOTES = 50;
 /**
  * Node hangs up on a connection that has something to read before its request
  * is written (`hasPendingRead`), and an answer from next door can be there by
@@ -142,7 +144,7 @@ async function serve(host: string, ca: string, note: (note: Note) => void) {
       const { pathname, search } = new URL(request.url);
       return answer(
         request,
-        new URL(pathname + search, `https://${host}`).href,
+        new URL(`https://${host}${pathname}${search}`).href,
         note,
       );
     },
@@ -189,7 +191,20 @@ export function listen(
   }).listen(port);
 }
 
+/** Says the first notes, and once that there were more: unanswered, all of it. */
+export function atMostNotes(say: (note: Note) => void, most = MOST_NOTES) {
+  let said = 0;
+  return (note: Note) => {
+    said += 1;
+    if (said <= most) say(note);
+    else if (said === most + 1) {
+      say({ url: "", unanswered: `more than ${most} downloads` });
+    }
+  };
+}
+
 if (import.meta.main) {
   const [ca = "", port] = process.argv.slice(2);
-  listen(ca, Number(port), (note) => console.log(JSON.stringify(note)));
+  const say = (note: Note) => console.log(JSON.stringify(note));
+  listen(ca, Number(port), atMostNotes(say));
 }

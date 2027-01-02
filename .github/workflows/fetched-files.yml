@@ -21,6 +21,9 @@ on:
 permissions:
   contents: read
 
+# No job reads or writes a cache: each downloads what it runs.
+cache-mode: none
+
 concurrency:
   group: fetched-files-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
