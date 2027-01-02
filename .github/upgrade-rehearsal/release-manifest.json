@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "tag": "v0.11.0",
-  "commit": "e51c037ac93b000b043cb136ff1f50b130c5a0a6",
+  "commit": "9f5af57a44b29cdc94f94ff2d9fca1a360042481",
   "images": {
     "control-host": {
       "image": "ghcr.io/jeongjaesoon/werft-control-host",
