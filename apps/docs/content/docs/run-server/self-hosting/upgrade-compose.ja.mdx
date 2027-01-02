@@ -34,7 +34,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）はファイルをメモリにだけ置きます。バンドルから checkout へ初めて上げるときのように LocalStack を作り直す必要があると、`upgrade` がファイルを状態ディレクトリの `upgrade-objects` に取り出してから戻します。AWS S3 のインストールには当てはまりません。この作業が止まったら、次を見ます。
+LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）はファイルをメモリにだけ置きます。バンドルから checkout へ初めて上げるときのように LocalStack を作り直す必要があると、`upgrade` がファイルを状態ディレクトリの `upgrade-objects` に取り出してから戻します。このときは worker イメージが同じでも、アプリ、worker、`conversation-runtime`、`egress-proxy` をすべて停止してから移し、その後まとめて起動します。実行中のターンがないか少ないときに上げます。AWS S3 のインストールには当てはまりません。この作業が止まったら、次を見ます。
 
 | 止まった理由 | 行うこと |
 | --- | --- |
@@ -47,7 +47,7 @@ LocalStack（`TEST_OPS_OBJECT_STORE=localstack`）はファイルをメモリに
 
 protocol または[実行前ゲート](#실행-전-게이트)のフィールド変更がある場合、同じ `source_commit` と settings digest を持つ三つの中間・最終 release ファイルで順に `scripts/test-ops.sh upgrade` を実行します。
 
-1. `control_host` のみ対象 digest へ替え、`egress_proxy`・`worker` は現行のまま適用します。`conversation-runtime` は停止しません。全 API インスタンスの `/readyz` が新版で ready になるのを待ちます。
+1. `control_host` のみ対象 digest へ替え、`egress_proxy`・`worker` は現行のまま適用します。`conversation-runtime` は停止しません（LocalStack を作り直すときは先に停止します）。全 API インスタンスの `/readyz` が新版で ready になるのを待ちます。
 2. `egress_proxy` も対象 digest へ替え、`worker` は現行のまま適用します。
 3. `worker` も対象 digest へ替えた最終 release を適用します。`upgrade` が最後に `conversation-runtime` を 1 台ずつ新しい worker イメージへ入れ替えます。2 台以上なら入れ替え中も別のランタイムが応答し、1 台なら新しいコンテナが起動するまでメンション・DM への応答が遅れます。
 
@@ -1624,6 +1624,8 @@ API のログに `Summary session links moved` が残ったら、この版に上
 ## 元に戻す [#되돌리기]
 
 旧 release を適用する場合も同じ `upgrade` 検査と[実行前ゲート](#실행-전-게이트)のロールバック下限に従います。新 schema や checkpoint を知らないビルドへイメージタグだけ戻さないでください。新 release 起動前に止まった `pending.json` 状態では旧 release 適用が拒否されるため、同じ対象 release で先に復旧します。
+
+ファイルの保存先が LocalStack の場合は、先に現在のリリースの checkout で `scripts/test-ops.sh backup --stop --before-rollback` を実行し、続けて前のリリースの checkout で `upgrade` します。このコマンドは PostgreSQL と LocalStack だけを残してすべて停止した状態でバックアップするため、戻した直後の最初のメッセージも続きます。戻さないことにした場合は、現在のリリースの checkout で `start` を実行します。移したモデル呼び出しがあると、何も停止せずに理由を示して終わります。その場合は[戻しません](#moved-calls-no-rollback)。
 
 ## 次に読む [#다음에-읽을-곳]
 
