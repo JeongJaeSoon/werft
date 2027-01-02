@@ -51,6 +51,50 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 `14`일을 뺀 시간은 [세션 규칙](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)에서 바꾼다. 회수하기 전에 세션이 다시 뜨면 남은 파일(`node_modules`, 빌드 캐시)을 그대로 쓰기도 한다. 늘 그런 것은 아니므로 남아 있다고 믿지 않는다.
 
+### 디스크가 얼마 남지 않았다는 경고 [#disk-warning]
+
+쉬는 세션의 작업 공간은 회수할 때까지 디스크에 남는다. 단일 서버에서는 Werft가 그 디스크(Docker 데이터 루트)의 남은 양을 1분마다 잰다. 오너는 **워크스페이스 설정 > 실행 환경 > 세션 규칙**의 **보관과 삭제**에서 남은 양과 전체를 본다.
+
+남은 양이 전체의 `15`%와 작업 공간 열 개 분(`EXECUTION_WORKSPACE_QUOTA_MB` × 10, 기본 `40` GiB) 가운데 작은 값보다 적으면 그 화면과 오너의 홈, `api`의 로그에 경고가 나온다. 남은 양이 다시 늘면 사라진다. 이 기준은 바꿀 수 없다. 경고만 하고 세션의 시작, 실행, 재개는 막지 않는다.
+
+| 화면의 글 | 뜻 | 할 일 |
+| --- | --- | --- |
+| 디스크가 얼마 남지 않았습니다 | 디스크가 다 차면 작업 중인 세션이 파일을 쓰지 못한다. 기본 구성의 PostgreSQL도 같은 디스크에 있어 Werft 전체가 멈출 수 있다 | 아래 명령으로 무엇이 차지하는지 본다. 작업 공간이면 **고급**의 보관 기간을 줄이거나 디스크를 늘린다 |
+| 남은 디스크를 재지 못했습니다 | 남은 양을 모른다. 넉넉하다는 뜻이 아니다 | `api` 로그의 `Workspace disk` 줄에서 까닭을 보고, 서버에서 `df`로 확인한다 |
+| Werft가 재지 않습니다 | Kubernetes 설치다 | [클러스터에서 확인한다](#kubernetes-storage) |
+
+```bash
+df -h "$(docker info -f '{{.DockerRootDir}}')"
+docker system df
+API_CONTAINER='<this-installation-api-container-id>'
+docker logs "$API_CONTAINER" 2>&1 | grep 'Workspace disk'
+```
+
+<Callout type="warn" title="Docker 이미지를 다른 디스크에 두면 그 디스크는 보지 못한다">
+  Docker 29 이상은 이미지를 `/var/lib/containerd`에 둘 수 있다. 그 디스크의 남은 양은 `df -h /var/lib/containerd`로 따로 본다.
+</Callout>
+
+#### Kubernetes에서 확인하기 [#kubernetes-storage]
+
+작업 공간마다 PVC가 따로 있고 남은 양은 저장 장치마다 다르므로 Werft가 재지 않는다. [위의 PVC 목록 명령](#backend별-workspace)으로 요청한 크기를 보고, 저장 공간의 경보는 클러스터의 모니터링에 둔다. 합계에 상한을 두려면 worker namespace(새 설치에서는 `werft-workers`)에 ResourceQuota를 만든다.
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: werft-workspaces
+  namespace: werft-workers
+spec:
+  hard:
+    requests.storage: 200Gi
+```
+
+```bash
+kubectl -n werft-workers describe resourcequota werft-workspaces
+```
+
+상한에 닿으면 새 PVC가 만들어지지 않아, 작업 공간이 없는 세션은 시작하지 못한다. 함께 쉬는 세션 수 × `worker.workspace.quotaMb`보다 넉넉히 둔다.
+
 <a id="80-경고" />
 <a id="상한을-넘으면" />
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
   type ControlIntent,
+  SESSION_PAUSE_REASON,
   WORKER_CHANGE_REASON,
 } from "@werft-ai/contracts";
 import type { AgentRun } from "@werft-ai/runtime-core";
@@ -469,7 +470,7 @@ describe("WorkerHost park", () => {
       expect(stopNotices(gateway)).toEqual([
         expect.objectContaining({
           commands: ["server"],
-          reason: WORKER_CHANGE_REASON,
+          reason: how === "pause" ? SESSION_PAUSE_REASON : WORKER_CHANGE_REASON,
         }),
       ]);
       // The next worker's input tells of it, so it is stored before this one

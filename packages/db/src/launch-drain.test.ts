@@ -366,6 +366,65 @@ describe("replacement drain of a worker whose checkpoint is behind its last turn
     expect(await drainRequestedAt(unread.ref.executionId)).toBeNull();
   });
 
+  test.each([
+    ["pausing", "background_writer", true],
+    ["closing", "background_writer", true],
+    // Nothing a stop of the work would end.
+    ["pausing", "publish_failed", false],
+    ["active", "background_writer", false],
+  ] as const)(
+    "a session %s over a save held by %s: asked at once is %p",
+    async (admissionState, checkpointPendingReason, asked) => {
+      const { ref, scope, sessionId } = await idleSession(false);
+      await db
+        .update(sessions)
+        .set({
+          admissionState,
+          checkpointPendingReason,
+          checkpointPendingAttemptId: scope.attempt_id,
+        })
+        .where(eq(sessions.id, sessionId));
+
+      expect(
+        await schedulerStore().requestDrain(ref, null, WAIT_MS),
+      ).toMatchObject({ awaitsCheckpoint: !asked });
+      expect((await drainRequestedAt(ref.executionId)) !== null).toBe(asked);
+    },
+  );
+
+  test("a session whose pause waited for background work is paused once the worker asked has saved and gone", async () => {
+    const { principal, ref, scope, sessionId } = await idleSession(false);
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "pausing",
+        checkpointPendingReason: "background_writer",
+        checkpointPendingAttemptId: scope.attempt_id,
+      })
+      .where(eq(sessions.id, sessionId));
+    await schedulerStore().requestDrain(ref, null, WAIT_MS);
+
+    await gateway.commitCheckpoint(principal, {
+      ...scope,
+      turn_id: "1",
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `manifests/${sessionId}/0`,
+        manifest_sha256: randomBytes(32).toString("hex"),
+      },
+    });
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: ref.executionId,
+      now: new Date(),
+    });
+
+    const [session] = await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(session?.admission).toBe("paused");
+  });
+
   test("a drain asked of it before stands", async () => {
     const { ref } = await idleSession(false);
     const store = schedulerStore();

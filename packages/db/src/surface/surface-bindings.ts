@@ -88,9 +88,6 @@ import {
   writesOverUnseen,
 } from "./surface-binding-record.ts";
 
-// Lock order: the actor's membership, the agent, its identity, then the
-// binding rows, as the identity store takes the install before its rows.
-
 const NEVER_BOUND = { outcome: "not_found" } as const;
 
 async function set(

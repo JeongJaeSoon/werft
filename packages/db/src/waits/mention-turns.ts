@@ -53,6 +53,7 @@ import {
   queueUnsentTurn,
   requesterRootOf,
   requesterStands,
+  revokedTurn,
   sessionOutOfSight,
   sessionRests,
   settleStatus,
@@ -374,10 +375,10 @@ export function createMentionStoreWith(
           .where(and(eq(turns.id, turnId), eq(turns.status, "queued")));
         if (turn === undefined) return false;
         const now = await dbNow(tx);
-        await cancelQueuedInput(tx, sessionId, {
-          by: "permission revocation",
-          turnId,
+        await cancelQueuedInput(tx, {
+          sessionId,
           now,
+          ...revokedTurn(turnId),
         });
         await settleStatus(tx, { sessionId, now });
         await notifyAfterCommit(tx, "session_events", sessionId);

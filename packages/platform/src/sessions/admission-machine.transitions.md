@@ -5,7 +5,7 @@
 - `admission-machine.test.ts`: 이 글의 칸과 `ADMISSION_MOVES`를 하나씩 대조합니다.
 - `packages/db/src/sessions/admission-machine.test.ts`: 제품의 함수로 세션을 각 상태에 데려다 놓고 모든 일을 일으켜, 결과가 표와 같은지 봅니다.
 
-아직 어떤 코드도 이 표를 읽어 세션을 옮기지 않습니다. 동작을 바꾸면 표와 이 글을 함께 고칩니다.
+상태를 쓰는 코드는 모두 `admissionBy(상태, 일…)`를 거칩니다. 일마다 옮길 수 있는 상태는 `ADMISSION_TARGETS`가 들고 있어, 거기에 없는 쌍은 타입 검사가 막습니다. `admission-targets.test.ts`가 그것을 아래 표, 그리고 [표에 없는 것](#표에-없는-것)과 대조합니다. `admissionBy` 없이 상태를 쓰면 `packages/db/src/sessions/admission-writes.test.ts`가 실패합니다. 동작을 바꾸면 표와 이 글을 함께 고칩니다.
 
 ## 읽는 법
 
@@ -298,16 +298,19 @@
 
 상태를 보기 전에 다른 까닭으로 거절하는 것은 표에 없습니다. 삭제한 에이전트, 비상 정지, 실행 권한 회수, 삭제한 출처, 오너의 종료, workspace 회수, 0인 예산, 어긋난 revision이 그렇습니다.
 
-사람의 요청이나 worker의 말이 아니라 플랫폼이 스스로 상태를 옮기는 길도 표에 없습니다.
+사람의 요청이나 worker의 말이 아니라 플랫폼이 스스로 상태를 옮기는 길도 표에 없습니다. 이 길의 이름과 옮기는 상태도 `ADMISSION_TARGETS`와 같아야 합니다.
 
-| 길 | 옮기는 곳 |
-| --- | --- |
-| 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts` |
-| token을 많이 쓴 세션을 멈춰 둠 | `sessions/token-pause.ts` |
-| 비상 정지와 그 해제, 오너의 대화 숨기기 | `sessions/emergency-stop.ts` |
-| 실행 권한 회수, 출처 삭제 | `sessions/execution-revocation.ts`, `sessions/source-deletion.ts` |
-| 저장본을 잃었거나 지금 worker가 열 수 없음 | `sessions/lost-checkpoints.ts`, `sessions/restore-failures.ts` |
-| 끊긴 턴이 바깥에 한 일이 모두 확인되어, 기다리던 세션이 저장본에서 이어 감 | `sessions/session-endings.ts` |
-| worker를 띄우기 전에 저장본에 빠진 턴이 있는 것을 앎 | `sessions/context-gap.ts` |
-| 다시 시작하는 세션의 worker를 끝내 띄우지 못함 | `scheduler/launch-quarantine.ts` |
-| 끝난 작업을 닫음 | `sessions/task-close.ts` |
+| 일 | 옮기는 상태 | 뜻 | 옮기는 곳 |
+| --- | --- | --- | --- |
+| `park` | `pausing`, `active`, `resuming` | 답을 오래 기다리는 세션을 멈춰 두고, 답이 오면 되돌림 | `sessions/pause-control.ts`, `sessions/pending-control.ts`, `sessions/parked-group.ts` |
+| `token_pause` | `pausing`, `resuming` | token을 많이 쓴 세션을 멈춰 두고, 사람이 말하면 되돌림 | `sessions/token-pause.ts` |
+| `platform_stop` | `pausing`, `paused`, `active` | 비상 정지, 에이전트 삭제, 오너의 대화 숨기기 | `sessions/emergency-stop.ts` |
+| `execution_revoked` | `stopping`, `stopped` | 실행 권한 회수 | `sessions/execution-revocation.ts` |
+| `source_deleted` | `pausing`, `paused`, `stopping`, `stopped` | 출처 삭제 | `sessions/source-deletion.ts` |
+| `checkpoint_lost` | `recovery_required` | 저장본을 잃음 | `sessions/lost-checkpoints.ts` |
+| `transcript_blocked` | `recovery_required` | 멈추는 중에 재개했는데, 저장하지 못한 대화가 있어 이어 갈 수 없음 | `sessions/resume-control.ts` |
+| `work_confirmed` | `active` | 끊긴 턴이 바깥에 한 일이 모두 확인되어, 기다리던 세션이 저장본에서 이어 감 | `sessions/session-endings.ts` |
+| `gap_at_claim` | `recovery_required`, `active` | worker가 세션을 쥐기 전에 저장본에 빠진 턴이 있는 것을 앎 | `sessions/recovery-control.ts` |
+| `launch_refused` | `recovery_required` | 지금 worker가 저장본을 열 수 없거나, 다시 시작하는 세션의 worker를 끝내 띄우지 못함 | `sessions/restore-failures.ts`, `scheduler/launch-quarantine.ts` |
+| `task_ended` | `closing`, `closed` | 끝난 작업이나 시작하기 전에 멈춘 작업을 닫음 | `sessions/task-close.ts`, `sessions/stop-control.ts` |
+| `purged` | `closed` | 삭제할 세션을 닫음 | `sessions/purge-again.ts` |

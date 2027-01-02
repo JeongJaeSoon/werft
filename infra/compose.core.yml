@@ -383,8 +383,10 @@ services:
       EXECUTION_WORKER_LOWEST_ISOLATION: *worker-lowest-isolation
       <<: *installation-limits
       # The scheduler's, read only to say so: readiness and the console show
-      # an installation whose worker workspaces have no kernel quota.
+      # an installation whose worker workspaces have no kernel quota, and warn
+      # of a disk with little room left for more of them.
       EXECUTION_WORKSPACE_QUOTA: ${EXECUTION_WORKSPACE_QUOTA:-off}
+      EXECUTION_WORKSPACE_QUOTA_MB: ${EXECUTION_WORKSPACE_QUOTA_MB:-4096}
       # The scheduler's, the same anchors: a push that adds the address
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url

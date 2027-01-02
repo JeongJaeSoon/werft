@@ -118,6 +118,7 @@ describe("newList", () => {
     }
     expect(picked).toEqual([
       "apps/control-host/src/api/github-work-assembly.test.ts",
+      "apps/control-host/src/api/installation/workspace-disk.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
       "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",
@@ -137,6 +138,7 @@ describe("newList", () => {
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
       "packages/db/src/access-control/read-scope.test.ts",
+      "packages/db/src/sessions/admission-writes.test.ts",
       "packages/db/src/sessions/closed-session.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",

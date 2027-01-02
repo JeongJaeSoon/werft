@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  admissionBy,
   bootGeneration,
   budgetExceeded,
   type ChangedOutput,
@@ -44,7 +45,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  leftUnclaimed,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -70,6 +70,7 @@ import {
   type SecretBox,
   type SessionBudget,
   sameCombination,
+  UNCLAIMED_EXITS_TO_STOP,
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
@@ -148,7 +149,7 @@ import { recordBackgroundLost } from "./background-news.ts";
 import {
   backgroundStopAsked,
   settleBackgroundStops,
-  stopsByPerson,
+  stopMarks,
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
@@ -948,7 +949,8 @@ function versionUnknownHere(
  *
  * With several API replicas, the one that answers could fail a session another
  * would run. So only a host that has read the database's settings generation
- * gives up, and one that cannot read the credential only if `leftUnclaimed`.
+ * gives up, and one that cannot read the credential only once enough workers
+ * in a row left with no replica giving them the session.
  *
  * A model that left its connection's list is the one cause that keeps what
  * was queued: listing it again is all the session needs, and its next input
@@ -989,7 +991,7 @@ async function giveUpOnCatalogMismatch(
     // session during a rolling upgrade, not a catalog mismatch: it is left
     // for a replica that runs it.
     versionUnknownHere(session, runnable) ||
-    (!leftUnclaimed(launch.lastLaunchError) &&
+    (launch.unclaimedExits < UNCLAIMED_EXITS_TO_STOP &&
       input.unsettledConnectionIds.has(specConnectionId(session) ?? "")) ||
     (session.repositoryId !== null &&
       input.unsettledRepositoryIds.has(session.repositoryId))
@@ -2230,23 +2232,21 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
-          const byPerson = await stopsByPerson(tx, fence.attemptId, fresh);
+          const marks = await stopMarks(tx, fenced, fresh);
           const rows = fresh.map((event) => {
             floor = notBefore(new Date(event.occurred_at), floor);
+            const neutral = input.neutral?.(event) ?? null;
+            const mark = marks.get(event);
             return {
               sessionId: fence.sessionId,
               type: event.event,
               payload: event.data,
               neutral:
                 afterTurn === null
-                  ? (input.neutral?.(event) ?? null)
-                  : {
-                      ...input.neutral?.(event),
-                      ...(byPerson.has(event) && {
-                        [STOPPED_BY_PERSON_FIELD]: true,
-                      }),
-                      [AFTER_TURN_FIELD]: true,
-                    },
+                  ? mark === undefined
+                    ? neutral
+                    : { ...neutral, ...mark }
+                  : { ...neutral, ...mark, [AFTER_TURN_FIELD]: true },
               turnId: turnRowId,
               attemptId: fence.attemptId,
               sourceSequence: event.source_sequence,
@@ -2254,7 +2254,9 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
-          const seatStops = fresh.filter((event) => !byPerson.has(event));
+          const seatStops = fresh.filter(
+            (event) => marks.get(event)?.[STOPPED_BY_PERSON_FIELD] !== true,
+          );
           await tellSeatStop(tx, notices, fence, seatStops);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);
@@ -2568,9 +2570,7 @@ export function createPostgresWorkerUnitOfWork(
               ...(settled === null ? {} : { status: settled }),
               lastTurnAt: now,
               updatedAt: now,
-              ...(recovers
-                ? { admissionState: "recovery_required" as const }
-                : {}),
+              ...(recovers && admissionBy("recovery_required", "turn_unknown")),
             })
             .where(fencedSession(fence))
             .returning({ id: sessions.id }),

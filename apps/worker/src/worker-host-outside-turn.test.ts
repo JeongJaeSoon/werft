@@ -2950,17 +2950,14 @@ describe("WorkerHost with a repository's start servers running", () => {
     gateway.enqueue("list the files");
     await eventually(() => gateway.questions().length === 1);
 
+    gateway.stopWorkOf = ["1"];
+    await eventually(() => work.stopped.length === 1);
     gateway.control = {
       control_id: "0b6f7d1e-6a55-4c1e-9d59-2f7ad3a4c0aa",
       kind: "pause",
       target_turn_id: null,
       issued_at: "2026-10-27T00:00:00.000Z",
     };
-    await Bun.sleep(100);
-    expect(log).not.toContain("worker.turn.parking");
-    expect(work.stopped).toEqual([]);
-
-    gateway.stopWorkOf = ["1"];
     await eventually(() => gateway.finalized.length === 2);
     expect(work.stopped).toEqual(["bun test"]);
     expect(gateway.finalized[1]).toMatchObject({

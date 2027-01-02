@@ -26,7 +26,7 @@ export const tableWritesBaseline = {
     "packages/db/src/scheduler/reservations.ts -> worker_launches": 1,
     "packages/db/src/scheduler/scheduler-store.ts -> attempts": 1,
     "packages/db/src/scheduler/scheduler-store.ts -> executions": 2,
-    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 3,
+    "packages/db/src/scheduler/scheduler-store.ts -> sessions": 2,
     "packages/db/src/scheduler/scheduler-store.ts -> worker_launches": 10,
   },
 

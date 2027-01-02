@@ -1,5 +1,6 @@
 import type { SessionAttention } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
+import { admissionBy } from "@werft-ai/platform";
 import { and, eq, gt, max, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -150,7 +151,7 @@ export async function raiseContextGap(
   await tx
     .update(sessions)
     .set({
-      admissionState: "recovery_required",
+      ...admissionBy("recovery_required", "worker_gone", "gap_at_claim"),
       status: "failed",
       updatedAt: now,
     })

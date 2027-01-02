@@ -272,8 +272,7 @@ export async function reconcileOverdueInterrupts(
   const reconciled: ReconciledInterrupt[] = [];
   for (const candidate of candidates) {
     const outcome = await db.transaction(async (tx) => {
-      // Lock order of every gateway path: launch, session, attempt,
-      // execution. A finalize that settles the interrupt meanwhile wins.
+      // A finalize that settles the interrupt meanwhile wins.
       const { session, attempt } = await lockLaunchSessionAttempt(
         tx,
         candidate,

@@ -818,6 +818,8 @@ describe("chatItems for background work stopped while idle", () => {
           reason: "seat_handover",
         }),
         stopped("6", "2", { commands: ["sleep"] }),
+        stopped("7", "2", { commands: ["bun"], reason: "session_paused" }),
+        stopped("8", "2", { commands: ["bun"], reason: "asker_gone" }),
       ],
       [],
       format,
@@ -825,6 +827,8 @@ describe("chatItems for background work stopped while idle", () => {
     expect(shape(items)).toEqual([
       ["notice", "session.event.backgroundTasksStopped.seatHandover(npm, tsc)"],
       ["notice", "session.event.backgroundTasksStopped(sleep)"],
+      ["notice", "session.event.backgroundTasksStopped.sessionPause(bun)"],
+      ["notice", "session.event.backgroundTasksStopped.unexplained(bun)"],
     ]);
   });
 
@@ -846,7 +850,7 @@ describe("chatItems for background work stopped while idle", () => {
 
   test.each([
     { commands: [], reason: "worker_gone" },
-    { commands: ["bun"], reason: "asker_gone" },
+    { commands: [], reason: "asker_gone" },
   ])("says only that work stopped early: %o", (data) => {
     expect(shape(chatItems([stopped("5", "1", data)], [], format))).toEqual([
       ["notice", "session.event.backgroundTasksStopped.workerGone()"],

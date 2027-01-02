@@ -41,6 +41,7 @@ import {
   parseEntries,
 } from "./transcript-entries.ts";
 import {
+  archivedParts,
   archivedTranscript,
   type ShorteningLane,
   type ShorteningSource,
@@ -668,8 +669,13 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
       // It went on since: pinned alone, these parts would be a conversation
       // without its beginning.
       const key = { projectKey, sessionId, subpath: lane };
-      if ((await this.#pinArchived(key)) !== "carried") {
-        throw new Error(`The archive holds nothing of ${lane}`);
+      const recalled = await this.#pinArchived(key);
+      if (recalled !== "carried") {
+        throw new Error(
+          recalled === "unwritten"
+            ? `${lane} could not be written for the engine`
+            : `The archive holds nothing of ${lane}`,
+        );
       }
       views.set(lane, { ...view, base: this.#merged.get(lane)?.refs ?? [] });
     }
@@ -729,9 +735,18 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
       this.#writeMerged(directory, [await this.#adoptedBody(object)]),
     );
     if (this.#engineDirectory !== undefined) {
-      await restoreSubagent(this.#engineDirectory, key, refs, (part) =>
-        this.#adoptedBody(part),
-      );
+      let unread: unknown;
+      try {
+        await restoreSubagent(this.#engineDirectory, key, refs, (part) =>
+          this.#adoptedBody(part).catch((error: unknown) => {
+            unread = error;
+            throw error;
+          }),
+        );
+      } catch (error) {
+        if (error === unread) throw error;
+        return "unwritten";
+      }
     }
     const covers = this.#merged.get(lane)?.covers ?? new Set<string>();
     this.#merged.set(lane, { covers, refs });
@@ -850,7 +865,8 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
    * part holding their bytes back to back, so reading it replays exactly
    * what reading them did — duplicates, uuid-less entries and all. A run of
    * one is kept as it is, which also keeps a merged part that is already
-   * full from being rewritten.
+   * full from being rewritten. A part the archive names stays by itself: in
+   * one with what came after, it would be archived again with it.
    *
    * Merged parts go under this generation, as every write of this store
    * does, at a key named by their digest: create-only, and a retry after a
@@ -866,14 +882,26 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     own: readonly string[],
   ): Promise<ObjectRef[]> {
     const sources = await this.#pinnedSources(base, own);
+    const archived =
+      this.#archive === undefined
+        ? new Set<string>()
+        : await archivedParts(this.#objects, this.#archive);
     const runs: (typeof sources)[] = [];
     let run: typeof sources = [];
     let size = 0;
-    for (const source of sources) {
-      if (run.length > 0 && size + source.bytes > MERGED_PART_BYTES) {
+    for (const [index, source] of sources.entries()) {
+      const alone = archived.has(base[index]?.sha256 ?? "");
+      if (
+        run.length > 0 &&
+        (alone || size + source.bytes > MERGED_PART_BYTES)
+      ) {
         runs.push(run);
         run = [];
         size = 0;
+      }
+      if (alone) {
+        runs.push([source]);
+        continue;
       }
       run.push(source);
       size += source.bytes;

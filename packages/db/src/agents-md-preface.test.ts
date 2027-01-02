@@ -25,8 +25,8 @@ import {
   sessions,
   turns,
 } from "./schema.ts";
-import { cancelQueuedInput } from "./sessions/control-unit-of-work.ts";
 import { NEW_WORKER_LINE } from "./sessions/cut-off-input.ts";
+import { cancelQueuedInput, stoppedBy } from "./sessions/queued-input.ts";
 import {
   checkpointOf,
   finalizeTurn,
@@ -285,9 +285,10 @@ describe("a turn's preface", () => {
     const { worker } = await claimLaunch(db, gateway, sessionId, CAPABLE);
     await runNextTurn(gateway, worker);
     await sendInput(db, OWNER, sessionId, "withdrawn input");
-    await cancelQueuedInput(db, sessionId, {
+    await cancelQueuedInput(db, {
+      sessionId,
       now: new Date(),
-      by: "emergency stop",
+      ...stoppedBy("emergency stop"),
     });
     await sendInput(db, OWNER, sessionId, "third input");
     const third = await next(worker);

@@ -208,6 +208,7 @@ export const STANDING_RULES = {
 
   taskClosingWait: [["wrapped_up", "over"]],
   workStopped: HELD,
+  workPausing: HELD,
   workPaused: HELD,
   workPausedAwaitingInput: HELD,
   workPausedInputHeld: HELD,

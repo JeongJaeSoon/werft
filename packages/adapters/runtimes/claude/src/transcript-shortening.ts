@@ -166,6 +166,14 @@ export async function archivedTranscript(
   };
 }
 
+/** The sha256 of every part the archive names: none is archived again. */
+export async function archivedParts(
+  objects: CheckpointObjectStore,
+  archive: string,
+): Promise<ReadonlySet<string>> {
+  return (await readArchive(objects, archive)).archived;
+}
+
 async function readArchive(
   objects: CheckpointObjectStore,
   archive: string,

@@ -5,7 +5,7 @@ import type {
   PauseReceiptResult,
 } from "@werft-ai/contracts";
 import type { PauseSessionInput, PauseSessionResult } from "@werft-ai/platform";
-import { publicStatus, receiptActorOf } from "@werft-ai/platform";
+import { admissionBy, publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   type IdempotencyScope,
@@ -245,7 +245,7 @@ export function pauseAtomic(
         ...(bound && drainer === undefined
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
-        admissionState: bound ? "pausing" : "paused",
+        ...admissionBy(bound ? "pausing" : "paused", "pause"),
         // A session a person stops comes back from its checkpoint.
         workspaceStamp: null,
         updatedAt: now,
@@ -405,7 +405,7 @@ export async function openSystemPark(
     .update(sessions)
     .set({
       revision: sql`${sessions.revision} + 1`,
-      admissionState: "pausing",
+      ...admissionBy("pausing", "park"),
       pauseReason: "awaiting_input",
       updatedAt: now,
     })

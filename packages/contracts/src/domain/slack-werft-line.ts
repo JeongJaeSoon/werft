@@ -30,6 +30,7 @@ export type SlackWerftWord =
   | "blocked"
   | "fresh"
   | "reconnecting"
+  | "pausing"
   | "paused"
   | "resumeOnWeb"
   | "recovery"
@@ -93,6 +94,8 @@ const ko = {
   blocked: "{thing} 막힘",
   fresh: "새 문맥에서 다시 하는 중",
   reconnecting: "연결이 끊겨 다시 시도하는 중",
+  // As the web says it (`SESSION_STATE_WORDS.stopping`).
+  pausing: "멈추는 중",
   paused: "일시 정지됨",
   resumeOnWeb: "웹에서 다시 시작",
   recovery: "이어 갈지 결정 기다림",
@@ -162,6 +165,7 @@ export const SLACK_WERFT_LINE: Readonly<
     blocked: "{thing} で止まっています",
     fresh: "新しいコンテキストでやり直しています",
     reconnecting: "接続が切れたため再試行しています",
+    pausing: "停止中",
     paused: "一時停止中",
     resumeOnWeb: "Web で再開",
     recovery: "続けるかどうかの決定待ち",
@@ -222,6 +226,7 @@ export const SLACK_WERFT_LINE: Readonly<
     blocked: "Blocked: {thing}",
     fresh: "Starting again in a new context",
     reconnecting: "Connection lost, trying again",
+    pausing: "Stopping",
     paused: "Paused",
     resumeOnWeb: "Resume on the web",
     recovery: "Waiting for a decision on whether to go on",

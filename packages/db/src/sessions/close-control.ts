@@ -45,9 +45,9 @@ import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { cancelQueuedInput } from "./queued-input.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
-  cancelQueuedInput,
   closeUnknownInputs,
   resumableFromStopped,
 } from "./recovery-control.ts";

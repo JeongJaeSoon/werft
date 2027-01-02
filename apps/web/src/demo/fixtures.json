@@ -950,7 +950,7 @@
         }
       }
     },
-    "/v1/installation-status": {"status":200,"json":{"profile":"production","no_disk_quota":false}},
+    "/v1/installation-status": {"status":200,"json":{"profile":"production","no_disk_quota":false,"workspace_disk":{"state":"enough","free_bytes":41875931136,"total_bytes":64424509440,"low_below_bytes":9663676416}}},
     "/v1/auth/me/view-marks/home": {"status":200,"json":{"view":"home","seen_at":"2026-12-15T05:20:00.000Z"}},
     "/v1/usage/model-calls?limit=50&period=24h&scope=all&sort=recent": {
       "status": 200,

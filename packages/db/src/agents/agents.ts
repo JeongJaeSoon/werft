@@ -534,7 +534,10 @@ export function createPostgresAgentStore(
       releaseSuperseded(db, agentId, releaseId, workspaceId),
 
     create(input) {
-      return db.transaction(async (tx) => {
+      // The managing team is locked before there is an agent, and the card's
+      // tool permissions then lock the agent: lock-order.md's order backwards.
+      // No other transaction sees that row yet, so none waits for it.
+      return transactionWithBindingRetry(db, async (tx) => {
         if (!(await actorStillMember(tx, input.principal))) {
           return { outcome: "actor_inactive" };
         }

@@ -40,13 +40,9 @@ import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
+import { askedAsTurn, cancelQueuedInput } from "./queued-input.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
-import {
-  askedAsTurn,
-  cancelQueuedInput,
-  closeSessionRow,
-  resumableFromStopped,
-} from "./recovery-control.ts";
+import { closeSessionRow, resumableFromStopped } from "./recovery-control.ts";
 import { goOnFromSave } from "./saved-point.ts";
 import {
   announceInputWaitEnded,

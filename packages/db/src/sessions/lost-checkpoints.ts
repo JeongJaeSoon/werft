@@ -1,3 +1,4 @@
+import { admissionBy } from "@werft-ai/platform";
 import { eq, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { receipts, sessions, unassignedSessions } from "../schema.ts";
@@ -40,7 +41,7 @@ export async function holdForLostCheckpoints(
     .set({
       revision: sql`${sessions.revision} + 1`,
       status: "failed",
-      admissionState: "recovery_required",
+      ...admissionBy("recovery_required", "checkpoint_lost"),
       contextResetCheckpointRevision: session.checkpointRevision,
       checkpointFallbackRevision: null,
       checkpointRestoreAttemptId: null,

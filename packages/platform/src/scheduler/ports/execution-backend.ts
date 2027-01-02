@@ -283,6 +283,9 @@ export type WorkspaceRemovalResult = {
   outcome: "removed" | "absent" | "in_use" | "not_ours";
 };
 
+/** Throws once the attempt may send nothing more. An `AbortSignal` is one. */
+export type RemovalDeadline = Pick<AbortSignal, "throwIfAborted">;
+
 export interface ExecutionBackend {
   readonly kind: ExecutionBackendKind;
   capabilities(): ExecutionBackendCapabilities;
@@ -339,11 +342,14 @@ export interface ExecutionBackend {
    * Removes it only if it is still this installation's and unused, and —
    * when `owner` is given — still the workspace of that session. GC judged
    * the session, not the name, so a name that now carries another session's
-   * workspace is `not_ours`.
+   * workspace is `not_ours`. `deadline` is asked before every request, the
+   * removal above all: once it throws, the session may have a new workspace
+   * under the same name.
    */
   removeWorkspace?(
     id: string,
     owner?: { sessionId: string },
+    deadline?: RemovalDeadline,
   ): Promise<WorkspaceRemovalResult>;
   /**
    * Brings the per-execution isolation resources the backend created back in

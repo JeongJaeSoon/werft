@@ -5,10 +5,6 @@ import {
   ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
-  TURN_AGENT_DELETED_REASON,
-  TURN_CONVERSATION_HIDDEN_REASON,
-  TURN_PERMISSION_REVOKED_REASON,
-  TURN_SOURCE_DELETED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -22,7 +18,7 @@ import type {
   TerminateSessionInput,
   TerminateSessionResult,
 } from "@werft-ai/platform";
-import { publicStatus, receiptActorOf } from "@werft-ai/platform";
+import { admissionBy, publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
@@ -35,17 +31,8 @@ import {
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import {
-  executions,
-  permissionGrants,
-  receipts,
-  sessions,
-  turnContinuations,
-  turns,
-  workerLaunches,
-} from "../schema.ts";
+import { executions, receipts, sessions, workerLaunches } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { settleCancelledTurns } from "./cancelled-turns.ts";
 import {
   closeAtomic,
   retainedIfUnsaved,
@@ -70,6 +57,7 @@ import {
   recordLostInputWait,
 } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { cancelQueuedInput, type StopBy, stoppedBy } from "./queued-input.ts";
 import {
   insertIdempotencyKey,
   insertReceipt,
@@ -89,7 +77,6 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
-import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
 
 export const REVOKE_EXECUTION = "revoke_execution";
 
@@ -165,81 +152,6 @@ function sessionIdFromTarget(target: unknown): string | undefined {
 
 type SessionRow = typeof sessions.$inferSelect;
 
-type StopBy =
-  | "execution revocation"
-  | "source deletion"
-  | "emergency stop"
-  | "agent deletion"
-  | "hiding of its conversation"
-  | "the end of the work another agent handed on";
-
-/** The reason a queued turn is cancelled with, where it is not `terminated`. */
-const CANCELLED_REASONS: Partial<
-  Record<StopBy | "permission revocation", CancelledTurnReason>
-> = {
-  "agent deletion": TURN_AGENT_DELETED_REASON,
-  "hiding of its conversation": TURN_CONVERSATION_HIDDEN_REASON,
-  "permission revocation": TURN_PERMISSION_REVOKED_REASON,
-  "source deletion": TURN_SOURCE_DELETED_REASON,
-};
-
-/**
- * Queued input will never run: its turns end as cancelled, its queue
- * rows go, and whoever submitted it learns so through the receipt.
- */
-export async function cancelQueuedInput(
-  tx: Database,
-  sessionId: string,
-  input: { now: Date } & (
-    | { by: StopBy }
-    | { by: "permission revocation"; turnId: number }
-  ),
-): Promise<void> {
-  const { now, by } = input;
-  const cancelled = await tx
-    .update(turns)
-    .set({
-      status: "cancelled",
-      endedAt: now,
-      terminalReason: cancelledFor(CANCELLED_REASONS[by] ?? "terminated"),
-    })
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        eq(turns.status, "queued"),
-        input.by === "permission revocation"
-          ? eq(turns.id, input.turnId)
-          : undefined,
-      ),
-    )
-    .returning({ id: turns.id, sequence: turns.sequence });
-  if (cancelled.length > 0) {
-    const cancelledIds = cancelled.map((turn) => turn.id);
-    // A turn that would have carried a park on never ran: its group opens
-    // again with the answers it holds, for the next resume to carry on.
-    await tx
-      .delete(permissionGrants)
-      .where(inArray(permissionGrants.turnId, cancelledIds));
-    await tx
-      .delete(turnContinuations)
-      .where(inArray(turnContinuations.turnId, cancelledIds));
-  }
-  await settleCancelledTurns(tx, {
-    sessionId,
-    cancelled,
-    now,
-    error: {
-      code:
-        by === "permission revocation"
-          ? "FORBIDDEN"
-          : by === "source deletion"
-            ? "SOURCE_DELETED"
-            : "SESSION_STOPPED",
-      message: `input cancelled by ${by} before it ran`,
-    },
-  });
-}
-
 /**
  * What the platform's own stop of a session's execution writes, apart from
  * the session row: the operator's execution revocation, a deleted source and
@@ -265,7 +177,7 @@ export async function stopExecution(
 }> {
   const { now, by } = input;
   const sessionId = session.id;
-  await cancelQueuedInput(tx, sessionId, { now, by });
+  await cancelQueuedInput(tx, { sessionId, now, ...stoppedBy(by) });
   // Judged on the database clock, which is what the projection reads with;
   // the caller's clock only stamps the rows.
   const at = await dbNow(tx);
@@ -364,13 +276,10 @@ export function stoppedAdmission(
     CLOSING_ADMISSION_STATES.includes(session.admissionState)
   )
     return unsealed;
+  const by = ["execution_revoked", "source_deleted"] as const;
   return pendingKill
-    ? { ...unsealed, admissionState: "stopping" as const }
-    : {
-        ...unsealed,
-        admissionState: "stopped" as const,
-        status: "stopped" as const,
-      };
+    ? { ...unsealed, ...admissionBy("stopping", ...by) }
+    : { ...unsealed, ...admissionBy("stopped", ...by), status: "stopped" };
 }
 
 /**

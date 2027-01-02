@@ -12,6 +12,7 @@ import type {
   ResumeSessionResult,
 } from "@werft-ai/platform";
 import {
+  admissionBy,
   publicStatus,
   receiptActorOf,
   storedPendingReasonHoldsWork,
@@ -42,13 +43,11 @@ import {
   queueMessages,
   receipts,
   sessions,
-  turnContinuations,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { settleCancelledTurns } from "./cancelled-turns.ts";
 import { closedSession } from "./closed-session.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
@@ -67,6 +66,7 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { personWaitsOnTurn } from "./queue-keys.ts";
+import { cancelQueuedInput } from "./queued-input.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
   RESTORE_FAILURES_CLEARED,
@@ -92,7 +92,7 @@ import {
   stoppedBeforeAnswer,
 } from "./stopped-before-answer.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
-import { type CancelledTurnReason, cancelledFor } from "./turn-stops.ts";
+import { cancelledFor } from "./turn-stops.ts";
 import { contextOfRow, nothingSaved } from "./unanswered.ts";
 import {
   pointerWorkspace,
@@ -266,68 +266,6 @@ async function writeReceipt(
   return { receipt_id: receiptId, receipt_status: "succeeded" };
 }
 
-/** The turn that was asked, and those that go on with it. */
-export const askedAsTurn = (sequence: number) =>
-  sql`coalesce(${turns.askedSequence}, ${turns.sequence}) = ${sequence}`;
-
-export async function cancelQueuedInput(
-  tx: Database,
-  input: {
-    sessionId: string;
-    terminalReason: CancelledTurnReason;
-    error: { code: "SESSION_CLOSED" | "CONTROL_SUPERSEDED"; message: string };
-    now: Date;
-    /**
-     * A stop's cut: input only, no turn that carries on a parked one (the
-     * platform's). Every queued turn when unset.
-     */
-    inputOnly?: boolean;
-    /** Only the turns this user asked for. */
-    requestedBy?: string;
-    /** With `requestedBy`: leaves a turn that took another's post in too. */
-    alone?: true;
-    /** Only the turns this wait woke. */
-    wokenBy?: string;
-    /** Only this turn, and those that go on with it. */
-    askedAs?: number;
-  },
-) {
-  const cancelled = await tx
-    .update(turns)
-    .set({
-      status: "cancelled",
-      endedAt: input.now,
-      terminalReason: cancelledFor(input.terminalReason),
-    })
-    .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        eq(turns.status, "queued"),
-        input.inputOnly
-          ? sql`NOT EXISTS (SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id})`
-          : undefined,
-        input.requestedBy === undefined
-          ? undefined
-          : and(
-              eq(turns.requesterKind, "user"),
-              eq(turns.requesterId, input.requestedBy),
-              input.alone &&
-                sql`NOT EXISTS (SELECT 1 FROM conversation_inputs i
-                  WHERE i.turn_id = ${turns.id} AND NOT
-                    (i.requester_kind = 'user' AND i.requester_id = ${input.requestedBy}))`,
-            ),
-        input.wokenBy === undefined
-          ? undefined
-          : sql`${turns.requesterAuth} ->> 'method' = 'wait'
-              AND ${turns.requesterAuth} ->> 'wait_id' = ${input.wokenBy}`,
-        input.askedAs === undefined ? undefined : askedAsTurn(input.askedAs),
-      ),
-    )
-    .returning({ id: turns.id, sequence: turns.sequence });
-  await settleCancelledTurns(tx, { ...input, cancelled });
-  return cancelled;
-}
-
 // The input receipt an unknown turn left behind. Only `unknown` rows are
 // touched: an `accepted` one belongs to input that never ran, and a decision
 // never rewrites `result`, which the idempotent retry of the original request
@@ -477,7 +415,7 @@ export function decideRecoveryAtomic(
         .update(sessions)
         .set({
           revision: sql`${sessions.revision} + 1`,
-          admissionState: "stopped",
+          ...admissionBy("stopped", decision.decision),
           status: "stopped",
           updatedAt: now,
         })
@@ -724,7 +662,8 @@ export async function openNewContext(
       ? await pointerWorkspace(tx, session)
       : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);
-  const status = await takeInputAgain(tx, session.id, {
+  const by = ["input", "start_fresh", "worker_gone", "gap_at_claim"] as const;
+  const status = await takeInputAgain(tx, session.id, by, {
     revision: sql`${sessions.revision} + 1`,
     leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
     ...retired,
@@ -914,7 +853,7 @@ async function retryRestore(
   const refusal = await retryRestoreRefusal(tx, session);
   if (refusal !== null) return refusal;
   const queued = await queuedTurnCount(tx, session.id);
-  await takeInputAgain(tx, session.id, {
+  await takeInputAgain(tx, session.id, ["retry_restore"], {
     revision: sql`${sessions.revision} + 1`,
     leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
     ...RESTORE_FAILURES_CLEARED,
@@ -1273,7 +1212,7 @@ export function resumeAtomic(
         : { refused: callerLimitedRefusal(parked.refused) };
 
     const queued = await queuedTurnCount(tx, sessionId);
-    const status = await takeInputAgain(tx, sessionId, {
+    const status = await takeInputAgain(tx, sessionId, ["resume"], {
       revision: sql`${sessions.revision} + 1`,
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       updatedAt: now,

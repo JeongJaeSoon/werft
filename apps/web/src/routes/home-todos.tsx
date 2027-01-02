@@ -14,6 +14,7 @@ import {
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
+  formatBytes,
   formatElapsed,
   formatRelativeTime,
   ItemCount,
@@ -341,6 +342,22 @@ export function useHomeTodos(now: number) {
       ),
     });
   }
+
+  const disk =
+    manages && !installation.isError
+      ? installation.data?.workspace_disk
+      : undefined;
+  if (disk?.state === "low")
+    todos.push({
+      id: "low-disk",
+      stopped: false,
+      title: t("home.todo.lowDisk"),
+      note: t("home.todo.lowDiskNote", {
+        free: formatBytes(disk.free_bytes, locale),
+        total: formatBytes(disk.total_bytes, locale),
+      }),
+      link: <Link to="/settings/workspace/limits" />,
+    });
 
   const waits = overview.isError ? undefined : overview.data?.long_waits;
   if (waits && waits.sessions > 0) {

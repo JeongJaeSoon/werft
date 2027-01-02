@@ -28,6 +28,7 @@
 | [코드 채널](architecture/code-channels.md) | 옮긴 일의 내용이 나갈 수 있는 자리와 자리마다의 판정 |
 | [워크스페이스 설정](architecture/settings.md) | 설정의 정의, 새 설정을 더하는 법, 설정 목록 |
 | [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
+| [잠금 순서](architecture/lock-order.md) | 한 거래가 여러 표의 줄을 잠그는 차례, 거꾸로 잡는 곳과 끊겼을 때 생기는 일 |
 | [기록](architecture/records.md) | 일어난 일을 남기는 표의 목록, 무엇을 찾을 때 어디를 보는지, 새 기록을 더하는 법 |
 | [내부 ID와 token](architecture/wire-values.md) | 부분끼리 주고받는 값의 이름, 모양, 로그에 남겨도 되는지, 새 값을 더하는 규칙 |
 | [worker 호출의 속도](architecture/worker-calls.md) | 한 세션의 worker가 server를 부르는 속도를 정한 값과 까닭, 429를 받은 worker가 하는 일 |

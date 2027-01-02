@@ -453,6 +453,9 @@ describe("[보안] what the thread's own passes write after a stop", () => {
     await db.delete(slackOutbox);
     await update(1, "running:1", { status: "sent", slackTs: "820.1" });
     expect(await due()).toEqual(["paused:1"]);
+    // Never so before its worker has gone.
+    await sessionTo({ admissionState: "pausing", pauseReason: null });
+    expect(await due()).toEqual(["pausing:1"]);
     // Work that goes on after the stop is posted as any is.
     await db.delete(slackOutbox);
     await fresh();

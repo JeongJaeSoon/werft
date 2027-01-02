@@ -13,6 +13,7 @@ import { messages, PGlite, type Transaction } from "@electric-sql/pglite";
 import { migrate } from "@werft-ai/db/migrate";
 import { drizzle } from "drizzle-orm/pglite";
 import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
+import { watchOpened } from "./lock-order.ts";
 import { keepLongPlans } from "./pglite-plans.ts";
 
 const migrationsFolder = join(import.meta.dir, "..", "..", "db", "migrations");
@@ -387,6 +388,7 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
   const transaction = async (run: (tx: Transaction) => Promise<unknown>) => {
     // What `run` throws to roll back says nothing of the engine.
     let thrown: { error: unknown } | undefined;
+    const watch = watchOpened();
     try {
       return await client.transaction(async (tx) => {
         const { listen } = tx;
@@ -397,12 +399,15 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
         for (const name of ["exec", "query", "sql", "rollback"] as const) {
           const method = tx[name] as (...args: unknown[]) => Promise<never>;
           tx[name] = async (...args: unknown[]) => {
+            let result: { affectedRows?: number; rows?: unknown[] };
             try {
-              return await method(...args);
+              result = await method(...args);
             } catch (error) {
               failed(error);
               throw error;
             }
+            if (name === "query") watch?.(args[0], result);
+            return result as never;
           };
         }
         try {

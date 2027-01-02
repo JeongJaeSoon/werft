@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import {
+  admissionBy,
   type InputLimits,
   publicStatus,
   type ResumeSessionResult,
@@ -109,7 +110,12 @@ export async function failResume(
   await tx
     .update(sessions)
     .set({
-      admissionState: "recovery_required",
+      ...admissionBy(
+        "recovery_required",
+        "restore_mismatch",
+        "worker_gone",
+        "launch_refused",
+      ),
       status: "failed",
       updatedAt: input.now,
     })
@@ -180,7 +186,9 @@ export async function completeResume(
   now: Date,
 ) {
   const result = await resumeReceiptResult(tx, session);
-  const status = await takeInputAgain(tx, session.id, { updatedAt: now });
+  const status = await takeInputAgain(tx, session.id, ["worker_ready"], {
+    updatedAt: now,
+  });
   await tx
     .update(receipts)
     .set({ status: "succeeded", error: null, result, updatedAt: now })
@@ -420,7 +428,7 @@ export async function moveToResuming(
       ...carried,
       revision: sql`${sessions.revision} + 1`,
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "resuming",
+      ...admissionBy("resuming", "resume", "park", "token_pause"),
       updatedAt: now,
       workspaceReclaimedAt: null,
     })
@@ -543,7 +551,7 @@ async function cancelPause(
       .update(sessions)
       .set({
         revision: sql`${sessions.revision} + 1`,
-        admissionState: "recovery_required",
+        ...admissionBy("recovery_required", "transcript_blocked"),
         status: "failed",
         updatedAt: now,
       })
@@ -587,7 +595,7 @@ async function cancelPause(
     await dbNow(tx),
     sources,
   );
-  const status = await takeInputAgain(tx, session.id, {
+  const status = await takeInputAgain(tx, session.id, ["resume"], {
     revision: sql`${sessions.revision} + 1`,
     updatedAt: now,
   });

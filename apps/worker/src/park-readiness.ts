@@ -17,7 +17,8 @@ const REFUSED_CALL_WAITING =
 // again a minute later, this many times; then the turn waits live.
 const PARK_NOT_NOW_MAX = 5;
 
-type Blocked = { lasting: boolean; reason: string };
+/** `background`: only tasks left in the background are in the way. */
+type Blocked = { lasting: boolean; reason: string; background?: true };
 
 /**
  * Whether the run can be cut where it stands and leave a checkpoint. A run
@@ -76,6 +77,7 @@ export function parkBlockedNow(input: {
       : {
           lasting: readiness.reason === "not_supported",
           reason: `The runtime cannot park now (${readiness.reason})`,
+          ...("background" in readiness && { background: true }),
         };
   }
   if (!pending.parkReady) {
@@ -133,6 +135,7 @@ export function parkDeclineReason(
  * later while the pause stands, is cut there and parked, and the release
  * commits the pause. An answer given before the cut is applied first, and a
  * turn that works on, or could leave no checkpoint, is waited for as before.
+ * Background tasks are not: they are stopped, as the pause stops them anyway.
  */
 export async function parkForPause<Turn extends { turnId: string }>(host: {
   controlId: string;
@@ -148,6 +151,7 @@ export async function parkForPause<Turn extends { turnId: string }>(host: {
   blocker(run: AgentRun, turn: Turn): Promise<Blocked | undefined>;
   blockedNow(run: AgentRun, turn: Turn): Blocked | undefined;
   cut(run: AgentRun, turn: Turn): void;
+  stopBackground(run: AgentRun): Promise<void>;
   rest(): Promise<unknown>;
   logger: { warn(event: string, fields: Record<string, unknown>): void };
 }): Promise<void> {
@@ -164,6 +168,7 @@ export async function parkForPause<Turn extends { turnId: string }>(host: {
         host.cut(run, turn);
         return;
       }
+      if (blocked?.background && host.polled()) await host.stopBackground(run);
       if (
         blocked?.lasting &&
         blocked.reason !== NOTHING_WAITING &&

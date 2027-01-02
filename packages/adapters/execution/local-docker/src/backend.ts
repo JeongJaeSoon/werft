@@ -23,6 +23,7 @@ import {
   messageOf,
   type NetworkReconcileResult,
   outcomeUnknownOnTimeout,
+  type RemovalDeadline,
   readLogTail,
   staleOf,
   type TerminateExecutionResult,
@@ -540,9 +541,8 @@ export class LocalDockerBackend implements ExecutionBackend {
           `the daemon accepted size=${quota.sizeBytes} but recorded ${volume.Options?.size ?? "no size option"}`,
         );
       }
-      // The inode half has no create-time answer; the helper that sets it on
-      // every workspace is run here once, on the probe, so a daemon that
-      // refuses it fails now rather than one launch at a time.
+      // The inode half has no create-time answer: its helper runs once on the
+      // probe, so a daemon that refuses it fails now, not launch by launch.
       const problem = await this.applyInodeLimit(name, quota, helperImage);
       if (problem !== null) {
         throw new WorkspaceQuotaUnsupportedError(`inode limit: ${problem}`);
@@ -559,9 +559,8 @@ export class LocalDockerBackend implements ExecutionBackend {
       `${keys.managed}=true`,
       `${keys.installation}=${installationId}`,
     ]);
-    // A migration that has not removed its source yet: the copy is not
-    // known to be whole and the source is the only tree that is, so neither is
-    // anyone's to reclaim until `migrate-workspace` finishes.
+    // A migration that has not removed its source yet: only the source is known
+    // to be whole, so neither is reclaimed until `migrate-workspace` finishes.
     const present = new Set(labelled.map((volume) => volume.Name));
     const migrating = new Set<string>();
     for (const volume of labelled) {
@@ -575,10 +574,9 @@ export class LocalDockerBackend implements ExecutionBackend {
     for (const volume of labelled) {
       if (migrating.has(volume.Name)) continue;
       const createdAt = volume.CreatedAt ? new Date(volume.CreatedAt) : null;
-      // The scheduler's age gate is what keeps a launch in flight — volume
-      // created, container not yet — from being reaped between the two
-      // calls. A volume the daemon will not date cannot pass a gate it
-      // cannot be measured against, so it is left alone.
+      // The scheduler's age gate keeps a launch in flight (volume created,
+      // container not yet) from being reaped. A volume the daemon will not
+      // date cannot be measured against it, so it is left alone.
       if (createdAt === null || Number.isNaN(createdAt.getTime())) continue;
       workspaces.push({
         createdAt,
@@ -593,10 +591,11 @@ export class LocalDockerBackend implements ExecutionBackend {
   async removeWorkspace(
     id: string,
     owner?: { sessionId: string },
+    deadline?: RemovalDeadline,
   ): Promise<WorkspaceRemovalResult> {
-    // Re-checked against the daemon rather than trusted from the listing:
-    // between the two calls the volume may have been remade for a new
-    // session, and the id alone carries no proof of ownership.
+    // Asked of the daemon, not trusted from the listing: the volume may have
+    // been remade for a new session since, and the id is no proof of whose.
+    deadline?.throwIfAborted();
     const volume = await this.client.inspectVolume(id);
     if (volume === null) return { outcome: "absent" };
     const labels = volume.Labels ?? {};
@@ -606,6 +605,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       labels[keys.installation] === this.config.installationId &&
       (owner === undefined || labels[keys.sessionId] === owner.sessionId);
     if (!managed) return { outcome: "not_ours" };
+    deadline?.throwIfAborted();
     try {
       await this.client.removeVolume(id);
     } catch (error) {

@@ -34,13 +34,17 @@ export function createInstallationStatusReader(deps: {
   authorization: AuthorizationPolicy;
   status: Omit<
     InstallationStatus,
-    "installation_hosts" | "key_service_trouble"
+    "installation_hosts" | "key_service_trouble" | "workspace_disk"
   >;
   /** Asks the key service, where the installation has one. */
   keyServiceTrouble?: () => Promise<KeyServiceTrouble | null>;
   /** Whether the installation's own addresses can be told, read each time. */
   installationHosts?: () => NonNullable<
     InstallationStatus["installation_hosts"]
+  >;
+  /** Measured each time. */
+  workspaceDisk?: () => Promise<
+    NonNullable<InstallationStatus["workspace_disk"]>
   >;
 }) {
   return {
@@ -63,6 +67,9 @@ export function createInstallationStatusReader(deps: {
         ...(deps.installationHosts === undefined
           ? {}
           : { installation_hosts: deps.installationHosts() }),
+        ...(deps.workspaceDisk === undefined
+          ? {}
+          : { workspace_disk: await deps.workspaceDisk() }),
         ...(trouble == null
           ? {}
           : {

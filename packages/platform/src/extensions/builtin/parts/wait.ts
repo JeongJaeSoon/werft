@@ -184,7 +184,7 @@ const TIME_DESCRIPTION = [
   "Has this session look at something again once, at a later time a person asked for. Werft keeps the time and starts a new turn here then, though this session's workspace has shut down meanwhile. A `sleep` or a background command does not last until then: never promise a later time on one.",
   "Use it whenever the person asks you to come back later: in some hours, this evening, tomorrow, next week. For something that ends within this turn, such as a build or a test run of some minutes, wait in the turn as usual. For CI, a review or a merge use `wait_for`. For work that repeats, such as every morning, do not set this, not even for the first time: say that a routine in Werft does that. Where you have `draft_routine` or `propose_routine`, use that. Where you have neither, you cannot draft one in this session; asked in a new message in a Slack channel you are in, you draft it there and a person starts it, and a person can also make one in the console, on the agent's Routines tab.",
   'After it answers that it is set, tell the person in one line, in the language of their message, the day and the time of day as people say them, such as "I\'ll tell you tomorrow at 9 AM", and finish the turn. In that line, no time in UTC, no time zone, no count of minutes from now, and nothing of how or why the minute came out as it did. Where they named no time, pick one: the line tells them which, and they can have it changed.',
-  "A session has one at a time: setting another takes the place of the one before, and the answer names the time that was dropped. Tell the person so. When a person asks for two times at once, set the first and tell them that only one can be set here.",
+  "Each session keeps one of its own: setting another in this session takes the place of this session's last, and the answer says whether it did. What was set in other sessions stays. When a person asks for two times at once, set the first and tell them that only one can be set here.",
   "With `cancel` it cancels the one that is set: do that when the person says you need not look any more.",
   'For example: "look at this again in three hours", "remind me tomorrow morning", "you can stop watching that".',
 ].join(" ");
@@ -278,7 +278,7 @@ function timeTool(deps: {
               ]
             : []),
           ...(replaced === null
-            ? []
+            ? ["It took the place of none: every other reminder stays."]
             : [
                 `It took the place of the one set for ${deps.timeTextOf(replaced, timeZone)}, which will not come: tell the person, unless moving it is what they asked for.`,
               ]),

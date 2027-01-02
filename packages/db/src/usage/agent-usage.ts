@@ -180,9 +180,9 @@ async function readState(
 }
 
 /**
- * The tail of an edit's lock order, shared by every edit that needs the
- * agent's `agent.usage.manage` right (usage, caller limits): the rows that
- * make the actor its manager and the teams being `added`, as
+ * What every edit that needs the agent's `agent.usage.manage` right (usage,
+ * caller limits) locks last: the rows that make the actor its manager and the
+ * teams being `added`, as
  * `readAgentStanding` takes them. The caller holds the agent and agent_usage
  * rows already. Someone whose role holds the right needs no team, so only the
  * added ones are read. Null when the actor no longer manages the agent.

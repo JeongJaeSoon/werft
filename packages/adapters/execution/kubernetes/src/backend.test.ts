@@ -1126,6 +1126,36 @@ describe("workspaces", () => {
     expect(await api.list(NS, "persistentvolumeclaims")).toEqual([]);
   });
 
+  test.each([0, 1, 2])(
+    "a deadline that passes after %i requests ends the removal there, the claim left as it is",
+    async (allowed) => {
+      const { api, backend } = setup();
+      const { intent } = intentFor();
+      await backend.ensureExecution(intent);
+      await backend.terminate(intent);
+      const claims = await api.list(NS, "persistentvolumeclaims");
+      const id = claims[0]?.metadata.name as string;
+      const before = api.calls.length;
+      let asked = 0;
+
+      await expect(
+        backend.removeWorkspace(
+          id,
+          { sessionId: intent.sessionId },
+          {
+            throwIfAborted() {
+              if (asked === allowed) throw new Error("past its time");
+              asked += 1;
+            },
+          },
+        ),
+      ).rejects.toThrow("past its time");
+
+      expect(api.calls.slice(before)).toHaveLength(allowed);
+      expect(await api.list(NS, "persistentvolumeclaims")).toEqual(claims);
+    },
+  );
+
   test("a claim without the annotation is not listed as made under the fixed age", async () => {
     const { api, backend } = setup();
     const claim = workspaceClaimFor(

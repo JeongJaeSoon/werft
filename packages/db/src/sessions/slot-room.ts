@@ -50,6 +50,7 @@ import {
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
+import { DRAINING_STATES } from "./drain.ts";
 import type { AttemptRow } from "./fence.ts";
 import {
   personWaitsOnTurn,
@@ -179,7 +180,9 @@ export async function sessionUncovered(
  * drain holds; null when it is to ask. Unasked, nothing is written: the
  * request alone makes an idle worker stop its background work and capture
  * once. How long it has been idle is on the database's clock, from
- * `idleSince`.
+ * `idleSince`. One that a pause or a close waits for while background work
+ * holds its save is asked at once: that stop and capture is what they wait for,
+ * and a worker of an older release makes neither by itself.
  */
 export async function replacementLeavesUnasked(
   tx: Database,
@@ -196,11 +199,16 @@ export async function replacementLeavesUnasked(
   }
   const uncovered = await sessionUncovered(tx, session.id);
   const [row] = await tx
-    .select({ idleForSec: idleForSec() })
+    .select({
+      idleForSec: idleForSec(),
+      held: sql<boolean>`${inArray(sessions.admissionState, DRAINING_STATES)}
+        AND ${sessions.checkpointPendingReason} IS NOT DISTINCT FROM 'background_writer'`,
+    })
     .from(workerLaunches)
     .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
     .where(eq(workerLaunches.executionId, launch.executionId))
     .limit(1);
+  if (row?.held) return null;
   const waits = replacementWaits({
     ...facts,
     uncovered,

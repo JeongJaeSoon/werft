@@ -6,7 +6,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
-import { egressAllowRequestAgents } from "./schema-executions.ts";
+import { egressAllowRequestAgents } from "./schema-egress-records.ts";
 
 // Whoever asked for the same address for the same agent after its first
 // asker, who is on the ask itself: its answer is told to all of them.

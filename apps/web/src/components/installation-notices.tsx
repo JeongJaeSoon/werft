@@ -7,8 +7,16 @@ import type {
   LostCheckpointNotices,
 } from "@werft-ai/contracts";
 import { meQuery, scopedKey } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
-import { Alert, Button, Link, RefusalNote, Text } from "@werft-ai/ui";
+import { type Locale, useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  Button,
+  formatBytes,
+  Link,
+  RefusalNote,
+  SettingRow,
+  Text,
+} from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
@@ -119,6 +127,75 @@ export function DiskQuotaNotice() {
         </Link>
       </Text>
     </Alert>
+  );
+}
+
+const diskGuide = (locale: Locale, anchor: string) =>
+  `${docsSiteUrl(locale)}run-server/self-hosting/reference/storage/#${anchor}`;
+
+/** Little is left of the disk the sessions' workspaces are on, and what to do. */
+export function LowDiskNotice() {
+  const { t, locale } = useI18n();
+  const disk = useInstallationStatus()?.workspace_disk;
+  if (disk?.state !== "low") return null;
+  return (
+    <Alert variant="amber" role="status" data-slot="low-disk">
+      <Text className="text-foreground">
+        {t("limits.disk.low", {
+          free: formatBytes(disk.free_bytes, locale),
+          total: formatBytes(disk.total_bytes, locale),
+        })}{" "}
+        <Link
+          underline="always"
+          href={diskGuide(locale, "disk-warning")}
+          target="_blank"
+          newTabLabel={t("shell.docsNewTab")}
+        >
+          {t("limits.disk.guide")}
+        </Link>
+      </Text>
+    </Alert>
+  );
+}
+
+/** How much is left of that disk, or that Werft does not know. */
+export function WorkspaceDiskRow() {
+  const { t, locale } = useI18n();
+  const disk = useInstallationStatus()?.workspace_disk;
+  if (disk === undefined) return null;
+  const cluster = disk.state === "unmeasured" && disk.reason === "cluster";
+  return (
+    <SettingRow
+      id="workspace_disk"
+      title={t("limits.disk.title")}
+      {...(disk.state === "unmeasured"
+        ? {
+            description: t(
+              cluster ? "limits.disk.cluster" : "limits.disk.unreadable",
+            ),
+            ...(cluster
+              ? { status: t("limits.disk.notMeasured") }
+              : { warning: t("limits.disk.unknown") }),
+          }
+        : {
+            description: t("limits.disk.hint"),
+            status: `${formatBytes(disk.free_bytes, locale)} / ${formatBytes(disk.total_bytes, locale)}`,
+            ...(disk.state === "low" && { warning: t("limits.disk.little") }),
+          })}
+      details={
+        <Link
+          underline="always"
+          href={diskGuide(
+            locale,
+            cluster ? "kubernetes-storage" : "disk-warning",
+          )}
+          target="_blank"
+          newTabLabel={t("shell.docsNewTab")}
+        >
+          {t("limits.disk.guide")}
+        </Link>
+      }
+    />
   );
 }
 

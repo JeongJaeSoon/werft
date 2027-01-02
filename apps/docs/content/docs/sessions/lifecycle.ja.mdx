@@ -225,9 +225,11 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 `pause` は作業ファイルと会話を checkpoint に保存して worker を停止し、`resume` は新しい worker で戻します。実行できる例は [API ガイド](/reference/api-guide#control-and-receipts)にあります。
 
+バックグラウンドで動いているコマンドとサブエージェントも停止してから保存します。何を停止したかはセッションに残り、`resume` しても自動では再び始まりません。エージェントは次のターンで、一時停止で止まったことを把握しています。バックグラウンド作業が止まらない場合や保存できない場合は、`pausing` のまま再試行します。
+
 `paused` 中のメッセージは `409 SESSION_PAUSED` になります（`awaiting_input` と下の [`heavy_token_use`](#heavy-token-use) を除く）。drain が 60 秒を超えると `attention` が `PAUSE_BLOCKED` になるため、未回答リクエストへ回答するか `interrupt` します。
 
-質問や承認を待っているターンは、回答を待たずにすぐ保存して停止します。停止中にそのリクエストへ回答すると `409 SESSION_PAUSED` になります。`resume` すると、セッションは `pause_reason: awaiting_input` で同じリクエストの回答を再び待ち、回答すると作業を続けます。停止する前の回答は残り、`resume` の後に使われます。シェルが残したバックグラウンドのプロセスがあれば停止して保存し、作業を続けるときにエージェントへ知らせます。その時点で作業を保存できないターンはすぐには停止せず、従来どおり回答があるかリクエストの期限が切れるまで待ってから停止します。
+質問や承認を待っているターンは、回答を待たずにすぐ保存して停止します。停止中にそのリクエストへ回答すると `409 SESSION_PAUSED` になります。`resume` すると、セッションは `pause_reason: awaiting_input` で同じリクエストの回答を再び待ち、回答すると作業を続けます。停止する前の回答は残り、`resume` の後に使われます。その時点で作業を保存できないターンはすぐには停止せず、従来どおり回答があるかリクエストの期限が切れるまで待ってから停止します。
 
 リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)、[`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 

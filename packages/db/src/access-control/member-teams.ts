@@ -61,10 +61,6 @@ import {
 import { teamRelationOf } from "./relations.ts";
 import { shownEmail, shownName } from "./user-names.ts";
 
-// Teams. Lock order, everywhere here: the people involved (users, then
-// memberships, in user_id order), the team, then team member rows — the order
-// the rest of the identity writes take.
-
 // Team lists page by (name, id), so a team renamed mid-walk can show again
 // or not at all; the rest show exactly once.
 const after = (cursor: NameCursor | null) =>

@@ -493,6 +493,7 @@ describe("Werft's line of it", () => {
     ["waiting:2:pr_checks", `PR 검사 기다림 · ${UPDATED}`, true],
     ["waiting:2:pr_review", `검토 기다림 · ${UPDATED}`, true],
     ["waiting:2:pr_merged", `PR 병합 기다림 · ${UPDATED}`, true],
+    ["pausing:2", `멈추는 중 · ${UPDATED}`, false],
     ["paused", "일시 정지됨", false],
     ["recovery", "이어 갈지 결정 기다림", false],
     ["source_deleted", `원래 글이 지워져 멈춤 · ${at(NOW, "05:05")}`, false],

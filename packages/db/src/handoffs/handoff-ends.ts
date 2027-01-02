@@ -24,6 +24,7 @@ import {
   sessionAlias,
   sessionCleanedUp,
   sessionRests,
+  stoppedBy,
   waitsAtSave,
   waitsOnPerson,
 } from "../sessions/index.ts";
@@ -251,9 +252,10 @@ export async function settleHandoff(
     ended = await settleAsking(tx, handoff, cutOff);
   } else return;
   if (!held || !ended) return;
-  await cancelQueuedInput(tx, sessionId, {
+  await cancelQueuedInput(tx, {
+    sessionId,
     now: await dbNow(tx),
-    by: "the end of the work another agent handed on",
+    ...stoppedBy("the end of the work another agent handed on"),
   });
   await endWaits(tx, sessionId);
 }

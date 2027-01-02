@@ -304,8 +304,9 @@ export function carriedOnUnsaved(reason: string | null): boolean {
  * and the session waits its place again; without one the same worker takes
  * the turn that carries on, and the slot stays. A turn that ran long asked
  * for no slot: its worker stays either way, and the slot goes back only as
- * any turn's end gives one back. The launch row is another lock order's and
- * is not written. Under the session lock of the finalize that ended the turn.
+ * any turn's end gives one back. The launch row, which goes before the
+ * session's, is not written: this runs under the session lock of the finalize
+ * that ended the turn.
  */
 async function carryStoppedTurnOn(
   tx: Database,

@@ -6,13 +6,14 @@ import {
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
-import { launchRetryDelayMs } from "@werft-ai/platform";
+import { admissionBy, launchRetryDelayMs } from "@werft-ai/platform";
 import {
   isRestoreRefusedReason,
   isUnsupportedFeaturesReason,
   readRemoteBaseRefusal,
 } from "@werft-ai/runtime-core";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { transactionWithBindingRetry } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -164,7 +165,7 @@ export async function recordStartupFailure(
       ...(stopped
         ? {
             status: "failed" as const,
-            admissionState: "recovery_required" as const,
+            ...admissionBy("recovery_required", "worker_gone"),
           }
         : {}),
       updatedAt: now,
@@ -273,7 +274,7 @@ export async function holdUnstarted(
       restoreRetryAt: null,
       workerWaitSince: null,
       status: "failed",
-      admissionState: "recovery_required",
+      ...admissionBy("recovery_required", "launch_refused"),
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));
@@ -346,7 +347,7 @@ export async function holdIncompatibleBeforeLaunch(
     now: Date;
   },
 ): Promise<"held" | "stale"> {
-  return db.transaction(async (tx) => {
+  return transactionWithBindingRetry(db, async (tx) => {
     const [session] = await tx
       .select()
       .from(sessions)

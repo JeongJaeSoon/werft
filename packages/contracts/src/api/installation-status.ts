@@ -70,5 +70,26 @@ export const installationStatusSchema = z.object({
       since: z.string(),
     })
     .optional(),
+  /**
+   * How much is left of the disk the sessions' workspaces are on. `unmeasured`
+   * says nothing of how much that is: `cluster` is a Kubernetes installation,
+   * whose storage Werft does not measure, and `unreadable` a measurement that
+   * failed. Absent from an API that does not say.
+   */
+  workspace_disk: z
+    .discriminatedUnion("state", [
+      z.object({
+        state: z.enum(["enough", "low"]),
+        free_bytes: z.number(),
+        total_bytes: z.number(),
+        /** `low` is less left than this. */
+        low_below_bytes: z.number(),
+      }),
+      z.object({
+        state: z.literal("unmeasured"),
+        reason: z.enum(["cluster", "unreadable"]),
+      }),
+    ])
+    .optional(),
 });
 export type InstallationStatus = z.infer<typeof installationStatusSchema>;
