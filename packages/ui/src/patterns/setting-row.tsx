@@ -295,15 +295,15 @@ function useWholeValue(
 ): void {
   useLayoutEffect(() => {
     const [words, beside] = [name.current, value.current];
-    const row = beside?.parentElement;
-    if (!words || !beside || !row) return;
+    if (!words || !beside) return;
     const look = () => {
       beside.toggleAttribute("data-whole", true);
       const lines = words.firstElementChild?.getClientRects().length ?? 1;
       if (
         words.scrollHeight > words.clientHeight + 1 ||
         (lines > 1 && words.clientWidth < NAME_ROOM) ||
-        row.scrollWidth > row.clientWidth
+        // Words that cannot break are wider than what is left for them.
+        words.scrollWidth > words.clientWidth + 1
       )
         beside.toggleAttribute("data-whole", false);
     };

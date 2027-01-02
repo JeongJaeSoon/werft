@@ -62,7 +62,7 @@ export function Advanced({
         if (event.target === event.currentTarget) reveal();
       }}
     >
-      <h2 className="m-0">
+      <h2 className="m-0 border-y">
         <button
           type="button"
           aria-expanded={open}
@@ -70,7 +70,7 @@ export function Advanced({
           onClick={() => setOpen(!open)}
           data-slot="fold-head"
           data-lines=""
-          className={`${FOLD_HEAD} border-y`}
+          className={FOLD_HEAD}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span id={titleId} className={PART_TITLE}>

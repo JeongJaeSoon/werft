@@ -188,10 +188,10 @@ function AlertBanner({ alert }: { readonly alert: PackageAlert }) {
       >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div className="flex min-w-0 grow basis-80 flex-col gap-1">
-            <AlertTitle className="font-semibold text-control">
+            <AlertTitle className="font-semibold text-control leading-5">
               {t("packageSecurity.alert.title")}
             </AlertTitle>
-            <AlertDescription className="text-control text-foreground">
+            <AlertDescription className="text-control text-foreground leading-5">
               {count === 0
                 ? t("packageSecurity.alert.textNoSession")
                 : t("packageSecurity.alert.text", { count })}

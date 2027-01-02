@@ -651,11 +651,12 @@ const AXE_SCREENS = [
 scene(
   "a model call takes one line where the list is wide enough, its title told before its turn",
   async (open) => {
-    // Beside the filters at 1440 the list is under 1020 px; folded it is over.
+    // Beside the filters the list is under 1020 px until the page is 1360 wide;
+    // folded it is over at 1440 too.
     for (const [width, folded, height] of [
       [1440, false, 57],
       [1440, true, 41],
-      [1600, false, 41],
+      [1920, false, 41],
     ] as const) {
       const page = await open({ width, height: 900 });
       await page.goto(`${site.url}/operations/model-calls`);

@@ -309,7 +309,7 @@ function FacetRow({
           : []),
       ].join(" · ")}
       className={cn(
-        "grid cursor-pointer grid-cols-[--spacing(5)_minmax(0,1fr)_max-content] items-center gap-x-2 gap-y-1 py-1.5 text-caption hover:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-focus-ring has-focus-visible:-outline-offset-2 max-xl:py-2.5 max-xl:text-control",
+        "grid cursor-pointer grid-cols-[--spacing(5)_minmax(0,1fr)_max-content] items-center gap-x-2 gap-y-1 py-1.5 text-caption hover:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-focus-ring has-focus-visible:-outline-offset-2 max-xl:min-h-11 max-xl:text-control",
         checked && "bg-active font-medium",
         calls === 0 && "text-subtle-foreground",
       )}

@@ -91,6 +91,14 @@ function stepsOf(router: Router): Steps {
     if (leaving) {
       leaving = false;
       settle();
+      // Stepping back to an address that names a section, the browser gives
+      // that section the focus the closed window had just given back.
+      const held = document.activeElement;
+      setTimeout(() => {
+        const taken = document.activeElement?.id;
+        if (taken && taken === location.hash.slice(1))
+          (held as HTMLElement | null)?.focus({ preventScroll: true });
+      });
       return;
     }
     const here = markHere();

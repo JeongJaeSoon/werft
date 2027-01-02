@@ -8,6 +8,7 @@ import {
   PopoverTrigger,
   SearchInput,
   Text,
+  TOUCH_CLASS,
 } from "@werft-ai/ui";
 import {
   BookOpen,
@@ -66,7 +67,10 @@ export function MemoryPlacePicker({
               type="button"
               disabled={off}
               aria-haspopup="listbox"
-              className="flex min-h-7.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-3 py-1 max-md:min-h-8.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground"
+              className={cn(
+                TOUCH_CLASS,
+                "flex min-h-7.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-3 py-1 max-md:min-h-8.5 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground",
+              )}
             >
               <Icon
                 aria-hidden="true"

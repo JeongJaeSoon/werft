@@ -16,6 +16,7 @@ import {
   formatTableDateTime,
   MoreLink,
   RowLines,
+  RowLink,
   RowListItem,
   RowMenu,
   RowMenuItem,
@@ -117,18 +118,20 @@ export function AllowRules({
     const workspaces = place.kind === "agent" && from === "workspace";
     const changes = owns && !workspaces;
     return (
-      <RowListItem key={rule.id} className="flex-nowrap">
+      <RowListItem key={rule.id} opens className="flex-nowrap">
         <RowLines>
-          <button
-            type="button"
-            className="line-clamp-1 cursor-pointer self-start text-left text-control wrap-anywhere hover:underline max-md:line-clamp-2"
-            onClick={(event) => {
-              setOpener(event.currentTarget);
-              (changes ? setEditing : setReading)(rule);
-            }}
-          >
-            {rule.text}
-          </button>
+          <RowLink inset>
+            <button
+              type="button"
+              className="line-clamp-1 cursor-pointer self-start text-left text-control wrap-anywhere max-md:line-clamp-2"
+              onClick={(event) => {
+                setOpener(event.currentTarget);
+                (changes ? setEditing : setReading)(rule);
+              }}
+            >
+              {rule.text}
+            </button>
+          </RowLink>
           <Text as="span" variant="sub">
             {workspaces ? (
               <span className="md:hidden">{t("allowRules.workspace")} · </span>

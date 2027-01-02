@@ -155,7 +155,8 @@ export function SettingsSection({
           {actions ? (
             <div
               className={cn(
-                "flex min-w-0 flex-wrap items-center gap-2",
+                // On a line of its own, a press reaches over the first row's edge.
+                "flex min-w-0 flex-wrap items-center gap-2 max-md:relative max-md:z-1",
                 !said && "-my-1 max-md:-my-1.5",
                 !said && description && "max-md:mb-0",
               )}
