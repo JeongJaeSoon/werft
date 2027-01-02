@@ -320,6 +320,7 @@ describe("where the release takes the record", () => {
     };
   const compat = parse(".github/workflows/worker-compat.yml").jobs;
   const images = parse(".github/workflows/images.yml").jobs;
+  const rehearsal = parse(".github/workflows/main-rehearsal.yml").jobs;
   const runs = (job: Job | undefined) =>
     (job?.steps ?? []).map((step) => step.run ?? "");
 
@@ -362,27 +363,34 @@ describe("where the release takes the record", () => {
     });
   });
 
-  test("every release job that reads the records downloads them all and may not pass without", () => {
-    for (const [name, command] of [
-      ["release-stage", "merge restorable staged"],
+  test("every job that reads the records downloads them all and may not pass without", () => {
+    const own = {
+      pattern: "restorable-runtimes-*",
+      path: "material/restorable",
+    };
+    // A release reads the records of the rehearsal its images passed.
+    const handed = { name: "rehearsed", path: "rehearsed" };
+    for (const [job, from, command] of [
+      [rehearsal.package, own, "merge material/restorable material/published"],
       [
-        "release-candidate",
-        "check restorable published chart-out release-manifest.json",
+        rehearsal.package,
+        own,
+        "check material/restorable material/published material/chart material/release-manifest.json",
       ],
-      ["release-publish", "note restorable >note.md"],
+      [
+        images["release-stage"],
+        handed,
+        "check rehearsed/restorable digests chart-out release-manifest.json",
+      ],
+      [images["release-publish"], handed, "note rehearsed/restorable >note.md"],
     ] as const) {
-      const steps = images[name]?.steps ?? [];
-      const download = steps.findIndex(
-        (step) => step.with?.path === "restorable",
-      );
+      const steps = job?.steps ?? [];
+      const download = steps.findIndex((step) => step.with?.path === from.path);
       const read = steps.findIndex((step) =>
         step.run?.includes(`restorable-runtimes.sh ${command}`),
       );
-      expect(steps[download]?.with).toEqual({
-        pattern: "restorable-runtimes-*",
-        path: "restorable",
-      });
-      expect(read).toBeGreaterThan(download);
+      expect(steps[download]?.with).toEqual(from);
+      expect([command, read > download]).toEqual([command, true]);
       for (const step of [steps[download], steps[read]]) {
         expect(step).not.toHaveProperty("continue-on-error");
         expect(step).not.toHaveProperty("if");
@@ -391,24 +399,35 @@ describe("where the release takes the record", () => {
   });
 
   test("the candidate is checked as release-publish will write it, before its summary", () => {
-    const write =
-      "bun .github/scripts/release-manifest.ts published chart-out release-manifest.json";
-    expect(runs(images["release-publish"])).toContain(write);
-    const candidate = runs(images["release-candidate"]);
-    const at = candidate.findIndex((text) => text.startsWith(`${write}\n`));
+    const write = (published: string) =>
+      `bun .github/scripts/release-manifest.ts ${published} chart-out release-manifest.json`;
+    expect(runs(images["release-publish"])).toContain(write("published"));
+    const stage = runs(images["release-stage"]);
+    const at = stage.findIndex((text) =>
+      text.startsWith(`${write("digests")}\n`),
+    );
     expect(at).toBeGreaterThanOrEqual(0);
     expect(at).toBeLessThan(
-      candidate.findIndex((text) => text.includes("release-pr.ts candidate")),
+      stage.findIndex((text) => text.includes("release-pr.ts candidate")),
     );
   });
 
-  test("a release's records name the builds before they are checked and handed on", () => {
-    expect(runs(images["release-stage"]).join("\n")).toMatch(
-      /release-stage\.sh[\s\S]*restorable-runtimes\.sh merge[\s\S]*image-promote\.sh/,
+  test("the rehearsal upgrades to what it hands a release: nothing adds a build after it", () => {
+    expect(runs(rehearsal.package).join("\n")).toMatch(
+      /restorable-runtimes\.sh merge[\s\S]*chart-package\.ts[\s\S]*release-manifest\.ts[\s\S]*restorable-runtimes\.sh check/,
     );
-    // main's own promotion names none.
-    expect(runs(images["promote-main"]).join("\n")).not.toContain(
-      "restorable-runtimes.sh",
+    const workflow = readFileSync(
+      join(root, ".github/workflows/images.yml"),
+      "utf8",
     );
+    expect(workflow).not.toContain("restorable-runtimes.sh merge");
+    for (const script of [
+      "tests/test-ops-runtime/upgrade.sh",
+      "deploy/kind/upgrade.sh",
+    ]) {
+      const text = readFileSync(join(root, script), "utf8");
+      expect(text).toContain("restorable-runtimes.sh");
+      expect(text).not.toMatch(/restorableRuntimes\s*[:=]/);
+    }
   });
 });

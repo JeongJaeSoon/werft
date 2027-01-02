@@ -677,6 +677,7 @@ domains:
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
       - tests/ci-images.
+      - tests/chart-release.
       - tests/ci-kind-node.
       - tests/ci-services.
       - tests/ci-plan.

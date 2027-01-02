@@ -20,6 +20,8 @@ const MANIFEST_ASSET = "release-manifest.json";
 
 const root = join(import.meta.dir, "..");
 const sha = "0123456789abcdef0123456789abcdef01234567";
+// The tag's commit is the one on top of the commit the images are of.
+const released = "fedcba9876543210fedcba9876543210fedcba98";
 const tag = "v0.1.0";
 const ref = `refs/tags/${tag}`;
 const hex = (c: string) => `sha256:${c.repeat(64)}`;
@@ -84,6 +86,7 @@ const build = (
 ): ReleaseManifest =>
   buildManifest({
     ref,
+    commit: released,
     sha,
     owner: "Octo",
     records: records(),
@@ -96,7 +99,8 @@ describe("buildManifest", () => {
     expect(build()).toEqual({
       schema: 1,
       tag,
-      commit: sha,
+      commit: released,
+      imagesCommit: sha,
       images: {
         "control-host": {
           image: "ghcr.io/octo/werft-control-host",
@@ -129,6 +133,7 @@ describe("buildManifest", () => {
     const pre = "v0.2.0-rc.1";
     const manifest = buildManifest({
       ref: `refs/tags/${pre}`,
+      commit: released,
       sha,
       owner: "octo",
       records: records().map((r) => ({ ...r, ref: `refs/tags/${pre}` })),
@@ -140,8 +145,32 @@ describe("buildManifest", () => {
     expect(manifest.chart.version).toBe("0.2.0-rc.1");
   });
 
+  test("of a commit of main it names that commit's images and chart", () => {
+    const main = `main-${sha.slice(0, 12)}`;
+    const manifest = build({
+      ref: "refs/heads/main",
+      commit: sha,
+      records: records().map((r) => ({ ...r, ref: "refs/heads/main" })),
+      chart: {
+        ...chart(`0.0.0-${main}`),
+        chartYaml: `name: werft\nversion: 0.0.0-${main}\nappVersion: ${main}\n`,
+      },
+    });
+    expect(manifest).toMatchObject({
+      tag: main,
+      commit: sha,
+      imagesCommit: sha,
+      images: build().images,
+      chart: { version: `0.0.0-${main}`, appVersion: main },
+    });
+  });
+
   test.each([
-    ["a main ref", { ref: "refs/heads/main" }, /from a tag/],
+    [
+      "main's ref for a release's chart",
+      { ref: "refs/heads/main" },
+      /chart package werft-0\.1\.0\.tgz, expected werft-0\.0\.0-main-/,
+    ],
     [
       "another tag's chart",
       { chart: chart("0.1.1") },
@@ -303,23 +332,35 @@ describe("release-manifest.ts", () => {
       ]);
       expect(tar.exitCode).toBe(0);
       const out = join(dir, MANIFEST_ASSET);
-      const run = Bun.spawnSync(
-        [
-          "bun",
-          join(root, ".github/scripts/release-manifest.ts"),
-          join(dir, "published"),
-          join(dir, "chart-out"),
-          out,
-        ],
-        {
-          env: {
-            ...Bun.env,
-            GITHUB_REF: ref,
-            GITHUB_SHA: sha,
-            GITHUB_REPOSITORY_OWNER: "Octo",
+      const write = (env: Record<string, string>) =>
+        Bun.spawnSync(
+          [
+            "bun",
+            join(root, ".github/scripts/release-manifest.ts"),
+            join(dir, "published"),
+            join(dir, "chart-out"),
+            out,
+          ],
+          {
+            env: {
+              ...Bun.env,
+              // A release's run is of main, on neither of its two commits.
+              GITHUB_REF: "refs/heads/main",
+              GITHUB_SHA: "b".repeat(40),
+              GITHUB_REPOSITORY_OWNER: "Octo",
+              RELEASE_REF: ref,
+              ...env,
+            },
           },
-        },
-      );
+        );
+      for (const env of [
+        {},
+        { RELEASE_COMMIT: released },
+        { RELEASE_BASE: sha },
+      ] as Record<string, string>[]) {
+        expect(write(env).exitCode).toBe(1);
+      }
+      const run = write({ RELEASE_COMMIT: released, RELEASE_BASE: sha });
       expect(run.stderr.toString()).toBe("");
       expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(build());
     } finally {
@@ -918,11 +959,11 @@ describe("images.yml release job", () => {
       text.indexOf("release-publish.sh"),
     );
     expect(text).toContain("werft-test-ops-$" + "{TAG}.tar.gz.sha256");
-    expect(text).toContain('"$TAG" release-manifest.json bundle-out');
+    expect(text).toContain('"$TAG" ../release-manifest.json ../bundle-out');
     // The Release's text is the version's own section, after the note on old
     // sessions.
     expect(text).toMatch(
-      /release-pr\.ts notes "\$TAG" >section\.md\n.*cat note\.md; echo; cat section\.md/,
+      /cd release && .*release-pr\.ts notes "\$TAG"\) >section\.md\n.*cat note\.md; echo; cat section\.md/,
     );
     // Product plans build and check it without attaching a release. A main
     // push that changes none of its inputs leaves it out

@@ -185,7 +185,7 @@ rehearsal_of() {
 of() {
   local id
   id="$(rehearsal_of "${1:?}")"
-  [ -n "$id" ] || fail "no rehearsal of $1 passed. Run it with: gh workflow run main-rehearsal.yml --ref <a branch at it, or main>, or re-run the one of its push"
+  [ -n "$id" ] || fail "no rehearsal of $1 on main passed. Re-run the one of its push, which may have made way for a newer one's"
   echo "$id"
 }
 

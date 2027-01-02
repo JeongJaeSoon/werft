@@ -16,8 +16,10 @@
 #
 #   UPGRADE_FROM     the published release to install
 #   UPGRADE_TARGET   the checkout to upgrade to, installed (this one)
-#   UPGRADE_IMAGES   directory of the records image-promote.sh wrote of the
-#                    target's published images, used instead of building them
+#   UPGRADE_MANIFEST the target's release-manifest.json, of images that are
+#                    published, used instead of building them
+#   RESTORABLE_RECORDS  without it: directory of the records worker-compat.yml
+#                    left of the builds the target's worker resumes
 #   SCENE_OUT        directory for the logs of the containers; kept
 #   and the images' own, as bundle.sh takes them
 set -euo pipefail
@@ -26,6 +28,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 cd "$root"
 from="${UPGRADE_FROM:?UPGRADE_FROM is the release to install, vX.Y.Z}"
+[ -n "${UPGRADE_MANIFEST:-}" ] || : "${RESTORABLE_RECORDS:?RESTORABLE_RECORDS holds the resume records of worker-compat.yml}"
 target="$(cd "${UPGRADE_TARGET:-$root}" && pwd -P)"
 repository="${GITHUB_REPOSITORY:-JeongJaeSoon/werft}"
 project="e2e-upgrade-$(openssl rand -hex 4)"
@@ -84,27 +87,26 @@ fetch_release() {
 (fetch_release) >"$out/release.log" 2>&1 &
 fetching=$!
 manifest="$work/bin/release-manifest.json"
-if [ -n "${UPGRADE_IMAGES:-}" ]; then
-  jq -s --arg commit "$(git -C "$target" rev-parse HEAD)" '
-    {schema: 1, tag: "v0.0.0-rehearsal", commit: $commit, workerRuntime: (.[] | select(.app == "worker") | .runtime),
-      images: (map({(.app): {image, digest}}) | add)}' "$UPGRADE_IMAGES"/*.json >"$manifest"
+if [ -n "${UPGRADE_MANIFEST:-}" ]; then
+  # As it is: what it lacks, a release of it would.
+  cp "$UPGRADE_MANIFEST" "$manifest"
+  [ "$(jq -r .commit "$manifest")" = "$(git -C "$target" rev-parse HEAD)" ] ||
+    { echo "$UPGRADE_MANIFEST is of $(jq -r .commit "$manifest"), not of the target" >&2; exit 1; }
 else
   BUNDLE_REGISTRY="$project-registry" "$target/tests/test-ops-runtime/bundle.sh" v0.0.0-rehearsal "$work/target" >"$out/build.log" 2>&1 ||
     { tail -n 50 "$out/build.log" >&2; exit 1; }
 fi
 wait "$fetching" || { tail -n 50 "$out/release.log" >&2; exit 1; }
-if [ -z "${UPGRADE_IMAGES:-}" ]; then
+if [ -z "${UPGRADE_MANIFEST:-}" ]; then
   tar -xzOf "$work/target/werft-test-ops-v0.0.0-rehearsal.tar.gz" \
     werft-test-ops-v0.0.0-rehearsal/release-manifest.json >"$work/built.json"
   # As a release's manifest says it: what the worker image prints, and the
-  # build of $from as one it resumes. A release names it once its resume test
-  # passed (.github/scripts/restorable-runtimes.sh); here the scenes show it.
+  # builds its resume test named.
+  mkdir "$work/staged"
   docker run --rm -i --network none --entrypoint bun "$(jq -r '.images.worker | "\(.image)@\(.digest)"' "$work/built.json")" \
-    run apps/worker/src/image-runtime.ts <<<'{}' |
-    jq --slurpfile target "$work/built.json" --slurpfile from "$bundle/release-manifest.json" '
-      del(.profiles) as $own | ($from[0].workerRuntime | {sdkVersion, cliVersion}) as $earlier
-      | $target[0] | .workerRuntime = $own + {restorableRuntimes:
-          (if $earlier == ($own | {sdkVersion, cliVersion}) then [] else [$earlier] end)}' >"$manifest"
+    run apps/worker/src/image-runtime.ts <<<'{}' | jq '{runtime: del(.profiles)}' >"$work/staged/worker.json"
+  .github/scripts/restorable-runtimes.sh merge "$RESTORABLE_RECORDS" "$work/staged"
+  jq --slurpfile worker "$work/staged/worker.json" '.workerRuntime = $worker[0].runtime' "$work/built.json" >"$manifest"
 fi
 cp "$here/bin/bun" "$work/bin/"
 

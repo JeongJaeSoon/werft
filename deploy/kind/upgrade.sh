@@ -48,6 +48,9 @@
 #   TARGET_CHART         with FROM_RELEASE: what .github/scripts/chart-package.ts
 #                        wrote, this checkout's chart with published images, to
 #                        upgrade to instead of a build of this checkout
+#   RESTORABLE_RECORDS   with FROM_RELEASE and no TARGET_CHART: directory of the
+#                        records worker-compat.yml left of the builds this
+#                        checkout's worker resumes
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -518,13 +521,13 @@ if [ -n "$FROM_RELEASE" ]; then
     # The package of this checkout: its chart with this build's worker as the
     # release image, newer than the installed one.
     cp -R "$root/deploy/helm/werft" "$work/target"
-    # Of another engine build than the release's, it names that one, as
-    # main-rehearsal.yml has its package do (.github/scripts/restorable-runtimes.sh):
-    # S2 is to resume on it from what that build sealed.
-    runtime_new="$(runtime_of "${image_repo}-worker:dev" | jq -c --argjson old "$(env_of scheduler WORKER_IMAGES)" '
-      ($old[0].runtime | {sdkVersion, cliVersion}) as $build
-      | if {sdkVersion, cliVersion} == $build then . else .restorableRuntimes = [$build] end')"
-    release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$runtime_new" \
+    # Of another engine build than the release's, it names that one by the same
+    # record and script as a release: S2 is to resume on it from what that
+    # build sealed.
+    mkdir -p "$work/staged"
+    runtime_of "${image_repo}-worker:dev" | jq '{runtime: .}' >"$work/staged/worker.json"
+    "$root/.github/scripts/restorable-runtimes.sh" merge "$RESTORABLE_RECORDS" "$work/staged"
+    release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(jq -c .runtime "$work/staged/worker.json")" \
       >"$work/target/files/release-images.json"
   fi
   engine_moved="$(jq '.[0].runtime | has("restorableRuntimes")' "$work/target/files/release-images.json")"

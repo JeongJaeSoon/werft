@@ -5,6 +5,7 @@ import { join } from "node:path";
 const dir = join(import.meta.dir, "..", ".github", "workflows");
 
 type Workflow = {
+  name?: string;
   on?: Record<string, unknown> | string | string[];
   jobs?: Record<
     string,

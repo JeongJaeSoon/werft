@@ -1,11 +1,14 @@
 /**
  * Writes the manifest a GitHub Release carries:
  * `bun .github/scripts/release-manifest.ts <published dir> <chart dir> <out file>`
- * with GITHUB_REF, GITHUB_SHA and GITHUB_REPOSITORY_OWNER set.
+ * with GITHUB_REF, GITHUB_SHA and GITHUB_REPOSITORY_OWNER set, or in a release
+ * job RELEASE_REF, RELEASE_COMMIT and RELEASE_BASE.
  *
- * <published dir> is `image-digests-published`, <chart dir> the `chart`
- * artifact. One JSON file holds the three image digests, the worker image's
- * runtime and the chart version, so an operator reads a release without a run artifact.
+ * <published dir> holds the records image-promote.sh wrote, <chart dir> the
+ * chart package. One JSON file holds the three image digests, the worker image's
+ * runtime and the chart version, so an operator reads a release without a run
+ * artifact. The rehearsal of main makes one of its commit by this too, and
+ * upgrades an installation to what it says.
  */
 
 import { spawnSync } from "node:child_process";
@@ -29,8 +32,12 @@ const CHART_NAME = "werft";
 
 export type ReleaseManifest = {
   schema: typeof MANIFEST_SCHEMA;
+  /** The release's tag; of a commit of main, its images' tag. */
   tag: string;
+  /** The commit the tag is on. */
   commit: string;
+  /** The commit of main the images were built of. */
+  imagesCommit: string;
   images: Record<
     (typeof APPS)[number],
     {
@@ -63,16 +70,15 @@ export type ChartFiles = {
 
 export function buildManifest(input: {
   ref: string;
+  /** The commit `ref` is on. */
+  commit: string;
+  /** The commit the images were built of. */
   sha: string;
   owner: string;
   records: readonly unknown[];
   chart: ChartFiles;
 }): ReleaseManifest {
-  const { ref, sha, owner, records, chart } = input;
-  if (!ref.startsWith("refs/tags/")) {
-    throw new Error(`a release manifest is made from a tag, not ${ref}`);
-  }
-  const tag = ref.slice("refs/tags/".length);
+  const { ref, commit, sha, owner, records, chart } = input;
   const expected = chartVersion({
     ref,
     sha,
@@ -159,8 +165,9 @@ export function buildManifest(input: {
   }
   return {
     schema: MANIFEST_SCHEMA,
-    tag,
-    commit: sha,
+    tag: expected.appVersion,
+    commit,
+    imagesCommit: sha,
     images,
     workerRuntime: baked.worker.runtime,
     workerReleasedAt: baked.worker.releasedAt,
@@ -200,11 +207,24 @@ function readChart(dir: string): ChartFiles {
 
 if (import.meta.main) {
   const [publishedDir, chartDir, outFile] = process.argv.slice(2);
-  const { GITHUB_SHA: sha, GITHUB_REPOSITORY_OWNER: owner } = process.env;
-  const ref = effectiveRef(process.env);
-  if (!publishedDir || !chartDir || !outFile || !ref || !sha || !owner) {
+  const { env } = process;
+  const owner = env.GITHUB_REPOSITORY_OWNER;
+  const ref = effectiveRef(env);
+  // A tag is never on the commit this run was started by: no stand-in for it.
+  const release = ref?.startsWith("refs/tags/");
+  const commit = release ? env.RELEASE_COMMIT : env.GITHUB_SHA;
+  const sha = release ? env.RELEASE_BASE : env.GITHUB_SHA;
+  if (
+    !publishedDir ||
+    !chartDir ||
+    !outFile ||
+    !ref ||
+    !commit ||
+    !sha ||
+    !owner
+  ) {
     console.error(
-      "usage: release-manifest.ts <published dir> <chart dir> <out file>, with GITHUB_REF, GITHUB_SHA and GITHUB_REPOSITORY_OWNER set",
+      "usage: release-manifest.ts <published dir> <chart dir> <out file>, with GITHUB_REF, GITHUB_SHA and GITHUB_REPOSITORY_OWNER, and for a tag RELEASE_COMMIT and RELEASE_BASE set",
     );
     process.exit(1);
   }
@@ -215,6 +235,7 @@ if (import.meta.main) {
     ) as unknown[];
   const manifest = buildManifest({
     ref,
+    commit,
     sha,
     owner,
     records,

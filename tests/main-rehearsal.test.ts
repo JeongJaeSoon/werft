@@ -426,7 +426,7 @@ test("of: a commit without a pass is refused, and so is a list that cannot be re
   expect(of("failure")).toMatchObject({ code: 0, out: "3" });
   const none = repository().run(["of", sha], { [list]: [runs()] });
   expect(none.code).toBe(1);
-  expect(none.err).toContain(`no rehearsal of ${sha} passed`);
+  expect(none.err).toContain(`no rehearsal of ${sha} on main passed`);
   expect(repository().run(["of", sha], {}).code).toBe(1);
 });
 

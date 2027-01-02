@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The release path's own reads of what it publishes (images.yml
+// Main's own reads of what it stages and a release then ships (images.yml
 // release-asserts): the version label on both platforms of the staged
 // control-host and worker indexes, and every werft-ci reference against the
 // mirror's matrix. `gh` and `skopeo` are fakes; git is real.
@@ -72,82 +72,34 @@ describe("assert-release-labels.sh", () => {
       "skopeo",
       `case "$*" in\n${cases.join("\n")}\n  *) echo "unexpected skopeo $*" >&2; exit 9 ;;\nesac`,
     );
-    writeFileSync(
-      join(directory, "CHANGELOG.md"),
-      "# 변경 기록\n\n## 쓰는 방식\n\n## v0.7.0\n\n## v0.6.15\n",
-    );
     return staged;
   }
 
-  test("a release holds all four labels to the top version heading", () => {
-    const staged = stage({ all: "v0.7.0" });
-    const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
-      GITHUB_SHA: SHA,
-    });
-    expect(result.out.match(/^label ok: .* version v0\.7\.0$/gm)).toHaveLength(
-      4,
-    );
-    expect(result.code).toBe(0);
-  });
-
-  test("one platform labelled another version fails the release, naming it", () => {
-    const staged = stage({ all: "v0.7.0", "worker/arm64": "v0.6.15" });
-    const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
-      GITHUB_SHA: SHA,
-    });
-    expect(result.code).toBe(1);
-    expect(result.out).toContain(
-      `::error::worker arm64 ghcr.io/owner/werft/worker@${digest("4")} is labelled version 'v0.6.15', not v0.7.0`,
-    );
-  });
-
-  test("the heading is read from CHANGELOG.md, not the tag release-detect gave", () => {
-    const staged = stage({ all: "v0.7.1" });
-    const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.1",
-      GITHUB_SHA: SHA,
-    });
-    expect(result.code).toBe(1);
-    expect(result.out).toContain("not v0.7.0");
-  });
-
-  test("a run that releases nothing holds the labels to the commit", () => {
+  test("all four labels are held to the commit", () => {
     const staged = stage({ all: SHA });
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "",
       GITHUB_SHA: SHA,
     });
     expect(result.code).toBe(0);
     expect(result.out.match(/^label ok: /gm)).toHaveLength(4);
   });
 
-  // A release whose CHANGELOG names no version has nothing to hold the
-  // labels to; an empty expected value must not pass as one.
-  test("a release whose CHANGELOG.md has no version heading fails", () => {
-    const staged = stage({ all: "v0.7.0" });
-    writeFileSync(
-      join(directory, "CHANGELOG.md"),
-      "# 변경 기록\n\n## 쓰는 방식\n",
-    );
+  test("one platform labelled another version fails, naming it", () => {
+    const staged = stage({ all: SHA, "worker/arm64": "v0.6.15" });
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
       GITHUB_SHA: SHA,
     });
-    expect(result.code).not.toBe(0);
+    expect(result.code).toBe(1);
     expect(result.out).toContain(
-      "::error::CHANGELOG.md has no ## vX.Y.Z heading",
+      `::error::worker arm64 ghcr.io/owner/werft/worker@${digest("4")} is labelled version 'v0.6.15', not ${SHA}`,
     );
-    expect(result.out).not.toContain("label ok");
   });
 
   // An app index-main never staged is an image the release cannot vouch for.
   test("a missing staged index fails, naming the app", () => {
-    const staged = stage({ all: "v0.7.0" });
+    const staged = stage({ all: SHA });
     rmSync(join(staged, "worker.json"));
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
       GITHUB_SHA: SHA,
     });
     expect(result.code).not.toBe(0);
@@ -159,7 +111,7 @@ describe("assert-release-labels.sh", () => {
   // Both platforms are published, so both labels are read; a staged index
   // without one platform is not skipped.
   test("a staged index without a platform digest fails, naming it", () => {
-    const staged = stage({ all: "v0.7.0" });
+    const staged = stage({ all: SHA });
     writeFileSync(
       join(staged, "worker.json"),
       JSON.stringify({
@@ -169,7 +121,6 @@ describe("assert-release-labels.sh", () => {
       }),
     );
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
       GITHUB_SHA: SHA,
     });
     expect(result.code).not.toBe(0);
@@ -178,10 +129,9 @@ describe("assert-release-labels.sh", () => {
 
   // A label that could not be read is no pass.
   test("a skopeo that cannot read the config fails the run", () => {
-    const staged = stage({ all: "v0.7.0" });
+    const staged = stage({ all: SHA });
     fakeBin("skopeo", `echo "skopeo: unauthorized reading $*" >&2; exit 1`);
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "v0.7.0",
       GITHUB_SHA: SHA,
     });
     expect(result.code).not.toBe(0);
@@ -189,11 +139,10 @@ describe("assert-release-labels.sh", () => {
     expect(result.out).not.toContain("label ok");
   });
 
-  // With neither a tag nor a commit there is no expected version at all.
-  test("no TAG and no GITHUB_SHA fails before reading any label", () => {
+  // Without a commit there is no expected version at all.
+  test("no GITHUB_SHA fails before reading any label", () => {
     const staged = stage({ all: SHA });
     const result = run([script("assert-release-labels.sh"), staged], {
-      TAG: "",
       GITHUB_SHA: "",
     });
     expect(result.code).not.toBe(0);

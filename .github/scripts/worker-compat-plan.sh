@@ -6,13 +6,12 @@
 #
 # OLD (a dispatch) names one set: a release tag, or main-<12 hex> for main's
 # images of that commit. Without it the set is the SUPPORT_WINDOW newest
-# published releases other than RELEASE_TAG (the one being made).
+# published releases.
 # An empty window is a pass, said in a warning and the step summary.
 set -euo pipefail
 
 : "${SUPPORT_WINDOW:?}" "${GH_REPO:?}" "${GITHUB_OUTPUT:?}"
 old="${OLD:-}"
-release_tag="${RELEASE_TAG:-}"
 owner="$(printf '%s' "${GH_REPO%%/*}" | tr '[:upper:]' '[:lower:]')"
 prefix="ghcr.io/${owner}/werft"
 
@@ -78,7 +77,7 @@ releases="$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 \
 newest=""
 passed=""
 while IFS= read -r tag; do
-  if [ -z "$tag" ] || [ "$tag" = "$release_tag" ]; then continue; fi
+  [ -n "$tag" ] || continue
   state="$("$(dirname "$0")/../../scripts/lib/release-tags.sh" is "$tag")"
   if [ "$state" = release ]; then
     newest="$tag"
@@ -91,6 +90,6 @@ if [ -z "$newest" ] && [ -n "$passed" ]; then
   echo "::error::none of the published releases has a release tag: there is no old version to check against"
   exit 1
 fi
-[ -n "$newest" ] || skip "no published release${release_tag:+ other than ${release_tag}}."
+[ -n "$newest" ] || skip "no published release."
 set_json="$(from_release "$newest")"
 emit "[${set_json}]"

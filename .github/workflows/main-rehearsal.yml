@@ -126,8 +126,11 @@ jobs:
     with:
       staged: ${{ needs.images.outputs.images == 'published' }}
 
-  # The chart a release of this commit ships but for its version, and the
-  # records of its images with the builds the worker resumes.
+  # What a release of this commit ships (images.yml release-stage takes it from
+  # here): the records of its images with the builds the worker resumes, the
+  # chart, under main's version, and the upgrade pages in the image. The
+  # manifest is the release's own script's of them. Nothing in it is made for
+  # the rehearsal, so a value a release would lack is lacking here.
   package:
     needs: [images, worker-compat]
     if: '!cancelled() && needs.images.outputs.images == ''published'''
@@ -136,6 +139,9 @@ jobs:
     permissions:
       actions: read
       contents: read
+    env:
+      # Main's, also in a run started on a branch at the commit.
+      RELEASE_REF: refs/heads/main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,23 +149,38 @@ jobs:
       - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/bun-setup
       - uses: ./.github/actions/k8s-tools
+      # A pull request may grow a core bundle entry by 512 bytes over main, so
+      # the pull requests together can pass what no one of them shows.
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: The core bundle entries are within the release total
+        run: bun .github/scripts/bundle-size.ts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: image-digests-published
           path: material/published
           run-id: ${{ needs.images.outputs.run }}
           github-token: ${{ github.token }}
-      # A pattern: with no record the worker names no earlier build.
+      # A pattern finding nothing passes here; the script then fails.
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: restorable-runtimes
-          path: restorable
+          pattern: restorable-runtimes-*
+          path: material/restorable
       - name: The earlier builds the worker image resumes
-        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json material/published
+        run: .github/scripts/restorable-runtimes.sh merge material/restorable material/published
       - name: Package the chart with the published images
-        env:
-          RELEASE_REF: refs/heads/main
         run: bun .github/scripts/chart-package.ts material/published material/chart
+      - name: The chart and the manifest name the builds the resume test did
+        run: |
+          bun .github/scripts/release-manifest.ts material/published material/chart material/release-manifest.json
+          .github/scripts/restorable-runtimes.sh check material/restorable material/published material/chart material/release-manifest.json
+      - name: The upgrade pages the server answers from
+        run: |
+          mkdir material/docs
+          image="$(docker create "$(jq -r '"\(.image)@\(.digest)"' material/published/control-host.json)")"
+          for page in upgrade-{compose,kubernetes}{,.en,.ja}.mdx; do
+            docker cp "${image}:/app/apps/docs/content/docs/run-server/self-hosting/${page}" material/docs/
+          done
+          docker rm "$image"
       - name: The chart carries the license files
         run: |
           for file in LICENSE LICENSE-FREEE.md; do
@@ -197,13 +218,15 @@ jobs:
           path: material
           if-no-files-found: error
 
+  # A branch's build takes the resume records worker-compat leaves in this run.
   upgrade:
-    needs: [images, package]
+    needs: [images, worker-compat, package]
     if: >-
       !cancelled()
       && (needs.package.result == 'success' || needs.images.outputs.images == 'checkout')
     permissions:
       contents: read
+      packages: read
     uses: ./.github/workflows/k8s-upgrade.yml
     with:
       from_release: rehearsal

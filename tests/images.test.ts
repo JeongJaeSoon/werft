@@ -2113,15 +2113,7 @@ esac
           ]);
         }
       }
-      for (const check of [
-        "release-gate",
-        "sources-release",
-        "worker-compat-release",
-        "release-asserts",
-        "release-stage",
-        "chart-release",
-        "release-candidate",
-      ]) {
+      for (const check of ["release-gate", "release-stage"]) {
         expect([check, reaches("release-approve", check)]).toEqual([
           check,
           true,
@@ -2156,11 +2148,12 @@ esac
       expect(uploads).toEqual([
         "staged-digests-release",
         "image-digests-published-release",
+        "chart-release",
       ]);
       const downloads = (promote?.steps ?? [])
         .filter((step) => step.uses?.startsWith("actions/download-artifact@"))
         .map((step) => step.with?.name);
-      expect(downloads).toEqual(uploads);
+      expect(downloads).toEqual(uploads.slice(0, 2));
       expect((promote?.steps ?? []).flatMap((step) => step.run ?? [])).toEqual([
         expect.stringContaining('<<<"$CANDIDATE"'),
         ".github/scripts/image-promote.sh staged digests",
@@ -2213,32 +2206,21 @@ esac
     });
 
     test("the sources job holds no write, so it needs no approval", () => {
-      for (const name of ["sources-release", "sources-main"]) {
-        expect(jobs[name]?.permissions).toBeUndefined();
-        expect(jobs[name]?.environment).toBeUndefined();
-      }
+      expect(jobs["sources-main"]?.permissions).toBeUndefined();
+      expect(jobs["sources-main"]?.environment).toBeUndefined();
       expect(jobs["sources-main"]?.if).toBe(jobs["index-main"]?.if);
     });
 
     test("the chart follows its own path's promotion, and installs before it is pushed", () => {
       expect(jobs["chart-main"]?.needs).toEqual(["plan", "promote-main"]);
       expect(jobs["chart-publish-main"]?.needs).toBe("chart-main");
-      expect(jobs["chart-release"]?.needs).toEqual([
-        "release-detect",
-        "release-stage",
-      ]);
-      for (const name of ["chart-release", "chart-main"]) {
-        expect(jobs[name]?.permissions).toBeUndefined();
-      }
+      expect(jobs["chart-main"]?.permissions).toBeUndefined();
       // A retry's main run promotes no main-<12>, so no chart of it either.
       // The plan can leave a main push's chart out, and nothing else.
       expect(jobs["chart-main"]?.if).toBe(
         `needs.plan.outputs.chart != 'false' && ${jobs["promote-main"]?.if}`,
       );
       expect(jobs["chart-publish-main"]?.if).toBe(jobs["promote-main"]?.if);
-      expect(jobs["chart-main"]?.steps).toEqual(
-        jobs["chart-release"]?.steps ?? [],
-      );
       expect(jobs["chart-publish-main"]?.steps).toEqual(
         jobs["chart-publish-release"]?.steps ?? [],
       );
@@ -2256,12 +2238,17 @@ esac
       const packageStep = index("chart-package.ts published chart-out");
       const read = index("docker manifest inspect");
       const install = index("deploy/kind/up.sh");
-      // The suffix is empty on main's path and `-release` on a release's, so
-      // its artifacts do not meet main's.
-      const suffix = expression("env.ARTIFACT_SUFFIX");
-      const upload = steps.findIndex(
-        (step) => step.with?.name === `chart${suffix}`,
-      );
+      const upload = steps.findIndex((step) => step.with?.name === "chart");
+      // The suffix is empty on main's path and `-release` on a release's.
+      for (const [name, suffix] of [
+        ["chart-publish-main", undefined],
+        ["chart-publish-release", "-release"],
+      ] as const) {
+        expect(jobs[name]?.env?.ARTIFACT_SUFFIX).toBe(suffix);
+        expect(
+          jobs[name]?.steps.flatMap((step) => step.with?.name ?? []),
+        ).toEqual([`chart${expression("env.ARTIFACT_SUFFIX")}`]);
+      }
       expect(packageStep).toBeGreaterThan(-1);
       expect(read).toBeGreaterThan(packageStep);
       expect(install).toBeGreaterThan(read);
@@ -2269,15 +2256,12 @@ esac
       expect(steps[install]?.run).toContain("CHART_PACKAGE=");
       expect(
         steps.flatMap((step) => step.with?.name ?? []).slice(0, 1),
-      ).toEqual([`image-digests-published${suffix}`]);
+      ).toEqual(["image-digests-published"]);
       expect(runsOf(jobs["chart-main"])).not.toContain("docker login");
       expect(runsOf(jobs["chart-publish-main"])).toContain("chart-push.sh");
     });
 
     test("main's images are promoted after every image", () => {
-      expect(jobs["sources-main"]?.steps).toEqual(
-        jobs["sources-release"]?.steps ?? [],
-      );
       expect(jobs["sources-main"]?.needs).toBe("publish-main");
       expect(jobs["index-main"]?.needs).toBe("sources-main");
       expect(jobs["promote-main"]?.needs).toBe("index-main");
@@ -2303,19 +2287,17 @@ esac
       expect(runsOf(jobs.build)).toContain(
         'image-licenses.sh "$APP" "$' + "{NAME}:sha-$" + '{GITHUB_SHA::12}"',
       );
-      // Shared steps: a release sets RELEASE_REF, and is strict.
+      // Main goes out with sources nothing answered for; what a release may
+      // ship is asked about again, strictly (main-rehearsal.yml).
+      const sources = (mode: string) =>
+        `image-sources.sh debian-sources unverified-sources ${mode} held-sources-prior held-sources`;
+      expect(runsOf(jobs["sources-main"])).toContain(sources("main"));
       expect(
-        jobs["sources-main"]?.steps.flatMap(
-          (step) => step.env?.SOURCES_MODE ?? [],
+        readFileSync(
+          join(root, ".github/workflows/main-rehearsal.yml"),
+          "utf8",
         ),
-      ).toEqual([expression("env.RELEASE_REF == '' && 'main' || 'release'")]);
-      expect(jobs["sources-main"]?.env).toBeUndefined();
-      expect(jobs["sources-release"]?.env?.RELEASE_REF).toBe(
-        `refs/tags/${expression("needs.release-detect.outputs.tag")}`,
-      );
-      expect(runsOf(jobs["sources-main"])).toContain(
-        'image-sources.sh debian-sources unverified-sources "$SOURCES_MODE" held-sources-prior held-sources',
-      );
+      ).toContain(sources("release"));
       // A failed attempt hands its answers on, and the next one takes them
       // only from its own run and its own job.
       for (const name of ["sources-main"]) {
@@ -6005,18 +5987,21 @@ describe("worker compatibility runs before a release, not on every pull request"
   const parse = (file: string) =>
     Bun.YAML.parse(readFileSync(join(root, file), "utf8")) as Workflow;
   const compat = parse(".github/workflows/worker-compat.yml");
-  const images = parse(".github/workflows/images.yml");
+  const callers = (file: string) =>
+    Object.entries(parse(file).jobs)
+      .filter(([, job]) => job.uses === "./.github/workflows/worker-compat.yml")
+      .map(([name, job]) => [name, job.with]);
 
-  test("a release calls it with the release being made", () => {
+  test("the rehearsal of main calls it with the images a release ships", () => {
     expect(Object.keys(compat.on.workflow_call?.inputs ?? {})).toEqual([
-      "release_tag",
+      "staged",
     ]);
-    const callers = Object.entries(images.jobs).filter(
-      ([, job]) => job.uses === "./.github/workflows/worker-compat.yml",
-    );
-    expect(callers.map(([name]) => name)).toEqual(["worker-compat-release"]);
-    expect(images.jobs["worker-compat-release"]?.with?.release_tag).toBe(
-      "${{ needs.release-detect.outputs.tag }}",
-    );
+    expect(callers(".github/workflows/main-rehearsal.yml")).toEqual([
+      [
+        "worker-compat",
+        { staged: "${{ needs.images.outputs.images == 'published' }}" },
+      ],
+    ]);
+    expect(callers(".github/workflows/images.yml")).toEqual([]);
   });
 });

@@ -27,9 +27,11 @@ case "$mode" in promote | check) ;; *)
   exit 2
   ;;
 esac
-short="${GITHUB_SHA::12}"
-# RELEASE_REF is set by the release jobs of a main run, which promote main's
-# digests under the release tag; the ref the run was started by is main there.
+# RELEASE_REF and RELEASE_BASE are set by the release jobs of a main run, which
+# promote the digests main built of that commit under the release tag; the ref
+# the run was started by is main there, at another commit.
+commit="${RELEASE_BASE:-$GITHUB_SHA}"
+short="${commit::12}"
 ref="${RELEASE_REF:-$GITHUB_REF}"
 case "$ref" in
   refs/tags/v*) tags=("${ref#refs/tags/}" "sha-${short}") ;;

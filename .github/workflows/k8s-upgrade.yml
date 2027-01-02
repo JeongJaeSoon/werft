@@ -12,8 +12,9 @@
 # the same: tests/test-ops-runtime/upgrade.sh.
 #
 # main-rehearsal.yml calls it both ways (from the release before, and on one
-# build), with the images and the chart main published of its commit when there
-# are any. On demand it builds both from the checkout.
+# build), with what a release of its commit would ship when main published its
+# images. On demand it builds both from the checkout, and `resume` tests which
+# earlier build their worker may name, as a release's is.
 name: K8s upgrade
 
 on:
@@ -85,9 +86,19 @@ jobs:
           echo "from: ${from}"
           echo "from=${from}" >>"$GITHUB_OUTPUT"
 
+  # Called, the run has the records already: github.workflow is the caller's.
+  resume:
+    if: github.workflow == 'K8s upgrade' && inputs.from_release != 'none'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/worker-compat.yml
+    with:
+      staged: false
+
   upgrade:
-    needs: plan
-    if: inputs.installation != 'compose'
+    needs: [plan, resume]
+    if: '!cancelled() && needs.plan.result == ''success'' && inputs.installation != ''compose'''
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +120,11 @@ jobs:
         with:
           name: release-material
           path: ${{ runner.temp }}/material
+      - if: '!inputs.published && matrix.from != ''none'''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes-*
+          path: ${{ runner.temp }}/restorable
       - name: deploy/kind/upgrade.sh
         id: upgrade
         env:
@@ -118,6 +134,7 @@ jobs:
           BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           FROM_RELEASE: ${{ matrix.from != 'none' && matrix.from || '' }}
           TARGET_CHART: ${{ inputs.published && matrix.from != 'none' && format('{0}/material/chart', runner.temp) || '' }}
+          RESTORABLE_RECORDS: ${{ runner.temp }}/restorable
           UPGRADE_RUNTIME_REPLICAS: ${{ inputs.runtimes || '2' }}
           UPGRADE_EVIDENCE_DIR: ${{ runner.temp }}/upgrade-evidence
         run: deploy/kind/upgrade.sh
@@ -137,8 +154,10 @@ jobs:
 
   # The same upgrade of a single-server installation, from the release's bundle.
   compose:
-    needs: plan
-    if: fromJSON(needs.plan.outputs.from)[0] != 'none' && inputs.installation != 'kubernetes'
+    needs: [plan, resume]
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && fromJSON(needs.plan.outputs.from || '[""]')[0] != 'none' && inputs.installation != 'kubernetes'
     name: compose upgrade from ${{ fromJSON(needs.plan.outputs.from || '[""]')[0] }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -165,9 +184,15 @@ jobs:
         with:
           name: release-material
           path: ${{ runner.temp }}/material
+      - if: '!inputs.published'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes-*
+          path: ${{ runner.temp }}/restorable
       - name: tests/test-ops-runtime/upgrade.sh
         env:
-          UPGRADE_IMAGES: ${{ inputs.published && format('{0}/material/published', runner.temp) || '' }}
+          UPGRADE_MANIFEST: ${{ inputs.published && format('{0}/material/release-manifest.json', runner.temp) || '' }}
+          RESTORABLE_RECORDS: ${{ runner.temp }}/restorable
           BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
           IMAGE_CACHE_ARCH: amd64
           UPGRADE_FROM: ${{ fromJSON(needs.plan.outputs.from)[0] }}

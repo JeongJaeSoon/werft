@@ -237,18 +237,16 @@ describe("images.yml", () => {
     }
     const builds = steps("docker/build-push-action");
     expect(builds.length).toBe(2);
-    const common = (version: string) =>
+    const args =
       `BUN_IMAGE=${expression("env.BUN_IMAGE")}\n` +
       `BUILDKIT_SYNTAX=${expression("env.DOCKERFILE_FRONTEND_IMAGE")}\n` +
       `APT_UPGRADE_KEY=${expression("steps.meta.outputs.apt-upgrade-key")}\n` +
-      // The version the built-in MCP server reports and links its docs at,
-      // and the image's version label. publish-main builds as the release
-      // its run makes (release-auto.sh image-version); `build` ships nothing.
-      `WERFT_VERSION=${version}\n`;
-    const args = builds.map((build) => build.with?.["build-args"]);
-    expect(args).toEqual([
-      common(expression("github.sha")),
-      common(expression("steps.meta.outputs.version")),
+      // The image's version label, and what it says of itself when it is not
+      // told a release's number: a release ships main's bytes.
+      `WERFT_VERSION=${expression("github.sha")}\n`;
+    expect(builds.map((build) => build.with?.["build-args"])).toEqual([
+      args,
+      args,
     ]);
   });
 

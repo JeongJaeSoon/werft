@@ -21,11 +21,13 @@ import {
   effectiveRef,
 } from "../.github/scripts/chart-package.ts";
 
-// The merge of the release pull request adds `## vX.Y.Z` to CHANGELOG.md and
-// releases that version from the same main push, its tag made after every check.
-// These tests hold the job graph (order, one approval, no write before it,
-// separate artifacts) and the scripts (detect, ci, tag, stage) against a fake
-// `gh` and a real git repository. The first real release is the owner's.
+// The merge of the release pull request adds `## vX.Y.Z` to CHANGELOG.md, and
+// that push's run releases the pull request's own commit with the images and
+// the chart its base passed the rehearsal of main with. These tests hold the
+// job graph (order, one approval, no write before it, separate artifacts) and
+// the scripts (detect, free, tag, stage) against a fake `gh` and a real git
+// repository. Which commit it is and what it passed are release-pr.test.ts's
+// and main-rehearsal.test.ts's.
 
 // Many scenes are a chain of git and shell processes.
 setDefaultTimeout(30_000);
@@ -161,11 +163,8 @@ const walk = (run: Run, graph: Graph = jobs) => {
 };
 const hasTag = "needs.release-detect.outputs.tag != ''";
 const releaseJobs = [
-  "sources-release",
   "release-gate",
   "release-stage",
-  "chart-release",
-  "release-candidate",
   "release-approve",
   "release-tag",
   "promote-release",
@@ -181,16 +180,27 @@ describe("the release jobs of a main run", () => {
     expect(jobs["release-detect"]?.if).toBe(
       "contains(fromJSON('[\"push\",\"workflow_dispatch\"]'), github.event_name) && github.ref == 'refs/heads/main'",
     );
-    expect(jobs["release-detect"]?.steps.at(-1)?.env?.EVENT).toBe(
-      "$" + "{{ github.event_name }}",
-    );
+    const detect = jobs["release-detect"]?.steps ?? [];
+    const at = detect.findIndex((step) => step.id === "detect");
+    expect(detect[at]?.env?.EVENT).toBe("$" + "{{ github.event_name }}");
+    for (const step of detect.slice(at + 1)) {
+      expect(step).toHaveProperty("if", "steps.detect.outputs.tag != ''");
+    }
     for (const name of releaseJobs) {
       expect(jobs[name]?.if).toBe(hasTag);
       expect(needsOf(name)).toContain("release-detect");
     }
   });
 
-  test("a retry stages its own images up to index-main and promotes no main-<12>", () => {
+  test("no release job waits for a build, main's chain of the same run included", () => {
+    for (const name of releaseJobs) {
+      expect(
+        [...ancestors(name)].filter((before) => !releaseJobs.includes(before)),
+      ).toEqual(["release-detect"]);
+    }
+  });
+
+  test("a manual run stages images up to index-main and promotes no main-<12>", () => {
     const pushOrRetry =
       "contains(fromJSON('[\"push\",\"workflow_dispatch\"]'), github.event_name) && github.ref == 'refs/heads/main'";
     for (const name of ["publish-main", "sources-main", "index-main"]) {
@@ -204,52 +214,21 @@ describe("the release jobs of a main run", () => {
     expect(jobs["chart-main"]?.if).toBe(
       `needs.plan.outputs.chart != 'false' && ${push}`,
     );
-    // What a retry promotes and approves still comes from index-main.
-    for (const name of ["worker-compat-release", "release-stage"]) {
-      expect(needsOf(name)).toContain("index-main");
-    }
-    expect(needsOf("sources-release")).toContain("publish-main");
   });
 
-  test("main's publish builds as the release its run makes and records the version its digest says", () => {
-    const detect = jobs["release-detect"]?.steps.find((s) => s.id === "detect");
-    const version = jobs["image-version"]?.steps.find(
-      (s) => s.id === "version",
+  test("main builds every image as its commit and records the version its digest says", () => {
+    const steps = jobs["publish-main"]?.steps ?? [];
+    const push = steps.find((s) => s.id === "push");
+    expect(push?.with?.["build-args"]).toContain(
+      "WERFT_VERSION=${{ github.sha }}\n",
     );
-    expect(version?.run).toBe(".github/scripts/release-auto.sh image-version");
-    // The release it reads is release-detect's, from the same inputs.
-    for (const key of ["EVENT", "BEFORE", "AFTER", "GH_REPO", "GH_TOKEN"]) {
-      expect(version?.env?.[key]).toBe(detect?.env?.[key]);
-    }
-    // Once per run, before the matrix: legs that read it alone could build an
-    // image's two arches as two versions.
-    expect(jobs["image-version"]?.if).toBe(
-      'contains(fromJSON(\'["push","workflow_dispatch"]\'), github.event_name)',
+    const record = steps.find((s) => s.name === "Record staged digest");
+    expect(record?.env?.VERSION).toBe("${{ github.sha }}");
+    expect(record?.run).toContain(
+      '.Labels["org.opencontainers.image.version"]',
     );
-    expect(jobs["image-version"]?.steps[0]?.with?.["fetch-depth"]).toBe(0);
-    for (const name of ["publish-main"]) {
-      expect(needsOf(name)).toContain("image-version");
-      const steps = jobs[name]?.steps ?? [];
-      const meta = steps.find((s) => s.id === "meta");
-      expect(meta?.env?.VERSION).toBe(
-        "${{ needs.image-version.outputs.version }}",
-      );
-      expect(meta?.run).toContain(
-        'echo "version=${VERSION}" >>"$GITHUB_OUTPUT"',
-      );
-      expect(meta?.run).not.toContain("release-auto.sh");
-      const push = steps.find((s) => s.id === "push");
-      expect(push?.with?.["build-args"]).toContain(
-        "WERFT_VERSION=${{ steps.meta.outputs.version }}\n",
-      );
-      const record = steps.find((s) => s.name === "Record staged digest");
-      expect(record?.env?.VERSION).toBe("${{ steps.meta.outputs.version }}");
-      expect(record?.run).toContain(
-        '.Labels["org.opencontainers.image.version"]',
-      );
-      expect(record?.run).toContain('"WERFT_VERSION=${VERSION}"');
-      expect(record?.run).toContain("version: $version");
-    }
+    expect(record?.run).toContain('"WERFT_VERSION=${VERSION}"');
+    expect(record?.run).toContain("version: $version");
     const stage = jobs["release-stage"]?.steps ?? [];
     const stageAt = stage.findIndex((s) => s.run?.includes("release-stage.sh"));
     expect(stageAt).toBeGreaterThanOrEqual(0);
@@ -441,118 +420,149 @@ describe("the release jobs of a main run", () => {
     );
   });
 
-  test("it waits for main's whole chain and for ci.yml before asking anyone", () => {
-    // chart-publish-main by reading the run (main-chain), not by needs.
-    expect(needsOf("release-gate")).toEqual(["release-detect", "index-main"]);
-    expect(needsOf("release-approve")).toEqual(
-      expect.arrayContaining([
-        "release-gate",
-        "sources-release",
-        "worker-compat-release",
-      ]),
-    );
-    expect(needsOf("worker-compat-release")).toEqual(
-      expect.arrayContaining(["release-detect", "index-main"]),
-    );
-    expect(jobs["release-gate"]?.steps.map((step) => step.run)).toEqual([
-      undefined,
+  test("it asks for the rehearsal of its base before asking anyone, and takes that run's material alone", () => {
+    const gate = jobs["release-gate"];
+    expect(needsOf("release-gate")).toEqual(["release-detect"]);
+    expect(needsOf("release-stage")).toContain("release-gate");
+    expect(needsOf("release-approve")).toContain("release-gate");
+    expect(gate?.permissions).toEqual({ contents: "read", actions: "read" });
+    for (const step of gate?.steps ?? []) {
+      expect(step).not.toHaveProperty("if");
+      expect(step).not.toHaveProperty("continue-on-error");
+    }
+    const runs = gate?.steps.flatMap((step) => step.run ?? []) ?? [];
+    expect(runs).toEqual([
       ".github/scripts/release-auto.sh person",
       ".github/scripts/release-auto.sh reviewers",
-      ".github/scripts/release-auto.sh ci",
-      ".github/scripts/release-auto.sh main-chain",
-      ".github/scripts/release-auto.sh conformance",
-      ".github/scripts/release-auto.sh k8s-smoke",
-      ".github/scripts/release-auto.sh k8s-upgrade",
-      ".github/scripts/release-auto.sh suites",
-      undefined,
-      "scripts/bun-install.sh --frozen-lockfile",
-      "bun .github/scripts/bundle-size.ts",
+      expect.stringContaining('.github/scripts/main-rehearsal.sh of "$BASE"'),
       ".github/scripts/release-auto.sh free",
     ]);
+    const asked = gate?.steps.find((step) => step.id === "rehearsal");
+    expect(asked?.env?.BASE).toBe("${{ needs.release-detect.outputs.base }}");
+    const taken = gate?.steps.filter((step) => step.with?.["run-id"]) ?? [];
     expect(
-      (jobs["release-gate"]?.steps[4] as { if?: string } | undefined)?.if,
-    ).toBeUndefined();
-    expect(jobs["release-gate"]?.steps[4]?.env?.EVENT).toBe(
-      "$" + "{{ github.event_name }}",
+      taken.map((step) => [step.with?.name, step.with?.["run-id"]]),
+    ).toEqual(
+      ["release-material", "unverified-sources-release"].map((name) => [
+        name,
+        "${{ steps.rehearsal.outputs.run }}",
+      ]),
     );
-    expect(jobs["release-gate"]?.permissions).toEqual({
-      contents: "read",
-      actions: "read",
+    // No other job reads another run.
+    for (const name of releaseJobs.slice(1)) {
+      for (const step of jobs[name]?.steps ?? []) {
+        expect(step.with?.["run-id"]).toBeUndefined();
+      }
+    }
+  });
+
+  test("the release's commit, its base and its tag come from release-detect", () => {
+    const detect = jobs["release-detect"] as Job & {
+      outputs: Record<string, string>;
+    };
+    expect(detect.outputs).toEqual({
+      tag: "${{ steps.detect.outputs.tag }}",
+      commit: "${{ steps.source.outputs.commit }}",
+      base: "${{ steps.source.outputs.base }}",
     });
-    // It starts before chart-publish-main on a push, so its timeout holds
-    // the default waits of ci and main-chain one after the other.
-    const script = readFileSync(
-      join(root, ".github/scripts/release-auto.sh"),
-      "utf8",
-    );
-    const wait = (name: string) =>
-      Number(new RegExp(`\\$\\{${name}:-(\\d+)\\}`).exec(script)?.[1]);
-    expect(wait("CI_WAIT_SECONDS")).toBe(5400);
-    expect(wait("MAIN_CHAIN_WAIT_SECONDS")).toBe(3600);
-    const timeout = (jobs["release-gate"] as { "timeout-minutes"?: number })[
-      "timeout-minutes"
-    ];
-    expect((timeout ?? 0) * 60).toBeGreaterThan(
-      wait("CI_WAIT_SECONDS") + wait("MAIN_CHAIN_WAIT_SECONDS"),
-    );
-    // Every Debian source is verified, not only warned about, before the approval.
-    expect(jobs["sources-release"]?.env?.RELEASE_REF).toBe(
-      "refs/tags/${{ needs.release-detect.outputs.tag }}",
+    expect(detect.steps.find((step) => step.id === "source")?.run).toBe(
+      'bun .github/scripts/release-pr.ts source "$TAG"',
     );
   });
 
   test("once approved, it asks for a reviewer and the confirmation before it succeeds, with no right to write", () => {
     const approve = jobs["release-approve"];
-    expect(needsOf("release-approve")).toContain("release-candidate");
+    expect(needsOf("release-approve")).toContain("release-stage");
     expect(approve?.permissions).toBeUndefined();
     expect(approve?.steps.flatMap((step) => step.run ?? [])).toEqual([
       ".github/scripts/release-auto.sh reviewers",
-      'bun .github/scripts/release-pr.ts confirmed "$TAG" published chart-out',
+      'bun .github/scripts/release-pr.ts confirmed "$TAG" "$RELEASE_COMMIT" published chart-out',
     ]);
     for (const step of approve?.steps ?? []) {
       expect(step).not.toHaveProperty("if");
       expect(step).not.toHaveProperty("continue-on-error");
     }
-    // What the summary says to confirm is read from the same two artifacts.
-    const artifacts = (name: string) =>
-      jobs[name]?.steps.flatMap((step) => step.with?.name ?? []);
-    expect(artifacts("release-approve")).toEqual([
+    expect(approve?.steps.flatMap((step) => step.with?.name ?? [])).toEqual([
       "image-digests-published-release",
       "chart-release",
     ]);
-    expect(artifacts("release-candidate")).toEqual(
-      artifacts("release-approve"),
+    // The summary says what to confirm from the folders those two are made of.
+    const stage = jobs["release-stage"]?.steps ?? [];
+    expect(stage.at(-1)?.run).toBe(
+      'bun .github/scripts/release-pr.ts candidate "$RELEASE_COMMIT" digests chart-out >>"$GITHUB_STEP_SUMMARY"',
     );
+    const uploaded = (name: string) =>
+      stage.find((step) => step.with?.name === name)?.with?.path;
+    expect(uploaded("image-digests-published-release")).toBe("digests/*.json");
+    expect(uploaded("chart-release")).toBe("chart-out/");
   });
 
-  test("it promotes main's staged digests, and builds none", () => {
+  test("before the approval the release is held to what was rehearsed", () => {
+    const runs = (jobs["release-stage"]?.steps ?? []).map(
+      (step) => step.run ?? "",
+    );
+    const at = (text: string) => {
+      const index = runs.findIndex((run) => run.includes(text));
+      expect({ text, found: index >= 0 }).toEqual({ text, found: true });
+      return index;
+    };
+    const order = [
+      "release-stage.sh rehearsed/published rehearsed/unverified staged",
+      'cmp "release/apps/docs/content/docs/run-server/self-hosting/${page}" "rehearsed/docs/${page}"',
+      "chart-release.ts rehearsed/chart chart-out deploy/kind/values.yaml",
+      "image-promote.sh staged digests check",
+      "restorable-runtimes.sh check rehearsed/restorable digests chart-out release-manifest.json",
+      "release-pr.ts candidate",
+    ].map(at);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // The published ones are compared with what was confirmed.
+    const promote = jobs["promote-release"]?.steps.map((step) => step.run);
+    expect(promote?.at(-1)).toBe("diff -r tested digests");
+  });
+
+  test("it promotes the rehearsed digests, and builds none", () => {
     expect(needsOf("latest-release")).toContain("release-publish");
     const stage = jobs["release-stage"]?.steps ?? [];
     expect(stage.flatMap((step) => step.with?.name ?? [])).toEqual([
-      "staged-digests",
-      "unverified-sources-release",
+      "rehearsed",
       "staged-digests-release",
       "image-digests-published-release",
+      "chart-release",
     ]);
     for (const name of releaseJobs) {
       const uses = (jobs[name]?.steps as { uses?: string }[]).map(
         (step) => step.uses ?? "",
       );
       expect(uses.join("\n")).not.toContain("docker/build-push-action");
+      const runs = jobs[name]?.steps.map((step) => step.run ?? "").join("\n");
+      expect(runs).not.toContain("chart-package.ts");
+      expect(runs).not.toContain("image-index.sh");
     }
   });
 
-  test("RELEASE_REF reaches every job whose scripts read the ref", () => {
-    const ref = "refs/tags/${{ needs.release-detect.outputs.tag }}";
+  test("the release's ref, commit and base reach every job whose scripts read them", () => {
     for (const name of [
-      "sources-release",
       "release-stage",
-      "chart-release",
+      "release-approve",
+      "release-tag",
       "promote-release",
       "release-publish",
     ]) {
-      expect(jobs[name]?.env?.RELEASE_REF).toBe(ref);
+      expect(jobs[name]?.env).toEqual({
+        TAG: "${{ needs.release-detect.outputs.tag }}",
+        RELEASE_REF: "refs/tags/${{ needs.release-detect.outputs.tag }}",
+        RELEASE_COMMIT: "${{ needs.release-detect.outputs.commit }}",
+        RELEASE_BASE: "${{ needs.release-detect.outputs.base }}",
+      });
     }
+    // What an operator gets with the release is of its commit.
+    const publish = jobs["release-publish"]?.steps ?? [];
+    expect(
+      publish.find((step) => step.with?.path === "release")?.with?.ref,
+    ).toBe("${{ needs.release-detect.outputs.commit }}");
+    expect(
+      publish.find((step) => step.run?.includes("test-ops-bundle.sh")),
+    ).toMatchObject({ "working-directory": "release" });
   });
 
   test("artifacts of the two chains never share a name", () => {
@@ -566,10 +576,9 @@ describe("the release jobs of a main run", () => {
       "index-main",
       "promote-main",
       "chart-main",
-      "sources-release",
+      "release-gate",
       "release-stage",
       "promote-release",
-      "chart-release",
     ];
     for (const name of chain) {
       for (const step of jobs[name]?.steps ?? []) {
@@ -586,22 +595,13 @@ describe("the release jobs of a main run", () => {
       }
     }
     expect(names.get("unverified-sources")).toBe("sources-main");
-    expect(names.get("unverified-sources-release")).toBe("sources-release");
+    expect(names.get("rehearsed")).toBe("release-gate");
     expect(names.get("chart")).toBe("chart-main");
-    expect(names.get("chart-release")).toBe("chart-release");
-    // A pattern of the release jobs may match neither chain's artifacts.
-    for (const name of [
-      "release-stage",
-      "chart-release",
-      "release-candidate",
-      "chart-publish-release",
-      "release-publish",
-    ]) {
+    expect(names.get("chart-release")).toBe("release-stage");
+    // The release jobs take artifacts by name, so none of the other chain's.
+    for (const name of releaseJobs) {
       for (const step of jobs[name]?.steps ?? []) {
-        const pattern = step.with?.pattern;
-        if (pattern === undefined) continue;
-        const glob = new Bun.Glob(pattern);
-        expect([...names.keys()].filter((key) => glob.match(key))).toEqual([]);
+        expect(step.with?.pattern).toBeUndefined();
       }
     }
   });
@@ -1076,33 +1076,18 @@ esac
       expect(run.err).toContain("rewritten");
     });
 
-    test("a release commit that still holds changelog fragments is refused before GitHub is asked", () => {
-      const after = changelog("v0.1.2", "v0.1.1", "v0.1.0");
-      const run = detect(base, after, [absent, noRelease], {
-        files: {
-          "changelog.d/README.md": "how to write one",
-          "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
-          "apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx": "#### x\n",
-        },
-      });
-      expect(run.code).toBe(1);
-      expect(run.err).toContain(
-        "(apps/docs/content/upgrade.d/94S-2, changelog.d/94S-1.md)",
-      );
-      expect(run.err).toContain("release-pr.yml collects them");
-      expect(run.output).toBe("");
-      expect(run.calls).toEqual([]);
-      // The README alone is no fragment, and an ordinary merge may add fragments.
-      const readme = detect(base, after, [absent, noRelease], {
-        files: { "changelog.d/README.md": "how to write one" },
-      });
-      expect(readme.code).toBe(0);
-      expect(readme.output).toBe("tag=v0.1.2\n");
-      const merge = detect(base, base, [absent, noRelease], {
-        files: { "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n" },
-      });
-      expect(merge.code).toBe(0);
-      expect(merge.output).toBe("tag=\n");
+    test("a fragment main got after the release's base stops nothing: it is the next release's", () => {
+      const fragments = {
+        "changelog.d/94S-1.md": "### 운영자가 할 일\n\n- x\n",
+        "apps/docs/content/upgrade.d/94S-2/upgrade-compose.mdx": "#### x\n",
+      };
+      for (const [after, output] of [
+        [changelog("v0.1.2", "v0.1.1", "v0.1.0"), "tag=v0.1.2\n"],
+        [base, "tag=\n"],
+      ] as const) {
+        const run = detect(base, after, undefined, { files: fragments });
+        expect(run).toMatchObject({ code: 0, output });
+      }
     });
 
     test("a CHANGELOG that did not exist before makes every heading new, so it is refused", () => {
@@ -1144,74 +1129,6 @@ esac
       });
 
     describe("a manual run (a retry)", () => {
-      /** Commits each tree in turn (path -> body, null deletes) and retries the last. */
-      const retryAfter = (trees: Record<string, string | null>[]) =>
-        sandbox((directory) => {
-          const repo = join(directory, "repo");
-          mkdirSync(repo);
-          git(repo, "init", "-q", "-b", "main");
-          trees.forEach((tree, i) => {
-            for (const [path, body] of Object.entries(tree)) {
-              if (body === null) {
-                rmSync(join(repo, path));
-              } else {
-                mkdirSync(join(repo, path, ".."), { recursive: true });
-                writeFileSync(join(repo, path), body);
-              }
-            }
-            git(repo, "add", "-A");
-            git(repo, "commit", "-q", "-m", `c${i}`);
-          });
-          git(repo, "remote", "add", "origin", ".");
-          const head = git(repo, "rev-parse", "HEAD");
-          const calls = fakeGh(directory, [absent, noRelease]);
-          const output = join(directory, "github-output");
-          const run = sh(
-            directory,
-            [script("release-auto.sh"), "detect"],
-            { EVENT: "workflow_dispatch", AFTER: head, GITHUB_OUTPUT: output },
-            repo,
-          );
-          return {
-            ...run,
-            calls: calls(),
-            output: existsSync(output) ? readFileSync(output, "utf8") : "",
-          };
-        });
-
-      test("a retry is refused while any fragment is left, including one merged after the refused push", () => {
-        const fragment = "### 운영자가 할 일\n\n- x\n";
-        const released = {
-          "CHANGELOG.md": changelog("v0.1.2", "v0.1.1"),
-          "changelog.d/94S-1.md": fragment,
-        };
-        const first = { "CHANGELOG.md": changelog("v0.1.1") };
-        const moved = {
-          "CHANGELOG.md": changelog("v0.1.2", "v0.1.1").replace("text", "- x"),
-          "changelog.d/94S-1.md": null,
-        };
-        // The refused commit, a later one that kept its fragment, and one whose
-        // later merge added another: a retry releases main's head, so all of
-        // them ship in v0.1.2.
-        for (const [trees, left] of [
-          [[first, released], "94S-1.md"],
-          [[first, released, { "x.txt": "fix" }], "94S-1.md"],
-          [
-            [first, released, moved, { "changelog.d/94S-2.md": fragment }],
-            "94S-2.md",
-          ],
-        ] as const) {
-          const run = retryAfter([...trees]);
-          expect(run.code).toBe(1);
-          expect(run.err).toContain(`(changelog.d/${left})`);
-          expect(run.output).toBe("");
-        }
-        const run = retryAfter([first, released, moved]);
-        expect(run.err).toBe("");
-        expect(run.code).toBe(0);
-        expect(run.output).toBe("tag=v0.1.2\n");
-      });
-
       test("retries the top version heading when its tag and Release are free", () => {
         const run = retry(base);
         expect(run.code).toBe(0);
@@ -1322,1379 +1239,6 @@ esac
         expect(run.err).toContain("no release is read from a schedule run");
         expect(run.calls).toEqual([]);
       });
-    });
-
-    // The version publish-main builds its images as. Promoting keeps the
-    // bytes, so the run that makes a release builds as its tag: the push that
-    // adds the heading, and the manual retry of a release whose push failed
-    // (v0.6.0 shipped saying its commit).
-    describe("image-version", () => {
-      /** Commits each tree in turn and asks for the image version of the last. */
-      const imageVersion = (
-        trees: Record<string, string>[],
-        env: Record<string, string>,
-        replies: Reply[] = [absent, noRelease],
-        releasedTag?: string,
-      ) =>
-        sandbox((directory) => {
-          const repo = join(directory, "repo");
-          mkdirSync(repo);
-          git(repo, "init", "-q", "-b", "main");
-          const commits = trees.map((tree, i) => {
-            for (const [path, body] of Object.entries(tree)) {
-              mkdirSync(join(repo, path, ".."), { recursive: true });
-              writeFileSync(join(repo, path), body);
-            }
-            git(repo, "add", "-A");
-            git(repo, "commit", "-q", "-m", `c${i}`);
-            return git(repo, "rev-parse", "HEAD");
-          });
-          const head = commits.at(-1) ?? "";
-          git(repo, "remote", "add", "origin", ".");
-          if (releasedTag) git(repo, "tag", releasedTag);
-          const calls = fakeGh(directory, replies);
-          const output = join(directory, "github-output");
-          const run = sh(
-            directory,
-            [script("release-auto.sh"), "image-version"],
-            {
-              GITHUB_REF: "refs/heads/main",
-              GITHUB_SHA: head,
-              AFTER: head,
-              BEFORE: commits.at(-2) ?? "",
-              GITHUB_OUTPUT: output,
-              ...env,
-            },
-            repo,
-          );
-          return {
-            ...run,
-            head,
-            calls: calls(),
-            output: existsSync(output) ? readFileSync(output, "utf8") : "",
-          };
-        });
-      const released = { "CHANGELOG.md": changelog("v0.1.1") };
-      const releasing = { "CHANGELOG.md": changelog("v0.1.2", "v0.1.1") };
-
-      test("the push that adds a version heading builds as its tag", () => {
-        const run = imageVersion([released, releasing], { EVENT: "push" });
-        expect(run.code).toBe(0);
-        expect(run.output).toBe("version=v0.1.2\n");
-        expect(run.out).toContain("image version: v0.1.2");
-      });
-
-      test("a retry on main after the refused push builds as the version it retries, not the commit", () => {
-        // The v0.6.0 path: the release push failed, a fix was merged, and a
-        // manual run on main's head released the top heading.
-        const run = imageVersion([released, releasing, { "x.txt": "fix" }], {
-          EVENT: "workflow_dispatch",
-        });
-        expect(run.code).toBe(0);
-        expect(run.output).toBe("version=v0.1.2\n");
-        expect(run.calls[0]).toContain("git/ref/tags/v0.1.2");
-      });
-
-      test("an ordinary merge builds as its commit and asks GitHub nothing", () => {
-        const run = imageVersion(
-          [releasing, { ...releasing, "x.txt": "fix" }],
-          { EVENT: "push" },
-        );
-        expect(run.code).toBe(0);
-        expect(run.output).toBe(`version=${run.head}\n`);
-        expect(run.calls).toEqual([]);
-      });
-
-      test("a retry of a version already released builds as its commit", () => {
-        const run = imageVersion(
-          [releasing],
-          { EVENT: "workflow_dispatch" },
-          [elsewhere, { ...noRelease, out: "v0.1.2" }],
-          "v0.1.2",
-        );
-        expect(run.code).toBe(0);
-        expect(run.output).toBe(`version=${run.head}\n`);
-      });
-
-      test("a release that cannot be read builds as its commit and fails nothing here", () => {
-        // release-detect fails the same way, so nothing is released from it,
-        // and release-stage.sh refuses a digest that says another version.
-        for (const replies of [
-          [{ match: "git/ref/tags/", code: 1, out: "HTTP 502" }, noRelease],
-          [elsewhere, noRelease],
-        ]) {
-          const run = imageVersion(
-            [released, releasing],
-            { EVENT: "push" },
-            replies,
-          );
-          expect(run.code).toBe(0);
-          expect(run.output).toBe(`version=${run.head}\n`);
-          expect(run.err).toContain("::warning::no release could be read");
-          expect(run.err).not.toContain("::error::");
-        }
-        const left = imageVersion(
-          [released, { ...releasing, "changelog.d/94S-1.md": "- x\n" }],
-          { EVENT: "push" },
-        );
-        expect(left.output).toBe(`version=${left.head}\n`);
-        expect(left.err).toContain("changelog fragments");
-      });
-
-      test("no run but main's reads a release", () => {
-        for (const env of [
-          { EVENT: "push", GITHUB_REF: "refs/tags/v0.1.2" },
-          { EVENT: "schedule" },
-          { EVENT: "pull_request", GITHUB_REF: "refs/pull/1/merge" },
-          { EVENT: "workflow_dispatch", GITHUB_REF: "refs/heads/other" },
-        ]) {
-          const run = imageVersion([released, releasing], env);
-          expect(run.code).toBe(0);
-          expect(run.output).toBe(`version=${run.head}\n`);
-          expect(run.calls).toEqual([]);
-        }
-      });
-    });
-  });
-
-  describe("main-chain", () => {
-    // The fake gh prints what the script's --jq would have made of the answer.
-    const mainChain = (
-      replies: (Reply & { seq?: [string, number][] })[],
-      env: Record<string, string>,
-    ) =>
-      sandbox((directory) => {
-        const calls = fakeGh(directory, replies);
-        return {
-          ...sh(directory, [script("release-auto.sh"), "main-chain"], {
-            GITHUB_SHA: sha,
-            CI_POLL_SECONDS: "0",
-            ...env,
-          }),
-          calls: calls(),
-        };
-      });
-    const retry = { EVENT: "workflow_dispatch" };
-    const push = { EVENT: "push", GITHUB_RUN_ID: "77" };
-    const pushRun = { match: "actions/workflows/images.yml/runs", out: "4552" };
-
-    test("a push waits for chart-publish-main of its own run, then passes on success", () => {
-      const run = mainChain(
-        [
-          {
-            match: "actions/runs/77/jobs",
-            seq: [
-              ["", 0],
-              ["queued none", 0],
-              ["in_progress none", 0],
-              ["completed success", 0],
-            ],
-          },
-        ],
-        push,
-      );
-      expect(run.code).toBe(0);
-      expect(run.out).toContain("chart-publish-main passed in Images run 77");
-      expect(run.calls.length).toBe(4);
-      expect(run.calls[0]).toContain('select(.name == "chart-publish-main")');
-      expect(run.calls[0]).toContain("filter=latest");
-    });
-
-    test("a push whose chart-publish-main does not finish in time fails", () => {
-      const run = mainChain(
-        [{ match: "actions/runs/77/jobs", out: "in_progress none" }],
-        { ...push, MAIN_CHAIN_WAIT_SECONDS: "0" },
-      );
-      expect(run.code).toBe(1);
-      expect(run.err).toContain("still in_progress");
-    });
-
-    test("a retry started while the push run is still on its way waits for it", () => {
-      const run = mainChain(
-        [
-          pushRun,
-          {
-            match: "actions/runs/4552/jobs",
-            seq: [
-              ["", 0],
-              ["in_progress none", 0],
-              ["completed success", 0],
-            ],
-          },
-          { match: "--jq .status", out: "in_progress" },
-        ],
-        retry,
-      );
-      expect(run.code).toBe(0);
-      expect(run.out).toContain("chart-publish-main passed in Images run 4552");
-      const timedOut = mainChain(
-        [
-          pushRun,
-          { match: "actions/runs/4552/jobs", out: "queued none" },
-          { match: "--jq .status", out: "in_progress" },
-        ],
-        { ...retry, MAIN_CHAIN_WAIT_SECONDS: "0" },
-      );
-      expect(timedOut.code).toBe(1);
-      expect(timedOut.err).toContain("still queued");
-    });
-
-    test("a push run that ends between two reads is judged on its final jobs", () => {
-      // The job was still running when read, and the run completed right
-      // after: the next round reads the run first, then its final jobs.
-      const run = mainChain(
-        [
-          pushRun,
-          {
-            match: "actions/runs/4552/jobs",
-            seq: [
-              ["in_progress none", 0],
-              ["completed success", 0],
-            ],
-          },
-          {
-            match: "--jq .status",
-            seq: [
-              ["in_progress", 0],
-              ["completed", 0],
-            ],
-          },
-        ],
-        retry,
-      );
-      expect(run.code).toBe(0);
-      const order = run.calls.map((call) =>
-        call.includes("/jobs")
-          ? "jobs"
-          : call.includes(".status")
-            ? "run"
-            : "list",
-      );
-      expect(order).toEqual(["list", "run", "jobs", "run", "jobs"]);
-    });
-
-    test("a retry reads the push run of this commit", () => {
-      const run = mainChain(
-        [
-          pushRun,
-          { match: "actions/runs/4552/jobs", out: "completed success" },
-          { match: "--jq .status", out: "completed" },
-        ],
-        retry,
-      );
-      expect(run.code).toBe(0);
-      expect(run.out).toContain("chart-publish-main passed in Images run 4552");
-      expect(run.calls[0]).toContain(`head_sha=${sha}`);
-      expect(run.calls[0]).toContain("event=push");
-      expect(run.calls[0]).toContain("branch=main");
-      expect(run.calls[2]).toContain('select(.name == "chart-publish-main")');
-    });
-
-    test.each([
-      [push, "completed failure", "concluded failure"],
-      [push, "completed skipped", "concluded skipped"],
-      [retry, "completed failure", "concluded failure"],
-      [retry, "completed skipped", "concluded skipped"],
-      // Once the push run a retry reads has ended, what is not done never ran.
-      [retry, "", "is absent, not completed"],
-      // Replaced while it waited: the way out is main's head.
-      [retry, "", "gh workflow run images.yml --ref main"],
-      [retry, "in_progress none", "is in_progress, not completed"],
-    ])(
-      "%j with chart-publish-main %j stops the release",
-      (env, answer, why) => {
-        const run = mainChain(
-          [
-            pushRun,
-            { match: "/jobs", out: answer },
-            { match: "--jq .status", out: "completed" },
-          ],
-          env,
-        );
-        expect(run.code).toBe(1);
-        expect(run.err).toContain(why);
-      },
-    );
-
-    test("no push run, a failed lookup or another event stops the release", () => {
-      const none = mainChain(
-        [{ match: "actions/workflows/images.yml/runs", out: "" }],
-        retry,
-      );
-      expect(none.code).toBe(1);
-      expect(none.err).toContain(`no Images push run of ${sha}`);
-      const broken = mainChain(
-        [
-          {
-            match: "actions/workflows/images.yml/runs",
-            code: 1,
-            out: "HTTP 500",
-          },
-        ],
-        retry,
-      );
-      expect(broken.code).toBe(1);
-      expect(broken.err).toContain("could not read the Images push runs");
-      const jobs = mainChain(
-        [{ match: "actions/runs/77/jobs", code: 1, out: "HTTP 500" }],
-        push,
-      );
-      expect(jobs.code).toBe(1);
-      expect(jobs.err).toContain("could not read the jobs of Images run 77");
-      const schedule = mainChain([], { EVENT: "schedule" });
-      expect(schedule.code).toBe(1);
-      expect(schedule.err).toContain(
-        "no main chain is read for a schedule run",
-      );
-    });
-  });
-
-  describe("ci", () => {
-    const ciRun = (replies: Reply[], env: Record<string, string> = {}) =>
-      sandbox((directory) => {
-        const calls = fakeGh(directory, replies);
-        return {
-          ...sh(directory, [script("release-auto.sh"), "ci"], {
-            GITHUB_SHA: sha,
-            CI_POLL_SECONDS: "0",
-            ...env,
-          }),
-          calls: calls(),
-        };
-      });
-    const state = (status: string, conclusion: string) =>
-      `${status} ${conclusion} https://example.test/run`;
-    const runs = (...answers: string[]) => ({
-      match: "actions/workflows/ci.yml/runs",
-      seq: answers.map((answer): [string, number] => [answer, 0]),
-    });
-
-    test("waits for the run of this commit to finish, then passes on success", () => {
-      const run = ciRun([
-        runs(
-          state("queued", "none"),
-          state("in_progress", "none"),
-          state("completed", "success"),
-        ),
-      ]);
-      expect(run.code).toBe(0);
-      expect(run.calls.length).toBe(3);
-      expect(run.calls[0]).toContain(`head_sha=${sha}`);
-      expect(run.calls[0]).toContain("event=push");
-      expect(run.calls[0]).toContain("branch=main");
-    });
-
-    test.each(["failure", "cancelled", "timed_out"])(
-      "a run that %s fails the release",
-      (conclusion) => {
-        const run = ciRun([runs(state("completed", conclusion))]);
-        expect(run.code).toBe(1);
-        expect(run.err).toContain(`concluded ${conclusion}`);
-      },
-    );
-
-    test("a cancelled run says how to start the retry again", () => {
-      // ci.yml's main group replaces a waiting push run with a newer one.
-      const run = ciRun([runs(state("completed", "cancelled"))]);
-      expect(run.code).toBe(1);
-      expect(run.err).toContain("once that head's push run has passed");
-      expect(run.err).toContain(
-        "conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e, web-snapshots and test-ops evidence of its own",
-      );
-    });
-
-    test("no run, or one that does not finish in time, is a failure and not a pass", () => {
-      const missing = ciRun([runs("null none null")], { CI_WAIT_SECONDS: "0" });
-      expect(missing.code).toBe(1);
-      expect(missing.err).toContain("still null");
-      const slow = ciRun([runs(state("in_progress", "none"))], {
-        CI_WAIT_SECONDS: "0",
-      });
-      expect(slow.code).toBe(1);
-      expect(slow.err).toContain("still in_progress");
-    });
-  });
-
-  // A gh that applies the script's own --jq to API-shaped answers: runs (the
-  // ci.yml runs list) and jobs-<id> (that run's jobs); no file, a failed call.
-  type Run = { id: number; head_sha: string; event: string };
-  type JobRow = {
-    name: string;
-    conclusion: string;
-    steps?: { name: string; conclusion: string }[];
-    run_attempt?: number;
-  };
-  type Answers = { runs?: Run[]; jobs?: Record<string, JobRow[]> };
-  const apiRun = (command: string | string[], answers: Answers) =>
-    sandbox((directory) => {
-      mkdirSync(join(directory, "bin"));
-      if (answers.runs !== undefined) {
-        writeFileSync(
-          join(directory, "runs"),
-          JSON.stringify({ workflow_runs: answers.runs }),
-        );
-      }
-      for (const [id, rows] of Object.entries(answers.jobs ?? {})) {
-        writeFileSync(
-          join(directory, `jobs-${id}`),
-          JSON.stringify({ jobs: rows }),
-        );
-      }
-      writeFileSync(
-        join(directory, "bin", "gh"),
-        `#!/usr/bin/env bash
-printf '%s\\n' "$*" >>"${directory}/calls.log"
-shift
-q=.
-while [ $# -gt 0 ]; do
-  case "$1" in --paginate) ;; --jq) q=$2; shift ;; *) path=$1 ;; esac
-  shift
-done
-case "$path" in
-  */actions/workflows/ci.yml/runs*) f=runs ;;
-  */actions/runs/*/jobs*) f="jobs-$(sed -E 's|.*actions/runs/([0-9]+)/jobs.*|\\1|' <<<"$path")" ;;
-  *) exit 9 ;;
-esac
-[ -e "${directory}/$f" ] || { echo "gh: HTTP 502" >&2; exit 1; }
-jq -r "$q" "${directory}/$f"
-`,
-        { mode: 0o755 },
-      );
-      const run = sh(directory, [script("release-auto.sh"), command].flat(), {
-        GITHUB_SHA: sha,
-      });
-      return {
-        ...run,
-        calls: existsSync(join(directory, "calls.log"))
-          ? readFileSync(join(directory, "calls.log"), "utf8")
-              .split("\n")
-              .filter(Boolean)
-          : [],
-      };
-    });
-
-  describe("k8s-upgrade", () => {
-    type UpgradeRun = { id: number; status: string; head_sha?: string };
-    type UpgradeJob = {
-      name: string;
-      conclusion: string;
-      run_attempt: number;
-      steps: { name: string; conclusion: string }[];
-    };
-    const job = (
-      name: string,
-      conclusion = "success",
-      step = conclusion,
-      attempt = 1,
-    ): UpgradeJob => ({
-      name,
-      conclusion,
-      run_attempt: attempt,
-      steps: [
-        { name: "Set up job", conclusion: "success" },
-        { name: "deploy/kind/upgrade.sh", conclusion: step },
-      ],
-    });
-    const text = (...versions: string[]) =>
-      `# 변경 기록\n\n${versions.map((v) => `## ${v}\n\ntext\n`).join("\n")}`;
-    const release = text("v0.1.2", "v0.1.1", "v0.1.0");
-    /**
-     * Runs `release-auto.sh k8s-upgrade` at a commit whose CHANGELOG.md is
-     * `changelog`, after the tagged releases v0.1.0 and v0.1.1; `releases` is
-     * GitHub's list of them, null when it cannot be read. Each call for the runs gets the next list (the last one
-     * again after that); a run without head_sha is of that commit.
-     */
-    const upgradeRun = (
-      runs: UpgradeRun[][],
-      jobs: Record<string, UpgradeJob[]>,
-      options: {
-        changelog?: string;
-        env?: Record<string, string>;
-        releases?: { tag_name: string; draft: boolean }[] | null;
-      } = {},
-    ) =>
-      sandbox((directory) => {
-        const repo = join(directory, "repo");
-        mkdirSync(join(directory, "bin"));
-        mkdirSync(repo);
-        const git = (...args: string[]) => {
-          const run = Bun.spawnSync(
-            [
-              "git",
-              "-c",
-              "user.name=t",
-              "-c",
-              "user.email=t@example.test",
-              "-c",
-              "commit.gpgsign=false",
-              ...args,
-            ],
-            { cwd: repo, env: { PATH: process.env.PATH ?? "", HOME: repo } },
-          );
-          if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-          return run.stdout.toString().trim();
-        };
-        git("init", "-q", "-b", "main");
-        git("remote", "add", "origin", ".");
-        const versions = ["v0.1.0", "v0.1.1"];
-        for (const [i, version] of versions.entries()) {
-          const listed = text(...versions.slice(0, i + 1).reverse());
-          writeFileSync(join(repo, "CHANGELOG.md"), listed);
-          git("add", "-A");
-          git("commit", "-q", "-m", version);
-          git("tag", version);
-        }
-        const releases =
-          options.releases === undefined
-            ? versions.map((tag_name) => ({ tag_name, draft: false }))
-            : options.releases;
-        if (releases) {
-          writeFileSync(join(directory, "releases"), JSON.stringify(releases));
-        }
-        writeFileSync(join(repo, "CHANGELOG.md"), options.changelog ?? release);
-        git("add", "-A");
-        git("commit", "-q", "-m", "release");
-        const head = git("rev-parse", "HEAD");
-        runs.forEach((list, index) => {
-          writeFileSync(
-            join(directory, `runs-${index}`),
-            JSON.stringify({
-              workflow_runs: list.map((run) => ({ head_sha: head, ...run })),
-            }),
-          );
-        });
-        for (const [id, rows] of Object.entries(jobs)) {
-          writeFileSync(
-            join(directory, `jobs-${id}`),
-            JSON.stringify({ jobs: rows }),
-          );
-        }
-        writeFileSync(
-          join(directory, "bin", "gh"),
-          `#!/usr/bin/env bash
-printf '%s\\n' "$*" >>"${directory}/calls.log"
-shift
-q=.
-while [ $# -gt 0 ]; do
-  case "$1" in --paginate) ;; --jq) q=$2; shift ;; *) path=$1 ;; esac
-  shift
-done
-case "$path" in
-  repos/owner/repo/releases*) f=releases ;;
-  */actions/workflows/k8s-upgrade.yml/runs*)
-    n=$(cat "${directory}/runs-count" 2>/dev/null || echo 0)
-    echo $((n + 1)) >"${directory}/runs-count"
-    [ "$n" -lt ${runs.length} ] || n=${runs.length - 1}
-    f="runs-$n" ;;
-  */actions/runs/*/jobs*) f="jobs-$(sed -E 's|.*actions/runs/([0-9]+)/jobs.*|\\1|' <<<"$path")" ;;
-  *) exit 9 ;;
-esac
-[ -e "${directory}/$f" ] || { echo "gh: HTTP 502" >&2; exit 1; }
-jq -r "$q" "${directory}/$f"
-`,
-          { mode: 0o755 },
-        );
-        const run = sh(
-          directory,
-          [script("release-auto.sh"), "k8s-upgrade"],
-          {
-            GITHUB_SHA: head,
-            CI_POLL_SECONDS: "0",
-            K8S_UPGRADE_WAIT_SECONDS: "30",
-            ...options.env,
-          },
-          repo,
-        );
-        return {
-          ...run,
-          head,
-          calls: existsSync(join(directory, "calls.log"))
-            ? readFileSync(join(directory, "calls.log"), "utf8")
-                .split("\n")
-                .filter(Boolean)
-            : [],
-        };
-      });
-
-    test("the job and step it reads are k8s-upgrade.yml's, and the release gate runs it", () => {
-      // The gate finds the upgrade by these names: renaming the job or step
-      // in k8s-upgrade.yml alone would leave every release waiting on nothing.
-      const upgrade = Bun.YAML.parse(
-        readFileSync(join(root, ".github/workflows/k8s-upgrade.yml"), "utf8"),
-      ) as {
-        on: Record<string, unknown>;
-        jobs: Record<string, { name?: string; steps?: { name?: string }[] }>;
-      };
-      expect(upgrade.jobs.upgrade?.name).toContain(
-        "format('upgrade from {0}', matrix.from)",
-      );
-      expect(upgrade.jobs.upgrade?.steps?.map((s) => s.name)).toContain(
-        "deploy/kind/upgrade.sh",
-      );
-      // The release push runs it, so the gate finds a run to wait for.
-      expect(upgrade.on.push).toEqual({
-        branches: ["main"],
-        paths: ["CHANGELOG.md"],
-      });
-      const gate = jobs["release-gate"]?.steps.map((s) => s.run ?? "") ?? [];
-      expect(gate).toContain(".github/scripts/release-auto.sh k8s-upgrade");
-    });
-
-    test("passes on a run of this commit whose upgrade from the release before passed", () => {
-      const result = upgradeRun([[{ id: 42, status: "completed" }]], {
-        "42": [job("upgrade"), job("upgrade from v0.1.1")],
-      });
-      expect(result.code).toBe(0);
-      expect(result.out).toContain(
-        "k8s-upgrade: the upgrade from v0.1.1 passed in run 42",
-      );
-      expect(result.calls[1]).toContain(`head_sha=${result.head}`);
-    });
-
-    test("the release before is the newest published one, and an unread list stops it", () => {
-      const runs = [[{ id: 42, status: "completed" }]];
-      const jobs = { "42": [job("upgrade from v0.1.0")] };
-      const first = { tag_name: "v0.1.0", draft: false };
-      for (const releases of [
-        [first],
-        [first, { tag_name: "v0.1.1", draft: true }],
-      ]) {
-        const result = upgradeRun(runs, jobs, { releases });
-        expect(result.out).toContain("the upgrade from v0.1.0 passed");
-        expect(result.code).toBe(0);
-      }
-      for (const releases of [null, []]) {
-        const result = upgradeRun(runs, jobs, { releases });
-        expect(result.code).toBe(1);
-        expect(result.err).toContain("found no release before");
-      }
-    });
-
-    test("waits for a run still going, and stops when it does not end", () => {
-      const going = { id: 42, status: "in_progress" };
-      const done = upgradeRun(
-        [[going], [going], [{ id: 42, status: "completed" }]],
-        { "42": [job("upgrade from v0.1.1")] },
-      );
-      expect(done.code).toBe(0);
-      expect(done.out).toContain("k8s-upgrade.yml run 42 is still going");
-      const stuck = upgradeRun(
-        [[going]],
-        {},
-        {
-          env: { K8S_UPGRADE_WAIT_SECONDS: "0" },
-        },
-      );
-      expect(stuck.code).toBe(1);
-      expect(stuck.err).toContain("no k8s-upgrade.yml run of");
-    });
-
-    test("no run, a failed upgrade, another starting point or another commit is no pass", () => {
-      const none = upgradeRun([[]], {});
-      expect(none.code).toBe(1);
-      expect(none.err).toContain(
-        "gh workflow run k8s-upgrade.yml --ref <main, or a branch at it> -f from_release=v0.1.1",
-      );
-      for (const rows of [
-        [job("upgrade from v0.1.1", "failure")],
-        [job("upgrade from v0.1.1", "success", "skipped")],
-        [job("upgrade from v0.1.1", "cancelled", "success")],
-        // The same build on both sides, or an older release.
-        [job("upgrade"), job("upgrade from v0.1.0")],
-        // The newest attempt failed, whatever the first did.
-        [
-          job("upgrade from v0.1.1"),
-          job("upgrade from v0.1.1", "failure", "failure", 2),
-        ],
-      ]) {
-        const result = upgradeRun([[{ id: 42, status: "completed" }]], {
-          "42": rows,
-        });
-        expect(result.code).toBe(1);
-        expect(result.out).toContain(
-          "k8s-upgrade.yml run 42 did not pass the upgrade from v0.1.1",
-        );
-      }
-      const other = upgradeRun(
-        [[{ id: 42, status: "completed", head_sha: "f".repeat(40) }]],
-        { "42": [job("upgrade from v0.1.1")] },
-      );
-      expect(other.code).toBe(1);
-      expect(other.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
-        false,
-      );
-    });
-
-    test("a CHANGELOG.md with no release under its top heading stops it", () => {
-      const result = upgradeRun([[]], {}, { changelog: text("v0.1.2") });
-      expect(result.code).toBe(1);
-      expect(result.err).toContain("found no release before");
-      expect(result.calls).toEqual([]);
-    });
-  });
-
-  describe("conformance", () => {
-    const conformanceRun = (answers: Answers) => apiRun("conformance", answers);
-    const engines = ["claude_agent_sdk"];
-    const run = (id: number, event = "push", head = sha): Run => ({
-      id,
-      head_sha: head,
-      event,
-    });
-    const job = (name: string, conclusion = "success"): JobRow => ({
-      name,
-      conclusion,
-    });
-    const suite = (conclusion = "success") =>
-      engines.map((e) => job(`conformance (${e})`, conclusion));
-
-    test("its engines are ci.yml's conformance matrix", () => {
-      const ci = Bun.YAML.parse(
-        readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-      ) as {
-        jobs: Record<string, { strategy?: { matrix: { engine?: string[] } } }>;
-      };
-      expect(ci.jobs.conformance?.strategy?.matrix.engine).toEqual(engines);
-      expect(readFileSync(script("release-auto.sh"), "utf8")).toContain(
-        `conformance_engines=(${engines.join(" ")})`,
-      );
-    });
-
-    test("passes on a push or manual run of this commit whose every engine passed", () => {
-      for (const event of ["push", "workflow_dispatch"]) {
-        const passed = conformanceRun({
-          runs: [run(42, event)],
-          jobs: { "42": [job("check"), ...suite()] },
-        });
-        expect(passed.code).toBe(0);
-        expect(passed.out).toContain("passed in ci.yml run 42");
-        expect(passed.calls[0]).toContain(`head_sha=${sha}`);
-      }
-    });
-
-    test("the newest run is read first, and an older one counts when it lacks an engine", () => {
-      const result = conformanceRun({
-        runs: [run(42), run(43)],
-        jobs: {
-          "43": [job("conformance (claude_agent_sdk)", "failure")],
-          "42": suite(),
-        },
-      });
-      expect(result.code).toBe(0);
-      expect(result.out.indexOf("run 43 did not pass")).toBeLessThan(
-        result.out.indexOf("passed in ci.yml run 42"),
-      );
-      expect(result.out).toContain(
-        "run 43 did not pass conformance on: claude_agent_sdk",
-      );
-      expect(result.out).toContain("passed in ci.yml run 42");
-    });
-
-    test("a failed, skipped or cancelled engine, a pull_request run, or another commit is no pass", () => {
-      for (const conclusion of ["failure", "skipped", "cancelled"]) {
-        const result = conformanceRun({
-          runs: [run(42)],
-          jobs: { "42": suite(conclusion) },
-        });
-        expect(result.code).toBe(1);
-      }
-      // A pull_request run tests a merge of the head, not this commit.
-      const pr = conformanceRun({
-        runs: [run(42, "pull_request")],
-        jobs: { "42": suite() },
-      });
-      expect(pr.code).toBe(1);
-      expect(pr.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
-        false,
-      );
-      const other = conformanceRun({
-        runs: [run(42, "push", "f".repeat(40))],
-        jobs: { "42": suite() },
-      });
-      expect(other.code).toBe(1);
-      // A job named like an engine but with a suffix is not that engine.
-      const near = conformanceRun({
-        runs: [run(42)],
-        jobs: {
-          "42": engines.map((e) => job(`conformance (${e}) x`)),
-        },
-      });
-      expect(near.code).toBe(1);
-    });
-
-    test("no run or a failed lookup stops the release", () => {
-      const none = conformanceRun({ runs: [] });
-      expect(none.code).toBe(1);
-      expect(none.err).toContain("only=conformance");
-      const lookup = conformanceRun({});
-      expect(lookup.code).toBe(1);
-      expect(lookup.err).toContain("could not read the ci.yml runs");
-      const jobs = conformanceRun({ runs: [run(42)] });
-      expect(jobs.code).toBe(1);
-      expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
-    });
-
-    test("a release checks it before its approval", () => {
-      expect(jobs["release-gate"]?.steps.map((s) => s.run)).toContain(
-        ".github/scripts/release-auto.sh conformance",
-      );
-      expect(ancestors("release-approve").has("release-gate")).toBe(true);
-    });
-  });
-
-  describe("k8s-smoke", () => {
-    // A main push plans k8s-smoke only for some commits (ci-plan.sh), so its
-    // green run proves nothing about it: every release path reads the pass.
-    const smokeRun = (answers: Answers) => apiRun("k8s-smoke", answers);
-    const run = (id: number, event = "push", head = sha): Run => ({
-      id,
-      head_sha: head,
-      event,
-    });
-    const step = (name: string, conclusion = "success") => ({
-      name,
-      conclusion,
-    });
-    const smoke = (
-      job = "success",
-      smokeStep = "success",
-      name = "k8s-smoke",
-    ): JobRow => ({
-      name,
-      conclusion: job,
-      steps: [step("Set up job"), step("deploy/kind/smoke.sh", smokeStep)],
-    });
-    const levels = (job = "success", smokeStep = "success"): JobRow =>
-      smoke(job, smokeStep, "k8s-smoke-levels");
-    const reusedStep = "k8s-smoke passed in the reused PR run";
-    const changes = (reuse: string): JobRow => ({
-      name: "changes",
-      conclusion: "success",
-      steps: [
-        step("Reuse the PR run that tested this tree"),
-        step(reusedStep, reuse),
-      ],
-    });
-    const ci = Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-    ) as { jobs: Record<string, Job & { if?: string }> };
-
-    test("the steps it reads are ci.yml's: the smoke itself and the reuse of a PR run that passed it", () => {
-      const text = readFileSync(script("release-auto.sh"), "utf8");
-      const smokeSteps = ci.jobs["k8s-smoke"]?.steps.map((s) => s.name) ?? [];
-      expect(smokeSteps).toContain("deploy/kind/smoke.sh");
-      expect(text).toContain(
-        '(if .name == "changes" then "k8s-smoke passed in the reused PR run" else "deploy/kind/smoke.sh" end)',
-      );
-      // The two names its matrix gives are the two read here.
-      expect((ci.jobs["k8s-smoke"] as { name?: string }).name).toBe(
-        "${{ matrix.part == 'core' && 'k8s-smoke' || 'k8s-smoke-levels' }}",
-      );
-      const reuse = ci.jobs.changes?.steps.find((s) => s.name === reusedStep) as
-        | { if?: string }
-        | undefined;
-      // The condition that drops both jobs from the push's plan, where it had
-      // both: a run that reused k8s-smoke alone is no proof of the levels.
-      expect(reuse?.if).toBe(
-        "steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'",
-      );
-      // One plan for all three: what ci-reuse.sh judges the PR run by, what
-      // this step claims, and what the push then leaves out.
-      const changes = ci.jobs.changes as Job & {
-        outputs: Record<string, string>;
-      };
-      const judged = changes.steps.find((s) => s.id === "reuse")?.env;
-      for (const flag of ["k8s", "k8s_levels"]) {
-        const planned = `steps.plan.outputs.${flag}`;
-        expect(judged?.[flag.toUpperCase()]).toBe(`\${{ ${planned} }}`);
-        expect(changes.outputs[flag]).toBe(
-          `\${{ steps.reuse.outputs.k8s == 'true' && 'false' || ${planned} }}`,
-        );
-      }
-      expect(text).toContain(`"${reusedStep}"`);
-    });
-
-    test("every attempt is read, and each job by its newest attempt", () => {
-      // A rerun of another job alone leaves attempt 2 without k8s-smoke.
-      const other = smokeRun({
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            { ...smoke(), run_attempt: 1 },
-            { ...levels(), run_attempt: 1 },
-            { ...changes("skipped"), run_attempt: 1 },
-            { ...changes("skipped"), run_attempt: 2 },
-          ],
-        },
-      });
-      expect(other.code).toBe(0);
-      expect(other.calls[1]).toContain("filter=all");
-      // A rerun of k8s-smoke that failed is no pass, whatever attempt 1 did.
-      const rerun = smokeRun({
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            { ...smoke(), run_attempt: 1 },
-            { ...levels(), run_attempt: 1 },
-            { ...smoke("failure", "failure"), run_attempt: 2 },
-          ],
-        },
-      });
-      expect(rerun.code).toBe(1);
-      // and one that passed after a failure is.
-      const fixed = smokeRun({
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            { ...smoke("failure", "failure"), run_attempt: 1 },
-            { ...levels(), run_attempt: 1 },
-            { ...smoke(), run_attempt: 2 },
-          ],
-        },
-      });
-      expect(fixed.code).toBe(0);
-    });
-
-    test("passes on a push or manual run of this commit whose smoke step passed", () => {
-      for (const event of ["push", "workflow_dispatch"]) {
-        const passed = smokeRun({
-          runs: [run(42, event)],
-          jobs: { "42": [changes("skipped"), smoke(), levels()] },
-        });
-        expect(passed.code).toBe(0);
-        expect(passed.out).toContain("k8s-smoke: passed in ci.yml run 42");
-        expect(passed.calls[0]).toContain(`head_sha=${sha}`);
-        expect(passed.calls[0]).toContain("status=completed");
-      }
-    });
-
-    test("passes on the main push that skipped it for the PR run of its tree", () => {
-      const passed = smokeRun({
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            changes("success"),
-            { name: "k8s-smoke", conclusion: "skipped" },
-          ],
-        },
-      });
-      expect(passed.code).toBe(0);
-      expect(passed.out).toContain("reused the pull request run");
-    });
-
-    test("an older run counts when the newest lacks it", () => {
-      const result = smokeRun({
-        runs: [run(42, "workflow_dispatch"), run(43)],
-        jobs: { "43": [changes("skipped")], "42": [smoke(), levels()] },
-      });
-      expect(result.code).toBe(0);
-      expect(result.out).toContain("ci.yml run 43 did not pass k8s-smoke");
-      expect(result.out.indexOf("run 43 did not pass k8s-smoke")).toBeLessThan(
-        result.out.indexOf("passed in ci.yml run 42"),
-      );
-    });
-
-    test("a green run that skipped it, a failed smoke, a pull_request run or another commit is no pass", () => {
-      // The commit this PR is about: main CI green, k8s-smoke left out of its plan.
-      const skipped = smokeRun({
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            changes("skipped"),
-            { name: "k8s-smoke", conclusion: "skipped" },
-          ],
-        },
-      });
-      expect(skipped.code).toBe(1);
-      expect(skipped.out).toContain("ci.yml run 42 did not pass k8s-smoke");
-      expect(skipped.err).toContain("only=k8s-smoke");
-      for (const [job, smokeStep] of [
-        ["failure", "failure"],
-        ["success", "skipped"],
-        ["failure", "success"],
-        ["cancelled", "success"],
-      ]) {
-        const result = smokeRun({
-          runs: [run(42)],
-          jobs: { "42": [smoke(job, smokeStep), levels()] },
-        });
-        expect(result.code).toBe(1);
-        const other = smokeRun({
-          runs: [run(42)],
-          jobs: { "42": [smoke(), levels(job, smokeStep)] },
-        });
-        expect(other.code).toBe(1);
-      }
-      // Either job alone is half the smoke.
-      for (const half of [smoke(), levels()]) {
-        const result = smokeRun({ runs: [run(42)], jobs: { "42": [half] } });
-        expect(result.code).toBe(1);
-      }
-      const reuseFailed = smokeRun({
-        runs: [run(42)],
-        jobs: { "42": [{ ...changes("success"), conclusion: "failure" }] },
-      });
-      expect(reuseFailed.code).toBe(1);
-      const pr = smokeRun({
-        runs: [run(42, "pull_request")],
-        jobs: { "42": [smoke(), levels()] },
-      });
-      expect(pr.code).toBe(1);
-      expect(pr.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
-        false,
-      );
-      const other = smokeRun({
-        runs: [run(42, "push", "f".repeat(40))],
-        jobs: { "42": [smoke(), levels()] },
-      });
-      expect(other.code).toBe(1);
-      const near = smokeRun({
-        runs: [run(42)],
-        jobs: { "42": [{ ...smoke(), name: "k8s-smoke x" }, levels()] },
-      });
-      expect(near.code).toBe(1);
-    });
-
-    test("no run or a failed lookup stops the release", () => {
-      const none = smokeRun({ runs: [] });
-      expect(none.code).toBe(1);
-      expect(none.err).toContain("no ci.yml push or manual run");
-      expect(none.err).toContain("only=k8s-smoke");
-      const lookup = smokeRun({});
-      expect(lookup.code).toBe(1);
-      expect(lookup.err).toContain("could not read the ci.yml runs");
-      const jobs = smokeRun({ runs: [run(42)] });
-      expect(jobs.code).toBe(1);
-      expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
-    });
-
-    test("a release checks it before its approval", () => {
-      const env = jobs["release-gate"]?.steps.find(
-        (s) => s.run === ".github/scripts/release-auto.sh k8s-smoke",
-      )?.env;
-      expect(env).toEqual({
-        GH_REPO: "$" + "{{ github.repository }}",
-        GH_TOKEN: "$" + "{{ github.token }}",
-      });
-      expect(ancestors("release-approve").has("release-gate")).toBe(true);
-    });
-  });
-
-  // e2e, the guides and workspace-quota run every night on main
-  // (daily-suites.yml) and hold every release to their pass on its commit.
-  describe("suites", () => {
-    const run = (id: number, event = "push", head = sha): Run => ({
-      id,
-      head_sha: head,
-      event,
-    });
-    const ci = Bun.YAML.parse(
-      readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-    ) as {
-      jobs: Record<
-        string,
-        Job & {
-          name?: string;
-          strategy?: {
-            matrix: { shard?: number[]; include?: Record<string, string>[] };
-          };
-        }
-      >;
-    };
-    // Each job a suite's pass needs, with its test step, as ci.yml names them.
-    const quickstartGuides =
-      ci.jobs.quickstart?.strategy?.matrix.include?.map((m) => m.guide ?? "") ??
-      [];
-    const want: Record<string, [string, string][]> = {
-      e2e: (ci.jobs.e2e?.strategy?.matrix.shard ?? []).map((n) => [
-        `e2e (scenario ${n}/3)`,
-        "Alpha path against the compose stack",
-      ]),
-      quickstart: quickstartGuides.map((g) => [`quickstart (${g})`, g]),
-      "workspace-quota": [
-        ["workspace-quota", "Workspace suite against a quota-capable daemon"],
-      ],
-      "compose-scenes": [
-        ["compose-scenes", "Scenes against the compose stack"],
-      ],
-      "otel-ingest": [
-        ["otel-ingest", "Trace ingest against the compose stack"],
-      ],
-      "web-e2e": (ci.jobs["web-e2e"]?.strategy?.matrix.include ?? []).map(
-        ({ part }) => [`web-e2e (${part})`, "Scenes in the browser"],
-      ),
-      "web-snapshots": [["web-snapshots", "Screens against the baseline"]],
-      "test-ops": [
-        ["test-ops", "Installation scripts against PostgreSQL and LocalStack"],
-      ],
-    };
-    const passing = (only: string, attempt = 1): JobRow[] =>
-      (want[only] ?? []).map(([name, step]) => ({
-        name,
-        conclusion: "success",
-        run_attempt: attempt,
-        steps: [
-          { name: "Set up job", conclusion: "success" },
-          { name: step, conclusion: "success" },
-        ],
-      }));
-    const all = () => Object.keys(want).flatMap((only) => passing(only));
-
-    test("the jobs and steps it reads are ci.yml's", () => {
-      expect(want.e2e).toHaveLength(3);
-      expect(quickstartGuides).toEqual([
-        "docs/quickstart.md",
-        "getting-started/quickstart.mdx",
-        "reference/api-guide.mdx",
-      ]);
-      const steps = (id: string) => ci.jobs[id]?.steps.map((s) => s.name) ?? [];
-      expect(steps("e2e")).toContain("Alpha path against the compose stack");
-      expect(steps("quickstart")).toContain(`$` + "{{ matrix.guide }}");
-      expect(steps("workspace-quota")).toContain(
-        "Workspace suite against a quota-capable daemon",
-      );
-      for (const job of [
-        "compose-scenes",
-        "otel-ingest",
-        "web-e2e",
-        "web-snapshots",
-        "test-ops",
-      ])
-        expect(steps(job)).toContain(want[job]?.[0]?.[1]);
-      expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
-      expect(want["web-e2e"]).toHaveLength(3);
-      expect(ci.jobs["web-e2e"]?.name).toBe(`web-e2e (\${{ matrix.part }})`);
-      expect(ci.jobs.quickstart?.name).toBe(
-        `quickstart (\${{ matrix.guide }})`,
-      );
-      // Its names are the `only` values ci.yml takes.
-      const options = (
-        Bun.YAML.parse(
-          readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"),
-        ) as {
-          on: {
-            workflow_dispatch: { inputs: { only: { options: string[] } } };
-          };
-        }
-      ).on.workflow_dispatch.inputs.only.options;
-      for (const only of Object.keys(want)) expect(options).toContain(only);
-      expect(readFileSync(script("release-auto.sh"), "utf8")).toContain(
-        `release_suites=(${Object.keys(want).join(" ")})`,
-      );
-    });
-
-    test.each([
-      "compose-scenes",
-      "otel-ingest",
-      "web-e2e",
-      "web-snapshots",
-      "test-ops",
-    ])(
-      "a %s that failed, was cancelled or has no result holds the release",
-      (only) => {
-        const passed = passing(only);
-        for (const rows of passed.flatMap((row) => {
-          const others = passed.filter((other) => other !== row);
-          return [
-            [{ ...row, conclusion: "failure" }, ...others],
-            [{ ...row, conclusion: "cancelled" }, ...others],
-            others,
-          ];
-        })) {
-          const result = apiRun(["suite", only], {
-            runs: [run(42)],
-            jobs: { "42": rows },
-          });
-          expect(result.code).toBe(1);
-          expect(result.err).toContain(`only=${only}`);
-        }
-      },
-    );
-
-    test.each(Object.keys(want))(
-      "suite %s passes on a push or manual run of this commit where every job ran its tests",
-      (only) => {
-        for (const event of ["push", "workflow_dispatch"]) {
-          const passed = apiRun(["suite", only], {
-            runs: [run(42, event)],
-            jobs: { "42": passing(only) },
-          });
-          expect(passed.code).toBe(0);
-          expect(passed.out).toContain(`${only}: passed in ci.yml run 42`);
-          expect(passed.calls[0]).toContain(`head_sha=${sha}`);
-          expect(passed.calls[1]).toContain("filter=all");
-        }
-      },
-    );
-
-    test("a job missing, failed, cancelled or skipped, or its test step not passed, is no pass", () => {
-      const [first, ...rest] = passing("e2e");
-      if (!first) throw new Error("no e2e job");
-      const bad: JobRow[] = [
-        { ...first, conclusion: "failure" },
-        { ...first, conclusion: "cancelled" },
-        { name: first.name, conclusion: "skipped" },
-        {
-          ...first,
-          steps: [
-            {
-              name: "Alpha path against the compose stack",
-              conclusion: "failure",
-            },
-          ],
-        },
-        // Green with its tests skipped: a skipped plan ends green as well.
-        {
-          ...first,
-          steps: [
-            {
-              name: "Alpha path against the compose stack",
-              conclusion: "skipped",
-            },
-          ],
-        },
-        // A job named like a shard but with a suffix is not that shard.
-        { ...first, name: `${first.name} x` },
-      ];
-      for (const row of bad) {
-        const result = apiRun(["suite", "e2e"], {
-          runs: [run(42)],
-          jobs: { "42": [row, ...rest] },
-        });
-        expect(result.code).toBe(1);
-        expect(result.out).toContain(
-          "ci.yml run 42 did not pass: e2e (scenario 1/3)",
-        );
-        expect(result.err).toContain("only=e2e");
-      }
-    });
-
-    test("each job is judged by its newest attempt", () => {
-      const rows = passing("workspace-quota");
-      const failed = rows.map((r) => ({
-        ...r,
-        conclusion: "failure",
-        run_attempt: 2,
-        steps: [],
-      }));
-      const rerunFailed = apiRun(["suite", "workspace-quota"], {
-        runs: [run(42)],
-        jobs: { "42": [...rows, ...failed] },
-      });
-      expect(rerunFailed.code).toBe(1);
-      const fixed = apiRun(["suite", "workspace-quota"], {
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            ...failed.map((r) => ({ ...r, run_attempt: 1 })),
-            ...passing("workspace-quota", 2),
-          ],
-        },
-      });
-      expect(fixed.code).toBe(0);
-    });
-
-    test("the main push that reused its PR run, a pull_request run or another commit is no pass", () => {
-      // v0.6.12's push run: green, the suites skipped for the reused PR run.
-      const reused = apiRun(["suite", "e2e"], {
-        runs: [run(42)],
-        jobs: {
-          "42": [
-            { name: "e2e", conclusion: "success" },
-            ...want.e2e!.map(([name]) => ({ name, conclusion: "skipped" })),
-          ],
-        },
-      });
-      expect(reused.code).toBe(1);
-      const pr = apiRun(["suite", "e2e"], {
-        runs: [run(42, "pull_request")],
-        jobs: { "42": passing("e2e") },
-      });
-      expect(pr.code).toBe(1);
-      expect(pr.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
-        false,
-      );
-      const other = apiRun(["suite", "e2e"], {
-        runs: [run(42, "push", "f".repeat(40))],
-        jobs: { "42": passing("e2e") },
-      });
-      expect(other.code).toBe(1);
-    });
-
-    test("an older run counts when the newest lacks a job", () => {
-      const result = apiRun(["suite", "quickstart"], {
-        runs: [run(42, "workflow_dispatch"), run(43)],
-        jobs: {
-          "43": passing("quickstart").slice(1),
-          "42": passing("quickstart"),
-        },
-      });
-      expect(result.code).toBe(0);
-      expect(result.out.indexOf("run 43 did not pass")).toBeLessThan(
-        result.out.indexOf("passed in ci.yml run 42"),
-      );
-    });
-
-    test("suites needs every one, each from a run of its own if need be, and names what is missing", () => {
-      const suites = Object.keys(want);
-      const split = apiRun("suites", {
-        runs: suites.map((_, i) => run(41 + i, "workflow_dispatch")),
-        jobs: Object.fromEntries(
-          suites.map((only, i) => [String(41 + i), passing(only)]),
-        ),
-      });
-      expect(split.code).toBe(0);
-      const missing = apiRun("suites", {
-        runs: [run(42)],
-        jobs: { "42": passing("e2e") },
-      });
-      expect(missing.code).toBe(1);
-      expect(missing.out).toContain("e2e: passed in ci.yml run 42");
-      expect(missing.err).toContain(
-        `${sha} has no pass of: ${suites.slice(1).join(", ")}`,
-      );
-      expect(
-        apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code,
-      ).toBe(0);
-    });
-
-    test("an unknown suite, no run or a failed lookup stops the release", () => {
-      const unknown = apiRun(["suite", "conformance"], { runs: [] });
-      expect(unknown.code).toBe(1);
-      expect(unknown.err).toContain("no suite 'conformance'");
-      expect(unknown.calls).toEqual([]);
-      const none = apiRun(["suite", "e2e"], { runs: [] });
-      expect(none.code).toBe(1);
-      expect(none.err).toContain("no ci.yml push or manual run");
-      const lookup = apiRun(["suite", "e2e"], {});
-      expect(lookup.code).toBe(1);
-      expect(lookup.err).toContain("could not read the ci.yml runs");
-      const jobs = apiRun(["suite", "e2e"], { runs: [run(42)] });
-      expect(jobs.code).toBe(1);
-      expect(jobs.err).toContain("could not read the jobs of ci.yml run 42");
-    });
-
-    test("a release checks them before its approval", () => {
-      const step = jobs["release-gate"]?.steps.find(
-        (s) => s.run === ".github/scripts/release-auto.sh suites",
-      );
-      expect(step?.env).toEqual({
-        GH_REPO: "$" + "{{ github.repository }}",
-        GH_TOKEN: "$" + "{{ github.token }}",
-      });
-      expect(ancestors("release-approve").has("release-gate")).toBe(true);
-    });
-
-    test("a release push runs the suites itself: ci.yml does not reuse a PR run for it", () => {
-      const reuse = ci.jobs.changes?.steps.find((s) => s.id === "reuse") as
-        | { if?: string }
-        | undefined;
-      expect(reuse?.if).toBe(
-        "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'",
-      );
-      // The plan it reads is decided before it.
-      const ids = ci.jobs.changes?.steps.map((s) => s.id) ?? [];
-      expect(ids.indexOf("conformance")).toBeLessThan(ids.indexOf("reuse"));
     });
   });
 
@@ -2864,7 +1408,9 @@ jq -r "$4" "${directory}/environment.json"
         return {
           ...sh(directory, [script("release-auto.sh"), "tag"], {
             TAG: "v0.1.2",
-            GITHUB_SHA: sha,
+            RELEASE_COMMIT: sha,
+            // The run's own commit, main's, is not what is tagged.
+            GITHUB_SHA: "b".repeat(40),
             GITHUB_RUN_ID: "77",
           }),
           calls: calls(),
@@ -2980,7 +1526,7 @@ jq -r "$4" "${directory}/environment.json"
               {
                 EVENT: "workflow_dispatch",
                 TAG: "v0.1.2",
-                GITHUB_SHA: head,
+                RELEASE_COMMIT: head,
                 AFTER: head,
                 GITHUB_RUN_ID: "77",
               },
@@ -3044,7 +1590,10 @@ describe("release-stage.sh", () => {
   const apps = ["control-host", "egress-proxy", "worker"];
   const stage = (
     mutate: (dir: string) => void = () => {},
-    env: Record<string, string> = { RELEASE_REF: "refs/tags/v1.2.3" },
+    env: Record<string, string> = {
+      RELEASE_REF: "refs/tags/v1.2.3",
+      RELEASE_BASE: sha,
+    },
   ) => {
     const directory = mkdtempSync(join(tmpdir(), "release-stage-"));
     try {
@@ -3058,7 +1607,9 @@ describe("release-stage.sh", () => {
             digest: `sha256:${"a".repeat(64)}`,
             unverifiedSources: ["lenient"],
             commit: sha,
-            version: "v1.2.3",
+            version: sha,
+            promoted: true,
+            tags: [`main-${sha.slice(0, 12)}`],
           }),
         );
         writeFileSync(
@@ -3104,12 +1655,15 @@ describe("release-stage.sh", () => {
     const run = stage();
     expect(run.code).toBe(0);
     for (const app of apps) {
-      expect(run.record(app)).toMatchObject({
+      // Nothing main said of its own tags is left.
+      expect(run.record(app)).toEqual({
+        app,
         ref: "refs/tags/v1.2.3",
         buildRef: "refs/heads/main",
         digest: `sha256:${"a".repeat(64)}`,
         unverifiedSources: ["strict"],
         commit: sha,
+        version: sha,
       });
     }
   });
@@ -3127,11 +1681,10 @@ describe("release-stage.sh", () => {
     expect(
       effectiveRef({ RELEASE_REF: "", GITHUB_REF: "refs/heads/main" }),
     ).toBe("refs/heads/main");
-    const sources = ["chart-package.ts", "release-manifest.ts"].map((file) =>
-      readFileSync(script(file), "utf8"),
-    );
-    for (const source of sources) {
-      expect(source).toContain("effectiveRef(process.env)");
+    for (const file of ["chart-package.ts", "release-manifest.ts"]) {
+      expect(readFileSync(script(file), "utf8")).toMatch(
+        /effectiveRef\((process\.)?env\)/,
+      );
     }
   });
 
@@ -3149,48 +1702,34 @@ describe("release-stage.sh", () => {
   });
 
   test("refuses a ref that is not a release tag", () => {
-    const run = stage(undefined, { RELEASE_REF: "refs/heads/main" });
+    const run = stage(undefined, {
+      RELEASE_REF: "refs/heads/main",
+      RELEASE_BASE: sha,
+    });
     expect(run.code).toBe(1);
     expect(run.err).toContain("must be a refs/tags/v* ref");
     expect(run.wrote).toBe(false);
   });
 
-  test("refuses a record main did not stage", () => {
-    const run = stage((dir) =>
-      writeFileSync(
-        join(dir, "main", "worker.json"),
-        JSON.stringify({
-          app: "worker",
-          ref: "refs/tags/v0.0.1",
-          digest: "sha256:x",
-        }),
-      ),
-    );
+  test.each([
+    ["published from a tag", { ref: "refs/tags/v0.0.1" }],
+    ["of another commit", { commit: "b".repeat(40) }],
+    ["built as another commit", { version: "b".repeat(40) }],
+    ["built as a release", { version: "v1.2.3" }],
+    ["without a version", { version: undefined }],
+    ["main only staged", { promoted: false }],
+    ["whose digest is none", { digest: "sha256:x" }],
+  ])("refuses a record %s", (_name, change) => {
+    const run = stage((dir) => {
+      const file = join(dir, "main", "worker.json");
+      const record = JSON.parse(readFileSync(file, "utf8"));
+      writeFileSync(file, JSON.stringify({ ...record, ...change }));
+    });
     expect(run.code).toBe(1);
-    expect(run.err).toContain("not staged by a main push");
-  });
-
-  test("refuses a digest built as anything but the release's version", () => {
-    // What v0.6.0 promoted: main's build of the commit, which says its sha.
-    for (const version of [sha, "v1.2.2", ""]) {
-      const run = stage((dir) =>
-        writeFileSync(
-          join(dir, "main", "control-host.json"),
-          JSON.stringify({
-            app: "control-host",
-            ref: "refs/heads/main",
-            digest: `sha256:${"a".repeat(64)}`,
-            commit: sha,
-            ...(version === "" ? {} : { version }),
-          }),
-        ),
-      );
-      expect(run.code).toBe(1);
-      expect(run.err).toContain(
-        `was built as version '${version}', not v1.2.3`,
-      );
-      expect(run.wrote).toBe(false);
-    }
+    expect(run.err).toContain(
+      `worker is not the image main published of ${sha}`,
+    );
+    expect(run.wrote).toBe(false);
   });
 
   test("refuses a missing strict source list", () => {

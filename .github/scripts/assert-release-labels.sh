@@ -1,25 +1,16 @@
 #!/usr/bin/env bash
 # The org.opencontainers.image.version label of both platforms of the
 # control-host and worker indexes index-main staged (staged-digests,
-# <staged-dir>/<app>.json), held to the version read straight from this
-# commit: for a release (TAG set) CHANGELOG.md's top `## vX.Y.Z` heading, not
-# release-detect's answer; otherwise the commit sha image-version builds as.
+# <staged-dir>/<app>.json) is the commit they were built of. A release ships
+# these digests as they are, so theirs says so too.
 #
 #   assert-release-labels.sh <staged-dir>
 #
-# Env: GITHUB_SHA, TAG (empty: no release), CHANGELOG (default CHANGELOG.md).
+# Env: GITHUB_SHA.
 set -euo pipefail
 
 staged="${1:?usage: assert-release-labels.sh <staged-dir>}"
-if [ -n "${TAG:-}" ]; then
-  expected="$(awk '/^## v[0-9]/ { print $2; exit }' "${CHANGELOG:-CHANGELOG.md}")"
-  [ -n "$expected" ] || {
-    echo "::error::${CHANGELOG:-CHANGELOG.md} has no ## vX.Y.Z heading"
-    exit 1
-  }
-else
-  expected="${GITHUB_SHA:?}"
-fi
+expected="${GITHUB_SHA:?}"
 
 failed=0
 for app in control-host worker; do

@@ -1,59 +1,30 @@
 #!/usr/bin/env bash
-# The release steps of a main Images run (a push, or a manual retry), one subcommand each, in the
-# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|person|reviewers|free|tag`,
-# and `image-version` for the publish jobs.
+# The release steps of a main Images run (a push, or a manual retry), one
+# subcommand each: `release-auto.sh detect|person|reviewers|free|tag`. Which
+# commit is released and what it passed are release-pr.ts's and
+# main-rehearsal.sh's to say.
 #
 #   detect  EVENT push: BEFORE and AFTER (the push's two commits): AFTER's top
 #           CHANGELOG.md heading `## vX.Y.Z` is the release to make when BEFORE
 #           lacks it, or when its section changed and it was never released;
 #           otherwise this is an ordinary merge. Anything else that changes the
-#           headings fails, and so does a release commit that
-#           still holds changelog fragments (changelog.d/*.md other than
-#           README.md) or upgrade notes (apps/docs/content/upgrade.d/):
-#           release-pr.ts collects them into the heading and the pages.
-#           A retry is refused on a fragment too. A pull request runs it over
-#           its merge, so it fails for what the push would fail for.
+#           headings fails. A pull request runs it over its merge, so it fails
+#           for what the push would fail for.
 #           EVENT workflow_dispatch (a retry of a release whose run failed):
 #           AFTER's top `## vX.Y.Z` heading, unless it was released. A version
-#           whose tag is on another commit and is no release fails. Names the
-#           v* tags that count as no release. Writes `tag=` to GITHUB_OUTPUT either way.
-#   ci      waits for the ci.yml push run of GITHUB_SHA and requires success
-#   main-chain  main's chain of GITHUB_SHA got through chart-publish-main:
-#           EVENT push waits for this run's (GITHUB_RUN_ID), a retry reads the
-#           push run of the commit (it promotes no main-<12> of its own)
-#   conformance  a ci.yml push or manual run of GITHUB_SHA passed the
-#           conformance suite on every engine (no pull request runs it)
-#   k8s-smoke  a ci.yml push or manual run of GITHUB_SHA passed its two jobs
-#           (k8s-smoke and k8s-smoke-levels), or
-#           is the main push that skipped it for the PR run of its tree that
-#           passed it; none found stops the release, it is not run in its place
-#   k8s-upgrade  a k8s-upgrade.yml run of GITHUB_SHA passed the upgrade from
-#           the published release before (release-tags.sh before-head);
-#           waits for one still going
-#   suite ONLY  a ci.yml push or manual run of GITHUB_SHA passed the suite
-#           ci.yml's `only=ONLY` runs (release_suites below)
-#   suites  every one of those
+#           that is taken and is no release fails. Names the v* tags that count
+#           as no release. Writes `tag=` to GITHUB_OUTPUT either way.
 #   person  this run, and its attempt, was started by a person's account, not by
 #           an App or a bot; one that cannot be read is refused
 #   reviewers  the `release` environment asks someone before a job of it runs;
 #           settings that cannot be read are refused
-#   free   TAG has no Release, and no tag but one on GITHUB_SHA that no run made
-#           (also run again right before tagging)
-#   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back; one
-#           already there, this run's own or no run's, is left as it is
-#   image-version  the WERFT_VERSION a run's images are built as, written to
-#           GITHUB_OUTPUT as `version=`: on a main push or
-#           retry, the tag `detect` reads, so the digest a release promotes
-#           already says its version; otherwise GITHUB_SHA. A detect that
-#           fails builds as the commit and fails nothing: release-stage.sh
-#           refuses to release a digest built as anything but the tag.
+#   free   TAG has no Release, and no tag but one on RELEASE_COMMIT that no run
+#           made (also run again right before tagging)
+#   tag     creates the annotated tag TAG at RELEASE_COMMIT and reads it back;
+#           one already there, this run's own or no run's, is left as it is
 #
-# env: GH_REPO, GH_TOKEN, GITHUB_SHA; TAG for free/tag; EVENT, AFTER and (push)
-# BEFORE for detect and image-version, which also reads GITHUB_REF;
-# GITHUB_RUN_ID for person, tag and (push) main-chain; EVENT for main-chain.
-# CI_WAIT_SECONDS (default 5400) bounds the wait in `ci`, MAIN_CHAIN_WAIT_SECONDS
-# (default 3600) the one in `main-chain`; CI_POLL_SECONDS (default 60) is the
-# poll interval of both. release-gate's timeout-minutes covers the two.
+# env: GH_REPO, GH_TOKEN; TAG and RELEASE_COMMIT for free/tag; EVENT, AFTER and
+# (push) BEFORE for detect; GITHUB_RUN_ID for person and tag.
 set -euo pipefail
 
 repo="${GH_REPO:?}"
@@ -143,9 +114,10 @@ detect() {
 }
 
 # A manual run on main retries the top version heading when no run made it:
-# a release whose checks failed has no tag, and the push that fixes it adds
-# no heading. A published version is not retried; one with a tag or a Release
-# that is not out fails, and says how it goes on.
+# a release whose checks failed has no tag. It releases the commit the merged
+# release pull request had, whatever main got since. A published version is not
+# retried; one with a tag or a Release that is not out fails, and says how it
+# goes on.
 detect_retry() {
   local after="${AFTER:?}" top dup why state
   [[ "$after" =~ ^[0-9a-f]{40}$ ]] || fail "'${after}' is not a commit"
@@ -165,9 +137,6 @@ detect_retry() {
     esac
     return 0
   fi
-  # A retry releases main's head, so the pull requests merged after the
-  # refused push ship in this version too: their fragments go in its section.
-  fragments_collected "$after" "$top"
   tag="$top"
 }
 
@@ -217,22 +186,9 @@ detect_push() {
     [ -z "$why" ] || ! is_released "$top" "$before" || return 0
   fi
   check_version "$top"
-  fragments_collected "$after" "$top"
   tag="$top"
-  TAG="$tag" free
-}
-
-fragment_names() {
-  git ls-tree --name-only "$1" changelog.d/ apps/docs/content/upgrade.d/ | { grep -vxF changelog.d/README.md || true; }
-}
-
-# A fragment in the commit released as $2 is an entry of that release missing
-# from its section, or from the upgrade pages.
-fragments_collected() {
-  local left
-  left="$(fragment_names "$1")"
-  [ -z "$left" ] \
-    || fail "the commit released as $2 still holds changelog fragments or upgrade notes (${left//$'\n'/, }): they were merged after the release pull request was last brought up to date. release-pr.yml collects them; once it has, merge the release pull request"
+  why="$(taken "$tag")"
+  [ -z "$why" ] || fail "$why"
 }
 
 # Sets `tag_at` to the commit tag $1 is on, empty without the tag, and `tag_run`
@@ -257,11 +213,11 @@ find_tag() {
   [ -n "$tag_at" ] || fail "could not read the commit of tag $1"
 }
 
-# Prints why the version $1 cannot be released from this commit, nothing when
-# it can. A tag on this very commit that no run made is in nobody's way when it
-# counts as the release (release-tags.sh).
+# Prints why the version $1 cannot be released, nothing when it can. A tag no
+# run made on the commit to be released is in nobody's way when it counts as
+# the release (release-tags.sh).
 taken() {
-  local tag="$1" sha="${AFTER:-${GITHUB_SHA:?}}" found state
+  local tag="$1" sha="${RELEASE_COMMIT:-${AFTER:?}}" found state
   find_tag "$tag"
   if [ -n "$tag_at" ] && [ "$tag_at" != "$sha" ]; then
     echo "tag ${tag} already exists on another commit, ${tag_at}. Choose a higher number in the release pull request"
@@ -272,7 +228,7 @@ taken() {
     return 0
   fi
   if [ -n "$tag_at" ]; then
-    state="$(bash "$tags_script" is "$tag" "$sha")" || fail "could not read tag ${tag}"
+    state="$(bash "$tags_script" is "$tag" ${AFTER:+"$AFTER"})" || fail "could not read tag ${tag}"
     if [ "$state" != release ]; then
       echo "tag ${tag} already exists on ${sha} and does not count as a release (${state#other: }). Release a higher number: release-pr.yml, run on main, opens the release pull request with one"
       return 0
@@ -316,255 +272,13 @@ reviewers() {
 
 free() {
   local why
+  : "${RELEASE_COMMIT:?}"
   why="$(taken "${TAG:?}")"
   [ -z "$why" ] || fail "$why"
 }
 
-ci() {
-  local sha="${GITHUB_SHA:?}" deadline line status conclusion url
-  deadline=$((SECONDS + ${CI_WAIT_SECONDS:-5400}))
-  while :; do
-    line="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
-      --jq '.workflow_runs[0] | "\(.status) \(.conclusion // "none") \(.html_url)"')" \
-      || fail "could not read the ci.yml runs of ${sha}"
-    read -r status conclusion url <<<"$line"
-    if [ "$status" = completed ]; then
-      # ci.yml's main group drops a waiting push run for a newer push's.
-      [ "$conclusion" != cancelled ] \
-        || fail "ci.yml on ${sha} concluded cancelled: ${url}. A retry releases main's head: start the Images workflow again on main (gh workflow run images.yml --ref main) once that head's push run has passed, and that head has conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e, web-snapshots and test-ops evidence of its own (a manual ci.yml run with that only= value on it where its push run ran none)"
-      [ "$conclusion" = success ] || fail "ci.yml on ${sha} concluded ${conclusion}: ${url}"
-      echo "ci.yml: green (${url})"
-      return 0
-    fi
-    [ "$SECONDS" -lt "$deadline" ] || fail "ci.yml on ${sha} is still ${status:-absent} after ${CI_WAIT_SECONDS:-5400}s"
-    sleep "${CI_POLL_SECONDS:-60}"
-  done
-}
-
-# A retry builds and stages its own images but promotes no main-<12>: that tag
-# is the push run's, and a new build of it is refused (image-promote.sh). The
-# push run's chain through chart-publish-main is what a release push waits for.
-main_chain() {
-  local sha="${GITHUB_SHA:?}" id deadline line status conclusion run_status
-  case "${EVENT:?}" in
-    push) id="${GITHUB_RUN_ID:?}" ;;
-    workflow_dispatch)
-      id="$(gh api "repos/${repo}/actions/workflows/images.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1" \
-        --jq '.workflow_runs[0].id // empty')" || fail "could not read the Images push runs of ${sha}"
-      [ -n "$id" ] || fail "no Images push run of ${sha}"
-      ;;
-    *) fail "no main chain is read for a ${EVENT} run" ;;
-  esac
-  deadline=$((SECONDS + ${MAIN_CHAIN_WAIT_SECONDS:-3600}))
-  while :; do
-    # A retry started right after the merge can find the push run still on
-    # its way. Its status is read before its jobs: a run already completed
-    # then has final jobs, and one not done there never ran.
-    run_status=""
-    if [ "$EVENT" = workflow_dispatch ]; then
-      run_status="$(gh api "repos/${repo}/actions/runs/${id}" --jq .status)" \
-        || fail "could not read Images run ${id}"
-    fi
-    line="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100" \
-      --jq '.jobs[] | select(.name == "chart-publish-main") | "\(.status) \(.conclusion // "none")"')" \
-      || fail "could not read the jobs of Images run ${id}"
-    read -r status conclusion <<<"$line"
-    if [ "${status:-}" = completed ]; then
-      [ "$conclusion" = success ] \
-        || fail "chart-publish-main of Images run ${id} on ${sha} concluded ${conclusion}"
-      echo "main chain: chart-publish-main passed in Images run ${id}"
-      return 0
-    fi
-    [ "$run_status" != completed ] \
-      || fail "chart-publish-main of the ended Images run ${id} on ${sha} is ${status:-absent}, not completed. A newer push of main may have replaced that run while it waited: start the Images workflow again on main's head (gh workflow run images.yml --ref main) once that head's push run has ended"
-    [ "$SECONDS" -lt "$deadline" ] \
-      || fail "chart-publish-main of Images run ${id} is still ${status:-absent} after ${MAIN_CHAIN_WAIT_SECONDS:-3600}s"
-    sleep "${CI_POLL_SECONDS:-60}"
-  done
-}
-
-# The engines of ci.yml's conformance matrix; tests/release-auto.test.ts holds
-# this list to it.
-conformance_engines=(claude_agent_sdk)
-
-conformance() {
-  local sha="${GITHUB_SHA:?}" ids id passed engine missing
-  # Not a pull_request run: it tests a merge of the head, not this commit.
-  ids="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100" \
-    --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\" and (.event == \"push\" or .event == \"workflow_dispatch\")) | .id] | sort | reverse | .[]")" \
-    || fail "could not read the ci.yml runs of ${sha}"
-  for id in $ids; do
-    passed="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=latest&per_page=100" \
-      --jq '.jobs[] | select(.conclusion == "success") | .name')" \
-      || fail "could not read the jobs of ci.yml run ${id}"
-    missing=""
-    for engine in "${conformance_engines[@]}"; do
-      grep -qxF "conformance (${engine})" <<<"$passed" || missing="${missing:+${missing}, }${engine}"
-    done
-    if [ -z "$missing" ]; then
-      echo "conformance: passed in ci.yml run ${id}"
-      return 0
-    fi
-    echo "ci.yml run ${id} did not pass conformance on: ${missing}"
-  done
-  fail "no ci.yml push or manual run of ${sha} passed the conformance suite on every engine; run ci.yml by hand with only=conformance on it"
-}
-
-# The pass is the smoke step itself, not the job: a job can end green
-# without it. ci.yml's `changes` runs its reuse step only when ci-reuse.sh
-# found that same step passed in the PR run of this tree. Every attempt is
-# read, as check-agent-sdk-compat-job.sh does: a rerun of another job alone
-# leaves an attempt without these jobs. Each job is judged by its newest
-# attempt, so a rerun of k8s-smoke that failed is no pass. Pages of 30: a
-# jobs page carries every step, and pages of 100 often come back as a 502.
-k8s_smoke() {
-  local sha="${GITHUB_SHA:?}" ids id lines conclusion passed job both
-  ids="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100" \
-    --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\" and (.event == \"push\" or .event == \"workflow_dispatch\")) | .id] | sort | reverse | .[]")" \
-    || fail "could not read the ci.yml runs of ${sha}"
-  for id in $ids; do
-    lines="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=30" \
-      --jq '.jobs[] | select(.name == "k8s-smoke" or .name == "k8s-smoke-levels" or .name == "changes")
-        | (if .name == "changes" then "k8s-smoke passed in the reused PR run" else "deploy/kind/smoke.sh" end) as $step
-        | "\(.run_attempt) \(.name) \(.conclusion // "none") \(any(.steps[]?; .name == $step and .conclusion == "success"))"')" \
-      || fail "could not read the jobs of ci.yml run ${id}"
-    both=true
-    for job in k8s-smoke k8s-smoke-levels; do
-      read -r _ _ conclusion passed <<<"$(awk -v job="$job" '$2 == job' <<<"$lines" | sort -n | tail -n 1)"
-      [ "${conclusion:-}" = success ] && [ "${passed:-}" = true ] || both=false
-    done
-    if [ "$both" = true ]; then
-      echo "k8s-smoke: passed in ci.yml run ${id}"
-      return 0
-    fi
-    read -r _ _ conclusion passed <<<"$(awk '$2 == "changes"' <<<"$lines" | sort -n | tail -n 1)"
-    if [ "${conclusion:-}" = success ] && [ "${passed:-}" = true ]; then
-      echo "k8s-smoke: ci.yml run ${id} reused the pull request run of this tree that passed it"
-      return 0
-    fi
-    echo "ci.yml run ${id} did not pass k8s-smoke"
-  done
-  fail "no ci.yml push or manual run of ${sha} passed k8s-smoke; run ci.yml by hand with only=k8s-smoke on a ref at ${sha} (gh workflow run ci.yml --ref <main, or a branch at it> -f only=k8s-smoke), then re-run the failed jobs"
-}
-
-# The upgrade from the release before: the newest published one that does not
-# hold GITHUB_SHA, which is checked out. k8s-upgrade.yml chooses the same and runs
-# it on the main push of a release heading; a run still going is waited for
-# (K8S_UPGRADE_WAIT_SECONDS, default 1800). The pass is the upgrade step of
-# the job named for that release, in its newest attempt.
-k8s_upgrade() {
-  local sha="${GITHUB_SHA:?}" from deadline runs id status lines conclusion passed going
-  from="$(bash "$tags_script" before-head)" || fail "found no release before ${sha} to upgrade from"
-  deadline=$((SECONDS + ${K8S_UPGRADE_WAIT_SECONDS:-1800}))
-  while :; do
-    runs="$(gh api "repos/${repo}/actions/workflows/k8s-upgrade.yml/runs?head_sha=${sha}&per_page=100" \
-      --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\")] | sort_by(.id) | reverse | .[] | \"\(.id) \(.status)\"")" \
-      || fail "could not read the k8s-upgrade.yml runs of ${sha}"
-    going=""
-    while read -r id status; do
-      [ -n "${id:-}" ] || continue
-      if [ "$status" != completed ]; then
-        going="$id"
-        continue
-      fi
-      lines="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=30" \
-        --jq ".jobs[] | select(.name == \"upgrade from ${from}\")
-          | \"\(.run_attempt) \(.conclusion // \"none\") \(any(.steps[]?; .name == \"deploy/kind/upgrade.sh\" and .conclusion == \"success\"))\"")" \
-        || fail "could not read the jobs of k8s-upgrade.yml run ${id}"
-      read -r _ conclusion passed <<<"$(sort -n <<<"$lines" | tail -n 1)"
-      if [ "${conclusion:-}" = success ] && [ "${passed:-}" = true ]; then
-        echo "k8s-upgrade: the upgrade from ${from} passed in run ${id}"
-        return 0
-      fi
-      echo "k8s-upgrade.yml run ${id} did not pass the upgrade from ${from}"
-    done <<<"$runs"
-    if [ -n "$going" ] && [ "$SECONDS" -lt "$deadline" ]; then
-      echo "k8s-upgrade.yml run ${going} is still going"
-      sleep "${CI_POLL_SECONDS:-60}"
-      continue
-    fi
-    fail "no k8s-upgrade.yml run of ${sha} passed the upgrade from ${from}; run it by hand on a ref at ${sha} (gh workflow run k8s-upgrade.yml --ref <main, or a branch at it> -f from_release=${from}), then re-run the failed jobs"
-  done
-}
-
-# The suites a release holds its commit to besides conformance and k8s-smoke,
-# named by ci.yml's `only` value, and each job of one with the step that runs
-# its tests (job<TAB>step); tests/release-auto.test.ts holds them to ci.yml.
-release_suites=(e2e quickstart workspace-quota compose-scenes otel-ingest web-e2e web-snapshots test-ops)
-suite_jobs() {
-  case "$1" in
-    e2e)
-      for shard in 1 2 3; do
-        printf 'e2e (scenario %s/3)\tAlpha path against the compose stack\n' "$shard"
-      done
-      ;;
-    quickstart)
-      printf 'quickstart (docs/quickstart.md)\tdocs/quickstart.md\n'
-      printf 'quickstart (getting-started/quickstart.mdx)\tgetting-started/quickstart.mdx\n'
-      printf 'quickstart (reference/api-guide.mdx)\treference/api-guide.mdx\n'
-      ;;
-    workspace-quota)
-      printf 'workspace-quota\tWorkspace suite against a quota-capable daemon\n'
-      ;;
-    compose-scenes) printf 'compose-scenes\tScenes against the compose stack\n' ;;
-    otel-ingest) printf 'otel-ingest\tTrace ingest against the compose stack\n' ;;
-    web-e2e)
-      printf 'web-e2e (phone)\tScenes in the browser\n'
-      printf 'web-e2e (steady)\tScenes in the browser\n'
-      printf 'web-e2e (settings)\tScenes in the browser\n'
-      ;;
-    web-snapshots) printf 'web-snapshots\tScreens against the baseline\n' ;;
-    test-ops) printf 'test-ops\tInstallation scripts against PostgreSQL and LocalStack\n' ;;
-    *) fail "no suite '$1': one of ${release_suites[*]}" ;;
-  esac
-}
-
-# Every job of the suite passed its test step in one ci.yml push or manual run
-# of GITHUB_SHA. No pull request run counts: none runs these suites. A main
-# push runs each one its plan reaches, reused or not. Each job is judged by
-# its newest attempt, read over every attempt as
-# k8s_smoke does.
-suite() {
-  local only="$1" sha="${GITHUB_SHA:?}" want ids id lines job step newest missing
-  want="$(suite_jobs "$only")"
-  ids="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100" \
-    --jq "[.workflow_runs[] | select(.head_sha == \"${sha}\" and (.event == \"push\" or .event == \"workflow_dispatch\")) | .id] | sort | reverse | .[]")" \
-    || fail "could not read the ci.yml runs of ${sha}"
-  for id in $ids; do
-    # attempt<TAB>job<TAB>conclusion<TAB>step, a line per passed step and one
-    # with no step, so a job none of whose steps passed still has an attempt.
-    lines="$(gh api --paginate "repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=30" \
-      --jq '.jobs[] | . as $job
-        | ("", ([.steps[]? | select(.conclusion == "success") | .name][]))
-        | "\($job.run_attempt // 1)\t\($job.name)\t\($job.conclusion // "none")\t\(.)"')" \
-      || fail "could not read the jobs of ci.yml run ${id}"
-    missing=""
-    while IFS=$'\t' read -r job step; do
-      newest="$(awk -F '\t' -v j="$job" '$2 == j && $1 > n { n = $1 } END { print n + 0 }' <<<"$lines")"
-      awk -F '\t' -v j="$job" -v s="$step" -v n="$newest" \
-        '$1 == n && $2 == j && $3 == "success" && $4 == s { ok = 1 } END { exit !ok }' <<<"$lines" \
-        || missing="${missing:+${missing}, }${job}"
-    done <<<"$want"
-    if [ -z "$missing" ]; then
-      echo "${only}: passed in ci.yml run ${id}"
-      return 0
-    fi
-    echo "ci.yml run ${id} did not pass: ${missing}"
-  done
-  fail "no ci.yml push or manual run of ${sha} passed ${only}; run ci.yml by hand with only=${only} on a ref at ${sha} (gh workflow run ci.yml --ref <main, or a branch at it> -f only=${only})"
-}
-
-# All of release_suites, each said; fails naming the ones with no pass.
-suites() {
-  local only failed=""
-  for only in "${release_suites[@]}"; do
-    (suite "$only") || failed="${failed:+${failed}, }${only}"
-  done
-  [ -z "$failed" ] || fail "${GITHUB_SHA} has no pass of: ${failed}"
-}
-
 tag() {
-  local tag="${TAG:?}" sha="${GITHUB_SHA:?}" run="${GITHUB_RUN_ID:?}" obj peeled message
+  local tag="${TAG:?}" sha="${RELEASE_COMMIT:?}" run="${GITHUB_RUN_ID:?}" obj peeled message
   message="$(printf '%s\n\nCreated by the Images run %s after the release approval' "$tag" "$run")"
   find_tag "$tag"
   # This run's own earlier attempt, or a tag somebody made right here, which
@@ -587,41 +301,10 @@ tag() {
   echo "tagged ${tag} at ${sha}"
 }
 
-image_version() {
-  local version="${GITHUB_SHA:?}" out found
-  if [ "${GITHUB_REF:-}" = refs/heads/main ] &&
-    { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = workflow_dispatch ]; }; then
-    # Its own process: errexit does not hold inside an `if` condition, and
-    # detect's checks rely on it.
-    if out="$(GITHUB_OUTPUT="" bash "${BASH_SOURCE[0]}" detect 2>&1)"; then
-      found="$(sed -n 's/^release tag: //p' <<<"$out")"
-      [ "$found" = none ] || [ -z "$found" ] || version="$found"
-    else
-      echo "::warning::no release could be read, so the images are built as the commit: ${out//::error::/}" >&2
-    fi
-  fi
-  echo "image version: ${version}"
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "version=${version}" >>"$GITHUB_OUTPUT"
-  fi
-}
-
 case "${1:-}" in
-  detect) detect ;;
-  image-version) image_version ;;
-  ci) ci ;;
-  main-chain) main_chain ;;
-  conformance) conformance ;;
-  k8s-smoke) k8s_smoke ;;
-  k8s-upgrade) k8s_upgrade ;;
-  suite) suite "${2:-}" ;;
-  suites) suites ;;
-  person) person ;;
-  reviewers) reviewers ;;
-  free) free ;;
-  tag) tag ;;
+  detect | person | reviewers | free | tag) "$1" ;;
   *)
-    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suite <only>|suites|person|reviewers|free|tag|image-version" >&2
+    echo "usage: release-auto.sh detect|person|reviewers|free|tag" >&2
     exit 2
     ;;
 esac

@@ -32,7 +32,7 @@ records() {
   local dir="$1" count
   count="$(find "$dir" -type f -name restorable-runtimes.json | wc -l)" || count=0
   if [ "$count" -eq 0 ]; then
-    echo "::error::no resume record under ${dir}: the release cannot say which earlier builds it resumes. Re-run the resume job of worker-compat-release" >&2
+    echo "::error::no resume record under ${dir}: the release cannot say which earlier builds it resumes. Re-run the resume job of worker-compat.yml in the run that lacks it" >&2
     return 1
   fi
   # An empty file adds no value, so the count is part of what is checked.

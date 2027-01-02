@@ -762,12 +762,7 @@ describe("images.yml supply-chain", () => {
   test("a publish waits for it and judges its own digest the same way", () => {
     for (const name of ["publish-main"]) {
       const publish = workflow.jobs[name];
-      // Every image is built as the run's one version (image-version).
-      expect(publish?.needs).toEqual([
-        "build",
-        "supply-chain",
-        "image-version",
-      ]);
+      expect(publish?.needs).toEqual(["build", "supply-chain"]);
       // always() would publish past a failed verdict.
       expect(publish?.if).not.toContain("always()");
       const runs = publish?.steps?.map((step) => step.run ?? "") ?? [];
