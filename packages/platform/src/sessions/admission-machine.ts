@@ -181,8 +181,8 @@ const inputWhileDraining = (state: AdmissionState): AdmissionCell => [
 /**
  * Every state and event of a session's admission, as the code that moves it
  * behaves today; admission-machine.transitions.md holds the same table and
- * what it leaves out. Nothing reads it to move a session yet: the test in
- * packages/db/src/sessions/admission-machine.test.ts holds the two together.
+ * what it leaves out. packages/db/src/sessions/admission-machine.test.ts holds
+ * table and code together; every write goes through `admissionBy`, below.
  */
 export const ADMISSION_MOVES: Readonly<
   Record<AdmissionState, Readonly<Record<AdmissionEvent, AdmissionCell>>>
@@ -529,6 +529,66 @@ export const ADMISSION_MOVES: Readonly<
     ],
   },
 };
+
+/**
+ * The states each cause moves a session into. The first are events of the
+ * table, those that move one at all; the rest are the platform's own ways,
+ * which the table leaves out (admission-machine.transitions.md says what each
+ * is).
+ */
+export const ADMISSION_TARGETS = {
+  input: ["active"],
+  pause: ["pausing", "paused"],
+  resume: ["active", "resuming"],
+  terminate: ["closed"],
+  close: ["closing", "closed"],
+  restart: ["active"],
+  start_fresh: ["active"],
+  abandon: ["stopped"],
+  confirm_completed: ["stopped"],
+  recovery_close: ["closed"],
+  retry_restore: ["active"],
+  worker_ready: ["active"],
+  restore_mismatch: ["recovery_required"],
+  turn_unknown: ["recovery_required"],
+  worker_gone: ["active", "paused", "stopped", "recovery_required", "closed"],
+
+  park: ["pausing", "active", "resuming"],
+  token_pause: ["pausing", "resuming"],
+  platform_stop: ["pausing", "paused", "active"],
+  execution_revoked: ["stopping", "stopped"],
+  source_deleted: ["pausing", "paused", "stopping", "stopped"],
+  checkpoint_lost: ["recovery_required"],
+  transcript_blocked: ["recovery_required"],
+  work_confirmed: ["active"],
+  gap_at_claim: ["recovery_required", "active"],
+  launch_refused: ["recovery_required"],
+  task_ended: ["closing", "closed"],
+  purged: ["closed"],
+} as const satisfies Record<string, readonly AdmissionState[]>;
+
+/** A cause that may move a session into every state of `To`. */
+type AdmissionCause<To extends AdmissionState> = {
+  [Cause in keyof typeof ADMISSION_TARGETS]: [To] extends [
+    (typeof ADMISSION_TARGETS)[Cause][number],
+  ]
+    ? Cause
+    : never;
+}[keyof typeof ADMISSION_TARGETS];
+export type AdmissionCauses<To extends AdmissionState> = readonly [
+  AdmissionCause<To>,
+  ...AdmissionCause<To>[],
+];
+
+/**
+ * What a write that moves a session sets, the one way to write its admission:
+ * `by` is every cause the write is made for, each of which ADMISSION_TARGETS
+ * lets into `to`.
+ */
+export const admissionBy = <const To extends AdmissionState>(
+  to: To,
+  ..._by: AdmissionCauses<To>
+): { admissionState: To } => ({ admissionState: to });
 
 const holds = (facts: AdmissionFacts, condition: Condition) =>
   condition.startsWith("not ")

@@ -6,7 +6,7 @@ import {
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
-import { launchRetryDelayMs } from "@werft-ai/platform";
+import { admissionBy, launchRetryDelayMs } from "@werft-ai/platform";
 import {
   isRestoreRefusedReason,
   isUnsupportedFeaturesReason,
@@ -164,7 +164,7 @@ export async function recordStartupFailure(
       ...(stopped
         ? {
             status: "failed" as const,
-            admissionState: "recovery_required" as const,
+            ...admissionBy("recovery_required", "worker_gone"),
           }
         : {}),
       updatedAt: now,
@@ -273,7 +273,7 @@ export async function holdUnstarted(
       restoreRetryAt: null,
       workerWaitSince: null,
       status: "failed",
-      admissionState: "recovery_required",
+      ...admissionBy("recovery_required", "launch_refused"),
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));

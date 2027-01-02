@@ -6,7 +6,12 @@ import {
   type StatusEventPhase,
   sessionEventPayloadSchema,
 } from "@werft-ai/contracts";
-import { IN_FLIGHT_STATUSES, publicStatus } from "@werft-ai/platform";
+import {
+  type AdmissionCauses,
+  admissionBy,
+  IN_FLIGHT_STATUSES,
+  publicStatus,
+} from "@werft-ai/platform";
 import { and, desc, eq, lt, notExists, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
@@ -251,11 +256,16 @@ export async function settleStatus(
 export async function takeInputAgain(
   tx: Database,
   sessionId: string,
+  by: AdmissionCauses<"active">,
   also: PgUpdateSetSource<typeof sessions>,
 ) {
   const [session] = await tx
     .update(sessions)
-    .set({ ...also, admissionState: "active", status: STATUS_OF_TURNS })
+    .set({
+      ...also,
+      ...admissionBy("active", ...by),
+      status: STATUS_OF_TURNS,
+    })
     .where(eq(sessions.id, sessionId))
     .returning({ status: sessions.status });
   if (!session) throw new Error(`Session ${sessionId} is gone`);

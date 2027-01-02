@@ -38,7 +38,7 @@ import {
   testSpecSource,
 } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
-import { cancelQueuedInput } from "./control-unit-of-work.ts";
+import { cancelQueuedInput, revokedTurn } from "./queued-input.ts";
 
 // The turn boundary where a worker is asked to go so that a new one takes a
 // turn with fewer limits than its attempt has.
@@ -741,10 +741,10 @@ describe("a worker asked to go", () => {
           ),
         );
       if (asked === undefined) throw new Error("no turn");
-      await cancelQueuedInput(db, worker.sessionId, {
-        by: "permission revocation",
-        turnId: asked.id,
+      await cancelQueuedInput(db, {
+        sessionId: worker.sessionId,
         now: new Date(),
+        ...revokedTurn(asked.id),
       });
       await queue(next);
       if (next === "member") expect(await poll()).toMatchObject(ASKED);

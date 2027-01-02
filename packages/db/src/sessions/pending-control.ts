@@ -1126,7 +1126,7 @@ export function createPostgresWorkerPendingStore(
         }
         // The worker keeps its epoch and lease, as when a resume cancels a
         // pause still draining; pause_reason clears with the admission.
-        const status = await takeInputAgain(tx, fence.sessionId, {
+        const status = await takeInputAgain(tx, fence.sessionId, ["park"], {
           revision: sql`${sessions.revision} + 1`,
           updatedAt: now,
         });

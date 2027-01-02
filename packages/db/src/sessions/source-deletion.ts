@@ -4,7 +4,11 @@ import {
   TURN_SOURCE_DELETED_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
-import { publicStatus, type SessionControl } from "@werft-ai/platform";
+import {
+  admissionBy,
+  publicStatus,
+  type SessionControl,
+} from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
   OPEN_TURN_STATUSES,
@@ -19,17 +23,14 @@ import {
   liveDrainer,
   lockSessionForControl,
 } from "./control-locks.ts";
-import {
-  cancelQueuedInput,
-  stopExecution,
-  stoppedAdmission,
-} from "./control-unit-of-work.ts";
+import { stopExecution, stoppedAdmission } from "./control-unit-of-work.ts";
 import { drainOf, PAUSE } from "./drain.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { cancelQueuedInput, stoppedBy } from "./queued-input.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
@@ -242,7 +243,11 @@ export function stopOnDeletedSource(
         ? await stopExecution(tx, session, { now, by: "source deletion" })
         : null;
     if (stopped === null) {
-      await cancelQueuedInput(tx, session.id, { now, by: "source deletion" });
+      await cancelQueuedInput(tx, {
+        sessionId: session.id,
+        now,
+        ...stoppedBy("source deletion"),
+      });
     }
     // Nothing is left to run in a session that only waited to.
     const status = session.status === "queued" ? "idle" : session.status;
@@ -284,7 +289,13 @@ export function stopOnDeletedSource(
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
         ...(stopped === null
-          ? { admissionState: into, status }
+          ? {
+              // Every other `into` is where the session is already.
+              ...(into === "pausing" || into === "paused"
+                ? admissionBy(into, "source_deleted")
+                : {}),
+              status,
+            }
           : stoppedAdmission(session, stopped.pendingKill)),
         pauseReason: null,
         sourceDeletedAt: now,

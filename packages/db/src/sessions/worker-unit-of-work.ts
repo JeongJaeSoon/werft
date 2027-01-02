@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  admissionBy,
   bootGeneration,
   budgetExceeded,
   type ChangedOutput,
@@ -2568,9 +2569,7 @@ export function createPostgresWorkerUnitOfWork(
               ...(settled === null ? {} : { status: settled }),
               lastTurnAt: now,
               updatedAt: now,
-              ...(recovers
-                ? { admissionState: "recovery_required" as const }
-                : {}),
+              ...(recovers && admissionBy("recovery_required", "turn_unknown")),
             })
             .where(fencedSession(fence))
             .returning({ id: sessions.id }),

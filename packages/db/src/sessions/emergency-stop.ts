@@ -5,6 +5,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
+  admissionBy,
   type Principal,
   publicStatus,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
@@ -33,12 +34,13 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
-import { cancelQueuedInput, stopExecution } from "./control-unit-of-work.ts";
+import { stopExecution } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { pauseReceiptResult } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
+import { cancelQueuedInput, stoppedBy } from "./queued-input.ts";
 import {
   insertPrincipalReceipt,
   insertReceipt,
@@ -400,7 +402,7 @@ async function stopSession(
         .update(sessions)
         .set({
           revision: sql`${sessions.revision} + 1`,
-          admissionState: "active",
+          ...admissionBy("active", "platform_stop"),
           updatedAt: now,
         })
         .where(eq(sessions.id, session.id));
@@ -434,7 +436,7 @@ async function stopSession(
     from === "stopping" ||
     from === "stopped"
   ) {
-    await cancelQueuedInput(tx, session.id, { now, by });
+    await cancelQueuedInput(tx, { sessionId, now, ...stoppedBy(by) });
     return { paused: false, cut: 0 };
   }
   // Ended by a person, with its worker still up: the worker is fenced out and
@@ -490,20 +492,19 @@ async function stopSession(
   // but no input while the stop holds (emergencyStopHolds), and goes on with
   // the next message that comes.
   const pauses = !frees && hasRestorePoint(session);
-  const into = pauses
-    ? pendingKill
-      ? "pausing"
-      : "paused"
+  const moved = pauses
+    ? admissionBy(pendingKill ? "pausing" : "paused", "platform_stop")
     : frees || unsaved !== null
-      ? "active"
-      : from;
+      ? admissionBy("active", "platform_stop")
+      : null;
+  const into = moved?.admissionState ?? from;
   await tx
     .update(sessions)
     .set({
       revision: sql`${sessions.revision} + 1`,
       // Every request of the fenced worker is refused from now.
       ...(pendingKill ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` } : {}),
-      admissionState: into,
+      ...moved,
       ...(pauses ? { pauseReason } : {}),
       ...(idle ? { status: "idle" as const } : {}),
       ...(cut.length > 0 ? { lastTurnAt: now } : {}),

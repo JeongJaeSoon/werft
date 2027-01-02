@@ -15,7 +15,6 @@ import { agentsNamedIn } from "./agent-names.ts";
 import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 import { contextCoverage } from "./context-gap.ts";
-import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import {
   deliveredTurnInput,
   type EditedWords,
@@ -33,6 +32,7 @@ import {
   memoryNow,
   NO_MEMORY,
 } from "./memory-turns.ts";
+import { cancelQueuedInput, revokedTurn, stoppedBy } from "./queued-input.ts";
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { saveBlockOfRow } from "./save-block-row.ts";
@@ -343,13 +343,12 @@ export async function prepareTurnHandoff(
     return { delivered, memory: handed, told };
   }
   // One queued before deletions ended what waits lost no permission.
-  await cancelQueuedInput(
-    tx,
-    session.id,
-    (await agentIsDeleted(tx, session.agentReleaseId))
-      ? { by: "agent deletion", now }
-      : { by: "permission revocation", turnId: turn.id, now },
-  );
+  const deleted = await agentIsDeleted(tx, session.agentReleaseId);
+  await cancelQueuedInput(tx, {
+    sessionId: session.id,
+    now,
+    ...(deleted ? stoppedBy("agent deletion") : revokedTurn(turn.id)),
+  });
   await settleStatus(tx, { sessionId: session.id, now });
   await notifyAfterCommit(tx, "session_events", session.id);
   return "revoked";

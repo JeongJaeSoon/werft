@@ -10,10 +10,7 @@ export {
 } from "../background-news.ts";
 export type { SessionCloseParticipation } from "../close-participation.ts";
 export { controlClock, lockSessionForControl } from "../control-locks.ts";
-export {
-  cancelQueuedInput,
-  expireOverdueTerminations,
-} from "../control-unit-of-work.ts";
+export { expireOverdueTerminations } from "../control-unit-of-work.ts";
 export { eventWithNeutralFields } from "../event-payload.ts";
 export { sessionFrozen } from "../frozen.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "../input-limits.ts";
@@ -41,6 +38,7 @@ export {
   sessionScopes,
 } from "../private-channel-scope.ts";
 export { usageEstimated } from "../provider-usage.ts";
+export { cancelQueuedInput, revokedTurn, stoppedBy } from "../queued-input.ts";
 export { receiptFromRow } from "../receipt-reads.ts";
 export {
   emptyFailuresOf,

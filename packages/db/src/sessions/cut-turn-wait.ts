@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SessionDetail } from "@werft-ai/contracts";
-import type { EndingWork } from "@werft-ai/platform";
+import { admissionBy, type EndingWork } from "@werft-ai/platform";
 import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -127,7 +127,7 @@ async function waitAtSave(
   await tx
     .update(sessions)
     .set({
-      admissionState: "recovery_required",
+      ...admissionBy("recovery_required", "worker_gone"),
       status: "idle",
       updatedAt: now,
     })

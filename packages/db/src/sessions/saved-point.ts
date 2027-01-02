@@ -215,7 +215,14 @@ export async function goOnFromSave(
   }
   await leaveUnknownTurns(tx, session.id, point.turn.sequence, now);
   const queued = await queuedTurnCount(tx, session.id);
-  const status = await takeInputAgain(tx, session.id, {
+  const by = [
+    "input",
+    "restart",
+    "worker_gone",
+    "gap_at_claim",
+    "work_confirmed",
+  ] as const;
+  const status = await takeInputAgain(tx, session.id, by, {
     revision: sql`${sessions.revision} + 1`,
     leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
     unsavedTurnSequence: point.turn.sequence,

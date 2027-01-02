@@ -30,7 +30,7 @@ import { retireOffboardedAttempt } from "./execution-gone.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import type { ContinuationSources } from "./parked-group.ts";
-import { cancelQueuedInput } from "./recovery-control.ts";
+import { cancelQueuedInput } from "./queued-input.ts";
 import { settleStatus } from "./session-events.ts";
 import { shareScopeOf } from "./session-projections.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";

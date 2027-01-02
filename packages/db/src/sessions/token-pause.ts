@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  admissionBy,
   budgetExceeded,
   type InputLimitsSource,
   inputLimitsOf,
@@ -138,7 +139,7 @@ export async function pauseForTokensIfDue(
     .update(sessions)
     .set({
       revision: sql`${sessions.revision} + 1`,
-      admissionState: "pausing",
+      ...admissionBy("pausing", "token_pause"),
       pauseReason: HEAVY_TOKEN_USE,
       tokenPauseBase: fresh.providerTokens,
       updatedAt: now,

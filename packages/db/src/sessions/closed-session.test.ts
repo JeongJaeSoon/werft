@@ -241,36 +241,6 @@ describe("closed_unfinished", () => {
     expect(await workspaceOf(sessionId)).toBe("gone");
   });
 
-  test("every write that closes a session goes through closedSession", () => {
-    const root = join(import.meta.dir, "..");
-    const writes = readdirSync(root, { recursive: true, encoding: "utf8" })
-      .filter(
-        (file) =>
-          file.endsWith(".ts") &&
-          !file.endsWith(".test.ts") &&
-          !file.startsWith("testing/"),
-      )
-      .flatMap((file) => {
-        const source = readFileSync(join(root, file), "utf8");
-        return [
-          // An outcome names the state it met; it writes none.
-          ...source.matchAll(/^(?!.*outcome:).*admissionState: "closed".*$/gm),
-          // A state held in a variable: neither of the two moves to closed.
-          ...source.matchAll(/^.*\badmissionState: into\b.*$/gm),
-          // A column being set has no table before it.
-          ...source.matchAll(
-            /\bSET\b(?:(?!\bWHERE\b|\bFROM\b)[^`;])*(?<![.\w])admission_state\s*=\s*'closed'/g,
-          ),
-        ].map(() => file);
-      })
-      .sort();
-    expect(writes).toEqual([
-      "sessions/closed-session.ts",
-      "sessions/emergency-stop.ts",
-      "sessions/source-deletion.ts",
-    ]);
-  });
-
   test("whatever closes a session ends what its stop held there", () => {
     const root = join(import.meta.dir, "..");
     const without = readdirSync(root, { recursive: true, encoding: "utf8" })

@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  admissionBy,
   type ConfirmExecutionGoneInput,
   type ConfirmExecutionGoneResult,
   launchNonceFingerprint,
@@ -922,24 +923,24 @@ export async function writeExitSession(
           : unresolvedCount > 0
             ? {
                 status: unresolvedStatus,
-                admissionState: "recovery_required" as const,
+                ...admissionBy("recovery_required", "worker_gone"),
               }
             : stopping
               ? {
                   status: "stopped" as const,
-                  admissionState: "stopped" as const,
+                  ...admissionBy("stopped", "worker_gone"),
                 }
               : paused
-                ? { admissionState: "paused" as const }
+                ? admissionBy("paused", "worker_gone")
                 : pauseFailed
                   ? pauseFailedInto === "active"
                     ? {
-                        admissionState: "active" as const,
+                        ...admissionBy("active", "worker_gone"),
                         status: STATUS_OF_TURNS,
                       }
                     : {
                         status: "failed" as const,
-                        admissionState: "recovery_required" as const,
+                        ...admissionBy("recovery_required", "worker_gone"),
                       }
                   : {}),
     })
