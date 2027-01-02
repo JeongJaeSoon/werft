@@ -1,8 +1,19 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { placeSource, storedSourceSet } from "@werft-ai/platform";
+import {
+  GITHUB_LINK_TENANT,
+  type HandoffId,
+  type SessionId,
+} from "@werft-ai/contracts";
+import {
+  dataBlock,
+  mentionTurnText,
+  placeSource,
+  storedSourceSet,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresRoutineStore, personWordsIn } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -16,12 +27,18 @@ import {
 import { newPartitionedSession } from "../testing/sessions.ts";
 
 const {
+  agentHandoffs,
   deletedSources,
+  githubMentions,
+  handoffMessages,
+  linkedAccounts,
+  memberships,
   pendingRequests,
   queueMessages,
   sessionCarriedTurns,
   sessions,
   turns,
+  users,
 } = schema;
 
 let client: PGlite;
@@ -137,15 +154,26 @@ test("a person's messages are theirs, on the web, in Slack and on their own key"
   expect(await words()).toEqual(["on the web", "in Slack", "by key"]);
 });
 
-test("nothing an agent, a bot or another key wrote is", async () => {
+const key = { requesterKind: "api_key", requesterId: randomUUID() };
+
+test("a message sent with a workspace's or an agent's key is asked for, but not what an agent made of it", async () => {
+  await turn(1, "with a key", key);
+  await turn(2, "another agent's", {
+    ...key,
+    requesterAuth: { via: [{ agent_id: "a" }] },
+  });
+  await turn(3, "the platform's", {
+    ...key,
+    requesterAuth: { carried_from: { turn: "1" } },
+  });
+  expect(await words()).toEqual(["with a key"]);
+});
+
+test("nothing an agent or a bot wrote is", async () => {
   await turn(1, "the agent's own", { requesterKind: "agent" });
   await turn(2, "a bot's", {
     requesterKind: "slack_bot",
     requesterAuth: { method: "slack_bot" },
-  });
-  await turn(3, "a program's", {
-    requesterKind: "api_key",
-    requesterAuth: { method: "service_key" },
   });
   // Handed to this agent by another, which wrote it for the person.
   await turn(4, "another agent's", {
@@ -186,16 +214,239 @@ test("a routine's run has the saved instructions, and no more of its input", asy
   expect(await words()).toEqual(["a Google sheet each Monday"]);
 });
 
-test("a person's answer is theirs, by what they wrote and the option they chose", async () => {
+test("an answer of a person or a key is theirs, by what they wrote and the option they chose", async () => {
   const turnId = await turn(1, "make a table");
-  await answer(turnId, "api_key");
+  await answer(turnId, "agent");
   expect(await words()).toEqual(["make a table"]);
-  await answer(turnId, "user");
-  expect(await words()).toEqual([
-    "make a table",
-    "the one of this year",
-    "Sales folder",
-  ]);
+  for (const kind of ["user", "api_key"]) {
+    await db.delete(pendingRequests);
+    await answer(turnId, kind);
+    expect(await words()).toEqual([
+      "make a table",
+      "the one of this year",
+      "Sales folder",
+    ]);
+  }
+});
+
+describe("a comment on GitHub", () => {
+  const AUTHOR = 41;
+
+  /** A turn the comment asked for, its text beside others'. */
+  async function commented(source: "comment" | "item" = "comment") {
+    const id = randomUUID();
+    await db.insert(githubMentions).values({
+      id,
+      workspaceId: world.workspaceId,
+      githubRepositoryId: 77,
+      repositoryId: "sample-app",
+      number: 7,
+      source,
+      commentId: source === "item" ? 0 : 1,
+      authorId: AUTHOR,
+      authorLogin: "mina",
+      state: "working",
+      agentId: world.agentId,
+      sessionId: world.sessionId,
+      turnSequence: 1,
+    });
+    const message = mentionTurnText({
+      login: "mina",
+      repository: "acme/app",
+      number: 7,
+      kind: "pull request",
+      body: "> in the folder Archive\n\nin the folder Sales\n```\nin the folder Code\n```",
+      confirmed: true,
+      material: dataBlock("[text] in the folder Material"),
+      later: false,
+      goal: { goal: "in the folder Goal", doneWhen: "" },
+    });
+    await turn(1, message, {
+      requesterKind: "agent",
+      requesterId: world.agentId,
+      requesterAuth: {
+        method: "github_mention",
+        mention_id: id,
+        root: {
+          requester_kind: "agent",
+          requester_id: world.agentId,
+          requester_auth: null,
+          mention_id: id,
+        },
+      },
+    });
+  }
+
+  /** Links the writer's account to somebody, in the workspace or not. */
+  async function linked(inWorkspace: boolean) {
+    const id = randomUUID();
+    await db.insert(users).values({
+      id,
+      email: `${id}@example.invalid`,
+      displayName: "Mina",
+    });
+    if (inWorkspace) {
+      await db.insert(memberships).values({
+        userId: id,
+        workspaceId: world.workspaceId,
+        role: "owner",
+      });
+    }
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId: id,
+      provider: "github",
+      externalTenant: GITHUB_LINK_TENANT,
+      externalUserId: String(AUTHOR),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+  }
+
+  test("is its writer's once they are known to be inside the agent, without what they quote, code or what is around it", async () => {
+    await commented();
+    expect(await words()).toEqual([]);
+    await linked(true);
+    const [said = "", ...others] = await words();
+    expect(others).toEqual([]);
+    expect(said.trim()).toBe("in the folder Sales");
+  });
+
+  test("is nobody's while its writer is not", async () => {
+    await commented();
+    await linked(false);
+    expect(await words()).toEqual([]);
+  });
+
+  test("the text of the issue or pull request itself is none", async () => {
+    await commented("item");
+    await linked(true);
+    expect(await words()).toEqual([]);
+  });
+});
+
+describe("work another agent handed on", () => {
+  const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 9, minute));
+
+  /** Keeps that `to` does what was handed on, and when it was written to. */
+  async function handed(
+    to: string,
+    from: Partial<typeof agentHandoffs.$inferInsert>,
+    written: [kind: "request" | "question" | "answer", at: Date][],
+  ) {
+    const id = randomUUID() as HandoffId;
+    // Neither the other agents nor a talk's turns are of matter here.
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(agentHandoffs).values({
+      id,
+      workspaceId: world.workspaceId,
+      giverAgentId: randomUUID(),
+      receiverAgentId: world.agentId,
+      sendKey: id,
+      askedByUserId: randomUUID(),
+      personWroteAt: at(0),
+      receiverSessionId: to as SessionId,
+      openedAt: at(0),
+      state: "working",
+      ...from,
+    });
+    await db.insert(handoffMessages).values(
+      written.map(([kind, createdAt], index) => ({
+        handoffId: id,
+        sequence: index + 1,
+        kind,
+        writtenKey: `${index}`,
+        body: "in the folder Agents",
+        createdAt,
+      })),
+    );
+    await client.exec("SET session_replication_role = origin");
+  }
+
+  const bySession = (sessionId: string) => ({
+    giverSessionId: sessionId as SessionId,
+    giverTurnSequence: 1,
+  });
+
+  /** Another session, where a person wrote each text at its minute. */
+  async function spokenIn(name: string, said: [string, number][]) {
+    const { sessionId } = await newPartitionedSession(db, name);
+    await db.delete(queueMessages);
+    await db.delete(turns).where(eq(turns.sessionId, sessionId));
+    await db
+      .update(sessions)
+      .set({ workspaceId: world.workspaceId })
+      .where(eq(sessions.id, sessionId));
+    for (const [index, [text, minute]] of said.entries()) {
+      await turn(index + 1, text, {
+        ...person,
+        sessionId,
+        createdAt: at(minute),
+      } as never);
+    }
+    return sessionId;
+  }
+
+  test("has what a person wrote where it began before it was, through every hand", async () => {
+    const first = await spokenIn("first", [
+      ["in the folder Sales", 1],
+      ["said there since", 5],
+    ]);
+    const second = await spokenIn("second", [
+      ["as a table", 4],
+      ["and later", 9],
+    ]);
+    await handed(second, bySession(first), [["request", at(2)]]);
+    await handed(world.sessionId, bySession(second), [["request", at(6)]]);
+    expect(await words()).toEqual(["as a table", "in the folder Sales"]);
+  });
+
+  test("has what a person said there to a question of it, once the answer was handed on", async () => {
+    const giver = await spokenIn("giver", [
+      ["make a table", 1],
+      ["in the folder Sales", 4],
+    ]);
+    const turnId = await turn(3, "go on", {
+      ...person,
+      sessionId: giver,
+      createdAt: at(1),
+    } as never);
+    await answer(turnId, "user", giver);
+    await handed(world.sessionId, bySession(giver), [
+      ["request", at(2)],
+      ["question", at(5)],
+    ]);
+    expect(await words()).toEqual(["make a table", "go on"]);
+    await db.insert(handoffMessages).values({
+      handoffId: (await db.select().from(agentHandoffs))[0]?.id as HandoffId,
+      sequence: 3,
+      kind: "answer",
+      writtenKey: "answer",
+      body: "there",
+      createdAt: at(6),
+    });
+    expect(await words()).toEqual([
+      "make a table",
+      "in the folder Sales",
+      "go on",
+    ]);
+  });
+
+  test("has none of what the agents wrote to each other", async () => {
+    const giver = await spokenIn("giver", []);
+    await turn(1, "in the folder Agents", {
+      requesterKind: "agent",
+      sessionId: giver,
+      createdAt: at(1),
+    } as never);
+    await handed(world.sessionId, bySession(giver), [["request", at(2)]]);
+    await turn(1, "in the folder Agents", {
+      ...person,
+      requesterAuth: { method: "web_session", via: [{ agent_id: "a" }] },
+    });
+    expect(await words()).toEqual([]);
+  });
 });
 
 test("what was said in the conversation it carries on counts, its person's side alone", async () => {

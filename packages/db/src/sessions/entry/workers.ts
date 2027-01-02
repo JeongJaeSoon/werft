@@ -32,6 +32,7 @@ export {
 } from "../lost-checkpoints.ts";
 export {
   attemptEndedTurn,
+  keySpoke,
   newTurnQueue,
   personSpoke,
   personWaitsOnTurn,
@@ -80,6 +81,7 @@ export {
   turnYieldStore,
 } from "../slot-room.ts";
 export { startFailure } from "../start-failures.ts";
+export { callersInside } from "../turn-callers.ts";
 export {
   assignWarm,
   countSeats,
