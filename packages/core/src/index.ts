@@ -17,12 +17,7 @@ export {
   OPTIONAL_MCP_PARTS,
   SERVICE_ACCOUNT_KEY_FILE_MAX,
 } from "@werft-ai/contracts/google-drive-mcp";
-export {
-  keptAddress,
-  PACKAGE_FILE_HOSTS,
-  readAddress,
-  TEAM_SLACK_CHANNEL_ID,
-} from "@werft-ai/contracts/input-rules";
+export { TEAM_SLACK_CHANNEL_ID } from "@werft-ai/contracts/input-rules";
 export {
   PILED_SESSION_STATES,
   SESSION_TAB_STATES,

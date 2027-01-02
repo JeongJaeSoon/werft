@@ -34,7 +34,7 @@ docker rm bun-copy
 ~/.local/bin/bun --version
 ```
 
-LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) keeps files only in memory. When LocalStack has to be recreated, as in the first upgrade from a bundle to a checkout, `upgrade` copies the files out to `upgrade-objects` in the state directory and puts them back. This does not apply to installations on AWS S3. If this step stops, see below.
+LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) keeps files only in memory. When LocalStack has to be recreated, as in the first upgrade from a bundle to a checkout, `upgrade` copies the files out to `upgrade-objects` in the state directory and puts them back. In that case it first stops the apps, the workers, `conversation-runtime` and `egress-proxy`, even when the worker image stays the same, and starts them together once the files are back. Upgrade when no turns, or few, are running. This does not apply to installations on AWS S3. If this step stops, see below.
 
 | Why it stopped | What to do |
 | --- | --- |
@@ -47,7 +47,7 @@ LocalStack (`TEST_OPS_OBJECT_STORE=localstack`) keeps files only in memory. When
 
 When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply `scripts/test-ops.sh upgrade` across three release inputs sharing the same `source_commit` and settings digest.
 
-1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests. Do not stop `conversation-runtime`. Wait until every API instance reports ready on the new version via `/readyz`.
+1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests. Do not stop `conversation-runtime` (when LocalStack has to be recreated, `upgrade` stops it first). Wait until every API instance reports ready on the new version via `/readyz`.
 2. Update `egress_proxy` while keeping the current `worker` digest.
 3. Update `worker` to the final target digest. `upgrade` moves `conversation-runtime` to the new worker image last, one container at a time. With two or more, another runtime answers during the replacement; with one, answers to mentions and DMs are late until the new container is up.
 
@@ -1624,6 +1624,8 @@ Upgrade an install older than `v0.6.21` to `v0.6.21` first. The steps are in [th
 ## Roll back [#되돌리기]
 
 Rolling back to a prior release follows the same `upgrade` check and the rollback floor in [Pre-upgrade gates](#실행-전-게이트). Never roll back image tags alone to a build that cannot read the new schema or checkpoints. When stuck in a `pending.json` state before the new release starts, recover forward with the same target release first.
+
+If the file store is LocalStack, first run `scripts/test-ops.sh backup --stop --before-rollback` in the checkout of the current release, then run `upgrade` in the checkout of the earlier one. The command takes the backup with everything but PostgreSQL and LocalStack stopped, so the first message right after the rollback goes on too. If you decide not to roll back, run `start` in the checkout of the current release. With moved model calls it stops nothing, says why and ends. In that case [do not roll back](#moved-calls-no-rollback).
 
 ## Next steps [#다음에-읽을-곳]
 

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
-import { keptAddress, PACKAGE_FILE_HOSTS } from "@werft-ai/core";
+import { keptAddress, PACKAGE_FILE_HOSTS } from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
