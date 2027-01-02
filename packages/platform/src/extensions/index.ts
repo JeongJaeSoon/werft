@@ -60,6 +60,7 @@ export {
   type DocumentPlace,
   documentPlaceOf,
 } from "./mcp/document-place.ts";
+export { wordsStandIn } from "./mcp/person-words.ts";
 export { seenMcpTools, WorkspaceMcpRemoteError } from "./mcp/remote.ts";
 export {
   fileToolDefault,

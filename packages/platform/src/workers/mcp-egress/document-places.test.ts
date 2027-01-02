@@ -44,7 +44,12 @@ type Scene = {
   folder?: McpFolder | null;
   outside?: boolean | null;
   tools?: SessionTools;
+  /** What people wrote in the session. */
+  wrote?: string[];
 };
+
+/** Words of theirs that a call gives unless a test says others. */
+const THEIRS = "in the folder Plans in Google";
 
 /** A session with the workspace's account connected, and `scene` over it. */
 function placesIn({
@@ -53,6 +58,7 @@ function placesIn({
   folder = FOLDER,
   outside = false,
   tools,
+  wrote = [`A table of sales, ${THEIRS}.`],
 }: Scene) {
   const read: unknown[] = [];
   const asks: string[] = [];
@@ -96,9 +102,15 @@ function placesIn({
       read.push(subject.kind);
       return folder && { folder, outside };
     },
+    personWords: async () => wrote,
   } satisfies Parameters<typeof createDocumentPlaces>[0];
+  const places = createDocumentPlaces(deps);
   return {
-    places: createDocumentPlaces(deps),
+    places: {
+      ...places,
+      placeOf: (call, asked, words = THEIRS) =>
+        places.placeOf(call, asked, words),
+    } satisfies DocumentPlaceReader,
     gate: createDocumentGate(deps),
     asks,
     read,
@@ -403,16 +415,50 @@ describe("a call that makes a file in Google", () => {
     await unset.places.placeOf(CALL, "google");
     expect(await unset.gate(CALL, "folder-2")).toContain("ask the person");
   });
+
+  test("words that no person wrote there open no place, and the agent is told so", async () => {
+    for (const words of ["into the Archive folder", "", " … "]) {
+      for (const asked of ["google", "folder"] as const) {
+        const { places, gate, asks } = placesIn({ answersIn: PRIVATE });
+        const told = await places.placeOf(CALL, asked, words);
+        expect(told?.place).toEqual({ in: "not_their_words" });
+        expect(asks).toEqual([]);
+        for (const folder of [FOLDER.id, "folder-archive", null]) {
+          expect(await gate(CALL, folder)).not.toBeNull();
+        }
+      }
+    }
+    const { places, gate } = placesIn({ answersIn: PRIVATE, wrote: [] });
+    await places.placeOf(CALL, "folder");
+    expect(await gate(CALL, "folder-2")).not.toBeNull();
+  });
+
+  test("in a public channel it still goes to the default folder, and to no other", async () => {
+    const { places, gate } = placesIn({ answersIn: PUBLIC });
+    await places.placeOf(CALL, "folder", "into the Archive folder");
+    expect(await gate(CALL, "folder-archive")).toContain("is not the folder");
+    expect(await gate(CALL, FOLDER.id)).toBeNull();
+  });
 });
 
 describe("the tool that says so", () => {
   const partOf = (places: DocumentPlaceReader) => documentPlacePart(places);
   const REQUEST = { ...CALL, requestId: "r" };
-  const said = async (scene: Scene, asked: string) => {
+  const said = async (scene: Scene, asked: string, words = THEIRS) => {
     const [tool] = partOf(placesIn(scene).places).tools ?? [];
-    const { content } = (await tool?.call({ asked_for: asked }, REQUEST)) ?? {};
+    const { content } =
+      (await tool?.call({ asked_for: asked, words }, REQUEST)) ?? {};
     return content?.[0]?.text ?? "";
   };
+
+  test("words no person wrote are sent back, with what to do then", async () => {
+    const text = await said({ answersIn: PRIVATE }, "folder", "in Archive");
+    expect(text).toContain("Make nothing yet");
+    for (const way of ["letter for letter", "`not_said`", "send_files"]) {
+      expect(text).toContain(way);
+    }
+    expect(text).not.toContain("create_file");
+  });
 
   test("only a session that has Google Drive sees it and is told of it", async () => {
     const none = partOf({
@@ -457,7 +503,7 @@ describe("the tool that says so", () => {
       { ...routine, folder: null },
     ]) {
       expect(await said({ answersIn: PUBLIC, ...scene }, "google")).toContain(
-        "call this tool again with `folder`",
+        "call this tool again with `folder` and their words",
       );
     }
   });

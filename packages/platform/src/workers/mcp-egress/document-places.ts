@@ -13,6 +13,7 @@ import {
   type DocumentPlaceReader,
   documentPlaceOf,
   type WorkspaceMcpSubject,
+  wordsStandIn,
 } from "../../extensions/index.ts";
 import type {
   DocumentAskStore,
@@ -40,18 +41,34 @@ type DocumentPlacesDeps = Pick<
 /** What opens a place more than saying nothing does. */
 const OPENING_ASKS = ["google", "folder"] as const satisfies DocumentAsk[];
 
-/** Where the session's documents go, and what its person asked is kept. */
+/**
+ * Where the session's documents go, and what its person asked is kept: only
+ * where the words given for it stand in what a person wrote there.
+ */
 export function createDocumentPlaces(
-  deps: DocumentPlacesDeps,
+  deps: DocumentPlacesDeps & {
+    /** What people wrote in the session, a text each. */
+    personWords(sessionId: string): Promise<readonly string[]>;
+  },
 ): DocumentPlaceReader {
   const { serverOf, placeOf } = placesOf(deps);
   return {
     serverOf,
-    async placeOf(call, asked) {
-      if (OPENING_ASKS.some((opens) => opens === asked)) {
-        await deps.store.noteDocumentAsk(call, asked);
+    async placeOf(call, asked, words) {
+      const told = await placeOf(call, asked);
+      if (
+        told === null ||
+        told.place.in === "file" ||
+        !OPENING_ASKS.some((opens) => opens === asked)
+      ) {
+        return told;
       }
-      return placeOf(call, asked);
+      const written = await deps.personWords(call.sessionId);
+      if (!wordsStandIn(words ?? "", written)) {
+        return { ...told, place: { in: "not_their_words" } };
+      }
+      await deps.store.noteDocumentAsk(call, asked);
+      return told;
     },
   };
 }
@@ -90,7 +107,7 @@ export function createDocumentGate(deps: DocumentPlacesDeps): DocumentGate {
       elsewhere ||= place.in === "folder" || place.in === "named_folder";
     }
     if (elsewhere) {
-      return "`parentId` is not the folder `document_place` tells of. Make it there, or call `document_place` with `folder` if the person named another one";
+      return "`parentId` is not the folder `document_place` tells of. Make it there, or call `document_place` with `folder` and the person's own words if they named another one";
     }
     return said.length === 0
       ? "nobody is known to have asked for it in Google here. Call `document_place` with what the person said and do as it says: a file to hand over, or a folder"

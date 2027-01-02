@@ -68,6 +68,7 @@ When you ask for a table or slides, the agent hands over a file or makes it in G
 | Anywhere, "in Google Sheets" or "in Google Slides" | In Google. In a 1:1 conversation with your own Google account connected, it goes to your Drive. Elsewhere it goes to the default folder. With no folder set, the agent asks where to make it |
 | Anywhere, naming a Google Drive folder or giving its link | In that folder, even with a default folder set. If the agent does not find it, it asks which one, and a routine hands over a file |
 
+- It is made outside the default folder only when a person asked for that.
 - The server checks this table again as a call that makes or copies a file goes out. A call that would make it anywhere else is not sent to Google, and the agent is told why, so that it hands over a file or asks for a folder.
 - The answer has a summary, a button that opens the file, and who can see it.
 - Ask for a change in the same thread, and only the cells that need it change. Cells people edited in between stay.

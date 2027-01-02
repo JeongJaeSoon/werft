@@ -333,6 +333,7 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
       },
       outside: null,
     }),
+    personWords: async () => [],
   });
   const place = async () =>
     (

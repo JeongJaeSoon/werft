@@ -3,6 +3,7 @@ import {
   createPostgresMcpConfirmStore,
   createPostgresWorkspaceMcpEgressStore,
   type Database,
+  personWordsIn,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -47,7 +48,11 @@ export const wireDocumentPlaces = (
   access: AgentAccountAccess,
   { folderOf }: Pick<WorkspaceMcpService, "folderOf">,
   tools: SessionToolsGate,
-) => createDocumentPlaces(documentPlacesDeps(db, access, folderOf, tools));
+) =>
+  createDocumentPlaces({
+    ...documentPlacesDeps(db, access, folderOf, tools),
+    personWords: (sessionId) => personWordsIn(db, sessionId),
+  });
 
 const documentPlacesDeps = (
   db: Database,
