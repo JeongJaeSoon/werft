@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   ROUTINE_DIGEST_MESSAGES,
+  routineLeftWork,
 } from "@werft-ai/contracts";
 import {
   askRoutineContinue,
@@ -115,8 +116,8 @@ export function slackRunContinuer(deps: {
       if (kept !== false) {
         return { result: kept === "unknown" ? "unavailable" : "moved" };
       }
-      const words =
-        ROUTINE_DIGEST_MESSAGES[line.body.locale ?? DEFAULT_USER_LOCALE];
+      const locale = line.body.locale ?? DEFAULT_USER_LOCALE;
+      const words = ROUTINE_DIGEST_MESSAGES[locale];
       const { slackUserId } = pressed;
       const asked = await askRoutineContinue(deps.db, pressed.runId, {
         userId,
@@ -124,7 +125,7 @@ export function slackRunContinuer(deps: {
         over: words.continued(`<@${slackUserId}>`),
       });
       if (!asked) return { result: "taken" };
-      const work = (line.body.text ?? "").slice(words.notDone("").length);
+      const work = routineLeftWork(locale, line.body.text ?? "");
       try {
         await deps.sessions.appendMessage(caller, line.sessionId, {
           idempotencyKey: `routine_continue:${pressed.runId}`,

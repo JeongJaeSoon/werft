@@ -43,7 +43,12 @@ const MAY: Readonly<Record<NoticePhase, readonly LineForm[]>> = {
   changed: ["result", "letter"],
 };
 /** A heading beside its card or thread, which ends in no period. */
-const HEADINGS = ["routineLabel", "routine.card"];
+const HEADINGS = [
+  "routineLabel",
+  "routine.card",
+  "routine.digest",
+  "published.team",
+];
 /** A whole list of commands, which is what was asked for. */
 const LISTS = ["commandHelp", "commandHelpStop"];
 /** The longest that is still read at a glance; a cause may take it all. */

@@ -1,6 +1,6 @@
 import {
-  ROUTINE_DIGEST_MESSAGES,
   type SlackBlockActionsPayload,
+  slackLineText,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -83,7 +83,12 @@ export function runContinuePress(
             pressed,
             {
               tells: "routine.not_continued",
-              text: ROUTINE_DIGEST_MESSAGES[locale].notContinued[came.result],
+              text: slackLineText(
+                locale,
+                "routine.not_continued",
+                {},
+                came.result,
+              ),
             },
             came.result === "unlinked" ? deps.connectUrl : undefined,
           );

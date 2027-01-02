@@ -161,7 +161,7 @@ describe("the line about work a run left undone", () => {
     expect(await said({ result: "unlinked" })).toEqual([
       [
         told(
-          "Slack 계정이 Werft와 연결되어 있지 않아 이어서 시키지 못했습니다. 계정을 연결한 뒤 다시 눌러 주세요.",
+          "Slack 계정이 연결되어 있지 않아 이어서 시키지 못했습니다. 연결한 뒤 다시 눌러 주세요.",
         ),
         "https://app.example/link",
       ],
@@ -170,7 +170,7 @@ describe("the line about work a run left undone", () => {
       told("세션이 끝나 이어서 시킬 수 없습니다. 새 스레드에서 시켜 주세요."),
     ]);
     expect(await said(new Error("the database is gone"))).toEqual([
-      told("이어서 시키지 못했습니다. 잠시 뒤에 다시 눌러 주세요."),
+      told("이어서 시키지 못했습니다. 잠시 뒤 다시 눌러 주세요."),
     ]);
     // Someone was first: the line says who, and there is nothing to add.
     expect(await said({ result: "taken" })).toEqual([]);

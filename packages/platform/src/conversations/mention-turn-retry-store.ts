@@ -167,6 +167,8 @@ export type MentionTurnLine =
 /** Those its tries end on. */
 export type MentionTurnLastLine =
   | "failed"
+  /** Something of it may have gone out, so it is not tried again. */
+  | "cut_off"
   | "budget"
   | "too_large"
   | "provider_refused"

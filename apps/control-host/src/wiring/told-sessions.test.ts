@@ -715,7 +715,7 @@ describe("[보안] the card of a request, of a session told of another channel",
 
 describe("an answer made from another channel that is not posted", () => {
   const NOT_POSTED =
-    "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.";
+    "I couldn't confirm that what I read in another conversation may be shown here, so I didn't post the answer. Please ask me again.";
 
   /** A person's turn in a thread that read another channel, its answer queued. */
   async function answered() {
@@ -1068,13 +1068,13 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     await wait(1);
     slack.limited = false;
     expect(await pass()).toEqual([
-      "This answer was delayed, so I did not send it. Please ask again.",
+      "The answer came too late, so I didn't post it. Please ask me again.",
     ]);
     expect(await later()).toEqual([]);
     expect(await turnNow(late)).toEqual([
       {
         answer_text:
-          "This answer was delayed, so I did not send it. Please ask again.",
+          "The answer came too late, so I didn't post it. Please ask me again.",
         decision_reason: "channel_search_answer_late",
       },
     ]);

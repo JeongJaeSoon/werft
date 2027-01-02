@@ -675,7 +675,7 @@ export async function endMentionTurns(deps: {
     // `wentOut`, so a line its thread was told while it waited, under
     // whatever key, never turns this into the failure line.
     if (attempt.waitedOut) return giveUp("expired");
-    if (attempt.wentOut) return giveUp("failed");
+    if (attempt.wentOut) return giveUp("cut_off");
     // Asked once more in the try itself.
     if (outcome.outcome === "completed" && outcome.unanswered) {
       return giveUp("failed");
@@ -724,7 +724,7 @@ export async function endMentionTurns(deps: {
       // come, and nothing the call says is used. Read from the end itself:
       // the engine's own try again beside the call is refused its place.
       if (!("reason" in outcome) || outcome.reason !== "engine_failed") {
-        return giveUp("failed");
+        return giveUp("cut_off");
       }
       await deps.retries.closeCalls(turnId);
     }

@@ -349,7 +349,8 @@ export function createHandoffPress(
             ? []
             : [linkLine(link.label, link.url)]),
         ]);
-      let view = only(words.unavailable);
+      const unavailable = slackLineText(locale, "handoff.unavailable", {});
+      let view = only(unavailable);
       let result = "unavailable";
       try {
         const line = await deps.handoffs?.view({
@@ -381,11 +382,11 @@ export function createHandoffPress(
       } catch (error) {
         host.failed(pressed, error);
         await deps.slack
-          .updateView(botToken, { viewId, view: only(words.unavailable) })
+          .updateView(botToken, { viewId, view: only(unavailable) })
           .catch(() =>
             host.tell(pressed, {
               tells: "handoff.unavailable",
-              text: words.unavailable,
+              text: unavailable,
             }),
           );
       }

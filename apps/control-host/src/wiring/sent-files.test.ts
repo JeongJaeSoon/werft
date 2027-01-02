@@ -769,7 +769,7 @@ describe("files an agent picked for its answer", () => {
     ],
     [
       "en",
-      "2 files could not be posted to Slack",
+      "Files that couldn't be posted to Slack: 2.",
       "`plan.csv`: its name or contents have what looks like a secret value",
       "`locked.zip`: it could not be fully checked for secret values",
     ],

@@ -82,6 +82,7 @@ const lateNoticeKeyOf = (inputId: SQL) =>
 const SAID = {
   late: "mentionLate",
   failed: "mentionFailed",
+  cut_off: "mentionCutOff",
   too_large: "mentionTooLarge",
   output_blocked: "mentionOutputBlocked",
   unfinished: "mentionUnfinished",

@@ -766,8 +766,8 @@ export const SCHEDULE_LINES = {
         ),
         effect: say(
           "[이어서 시키기]를 누르면 이어서 합니다.",
-          "Press [Continue] and it goes on.",
-          "[続きを依頼]を押すと続けます。",
+          "Press [Ask to continue] and it goes on.",
+          "[続きを頼む]を押すと続けます。",
         ),
       },
     },
@@ -798,12 +798,31 @@ export const SCHEDULE_LINES = {
     to: "thread",
     emptied: "gone",
     says: {
+      // The heading over its table.
       "routine.digest": {
-        done: say(
-          "밤사이 루틴 {count}개가 돌았습니다.",
-          "Overnight routines: {count}.",
-          "夜間のルーティンは{count}件でした。",
-        ),
+        of: {
+          done: {
+            done: say(
+              "밤사이 루틴 {count}개 모두 완료",
+              "Overnight routines all done: {count}",
+              "夜間のルーティン{count}件がすべて完了",
+            ),
+          },
+          running: {
+            done: say(
+              "밤사이 루틴 {count}개 중 {some}개 실행 중",
+              "Overnight routines still running: {some} of {count}",
+              "夜間のルーティン{count}件中{some}件は実行中",
+            ),
+          },
+          check: {
+            done: say(
+              "밤사이 루틴 {count}개 중 {some}개 확인 필요",
+              "Overnight routines to check: {some} of {count}",
+              "夜間のルーティン{count}件中{some}件は確認が必要",
+            ),
+          },
+        },
       },
     },
   }),

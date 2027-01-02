@@ -1,6 +1,12 @@
 import { say } from "../definition.ts";
 import { result, unknown } from "../line.ts";
 
+const ASK_AGAIN = say(
+  "다시 물어봐 주세요.",
+  "Please ask me again.",
+  "もう一度聞いてください。",
+);
+
 /** What became of an answer on its way to the thread. */
 export const ANSWER_LINES = {
   "answer.withheld": result({
@@ -10,16 +16,37 @@ export const ANSWER_LINES = {
     emptied: "notPosted",
     says: {
       "answer.withheld": {
-        reason: say(
-          "다른 대화에서 읽은 내용을 여기에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다.",
-          "I couldn't confirm that what I read in another conversation may be shown here, so I didn't post the answer.",
-          "別の会話で読んだ内容をここに表示してよいか確認できなかったため、回答を投稿しませんでした。",
-        ),
-        next: say(
-          "다시 물어봐 주세요.",
-          "Please ask me again.",
-          "もう一度聞いてください。",
-        ),
+        of: {
+          unconfirmed: {
+            reason: say(
+              "다른 대화에서 읽은 내용을 여기에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다.",
+              "I couldn't confirm that what I read in another conversation may be shown here, so I didn't post the answer.",
+              "別の会話で読んだ内容をここに表示してよいか確認できなかったため、回答を投稿しませんでした。",
+            ),
+            next: ASK_AGAIN,
+          },
+          late: {
+            reason: say(
+              "답이 늦어져 올리지 않았습니다.",
+              "The answer came too late, so I didn't post it.",
+              "回答が遅れたため、投稿しませんでした。",
+            ),
+            next: ASK_AGAIN,
+          },
+          // The answer kept copying a post a search found.
+          copied: {
+            reason: say(
+              "찾은 글을 그대로 옮기지 않고는 답을 쓰지 못했습니다.",
+              "I couldn't write an answer without copying the posts I found.",
+              "見つけた投稿をそのまま写さずに回答を書けませんでした。",
+            ),
+            next: say(
+              "원래 글은 Slack 검색에서 확인해 주세요.",
+              "Look the original posts up with Slack search.",
+              "元の投稿はSlackの検索で確認してください。",
+            ),
+          },
+        },
       },
     },
   }),

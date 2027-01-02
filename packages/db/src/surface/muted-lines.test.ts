@@ -164,6 +164,7 @@ test("a late line goes to a thread, and none to a muted one", async () => {
 
 test.each<[MentionTurnLine, keyof typeof ko]>([
   ["failed", "mentionFailed"],
+  ["cut_off", "mentionCutOff"],
   ["too_large", "mentionTooLarge"],
   ["expired", "mentionExpiredShort"],
   ["unfinished", "mentionUnfinished"],

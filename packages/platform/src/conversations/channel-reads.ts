@@ -4,7 +4,7 @@ import {
   type ConversationChannelRead,
   type ConversationReadToolRefusal,
   type ConversationTurnId,
-  type UserLocale,
+  slackLineWords,
 } from "@werft-ai/contracts";
 import { resolvedTimeZone, zonedTimeText } from "../routines/index.ts";
 import type {
@@ -37,13 +37,6 @@ const CHANNEL_ID = /^(?:<#)?([CG][A-Z0-9]{2,40})(?:\|[^>]*)?>?$/;
 // A post's ts is the moment it was written, in seconds.
 const timeOf = (ts: string) => new Date(Number(ts) * 1000);
 const tsOf = (at: Date) => (at.getTime() / 1000).toFixed(6);
-
-/** Said in place of an answer that kept copying a post a search found. */
-const SEARCH_COPIED: Record<UserLocale, string> = {
-  ko: "찾은 글을 그대로 옮기지 않고는 답을 쓰지 못했습니다. 원래 글은 Slack 검색에서 봐 주세요.",
-  en: "I could not write an answer without copying the posts I found. Please look the original posts up with Slack search.",
-  ja: "見つけた投稿をそのまま写さずに回答を書くことができませんでした。元の投稿はSlackの検索でご確認ください。",
-};
 
 type ChannelReadOutcome =
   | { outcome: "read"; text: string }
@@ -261,8 +254,11 @@ export function createChannelReads(deps: {
 
     localeOf: (turnId: ConversationTurnId) => deps.store.localeOf(turnId),
 
+    /** Said in place of an answer that kept copying a post a search found. */
     searchCopied: async (turnId: ConversationTurnId) =>
-      SEARCH_COPIED[await deps.store.localeOf(turnId)],
+      slackLineWords("answer.withheld", "copied")[
+        await deps.store.localeOf(turnId)
+      ],
 
     async call(
       turn: ConversationToolTurn,

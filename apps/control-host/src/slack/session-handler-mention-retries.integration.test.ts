@@ -1229,7 +1229,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         answerLine("partly said"),
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
@@ -1253,7 +1253,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
@@ -1527,7 +1527,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
     });
 

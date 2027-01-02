@@ -586,7 +586,9 @@ describe("a press of [View the exchange]", () => {
     expect(h.views.at(-1)).toContain(
       slackLineText("en", "handoff.notHere", {}),
     );
-    expect(h.views.at(-1)).not.toContain(words.unavailable);
+    expect(h.views.at(-1)).not.toContain(
+      slackLineText("en", "handoff.unavailable", {}),
+    );
     expect(h.handled).toEqual(["handoff_view:not_here"]);
   });
 
@@ -595,7 +597,9 @@ describe("a press of [View the exchange]", () => {
     async (answer) => {
       const h = harness(answer);
       await h.press();
-      expect(h.views.at(-1)).toContain(words.unavailable);
+      expect(h.views.at(-1)).toContain(
+        slackLineText("en", "handoff.unavailable", {}),
+      );
     },
   );
 

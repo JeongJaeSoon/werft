@@ -1,4 +1,8 @@
-import type { SlackNoticeVersion, UserLocale } from "@werft-ai/contracts";
+import {
+  type SlackNoticeVersion,
+  slackLineWords,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   SurfaceChannelNoticeTarget,
   SurfaceOutboxDue,
@@ -15,11 +19,7 @@ import {
  * it. It names no agent: the post goes out under the agent's own Slack name
  * and icon. The outbox escapes it, so it notifies no one.
  */
-const LINES: Readonly<Record<UserLocale, string>> = {
-  ko: "이 채널의 글을 에이전트가 짧게 읽고 판단합니다. 관여한 것만 남깁니다.",
-  en: "The agent briefly reads what is posted in this channel to decide what to do. It keeps only what it took part in.",
-  ja: "このチャンネルの投稿をエージェントが短時間読んで判断します。関わったものだけを残します。",
-};
+const LINES = slackLineWords("channel.reads");
 
 /** The line under an introduction, in the introduction's own language. */
 export const slackChannelNoticeLine = (locale: UserLocale): string =>

@@ -23,6 +23,13 @@ const notOpened = (reason: NoticeText, next = IN_THIS_THREAD) => ({
 });
 
 /** A channel, the threads in it, and the code channel a task moves to. */
+/** The heading of the card that tells it. */
+const PUBLISHED = say(
+  "새 에이전트가 게시됐습니다: {name}",
+  "A new agent is published: {name}",
+  "新しいエージェントを公開しました: {name}",
+);
+
 export const CHANNEL_LINES = {
   "call.routed": anchor({
     on: "call.routed",
@@ -547,16 +554,24 @@ export const CHANNEL_LINES = {
     emptied: "published",
     says: {
       "published.team": {
-        what: say(
-          "새 에이전트 '{name}'이(가) 게시됐습니다.",
-          "A new agent, '{name}', was published.",
-          "新しいエージェント「{name}」が公開されました。",
-        ),
-        where: say(
-          "채널에서 {bot}을(를) 멘션하면 스레드에서 답합니다.",
-          "Mention {bot} in a channel and it answers in a thread.",
-          "チャンネルで{bot}をメンションすると、スレッドで答えます。",
-        ),
+        of: {
+          mention: {
+            what: PUBLISHED,
+            where: say(
+              "채널에서 멘션하면(@{name}) 스레드에서 답합니다.",
+              "Mention it in a channel (@{name}) and it answers in a thread.",
+              "チャンネルでメンションすると（@{name}）、スレッドで答えます。",
+            ),
+          },
+          emoji: {
+            what: PUBLISHED,
+            where: say(
+              "채널에서 멘션하거나(@{name}) 글에 🤖를 붙이면 스레드에서 답합니다.",
+              "Mention it in a channel (@{name}) or put 🤖 on a message and it answers in a thread.",
+              "チャンネルでメンションするか（@{name}）、投稿に🤖を付けると、スレッドで答えます。",
+            ),
+          },
+        },
       },
     },
   }),

@@ -26,6 +26,7 @@ export {
   type SlackStandingRule,
   type SlackWordedName,
   slackLineLink,
+  slackLineSentences,
   slackLineText,
   slackLineWords,
   slackNoticeMayFallToThread,

@@ -353,7 +353,7 @@ describe("[보안] a conversation turn searching the public channels", () => {
   test("what stands in for an answer that kept copying is in the thread's language", async () => {
     const s = setup();
     expect(await s.reads.searchCopied(s.turn.turnId)).toBe(
-      "찾은 글을 그대로 옮기지 않고는 답을 쓰지 못했습니다. 원래 글은 Slack 검색에서 봐 주세요.",
+      "찾은 글을 그대로 옮기지 않고는 답을 쓰지 못했습니다. 원래 글은 Slack 검색에서 확인해 주세요.",
     );
   });
 

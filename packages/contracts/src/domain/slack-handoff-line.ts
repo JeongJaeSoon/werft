@@ -60,7 +60,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       notReader: string;
       answerStays: string;
       unlinked: string;
-      unavailable: string;
     }
   >
 > = {
@@ -111,7 +110,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "{agent}의 세션을 볼 수 있는 사람만 볼 수 있습니다.",
     answerStays: "스레드에 올라온 답은 그대로 볼 수 있습니다.",
     unlinked: "Slack 계정을 Werft에 연결하면 볼 수 있습니다.",
-    unavailable: "지금은 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
   },
   en: {
     failure: {
@@ -160,7 +158,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "Only people who can see the session of {agent} can see this.",
     answerStays: "You can still read the answer posted in the thread.",
     unlinked: "Connect your Slack account to Werft to see this.",
-    unavailable: "Could not load this now. Try again in a moment.",
   },
   ja: {
     failure: {
@@ -209,8 +206,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "{agent} のセッションを見られる人だけが見られます。",
     answerStays: "スレッドに投稿された回答は、そのまま見られます。",
     unlinked: "Slack アカウントを Werft に連携すると見られます。",
-    unavailable:
-      "今は読み込めませんでした。しばらくしてからもう一度押してください。",
   },
 };
 

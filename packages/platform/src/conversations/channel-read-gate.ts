@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AnswerChannelsRead,
-  AuthorizationSubject,
-  ChannelReadRefusal,
-  ConversationTurnId,
-  SlackChannelSharing,
-  UserLocale,
+import {
+  type AnswerChannelsRead,
+  type AuthorizationSubject,
+  type ChannelReadRefusal,
+  type ConversationTurnId,
+  type SlackChannelSharing,
+  slackLineText,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
@@ -31,28 +32,14 @@ export const CHANNEL_READ_WITHHELD_REASON = "channel_read_withheld";
 export const SEARCH_ANSWER_WITHIN_MS = 10 * 60_000;
 
 /** What is kept and said in place of an answer that does not go out. */
-const NOT_POSTED: Record<
-  ChannelReadWithheld,
-  { reason: string; text: Record<UserLocale, string> }
-> = {
+const NOT_POSTED = {
   // The answer may no longer tell of the channels it was made from.
-  withheld: {
-    reason: CHANNEL_READ_WITHHELD_REASON,
-    text: {
-      ko: "다른 대화에서 읽은 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
-      en: "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.",
-      ja: "ほかの会話で読んだ内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
-    },
-  },
-  answer_late: {
-    reason: "channel_search_answer_late",
-    text: {
-      ko: "답이 늦어져 보내지 않았습니다. 다시 불러 주세요.",
-      en: "This answer was delayed, so I did not send it. Please ask again.",
-      ja: "回答が遅れたため、送信しませんでした。もう一度呼び出してください。",
-    },
-  },
-};
+  withheld: { reason: CHANNEL_READ_WITHHELD_REASON, of: "unconfirmed" },
+  answer_late: { reason: "channel_search_answer_late", of: "late" },
+} as const satisfies Record<
+  ChannelReadWithheld,
+  { reason: string; of: string }
+>;
 
 /** Who reads a channel, and what Slack says of one the agent is not in. */
 export interface ChannelReadAudience {
@@ -493,8 +480,9 @@ export function createChannelReadGate(deps: {
       } else if ((await judgeAgain(turnId, read)).open) return null;
       else why = "withheld";
       const locale = await deps.store.localeOf(turnId);
-      const { reason, text } = NOT_POSTED[why];
-      const said = { text: text[locale], reason };
+      const { reason, of } = NOT_POSTED[why];
+      const text = slackLineText(locale, "answer.withheld", {}, of);
+      const said = { text, reason };
       await deps.store.withhold(turnId, why, said);
       return { ...said, locale };
     },
