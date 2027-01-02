@@ -29,6 +29,7 @@ export {
   slackLineText,
   slackLineWords,
   slackNoticeMayFallToThread,
+  slackNoticeOpensSession,
   slackNoticeShown,
   slackNoticeUntil,
 } from "../notices/slack-lines.ts";

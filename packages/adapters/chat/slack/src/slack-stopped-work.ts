@@ -4,6 +4,7 @@ import {
   type SessionDetail,
   type SlackNotice,
   type SlackNoticeMessage,
+  slackNoticeOpensSession,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -22,6 +23,7 @@ import type {
   SlackNoticeRecord,
   SlackNoticeSink,
 } from "./slack-notice-sink.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 
 /** At most this many posts are read for the replies a stop left unheard. */
@@ -307,6 +309,25 @@ export async function noticeToReader(
     : notice;
 }
 
+/** A notice's link to the session; none with no console, which `""` is. */
+export function sessionLink(connectUrl: string, sessionId: string) {
+  const origin = connectUrl === "" ? null : new URL(connectUrl).origin;
+  const link_url = sessionUrl(origin, sessionId);
+  return link_url === undefined ? {} : { link_url };
+}
+
+/** With its session's link where the line asks for what is done there; the
+ * row of a line to one person names no session to link. */
+export const withSessionLink = (
+  connectUrl: string,
+  sessionId: string,
+  notice: SlackNotice,
+): SlackNotice => ({
+  ...notice,
+  ...(slackNoticeOpensSession(notice.message) &&
+    sessionLink(connectUrl, sessionId)),
+});
+
 /**
  * A stop that left the session open; `othersWait`: it goes on by itself.
  * `turnAlone`: it may, as only the running turn was theirs to stop.
@@ -455,6 +476,7 @@ export async function tellKept(
   deps: {
     boundReplies: Pick<BoundReplyStore, "waitsForPerson">;
     notices: Pick<SlackNoticeSink, "record">;
+    connectUrl: string;
   },
   here: Omit<
     SlackNoticeRecord,
@@ -471,7 +493,9 @@ export async function tellKept(
     await deps.notices.record({
       ...here,
       ...stoppedWorkLocale(stopped),
-      notice: { message: kept.message },
+      notice: withSessionLink(deps.connectUrl, post.sessionId, {
+        message: kept.message,
+      }),
       slackUserId,
       reason: "work_stopped",
       onceKey: kept.onceKey,

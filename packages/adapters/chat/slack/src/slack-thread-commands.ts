@@ -43,11 +43,11 @@ import type {
   SlackNoticeSink,
   SlackThreadNoticeRecord,
 } from "./slack-notice-sink.ts";
-import { sessionUrl } from "./slack-outbox-render.ts";
 import { withoutFileNames } from "./slack-post-files.ts";
 import {
   closedNotice,
   noticeToReader,
+  sessionLink,
   stoppedWorkNotice,
 } from "./slack-stopped-work.ts";
 
@@ -321,13 +321,6 @@ async function statusOf(
     },
     ...rest,
   ];
-}
-
-/** A notice's link to the session; none with no console, which `""` is. */
-function sessionLink(connectUrl: string, sessionId: string) {
-  const origin = connectUrl === "" ? null : new URL(connectUrl).origin;
-  const link_url = sessionUrl(origin, sessionId);
-  return link_url === undefined ? {} : { link_url };
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };

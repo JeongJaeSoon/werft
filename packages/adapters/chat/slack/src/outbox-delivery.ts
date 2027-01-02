@@ -6,6 +6,7 @@ import {
   SLACK_USER_CHANNEL_CODE,
   type SlackSaid,
   slackLineText,
+  slackNoticeOpensSession,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -734,9 +735,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
 
     // A card's text is its own, escaped and linked already.
-    // A model notice links the session, where the fix is made; an approval
-    // wait links it too, where the request is answered, and so does an agent
-    // owner's line, where the level it ran at is told.
+    // A model notice links the session, where the fix is made; so does a line
+    // that asks for what is done there. An approval wait links it too, where
+    // the request is answered, and an agent owner's line, where the level it
+    // ran at is told.
     const linkedSession =
       claim.kind === "agent_admin_dm"
         ? (claim.body.session_id ?? null)
@@ -745,7 +747,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
         claim.kind === "agent_admin_dm" ||
-        claim.body.opens_session === true ||
+        (claim.body.tells !== undefined &&
+          slackNoticeOpensSession(claim.body.tells)) ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)

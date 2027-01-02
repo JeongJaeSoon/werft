@@ -149,7 +149,6 @@ async function enqueueOutsideStopNotice(
           text: inDm ? withName : text,
           ...(withName !== undefined && !inDm ? { for_members: withName } : {}),
           locale,
-          ...(stop.kind === "pause_blocked" && { opens_session: true }),
         },
       }),
       channelId: link.channelId,

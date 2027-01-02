@@ -135,6 +135,7 @@ import {
   stoppedWorkNotice,
   tellKept,
   withHeldReplies,
+  withSessionLink,
 } from "./slack-stopped-work.ts";
 import {
   claimThread,
@@ -1560,7 +1561,11 @@ export function createSlackSessionHandler(
       if (handling !== "tell_thread") {
         await deps.notices.record({
           ...line,
-          notice: await noticeToReader(deps, caller, sessionId, line.notice),
+          notice: withSessionLink(
+            deps.connectUrl,
+            sessionId,
+            await noticeToReader(deps, caller, sessionId, line.notice),
+          ),
           slackUserId: event.user,
           reason: "work_stopped",
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stopped_work:${event.ts}`,

@@ -198,24 +198,33 @@ describe("an approval wait's direct message", () => {
   }
 });
 
-test("a thread's line links its session only where the line asks for it", async () => {
-  const sessionId = crypto.randomUUID();
-  const url = `https://console.example/sessions/${sessionId}`;
-  for (const opens of [true, false]) {
+test.each([
+  ["workPaused", true],
+  ["workPausedAwaitingInput", true],
+  ["workPausedEmergencyStop", true],
+  ["outsidePaused", true],
+  ["outsidePausedBy", true],
+  ["outsidePauseBlocked", true],
+  // Gone on with by a press or a reply, in Slack.
+  ["workPausedHeavyTokenUse", false],
+  ["workStopped", false],
+  ["outsidePauseFailed", false],
+] as const)(
+  "a thread's line links its session where it is gone on with there: %s",
+  async (tells, links) => {
+    const sessionId = crypto.randomUUID();
+    const url = `https://console.example/sessions/${sessionId}`;
     await deliver(
       {
         ...rowOf("failure_notice", "C0PUBLIC"),
         sessionId,
-        body: {
-          text: "Look on the web.",
-          ...(opens ? { opens_session: true as const } : {}),
-        },
+        body: { tells, text: "Where it stands." },
       },
       "https://console.example",
     );
-    expect(fakeSlack.messages[0]?.text.includes(url)).toBe(opens);
-  }
-});
+    expect(fakeSlack.messages[0]?.text.includes(url)).toBe(links);
+  },
+);
 
 // The row has no session of its own (an image from before the kind would
 // close it); the link to the session it tells of is in its body.

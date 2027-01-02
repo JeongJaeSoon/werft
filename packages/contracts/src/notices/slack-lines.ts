@@ -117,6 +117,8 @@ type Entry = SlackNoticeShown & {
   emptied: Emptied;
   /** The thread may read it where Slack does not show it to its person. */
   falls: boolean;
+  /** What it asks is done in its session on the web. */
+  opensSession: boolean;
   said: LineSaid | { of: Readonly<Record<string, LineSaid>> } | null;
 };
 
@@ -140,6 +142,7 @@ type OneSaid = {
   everyone?: string;
   until?: Until;
   link?: NoticeText;
+  act?: unknown;
 };
 type Named = { of: Readonly<Record<string, LineSaid>>; until?: Until };
 
@@ -186,6 +189,10 @@ function entryOf(
     until,
     emptied: own.emptied ?? ("emptied" in line ? line.emptied : "gone"),
     falls: to === "everyone" || ("unseen" in line && line.unseen === "thread"),
+    opensSession:
+      !became &&
+      line.on.startsWith("session.") &&
+      (own.act ?? ("act" in line ? line.act : undefined)) === "open",
     said: words,
   };
 }
@@ -219,6 +226,7 @@ function entries(): Map<string, Entry> {
           until,
           emptied: said.emptied,
           falls: false,
+          opensSession: false,
           said: null,
         });
       }
@@ -247,6 +255,7 @@ function entries(): Map<string, Entry> {
       until: "until" in old ? old.until : null,
       emptied: old.emptied,
       falls: to === "everyone",
+      opensSession: false,
       said: null,
     });
   }
@@ -286,6 +295,10 @@ export const slackNoticeLeft = (name: SlackNoticeName): Emptied =>
 /** Whether the thread may read it where Slack does not show it to its person. */
 export const slackNoticeMayFallToThread = (name: SlackNoticeName): boolean =>
   entryNamed(name).falls;
+
+/** Whether its post ends in the link to its session. */
+export const slackNoticeOpensSession = (name: SlackNoticeName): boolean =>
+  entryNamed(name).opensSession;
 
 /** A name that has words here; those of a letter are in `NOTICES`. */
 export type SlackWordedName = keyof Words & string;

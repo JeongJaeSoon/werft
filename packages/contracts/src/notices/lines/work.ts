@@ -556,7 +556,6 @@ export const WORK_LINES = {
         effect: RESUME_ON_WEB,
       },
       workPausedAwaitingInput: {
-        act: "request",
         decide: say(
           "답을 기다리다 일시 정지됐습니다.",
           "This task paused while waiting for an answer.",
