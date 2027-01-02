@@ -115,7 +115,7 @@ export function createConversationHandoffTools(deps: {
       },
       facts: {
         handed: false,
-        assistant: handing.assistant,
+        assistantTalk: handing.assistant,
         begunByPerson: handing.begunByPerson,
         personLinked: handing.personLinked,
         wokenBy: handing.wokenBy,

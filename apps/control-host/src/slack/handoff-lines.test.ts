@@ -15,23 +15,27 @@ import {
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
-import { idOf } from "@werft-ai/db/testing/people";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
+  type Caller,
   callerFor,
   createSessionShareService,
+  HAND_OFF_TOOL,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import {
   authOfTurn,
+  callTool,
   endLastTurn,
   handIn,
   hidingBy,
+  joinTeamOf,
   makeReceiverPrivate,
   receiverSessionOf,
   runLastTurn,
@@ -63,7 +67,13 @@ type Task = {
   details?: unknown;
   sources?: { url: string }[];
 };
-type Post = { edits: string | null; text: string; blocks: unknown[] };
+type Post = {
+  edits: string | null;
+  text: string;
+  blocks: unknown[];
+  /** Who it goes out as: the agent, and the title of its work. */
+  as: (string | null)[];
+};
 
 const REQUEST = "Add up the third quarter's sales.";
 const TITLE = "The third quarter";
@@ -132,6 +142,10 @@ async function pass(outcome?: "uncertain" | "failed"): Promise<Post[]> {
       edits,
       text: row.body.text,
       blocks: (row.body.blocks ?? []) as unknown[],
+      as:
+        began === true || began === undefined
+          ? []
+          : [began.agentName, began.taskTitle],
     };
     if (outcome !== undefined) {
       unsure.push(post);
@@ -603,6 +617,137 @@ describe("the line of handed-on work", () => {
         store: schema.createPostgresSessionShareStore(w.db),
       }).setShare(asker, sessionId, { scope: "private" });
       expect(cards(await soon())).toEqual([]);
+    });
+  });
+
+  describe("[보안] work the assistant hands on", () => {
+    /** The world's agent is the assistant, in its person's DM. */
+    async function assistantNow() {
+      await dmNow();
+      await sql("SET session_replication_role = replica");
+      await sql(
+        `UPDATE agents SET kind = 'assistant', github_enabled = false,
+           packages_enabled = false, docker_policy = 'blocked' WHERE id = $1`,
+        w.world.agentId,
+      );
+      await sql("SET session_replication_role = DEFAULT");
+      await sql("UPDATE agents SET name = 'Deployer' WHERE id = $1", receiver);
+    }
+
+    async function handed() {
+      await assistantNow();
+      const { asker, sessionId } = await sessionIn(DM);
+      await sql(
+        `UPDATE turns SET requester_auth = jsonb_build_object(
+           'method', 'web_session', 'web_session_id', $2::text)
+         WHERE session_id = $1`,
+        sessionId,
+        randomUUID(),
+      );
+      // It worked with the person's own account, as it always does.
+      await w.db.insert(schema.receipts).values({
+        id: randomUUID(),
+        ownerId: w.world.workspaceId,
+        operation: "call_mcp",
+        targetRef: { session_id: sessionId },
+        result: {
+          tool: "list_issues",
+          connection_owner: "user",
+          connection_user_id: w.person.userId,
+        },
+      });
+      const answer = await callTool(w.db, h, sessionId, HAND_OFF_TOOL, {
+        agent_id: receiver,
+        title: TITLE,
+        request: REQUEST,
+      });
+      expect(answer).toMatchObject({ isError: false });
+      await h.apiPass();
+      const [made] = await h.given();
+      if (made === undefined) throw new Error("nothing was handed on");
+      return {
+        asker,
+        sessionId,
+        id: made.id,
+        work: await receiverSessionOf(w.db, made.id),
+      };
+    }
+
+    test("starts at once, in a session its person alone sees and nobody can share", async () => {
+      const { asker, work } = await handed();
+      const sees = (who: Caller) =>
+        h.sessions.getSession(who, work).then(
+          () => "seen",
+          ({ code }: { code: string }) => code,
+        );
+      expect(await sees(asker)).toBe("seen");
+      const { workspaceId } = w.world;
+      const owner = await person(w.db, workspaceId, "owner");
+      const keeper = await person(w.db, workspaceId, "member");
+      await joinTeamOf(w.db, { workspaceId }, receiver, keeper);
+      for (const other of [
+        owner,
+        keeper,
+        await person(w.db, workspaceId, "member"),
+      ]) {
+        expect(await sees(other)).toBe("NOT_FOUND");
+      }
+      const share = createSessionShareService({
+        authorization: databasePolicy(w.db),
+        store: schema.createPostgresSessionShareStore(w.db),
+      });
+      await expect(
+        share.setShare(asker, work, { scope: "workspace" }),
+      ).rejects.toThrow("open a new session to go on with the team");
+    });
+
+    test("asks its person in their thread with the assistant, as the agent that does it, and nowhere else", async () => {
+      const { asker, work } = await handed();
+      await posted();
+      const wait = await approvalWait(w.db, work);
+      const asks = (await soon()).filter((post) =>
+        holds(post, "the-old-report"),
+      );
+      expect(asks.map((post) => post.as)).toEqual([["Deployer", TITLE]]);
+      const { rows } = await sql(
+        `SELECT DISTINCT channel_id, thread_ts FROM slack_outbox
+         WHERE session_id = $1`,
+        work,
+      );
+      expect(rows).toEqual([{ channel_id: DM, thread_ts: "77.1" }]);
+      await wait.answer(asker, "allow");
+      expect(
+        (await soon()).filter((post) => holds(post, "the-old-report")),
+      ).toEqual([]);
+    });
+
+    test("comes back to the session it was handed from alone", async () => {
+      const { id, sessionId, work } = await handed();
+      await endLastTurn(w.db, sessionId, "completed", { result: "Asked." });
+      await finished(id);
+      const told = async (session: string) =>
+        (
+          await sql<{ message: string }>(
+            "SELECT message FROM turns WHERE session_id = $1 ORDER BY sequence",
+            session,
+          )
+        ).rows.map(({ message }) => message);
+      const [, back, ...more] = await told(sessionId);
+      expect(back).toContain(RESULT);
+      expect(more).toEqual([]);
+      expect(await told(work)).toHaveLength(1);
+    });
+
+    test("is handed on in a task, and not by a turn of their conversation", async () => {
+      const thread = await w.newThread();
+      await assistantNow();
+      const { turnId } = await w.askedTurn(thread.topicId);
+      await h.within(turnId, async (held) => {
+        const refused = await h.handOff(held, receiver);
+        expect(refused).toMatchObject({ isError: true });
+        expect(refused.text).toContain("spawn_task");
+      });
+      expect(await h.given()).toEqual([]);
     });
   });
 

@@ -16,6 +16,7 @@ import {
 } from "../schema.ts";
 import {
   allowGiverOf,
+  isAssistantSession,
   ownAccountOf,
   spendCallApproval,
 } from "../sessions/index.ts";
@@ -146,6 +147,7 @@ export function createHandoffConfirmationStore(
     },
 
     async mayAsk(sessionId) {
+      if (await isAssistantSession(db, sessionId)) return false;
       const own = await ownAccountOf(db, sessionId);
       if (own === null) return false;
       // One disconnected since was used all the same.
@@ -153,6 +155,8 @@ export function createHandoffConfirmationStore(
     },
 
     async awaiting(sessionId, to) {
+      // What it hands on is done where only its person looks, on their accounts.
+      if (await isAssistantSession(db, sessionId)) return [];
       const users = await usersOf(sessionId);
       if (users.length === 0) return [];
       const written = await writtenTo(db, sessionId, to);

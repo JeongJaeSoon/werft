@@ -142,7 +142,7 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "thread_files",
     ],
     writes: [
-      // Refused to it, as below.
+      // To an agent at work where only the person looks, as `hand_off_work`.
       "answer_handoff",
       // The person's own, as the two below that end the same.
       "draft_routine",
@@ -340,15 +340,4 @@ test("[보안] the assistant finds the work its person asked of it, and no one e
   expect(await found()).toEqual([]);
   const own = await theirs(assistant.dm);
   expect(await found()).toEqual([own]);
-});
-
-test("[보안] the assistant hands no work on with them", async () => {
-  for (const each of [assistant, agent]) await running(each);
-  const handed = (of: NotesWorker) =>
-    ask(of, "tools/call", {
-      name: "hand_off_work",
-      arguments: { agent_id: randomUUID(), title: "Look", request: "Look." },
-    }).then((result) => JSON.stringify(result));
-  expect(await handed(assistant)).toContain("you hand no work to other agents");
-  expect(await handed(agent)).not.toContain("you hand no work");
 });

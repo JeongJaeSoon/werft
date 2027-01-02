@@ -184,7 +184,6 @@ export const createHandoffCallStore = (
         session: getTableColumns(sessions),
         workspaceId: agents.workspaceId,
         agentId: agents.id,
-        agentKind: agents.kind,
       })
       .from(turns)
       .innerJoin(sessions, eq(sessions.id, turns.sessionId))
@@ -222,7 +221,7 @@ export const createHandoffCallStore = (
       facts: {
         ...begun,
         handed: session.handedByAgentId !== null,
-        assistant: row.agentKind === "assistant",
+        assistantTalk: false,
         // A web 1:1 conversation is no session, and what a session read may
         // go into work that only those who see the session see.
         place: "other",

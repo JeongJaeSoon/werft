@@ -39,8 +39,8 @@ export function handoffMoveAllowed(
 export type HandingTurn = {
   /** Its session does work another agent handed it. */
   handed: boolean;
-  /** Its agent is the workspace's assistant. */
-  assistant: boolean;
+  /** It is a conversation's turn of the assistant, which hands on in a task. */
+  assistantTalk: boolean;
   /** Whether a person's word began the work, however the turn was woken. */
   begunByPerson: boolean;
   /** Whether that person is known by an account of theirs here. */
@@ -58,7 +58,7 @@ export type HandingTurn = {
  * may do is not judged here: that is the policy's, at every handoff.
  */
 export function handOffRefusal(turn: HandingTurn): HandOffRefusal | null {
-  if (turn.assistant) return "assistant";
+  if (turn.assistantTalk) return "assistant";
   if (turn.handed) return "handed_work";
   if (!turn.begunByPerson) return "not_asked_by_person";
   if (turn.wokenBy === "other") return "not_a_person_turn";

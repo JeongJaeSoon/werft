@@ -355,7 +355,7 @@ test("[보안] a session of the assistant is read with its person's own key, and
 });
 
 describe("the assistant and other agents", () => {
-  test("a turn of the assistant hands no work on, and an agent's may", async () => {
+  test("a turn of a conversation with the assistant is told from an agent's", async () => {
     const turnOf = async (of: typeof world) => {
       const { turnId } = await (await of.person()).writeOnWeb("ask them");
       return createPostgresConversationHandingStore(db).handingTurn(turnId);

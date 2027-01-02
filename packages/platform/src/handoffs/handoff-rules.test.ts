@@ -22,7 +22,7 @@ import {
 
 const allowed: HandingTurn = {
   handed: false,
-  assistant: false,
+  assistantTalk: false,
   begunByPerson: true,
   personLinked: true,
   wokenBy: "person",
@@ -38,7 +38,7 @@ describe("handOffRefusal", () => {
   });
 
   test.each([
-    ["assistant", { assistant: true }],
+    ["assistant", { assistantTalk: true }],
     ["handed_work", { handed: true }],
     ["not_asked_by_person", { begunByPerson: false }],
     ["not_asked_by_person", { begunByPerson: false, wokenBy: "handoff" }],

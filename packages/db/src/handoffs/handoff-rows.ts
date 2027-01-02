@@ -50,12 +50,15 @@ export const isPiece = (
 
 /**
  * SQL: the session in whose thread `session` asks a person something: itself,
- * or the one it is a piece of (`isPiece`), which has no thread of its own.
+ * or the one it is a piece of (`isPiece`) or that the assistant handed it
+ * from. Neither has a thread of its own.
  */
 export const asksInThreadOf = (session: SQL) => sql<string>`coalesce((
-  SELECT piece.giver_session_id FROM agent_handoffs piece
-  WHERE piece.receiver_session_id = ${session}
-    AND piece.giver_agent_id = piece.receiver_agent_id), ${session})`;
+  SELECT handed.giver_session_id FROM agent_handoffs handed
+  JOIN agents giver ON giver.id = handed.giver_agent_id
+  WHERE handed.receiver_session_id = ${session}
+    AND (giver.id = handed.receiver_agent_id OR giver.kind = 'assistant')
+  ), ${session})`;
 
 type HandoffKey =
   | { id: HandoffId }

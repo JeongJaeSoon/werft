@@ -666,9 +666,9 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
 
   // The assistant's own tools: the web, and one person's routines.
-  ASSISTANT_HANDS_NOTHING: asksRequester(
+  ASSISTANT_HANDS_IN_TASK: fixable(
     "werft_rule",
-    "Nothing was handed on: you hand no work to other agents. The person can ask that agent themselves, once told which one to ask and what to ask it.",
+    "Nothing was handed on yet: you hand work to other agents in a task, not in this conversation. Start one with spawn_task, whose goal says which agent is handed what. What that agent asks or answers comes to this thread.",
   ),
   PAGE_ADDRESS_NOT_ONE: fixable(
     "invalid_request",

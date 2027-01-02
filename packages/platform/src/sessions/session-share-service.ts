@@ -208,7 +208,7 @@ export function createSessionShareService(deps: {
         case "handed_fixed":
           throw new SessionServiceError(
             "REVISION_CONFLICT",
-            "Handed work is seen by those who see where it was handed from; change that session's share instead",
+            "Handed work is seen by those who see where it was handed from; change that session's share instead, or open a new session to go on with the team",
             undefined,
             { reason_code: "handed_work" },
           );

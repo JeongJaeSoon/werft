@@ -50,7 +50,8 @@ export const aiLabelOf = (alias: "o" | "st") => {
 };
 
 /**
- * Who an outbox row goes out as, beside its agent `a`. A task is a session
+ * Who an outbox row goes out as: the agent whose session it is of, which asks
+ * in the assistant's thread too, or its own agent `a`. A task is a session
  * with a Slack link: the row's own, or, for a row sent outside its thread (a
  * direct message), an open one. Its title as a reader is served it: none once
  * Slack deleted what it came from.
@@ -59,7 +60,10 @@ export const postedAsOf = (row: {
   sessionId: string | null;
   sessionLinkId: string | null;
 }) => sql`json_build_object(
-  'agentName', a.name,
+  'agentName', coalesce((SELECT worker.name FROM sessions w
+    JOIN agent_releases wr ON wr.id = w.agent_release_id
+    JOIN agents worker ON worker.id = wr.agent_id
+    WHERE w.id = ${row.sessionId}::uuid), a.name),
   'taskTitle', (
     SELECT ${servedTitle("s", "posted")} ${fromSessions("s")}
     WHERE s.id = ${row.sessionId}::uuid AND (

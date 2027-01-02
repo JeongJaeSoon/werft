@@ -67,7 +67,6 @@ import {
   postSubject,
   unmirroredWebInputs,
 } from "../conversations/index.ts";
-import { asksInThreadOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { lookAroundRowKept } from "../routines/index.ts";
 import {
@@ -173,6 +172,7 @@ import {
 import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
+  asksThrough,
   completedPassed,
   completedWaits,
   endsProgressMessage,
@@ -1666,10 +1666,7 @@ export function createPostgresSlackOutboxStore(
           eq(joinedAttempts.id, joinedRequests.attemptId),
         )
         .innerJoin(joinedTurns.table, eq(joinedTurns.id, joinedRequests.turnId))
-        .innerJoin(
-          sessionLinks,
-          eq(sessionLinks.sessionId, asksInThreadOf(joinedSessions.id)),
-        )
+        .innerJoin(sessionLinks, asksThrough(joinedSessions.id))
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, sessionLinks.installationId),
@@ -1813,15 +1810,10 @@ export function createPostgresSlackOutboxStore(
           threadId: l.threadId,
         })
         .from(t)
-        .innerJoin(
-          l,
-          and(
-            eq(l.id, t.sessionLinkId),
-            eq(l.sessionId, asksInThreadOf(sql`${t.sessionId}`)),
-          ),
-        )
+        .innerJoin(l, eq(l.id, t.sessionLinkId))
         .where(
           and(
+            asksThrough(sql`${t.sessionId}`),
             eq(t.sessionId, sessionId.toLowerCase()),
             eq(t.kind, kind),
             eq(t.channelId, channelId),

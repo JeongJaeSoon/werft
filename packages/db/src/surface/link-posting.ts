@@ -10,6 +10,7 @@ import {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { openedByTurn } from "../conversations/index.ts";
+import { asksInThreadOf } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
@@ -195,6 +196,10 @@ export const owesInstruction = (
   )
 )`;
 };
+
+/** Whether the `session_links` row is the thread `session` asks a person in. */
+export const asksThrough = (session: SQL) =>
+  eq(sessionLinks.sessionId, asksInThreadOf(session));
 
 /** Whether approval cards and questions go to the link's thread. */
 export const postsPrompts = (link: SQL) => sql`${link}.post_prompts`;

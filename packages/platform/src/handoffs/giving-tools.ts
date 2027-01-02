@@ -172,7 +172,7 @@ const REFUSED = {
   account_not_linked: "ACCOUNT_NOT_LINKED",
   not_a_person_turn: "STARTED_BY_A_WAIT",
   handed_work: "HANDED_WORK",
-  assistant: "ASSISTANT_HANDS_NOTHING",
+  assistant: "ASSISTANT_HANDS_IN_TASK",
   shared_channel: "SHARED_CHANNEL",
   web_conversation: "WEB_CONVERSATION",
   read_elsewhere: "READ_ELSEWHERE",
