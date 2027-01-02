@@ -441,10 +441,10 @@ async function run(base: string, shard: string, out: string) {
     async (test, how) => {
       const result = await runTest(test, how);
       runs++;
-      if (!how)
-        console.log(
-          `${Math.round(result.ms / 1000)}s ${test}${result.exit === 0 ? "" : " (not usable)"}`,
-        );
+      const { off, only } = how ?? {};
+      console.log(
+        `${Math.round(result.ms / 1000)}s ${test}: ${only ? `${only.length} tests` : "all"}, ${off ? `without ${off}, ${judge(result, off)}` : result.exit === 0 ? "as it is" : "not usable"}`,
+      );
       return result;
     },
     { ends: started + MINUTES * 60_000, workers: availableParallelism() },
