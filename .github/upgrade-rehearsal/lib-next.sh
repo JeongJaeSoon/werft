@@ -1,6 +1,6 @@
 # Checks of this release's own steps. Sourced at the end of lib.sh.
 
-served() { BUN_OPTIONS="--preload $W/.github/upgrade-rehearsal/serve-manifest.ts" "$@"; }
+served() { BUN_OPTIONS="--preload=$W/.github/upgrade-rehearsal/serve-manifest.ts" "$@"; }
 next() { PROJECT="$PROJECT" bun "$W/.github/upgrade-rehearsal/next.ts" "$@"; }
 
 GUIDE="${GUIDE:-$W/.github/upgrade-rehearsal/guide.mdx}"
