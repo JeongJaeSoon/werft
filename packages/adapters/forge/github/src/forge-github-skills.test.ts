@@ -244,7 +244,7 @@ describe("reading a public repository the installation does not cover", () => {
   });
   const otherApp = () => ({ appId: 101, apiBase: other.origin, privateKey });
 
-  test("finds it by name and by id with its owner's id, and reads its ref, files and branch", async () => {
+  test("finds it by name and by id with its owner's id, and reads its ref and files", async () => {
     const reader = createGitHubSkillReader();
     const open = await reader.repository(
       otherApp(),
@@ -279,9 +279,6 @@ describe("reading a public repository the installation does not cover", () => {
     expect(read.files.map((file) => [file.path, text(file.bytes)])).toEqual([
       ["SKILL.md", "---\nname: pdf\n---\nPDF.\n"],
     ]);
-    expect(await reader.isBranch(otherApp(), INSTALLATION, id, "main")).toBe(
-      true,
-    );
   });
 
   test("a private repository it does not cover is not there, by name or by id", async () => {
@@ -783,60 +780,183 @@ describe("reading a public repository the installation does not cover", () => {
   });
 });
 
-describe("whether a skill's ref is a branch, for auto-approve", () => {
-  let guarded: number;
-  let commit = "";
-  beforeAll(async () => {
-    await github.createRepository("acme", "guarded", {
-      "skills/review/SKILL.md": "---\nname: review\n---\nReview.\n",
-    });
-    commit = (await github.refs("acme", "guarded"))["refs/heads/main"] ?? "";
-    guarded =
-      (
-        await createGitHubSkillReader().repository(
-          app(),
-          INSTALLATION,
-          "acme",
-          "guarded",
-        )
-      )?.id ?? 0;
+describe("reading only what is public", () => {
+  const SKILL = "---\nname: pdf\n---\nPDF.\n";
+  const reader = createGitHubSkillReader({
+    publicOnly: true,
+    retryAfterBaseMs: 1,
   });
-  const isBranch = (ref: string) =>
-    createGitHubSkillReader({ retryAfterBaseMs: 1 }).isBranch(
-      app(),
-      INSTALLATION,
-      guarded,
-      ref,
+  let hub: FakeGitHub;
+  let open = { id: 0, commit: "", blob: "" };
+  let closed = { id: 0, commit: "", blob: "" };
+  const key = () => ({ appId: 101, apiBase: hub.origin, privateKey });
+  const made = async (owner: string, name: string, isPrivate: boolean) => {
+    const id = await hub.createRepository(
+      owner,
+      name,
+      { "skills/pdf/SKILL.md": SKILL },
+      { private: isPrivate },
     );
+    const commit = (await hub.refs(owner, name))["refs/heads/main"] ?? "";
+    const tree = await createGitHubSkillReader().tree(
+      key(),
+      INSTALLATION,
+      id,
+      commit,
+    );
+    const blob = tree?.entries.find((one) => one.type === "blob")?.sha ?? "";
+    return { id, commit, blob };
+  };
+  beforeAll(async () => {
+    hub = await startFakeGitHub({
+      appId: 101,
+      publicKey,
+      installedOn: ["acme/closed"],
+      permissions: { contents: "write", issues: "write", metadata: "read" },
+    });
+    open = await made("anthropics", "open", false);
+    closed = await made("acme", "closed", true);
+  });
+  afterAll(async () => {
+    await hub.stop();
+  });
+  /** What a read sent: each token's permissions, and the other requests. */
+  const sentBy = async <T>(read: () => Promise<T>) => {
+    const [tokens, requests] = [
+      hub.tokenRequests.length,
+      hub.apiRequests.length,
+    ];
+    const answer = await read().catch((error: unknown) => error);
+    return {
+      answer,
+      tokens: hub.tokenRequests
+        .slice(tokens)
+        .map(({ body }) => (body as { permissions?: unknown }).permissions),
+      paths: hub.apiRequests.slice(requests).map(({ path }) => path),
+    };
+  };
+  const reads = (of: typeof open) => ({
+    resolve: () => reader.resolve(key(), INSTALLATION, of.id, "main"),
+    tree: () => reader.tree(key(), INSTALLATION, of.id, of.commit),
+    read: () =>
+      reader.read(key(), INSTALLATION, of.id, of.commit, "skills/pdf"),
+    blobs: () => reader.blobs(key(), INSTALLATION, of.id, [of.blob]),
+  });
+  const blobPath = () => `/repositories/${open.id}/git/blobs/${open.blob}`;
 
-  test("a branch is, by its short or its full name, whatever rules it has", async () => {
-    expect(await isBranch("main")).toBe(true);
-    expect(await isBranch("refs/heads/main")).toBe(true);
+  test("a public repository reads with a token that may read metadata alone", async () => {
+    const found = await sentBy(() =>
+      reader.repository(key(), INSTALLATION, "anthropics", "open"),
+    );
+    expect(found.answer).toMatchObject({ id: open.id, public: true });
+    expect(found.tokens).toEqual([{ metadata: "read" }]);
+    const { resolve, tree, read, blobs } = reads(open);
+    for (const ask of [resolve, tree, read, blobs]) {
+      expect((await sentBy<unknown>(ask)).tokens).toEqual([
+        { metadata: "read" },
+      ]);
+    }
+    expect(await resolve()).toBe(open.commit);
+    expect(await read()).toMatchObject({
+      kind: "files",
+      files: [{ path: "SKILL.md" }],
+    });
+    const { answer, paths } = await sentBy(blobs);
+    expect([...(answer as Map<string, Uint8Array>).values()].map(text)).toEqual(
+      [SKILL],
+    );
+    expect(paths).not.toContain(blobPath());
+  });
+
+  test("nothing in a private repository reads, the App installed on it or not", async () => {
     expect(
-      github.apiRequests.filter((one) =>
-        /\/(rules|protection|pulls|reviews)\b/.test(one.path),
-      ),
-    ).toEqual([]);
-  });
-
-  test("a tag, a commit, a missing branch, or a short name a tag also has is not", async () => {
-    await github.setRef("acme", "guarded", "refs/tags/v1", commit);
-    await github.setRef("acme", "guarded", "refs/heads/release", commit);
-    await github.setRef("acme", "guarded", "refs/tags/release", commit);
-    for (const ref of ["v1", "refs/tags/v1", commit, "gone", "release"]) {
-      expect(await isBranch(ref)).toBe(false);
+      await reader.repositoryById(key(), INSTALLATION, closed.id),
+    ).toMatchObject({ public: false });
+    for (const ask of Object.values(reads(closed))) {
+      const { answer, tokens } = await sentBy<unknown>(ask);
+      expect(answer).toBeInstanceOf(GitHubAppCheckError);
+      expect(tokens).toEqual([{ metadata: "read" }]);
     }
-    expect(await isBranch("refs/heads/release")).toBe(true);
-  });
-
-  test("GitHub failing is a check error, never an answer", async () => {
-    github.failNext(20, 500);
+    // One that turned private since it was last asked for.
+    hub.setPrivate("anthropics", "open", true);
     try {
-      const error = await isBranch("main").catch((caught: unknown) => caught);
-      expect(error).toBeInstanceOf(GitHubAppCheckError);
+      const { resolve, tree, read, blobs } = reads(open);
+      expect(await resolve()).toBeNull();
+      expect(await tree()).toBeNull();
+      expect(await read()).toEqual({ kind: "missing" });
+      expect(await blobs()).toEqual(new Map());
     } finally {
-      github.failNext(0, 500);
+      hub.setPrivate("anthropics", "open", false);
     }
+  });
+
+  test.each([
+    ["contents", { contents: "read" }],
+    ["metadata it may write", { metadata: "write" }],
+    ["issues", { issues: "read" }],
+  ] as const)(
+    "a token given %s too reads nothing, and no other is asked for",
+    async (_, more) => {
+      hub.widenTokens(more);
+      try {
+        for (const ask of Object.values(reads(open))) {
+          const { answer, tokens, paths } = await sentBy<unknown>(ask);
+          expect(answer).toBeInstanceOf(GitHubAppCheckError);
+          expect(tokens).toEqual([{ metadata: "read" }]);
+          expect(paths).toHaveLength(0);
+        }
+      } finally {
+        hub.widenTokens(undefined);
+      }
+    },
+  );
+
+  test("an installation that gives no such token reads nothing", async () => {
+    hub.setPermissions({ contents: "read" });
+    try {
+      const { answer, tokens, paths } = await sentBy(reads(open).resolve);
+      expect(answer).toBeInstanceOf(GitHubAppCheckError);
+      expect(tokens).toEqual([{ metadata: "read" }]);
+      expect(paths).toHaveLength(0);
+    } finally {
+      hub.setPermissions({ contents: "write", metadata: "read" });
+    }
+  });
+
+  const refused = [
+    { type: "FORBIDDEN", message: "Resource not accessible by integration" },
+  ];
+  test.each([
+    ["with an error", { data: { node: null }, errors: refused }, 200],
+    ["with no repository", { data: { node: null } }, 200],
+    ["with no blob", () => ({ data: { node: { databaseId: open.id } } }), 200],
+    ["with a 403", { message: "Resource not accessible" }, 403],
+  ] as const)(
+    "a file GraphQL answers %s is read by REST, with a token that holds no more",
+    async (_, body, status) => {
+      hub.answerNext(
+        /^\/graphql$/,
+        typeof body === "function" ? body() : body,
+        status,
+      );
+      const { answer, tokens, paths } = await sentBy(reads(open).blobs);
+      expect(
+        [...(answer as Map<string, Uint8Array>).values()].map(text),
+      ).toEqual([SKILL]);
+      expect(tokens).toEqual([{ metadata: "read" }]);
+      expect(paths.at(-1)).toBe(blobPath());
+    },
+  );
+
+  test("GitHub's rate limit is not passed by with REST, and says when to ask again", async () => {
+    hub.rateLimitNext(1, "primary", 600, /^\/graphql$/);
+    const graphql = await sentBy(reads(open).blobs);
+    hub.rateLimitNext(1, "secondary", 600);
+    const rest = await sentBy(reads(open).resolve);
+    for (const { answer } of [graphql, rest]) {
+      expect((answer as GitHubAppCheckError).retryAt).toBeInstanceOf(Date);
+    }
+    expect(graphql.paths).not.toContain(blobPath());
   });
 });
 

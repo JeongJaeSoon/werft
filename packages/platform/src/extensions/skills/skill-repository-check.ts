@@ -167,7 +167,7 @@ export const MISMATCH = (current: number) =>
 /** What a check needs of the service's deps, with their defaults filled in. */
 export type SkillRepositoryCheckDeps = Pick<
   SkillRepositoryServiceDeps,
-  | "reader"
+  | "readers"
   | "apps"
   | "installationFor"
   | "installation"
@@ -183,7 +183,7 @@ export type SkillRepositoryCheckDeps = Pick<
 };
 
 export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
-  const { store, reader, now, leaseMs, answerMs } = deps;
+  const { store, readers, now, leaseMs, answerMs } = deps;
 
   /**
    * The installation of `app` that covers `owner/name` and may read its
@@ -213,14 +213,14 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
    * of its data. Read through `installation`, an installation of its App
    * must cover it, unsuspended and granted contents, and a reinstall names
    * the new one. Read as `public`, no installation of its App may cover it:
-   * the public path's token is an installation's, and one that covers the
-   * repository would read it even once it turned private.
+   * one that does is asked to be read with that installation.
    */
   async function reach(
     app: AppKey,
     repository: SkillRepository,
   ): Promise<Reach> {
     const [owner = "", name = ""] = repository.repository.split("/");
+    const reader = readers[repository.access];
     try {
       const covering = await coveringInstallation(app, { owner, name });
       if (repository.access === "public") {
@@ -286,6 +286,7 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
     repositoryId: number,
     ref: string,
   ): Promise<Listing> {
+    const reader = readers[access];
     let commit: string | null = null;
     const readableNow = async () => {
       const github = await reader.repositoryById(
@@ -390,6 +391,7 @@ export function createSkillRepositoryCheck(deps: SkillRepositoryCheckDeps) {
     };
     if (!skill.present) return record("source_missing");
     if (name === null) return record("rejected", { issues: skill.issues });
+    const reader = readers[repository.access];
     let tree: GitHubSkillTree;
     try {
       tree = await reader.read(

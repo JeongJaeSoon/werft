@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type GitHubSkillReader,
   SKILL_CHECK_LEASE_MS,
   type SkillRepositoryService,
   type SkillRepositoryServiceDeps,
@@ -97,20 +98,23 @@ export function checkBeyondRequest(
 export function githubBeyondRequest<
   D extends Pick<
     SkillRepositoryServiceDeps,
-    "reader" | "installationFor" | "installation"
+    "readers" | "installationFor" | "installation"
   >,
->({ reader, installationFor, installation }: D) {
+>({ readers, installationFor, installation }: D) {
   const own = <A extends unknown[], T>(read: (...args: A) => Promise<T>) =>
     beyondRequest(read, SKILL_CHECK_LEASE_MS);
+  const readerOf = (reader: GitHubSkillReader): GitHubSkillReader => ({
+    repository: own(reader.repository),
+    repositoryById: own(reader.repositoryById),
+    resolve: own(reader.resolve),
+    read: own(reader.read),
+    tree: own(reader.tree),
+    blobs: own(reader.blobs),
+  });
   return {
-    reader: {
-      repository: own(reader.repository),
-      repositoryById: own(reader.repositoryById),
-      resolve: own(reader.resolve),
-      read: own(reader.read),
-      tree: own(reader.tree),
-      blobs: own(reader.blobs),
-      isBranch: own(reader.isBranch),
+    readers: {
+      installation: readerOf(readers.installation),
+      public: readerOf(readers.public),
     },
     installationFor: own(installationFor),
     installation: own(installation),

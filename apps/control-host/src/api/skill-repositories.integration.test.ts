@@ -100,7 +100,13 @@ integration("skill repositories against fake GitHub", () => {
     service = createSkillRepositoryService({
       authorization: createAuthorizationPolicy({}),
       store: createPostgresSkillRepositoryStore(db),
-      reader: createGitHubSkillReader({ retryAfterBaseMs: 1 }),
+      readers: {
+        installation: createGitHubSkillReader({ retryAfterBaseMs: 1 }),
+        public: createGitHubSkillReader({
+          retryAfterBaseMs: 1,
+          publicOnly: true,
+        }),
+      },
       apps: async (workspaceId) =>
         [...connections.values()].filter(
           (one) => one.workspaceId === workspaceId,

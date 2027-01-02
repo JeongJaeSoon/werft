@@ -597,25 +597,33 @@ describe("a listing past its request's deadline", () => {
       left[name] = currentDeadline()?.remainingMs() ?? Number.NaN;
       return null as never;
     };
+    const readerOf = (access: string) => ({
+      repository: noting(`${access} repository`),
+      repositoryById: noting(`${access} repositoryById`),
+      resolve: noting(`${access} resolve`),
+      read: noting(`${access} read`),
+      tree: noting(`${access} tree`),
+      blobs: noting(`${access} blobs`),
+    });
     const reads = githubBeyondRequest({
-      reader: {
-        repository: noting("repository"),
-        repositoryById: noting("repositoryById"),
-        resolve: noting("resolve"),
-        read: noting("read"),
-        tree: noting("tree"),
-        blobs: noting("blobs"),
-        isBranch: noting("isBranch"),
+      readers: {
+        installation: readerOf("installation"),
+        public: readerOf("public"),
       },
       installationFor: noting("installationFor"),
       installation: noting("installation"),
     });
-    const { reader, installationFor, installation } = reads;
-    const calls = [...Object.values(reader), installationFor, installation];
+    const { readers, installationFor, installation } = reads;
+    const calls = [
+      ...Object.values(readers.installation),
+      ...Object.values(readers.public),
+      installationFor,
+      installation,
+    ];
     await runWithDeadline(new RequestDeadline(performance.now() - 1), () =>
       Promise.all(calls.map((call) => (call as () => Promise<unknown>)())),
     );
-    expect(Object.keys(left)).toHaveLength(9);
+    expect(Object.keys(left)).toHaveLength(14);
     for (const ms of Object.values(left)) {
       expect(ms).toBeGreaterThan(REQUEST_DEADLINE_MS);
       expect(ms).toBeLessThanOrEqual(SKILL_CHECK_LEASE_MS);

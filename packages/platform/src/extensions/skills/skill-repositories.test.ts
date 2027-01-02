@@ -20,6 +20,7 @@ import type {
 import type {
   GitHubRepositoryTree,
   GitHubSkillReader,
+  GitHubSkillReaders,
   GitHubSkillRepository,
   GitHubTreeEntry,
 } from "./skill-github-reader.ts";
@@ -152,16 +153,19 @@ function fakeReader() {
     /** Runs as a ref is resolved. */
     onResolve: null as (() => void) | null,
     calls: [] as string[],
-    asked: [] as number[],
+    /** The reader and the installation of each call. */
+    asked: [] as string[],
     /** What a skill directory reads as; unset: one SKILL.md of its name. */
     read: null as ((commit: string, path: string) => SkillTree) | null,
   };
-  const check = (what: string, installation: number) => {
-    state.calls.push(what);
-    state.asked.push(installation);
-    if (state.fail) throw state.fail;
-  };
-  const reader: GitHubSkillReader = {
+  const readerOf = (
+    access: keyof GitHubSkillReaders,
+    check = (what: string, installation: number) => {
+      state.calls.push(what);
+      state.asked.push(`${access} ${installation}`);
+      if (state.fail) throw state.fail;
+    },
+  ): GitHubSkillReader => ({
     async repository(_app, installation, owner, name) {
       check(`repository ${owner}/${name}`, installation);
       return state.repository;
@@ -211,11 +215,12 @@ function fakeReader() {
         }
       );
     },
-    async isBranch() {
-      throw new Error("a repository listing asks for no branch");
-    },
+  });
+  const readers: GitHubSkillReaders = {
+    installation: readerOf("installation"),
+    public: readerOf("public"),
   };
-  return { reader, state };
+  return { readers, state };
 }
 
 type StoredSkill = Awaited<ReturnType<SkillRepositoryStore["skills"]>>[number];
@@ -652,7 +657,7 @@ function setup(
     now?: () => Date;
   } = {},
 ) {
-  const { reader, state } = fakeReader();
+  const { readers, state } = fakeReader();
   const memory = memoryStore();
   const listedFor: number[] = [];
   const covering: Record<number, Covering | null> = { ...options.covering };
@@ -690,7 +695,7 @@ function setup(
   const service = createSkillRepositoryService({
     authorization: createAuthorizationPolicy({}),
     store: memory.store,
-    reader,
+    readers,
     apps: async () => options.apps ?? [credential(CONNECTION)],
     installations: async (app) => {
       listedFor.push(app.appId);
@@ -779,7 +784,7 @@ describe("registering a skill repository", () => {
         issues: [],
       },
     ]);
-    expect(new Set(state.asked)).toEqual(new Set([40]));
+    expect(new Set(state.asked)).toEqual(new Set(["public 40"]));
     // Asked whether it is public before its files are read, and again after.
     expect(state.calls).toEqual([
       "repository anthropics/skills",
@@ -1984,6 +1989,21 @@ describe("a check of a repository whose skills are switched on", () => {
     return { ...all, id: repository.id };
   }
 
+  test("asks of a public repository only as `public`, its skills' files and another ref too", async () => {
+    const { service, state, registered, id } = await following();
+    state.refs.main = COMMIT_B;
+    state.refs.v2 = COMMIT_B;
+    state.trees[COMMIT_B] = treeOf({
+      "skills/pdf/SKILL.md": `${skillFile("pdf")}Again.\n`,
+    });
+    await service.checkNow(caller(), id);
+    await service.setRef(caller(), id, "v2");
+    expect(state.calls).toContain("read b skills/pdf");
+    expect(state.calls).toContain("resolve v2");
+    expect(registered).not.toHaveLength(0);
+    expect(new Set(state.asked)).toEqual(new Set(["public 40"]));
+  });
+
   test("under another owner takes nothing: not the listing, not a file; the versions stay", async () => {
     const { service, state, registered, id } = await following();
     state.repository = { ...REPOSITORY, ownerId: 71 };
@@ -2315,7 +2335,7 @@ describe("a repository an installation of the App covers", () => {
       last_commit: COMMIT_A,
     });
     expect(registered.skills.map((skill) => skill.status)).toEqual(["off"]);
-    expect(new Set(state.asked)).toEqual(new Set([60]));
+    expect(new Set(state.asked)).toEqual(new Set(["installation 60"]));
     expect(coverAsked).toEqual(["1234 anthropics/skills"]);
     expect(listedFor).toEqual([]);
     expect(receipts.map((one) => one.operation)).toEqual([
@@ -2380,7 +2400,7 @@ describe("a repository an installation of the App covers", () => {
       installation_id: 61,
       last_sync: { result: "listed", commit: COMMIT_A },
     });
-    expect(new Set(state.asked)).toEqual(new Set([61]));
+    expect(new Set(state.asked)).toEqual(new Set(["installation 61"]));
   });
 
   test("a version waits for approval only while the installation it is read with still reads it", async () => {
@@ -2539,7 +2559,7 @@ describe("a public repository an installation of the App comes to cover", () => 
     expect(moved.receipt_id).not.toBeNull();
     expect(moved.check).toBe("checked");
     expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");
-    expect(new Set(state.asked)).toEqual(new Set([60]));
+    expect(new Set(state.asked)).toEqual(new Set(["installation 60"]));
     const again = await service.setAccess(caller(), id);
     expect([again.receipt_id, again.check]).toEqual([null, null]);
     expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");

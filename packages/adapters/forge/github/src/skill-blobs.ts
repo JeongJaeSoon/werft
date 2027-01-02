@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { OutsideError } from "@werft-ai/platform";
+import { githubRetryAt } from "./retry-at.ts";
 
 /** GitHub answered other than it promises. */
 export const unexpected = (message: string) =>
@@ -45,19 +46,37 @@ function blobsQuery(count: number): string {
   return `query($repository: ID!, ${oids}) { node(id: $repository) { ... on Repository { databaseId ${blobs} } } }`;
 }
 
+/** Null for a token GitHub does not let in; a rate limit still throws. */
+async function orRefused<T>(answer: Promise<T>): Promise<T | null> {
+  try {
+    return await answer;
+  } catch (error) {
+    const status = (error as { status?: unknown }).status;
+    if (
+      (status === 401 || status === 403 || status === 404) &&
+      githubRetryAt(error, new Date()) === null
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 /**
  * The bytes of `shas` in one repository, by sha: GraphQL queries of
  * SKILL_BLOBS_PER_QUERY after one read of the repository's node id. A blob
  * GitHub cut short is read whole by REST instead; a blob GitHub holds as
  * binary, text whose bytes git does not name by its sha, and a blob that is
  * not there are left out. `orNull` turns a REST answer of "not there" into
- * null.
+ * null. With `restToo`, for a token GitHub may not serve by GraphQL, what
+ * GraphQL gave nothing of is read by REST with the same token.
  */
 export async function readSkillBlobs(
   request: Request,
   headers: Record<string, string>,
   of: { apiBase: string; repositoryId: number; shas: readonly string[] },
   orNull: <T>(read: () => Promise<T>) => Promise<T | null>,
+  restToo: boolean,
 ): Promise<Map<string, Uint8Array>> {
   const read = new Map<string, Uint8Array>();
   const repository = await orNull(async () => {
@@ -78,7 +97,7 @@ export async function readSkillBlobs(
   if (repository === null) return read;
   const whole: string[] = [];
   const query = async (asked: readonly string[]) => {
-    const { data } = await request("POST /graphql", {
+    const sent = request("POST /graphql", {
       baseUrl: graphqlBaseOf(of.apiBase),
       query: blobsQuery(asked.length),
       variables: {
@@ -87,11 +106,16 @@ export async function readSkillBlobs(
       },
       headers,
     });
-    const answered = data as {
+    const answered = ((await (restToo ? orRefused(sent) : sent))?.data ??
+      {}) as {
       data?: { node?: Record<string, unknown> | null } | null;
       errors?: unknown;
     };
     const node = answered.data?.node;
+    if (restToo && (answered.errors !== undefined || node == null)) {
+      whole.push(...asked);
+      return;
+    }
     if (
       answered.errors !== undefined ||
       node === null ||
@@ -106,7 +130,10 @@ export async function readSkillBlobs(
         text?: unknown;
         isTruncated?: unknown;
       } | null;
-      if (blob === null || blob === undefined) return;
+      if (blob === null || blob === undefined) {
+        if (restToo) whole.push(sha);
+        return;
+      }
       if (blob.oid !== sha) {
         throw unexpected("GitHub answered another blob than asked");
       }
@@ -139,6 +166,8 @@ export async function readSkillBlobs(
     if (gitBlobSha(bytes) !== sha) {
       throw unexpected("GitHub answered another blob than asked");
     }
+    // Binary, which GraphQL gives no text of.
+    if (bytes.includes(0)) return;
     read.set(sha, Uint8Array.from(bytes));
   };
   const queries: string[][] = [];

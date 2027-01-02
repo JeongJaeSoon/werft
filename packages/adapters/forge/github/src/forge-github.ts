@@ -1167,6 +1167,9 @@ function skillRepositoryOf(data: unknown): GitHubSkillRepository {
   };
 }
 
+/** With no more than this a token reads the contents of public repositories alone. */
+const PUBLIC_ONLY = { metadata: "read" } as const;
+
 /**
  * A skill directory read at one commit with an installation's token.
  * Everything is addressed by repository id, so a
@@ -1175,6 +1178,8 @@ function skillRepositoryOf(data: unknown): GitHubSkillRepository {
  */
 export function createGitHubSkillReader(
   options: {
+    /** Reads with a token of `PUBLIC_ONLY`, or not at all. */
+    publicOnly?: boolean;
     logger?: Logger;
     bound?: RequestBound;
     retryAfterBaseMs?: number;
@@ -1203,7 +1208,14 @@ export function createGitHubSkillReader(
         privateKey: app.privateKey,
         request: client.request,
       });
-      const { token } = await auth({ type: "installation", installationId });
+      const { token, permissions } = await auth({
+        type: "installation",
+        installationId,
+        ...(options.publicOnly ? { permissions: PUBLIC_ONLY } : {}),
+      });
+      if (options.publicOnly && !isDeepStrictEqual(permissions, PUBLIC_ONLY)) {
+        throw unexpected("GitHub gave a token more permissions than asked");
+      }
       // `/repositories/{id}/…` routes are not in octokit's route types.
       return await ask(client.request as unknown as Request, {
         authorization: `token ${token}`,
@@ -1464,41 +1476,9 @@ export function createGitHubSkillReader(
             headers,
             { apiBase: app.apiBase, repositoryId, shas },
             orNull,
+            options.publicOnly === true,
           ),
       ),
-
-    isBranch: (app, installationId, repositoryId, ref) =>
-      asking("skill branch", app, installationId, async (request, headers) => {
-        const get = (route: string, parameters: Record<string, unknown>) =>
-          orNull(async () => {
-            const { data } = await request(route, {
-              id: repositoryId,
-              ...parameters,
-              headers,
-            });
-            return data;
-          });
-        const branch = ref.startsWith("refs/heads/")
-          ? ref.slice("refs/heads/".length)
-          : ref.startsWith("refs/") || /^[0-9a-f]{40}$/.test(ref)
-            ? null
-            : ref;
-        if (
-          branch === null ||
-          (await get("GET /repositories/{id}/branches/{branch}", {
-            branch,
-          })) === null
-        ) {
-          return false;
-        }
-        // A short name a tag also has may be read as the tag.
-        return (
-          ref.startsWith("refs/") ||
-          (await get("GET /repositories/{id}/git/ref/tags/{tag}", {
-            tag: branch,
-          })) === null
-        );
-      }),
   };
 }
 

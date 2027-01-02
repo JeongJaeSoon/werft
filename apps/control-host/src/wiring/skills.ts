@@ -20,7 +20,7 @@ import {
 } from "../api/routes/extensions/skills/skill-repositories.ts";
 import {
   type wireGitHubAppDirectory,
-  wireGitHubSkillReader,
+  wireGitHubSkillReaders,
 } from "./github-api.ts";
 import { startDailySkillCheck } from "./skill-daily-check.ts";
 import { renderedHostExtractor } from "./skill-hosts.ts";
@@ -40,7 +40,6 @@ export function wireSkills(deps: {
   const { db, authorization, objects, appStore, directory, logger } = deps;
   // One host reader for the repository gate and the review screen, so they agree.
   const skillHosts = renderedHostExtractor;
-  const reader = wireGitHubSkillReader({ logger });
   // Repository versions and uploads share one gate and its concurrency limit.
   const gate = repositorySkillGate(db);
   const bundles =
@@ -67,7 +66,7 @@ export function wireSkills(deps: {
           apps: listing.apps,
           installations: (app) => directory.installations(app),
           ...githubBeyondRequest({
-            reader,
+            readers: wireGitHubSkillReaders({ logger }),
             installationFor: (app, repo) =>
               directory.installationFor(app, repo),
             installation: (app, installationId) =>
