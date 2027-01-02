@@ -1,0 +1,216 @@
+name: Fetched files
+
+# Keeps the list of files npm packages download beside the registry when they
+# are installed, on the branch of the tool versions. A file is written down
+# the first time it is seen, and listed when the same bytes come again a week
+# later. What was written down never changes: other bytes are told, not taken.
+# Once a day, at an hour with few pull requests, on at most two runners at a
+# time. Nothing waits for it.
+on:
+  schedule:
+    - cron: '23 17 * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/scripts/fetched-files*
+      - .github/scripts/tool-versions-published.sh
+      - .github/scripts/tool-versions-put.sh
+      - .github/workflows/fetched-files.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fetched-files-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FILE: fetched-files-v1.gz
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - run: bun test ./.github/scripts/fetched-files.test.ts
+
+  # What to install, and the week-old files once more. It runs nothing of a
+  # package.
+  pick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      failed: ${{ steps.pick.outputs.failed }}
+      image: ${{ steps.pick.outputs.image }}
+      plan: ${{ steps.plan.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - id: pick
+        name: Pick the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A pull request tries the newest version of each alone.
+          NEWEST_ONLY: ${{ github.event_name == 'pull_request' }}
+        run: |
+          # The worker image installations run: what a package downloads
+          # depends on the system it is on.
+          tag="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/werft-worker:${tag}" >>"$GITHUB_OUTPUT"
+          .github/scripts/tool-versions-published.sh previous.gz "$FILE"
+          .github/scripts/package-advisories-fetch.sh
+          args=(--out plan.json --advisories package-advisories-v1.gz)
+          if [ -f previous.gz ]; then args+=(--previous previous.gz); fi
+          if [ "$NEWEST_ONLY" = true ]; then args+=(--newest-only); fi
+          bun .github/scripts/fetched-files.ts pick "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: plan
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plan
+          path: plan.json
+          if-no-files-found: error
+
+  # Runs the packages' own install scripts: no secret, and a token that may
+  # do nothing.
+  install:
+    needs: pick
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.pick.outputs.plan }}
+      - name: Install them
+        env:
+          IMAGE: ${{ needs.pick.outputs.image }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker pull --quiet "$IMAGE"
+          bun .github/scripts/fetched-files-install.ts --plan plan.json --image "$IMAGE" \
+            --out "seen-${ARCH}.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: seen-${{ matrix.arch }}
+          path: seen-${{ matrix.arch }}.json
+          if-no-files-found: error
+
+  # The list as it would be, for a run that may not publish it.
+  preview:
+    needs: [pick, install]
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      # By its number: what an install's runner uploads cannot stand in for it.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.pick.outputs.plan }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: seen-*
+          path: seen
+          merge-multiple: true
+      - id: settle
+        name: Make the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetched-files-settle.sh
+
+  publish:
+    needs: [pick, install]
+    # With one platform's installs alone, too.
+    if: >-
+      !cancelled() && needs.pick.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The one job that writes. It makes the list itself, from the lines of the
+    # other jobs that are what they have to be.
+    permissions:
+      contents: write
+    outputs:
+      failed: ${{ steps.settle.outputs.failed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      # By its number: what an install's runner uploads cannot stand in for it.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.pick.outputs.plan }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: seen-*
+          path: seen
+          merge-multiple: true
+      - id: settle
+        name: Make the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetched-files-settle.sh
+      - name: Put the list on its branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVER: ${{ steps.settle.outputs.over }}
+          MESSAGE: |
+            The files npm packages download when they are installed
+
+            Checked once a day. A file is listed when the same bytes came from
+            its address again a week after they were written down.
+        run: .github/scripts/tool-versions-put.sh "$FILE" "$OVER"
+
+  report:
+    needs: [pick, install, publish]
+    # A scheduled run nobody cancels, so a cancelled one hit a job timeout.
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      (!contains(needs.*.result, 'cancelled') || github.event_name == 'schedule')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bring the issue up to date
+        env:
+          # A list is published without what failed, and that is told.
+          RESULT: ${{ needs.install.result == 'success' && needs.pick.outputs.failed == '' && needs.publish.outputs.failed == '' && needs.publish.result || 'failure' }}
+          PUBLISHED: ${{ needs.publish.result }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- fetched-files -->"
+            if [ "$PUBLISHED" = success ]; then
+              echo "The list of fetched files was published without some of them. A file that is not what it was written down as, or not what its maker's checksum says, keeps the hash it had and is not listed. The errors of the [run](${RUN_URL}) say which."
+            else
+              echo "The list of fetched files was not published. The last one stays. The [run](${RUN_URL}) log says why."
+            fi
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh "$RESULT" fetched-files \
+            "The list of fetched files needs a look" body.md
