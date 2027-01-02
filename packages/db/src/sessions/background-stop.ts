@@ -1,8 +1,12 @@
 import {
   type CheckpointBlockReason,
   receiptActorSchema,
+  STOP_UNEXPLAINED_FIELD,
+  STOPPED_BY_PERSON_FIELD,
   stoppedBackgroundCommands,
+  stoppedForPause,
   stoppedForSeatHandover,
+  stoppedForWorkerChange,
 } from "@werft-ai/contracts";
 import {
   and,
@@ -17,6 +21,7 @@ import {
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { controlIntents, receipts, sessions, turns } from "../schema.ts";
+import type { Fenced } from "./fence.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type SessionAlias, sessionAlias } from "./session-fragments.ts";
 
@@ -82,21 +87,33 @@ export async function backgroundStopAsked(
 }
 
 /**
- * Those of a worker's new events that say it stopped its background work for a
- * seat handover when a person had it stopped: a worker of an older release is
- * not told whose stop it is.
+ * What to store beside those of a worker's new events that say it stopped its
+ * background work, where the worker is not told why: a person had it stopped
+ * (one of an older release takes that for a seat handover), whoever asked for
+ * the work may not ask any more, or its pause ends the session.
  */
-export async function stopsByPerson<E extends { data: unknown }>(
+export async function stopMarks<E extends { data: unknown }>(
   db: Database,
-  attemptId: string,
+  { attempt, session }: Extract<Fenced, { outcome: "ok" }>,
   events: readonly E[],
-): Promise<ReadonlySet<E>> {
-  const stops = events.filter(
-    ({ data }) =>
-      stoppedBackgroundCommands(data) !== null && stoppedForSeatHandover(data),
-  );
-  const asked = stops.length > 0 && (await backgroundStopAsked(db, attemptId));
-  return new Set(asked ? stops : []);
+): Promise<ReadonlyMap<E, Readonly<Record<string, true>>>> {
+  const marks = new Map<E, Readonly<Record<string, true>>>();
+  for (const event of events) {
+    const { data } = event;
+    if (stoppedBackgroundCommands(data) === null) continue;
+    if (
+      stoppedForSeatHandover(data) &&
+      (await backgroundStopAsked(db, attempt.id))
+    ) {
+      marks.set(event, { [STOPPED_BY_PERSON_FIELD]: true });
+    } else if (
+      (stoppedForWorkerChange(data) && attempt.stopAskedAt !== null) ||
+      (stoppedForPause(data) && session.admissionState === "closing")
+    ) {
+      marks.set(event, { [STOP_UNEXPLAINED_FIELD]: true });
+    }
+  }
+  return marks;
 }
 
 /**

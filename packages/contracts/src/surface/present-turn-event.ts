@@ -28,8 +28,10 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedEarly,
+  stoppedForPause,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
+  stoppedUnexplained,
   stoppedWithTurn,
   type UnsavedFor,
   unrestoredPathsOf,
@@ -160,7 +162,9 @@ export type TurnEventMessageKey =
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.sessionPause"
   | "session.event.backgroundTasksStopped.turnInterrupt"
+  | "session.event.backgroundTasksStopped.unexplained"
   | "session.event.backgroundTasksStopped.workerChange"
   | "session.event.backgroundTasksStopped.workerGone"
   | "session.event.catalogMcpSkipped"
@@ -458,10 +462,18 @@ export function backgroundTasksStoppedKey(
 ):
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.sessionPause"
   | "session.event.backgroundTasksStopped.turnInterrupt"
+  | "session.event.backgroundTasksStopped.unexplained"
   | "session.event.backgroundTasksStopped.workerChange" {
   if (stoppedWithTurn(data)) {
     return "session.event.backgroundTasksStopped.turnInterrupt";
+  }
+  if (stoppedUnexplained(data)) {
+    return "session.event.backgroundTasksStopped.unexplained";
+  }
+  if (stoppedForPause(data)) {
+    return "session.event.backgroundTasksStopped.sessionPause";
   }
   if (stoppedForWorkerChange(data)) {
     return "session.event.backgroundTasksStopped.workerChange";

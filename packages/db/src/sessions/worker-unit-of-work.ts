@@ -148,7 +148,7 @@ import { recordBackgroundLost } from "./background-news.ts";
 import {
   backgroundStopAsked,
   settleBackgroundStops,
-  stopsByPerson,
+  stopMarks,
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
@@ -2230,23 +2230,21 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
-          const byPerson = await stopsByPerson(tx, fence.attemptId, fresh);
+          const marks = await stopMarks(tx, fenced, fresh);
           const rows = fresh.map((event) => {
             floor = notBefore(new Date(event.occurred_at), floor);
+            const neutral = input.neutral?.(event) ?? null;
+            const mark = marks.get(event);
             return {
               sessionId: fence.sessionId,
               type: event.event,
               payload: event.data,
               neutral:
                 afterTurn === null
-                  ? (input.neutral?.(event) ?? null)
-                  : {
-                      ...input.neutral?.(event),
-                      ...(byPerson.has(event) && {
-                        [STOPPED_BY_PERSON_FIELD]: true,
-                      }),
-                      [AFTER_TURN_FIELD]: true,
-                    },
+                  ? mark === undefined
+                    ? neutral
+                    : { ...neutral, ...mark }
+                  : { ...neutral, ...mark, [AFTER_TURN_FIELD]: true },
               turnId: turnRowId,
               attemptId: fence.attemptId,
               sourceSequence: event.source_sequence,
@@ -2254,7 +2252,9 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
-          const seatStops = fresh.filter((event) => !byPerson.has(event));
+          const seatStops = fresh.filter(
+            (event) => marks.get(event)?.[STOPPED_BY_PERSON_FIELD] !== true,
+          );
           await tellSeatStop(tx, notices, fence, seatStops);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);

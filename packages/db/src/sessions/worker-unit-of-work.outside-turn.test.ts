@@ -13,6 +13,7 @@ import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
 import { withoutLastTurn } from "../testing/last-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
+  backgroundStoppedByPauseLine,
   backgroundStoppedByPersonLine,
   deliveredTurnInput,
   NEW_WORKER_LINE,
@@ -149,10 +150,14 @@ function engineEvent(sequence: number, text: string): WorkerEvent {
   } as WorkerEvent;
 }
 
-function append(fence: WorkerFence, batch: WorkerEvent[]) {
+function append(
+  fence: WorkerFence,
+  batch: WorkerEvent[],
+  turnId: string | null = null,
+) {
   return work().commitEventsAtomic({
     fence,
-    turnId: null,
+    turnId,
     now: AT,
     events: batch,
   });
@@ -718,6 +723,65 @@ function stopped(
   } as WorkerEvent;
 }
 
+describe("background work stopped for a reason no reader is told", () => {
+  const MARK = { stop_unexplained: true };
+
+  test.each([
+    ["a new worker takes the next turn", "worker_change", false, "active", {}],
+    [
+      "whoever asked for it may not any more",
+      "worker_change",
+      true,
+      "active",
+      MARK,
+    ],
+    ["the session is paused", "session_paused", false, "pausing", {}],
+    ["the session is ended", "session_paused", false, "closing", MARK],
+  ] as const)(
+    "%s: a worker that says %s",
+    async (_, reason, asked, admissionState, mark) => {
+      const sessionId = await sessionWith(A);
+      await turn(sessionId, 1, "completed", A);
+      await db
+        .update(sessions)
+        .set({ admissionState })
+        .where(eq(sessions.id, sessionId));
+      if (asked) {
+        await db
+          .update(attempts)
+          .set({ stopAskedAt: AT })
+          .where(eq(attempts.sessionId, sessionId));
+      }
+
+      await append(fenceOf(sessionId, A), [stopped(1, ["npm"], reason)]);
+
+      expect((await stored(sessionId)).map(({ neutral }) => neutral)).toEqual([
+        { after_turn: true, ...mark },
+      ]);
+    },
+  );
+
+  test("says so as well while a turn is open", async () => {
+    const sessionId = await sessionWith(A);
+    await turn(sessionId, 1, "running", A);
+    await db
+      .update(sessions)
+      .set({ admissionState: "closing" })
+      .where(eq(sessions.id, sessionId));
+
+    await append(
+      fenceOf(sessionId, A),
+      [stopped(1, ["npm"], "session_paused"), engineEvent(2, "done")],
+      "1",
+    );
+
+    expect((await stored(sessionId)).map(({ neutral }) => neutral)).toEqual([
+      MARK,
+      null,
+    ]);
+  });
+});
+
 describe("the thread of a session whose idle worker stopped background work", () => {
   async function threaded(): Promise<string> {
     const sessionId = await sessionWith(A);
@@ -1096,6 +1160,23 @@ describe("the next turn's input after an idle worker stopped background work", (
       `\n\n${stoppedBackgroundLine(["sleep"])}\n\n`,
     );
   });
+
+  test.each([A, B])(
+    "says the pause stopped it, whichever worker runs the turn after the resume (%s)",
+    async (by) => {
+      const sessionId = await sessionWith(A);
+      await turn(sessionId, 1, "completed", A);
+      await append(fenceOf(sessionId, A), [
+        stopped(1, ["bun", "subagent"], "session_paused"),
+      ]);
+
+      const said = await delivered(sessionId, 2, by);
+      expect(said).toBe(
+        `${backgroundStoppedByPauseLine(["bun", "subagent"])}\n\n${by === B ? `${NEW_WORKER_LINE}\n\n` : ""}turn 2`,
+      );
+      expect(said).toContain("Do not start it again unless");
+    },
+  );
 
   test("says a person stopped it, by name and ahead of the new worker's line, however the worker told of it", async () => {
     const sessionId = await sessionWith(A);

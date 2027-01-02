@@ -3,6 +3,7 @@ import {
   CUT_OFF_TURN_REASONS,
   isCutOffTurnReason,
   stoppedBackgroundCommands,
+  stoppedForPause,
   type UnconfirmedWork,
 } from "@werft-ai/contracts";
 import {
@@ -120,7 +121,8 @@ export const NEW_REQUEST_LINE = "The new request:";
 
 type StoppedBackground = {
   commands: readonly string[];
-  byPerson: boolean;
+  /** `person`: one had that work stopped. `pause`: the session was paused. */
+  by: "person" | "pause" | null;
   /** Whether it is known to have stopped. */
   seen: boolean;
 };
@@ -139,6 +141,14 @@ export function backgroundStoppedByPersonLine(
   return seen
     ? `A person stopped ${work}${named}. Do not start it again unless the new request asks for it. If you say why it stopped, say that a person stopped it.`
     : `A person asked to stop ${work}, and whether it stopped is not known. Look whether it still runs, and stop it if it does, unless the new request says otherwise. If you say why, say that a person asked for it.`;
+}
+
+/** The same when it was stopped as the session was paused. */
+export function backgroundStoppedByPauseLine(
+  commands: readonly string[],
+): string {
+  const named = commands.length === 0 ? "" : `: ${commands.join(", ")}`;
+  return `The session was paused, and the background work it had left running after your last turn was stopped with it${named}. Do not start it again unless the new request asks for it. If you say why it stopped, say that the session was paused.`;
 }
 
 /**
@@ -425,12 +435,15 @@ export async function deliveredTurnInput(
     ...(over === null ? [] : [START_OVER_LINE]),
     ...(over?.outsideUnknown ? [OUTSIDE_UNKNOWN_LINE] : []),
     // Ahead of the new worker's line, which else reads as why it is gone.
-    ...(stopped?.byPerson
+    ...(stopped?.by === "person"
       ? [backgroundStoppedByPersonLine(stopped.commands, stopped.seen || moved)]
+      : []),
+    ...(stopped?.by === "pause"
+      ? [backgroundStoppedByPauseLine(stopped.commands)]
       : []),
     ...(moved ? [NEW_WORKER_LINE] : []),
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
-    ...(stopped === null || stopped.byPerson
+    ...(stopped === null || stopped.by !== null
       ? []
       : [stoppedBackgroundLine(stopped.commands, moved)]),
   ];
@@ -956,7 +969,12 @@ async function stoppedBackground(
   if (commands === null && asked.length === 0) return null;
   return {
     commands: commands ?? [],
-    byPerson: asked.length > 0,
+    by:
+      asked.length > 0
+        ? "person"
+        : stoppedForPause(notice?.payload)
+          ? "pause"
+          : null,
     seen:
       commands !== null || asked.some(({ status }) => status === "succeeded"),
   };

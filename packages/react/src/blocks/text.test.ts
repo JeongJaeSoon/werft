@@ -41,6 +41,8 @@ test.each([
     for (const key of [
       "session.event.backgroundTasksStopped",
       "session.event.backgroundTasksStopped.seatHandover",
+      "session.event.backgroundTasksStopped.sessionPause",
+      "session.event.backgroundTasksStopped.unexplained",
       "session.event.backgroundTasksStopped.workerChange",
     ] as const) {
       const said = turnEventText(t, {

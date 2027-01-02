@@ -37,6 +37,12 @@ export const WORKER_GONE_REASON = "worker_gone";
 // The same, stopped while another person's turn ran on: whoever asked for it
 // may not ask any more. It says nothing of other work the worker runs.
 export const ASKER_GONE_REASON = "asker_gone";
+// The same, stopped with the session, which was paused.
+export const SESSION_PAUSE_REASON = "session_paused";
+// The field the control plane stores beside such an event (`events.neutral`)
+// whose reason is not for its readers: whoever asked for the work may not ask
+// any more, or the pause its worker was told of ends the session.
+export const STOP_UNEXPLAINED_FIELD = "stop_unexplained";
 // The field the control plane stores beside such an event (`events.neutral`)
 // when a person had stopped the work and the worker, of a release that is not
 // told so, gave a seat handover as its reason.
@@ -324,12 +330,28 @@ export function stoppedForWorkerChange(data: unknown): boolean {
   return asRecord(data)?.reason === WORKER_CHANGE_REASON;
 }
 
+/** Whether it stopped its work as the session was paused. */
+export function stoppedForPause(data: unknown): boolean {
+  return asRecord(data)?.reason === SESSION_PAUSE_REASON;
+}
+
+/** Whether its readers are told that the work stopped, and not why. */
+export function stoppedUnexplained(data: unknown): boolean {
+  const record = asRecord(data);
+  return (
+    record?.reason === ASKER_GONE_REASON ||
+    record?.[STOP_UNEXPLAINED_FIELD] === true
+  );
+}
+
 /** Whether the work is only said to have stopped early, with no command named. */
 export function stoppedEarly(data: unknown): boolean {
   const reason = asRecord(data)?.reason;
+  const commands = stoppedBackgroundCommands(data);
   return (
-    stoppedBackgroundCommands(data) !== null &&
-    (reason === WORKER_GONE_REASON || reason === ASKER_GONE_REASON)
+    commands !== null &&
+    (reason === WORKER_GONE_REASON ||
+      (reason === ASKER_GONE_REASON && commands.length === 0))
   );
 }
 

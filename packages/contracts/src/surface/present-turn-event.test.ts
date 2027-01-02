@@ -1427,6 +1427,25 @@ describe("presentTurnEvent", () => {
         params: { commands: "npm, tsc" },
       },
     ]);
+    expect(stopped("session_paused")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped.sessionPause",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
+    // Whoever asked for the work may not any more: no reason is given.
+    for (const unexplained of [
+      stopped("asker_gone"),
+      stopped("worker_change", { stop_unexplained: true }),
+      stopped("session_paused", { stop_unexplained: true }),
+    ]) {
+      expect(unexplained?.summary).toEqual([
+        {
+          key: "session.event.backgroundTasksStopped.unexplained",
+          params: { commands: "npm, tsc" },
+        },
+      ]);
+    }
     // A reason it does not know is read as the idle grace's stop.
     expect(stopped("something_new")?.summary).toEqual([
       {
