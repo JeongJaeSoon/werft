@@ -23,6 +23,7 @@ import {
   messageOf,
   type NetworkReconcileResult,
   outcomeUnknownOnTimeout,
+  type RemovalDeadline,
   readLogTail,
   staleOf,
   type TerminateExecutionResult,
@@ -593,10 +594,12 @@ export class LocalDockerBackend implements ExecutionBackend {
   async removeWorkspace(
     id: string,
     owner?: { sessionId: string },
+    deadline?: RemovalDeadline,
   ): Promise<WorkspaceRemovalResult> {
     // Re-checked against the daemon rather than trusted from the listing:
     // between the two calls the volume may have been remade for a new
     // session, and the id alone carries no proof of ownership.
+    deadline?.throwIfAborted();
     const volume = await this.client.inspectVolume(id);
     if (volume === null) return { outcome: "absent" };
     const labels = volume.Labels ?? {};
@@ -606,6 +609,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       labels[keys.installation] === this.config.installationId &&
       (owner === undefined || labels[keys.sessionId] === owner.sessionId);
     if (!managed) return { outcome: "not_ours" };
+    deadline?.throwIfAborted();
     try {
       await this.client.removeVolume(id);
     } catch (error) {

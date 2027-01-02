@@ -26,6 +26,7 @@ import {
   parseExecutionResources,
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
+  WORKSPACE_RECLAIM_HOLD_MS,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
 import {
@@ -139,6 +140,68 @@ export const OVERDUE_TERMINATION_SWEEP_LIMIT = 100;
  */
 function holdsSlot() {
   return isNull(workerLaunches.slotReleasedAt);
+}
+
+/**
+ * What every attempt at a workspace is judged under, the first and each retry:
+ * the bound launch locked, then the session, in resume's order
+ * (`lockSessionForControl`). The other way round would deadlock against a
+ * resume waiting on the session with the launch in hand. `retained` for a
+ * launch holding its slot, an attempt that has not ended and a close that
+ * still keeps the workspace.
+ */
+async function lockForReclaim(tx: Database, sessionId: string) {
+  const [peek] = await tx
+    .select({ executionId: sessions.executionId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (!peek) return "no_session";
+  if (peek.executionId !== null) {
+    await tx
+      .select({ executionId: workerLaunches.executionId })
+      .from(workerLaunches)
+      .where(eq(workerLaunches.executionId, peek.executionId))
+      .limit(1)
+      .for("update");
+  }
+  const [session] = await tx
+    .select({
+      admissionState: sessions.admissionState,
+      attemptStartedAt: sessions.workspaceReclaimClaimedAt,
+      checkpointPendingReason: sessions.checkpointPendingReason,
+      checkpointRevision: sessions.checkpointRevision,
+      contextResetCheckpointRevision: sessions.contextResetCheckpointRevision,
+      executionId: sessions.executionId,
+      pausedAt: sessions.pausedAt,
+      pendingClaim: sessions.workspaceReclaimId,
+      podId: sessions.podId,
+      restedAt: sessions.restedAt,
+      retainedUntil: sessions.workspaceRetainedUntil,
+      updatedAt: sessions.updatedAt,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1)
+    .for("update");
+  // Rebound between the peek and the lock: judged again next pass.
+  if (!session || session.executionId !== peek.executionId) return "retained";
+  const [slot] = await tx
+    .select({ one: sql`1` })
+    .from(workerLaunches)
+    .where(and(eq(workerLaunches.sessionId, sessionId), holdsSlot()))
+    .limit(1);
+  if (slot) return "retained";
+  const now = await dbNow(tx);
+  const attemptOpen =
+    session.attemptStartedAt !== null &&
+    session.attemptStartedAt.getTime() >
+      now.getTime() - WORKSPACE_RECLAIM_HOLD_MS;
+  const keptByClose =
+    session.admissionState === "closed" &&
+    session.retainedUntil !== null &&
+    session.retainedUntil > now;
+  return attemptOpen || keptByClose ? "retained" : { now, session };
 }
 
 /** `count` of `ids` picked at random; all of them when it is left out. */
@@ -1038,61 +1101,13 @@ export function createPostgresSchedulerStore(
     }) {
       if (!UUID.test(sessionId)) return { kind: "retained" };
       return db.transaction(async (tx) => {
-        // Resume's order (`lockSessionForControl`): the bound launch first,
-        // then the session. Taking them the other way round would deadlock
-        // against a resume waiting on the session with the launch in hand.
-        const [peek] = await tx
-          .select({ executionId: sessions.executionId })
-          .from(sessions)
-          .where(eq(sessions.id, sessionId))
-          .limit(1);
-        if (!peek) return { kind: "unclaimed" };
-        if (peek.executionId !== null) {
-          await tx
-            .select({ executionId: workerLaunches.executionId })
-            .from(workerLaunches)
-            .where(eq(workerLaunches.executionId, peek.executionId))
-            .limit(1)
-            .for("update");
-        }
-        const [session] = await tx
-          .select({
-            admissionState: sessions.admissionState,
-            checkpointPendingReason: sessions.checkpointPendingReason,
-            checkpointRevision: sessions.checkpointRevision,
-            contextResetCheckpointRevision:
-              sessions.contextResetCheckpointRevision,
-            executionId: sessions.executionId,
-            pausedAt: sessions.pausedAt,
-            pendingClaim: sessions.workspaceReclaimId,
-            podId: sessions.podId,
-            restedAt: sessions.restedAt,
-            retainedUntil: sessions.workspaceRetainedUntil,
-            updatedAt: sessions.updatedAt,
-          })
-          .from(sessions)
-          .where(eq(sessions.id, sessionId))
-          .limit(1)
-          .for("update");
-        // Rebound between the peek and the lock: judged again next pass.
-        if (!session || session.executionId !== peek.executionId) {
-          return { kind: "retained" };
-        }
-        const [slot] = await tx
-          .select({ one: sql`1` })
-          .from(workerLaunches)
-          .where(and(eq(workerLaunches.sessionId, sessionId), holdsSlot()))
-          .limit(1);
-        if (slot) return { kind: "retained" };
-        if (session.admissionState === "closed") {
-          return session.retainedUntil !== null &&
-            session.retainedUntil.getTime() > (await dbNow(tx)).getTime()
-            ? { kind: "retained" }
-            : { kind: "unclaimed" };
-        }
+        const leave = await lockForReclaim(tx, sessionId);
+        if (leave === "no_session") return { kind: "unclaimed" };
+        if (leave === "retained") return { kind: "retained" };
+        const { now, session } = leave;
+        if (session.admissionState === "closed") return { kind: "unclaimed" };
         // One claim at a time; a pending one is finished by the sweep.
         if (session.pendingClaim !== null) return { kind: "retained" };
-        const now = await dbNow(tx);
         if (session.admissionState === "stopped") {
           if (
             stoppedTtlMs === undefined ||
@@ -1139,6 +1154,23 @@ export function createPostgresSchedulerStore(
       });
     },
 
+    async retryWorkspaceReclaim({ claimId: pending, sessionId }) {
+      return db.transaction(async (tx) => {
+        const leave = await lockForReclaim(tx, sessionId);
+        if (typeof leave === "string" || leave.session.pendingClaim !== pending)
+          return { kind: "retained" };
+        const claimId = randomUUID();
+        await tx
+          .update(sessions)
+          .set({
+            workspaceReclaimClaimedAt: leave.now,
+            workspaceReclaimId: claimId,
+          })
+          .where(eq(sessions.id, sessionId));
+        return { kind: "claimed", claimId };
+      });
+    },
+
     async finishWorkspaceReclaim({ sessionId, claimId: claim, outcome }) {
       // `updated_at` is left alone: it is the clock of one that came to rest
       // before `rested_at`, and a released claim must not restart its TTL.
@@ -1146,10 +1178,12 @@ export function createPostgresSchedulerStore(
         .update(sessions)
         .set({
           workspaceReclaimClaimedAt: null,
-          workspaceReclaimId: null,
-          workspaceReclaimWorkspaceId: null,
-          ...(outcome === "removed" ? { workspaceReclaimedAt: DB_NOW } : {}),
-          workspaceStamp: outcome === "removed" ? null : undefined,
+          ...(outcome === "unsettled"
+            ? {}
+            : { workspaceReclaimId: null, workspaceReclaimWorkspaceId: null }),
+          ...(outcome === "removed"
+            ? { workspaceReclaimedAt: DB_NOW, workspaceStamp: null }
+            : {}),
         })
         .where(
           and(

@@ -4916,6 +4916,23 @@ describe("LocalDockerBackend workspace GC", () => {
     expect((await backend.listWorkspaces())[0]?.sessionId).toBeNull();
   });
 
+  test.each([0, 1])(
+    "a deadline that passes after %i requests ends the removal there, the volume left as it is",
+    async (allowed) => {
+      docker.addVolume("werft-ws-test-a-session-1", ours);
+      let asked = 0;
+      await expect(
+        backend.removeWorkspace("werft-ws-test-a-session-1", undefined, {
+          throwIfAborted() {
+            if (asked === allowed) throw new Error("past its time");
+            asked += 1;
+          },
+        }),
+      ).rejects.toThrow("past its time");
+      expect(docker.volumes.has("werft-ws-test-a-session-1")).toBe(true);
+    },
+  );
+
   test("removing reports removed, absent, in use and not ours", async () => {
     docker.addVolume("werft-ws-test-a-session-1", ours);
     expect(await backend.removeWorkspace("werft-ws-test-a-session-1")).toEqual({

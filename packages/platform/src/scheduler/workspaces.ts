@@ -14,13 +14,15 @@ import {
 } from "./options.ts";
 import type {
   ManagedWorkspace,
+  RemovalDeadline,
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
-import type {
-  PendingWorkspaceReclaim,
-  SchedulerStore,
-  WorkspaceReclaimClaim,
-  WorkspaceTtls,
+import {
+  type PendingWorkspaceReclaim,
+  type SchedulerStore,
+  WORKSPACE_RECLAIM_ATTEMPT_MS,
+  type WorkspaceReclaimClaim,
+  type WorkspaceTtls,
 } from "./ports/scheduler-store.ts";
 
 type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
@@ -30,6 +32,7 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
     | "filterRetainedSessions"
     | "finishWorkspaceReclaim"
     | "listPendingWorkspaceReclaims"
+    | "retryWorkspaceReclaim"
   >;
 };
 
@@ -115,7 +118,8 @@ export async function collectWorkspaces(
   if (!listWorkspaces || !removeWorkspace) return;
   const removal: WorkspaceRemoval = {
     logger,
-    remove: (id, sessionId) => removeWorkspace.call(backend, id, { sessionId }),
+    remove: (id, sessionId, deadline) =>
+      removeWorkspace.call(backend, id, { sessionId }, deadline),
     store,
     summary,
   };
@@ -131,9 +135,30 @@ export async function collectWorkspaces(
     });
     return;
   }
-  for (const claim of pending) {
+  for (const { claimId, sessionId, workspaceId } of pending) {
     lock.throwIfAborted();
-    await removeClaimed(removal, claim);
+    const deadline = attemptDeadline();
+    let claim: WorkspaceReclaimClaim;
+    try {
+      claim = await store.retryWorkspaceReclaim({ claimId, sessionId });
+    } catch (error) {
+      summary.workspacesFailed.push(workspaceId);
+      logger.error("Claiming workspace for another attempt failed", {
+        error,
+        session_id: sessionId,
+        workspace_id: workspaceId,
+      });
+      continue;
+    }
+    if (claim.kind !== "claimed") continue;
+    await removeClaimed(
+      removal,
+      { claimId: claim.claimId, sessionId, workspaceId },
+      deadline,
+      // The request before may still be with the provider, or have taken part
+      // of the tree: a workspace once being removed is never given back.
+      "unsettled",
+    );
   }
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
@@ -197,6 +222,7 @@ export async function collectWorkspaces(
     lock.throwIfAborted();
     // The listing's verdict was read without a lock; this one is taken
     // under the session's, which is what a resume waits on.
+    const deadline = attemptDeadline();
     let claim: WorkspaceReclaimClaim;
     try {
       claim = await store.claimWorkspaceReclaim({
@@ -215,15 +241,32 @@ export async function collectWorkspaces(
     }
     if (claim.kind === "retained") continue;
     if (claim.kind === "claimed") {
-      await removeClaimed(removal, {
-        sessionId,
-        claimId: claim.claimId,
-        workspaceId: id,
-      });
+      await removeClaimed(
+        removal,
+        { sessionId, claimId: claim.claimId, workspaceId: id },
+        deadline,
+        "released",
+      );
       continue;
     }
-    await removeUnclaimed(removal, sessionId, id);
+    await removeUnclaimed(removal, sessionId, id, deadline);
   }
+}
+
+/**
+ * One attempt's time, counted from before its leave is asked for. By the wall
+ * clock, which goes on while the machine is suspended, and read when asked: a
+ * process that wakes late finds it passed before any timer could say so.
+ */
+function attemptDeadline(): RemovalDeadline {
+  const end = Date.now() + WORKSPACE_RECLAIM_ATTEMPT_MS;
+  return {
+    throwIfAborted() {
+      if (Date.now() >= end) {
+        throw new Error("The workspace removal ran past its time");
+      }
+    },
+  };
 }
 
 /** A removal nothing can race: the session is closed or has no row. */
@@ -231,10 +274,11 @@ async function removeUnclaimed(
   removal: WorkspaceRemoval,
   sessionId: string,
   id: string,
+  deadline: RemovalDeadline,
 ): Promise<void> {
   let outcome: WorkspaceRemovalResult["outcome"];
   try {
-    outcome = (await removal.remove(id, sessionId)).outcome;
+    outcome = (await removal.remove(id, sessionId, deadline)).outcome;
   } catch (error) {
     removal.summary.workspacesFailed.push(id);
     removal.logger.error("Reclaiming workspace failed", {
@@ -249,7 +293,11 @@ async function removeUnclaimed(
 
 type WorkspaceRemoval = {
   logger: SchedulerLogger;
-  remove: (id: string, sessionId: string) => Promise<WorkspaceRemovalResult>;
+  remove: (
+    id: string,
+    sessionId: string,
+    deadline: RemovalDeadline,
+  ) => Promise<WorkspaceRemovalResult>;
   store: Pick<SchedulerStore, "finishWorkspaceReclaim">;
   summary: SchedulerRunSummary;
 };
@@ -262,12 +310,14 @@ type WorkspaceRemoval = {
 async function removeClaimed(
   removal: WorkspaceRemoval,
   claim: PendingWorkspaceReclaim,
+  deadline: RemovalDeadline,
+  inUse: "released" | "unsettled",
 ): Promise<void> {
   const { logger, store, summary } = removal;
   const { claimId, sessionId, workspaceId } = claim;
   let outcome: WorkspaceRemovalResult["outcome"];
   try {
-    outcome = (await removal.remove(workspaceId, sessionId)).outcome;
+    outcome = (await removal.remove(workspaceId, sessionId, deadline)).outcome;
   } catch (error) {
     summary.workspacesFailed.push(workspaceId);
     logger.error("Reclaiming claimed workspace failed; claim kept for retry", {
@@ -275,12 +325,26 @@ async function removeClaimed(
       session_id: sessionId,
       workspace_id: workspaceId,
     });
+    // Unsaid, the attempt only holds the next one off for its time.
+    await store
+      .finishWorkspaceReclaim({ outcome: "unsettled", claimId, sessionId })
+      .catch((unsaid: unknown) =>
+        logger.warn("Ending the workspace reclaim attempt failed", {
+          error: unsaid,
+          session_id: sessionId,
+          workspace_id: workspaceId,
+        }),
+      );
     return;
   }
   try {
     await store.finishWorkspaceReclaim({
       outcome:
-        outcome === "removed" || outcome === "absent" ? "removed" : "released",
+        outcome === "in_use"
+          ? inUse
+          : outcome === "not_ours"
+            ? "released"
+            : "removed",
       claimId,
       sessionId,
     });

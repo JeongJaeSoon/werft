@@ -1166,15 +1166,23 @@ class MemoryStore implements SchedulerStore {
     return { kind: "claimed", claimId };
   }
 
+  async retryWorkspaceReclaim(input: { claimId: string; sessionId: string }) {
+    if (this.pendingClaims.get(input.sessionId)?.claimId !== input.claimId) {
+      return { kind: "retained" } as const;
+    }
+    return { kind: "claimed", claimId: input.claimId } as const;
+  }
+
   async finishWorkspaceReclaim(input: {
     claimId: string;
     sessionId: string;
-    outcome: "removed" | "released";
+    outcome: "removed" | "released" | "unsettled";
   }): Promise<void> {
     if (this.failFinish) throw new Error("database down");
     if (this.pendingClaims.get(input.sessionId)?.claimId !== input.claimId) {
       return;
     }
+    if (input.outcome === "unsettled") return;
     this.pendingClaims.delete(input.sessionId);
     this.settledClaims.push({
       claimId: input.claimId,

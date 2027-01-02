@@ -554,6 +554,19 @@ export type PendingWorkspaceReclaim = {
   workspaceId: string;
 };
 
+/**
+ * How long one attempt at a workspace may go on asking the provider, from
+ * before it asks the store for leave.
+ */
+export const WORKSPACE_RECLAIM_ATTEMPT_MS = 2 * 60_000;
+
+/**
+ * How long an attempt that never said it ended keeps the next one off. Longer
+ * than the deadline above and one provider request together, so nothing the
+ * first sent is still on its way when the next is let in.
+ */
+export const WORKSPACE_RECLAIM_HOLD_MS = 5 * 60_000;
+
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
   /**
@@ -1009,14 +1022,28 @@ export interface SchedulerStore extends WarmLaunchStore {
   ): Promise<WorkspaceReclaimClaim>;
 
   /**
-   * Settles a claim by its id: `removed` records the workspace gone,
-   * `released` gives the session its workspace back. A claim id that no
-   * longer matches changes nothing.
+   * Leave for another attempt at a pending claim, decided under the locks the
+   * first one's was. `claimed` carries a new id, so what the attempt before
+   * still has to say about it changes nothing. `retained`: settled or taken
+   * since it was listed, closed with the workspace kept, a launch holding its
+   * slot, or an attempt that has not ended. No TTL is judged again: the
+   * removal began when one had passed, and part of the tree may be gone.
+   */
+  retryWorkspaceReclaim(input: {
+    claimId: string;
+    sessionId: string;
+  }): Promise<Exclude<WorkspaceReclaimClaim, { kind: "unclaimed" }>>;
+
+  /**
+   * Ends an attempt by its claim id: `removed` records the workspace gone,
+   * `released` gives the session its workspace back, `unsettled` keeps the
+   * claim for the next attempt. A claim id that no longer matches changes
+   * nothing.
    */
   finishWorkspaceReclaim(input: {
     claimId: string;
     sessionId: string;
-    outcome: "removed" | "released";
+    outcome: "removed" | "released" | "unsettled";
   }): Promise<void>;
 
   /**

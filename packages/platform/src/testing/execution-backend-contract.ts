@@ -13,6 +13,7 @@ import {
   type LaunchIntent,
   LaunchSpecMismatchError,
   launchSpecFingerprint,
+  type RemovalDeadline,
 } from "../scheduler/ports/execution-backend.ts";
 import {
   hashWorkerToken,
@@ -294,8 +295,11 @@ export function describeExecutionBackendContract(
           return;
         }
         const list = () => listWorkspaces.call(backend());
-        const remove = (id: string, owner?: { sessionId: string }) =>
-          removeWorkspace.call(backend(), id, owner);
+        const remove = (
+          id: string,
+          owner?: { sessionId: string },
+          deadline?: RemovalDeadline,
+        ) => removeWorkspace.call(backend(), id, owner, deadline);
         const { intent } = intentFor(harness.image);
         await backend().ensureExecution(intent);
         const owner = { sessionId: intent.sessionId };
@@ -313,7 +317,13 @@ export function describeExecutionBackendContract(
         });
         expect(await remove(id, owner)).toEqual({ outcome: "in_use" });
         await backend().terminate(intent);
-        expect(await remove(id, owner)).toEqual({ outcome: "removed" });
+        await expect(
+          remove(id, owner, AbortSignal.abort(new Error("past its time"))),
+        ).rejects.toThrow("past its time");
+        expect((await list()).map((w) => w.id)).toContain(id);
+        expect(await remove(id, owner, new AbortController().signal)).toEqual({
+          outcome: "removed",
+        });
         expect(await remove(id, owner)).toEqual({ outcome: "absent" });
         expect(
           (await list()).filter((w) => w.sessionId === intent.sessionId),

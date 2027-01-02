@@ -17,6 +17,7 @@ import {
   type ManagedExecution,
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
+  type RemovalDeadline,
   type ResourceRef,
   readLogTail,
   staleOf,
@@ -553,6 +554,7 @@ export class KubernetesBackend implements ExecutionBackend {
   async removeWorkspace(
     workspaceId: string,
     owner?: { sessionId: string },
+    deadline?: RemovalDeadline,
   ): Promise<WorkspaceRemovalResult> {
     const { config, client } = this;
     const slash = workspaceId.indexOf("/");
@@ -568,6 +570,7 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     // Re-read rather than trusted from the listing: the name may carry
     // another session's claim by now.
+    deadline?.throwIfAborted();
     const claim = await client.get(namespace, "persistentvolumeclaims", id);
     if (claim === null || claim.metadata.deletionTimestamp !== undefined) {
       return { outcome: "absent" };
@@ -583,6 +586,7 @@ export class KubernetesBackend implements ExecutionBackend {
     }
     // Any Pod in the namespace, ours or not: the cluster would only hold
     // the claim in Terminating under it, and a new Pod could not mount it.
+    deadline?.throwIfAborted();
     const pods = await client.list(namespace, "pods");
     if (
       pods.some((pod) =>
@@ -593,6 +597,9 @@ export class KubernetesBackend implements ExecutionBackend {
     ) {
       return { outcome: "in_use" };
     }
+    // The name is the session's for good, so the claim read above may be a
+    // new one: the UID alone would not tell.
+    deadline?.throwIfAborted();
     try {
       const deleted = await client.delete(
         namespace,
