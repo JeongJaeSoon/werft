@@ -283,7 +283,7 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
     "今すぐコピーしてください。この画面を離れると、値は二度と表示されません。",
   "apiKeys.secret": "キー",
   "apiKeys.copy": "コピー",
-  "apiKeys.copied": "コピーしました",
+  "apiKeys.copied": "コピー済み",
   "apiKeys.copyFailed":
     "コピーできませんでした。上の値を選択して手動でコピーしてください。",
   "apiKeys.toList": "一覧に戻る",

@@ -84,11 +84,11 @@ export function CallList({
   // The place takes what the others leave, so on one line they are no wider
   // than their usual words: a session's title is what tells calls apart.
   const heads: { words: string; className: string }[] = [
-    { words: m.columnTime, className: "w-27" },
-    { words: m.result, className: "w-25" },
+    { words: m.columnTime, className: "w-24" },
+    { words: m.result, className: "w-25 one-line:w-31" },
     {
       words: m.columnModel,
-      className: "w-30 one-line:w-1/6",
+      className: "w-30 one-line:w-1/7",
     },
     {
       words: m.agent,
@@ -99,10 +99,13 @@ export function CallList({
       words: m.columnTokens,
       className: cn("w-20 text-right one-line:w-23", ROOMY),
     },
-    { words: m.firstResponse, className: cn("w-19 text-right", ROOMY) },
+    {
+      words: m.firstResponse,
+      className: cn("w-22 text-right", ROOMY),
+    },
     {
       words: m.took,
-      className: "w-24 text-right one-line:w-36",
+      className: "w-24 text-right one-line:w-32",
     },
   ];
   return (

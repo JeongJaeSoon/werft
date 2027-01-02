@@ -110,7 +110,11 @@ export function ResultText({
   return result === "succeeded" ? (
     <span className="text-subtle-foreground">{m.results.succeeded}</span>
   ) : (
-    <Marked mark={<ResultMark result={result} />}>{m.results[result]}</Marked>
+    // Its words are what is wrong, so they wrap and are never cut.
+    <span className="inline-flex items-center gap-2 align-bottom">
+      <ResultMark result={result} />
+      {m.results[result]}
+    </span>
   );
 }
 

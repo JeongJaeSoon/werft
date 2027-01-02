@@ -716,8 +716,8 @@ function MemberTable({
                     />
                   }
                   summary={
-                    // What is cut is in the menu's details.
                     <TableFacts
+                      oneLine={false}
                       facts={[
                         disabled || blocked ? state : null,
                         ...notes,
