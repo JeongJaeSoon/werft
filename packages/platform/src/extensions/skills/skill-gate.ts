@@ -8,6 +8,7 @@ import {
   MAX_SAMPLES,
   plainTextHosts,
   runsAsSkillScript,
+  UNREADABLE,
 } from "./skill-checks.ts";
 
 // The automatic gate a repository skill's new version must pass before it is
@@ -458,15 +459,22 @@ function codeHosts(line: string): Set<string> {
   starts.forEach((start, index) => {
     // One character before the URL keeps an autolink's "<" in view.
     const segment = line.slice(Math.max(0, start - 1), starts[index + 1]);
-    const clean = (text: string) =>
-      [...plainTextHosts(text)].find((host) => CLEAN_HOST.test(host));
+    let unread = false;
+    const clean = (text: string) => {
+      const found = [...plainTextHosts(text)];
+      unread ||= found.includes(UNREADABLE);
+      return found.find((host) => host !== UNREADABLE && CLEAN_HOST.test(host));
+    };
     // Userinfo reached across a quote or comma is another string of code.
     const crossed = userinfoCrossesCode(segment);
     const split = clean(segment.replace(/["'`,;(){}$|&<>]/g, " "));
+    // What was too long to read in the line as code ends it is a URL's host.
+    const long = unread;
     const host = crossed
       ? (split ?? clean(segment))
       : (clean(segment) ?? split);
     if (host !== undefined) hosts.add(host);
+    if (long) hosts.add(UNREADABLE);
   });
   return hosts;
 }

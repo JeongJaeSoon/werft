@@ -326,6 +326,9 @@ function FilledIn({
   );
 }
 
+/** A new secret goes with reads only, until someone picks more. */
+const FIRST_ATTACHED: Attached = "read_only";
+
 function AddSecret({
   owner,
   own,
@@ -358,7 +361,7 @@ function AddSecret({
   const header = placement === "header";
   const [headerName, setHeaderName] = useState("");
   const [unfolded, setUnfolded] = useState(false);
-  const [attached, setAttached] = useState<Attached>("read_only");
+  const [attached, setAttached] = useState<Attached>(FIRST_ATTACHED);
   const { error, pending, send } = useSecretWrite(
     owner,
     (client, form: FormData) => {
@@ -575,6 +578,7 @@ function AddSecret({
               setName(filled.name);
               setAddress(filled.address);
               setPlacement(filled.placement);
+              setAttached(FIRST_ATTACHED);
               setUnfolded(false);
               clear("name");
               clear("address");
@@ -622,10 +626,11 @@ function AddSecret({
               {nameField}
               {whereItGoes}
             </FilledIn>
-            {/* Not folded away: the token would go nowhere. */}
-            {!unfolded && staysBlocked && error === null ? (
+            {/* Not folded away: what saving opens, or that the token would go
+                nowhere. */}
+            {!unfolded && tells && error === null ? (
               <Text variant="sub" role="status">
-                {t("secrets.form.staysBlocked")}
+                {opening} <Code className="wrap-anywhere">{address}</Code>
               </Text>
             ) : null}
           </>

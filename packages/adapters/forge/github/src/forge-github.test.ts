@@ -65,6 +65,7 @@ function appConnection(
     now?: () => Date;
     apiBase?: string;
     numbered?: (repo: Required<RepoRef>) => void;
+    fetch?: typeof fetch;
   } = {},
 ) {
   const warnings: Array<Record<string, unknown>> = [];
@@ -73,6 +74,7 @@ function appConnection(
     credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.numbered === undefined ? {} : { numbered: options.numbered }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     retryAfterBaseMs: 1,
     paced: false,
     logger: {
@@ -265,6 +267,61 @@ describe("a GitHub App connection", () => {
     }
     // Only what was asked for without a number is told.
     expect(numbers.length).toBe(2);
+  });
+
+  test("a repository renamed on GitHub keeps its token under the name it is registered with, and is numbered by it", async () => {
+    const was = { owner: "acme", name: "before" };
+    // GitHub follows the rename and answers with the name it has now.
+    const answered = (ids: Record<string, number>) => {
+      const fetched: typeof fetch = Object.assign(
+        async (...[input, init]: Parameters<typeof fetch>) => {
+          const answer = await fetch(input, init);
+          const { pathname } = new URL(new Request(input).url);
+          if (!pathname.endsWith("/access_tokens")) return answer;
+          return Response.json(
+            {
+              ...((await answer.json()) as object),
+              repositories: Object.entries(ids).map(([name, id]) => ({
+                id,
+                name,
+              })),
+            },
+            { status: 201 },
+          );
+        },
+        { preconnect: fetch.preconnect },
+      );
+      return fetched;
+    };
+    await github.createRepository("acme", "before", { "README.md": "b\n" });
+    const numbers: Required<RepoRef>[] = [];
+    const single = appConnection({
+      fetch: answered({ after: 41 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await single.credential(was, READ, "session");
+    expect(numbers).toEqual([{ ...was, githubId: 41 }]);
+    await single.credential({ ...was, githubId: 41 }, READ, "session");
+    await expect(
+      single.credential({ ...was, githubId: 40 }, READ, "session"),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+
+    const both = appConnection({
+      fetch: answered({ after: 41, app: 50 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await both.sessionCredential?.([{ ...was, githubId: 41 }, repo], READ);
+    // Of two, the one without a name in the answer stays without a number.
+    await both.sessionCredential?.([was, repo], READ);
+    const one = appConnection({
+      fetch: answered({ after: 41 }),
+      numbered: (found) => numbers.push(found),
+    }).connection;
+    await one.sessionCredential?.([was, repo], READ);
+    expect(numbers.slice(1)).toEqual([
+      { ...repo, githubId: 50 },
+      { ...repo, githubId: 50 },
+    ]);
   });
 
   test("a session token is cached for its whole bundle: a smaller bundle with the same permissions asks anew", async () => {

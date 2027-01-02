@@ -50,7 +50,8 @@ describe("a body changed in the fields given", () => {
     notes: "Check the focus order.",
     related: [{ number: 12, closes: true }],
   };
-  const change = (
+  const change = (...of: Parameters<typeof edit>) => edit(...of).body;
+  const edit = (
     onto: string,
     fields: PullRequestFields,
     options: { maxLength?: number; template?: string } = {},
@@ -67,7 +68,7 @@ describe("a body changed in the fields given", () => {
         options.template === undefined
           ? null
           : prepareTemplate(options.template),
-    }).body;
+    });
 
   test("one field alone is written anew, and every other character stays", () => {
     for (const locale of ["ko", "en", "ja"] as const) {
@@ -151,6 +152,124 @@ describe("a body changed in the fields given", () => {
     expect(change(plain, { testing: "T2" }, { template })).toBe(
       plain.replace("\nT\n", "\nT2\n"),
     );
+  });
+
+  test.each([
+    ["a fence on a list item's line", "- ```sh\n  npm i\n  ```"],
+    ["a fence on a numbered item's line", "1. ```sh\n   npm i\n   ```"],
+    ["three backticks inside a line", "```npm test``` passes"],
+    ["a heading inside a code block", "```md\n## 테스트\nT0\n```"],
+    ["a quoted fence", "> ```\n> npm i"],
+    ["a whole folded block", "<details>\n\n## 테스트\n\n</details>"],
+  ])("a section ends where Markdown ends it: %s", (_what, old) => {
+    const rest = "## 테스트\nT\n\n## 참고\nN";
+    // A heading of a folded block is one of the document's own.
+    const surely = !old.startsWith("<details>");
+    const held = `## 배경\n${old}\n\n${rest}\n\n${TAIL}`;
+    expect(change(held, { rationale: "New." })).toBe(
+      surely ? `## 배경\nNew.\n\n${rest}\n\n${TAIL}` : held,
+    );
+  });
+
+  test("an underlined heading ends a section, and is one", () => {
+    const own = "Rollout\n-------\nStaging first.";
+    expect(
+      change(`## 배경\nOld.\n\n${own}\n\n${TAIL}`, { rationale: "New." }),
+    ).toBe(`## 배경\nNew.\n\n${own}\n\n${TAIL}`);
+    expect(
+      change(`테스트\n---\nOld.\n\n${own}\n\n${TAIL}`, { testing: "New." }),
+    ).toBe(`테스트\n---\nNew.\n\n${own}\n\n${TAIL}`);
+  });
+
+  test.each([
+    "## Testing environment outage",
+    "## Known issues",
+    "### Testing",
+    "## Migration notes",
+  ])("a heading a person wrote is not one of the sections: %s", (heading) => {
+    const held = `## 요약\nS\n\n${heading}\nTheirs.\n\n${TAIL}`;
+    const body = change(held, {
+      testing: "New.",
+      notes: "New.",
+      related: [{ number: 3, closes: true }],
+    });
+    expect(body).toContain(`${heading}\nTheirs.\n`);
+    expect(body).toContain("## 테스트\nNew.");
+    expect(body).toContain("## 참고\nNew.");
+  });
+
+  test("the repository's template names sections by its own headings alone, and each ends the one before it", () => {
+    const template = "## What changed\n\n### How to test\n\n- [ ] ran it";
+    const held = [
+      "## What changed",
+      "Old.",
+      "",
+      "### How to test",
+      "By hand.",
+      "- [ ] ran it",
+      "",
+      "## What to test next",
+      "Theirs.",
+    ].join("\n");
+    const body = change(
+      `${held}\n\n${TAIL}`,
+      { changes: ["New"] },
+      { template },
+    );
+    expect(body).toBe(`${held.replace("Old.", `- ${ZWSP}New`)}\n\n${TAIL}`);
+    expect(
+      change(`${held}\n\n${TAIL}`, { testing: "In CI." }, { template }),
+    ).toBe(`${held.replace("By hand.", "In CI.")}\n\n${TAIL}`);
+  });
+
+  test.each([
+    ["a fence nothing closes", "```sh\nnpm i\n\n## 테스트\nT"],
+    ["a fence the next one closes", "```sh\nnpm i\n\n## 테스트\n```sh\nT\n```"],
+    ["a comment nothing closes", "<!-- draft\n\n## 테스트\nT"],
+    [
+      "a folded block that ends past it",
+      "<details>\n\n## 테스트\nT\n\n</details>",
+    ],
+  ])("a section whose end is a guess is not touched: %s", (_what, old) => {
+    for (const end of ["", `\n\n${TAIL}`]) {
+      const held = `## 요약\nS\n\n## 배경\n${old}${end}`;
+      for (const rationale of ["New.", ""]) {
+        expect(edit(held, { rationale })).toMatchObject({
+          body: held,
+          refusal: "body_part_unclear",
+        });
+      }
+      // The section before it is as sure as ever.
+      expect(change(held, { summary: "S2" })).toContain("## 요약\nS2\n");
+    }
+  });
+
+  test("a folded block around sections keeps both its ends, and a new section stays out of it", () => {
+    const held = (inside: string) =>
+      `<details>\n\n${inside}\n\n</details>\n\n${TAIL}`;
+    const around = held("## 배경\nOld.\n\n## 참고\nN");
+    expect(edit(around, { notes: "New." }).refusal).toBe("body_part_unclear");
+    expect(change(around, { rationale: "New." })).toBe(
+      held("## 배경\nNew.\n\n## 참고\nN"),
+    );
+    expect(change(around, { testing: "T" })).toBe(
+      around.replace("</details>\n", "</details>\n\n## 테스트\nT\n"),
+    );
+  });
+
+  test("a part the body has no room for leaves it as it is, and says so", () => {
+    const held = render({ summary: "S", notes: "n".repeat(300) }).body;
+    for (const fields of [
+      { rationale: "Why." },
+      { changes: ["One", "Two"] },
+      { related: [{ number: 3, closes: true }] },
+    ] as PullRequestFields[]) {
+      expect(edit(held, fields, { maxLength: held.length + 5 })).toMatchObject({
+        body: held,
+        refusal: "body_full",
+      });
+    }
+    expect(edit(held, { rationale: "Why." }).refusal).toBeUndefined();
   });
 
   test("a body too long is cut in the field given, not in the rest", () => {

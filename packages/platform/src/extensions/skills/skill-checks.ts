@@ -51,16 +51,20 @@ function unescaped(host: string): string {
   }
 }
 
+/** The sample of a file, or of a URL, whose hosts cannot be judged. */
+export const UNREADABLE = "unreadable";
+
 /**
  * The host a client reaches at `scheme//authority`, lower-case and without a
- * final dot, or null when no URL parser would take it.
+ * final dot, null when no URL parser would take it, or UNREADABLE when it is
+ * too long to read.
  */
 export function parsedHost(scheme: string, authority: string): string | null {
   // A parser's IDN mapping of a long non-ASCII host, such as a run of
-  // combining marks, takes time quadratic in its length, and no such DNS name
-  // passes 253 characters. ASCII hosts parse in linear time.
+  // combining marks, takes time quadratic in its length. ASCII hosts parse in
+  // linear time. What it maps to may still be a short name, so it is told of.
   const host = unescaped(authority.slice(authority.lastIndexOf("@") + 1));
-  if (host.length > 253 + 6 && /[^\x20-\x7e]/.test(host)) return null;
+  if (host.length > 253 + 6 && /[^\x20-\x7e]/.test(host)) return UNREADABLE;
   try {
     // Userinfo, ports, percent-escapes, quotes and IDN spellings resolve as
     // a client resolves them.
@@ -119,12 +123,10 @@ export function plainTextHosts(text: string): Set<string> {
   return hosts;
 }
 
-/** The new_url sample of a file whose hosts cannot be judged. */
-export const UNREADABLE = "unreadable";
-
 /**
  * Reads the hosts a file's URLs reach, for `new_url`, the same way for the
- * approved and the new version. null: the file cannot be judged (too large,
+ * approved and the new version; UNREADABLE stands for one it did not read,
+ * which is no host the approved version had. null: the file cannot be judged (too large,
  * or its renderer failed); in the new version it fails `new_url`, in the
  * approved one it names no host as approved.
  */
@@ -224,7 +226,7 @@ export function checkSkillVersion(
   for (const file of before ?? []) {
     // A file that cannot be read names no host as approved.
     for (const host of readHosts(file.path, file.bytes) ?? []) {
-      beforeHosts.add(host);
+      if (host !== UNREADABLE) beforeHosts.add(host);
     }
   }
 

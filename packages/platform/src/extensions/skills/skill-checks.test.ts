@@ -229,20 +229,20 @@ describe("what a check cannot be talked out of", () => {
     expect(performance.now() - started).toBeLessThan(1500);
   });
 
-  test("a host with non-ASCII is read up to 259 characters, its percent-escapes read first, and past that names no host", () => {
-    // No DNS name passes 253; a parser's mapping of a longer one is quadratic.
+  test("a host with non-ASCII is read up to 259 characters, its percent-escapes read first, and past that is told of as unreadable", () => {
+    // A parser's mapping of a longer one is quadratic.
     const accent = String.fromCharCode(0xe9);
     const hostOf = (label: string) => `${label}.example`;
     const at = hostOf(accent.repeat(251));
     const past = hostOf(accent.repeat(252));
     expect([at.length, past.length]).toEqual([259, 260]);
     expect(plainTextHosts(`https://${at}/a`).size).toBe(1);
-    expect(plainTextHosts(`https://${past}/a`)).toEqual(new Set());
+    expect(plainTextHosts(`https://${past}/a`)).toEqual(new Set([UNREADABLE]));
     expect(plainTextHosts(`https://${"%61".repeat(84)}.example/a`)).toEqual(
       new Set([`${"a".repeat(84)}.example`]),
     );
     expect(plainTextHosts(`https://${"%C3%A9".repeat(252)}.example/a`)).toEqual(
-      new Set(),
+      new Set([UNREADABLE]),
     );
     // Only the host counts, not the userinfo before it, and ASCII has no limit.
     expect(
@@ -251,6 +251,15 @@ describe("what a check cannot be talked out of", () => {
     expect(plainTextHosts(`https://${"a".repeat(300)}.example/a`)).toEqual(
       new Set([`${"a".repeat(300)}.example`]),
     );
+  });
+
+  test("a host too long to read is a new one in every version that changes its file", () => {
+    const long = `https://${"%C3%A9".repeat(252)}.example/a\n`;
+    const held = [...base, file("more.txt", long)];
+    expect(
+      check(held, [...base, file("more.txt", `${long}More.\n`)]),
+    ).toMatchObject([{ rule: "new_url", samples: [UNREADABLE] }]);
+    expect(check(held, held)).toEqual([]);
   });
 });
 

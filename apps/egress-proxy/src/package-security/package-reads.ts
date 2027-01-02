@@ -603,9 +603,8 @@ export function createPackageReads(
   ): Promise<{ refused: Response | null; early?: EarlyWay | undefined }> {
     const { read, judge, fields, session } = context;
     // The registry stores a file when its version is published, so a file is
-    // never older than its release; a young date says nothing. Maven Central
-    // may hold an uploaded file back from the public: its date only tells
-    // that a version is young.
+    // never older than its release; a young date says nothing. For Maven a
+    // young date is enough to wait, and the copy tells the rest.
     const stored = timeOf(response.headers.get("last-modified"));
     const { wait } = judge;
     let release: Release | null | undefined = { at: stored };
@@ -682,9 +681,8 @@ export function createPackageReads(
   }
 
   /**
-   * Since when Google's copy of Maven Central has a version, which its
-   * publisher cannot choose; no time when it does not have it, null when it
-   * could not be read.
+   * Since when Google's copy of Maven Central has a version; no time when it
+   * does not have it, null when it could not be read.
    */
   async function mavenCopyOf(
     name: string,

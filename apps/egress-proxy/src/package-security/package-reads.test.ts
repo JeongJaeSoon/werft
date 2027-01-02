@@ -917,9 +917,10 @@ describe("Maven Central", () => {
 
   const COPY_HOST = "maven-central.storage-download.googleapis.com";
   /** The pom as Google's copy has it, by when it came there. */
-  const copied = (version: string, when?: Date) => ({
+  const copied = (version: string, when?: Date, status = 200) => ({
     [at(version, "pom").replace("/maven/", "/maven-copy/")]: {
       body: "",
+      status,
       headers:
         when === undefined
           ? {}
@@ -927,7 +928,7 @@ describe("Maven Central", () => {
     },
   });
 
-  test("a version waits from when the public could have it, however old its file is", async () => {
+  test("a version's wait is counted from the later of its file's date and the copy's", async () => {
     const { get, held, seen, installed } = route(
       {
         [at("1.0")]: storedAt(MONTH),
@@ -973,13 +974,14 @@ describe("Maven Central", () => {
   });
 
   test.each([
-    ["is not granted", { refused: "maven-copy" }, null],
-    ["tells no time", {}, 200],
+    ["is not granted", { refused: "maven-copy" }, null, copied("1.0")],
+    ["tells no time", {}, 200, copied("1.0")],
+    ["answers with an error", {}, 500, copied("1.0", MONTH, 500)],
   ])(
     "when the copy %s, the version is refused with the address, and the log has it",
-    async (_, options, status) => {
+    async (_, options, status, copy) => {
       const { get, held, logged } = route(
-        { [at("1.0")]: storedAt(MONTH), ...copied("1.0") },
+        { [at("1.0")]: storedAt(MONTH), ...copy },
         { days: 7, ...options },
       );
       expect(await get(at("1.0"))).toMatchObject({

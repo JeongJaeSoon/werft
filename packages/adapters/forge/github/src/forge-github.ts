@@ -848,7 +848,15 @@ function requireRegistered(
   const numbers = new Map(
     cut.repositoryNames?.map((name, at) => [name.toLowerCase(), ids?.[at]]),
   );
-  const numberOf = ({ name }: RepoRef) => numbers.get(name.toLowerCase());
+  // GitHub answers with the name a repository has now: one renamed since is
+  // told by its number, or, asked for alone, by being the only one.
+  const numberOf = ({ name, githubId }: RepoRef) =>
+    numbers.get(name.toLowerCase()) ??
+    (githubId === undefined
+      ? repos.length === 1 && ids?.length === 1
+        ? ids[0]
+        : undefined
+      : ids?.find((id) => id === githubId));
   const replaced = repos.filter(
     (repo) => repo.githubId !== undefined && repo.githubId !== numberOf(repo),
   );
@@ -1704,12 +1712,14 @@ export function createRegisteredGitHubConnections(
  */
 export function connectionsOf(
   catalog: SessionCatalog,
-  options: Omit<ConnectionOptions, "apiBase" | "credentials"> & {
+  options: Omit<ConnectionOptions, "apiBase" | "credentials" | "numbered"> & {
     /** The console's Apps, for repositories written as `{ kind: github_app }`. */
     registered?: (role: GitHubAppRole) => readonly RegisteredGitHubConnection[];
+    /** Told GitHub's number of a repository with its own App, by its id here. */
+    numbered?: (repository: { id: string; githubId: number }) => void;
   } = {},
 ): GitHubConnections {
-  const { registered, ...connectionOptions } = options;
+  const { registered, numbered, ...connectionOptions } = options;
   const connections = new Map<string, GitHubConnection>();
   let previous: SessionCatalog["repositories"] | undefined;
   function refresh(): void {
@@ -1726,6 +1736,7 @@ export function connectionsOf(
         id,
         createGitHubConnection({
           ...connectionOptions,
+          numbered: ({ githubId }) => numbered?.({ id, githubId }),
           apiBase: auth.api_base,
           credentials: {
             kind: "app",

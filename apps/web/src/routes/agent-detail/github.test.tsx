@@ -11,6 +11,7 @@ import {
   AGENT_ID,
   agentServer,
   asReader,
+  seedSettings,
 } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -537,6 +538,124 @@ describe("에이전트 GitHub 쪽", () => {
       },
       { repository: { ref: "r1.api" }, enabled: false },
     ]);
+  });
+
+  test("최근 기록은 에이전트의 첫 쪽보다 오래된 설정도 이름으로 말한다", async () => {
+    const { server } = await activeAgent();
+    renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        [`GET ${PATH}`]: () =>
+          json(200, {
+            ...server.detail(),
+            settings_history_next_cursor: "older",
+          }),
+        [`GET ${PATH}/settings-history`]: () =>
+          json(200, {
+            items: [seedSettings(2, { id: "rel-old" })],
+            versions: [],
+            unreadable_settings: [],
+            people: [],
+            next_cursor: null,
+          }),
+        [`GET ${PATH}/github/activity`]: () =>
+          json(200, {
+            items: [
+              {
+                id: RECEIPT_ID,
+                operation: "review_pull_request",
+                target_ref: {
+                  resource: { kind: "agent", id: AGENT_ID },
+                  workspace_id: null,
+                },
+                status: "succeeded",
+                result: { settings_id: "rel-old" },
+                error: null,
+                created_at: "2026-10-30T00:00:00.000Z",
+                updated_at: "2026-10-30T00:00:00.000Z",
+              },
+            ],
+            receipt_repositories: [],
+          }),
+      }),
+    );
+    expect(await screen.findByText(/^설정 .*10:02/)).toBeDefined();
+  });
+
+  test("이름이 같은 새 저장소는 따로 보이고, 확인 창에서 바꿔 쓰기를 누를 때만 전의 저장소를 대신한다", async () => {
+    const { server } = await activeAgent();
+    const { api } = renderAt(
+      DETAIL,
+      routesFor(server, structuredClone(TAB), {
+        [`GET ${PATH}/github/repositories`]: () =>
+          json(200, {
+            installations: [
+              {
+                id: 77,
+                account: "acme",
+                connection_id: "app-author",
+                role: "author",
+                permissions: { contents: "write" },
+                repository_count: 1,
+              },
+            ],
+            installation_id: 77,
+            page: 1,
+            per_page: 30,
+            total_count: 1,
+            repositories: [
+              {
+                github_repository_id: 12,
+                full_name: "acme/docs-site",
+                default_branch: "main",
+                private: false,
+                catalog_id: null,
+                ref: null,
+                name_held_by: "r1.docs-site",
+              },
+            ],
+            unavailable: null,
+          }),
+        [ACCESS]: () => accessed(),
+      }),
+    );
+    const user = await setupUser();
+    const both = await waitFor(() => {
+      const found = screen.getAllByRole("switch", {
+        name: "acme/docs-site 사용",
+      });
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(both.map(describedBy).sort()).toEqual([
+      "GitHub에서 지금 이 이름을 쓰는 저장소입니다. 켜면 전에 쓰던 저장소를 이 저장소로 바꿉니다.",
+      "전에 쓰던 저장소입니다. GitHub에서 이 이름은 이제 다른 저장소가 씁니다.",
+    ]);
+    const fresh = both.find((one) => describedBy(one).includes("지금"));
+    if (!fresh) throw new Error("no row for the new repository");
+    const puts = () =>
+      api.calls.filter((c) => c.path.endsWith("/repository-access"));
+    await user.click(fresh);
+    const asked = await screen.findByRole("dialog");
+    await user.click(within(asked).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(puts()).toEqual([]);
+    expect(fresh.getAttribute("aria-checked")).toBe("false");
+    await user.click(fresh);
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "바꿔 쓰기",
+      }),
+    );
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]?.body).toEqual({
+      repository: {
+        installation_id: 77,
+        github_repository_id: 12,
+        replaces: "r1.docs-site",
+      },
+      enabled: true,
+    });
   });
 
   test("행이 이미 ref를 가졌으면 이전 응답의 ref가 아니라 행의 ref로 보낸다", async () => {

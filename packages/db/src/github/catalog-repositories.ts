@@ -10,6 +10,7 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
   notExists,
   type SQL,
   sql,
@@ -34,6 +35,7 @@ import {
   repositoryNetworkOf,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { removeRepositoryRow } from "./setting-section.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
 
@@ -136,28 +138,107 @@ export async function numberRepository(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockCatalogWrites(tx);
-    const held = tx
+    const [row] = await tx
       .select({ id: catalogRepositories.id })
       .from(catalogRepositories)
       .where(
         and(
           isNull(catalogRepositories.removedAt),
-          eq(catalogRepositories.githubRepositoryId, found.githubId),
+          githubAppRows,
+          isNull(catalogRepositories.githubRepositoryId),
+          named(found),
+          notExists(holding(tx, found.githubId, githubAppRows)),
         ),
       );
+    if (row === undefined) return;
+    await freeNumber(tx, found.githubId);
+    await tx
+      .update(catalogRepositories)
+      .set({ githubRepositoryId: found.githubId })
+      .where(eq(catalogRepositories.id, row.id));
+  });
+}
+
+/**
+ * The same for a repository with an App of its own, by its id here. One the
+ * console's App has as well keeps its number there (`numbersByName`): the
+ * table takes a number once.
+ */
+export async function numberOwnAppRepository(
+  db: Database,
+  found: { id: string; githubId: number },
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCatalogWrites(tx);
     await tx
       .update(catalogRepositories)
       .set({ githubRepositoryId: found.githubId })
       .where(
         and(
+          eq(catalogRepositories.id, found.id),
           isNull(catalogRepositories.removedAt),
-          githubAppRows,
+          eq(catalogRepositories.authKind, "github_app_explicit"),
           isNull(catalogRepositories.githubRepositoryId),
-          sql`lower(${catalogRepositories.owner}) = lower(${found.owner}) AND lower(${catalogRepositories.name}) = lower(${found.name})`,
-          notExists(held),
+          notExists(holding(tx, found.githubId)),
         ),
       );
   });
+}
+
+const named = (repository: { owner: string; name: string }) =>
+  sql`lower(${catalogRepositories.owner}) = lower(${repository.owner}) AND lower(${catalogRepositories.name}) = lower(${repository.name})`;
+
+/** GitHub renamed the row's repository: the row takes the name it has now. */
+async function renameRow(
+  tx: Database,
+  row: Row,
+  now: { owner: string; name: string; url: string },
+  userId: string,
+): Promise<Row> {
+  const [renamed] = await tx
+    .update(catalogRepositories)
+    .set({
+      owner: now.owner,
+      name: now.name,
+      url: now.url,
+      // A network judged for one git host says nothing of another.
+      ...(URL.parse(row.url)?.host === URL.parse(now.url)?.host
+        ? {}
+        : { network: null }),
+      version: sql`${catalogRepositories.version} + 1`,
+      updatedAt: sql`now()`,
+      updatedBy: userId,
+    })
+    .where(eq(catalogRepositories.id, row.id))
+    .returning();
+  if (!renamed) throw new Error("catalog repository update returned no row");
+  return renamed;
+}
+
+const holding = (tx: Database, githubId: number, ofKind?: SQL) =>
+  tx
+    .select({ id: catalogRepositories.id })
+    .from(catalogRepositories)
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        eq(catalogRepositories.githubRepositoryId, githubId),
+        ofKind,
+      ),
+    );
+
+/** Takes the number off a row with an App of its own, for the console App's. */
+async function freeNumber(tx: Database, githubId: number): Promise<void> {
+  await tx
+    .update(catalogRepositories)
+    .set({ githubRepositoryId: null })
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        ne(catalogRepositories.authKind, "github_app"),
+        eq(catalogRepositories.githubRepositoryId, githubId),
+      ),
+    );
 }
 
 export type PostgresCatalogRepositoryStore = CatalogRepositoryStore & {
@@ -240,7 +321,6 @@ export function createPostgresCatalogRepositoryStore(
           isNull(catalogRepositories.removedAt),
           githubAppRows,
         );
-        const sameName = sql`lower(${catalogRepositories.owner}) = lower(${input.owner}) AND lower(${catalogRepositories.name}) = lower(${input.name})`;
         const [byId] = await tx
           .select()
           .from(catalogRepositories)
@@ -256,20 +336,54 @@ export function createPostgresCatalogRepositoryStore(
         const [byName] = await tx
           .select()
           .from(catalogRepositories)
-          .where(and(active, sameName));
+          .where(and(active, named(input)));
         // Another row holds the name: one of another GitHub repository (the
         // one that had it was renamed or deleted), or one never tied to an id
         // beside this repository's own row.
-        if (
+        const holder =
           byName !== undefined &&
           (byId === undefined
             ? byName.githubRepositoryId !== null
             : byName.id !== byId.id)
-        ) {
-          return { outcome: "name_held" as const, id: byName.id };
+            ? byName
+            : undefined;
+        if (holder !== undefined) {
+          if (input.replaces?.id !== holder.id) {
+            return { outcome: "name_held" as const, id: holder.id };
+          }
+          const now = input.replaces.now;
+          if (now === null) {
+            await removeRepositoryRow(tx, holder.id, input.userId);
+          } else {
+            const [other] = await tx
+              .select({ id: catalogRepositories.id })
+              .from(catalogRepositories)
+              .where(
+                and(active, named(now), ne(catalogRepositories.id, holder.id)),
+              );
+            if (other !== undefined) {
+              return { outcome: "name_held" as const, id: other.id };
+            }
+            await renameRow(tx, holder, now, input.userId);
+          }
         }
+        const removed =
+          holder !== undefined && input.replaces?.now === null
+            ? { removed: holder.id }
+            : {};
+        const replaced =
+          holder === undefined
+            ? {}
+            : {
+                replaced_repository_id: holder.id,
+                replaced_github_repository_id: holder.githubRepositoryId,
+                replaced_renamed_to: input.replaces?.now
+                  ? `${input.replaces.now.owner}/${input.replaces.now.name}`
+                  : null,
+              };
+        const own = holder === undefined ? byName : undefined;
         if (byId) {
-          if (byName !== undefined) {
+          if (own !== undefined) {
             return {
               outcome: "resolved" as const,
               repository: rowOf(byId),
@@ -278,25 +392,9 @@ export function createPostgresCatalogRepositoryStore(
             };
           }
           // Renamed on GitHub: the row follows, so sessions clone the new URL.
-          const [renamed] = await tx
-            .update(catalogRepositories)
-            .set({
-              owner: input.owner,
-              name: input.name,
-              url: input.url,
-              // A network judged for one git host says nothing of another.
-              ...(URL.parse(byId.url)?.host === URL.parse(input.url)?.host
-                ? {}
-                : { network: null }),
-              version: sql`${catalogRepositories.version} + 1`,
-              updatedAt: sql`now()`,
-              updatedBy: input.userId,
-            })
-            .where(eq(catalogRepositories.id, byId.id))
-            .returning();
-          if (!renamed)
-            throw new Error("catalog repository update returned no row");
-          const repository = rowOf(renamed);
+          const repository = rowOf(
+            await renameRow(tx, byId, input, input.userId),
+          );
           await receipt(tx, {
             workspaceId: input.workspaceId,
             actor: input.actor,
@@ -306,6 +404,7 @@ export function createPostgresCatalogRepositoryStore(
             result: {
               ...auditOf(repository),
               previous_full_name: `${byId.owner}/${byId.name}`,
+              ...replaced,
             },
           });
           return {
@@ -313,13 +412,15 @@ export function createPostgresCatalogRepositoryStore(
             repository,
             created: false,
             changed: true,
+            ...removed,
           };
         }
-        if (byName) {
+        await freeNumber(tx, input.githubRepositoryId);
+        if (own) {
           const [filled] = await tx
             .update(catalogRepositories)
             .set({ githubRepositoryId: input.githubRepositoryId })
-            .where(eq(catalogRepositories.id, byName.id))
+            .where(eq(catalogRepositories.id, own.id))
             .returning();
           if (!filled)
             throw new Error("catalog repository update returned no row");
@@ -364,13 +465,14 @@ export function createPostgresCatalogRepositoryStore(
           requestId: input.requestId,
           receiptId: input.receiptId,
           operation: "resolve_repository",
-          result: auditOf(repository),
+          result: { ...auditOf(repository), ...replaced },
         });
         return {
           outcome: "resolved" as const,
           repository,
           created: true,
           changed: true,
+          ...removed,
         };
       };
       return joined === undefined ? db.transaction(run) : run(joined);

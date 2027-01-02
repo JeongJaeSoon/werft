@@ -41,8 +41,7 @@ export const SECRET_KINDS = {
     placement: "basic_password",
     repository: {
       file: "Gemfile",
-      lines:
-        'source "https://rubygems.pkg.github.com/OWNER" do\n  gem "GEM"\nend',
+      lines: 'gem "GEM", source: "https://rubygems.pkg.github.com/OWNER"',
     },
     prefix: "werft:werft_fake_",
   },

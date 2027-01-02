@@ -599,6 +599,7 @@ describe("the agent's repositories read as owner/repo", () => {
         private: true,
         catalog_id: "widget",
         ref: repositoryRefOf("widget"),
+        name_held_by: null,
       },
       {
         github_repository_id: 77,
@@ -608,6 +609,7 @@ describe("the agent's repositories read as owner/repo", () => {
         private: false,
         catalog_id: null,
         ref: null,
+        name_held_by: null,
       },
     ]);
     expect(
@@ -713,6 +715,7 @@ describe("the agent's repositories read as owner/repo", () => {
     const page = await agentPage();
     // Row `widget` is GitHub repository 5; the page's `acme/widget` is 8.
     expect(page.repositories[0]?.ref).toBeNull();
+    expect(page.repositories[0]?.name_held_by).toBe(repositoryRefOf("widget"));
     expect(
       (page.all_repositories ?? []).map((entry) => entry.github_repository_id),
     ).toEqual([8, 5]);
@@ -728,6 +731,81 @@ const reasonOf = async (promise: Promise<unknown>) => {
     return (error.details as { reason_code?: string } | undefined)?.reason_code;
   }
 };
+
+describe("picking a repository in the place of the one that had its name", () => {
+  const replacing = (
+    /** What GitHub answers for the one before, number 5. */
+    before: () => GitHubInstallationRepository | null,
+    replaces = repositoryRefOf("widget"),
+    row: CatalogRepositoryRow = ROW,
+  ) => {
+    const made = serviceWith(
+      {
+        async repositoryById(_app, _installation, id) {
+          return id === 5 ? before() : repository(8, "widget");
+        },
+        async installationFor() {
+          return { id: INSTALLATION, permissions: {} };
+        },
+      },
+      apps,
+      null,
+      [row],
+    );
+    const body = {
+      installation_id: INSTALLATION,
+      github_repository_id: 8,
+      replaces,
+    };
+    return {
+      ...made,
+      replacesOf: async () =>
+        (await made.service.selection(caller, AGENT, body)).replaces,
+      pickIt: () => made.service.pick(caller, AGENT, async () => body),
+    };
+  };
+
+  test("the one before keeps the name GitHub has for it now, or none when it is gone", async () => {
+    expect(await replacing(() => null).replacesOf()).toEqual({
+      id: "widget",
+      now: null,
+    });
+    expect(
+      await replacing(() => repository(5, "widget-v1")).replacesOf(),
+    ).toEqual({
+      id: "widget",
+      now: {
+        owner: "acme",
+        name: "widget-v1",
+        url: "https://github.com/acme/widget-v1.git",
+      },
+    });
+    // A row never tied to a number has nothing to be looked up by.
+    const untied = { ...ROW, github_repository_id: null };
+    expect(
+      await replacing(
+        () => repository(5, "widget-v1"),
+        undefined,
+        untied,
+      ).replacesOf(),
+    ).toEqual({ id: "widget", now: null });
+    // GitHub names both alike: nothing says which one has the name.
+    expect(
+      await replacing(() => repository(5, "Widget")).replacesOf(),
+    ).toBeUndefined();
+  });
+
+  test("nothing is changed while GitHub does not say what became of it, or for a ref that names nothing", async () => {
+    const down = replacing(() => {
+      throw new GitHubAppCheckError("github_unreachable");
+    });
+    expect((await failed(down.pickIt())).code).toBe("GITHUB_UNAVAILABLE");
+    expect(down.resolved).toEqual([]);
+    const unnamed = replacing(() => null, "r1.");
+    expect(await reasonOf(unnamed.pickIt())).toBe("invalid_ref");
+    expect(unnamed.resolved).toEqual([]);
+  });
+});
 
 describe("picking a GitHub App repository for an agent", () => {
   test("a public repository the installation does not cover reads by id but is refused", async () => {

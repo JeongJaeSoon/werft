@@ -35,7 +35,12 @@ const KINDS = {
   },
 } as const;
 
-type Change = { kind: keyof typeof KINDS; version: SkillVersion };
+type Change = {
+  kind: keyof typeof KINDS;
+  version: SkillVersion;
+  /** The current version as the dialog opened on it. */
+  from: string;
+};
 
 const numberOf = (version: SkillVersion | undefined) => version?.version ?? 0;
 
@@ -102,7 +107,7 @@ export function useSkillVersionChange(skill: Skill) {
     .at(-1);
 
   const write = useSkillWrite(
-    async ({ kind, version }: Change): Promise<void> => {
+    async ({ kind, version, from }: Change): Promise<void> => {
       if (kind === "retire") {
         await unwrap(
           client.POST("/v1/workspace/skills/versions/{id}/archive", {
@@ -116,7 +121,7 @@ export function useSkillVersionChange(skill: Skill) {
           params: { path: { name: skill.name } },
           body: {
             version_id: version.id,
-            expected_version_id: current?.id ?? "",
+            expected_version_id: from,
           },
         }),
       );
@@ -138,9 +143,9 @@ export function useSkillVersionChange(skill: Skill) {
     },
   );
 
-  const ask = (next: Change) => {
+  const ask = (next: Omit<Change, "from">) => {
     setRefused(null);
-    setChange(next);
+    setChange({ ...next, from: current?.id ?? "" });
     setOpen(true);
   };
 

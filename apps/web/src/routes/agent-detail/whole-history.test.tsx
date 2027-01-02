@@ -101,6 +101,98 @@ describe("에이전트의 오래된 이력", () => {
     );
   });
 
+  /** Settings 5 run; 2 is older than the page, and `activate` answers for it. */
+  const rollingBack = async (
+    activate: (move: (to: number) => void) => Response,
+  ) => {
+    let running = 5;
+    const held = agentServer().detail();
+    const older = {
+      ...held.versions[0],
+      id: crypto.randomUUID(),
+      card: { ...CARD, agents_md: "짧게 답한다." },
+    };
+    const five = used(5, older.id);
+    renderAt(`/agents/${AGENT_ID}?tab=history`, {
+      ...served(() => ({}), {
+        [`GET ${PATH}/settings-history`]: page([2], null),
+        [`GET ${PATH}/versions`]: () =>
+          json(200, { items: [older], next_cursor: null }),
+      }),
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...held,
+          agent: {
+            ...held.agent,
+            active_settings_id: `rel-${running}`,
+            activation_revision: running === 5 ? 5 : 6,
+          },
+          // The newest page, with the one in use when it is older.
+          settings_history: running === 5 ? [five] : [used(running), used(6)],
+          active_settings: running === 5 ? five : used(running),
+          settings_history_next_cursor: "older-1",
+          versions_next_cursor: "older-1",
+        }),
+      [`POST ${PATH}/activate`]: () =>
+        activate((to) => {
+          running = to;
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: /10:02.*되돌리기$/ }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "이 설정으로 되돌리기",
+      }),
+    );
+    return user;
+  };
+
+  test("첫 쪽 밖의 설정으로 되돌린 결과도 그 설정의 이름으로 말한다", async () => {
+    await rollingBack((move) => {
+      move(2);
+      return json(200, {
+        active_settings_id: "rel-2",
+        previous_settings_id: "rel-5",
+        activation_revision: 6,
+        receipt_id: crypto.randomUUID(),
+      });
+    });
+    expect((await screen.findByText(/되돌렸습니다/)).textContent).toContain(
+      "10:02",
+    );
+  });
+
+  test("답을 받지 못했고 그사이 다른 설정이 됐으면, 고른 설정의 이름으로 말한다", async () => {
+    await rollingBack((move) => {
+      move(3);
+      throw new TypeError("network down");
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("10:02"),
+    );
+  });
+
+  test("먼저 바뀐 것을 알릴 때, 첫 쪽에서 밀려난 전의 설정도 이름으로 말한다", async () => {
+    const user = await rollingBack((move) => {
+      move(3);
+      return apiError(409, "REVISION_CONFLICT", "moved");
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await waitFor(() => {
+      const said = screen.getByRole("alert").textContent ?? "";
+      expect(said).toContain("10:05");
+      expect(said).toContain("10:03");
+      expect(said).not.toContain("없음");
+      // What the two differ in, its version older than the page too.
+      expect(said).toContain("짧게 답한다.");
+    });
+  });
+
   test("지침의 마지막 변경이 첫 쪽보다 오래됐으면 더 읽어서 그날을 보인다", async () => {
     const version = (version_no: number, day: number, agents_md: string) => ({
       ...agentServer().detail().versions[0],

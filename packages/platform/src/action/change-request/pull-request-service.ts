@@ -796,6 +796,8 @@ export function createPullRequestService(
           );
           edit = (held) => {
             written = write(held);
+            // Before the one write, so a title or a state is not changed alone.
+            if (written.refusal !== undefined) throw new Error(written.refusal);
             return written.body;
           };
         }
@@ -811,6 +813,9 @@ export function createPullRequestService(
           edit,
         );
       } catch (error) {
+        if (written?.refusal !== undefined) {
+          return await refuse(written.refusal);
+        }
         if (error instanceof GitHubGateError) {
           return await refusedByGate(error, refuse);
         }

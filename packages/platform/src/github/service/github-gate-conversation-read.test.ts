@@ -143,6 +143,7 @@ function fakeConnection(options: { githubCom?: boolean; appId?: number } = {}) {
 function harness(
   options: {
     context?: Partial<GitHubAgentContext>;
+    catalog?: SessionCatalog;
     /** Console Apps registered for `app`, chosen and pinned as a session's. */
     registered?: {
       candidates: RegisteredGitHubConnection[];
@@ -221,7 +222,7 @@ function harness(
       },
       ownPullRequest: async () => null,
     },
-    catalog: CATALOG,
+    catalog: options.catalog ?? CATALOG,
     connections,
     ...(registered === undefined
       ? {}
@@ -265,6 +266,22 @@ async function refusal(promise: Promise<unknown>): Promise<GitHubRefusal> {
 }
 
 describe("conversationRead: allowed", () => {
+  test("a read asks for the repository by GitHub's number of it", async () => {
+    const { read, author } = harness({
+      catalog: {
+        ...CATALOG,
+        repositories: {
+          ...CATALOG.repositories,
+          app: { ...CATALOG.repositories.app, githubId: 41 },
+        },
+      },
+    });
+    await read("app", "file");
+    expect(author.issued.map(({ repo }) => repo)).toEqual([
+      { owner: "acme", name: "app", githubId: 41 },
+    ]);
+  });
+
   test("a repository on the agent's list gets a token holding contents:read alone, for conversation reads", async () => {
     const { read, author } = harness();
     const granted = await read("app", "file");

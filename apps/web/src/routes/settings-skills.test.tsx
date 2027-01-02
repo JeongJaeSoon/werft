@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import type {
   Skill,
   SkillGitSource,
@@ -649,6 +650,50 @@ describe("버전 바꾸기와 사용 종료", () => {
     ).toEqual([
       { version_id: versionId(1), expected_version_id: versionId(2) },
     ]);
+  });
+
+  test("창이 열린 사이 목록을 다시 읽어도, 창을 열 때의 현재 버전과 함께 보낸다", async () => {
+    let item = three({
+      versions: [version(1), version(2), version(3, { current: true })],
+    });
+    const { api } = open(item, {
+      [SKILLS]: () => json(200, { items: [item] }),
+      "POST /v1/workspace/skills/release-notes/revert": () =>
+        apiError(409, "REVISION_CONFLICT", "moved", false, {
+          reason_code: "version_moved",
+        }),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "v2 버전으로 되돌리기" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    item = three({
+      versions: [version(1, { current: true }), version(2), version(3)],
+    });
+    const reads = () =>
+      api.calls.filter(({ path }) => path === "/v1/workspace/skills").length;
+    const before = reads();
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      focusManager.setFocused(undefined);
+    });
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // The page shows the version the list names now.
+    await screen.findByRole("button", {
+      name: "이전 버전으로 되돌리기",
+      hidden: true,
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "되돌리기" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => call.body),
+      ).toEqual([
+        { version_id: versionId(2), expected_version_id: versionId(3) },
+      ]),
+    );
   });
 
   test("다른 사람이 먼저 바꿨으면 창에 그 말을 남긴다", async () => {

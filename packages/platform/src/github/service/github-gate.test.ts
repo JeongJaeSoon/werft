@@ -25,6 +25,7 @@ import {
 import type { GitHubApi } from "../../action/ports/github-api.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import { agentPolicy, releasePolicy } from "../../testing/github-fakes.ts";
+import { forgeFailed } from "../../workers/catalog-refusals.ts";
 import type {
   GitHubPinStore,
   GitHubRepositoryPin,
@@ -483,6 +484,66 @@ async function refused(
   const { reasonCode, receiptId } = error as GitHubGateError;
   return { reason: reasonCode, receiptId };
 }
+
+describe("GitHub's number of a repository", () => {
+  const numbered: SessionCatalog = {
+    ...CATALOG,
+    repositories: {
+      ...CATALOG.repositories,
+      app: { ...CATALOG.repositories.app, githubId: 41 },
+    },
+  };
+  const work: Omit<GitHubWork, "sessionId">[] = [
+    { purpose: "clone" },
+    { purpose: "push" },
+    { purpose: "pull_request" },
+    { purpose: "merge" },
+    { purpose: "review" },
+    { purpose: "dispatch", workflow: { file: "ci.yml", ref: "main" } },
+  ];
+  test.each(work.map((one) => [one.purpose, one] as const))(
+    "%s asks for the repository by it",
+    async (_purpose, one) => {
+      const { grant, author, reviewer } = harness({
+        catalog: numbered,
+        github: settings({
+          features: features({ actions: true, merge: true, review: true }),
+          actions_allow: [{ workflow: "ci.yml" }],
+        }),
+        ceiling: ALL_ON,
+      });
+      await grant(one);
+      const issued = [...(author?.issued ?? []), ...(reviewer?.issued ?? [])];
+      expect(issued.map(({ repo }) => repo)).toEqual([
+        { owner: "acme", name: "app", githubId: 41 },
+      ]);
+    },
+  );
+
+  test("the work is told that the name belongs to another repository now, with its receipt", async () => {
+    const { grant, author } = harness({ catalog: numbered });
+    Object.assign(author?.connection ?? {}, {
+      credential: async () => {
+        throw new RepositoryReplacedError(["acme/app"]);
+      },
+    });
+    const error = await grant({ purpose: "push" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(RepositoryReplacedError);
+    expect(error).toMatchObject({
+      receiptId: "receipt-1",
+      repositories: ["acme/app"],
+    });
+    expect(() => forgeFailed(error)).toThrow(/turns it on in the agent's/);
+  });
+
+  test("so does a read no session asks for", async () => {
+    const { gate, author } = harness({ catalog: numbered });
+    await gate.configRead({ workspaceId: "owner-a", repositoryId: "app" });
+    expect(author?.issued.map(({ repo }) => repo)).toEqual([
+      { owner: "acme", name: "app", githubId: 41 },
+    ]);
+  });
+});
 
 describe("permission table", () => {
   test("clone asks contents:read from the author App", async () => {

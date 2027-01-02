@@ -1,4 +1,9 @@
-import { closeOpenBlocks } from "./pull-request-tail.ts";
+import {
+  BOLD_LEVEL,
+  type MarkdownLine,
+  markdownLines,
+} from "./markdown-lines.ts";
+import { closeOpenBlocks, holdsWholeElements } from "./pull-request-tail.ts";
 import {
   type PreparedTemplate,
   SECTION_NAMES,
@@ -7,104 +12,98 @@ import {
   sectionOfHeading,
 } from "./pull-request-template.ts";
 
-type Line = {
-  text: string;
-  /** Where the line starts in the body, and where the next one does. */
-  from: number;
-  to: number;
-  /** A heading's level and title; bold text on a line of its own is the lowest. */
-  heading?: { level: number; title: string };
-  slot?: string;
-  /** Blank, or an HTML comment: what stands before a section's own text. */
-  bare: boolean;
+/** A section: its heading or slot is the line `at`; its text, `first` to `end`. */
+type Place = { name: SectionName; at: number; first: number; end: number };
+
+/** What the platform writes a section under. */
+export type SectionHeadings = {
+  /** Its own headings, in every language. */
+  own: ReadonlyMap<string, SectionName>;
+  template: PreparedTemplate | null;
 };
 
-type Place = { name: SectionName; at: number; level: number };
-
-const ATX = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
-const BOLD = /^ {0,3}(?:\*\*|__)([^*_].*?)(?:\*\*|__)[ \t]*:?[ \t]*$/;
 const SLOT = /^<!--\s*werft:slot\s+([a-z]+)\s*-->$/;
-const BOLD_LEVEL = 7;
 
-function linesOf(body: string): Line[] {
-  const lines: Line[] = [];
-  let fence: string | null = null;
-  let inComment = false;
-  for (let from = 0; from < body.length; ) {
-    const newline = body.indexOf("\n", from);
-    const to = newline === -1 ? body.length : newline + 1;
-    const text = body.slice(from, to).replace(/\r?\n$/, "");
-    const line: Line = { text, from, to, bare: false };
-    lines.push(line);
-    from = to;
-    if (fence !== null) {
-      const run = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(text)?.[1];
-      if (run?.startsWith(fence)) fence = null;
-      continue;
-    }
-    if (inComment || text.trimStart().startsWith("<!--")) {
-      line.bare = true;
-      const slot = inComment ? null : SLOT.exec(text.trim());
-      if (slot?.[1] !== undefined) line.slot = slot[1];
-      inComment = !text.includes("-->");
-      continue;
-    }
-    fence = /^ {0,3}(`{3,}|~{3,})/.exec(text)?.[1] ?? null;
-    if (fence !== null) continue;
-    line.bare = text.trim() === "";
-    const atx = ATX.exec(text);
-    const title = atx?.[2] ?? BOLD.exec(text)?.[1];
-    if (title !== undefined) {
-      line.heading = { level: atx?.[1]?.length ?? BOLD_LEVEL, title };
-    }
-  }
-  return lines;
-}
+const slotOf = ({ comment, text }: MarkdownLine): string | undefined =>
+  comment ? SLOT.exec(text.trim())?.[1] : undefined;
+const keyOf = ({ level, title }: { level: number; title: string }) =>
+  `${level} ${title}`;
+
+const templateLinesOf = (template: PreparedTemplate | null) =>
+  markdownLines(template?.rows.map((row) => row.text).join("\n") ?? "").lines;
 
 /**
- * Where each section is. The platform's own headings count first, so a word
- * such as "Testing" in a heading inside another section does not stand for
- * that section; then whatever a template's headings name, or its slots.
+ * Where each section is: at its slot, or else under the heading the platform
+ * or the repository's template gives it, in the very words. A heading a person
+ * wrote is theirs, whatever words it holds.
  */
 function placesOf(
-  lines: readonly Line[],
-  own: ReadonlyMap<string, SectionName>,
+  lines: readonly MarkdownLine[],
+  { own, template }: SectionHeadings,
 ): Place[] {
-  const found = new Map<SectionName, Place>();
-  const claim = (name: SectionName | null | undefined, at: number) => {
-    if (name == null || found.has(name)) return;
-    const level = lines[at]?.heading?.level ?? BOLD_LEVEL;
-    found.set(name, { name, at, level });
-  };
-  lines.forEach(({ slot }, at) => {
-    claim(
-      SECTION_NAMES.find((name) => name === slot),
+  const named = new Map<string, SectionName | null>();
+  for (const { heading } of templateLinesOf(template)) {
+    if (heading && !named.has(keyOf(heading))) {
+      named.set(keyOf(heading), sectionOfHeading(heading.title));
+    }
+  }
+  // A section goes on to the next heading at its level or above it, or one
+  // of the template's.
+  const placeOf = (name: SectionName, at: number): Place => {
+    const { level, lines: taken } = lines[at]?.heading ?? {
+      level: BOLD_LEVEL,
+      lines: 1,
+    };
+    const next = lines.findIndex(
+      (line, i) =>
+        i > at &&
+        (slotOf(line) !== undefined ||
+          (line.heading !== undefined &&
+            (line.heading.level <= level || named.has(keyOf(line.heading))))),
+    );
+    return {
+      name,
       at,
-    );
-  });
-  lines.forEach(({ heading }, at) => {
-    if (heading?.level === 2) claim(own.get(heading.title), at);
-  });
-  const taken = [...found.values()];
-  lines.forEach(({ heading }, at) => {
-    if (heading === undefined) return;
-    const inside = taken.some(
-      (place) => place.at < at && at < endOf(lines, place),
-    );
-    if (!inside) claim(sectionOfHeading(heading.title), at);
-  });
+      first: at + taken,
+      end: next === -1 ? lines.length : next,
+    };
+  };
+  const found = new Map<SectionName, Place>();
+  const claim = (
+    nameOf: (line: MarkdownLine) => SectionName | null | undefined,
+  ) => {
+    lines.forEach((line, at) => {
+      const name = nameOf(line);
+      if (name != null && !found.has(name)) found.set(name, placeOf(name, at));
+    });
+  };
+  claim((line) => SECTION_NAMES.find((name) => name === slotOf(line)));
+  claim(({ heading }) =>
+    heading?.level === 2 ? own.get(heading.title) : undefined,
+  );
+  claim(({ heading }) => heading && named.get(keyOf(heading)));
   return [...found.values()].sort((a, b) => a.at - b.at);
 }
 
-/** The line after a section: the next heading at its level or above it. */
-function endOf(lines: readonly Line[], place: Place): number {
-  const next = lines.findIndex(
-    ({ slot, heading }, at) =>
-      at > place.at &&
-      (slot !== undefined ||
-        (heading !== undefined && heading.level <= place.level)),
-  );
-  return next === -1 ? lines.length : next;
+/**
+ * Whether each of `names` that `body` has can be told from the text around it:
+ * a fence or a comment that nothing closes, or an element that begins on one
+ * side and ends on the other, leaves where it ends to a guess.
+ */
+export function sectionsEndSurely(
+  body: string,
+  names: readonly SectionName[],
+  headings: SectionHeadings,
+): boolean {
+  const { lines, unclosed } = markdownLines(body);
+  return placesOf(lines, headings)
+    .filter(({ name }) => names.includes(name))
+    .every(
+      ({ at, end }) =>
+        !(unclosed !== null && unclosed.at >= at && unclosed.at < end) &&
+        !lines.slice(at, end).some(({ reopens }) => reopens) &&
+        holdsWholeElements(lines.slice(at, end)),
+    );
 }
 
 /**
@@ -117,19 +116,17 @@ function endOf(lines: readonly Line[], place: Place): number {
 export function withSections(
   body: string,
   blocks: SectionBlocks,
-  headings: Record<SectionName, string>,
-  own: ReadonlyMap<string, SectionName>,
-  template: PreparedTemplate | null,
+  titles: Record<SectionName, string>,
+  headings: SectionHeadings,
 ): string {
-  const templateText = template?.rows.map((row) => row.text).join("\n") ?? "";
-  const templateLines = linesOf(templateText);
-  const templatePlaces = placesOf(templateLines, own);
+  const templateLines = templateLinesOf(headings.template);
+  const templatePlaces = placesOf(templateLines, headings);
   let text = body;
   for (const name of SECTION_NAMES) {
     const block = blocks[name];
     if (block === undefined) continue;
-    const lines = linesOf(text);
-    const places = placesOf(lines, own);
+    const { lines } = markdownLines(text);
+    const places = placesOf(lines, headings);
     const place = places.find((one) => one.name === name);
     const offset = (at: number) => lines[at]?.from ?? text.length;
     if (place === undefined) {
@@ -138,36 +135,43 @@ export function withSections(
       const before = places
         .filter((one) => SECTION_NAMES.indexOf(one.name) < order)
         .at(-1);
-      const at = offset(before ? endOf(lines, before) : lines.length);
+      // Not inside an element that stands around the section before it.
+      const at =
+        before && holdsWholeElements(lines.slice(0, before.end))
+          ? offset(before.end)
+          : text.length;
       const head = closeOpenBlocks(text.slice(0, at));
       const rest = text.slice(at);
-      text = [head, `## ${headings[name]}\n${block}`, rest]
+      text = [head, `## ${titles[name]}\n${block}`, rest]
         .filter((part) => part !== "")
         .join("\n\n");
       continue;
     }
-    const until = endOf(lines, place);
     const inTemplate = templatePlaces.find((one) => one.name === name);
     if (block === "" && inTemplate === undefined) {
-      const rest = text.slice(offset(until));
+      const rest = text.slice(offset(place.end));
       text = `${text.slice(0, offset(place.at))}${rest}`;
       if (rest === "") text = text.replace(/(?:\r?\n)+$/, "");
       continue;
     }
-    let first = place.at + 1;
-    let last = until;
-    while (last > first && lines[last - 1]?.text.trim() === "") last -= 1;
-    while (first < last && lines[first]?.bare) first += 1;
+    let { first, end: last } = place;
+    const trim = () => {
+      while (last > first && lines[last - 1]?.blank) last -= 1;
+    };
+    trim();
+    while (first < last && (lines[first]?.blank || lines[first]?.comment)) {
+      first += 1;
+    }
     if (inTemplate !== undefined) {
       const rows = templateLines
-        .slice(inTemplate.at + 1, endOf(templateLines, inTemplate))
+        .slice(inTemplate.first, inTemplate.end)
         .map((line) => line.text);
       while (rows.at(-1)?.trim() === "") rows.pop();
       while (last > first && rows.at(-1) === lines[last - 1]?.text) {
         rows.pop();
         last -= 1;
       }
-      while (last > first && lines[last - 1]?.text.trim() === "") last -= 1;
+      trim();
     }
     const opening = text.slice(0, offset(first));
     const after = text.slice(offset(last));

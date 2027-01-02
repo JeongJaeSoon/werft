@@ -226,7 +226,7 @@ describe("[보안] the workspace's secrets", () => {
         placement: "basic_password",
         fake_prefix: "werft:werft_fake_",
       },
-      ["Gemfile", 'source "https://rubygems.pkg.github.com/OWNER" do'],
+      ["Gemfile", 'gem "GEM", source: "https://rubygems.pkg.github.com/OWNER"'],
     ],
   ] as const) {
     test(`${label} fills in all but the token, and says what the token may do and what the repository needs`, async () => {
@@ -245,6 +245,16 @@ describe("[보안] the workspace's secrets", () => {
       expect(folded(dialog.querySelector("[role=radiogroup]"))).toBe(true);
       for (const shown of ["종류", "값"])
         expect(folded(input(shown))).toBe(false);
+      await waitFor(() =>
+        expect(
+          within(dialog)
+            .getAllByRole("status")
+            .filter((one) => !folded(one))
+            .map((one) => one.textContent),
+        ).toEqual([
+          `저장하면 이 주소가 열립니다. 이 값을 붙인 요청에만 열립니다. ${host}`,
+        ]),
+      );
       expect(folded(dialog.querySelector("pre, code"))).toBe(false);
       await user.type(input("값"), typed);
       await save();
@@ -258,6 +268,25 @@ describe("[보안] the workspace's secrets", () => {
       });
     });
   }
+
+  test("picking another type starts the requests it is used for anew", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+    });
+    const { user, dialog, field, save } = await openAdd();
+    await user.selectOptions(field("종류"), "GitHub Packages (npm)");
+    await user.click(within(dialog).getByRole("button", { name: /^고급/ }));
+    const all = () => within(dialog).getByRole("radio", { name: /모든 요청/ });
+    await user.click(all());
+    expect(all().getAttribute("aria-checked")).toBe("true");
+    await user.selectOptions(field("종류"), "GitHub Packages (RubyGems)");
+    await user.type(field("값"), typed);
+    await save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const [sent] = api.calls.filter(({ method }) => method === "POST");
+    expect((sent?.body as { methods: unknown }).methods).toBeNull();
+  });
 
   test("picking the type again empties what it had filled in", async () => {
     renderAt(PAGE, routes([]));

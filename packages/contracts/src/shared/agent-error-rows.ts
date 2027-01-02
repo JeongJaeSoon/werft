@@ -380,6 +380,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     "invalid_request",
     "No pull request was opened: the repository has no branch named {base} to merge into.",
   ),
+  BODY_PART_UNCLEAR: fixable(
+    "invalid_request",
+    "Nothing was changed: on GitHub, a code block, a comment or an HTML element in that part of the body has no end, or ends outside the part, so changing the part could take out other text. The whole text can be given as body instead, with what is to stay.",
+  ),
+  BODY_FULL: fixable(
+    "invalid_request",
+    "Nothing was changed: with that part the body would be longer than GitHub takes. Give a shorter part, or the whole text as body.",
+  ),
   FEATURE_OFF: inGitHubSettings(
     "This is turned off for this agent in Werft's GitHub settings. GitHub was not asked.",
   ),

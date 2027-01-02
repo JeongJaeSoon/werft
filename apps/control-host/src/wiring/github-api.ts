@@ -5,6 +5,7 @@ import {
   createPostgresGitHubGateStore,
   createPostgresWaitArmStore,
   type Database,
+  numberOwnAppRepository,
   numberRepository,
 } from "@werft-ai/db";
 import { currentDeadline } from "@werft-ai/db/pool";
@@ -49,14 +50,20 @@ export function wireGitHubRegistry(deps: GitHubRegistryDeps): GitHubRegistry {
     logger: deps.logger,
     fetch: deps.fetch,
     bound: currentDeadline,
-    // The next token asks again, so a failed write costs nothing.
-    numbered: (repo) =>
-      void numberRepository(deps.db, repo).catch((error: unknown) =>
-        deps.logger.warn("GitHub's number of a repository was not stored", {
-          error_name: error instanceof Error ? error.name : typeof error,
-        }),
-      ),
+    numbered: (repo) => keepNumber(numberRepository(deps.db, repo), deps),
   });
+}
+
+/** The next token asks again, so a failed write costs nothing. */
+function keepNumber(
+  write: Promise<void>,
+  deps: { logger: StructuredLogger },
+): void {
+  write.catch((error: unknown) =>
+    deps.logger.warn("GitHub's number of a repository was not stored", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    }),
+  );
 }
 
 export type GitHubAppDirectory = ReturnType<typeof createGitHubAppDirectory>;
@@ -100,6 +107,7 @@ export function wireGitHubSkillReader(deps: {
 export interface GitHubConnectionsDeps {
   /** The catalog the per-repository connections read on every call. */
   catalog: Parameters<typeof connectionsOf>[0];
+  db: Database;
   registry: GitHubRegistry;
   logger: StructuredLogger;
   fetch: typeof fetch;
@@ -116,13 +124,13 @@ export function wireGitHubConnections(
     fetch: deps.fetch,
     bound: currentDeadline,
     registered: (role) => deps.registry.connections(role),
+    numbered: (repo) => keepNumber(numberOwnAppRepository(deps.db, repo), deps),
   });
 }
 
 /** Config reads and session work must use the same gate and token cache. */
 export function wireGitHubGate(
   deps: GitHubConnectionsDeps & {
-    db: Database;
     pins: GitHubPinStore;
     agents: GitHubAgentContextReader;
   },

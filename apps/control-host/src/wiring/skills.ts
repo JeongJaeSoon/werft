@@ -14,6 +14,7 @@ import { skillServiceOn } from "../api/extension-deps.ts";
 import { repositorySkillGate } from "../api/gateway-wiring.ts";
 import {
   checkBeyondRequest,
+  githubBeyondRequest,
   listingBeyondRequest,
   skillCheckLogs,
 } from "../api/routes/extensions/skills/skill-repositories.ts";
@@ -63,12 +64,15 @@ export function wireSkills(deps: {
       : createSkillRepositoryService({
           authorization,
           store: listing.store,
-          reader,
           apps: listing.apps,
           installations: (app) => directory.installations(app),
-          installationFor: (app, repo) => directory.installationFor(app, repo),
-          installation: (app, installationId) =>
-            directory.installation(app, installationId),
+          ...githubBeyondRequest({
+            reader,
+            installationFor: (app, repo) =>
+              directory.installationFor(app, repo),
+            installation: (app, installationId) =>
+              directory.installation(app, installationId),
+          }),
           bundles: checkBeyondRequest(bundles),
           ...skillCheckLogs(logger),
         });

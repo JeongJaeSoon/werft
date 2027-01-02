@@ -4,6 +4,7 @@ import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
+  ConfirmDialog,
   EmptyState,
   Link,
   RefusalNote,
@@ -55,6 +56,8 @@ export type RepositoryRow = {
   readonly blocked: Option["reason"] | "no_target" | null;
   readonly appMissing: boolean;
   readonly target: RepositoryTarget | null;
+  /** Two GitHub repositories had this name: the catalog's, and the one that has it now. */
+  readonly nameTaken?: "before" | "now";
 };
 
 const GITHUB = "https://github.com/";
@@ -114,21 +117,32 @@ export function repositoryRows(
     if (!byName.has(name)) byName.set(name, row);
   }
   for (const listed of installed) {
+    const own =
+      listed.catalog_id === null ? undefined : rows.get(listed.catalog_id);
+    const replaces = own ? undefined : (listed.name_held_by ?? undefined);
+    const before =
+      replaces === undefined
+        ? undefined
+        : [...rows.values()].find(
+            ({ target }) =>
+              target !== null && "ref" in target && target.ref === replaces,
+          );
+    if (before) rows.set(before.key, { ...before, nameTaken: "before" });
+    const target =
+      installationId === null
+        ? null
+        : {
+            installation_id: installationId,
+            github_repository_id: listed.github_repository_id,
+            ...(replaces === undefined ? {} : { replaces }),
+          };
     const known =
-      (listed.catalog_id === null ? undefined : rows.get(listed.catalog_id)) ??
-      byName.get(listed.full_name.toLowerCase());
+      own ?? (before ? undefined : byName.get(listed.full_name.toLowerCase()));
     if (known) {
       rows.set(known.key, {
         ...known,
         private: known.private || listed.private,
-        target:
-          known.target ??
-          (installationId === null
-            ? null
-            : {
-                installation_id: installationId,
-                github_repository_id: listed.github_repository_id,
-              }),
+        target: known.target ?? target,
         blocked:
           known.blocked === "no_target" && installationId !== null
             ? null
@@ -146,13 +160,8 @@ export function repositoryRows(
       on: listed.catalog_id !== null && chosen.includes(listed.catalog_id),
       blocked: installationId === null ? "no_target" : null,
       appMissing: false,
-      target:
-        installationId === null
-          ? null
-          : {
-              installation_id: installationId,
-              github_repository_id: listed.github_repository_id,
-            },
+      target,
+      ...(replaces === undefined ? {} : { nameTaken: "now" as const }),
     });
   }
   const sorted = [...rows.values()].sort((a, b) =>
@@ -193,6 +202,7 @@ export function RepositoryList({
   const { client } = useWerft();
   const cut = useTeamCut(agentId)?.repositories;
   const [installation, setInstallation] = useState<number | undefined>();
+  const [replacing, setReplacing] = useState<RepositoryRow | null>(null);
   const [from, setFrom] = useLocalFrom();
   const perPage = usePerPage();
   const page = pageHolding(from, perPage);
@@ -296,7 +306,11 @@ export function RepositoryList({
                 const reason =
                   row.blocked !== null && row.blocked !== "no_target"
                     ? t(`agentGitHub.repositoryReason.${row.blocked}`)
-                    : undefined;
+                    : row.nameTaken === undefined
+                      ? undefined
+                      : row.nameTaken === "before"
+                        ? t("agentGitHub.repositoryNameTaken.before")
+                        : t("agentGitHub.repositoryNameTaken.now");
                 const refusal = toggles.errors[row.anchor];
                 // The row's text reaches its switch, not only the live region.
                 const reasonId = `${idBase}-${index}-reason`;
@@ -362,7 +376,9 @@ export function RepositoryList({
                           checked={on}
                           disabled={disabled}
                           onCheckedChange={(checked) => {
-                            if (row.target) {
+                            if (checked && row.nameTaken === "now") {
+                              setReplacing(row);
+                            } else if (row.target) {
                               toggles.toggle(row.anchor, row.target, checked);
                             }
                           }}
@@ -387,6 +403,23 @@ export function RepositoryList({
           goTo={setFrom}
         />
       ) : null}
+      <ConfirmDialog
+        open={replacing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplacing(null);
+        }}
+        title={t("agentGitHub.replaceTitle")}
+        consequence={t("agentGitHub.replaceBody")}
+        target={replacing?.name}
+        confirmLabel={t("agentGitHub.replaceConfirm")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={() => {
+          if (replacing?.target) {
+            toggles.toggle(replacing.anchor, replacing.target, true);
+          }
+          setReplacing(null);
+        }}
+      />
     </div>
   );
 }

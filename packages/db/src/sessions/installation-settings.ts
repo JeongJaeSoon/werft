@@ -149,6 +149,34 @@ export function repositoryNetworkOf(row: { network: string | null }): {
     : {};
 }
 
+const nameKey = ({ owner, name }: { owner: string; name: string }) =>
+  `${owner}/${name}`.toLowerCase();
+
+/**
+ * GitHub's numbers of the console App's repositories, by name: a number is
+ * kept on one row, so one that also has an App of its own reads it here.
+ */
+async function consoleNumbers(tx: Database): Promise<Map<string, number>> {
+  const rows = await tx
+    .select({
+      owner: catalogRepositories.owner,
+      name: catalogRepositories.name,
+      githubId: catalogRepositories.githubRepositoryId,
+    })
+    .from(catalogRepositories)
+    .where(
+      and(
+        isNull(catalogRepositories.removedAt),
+        eq(catalogRepositories.authKind, "github_app"),
+      ),
+    );
+  return new Map(
+    rows.flatMap((row) =>
+      row.githubId === null ? [] : [[nameKey(row), row.githubId] as const],
+    ),
+  );
+}
+
 export function createPostgresInstallationSettingsStore(
   db: Database,
   /** Null when the secret store is off: no stored value is read or set. */
@@ -214,7 +242,9 @@ export function createPostgresInstallationSettingsStore(
             id: string;
             repository: CatalogRepositoryConfig;
             network?: "public" | "private";
+            githubId?: number;
           }> = [];
+          const numbersByName = await consoleNumbers(tx);
           for (const row of await tx
             .select()
             .from(catalogRepositories)
@@ -241,10 +271,16 @@ export function createPostgresInstallationSettingsStore(
               continue;
             }
             if (ref !== null) refs.push(ref);
+            const githubId =
+              row.githubRepositoryId ??
+              (URL.parse(row.url)?.host === "github.com"
+                ? numbersByName.get(nameKey(row))
+                : undefined);
             repositories.push({
               id: row.id,
               repository: parsed.data,
               ...repositoryNetworkOf(row),
+              ...(githubId === undefined ? {} : { githubId }),
             });
           }
           // `mcp_servers` is not read: the installation catalog MCP is

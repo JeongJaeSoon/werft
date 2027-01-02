@@ -105,10 +105,11 @@ export class RepositoryReplacedError extends ForgeCredentialError {
   constructor(
     /** `repoKeyOf` of each. */
     readonly repositories: readonly string[],
+    receiptId: string | null = null,
   ) {
     super(
-      `${repositories.join(", ")} on GitHub is not the repository that was registered: it was deleted, renamed or moved, and the name now belongs to another one`,
-      null,
+      `${repositories.join(", ")} on GitHub is not the repository that was registered: it was deleted, renamed or moved, and the name now belongs to another one. To use the new one, a person who manages the agent turns it on in the agent's GitHub settings`,
+      receiptId,
       false,
       true,
     );

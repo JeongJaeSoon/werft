@@ -940,7 +940,7 @@ export function createGitHubAppService(deps: {
           onUnreadable: () => {},
         })
       ).find(({ id }) => id === record.id);
-      const made = randomBytes(32).toString("base64url");
+      const made = mint("githubWebhookSecret");
       const outcome = app
         ? await deps.setHook(app, url, made)
         : "key_unreadable";

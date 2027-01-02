@@ -228,6 +228,7 @@ export const pullRequestsApi = defineApi({
       409: [
         "PULL_REQUEST_MISSING",
         "PULL_REQUEST_MERGED",
+        "REVISION_CONFLICT",
         "CATALOG_MISMATCH",
         "GITHUB_REFUSED",
         "SESSION_STOPPED",
@@ -238,6 +239,8 @@ export const pullRequestsApi = defineApi({
         "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential.",
       PULL_REQUEST_MISSING:
         "Here: the session has no pull request of that number in the repository.",
+      REVISION_CONFLICT:
+        "Here: where a part given ends in the body on GitHub cannot be told (`refusal: body_part_unclear`), or the body has no room for it (`body_full`). Nothing was changed.",
       CATALOG_MISMATCH: "Here: the repository is no longer registered.",
       ...WRITTEN_TO_GITHUB_NOTES,
     },

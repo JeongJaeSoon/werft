@@ -1257,6 +1257,19 @@ describe("third review", () => {
 });
 
 describe("fourth review", () => {
+  test("a host in a script too long to read warns; one the code around it makes long is read", () => {
+    const long = "%C2%AD".repeat(300);
+    const samples = (line: string) =>
+      gate({
+        allowedHosts: new Set(["ok.example"]),
+        after: [...licensed("s"), text("skills/s/scripts/a.js", `${line}\n`)],
+      }).warnings.find((w) => w.rule === "host_not_allowlisted")?.samples;
+    expect(samples(`fetch("https://a${long}.example/x");`)).toEqual([
+      "unreadable",
+    ]);
+    expect(samples(`f("https://ok.example", "${long}");`)).toBeUndefined();
+  });
+
   test("a URL followed by more code still names its host", () => {
     const result = gate({
       after: [

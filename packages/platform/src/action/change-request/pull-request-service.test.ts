@@ -747,6 +747,35 @@ describe("changing a pull request", () => {
     expect(world.pulls.get(7)?.body).toBe(`All of it\n\n${TAIL}`);
   });
 
+  test("leaves the body, the title and the state when a part cannot be changed surely, or has no room", async () => {
+    for (const [body, asked, refusal] of [
+      [
+        "## Background\n<details>\n\n## Testing\nT\n\n</details>",
+        { rationale: "New." },
+        "body_part_unclear",
+      ],
+      [`## Notes\n${"n".repeat(65_500)}`, { rationale: "New." }, "body_full"],
+    ] as const) {
+      const world = opened();
+      const pull = world.pulls.get(7);
+      if (pull !== undefined) pull.body = body;
+      expect(
+        await refusalOf(
+          update(world, { ...asked, title: "Ready", state: "closed" }),
+        ),
+      ).toMatchObject({ code: "REVISION_CONFLICT", details: { refusal } });
+      expect(world.pulls.get(7)).toMatchObject({
+        body,
+        title: pull?.title,
+        state: "open",
+      });
+      expect(world.receipts.at(-1)?.result).toMatchObject({
+        verdict: "refuse",
+        refusal,
+      });
+    }
+  });
+
   test("closes and reopens it, in the same write as its title, each with a receipt", async () => {
     const world = opened();
     expect(
