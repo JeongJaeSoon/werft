@@ -57,6 +57,9 @@ The transcripts in one checkpoint may total `512` MiB, and one file `16` MiB.
 
 A conversation past half of that (`256` MiB) shrinks on its own once the agent has summarized its beginning. From the next checkpoint on, the summarized beginning and the transcripts of finished subagents are left out, and kept as they are in the bucket under `sessions/<id>/transcript-archive/`. The conversation goes on as before, and the web shows the same content. What is kept is deleted with the session, or when it is cleaned up.
 
+- When the agent gives a subagent that was left out more work, its transcript is brought back and it goes on with its whole conversation. One too long to be saved beside the main conversation does not go on, and the agent is told why.
+- A session made with [Continue in a new session](/sessions/start#carry-on) does not have the beginning that was left out. Only the original session keeps it.
+
 | When | What happens | What to do |
 | --- | --- | --- |
 | It reaches `80`% (`409.6` MiB) | The session's `attention` becomes `TRANSCRIPT_LIMIT` and the thread is told once. Work goes on, and the transcript shrinks once the conversation is summarized. | Prepare a new session, in case it passes the limit before that |

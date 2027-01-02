@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { TranscriptMirror } from "@werft-ai/runtime-core";
+import type {
+  RecalledSubagent,
+  TranscriptMirror,
+} from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -193,9 +196,7 @@ describe("the call that wakes a subagent", () => {
   test("reaches one an earlier engine started, which only the resumed session's transcripts name", async () => {
     const { call, ledger } = gate();
     expect(await call({ to: "a1" })).toBe("refused");
-    const mirror = new MirrorProgress((subpath) =>
-      ledger.subagents.transcript(subpath),
-    ).watch({
+    const mirror = new MirrorProgress(ledger.subagents).watch({
       append: async () => {},
       // As a store that wrote the transcripts to the engine's disk answers.
       load: async () => null,
@@ -204,6 +205,49 @@ describe("the call that wakes a subagent", () => {
     await mirror.load({ projectKey: "p", sessionId: "s1" });
     expect(await call({ to: "a1" })).toBe("let past");
     expect(await call({ to: "a3" })).toBe("refused");
+  });
+
+  test("reaches one the session's checkpoints left out only once its transcript is whole again, and says why where it is not", async () => {
+    const asked: unknown[] = [];
+    const answers: Record<string, () => Promise<RecalledSubagent>> = {
+      back: async () => "carried",
+      long: async () => "too_long",
+      unread: () => Promise.reject(new Error("storage is away")),
+      none: async () => "unknown",
+    };
+    const { subagents } = new TurnLedger("s1");
+    const mirror = new MirrorProgress(subagents).watch({
+      append: async () => {},
+      load: async () => null,
+      listSubkeys: async () => [],
+      recallSubagent: async (key) => {
+        asked.push(key);
+        const answer = answers[key.subpath.replace("subagents/agent-", "")];
+        return answer === undefined ? "unknown" : answer();
+      },
+    } satisfies TranscriptMirror);
+    await mirror.load({ projectKey: "p", sessionId: "s1" });
+    const why = async (to: string) =>
+      (await subagents.refusalOf({ to }, undefined)) ?? "let past";
+
+    expect(await why("back")).toBe("let past");
+    expect(asked).toEqual([
+      { projectKey: "p", sessionId: "s1", subpath: "subagents/agent-back" },
+    ]);
+    expect(await why("long")).toContain("too long to also hold");
+    expect(await why("unread")).toContain("could not be read back");
+    expect(await why("none")).toContain("reaches only a subagent");
+    // The same of those this process started itself.
+    for (const id of ["long", "unread", "none"]) {
+      subagents.observe(started(id, `call_${id}`) as never);
+    }
+    expect(await why("long")).toContain("too long to also hold");
+    expect(await why("unread")).toContain("could not be read back");
+    expect(await why("none")).toBe("let past");
+    // Nothing is looked for by what is no id.
+    const before = asked.length;
+    expect(await why("../../other")).toContain("reaches only a subagent");
+    expect(asked).toHaveLength(before);
   });
 });
 

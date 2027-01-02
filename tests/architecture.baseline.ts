@@ -468,7 +468,7 @@ export const baseline: Baseline = {
     "apps/worker/src/workspace.ts": 1,
     "packages/adapters/chat/slack/src/slack-inbox.ts": 2,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 1,
-    "packages/adapters/runtimes/claude/src/session-store.ts": 1,
+    "packages/adapters/runtimes/claude/src/restored-transcripts.ts": 1,
     "packages/client/src/errors.ts": 1,
     "packages/db/src/app-role.ts": 1,
     "packages/db/src/control-shared.ts": 1,

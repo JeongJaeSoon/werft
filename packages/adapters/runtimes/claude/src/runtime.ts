@@ -326,7 +326,7 @@ export class ClaudeSdkRuntime {
     const mirror =
       config.sessionStore === undefined
         ? undefined
-        : new MirrorProgress((subpath) => ledger.subagents.transcript(subpath));
+        : new MirrorProgress(ledger.subagents);
     const { history, launched } = resumedHistory(
       mirror === undefined || config.sessionStore === undefined
         ? config
@@ -1118,12 +1118,12 @@ export function buildSdkOptions(
                 return deny(MONITOR_SOURCE_REFUSED, "hook_deny");
               }
               if (toolName === SUBAGENT_MESSAGE_TOOL) {
-                const misaddressed = ledger.subagents.refusalOf(
+                const unreachable = await ledger.subagents.refusalOf(
                   toolInput,
                   input.agent_id,
                 );
-                if (misaddressed !== undefined) {
-                  return deny(misaddressed, "hook_deny");
+                if (unreachable !== undefined) {
+                  return deny(unreachable, "hook_deny");
                 }
               }
               // The host's advice, before the call is admitted: a refusal

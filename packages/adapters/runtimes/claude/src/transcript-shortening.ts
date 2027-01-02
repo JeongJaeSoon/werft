@@ -122,25 +122,76 @@ export async function shortenTranscripts(input: {
   return { dropped, root: parts };
 }
 
+/**
+ * All the archive holds of one transcript, to be pinned whole again; undefined
+ * when it holds nothing of it. `pin` writes each object in order through
+ * `write` and names them in the archive before it answers: left out a second
+ * time, they are not archived a second time.
+ */
+export async function archivedTranscript(
+  objects: CheckpointObjectStore,
+  archive: string,
+  lane: string,
+): Promise<
+  | {
+      readonly bytes: number;
+      readonly pin: (
+        write: (object: ArchivedObject) => Promise<ObjectRef>,
+      ) => Promise<ObjectRef[]>;
+    }
+  | undefined
+> {
+  const { archived, lists, next } = await readArchive(objects, archive);
+  const held = lists.flatMap(({ transcripts }) =>
+    Object.hasOwn(transcripts, lane) ? (transcripts[lane] ?? []) : [],
+  );
+  if (held.length === 0) return undefined;
+  return {
+    bytes: held.reduce((total, { bytes }) => total + bytes, 0),
+    pin: async (write) => {
+      const refs: ObjectRef[] = [];
+      for (const object of held) refs.push(await write(object));
+      const replacements = refs
+        .map(({ sha256 }) => sha256)
+        .filter((sha256) => !archived.has(sha256));
+      if (replacements.length > 0) {
+        await writeList(objects, archive, next, {
+          replacements,
+          transcripts: {},
+          version: 1,
+        });
+      }
+      return refs;
+    },
+  };
+}
+
 async function readArchive(
   objects: CheckpointObjectStore,
   archive: string,
-): Promise<{ archived: Set<string>; next: number }> {
+): Promise<{
+  archived: Set<string>;
+  /** In the order they were written. */
+  lists: TranscriptArchiveList[];
+  next: number;
+}> {
   const archived = new Set<string>();
+  const lists: TranscriptArchiveList[] = [];
   let next = 0;
-  for (const key of await objects.list(archive)) {
+  for (const key of [...(await objects.list(archive))].sort()) {
     const number = transcriptArchiveListNumber(key);
     if (number === undefined) continue;
     const bytes = await objects.get(key);
     if (bytes === undefined) throw new Error(`Missing archive list: ${key}`);
     const list = parseTranscriptArchiveList(bytes);
+    lists.push(list);
     for (const part of list.replacements) archived.add(part);
     for (const { parts } of Object.values(list.transcripts).flat()) {
       for (const part of parts) archived.add(part);
     }
     next = Math.max(next, number + 1);
   }
-  return { archived, next };
+  return { archived, lists, next };
 }
 
 async function archiveLane(

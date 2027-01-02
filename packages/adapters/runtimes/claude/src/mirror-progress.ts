@@ -1,4 +1,9 @@
-import type { TranscriptEntry, TranscriptMirror } from "@werft-ai/runtime-core";
+import type {
+  TranscriptEntry,
+  TranscriptKey,
+  TranscriptMirror,
+} from "@werft-ai/runtime-core";
+import type { Subagents } from "./subagents.ts";
 
 /**
  * Which tool calls the transcript mirror has durably written on this run: the
@@ -12,29 +17,44 @@ export class MirrorProgress {
   readonly results = new Set<string>();
   #waiters: Array<() => void> = [];
 
-  /** `onSubpath`: each transcript a resumed session has beside its own. */
+  /**
+   * `subagents`: told each transcript a resumed session has beside its own,
+   * and how to have one back that its checkpoints left out.
+   */
   constructor(
-    private readonly onSubpath: (subpath: string) => void = () => {},
+    private readonly subagents?: Pick<
+      Subagents,
+      "recallThrough" | "transcript"
+    >,
   ) {}
 
   watch(store: TranscriptMirror): TranscriptMirror {
     const resumedEntryIds = store.resumedEntryIds;
     const resumedSavedCost = store.resumedSavedCost;
+    let session: TranscriptKey | undefined;
+    this.subagents?.recallThrough(
+      async (subpath) =>
+        (session === undefined
+          ? undefined
+          : await store.recallSubagent?.({ ...session, subpath })) ?? "unknown",
+    );
     return {
       ...(store.revisionScoped === undefined
         ? {}
         : { revisionScoped: store.revisionScoped }),
       append: async (key, entries) => {
+        session = key;
         await store.append(key, entries);
         this.#record(entries);
       },
       listSubkeys: (key) => store.listSubkeys(key),
       load: async (key) => {
+        session = key;
         // Not left to the engine's own listing: it asks for none where this
         // read is answered with null, the transcripts being on its disk.
         if (key.subpath === undefined) {
           const subpaths = await store.listSubkeys(key).catch(() => []);
-          for (const subpath of subpaths) this.onSubpath(subpath);
+          for (const subpath of subpaths) this.subagents?.transcript(subpath);
         }
         return store.load(key);
       },

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -249,6 +249,26 @@ describe("shortening a long conversation", () => {
     });
   }
 
+  test("leaves as it is: a file the engine wrote again after its lines were compared", async () => {
+    const store = open();
+    for (const entry of [...early, ...late]) await store.append(root, [entry]);
+    await engineHas(late);
+    const put = objects.putImmutable.bind(objects);
+    let rewritten = false;
+    objects.putImmutable = async (...args) => {
+      if (!rewritten && args[0].startsWith(ARCHIVE)) {
+        rewritten = true;
+        // As long as before, so only its bytes tell.
+        await engineHas([late[0], late[2], late[2]] as TranscriptEntry[]);
+      }
+      return put(...args);
+    };
+    expect(await store.shortenTranscripts(sessionId)).toBeNull();
+    objects.putImmutable = put;
+    expect(rewritten).toBe(true);
+    expect((await replayed(store)).ids).toEqual(ids([...early, ...late]));
+  });
+
   test("the archive names the parts a merge had made one of", async () => {
     const store = open(1, undefined, 30_000);
     // Over the 512 parts a capture pins apart.
@@ -299,6 +319,112 @@ describe("a subagent's transcript in a shortened conversation", () => {
 
     expect((await replayed(store)).subagents).toEqual([]);
     expect(await archivedIds("agents/done")).toEqual(["call", "answer"]);
+  });
+
+  const DONE = "subagents/agent-a1";
+  const metadata: TranscriptEntry = {
+    type: "agent_metadata",
+    agentType: "general-purpose",
+  };
+  /** A conversation whose one subagent, which has answered, was left out. */
+  async function leftOut(answer: TranscriptEntry[] = [said("answer")]) {
+    const store = await shortened({ [DONE]: [metadata, asks, ...answer] });
+    for (const entry of late) await store.append(root, [entry]);
+    await engineHas(late);
+    await store.shortenTranscripts(sessionId);
+    const left = await replayed(store);
+    expect(left.subagents).toEqual([]);
+    return { store, transcripts: left.transcripts };
+  }
+  const idsOf = async (store: ClaudeSessionStore) => {
+    const pinned = (await replayed(store)).transcripts.subagents[DONE];
+    return pinned === undefined
+      ? undefined
+      : ids(await store.loadRevision(pinned)).slice(1);
+  };
+  const engineFile = (name: string) =>
+    readFile(
+      join(engineDirectory, projectKey, sessionId, `${DONE}${name}`),
+      "utf8",
+    );
+
+  test("is whole again where it goes on after it was left out, asked for or not", async () => {
+    for (const asked of [true, false]) {
+      const { store } = await leftOut();
+      if (asked) {
+        expect(await store.recallSubagent(subagent(DONE))).toBe("carried");
+      }
+      // It may wait on a person now: any capture has all of it.
+      await store.append(subagent(DONE), [{ ...asks, uuid: "call2" }]);
+      expect(await idsOf(store)).toEqual(["call", "answer", "call2"]);
+      objects = createMemoryCheckpointObjectStore();
+      await rm(join(engineDirectory, projectKey, sessionId), {
+        force: true,
+        recursive: true,
+      });
+    }
+  });
+
+  test("is whole again in the next worker once it is asked for, for the engine and for what it pins, and goes again without being archived twice", async () => {
+    const { transcripts } = await leftOut();
+    const next = open(2, transcripts);
+    await next.verifyInherited();
+    expect(
+      await Promise.all([
+        next.recallSubagent(subagent(DONE)),
+        next.recallSubagent(subagent(DONE)),
+      ]),
+    ).toEqual(["carried", "carried"]);
+    expect(await idsOf(next)).toEqual(["call", "answer"]);
+    expect(parseEntries(Buffer.from(await engineFile(".jsonl")))).toEqual([
+      asks,
+      said("answer"),
+    ]);
+    expect(JSON.parse(await engineFile(".meta.json"))).toEqual({
+      agentType: "general-purpose",
+    });
+
+    await next.append(subagent(DONE), [said("more")]);
+    for (const entry of range("fill", 8)) await next.append(root, [entry]);
+    const last = [summary("sum2"), ...range("last", 2)];
+    for (const entry of last) await next.append(root, [entry]);
+    await engineHas(last);
+    expect(await idsOf(next)).toEqual(["call", "answer", "more"]);
+    await next.shortenTranscripts(sessionId);
+    const again = await replayed(next);
+    expect(again.subagents).toEqual([]);
+    expect((await archivedIds(DONE)).slice(1)).toEqual([
+      "call",
+      "answer",
+      "more",
+    ]);
+
+    const third = open(3, again.transcripts);
+    expect(await third.recallSubagent(subagent(DONE))).toBe("carried");
+    expect(await idsOf(third)).toEqual(["call", "answer", "more"]);
+  });
+
+  test("is not pinned in part where there is no room for it, nor where the store fails", async () => {
+    const { transcripts } = await leftOut(range("answer", 3));
+    // Room for what is pinned now, and not for that beside it.
+    const small = open(2, transcripts, 3_000);
+    expect(await small.recallSubagent(subagent(DONE))).toBe("too_long");
+    expect((await replayed(small)).subagents).toEqual([]);
+
+    const next = open(3, transcripts);
+    const put = objects.putImmutable.bind(objects);
+    objects.putImmutable = async () => {
+      throw new Error("the store went away");
+    };
+    await expect(next.recallSubagent(subagent(DONE))).rejects.toThrow(
+      "went away",
+    );
+    objects.putImmutable = put;
+    expect((await replayed(next)).subagents).toEqual([]);
+    expect(await next.recallSubagent(subagent(DONE))).toBe("carried");
+    expect(await next.recallSubagent(subagent("subagents/agent-b"))).toBe(
+      "unknown",
+    );
   });
 
   test("stays while it grew since the last checkpoint", async () => {

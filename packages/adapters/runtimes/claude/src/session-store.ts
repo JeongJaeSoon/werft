@@ -1,19 +1,12 @@
-import {
-  type FileHandle,
-  mkdir,
-  mkdtemp,
-  open,
-  readdir,
-  rename,
-  rm,
-} from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { digestParts } from "@werft-ai/runtime-codec-kit";
 import {
   type CheckpointObjectStore,
   type CheckpointTranscripts,
   type ObjectRef,
   type PutImmutableResult,
+  type RecalledSubagent,
   type SavedCost,
   sha256Hex,
   TRANSCRIPT_LIMITS,
@@ -30,9 +23,17 @@ import {
   transcriptGenerationDirectory,
   transcriptShortenBytes,
   transcriptSizeProblem,
+  transcriptWarnBytes,
 } from "@werft-ai/runtime-core";
 
-import { savedCostOfEntry } from "./resumed-history.ts";
+import {
+  PublishRollbackFailed,
+  publishRestoredSession,
+  restoreSubagent,
+  syncDirectory,
+  writeSubagentMetadata,
+  writeTranscript,
+} from "./restored-transcripts.ts";
 import {
   backToBack,
   deduplicate,
@@ -40,6 +41,7 @@ import {
   parseEntries,
 } from "./transcript-entries.ts";
 import {
+  archivedTranscript,
   type ShorteningLane,
   type ShorteningSource,
   shortenTranscripts,
@@ -115,6 +117,8 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
    * checkpoint before it may still name them when the archive takes it.
    */
   readonly #mergedFrom = new Map<string, readonly string[]>();
+  /** By subagent transcript, a `recallSubagent` under way. */
+  readonly #recalling = new Map<string, Promise<RecalledSubagent>>();
   /** Per transcript, the last of this generation's parts a capture pinned. */
   readonly #capturedThrough = new Map<string, string>();
   readonly #archive: string | undefined;
@@ -484,10 +488,9 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
           uuids = written.uuids;
           cost = written.cost;
         } else if (written.metadata !== undefined) {
-          const { type: _type, ...metadata } = written.metadata;
-          await writeSynced(
+          await writeSubagentMetadata(
             join(session, inherit.sessionId, `${lane}.meta.json`),
-            JSON.stringify(metadata),
+            written.metadata,
           );
         }
       }
@@ -650,17 +653,90 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
     }
     const pinned = this.#inherit?.parts ?? new Map<string, never>();
     const views = new Map(
-      [...new Set([...pinned.keys(), ...own.keys()])]
+      [...new Set([...pinned.keys(), ...own.keys(), ...this.#merged.keys()])]
         .sort()
         .map((lane) => [lane, this.#view(lane, (own.get(lane) ?? []).sort())]),
     );
     if (!views.has("")) return null;
+    const [projectKey] = projectKeys;
     for (const [lane, view] of views) {
-      // A subagent's that was archived whole.
-      const left = view.base.length + view.own.length;
-      if (left === 0 && this.#merged.has(lane)) views.delete(lane);
+      if (!this.#leftOut(lane)) continue;
+      if (view.own.length === 0 || projectKey === undefined) {
+        views.delete(lane);
+        continue;
+      }
+      // It went on since: pinned alone, these parts would be a conversation
+      // without its beginning.
+      const key = { projectKey, sessionId, subpath: lane };
+      if ((await this.#pinArchived(key)) !== "carried") {
+        throw new Error(`The archive holds nothing of ${lane}`);
+      }
+      views.set(lane, { ...view, base: this.#merged.get(lane)?.refs ?? [] });
     }
     return { lanes: [...views.keys()], projectKeys, views };
+  }
+
+  /** Whether this store archived the subagent's transcript and pins none of it. */
+  #leftOut(lane: string): boolean {
+    return this.#merged.get(lane)?.refs.length === 0;
+  }
+
+  async recallSubagent(
+    key: Required<TranscriptKey>,
+  ): Promise<RecalledSubagent> {
+    await this.#opened;
+    const lane = key.subpath;
+    const prefix = this.#keyPrefix(key);
+    const carried = () =>
+      !this.#leftOut(lane) &&
+      (this.#merged.has(lane) ||
+        this.#inherit?.parts.has(lane) === true ||
+        [...this.#known].some((part) => part.startsWith(prefix)));
+    if (carried()) return "carried";
+    const recalling =
+      this.#recalling.get(lane) ??
+      (async () => {
+        const views = (await this.#lanes(key.sessionId))?.views;
+        if (carried()) return "carried";
+        // As much as a conversation may have before it is told to wind up: the
+        // subagent adds to it from here.
+        const room =
+          transcriptWarnBytes(this.#limits) -
+          transcriptBytes(await this.#partSizes(views ?? new Map()));
+        return this.#pinArchived(key, room);
+      })().finally(() => this.#recalling.delete(lane));
+    this.#recalling.set(lane, recalling);
+    return recalling;
+  }
+
+  /**
+   * Pins a subagent's transcript whole again from the archive, and puts it
+   * where the engine reads it unless the engine has it.
+   */
+  async #pinArchived(
+    key: Required<TranscriptKey>,
+    room = Number.POSITIVE_INFINITY,
+  ): Promise<RecalledSubagent> {
+    const lane = key.subpath;
+    const held =
+      this.#archive === undefined
+        ? undefined
+        : await archivedTranscript(this.#objects, this.#archive, lane);
+    if (held === undefined) return "unknown";
+    if (held.bytes > room) return "too_long";
+    const directory = this.#keyPrefix(key);
+    const refs = await held.pin(async (object) =>
+      this.#writeMerged(directory, [await this.#adoptedBody(object)]),
+    );
+    if (this.#engineDirectory !== undefined) {
+      await restoreSubagent(this.#engineDirectory, key, refs, (part) =>
+        this.#adoptedBody(part),
+      );
+    }
+    const covers = this.#merged.get(lane)?.covers ?? new Set<string>();
+    this.#merged.set(lane, { covers, refs });
+    this.#tallies.delete(lane);
+    return "carried";
   }
 
   /**
@@ -1276,184 +1352,6 @@ function locate(relative: string): PartLocation | undefined {
 
 function pad(value: number): string {
   return String(value).padStart(10, "0");
-}
-
-/**
- * One transcript file from its pinned parts, deduplicated as `load` would
- * return it and serialized as the SDK writes what `load` returns. For a
- * subagent the `agent_metadata` entries stay out of the file, and the last
- * one is returned for its `.meta.json`; a subagent holding nothing else gets
- * no file, as the SDK leaves it.
- */
-async function writeTranscript(
-  path: string,
-  parts: readonly ObjectRef[],
-  body: (part: ObjectRef) => Promise<Uint8Array>,
-  subagent: boolean,
-  signal: AbortSignal | undefined,
-  sessionId: string,
-): Promise<{
-  cost?: SavedCost;
-  uuids: Set<string>;
-  metadata?: TranscriptEntry;
-}> {
-  const check = deduplicator();
-  const uuids = new Set<string>();
-  let cost: SavedCost | undefined;
-  let metadata: TranscriptEntry | undefined;
-  let file: FileHandle | undefined;
-  let position = 0;
-  try {
-    for (const part of parts) {
-      signal?.throwIfAborted();
-      let lines = "";
-      for (const entry of check(parseEntries(await body(part)))) {
-        if (subagent && entry.type === "agent_metadata") {
-          metadata = entry;
-          continue;
-        }
-        if (typeof entry.uuid === "string") uuids.add(entry.uuid);
-        cost = savedCostOfEntry(entry, sessionId) ?? cost;
-        lines += `${JSON.stringify(entry)}\n`;
-      }
-      if (lines === "") continue;
-      if (file === undefined) {
-        await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-        file = await open(path, "wx", 0o600);
-      }
-      position = await writeAt(file, Buffer.from(lines), position);
-    }
-    if (file === undefined && !subagent) {
-      await writeSynced(path, "");
-    }
-    await file?.sync();
-  } finally {
-    await file?.close();
-  }
-  return {
-    ...(cost === undefined ? {} : { cost }),
-    ...(metadata === undefined ? {} : { metadata }),
-    uuids,
-  };
-}
-
-async function writeSynced(path: string, contents: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  const file = await open(path, "wx", 0o600);
-  try {
-    await writeAt(file, Buffer.from(contents), 0);
-    await file.sync();
-  } finally {
-    await file.close();
-  }
-}
-
-/**
- * All of `bytes` at `position`, and the position after them. Positioned
- * rather than appended: Bun 1.3.14 on Linux writes a large `writeFile` to a
- * handle opened for appending twice.
- */
-async function writeAt(
-  file: FileHandle,
-  bytes: Uint8Array,
-  position: number,
-): Promise<number> {
-  let offset = 0;
-  while (offset < bytes.byteLength) {
-    const { bytesWritten } = await file.write(
-      bytes,
-      offset,
-      bytes.byteLength - offset,
-      position + offset,
-    );
-    offset += bytesWritten;
-  }
-  return position + offset;
-}
-
-/** A failed publish that could not put back what it replaced. */
-export class PublishRollbackFailed extends Error {
-  constructor(
-    readonly kept: string,
-    cause: unknown,
-  ) {
-    super(
-      `Publishing a restored transcript failed and so did putting back the one it replaced, kept in ${kept}`,
-      { cause },
-    );
-    this.name = "PublishRollbackFailed";
-  }
-}
-
-/**
- * `session` moved to `target` in one rename when nothing is there yet. A
- * key that already holds transcripts, from an earlier attempt or an engine
- * run in this config dir, has only this session's entries replaced, so
- * other sessions under the key stay; what they replace waits in `aside` and
- * goes back when a rename fails, or stays there when that fails too.
- */
-export async function publishRestoredSession(
-  session: string,
-  target: string,
-  sessionId: string,
-  aside: string,
-  move: (from: string, to: string) => Promise<void> = rename,
-): Promise<void> {
-  try {
-    await move(session, target);
-    return;
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
-  }
-  await mkdir(aside, { mode: 0o700 });
-  // `<sid>` (the subagents) lands before `<sid>.jsonl`, the file that makes
-  // the session resumable. An old `<sid>` goes even when the checkpoint
-  // brings none, so no stale subagent outlives it.
-  const names = [sessionId, `${sessionId}.jsonl`];
-  const brought = new Set(await readdir(session));
-  const replaced: string[] = [];
-  const published: string[] = [];
-  try {
-    for (const name of names) {
-      try {
-        await move(join(target, name), join(aside, name));
-        replaced.push(name);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      }
-    }
-    for (const name of names.filter((name) => brought.has(name))) {
-      await move(join(session, name), join(target, name));
-      published.push(name);
-    }
-  } catch (error) {
-    try {
-      for (const name of published) {
-        await rm(join(target, name), { force: true, recursive: true });
-      }
-      for (const name of replaced) {
-        await move(join(aside, name), join(target, name));
-      }
-    } catch (rollback) {
-      throw new PublishRollbackFailed(
-        aside,
-        new AggregateError([error, rollback]),
-      );
-    }
-    throw error;
-  }
-  await syncDirectory(target);
-}
-
-/** A rename is durable once the directory holding it is synced. */
-async function syncDirectory(path: string): Promise<void> {
-  const directory = await open(path, "r");
-  try {
-    await directory.sync();
-  } finally {
-    await directory.close();
-  }
 }
 
 function partIndex(key: string): number | undefined {

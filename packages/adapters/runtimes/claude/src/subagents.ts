@@ -1,4 +1,5 @@
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
+import type { RecalledSubagent } from "@werft-ai/runtime-core";
 import type { NativeSdkMessage } from "./driver.ts";
 
 /** The engine's call that gives a subagent more to do, ended ones included. */
@@ -13,10 +14,29 @@ export const SUBAGENT_ASK_MS = 2 * 60 * 1000;
 /** A subagent's own transcript, beside its session's. */
 const TRANSCRIPT = /^subagents\/agent-([^/]+)$/;
 
+/** What an id of the engine's is made of: nothing that leads elsewhere. */
+const ID = /^[\w-]+$/;
+
 const NOT_A_SUBAGENT = agentErrorJson(
   agentError("CALL_NOT_TAKEN", {
     fill: {
-      why: "SendMessage reaches only a subagent this conversation started, by the id its Agent call returned",
+      why: "SendMessage reaches only a subagent whose own conversation this session has, by the id its Agent call returned",
+    },
+  }),
+);
+
+const TOO_LONG = agentErrorJson(
+  agentError("CALL_NOT_TAKEN", {
+    fill: {
+      why: "This session's conversation is too long to also hold that subagent's from its beginning, so it cannot go on. Start a new one with the Agent tool and tell it what it needs to know",
+    },
+  }),
+);
+
+const NOT_READ_BACK = agentErrorJson(
+  agentError("CALL_NOT_STARTED", {
+    fill: {
+      why: "That subagent's conversation could not be read back from storage",
     },
   }),
 );
@@ -49,6 +69,8 @@ export class Subagents {
   private readonly started = new Map<string, Started>();
   private readonly waits = new Map<string, Set<Wait>>();
   private allowsCarried = false;
+  private recall: (subpath: string) => Promise<RecalledSubagent> = async () =>
+    "unknown";
 
   observe(message: NativeSdkMessage): void {
     if (message.type !== "system" || typeof message.task_id !== "string") {
@@ -96,16 +118,34 @@ export class Subagents {
     return known === undefined || known.nested ? undefined : known;
   }
 
-  /** Why a SendMessage call may not go out; undefined when it may. */
-  refusalOf(
-    input: Record<string, unknown>,
+  /** How a transcript the session's checkpoints left out is had back. */
+  recallThrough(recall: (subpath: string) => Promise<RecalledSubagent>): void {
+    this.recall = recall;
+  }
+
+  /**
+   * Why a SendMessage call may not go out; undefined when it may. One that may
+   * wakes a subagent that has its whole conversation.
+   */
+  async refusalOf(
+    { to }: Record<string, unknown>,
     from: string | undefined,
-  ): string | undefined {
-    return from === undefined &&
-      typeof input.to === "string" &&
-      this.ids.has(input.to)
-      ? undefined
-      : NOT_A_SUBAGENT;
+  ): Promise<string | undefined> {
+    if (from !== undefined || typeof to !== "string" || !ID.test(to)) {
+      return NOT_A_SUBAGENT;
+    }
+    const subpath = `subagents/agent-${to}`;
+    let recalled: RecalledSubagent;
+    try {
+      recalled = await this.recall(subpath);
+    } catch {
+      return NOT_READ_BACK;
+    }
+    if (recalled === "too_long") return TOO_LONG;
+    if (this.ids.has(to)) return undefined;
+    if (recalled === "unknown") return NOT_A_SUBAGENT;
+    this.transcript(subpath);
+    return undefined;
   }
 
   asked(id: string): void {
