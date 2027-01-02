@@ -1,16 +1,18 @@
-import type {
-  EnvironmentKey,
-  EnvironmentScreenStore,
-  EnvironmentSession,
-  SessionViewer,
+import {
+  ENVIRONMENT_ASK_WAITS_MS,
+  type EnvironmentKey,
+  type EnvironmentScreenStore,
+  type EnvironmentSession,
+  type SessionViewer,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { agentNamedInSession } from "../access-control/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { repositoriesOfAgents } from "../github/index.ts";
 import { openPullRequest, shownTo } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
+import { pendingRequests, sessions, turns } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { readEnvironments } from "./facts.ts";
@@ -22,17 +24,56 @@ const ofKey = ({ workspaceId, repositoryId }: EnvironmentKey) =>
     eq(repositoryEnvironments.repositoryId, repositoryId),
   );
 
-/** The sessions asked for the commands that are at it, or whose PR is open. */
+/** Enough that one that waited long may still bring its pull request. */
+const ASKED_KEPT = 10;
+
+// What the session was asked for is its first turn and those that carry it
+// on. What a person has it do after is another matter.
+const ofAsked = (turn: SQL) =>
+  sql`coalesce(${turn}.asked_sequence, ${turn}.sequence) = 1`;
+
+const atWork = sql`${sessions.admissionState} IN ('active', 'resuming')`;
+const heldForAnswer = sql`${sessions.pauseReason} IS NOT DISTINCT FROM 'awaiting_input'`;
+
+/**
+ * Whether the joined session works at what it was asked for, or waits for a
+ * person in it. An answer still counts past a request's time while the session
+ * is held for it.
+ */
+const atIt = sql`(
+  ${atWork} AND EXISTS (
+    SELECT 1 FROM ${turns} t WHERE t.session_id = ${sessions.id}
+      AND ${ofAsked(sql`t`)}
+      AND (t.status IN ('queued', 'running') OR (t.status = 'needs_input'
+        AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} p
+          WHERE p.turn_id = t.id AND p.resolved_at IS NULL))))
+  OR (${atWork} OR ${heldForAnswer}) AND EXISTS (
+    SELECT 1 FROM ${pendingRequests} p JOIN ${turns} t ON t.id = p.turn_id
+    WHERE p.session_id = ${sessions.id} AND ${ofAsked(sql`t`)}
+      AND (p.resolved_at IS NULL OR (${heldForAnswer}
+        AND p.parked_at IS NOT NULL AND p.settled_outcome = 'expired'))
+      AND p.created_at > now()
+        - ${ENVIRONMENT_ASK_WAITS_MS}::double precision * interval '1 millisecond'))`;
+
+/** An open pull request `o` made before the session was given anything else. */
+const askedPullRequest = openPullRequest(sql`NOT EXISTS (
+  SELECT 1 FROM ${turns} t WHERE t.session_id = o.session_id
+    AND NOT ${ofAsked(sql`t`)} AND t.started_at <= o.created_at)`);
+
+/**
+ * Of each repository, the session last asked for the commands while it is at
+ * it, or else the latest pull request any of those asked has open.
+ */
 async function readAsked(
   db: Database,
   workspaceId: string,
   viewer: SessionViewer,
 ): Promise<Map<string, EnvironmentSession>> {
+  const agentId = agentIdOfRelease(sessions.agentReleaseId);
   const rows = rowsOf<{
     repository_id: string;
     session_id: string;
-    agent_id: string;
-    agent_name: string;
+    agent: { id: string; name: string } | null;
     started_at: Date | string;
     seen: boolean;
     number: string | null;
@@ -40,19 +81,26 @@ async function readAsked(
     branch: string | null;
   }>(
     await db.execute(sql`
-      SELECT u.repository_id, u.session_id, ${sessions.createdAt} AS started_at,
-        ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
-        ${agentNameOfRelease(sessions.agentReleaseId)} AS agent_name,
+      SELECT DISTINCT ON (u.repository_id)
+        u.repository_id, u.session_id, ${sessions.createdAt} AS started_at,
+        CASE WHEN ${agentNamedInSession(db, workspaceId, viewer, agentId)}
+          THEN jsonb_build_object('id', ${agentId},
+            'name', ${agentNameOfRelease(sessions.agentReleaseId)}) END AS agent,
         ${shownTo(db, viewer)} AS seen,
         o.external_id AS number, o.url, o.metadata ->> 'head' AS branch
-      FROM (SELECT repository_id, asked_session_id AS session_id
-        FROM ${repositoryEnvironments}
-        WHERE workspace_id = ${workspaceId}::uuid) u
+      FROM (
+        SELECT e.repository_id, a.session_id,
+          a.place = cardinality(e.asked_session_ids) AS last
+        FROM ${repositoryEnvironments} e
+        CROSS JOIN LATERAL unnest(e.asked_session_ids)
+          WITH ORDINALITY AS a (session_id, place)
+        WHERE e.workspace_id = ${workspaceId}::uuid) u
       JOIN ${sessions} ON ${sessions.id} = u.session_id
-      LEFT JOIN LATERAL (${openPullRequest()}) o ON true
+      LEFT JOIN LATERAL (${askedPullRequest}) o ON true
       WHERE NOT ${sessionCleanedUp(sessions.id)}
-        AND (o.url IS NOT NULL
-          OR ${sessions.status} IN ('queued', 'running', 'needs_input'))`),
+        AND (o.url IS NOT NULL OR (u.last AND ${atIt}))
+      ORDER BY u.repository_id, o.created_at DESC NULLS FIRST,
+        u.session_id`),
   );
   return new Map(
     rows.map((row) => [
@@ -60,7 +108,7 @@ async function readAsked(
       {
         seen: row.seen,
         sessionId: row.session_id,
-        agent: { id: row.agent_id, name: row.agent_name },
+        agent: row.agent,
         startedAt: new Date(row.started_at),
         pullRequest:
           row.url === null || row.branch === null
@@ -133,7 +181,11 @@ export const createPostgresEnvironmentScreenStore = (
       .update(repositoryEnvironments)
       .set({
         askHeldAt: null,
-        ...(sessionId === null ? {} : { askedSessionId: sessionId }),
+        ...(sessionId === null
+          ? {}
+          : {
+              askedSessionIds: sql`(array_append(${repositoryEnvironments.askedSessionIds}, ${sessionId}::uuid))[greatest(1, cardinality(${repositoryEnvironments.askedSessionIds}) + 2 - ${ASKED_KEPT}::int):]`,
+            }),
       })
       .where(ofKey(key));
   },

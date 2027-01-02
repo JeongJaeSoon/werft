@@ -15,12 +15,16 @@ export type ShownBuild = EnvironmentBuild & {
   blocked: readonly BlockedPackage[];
 };
 
-/** A session asked for the commands that is still at it, or its open PR. */
+/**
+ * A session asked for the commands that is still at it, or the PR it opened
+ * for them. Work it was given after counts for neither.
+ */
 export type EnvironmentSession = {
   /** Whether the viewer may see it. */
   seen: boolean;
   sessionId: string;
-  agent: { id: string; name: string };
+  /** Null where the viewer is not told of it. */
+  agent: { id: string; name: string } | null;
   startedAt: Date;
   pullRequest: { number: number; url: string; branch: string } | null;
 };

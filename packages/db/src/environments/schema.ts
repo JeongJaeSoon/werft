@@ -46,9 +46,12 @@ export const repositoryEnvironments = pgTable(
     askedAt: timestamp("asked_at", { withTimezone: true }),
     // The worker image the scheduler prepares on now.
     image: text(),
-    // The session last asked for the commands, and a start of one that is
-    // under way.
-    askedSessionId: uuid("asked_session_id"),
+    // The sessions asked for the commands, the last one last, and a start of
+    // one that is under way.
+    askedSessionIds: uuid("asked_session_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     askHeldAt: timestamp("ask_held_at", { withTimezone: true }),
   },
   (table) => [

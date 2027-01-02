@@ -482,3 +482,30 @@ test.each([
     }
   },
 );
+
+test("of a session its reader does not see, only how the setup stands is told", async () => {
+  for (const [pullRequest, state] of [
+    [null, "finding"],
+    [PULL_REQUEST, "proposal"],
+  ] as const) {
+    const hidden = asked({ seen: false, pullRequest });
+    const at = screen({ row: row({ session: hidden }) });
+    for (const [role, from] of [
+      ["owner", undefined],
+      ["member", AGENT.id],
+    ] as const) {
+      const view = await at.get(person(role), "web", from);
+      expect(view).toMatchObject({ state, session: null, pull_request: null });
+      const { agents: _, ...told } = view;
+      for (const secret of [SESSION, AGENT.name, "128", "1970-01-01"]) {
+        expect(JSON.stringify(told)).not.toContain(secret);
+      }
+      const body = { agent_id: AGENT.id, locale: "ko" } as const;
+      expect(await at.ask(person(role), "k", "web", body, from)).toEqual({
+        started: false,
+        session_id: null,
+      });
+    }
+    expect(at.started).toHaveLength(0);
+  }
+});

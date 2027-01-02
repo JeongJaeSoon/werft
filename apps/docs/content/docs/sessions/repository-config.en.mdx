@@ -93,7 +93,7 @@ Werft runs the `setup` of the registered branch once, outside any session, and k
 | `setup` with `when` | Does not run | Runs at the times written |
 | `start` | Does not run | Runs as `when` says |
 
-- The **Environment** box of a repository shows how it stands. If there is no configuration file, **Ask an agent** has an agent find the commands and propose them as a PR. Nothing changes until it is merged.
+- The **Environment** box of a repository shows how it stands. If there is no configuration file, **Ask an agent** has an agent find the commands and propose them as a PR. Nothing changes until it is merged. How the setup stands is shown to people who can see the repository. What is in the session asked is shown only to people who can see that session.
 - It is set up again when the `setup` lines without `when`, a lock file, or a tool version change on the registered branch, and every 7 days even if nothing changed. Until that is done, sessions start with what was set up before. After a change of the runtime image, the network rules, or the package rules, what was set up before is not used.
 - What is kept is the installed packages, the download caches, and build results that git ignores. `.env` files and logs are not kept. New files that git does not ignore and data put into a database are not kept either. Write `when: [session_start]` on those lines.
 - The commands run once more in each session, so write ones that are fine to run twice and finish quickly when nothing changed.

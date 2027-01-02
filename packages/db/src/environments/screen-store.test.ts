@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { EnvironmentScreenStore } from "@werft-ai/platform";
@@ -13,6 +20,7 @@ import {
   packagesSession,
   packagesWorld,
 } from "../testing/package-sessions.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   createPostgresEnvironmentPlanStore,
   createPostgresEnvironmentScreenStore,
@@ -81,42 +89,249 @@ test("one start holds it, and lets go with its session", async () => {
   expect(await session()).toMatchObject({ sessionId });
 });
 
-test("the session asked is shown while it works or its pull request is open", async () => {
-  const { sessionId } = await packagesSession(db, world, { seen: true });
+/** A session asked for the setup, at its first turn. */
+async function asking(over: { seen?: boolean } = {}) {
+  const { sessionId, attemptId } = await packagesSession(db, world, {
+    seen: over.seen ?? true,
+  });
   await store.release(key(), sessionId);
-  await db
-    .update(schema.sessions)
-    .set({ status: "idle" })
-    .where(eq(schema.sessions.id, sessionId));
-  expect(await session()).toBeNull();
-  await db.insert(schema.sessionOutcomes).values({
-    id: randomUUID(),
-    ownerId: world.workspaceId,
+  const turn = async (sequence: number, set: Partial<Turn>) => {
+    const [row] = await db
+      .insert(schema.turns)
+      .values({ sessionId, sequence, message: "", status: "queued", ...set })
+      .onConflictDoUpdate({
+        target: [schema.turns.sessionId, schema.turns.sequence],
+        set,
+      })
+      .returning({ id: schema.turns.id });
+    return row?.id as number;
+  };
+  return {
     sessionId,
-    type: "github_pull_request",
-    url: "https://github.com/acme/app/pull/12",
-    repositoryId,
-    externalId: "12",
-    state: "open",
-    stateChangedAt: new Date(),
-    metadata: { head: "setup" },
-  });
-  expect((await session())?.pullRequest).toEqual({
-    number: 12,
-    url: "https://github.com/acme/app/pull/12",
-    branch: "setup",
-  });
-  await db
-    .update(schema.sessionOutcomes)
-    .set({ state: "merged", mergedAt: new Date() })
-    .where(eq(schema.sessionOutcomes.sessionId, sessionId));
-  expect(await session()).toBeNull();
-});
+    turn,
+    ended: (sequence = 1) =>
+      turn(sequence, { status: "completed", endedAt: new Date() }),
+    set: (set: Partial<typeof schema.sessions.$inferInsert>) =>
+      db
+        .update(schema.sessions)
+        .set(set)
+        .where(eq(schema.sessions.id, sessionId)),
+    async asks(hoursAgo: number, over: Partial<Request> = {}) {
+      const turnId = await turn(1, { status: "needs_input" });
+      await db.insert(schema.pendingRequests).values({
+        requestId: randomUUID(),
+        sessionId,
+        turnId,
+        attemptId,
+        kind: "question",
+        payload: {},
+        inputHash: "a".repeat(64),
+        createdAt: hours(hoursAgo),
+        expiresAt: hours(-1),
+        ...over,
+      });
+    },
+    answered: () =>
+      db
+        .update(schema.pendingRequests)
+        .set({ resolvedAt: new Date(), answeredAt: new Date() })
+        .where(eq(schema.pendingRequests.sessionId, sessionId)),
+    opens: (number: number, over: Partial<Outcome> = {}) =>
+      db.insert(schema.sessionOutcomes).values({
+        id: randomUUID(),
+        ownerId: world.workspaceId,
+        sessionId,
+        type: "github_pull_request",
+        url: `https://github.com/acme/app/pull/${number}`,
+        repositoryId,
+        externalId: String(number),
+        state: "open",
+        stateChangedAt: new Date(),
+        metadata: { head: "setup" },
+        ...over,
+      }),
+  };
+}
+type Turn = typeof schema.turns.$inferInsert;
+type Request = typeof schema.pendingRequests.$inferInsert;
+type Outcome = typeof schema.sessionOutcomes.$inferInsert;
+const hours = (ago: number) => new Date(Date.now() - ago * 3_600_000);
+/** The session shown, and the number of its pull request. */
+const shown = async () => {
+  const one = await session();
+  return one && [one.sessionId, one.pullRequest?.number ?? null];
+};
 
-test("a session the viewer does not see is marked so", async () => {
-  const { sessionId } = await packagesSession(db, world, { seen: false });
-  await store.release(key(), sessionId);
-  expect(await session()).toMatchObject({ seen: false });
+describe("the session asked for the setup", () => {
+  test("is shown while it works, and then while its pull request is open", async () => {
+    const one = await asking();
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.turn(1, { status: "running" });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.ended();
+    expect(await shown()).toBeNull();
+    await one.opens(12);
+    expect((await session())?.pullRequest).toEqual({
+      number: 12,
+      url: "https://github.com/acme/app/pull/12",
+      branch: "setup",
+    });
+    await db
+      .update(schema.sessionOutcomes)
+      .set({ state: "merged", mergedAt: new Date() })
+      .where(eq(schema.sessionOutcomes.sessionId, one.sessionId));
+    expect(await shown()).toBeNull();
+  });
+
+  test("is not for what it is given after, but is for a turn that carries it on", async () => {
+    const one = await asking();
+    await one.ended();
+    await one.turn(2, { status: "running", startedAt: hours(1) });
+    expect(await shown()).toBeNull();
+    await one.opens(13);
+    expect(await shown()).toBeNull();
+    await one.turn(2, { askedSequence: 1 });
+    expect(await shown()).toEqual([one.sessionId, 13]);
+  });
+
+  test("lets go once it is stopped, whoever stopped it, and once it is deleted", async () => {
+    const one = await asking();
+    for (const admissionState of ["pausing", "paused", "stopped"] as const) {
+      await one.set({ admissionState });
+      expect([admissionState, await shown()]).toEqual([admissionState, null]);
+    }
+    await one.set({ admissionState: "paused", pauseReason: "heavy_token_use" });
+    expect(await shown()).toBeNull();
+    await one.set({ admissionState: "active", pauseReason: null });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await db.insert(schema.hiddenSessions).values({
+      sessionId: one.sessionId,
+      hiddenId: randomUUID(),
+      relation: "own",
+    });
+    expect(await shown()).toBeNull();
+  });
+
+  test("waits for a person for a day from when it last asked", async () => {
+    const one = await asking();
+    await one.asks(25);
+    expect(await shown()).toBeNull();
+    // It asked again since.
+    await one.asks(23);
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.answered();
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.turn(1, { status: "running" });
+    await one.asks(0);
+    expect(await shown()).toEqual([one.sessionId, null]);
+  });
+
+  test("waits as long where it was parked on the request", async () => {
+    const one = await asking();
+    await one.asks(23, { parkedAt: new Date() });
+    await one.ended();
+    await one.set({ admissionState: "paused", pauseReason: "awaiting_input" });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await db
+      .update(schema.pendingRequests)
+      .set({ resolvedAt: new Date(), settledOutcome: "expired" });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await db.update(schema.pendingRequests).set({ createdAt: hours(25) });
+    expect(await shown()).toBeNull();
+  });
+
+  test("still proposes what it opens after it let go", async () => {
+    const one = await asking();
+    await one.asks(25);
+    await one.opens(14);
+    expect(await shown()).toEqual([one.sessionId, 14]);
+  });
+
+  test("changes nothing of one asked since, and the pull request opened last is shown", async () => {
+    const before = await asking();
+    await before.asks(25);
+    const since = await asking();
+    await before.answered();
+    await before.turn(1, { status: "running" });
+    await before.opens(15, { createdAt: hours(2) });
+    expect(await shown()).toEqual([since.sessionId, null]);
+    await since.opens(16, { createdAt: hours(1) });
+    expect(await shown()).toEqual([since.sessionId, 16]);
+    await before.opens(17, { createdAt: hours(0) });
+    expect(await shown()).toEqual([before.sessionId, 17]);
+  });
+
+  test("is free again once the one asked last ended, whatever an earlier one does", async () => {
+    const before = await asking();
+    const since = await asking();
+    await since.ended();
+    await before.turn(1, { status: "running" });
+    expect(await shown()).toBeNull();
+  });
+
+  test("is one of the last ten", async () => {
+    const first = await asking();
+    await first.opens(18);
+    for (let n = 0; n < 9; n += 1) await store.release(key(), randomUUID());
+    expect(await shown()).toEqual([first.sessionId, 18]);
+    await store.release(key(), randomUUID());
+    expect(await shown()).toBeNull();
+  });
+
+  test("is its own workspace's", async () => {
+    const one = await asking();
+    const other = await packagesWorld(db);
+    await db.insert(schema.repositoryEnvironments).values({
+      workspaceId: other.workspaceId,
+      repositoryId,
+      triedAt: new Date(),
+    });
+    const [theirs] = await store.list({
+      workspaceId: other.workspaceId,
+      viewer: other.viewer,
+      minReleaseAgeDays: 7,
+    });
+    expect(theirs).toMatchObject({ repositoryId, session: null });
+    expect(await shown()).toEqual([one.sessionId, null]);
+  });
+
+  test("is marked where the viewer does not see it", async () => {
+    await asking({ seen: false });
+    expect(await session()).toMatchObject({ seen: false });
+  });
+
+  test("names its agent only to whom the agent is named", async () => {
+    const starter = await person(db, world.workspaceId, "member");
+    const mine = { ...world, starter };
+    const { sessionId } = await packagesSession(db, mine, { seen: true });
+    await store.release(key(), sessionId);
+    const viewer = { userId: idOf(starter), apiKeyId: null, agentIds: [] };
+    const agent = async () => {
+      const [row] = await store.list({
+        workspaceId: world.workspaceId,
+        viewer,
+        minReleaseAgeDays: 7,
+      });
+      expect(row?.session).toMatchObject({ seen: true, sessionId });
+      return row?.session?.agent;
+    };
+    const open = (scope: "workspace" | "private") =>
+      db
+        .insert(schema.agentUsage)
+        .values({
+          agentId: world.agentId,
+          workspaceId: world.workspaceId,
+          scope,
+        })
+        .onConflictDoUpdate({
+          target: schema.agentUsage.agentId,
+          set: { scope },
+        });
+    await open("workspace");
+    expect(await agent()).toMatchObject({ id: world.agentId });
+    await open("private");
+    expect(await agent()).toBeNull();
+  });
 });
 
 test("asked for again, it is due from then", async () => {

@@ -53,7 +53,7 @@ CREATE TABLE "repository_environments" (
 	"wanted_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"asked_at" timestamp with time zone,
 	"image" text,
-	"asked_session_id" uuid,
+	"asked_session_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"ask_held_at" timestamp with time zone,
 	CONSTRAINT "repository_environments_pk" PRIMARY KEY("workspace_id","repository_id"),
 	CONSTRAINT "repository_environments_plan_check" CHECK (("repository_environments"."plan" IS NULL) = ("repository_environments"."commit_sha" IS NULL) AND ("repository_environments"."plan" IS NULL) = ("repository_environments"."branch" IS NULL))

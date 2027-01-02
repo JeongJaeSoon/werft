@@ -3,6 +3,8 @@ import type { EnvironmentPlan } from "./plan.ts";
 const DAY_MS = 86_400_000;
 /** A preparation older than this is made anew, and one unused so long goes. */
 export const ENVIRONMENT_KEPT_MS = 7 * DAY_MS;
+/** A session asked for the commands that waits longer for a person lets go. */
+export const ENVIRONMENT_ASK_WAITS_MS = DAY_MS;
 const FIRST_RETRY_MS = 5 * 60_000;
 const LAST_RETRY_MS = 6 * 60 * 60_000;
 
