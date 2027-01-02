@@ -82,7 +82,7 @@ const builtOf = (row: BuildRow) => ({
 export type StoredBuild = ReturnType<typeof builtOf>;
 
 export type StoredEnvironment = EnvironmentKey & {
-  /** Null until the branch was read. */
+  /** Null until the registered branch was read. */
   plan: EnvironmentPlan | null;
   commitSha: string | null;
   askedAt: Date | null;
@@ -124,7 +124,8 @@ export async function readEnvironments(
     ready: BuildRow | null;
   }>(
     await db.execute(sql`
-      SELECT e.workspace_id, e.repository_id, e.plan, e.commit_sha,
+      SELECT e.workspace_id, e.repository_id,
+        CASE WHEN e.branch = c.branch THEN e.plan END AS plan, e.commit_sha,
         e.asked_at, e.wanted_at, e.image,
         ${network} AS network, ${allowed} AS allowed,
         ${secretNames} AS secret_names,
@@ -134,7 +135,7 @@ export async function readEnvironments(
         ${buildBy(sql`b.state = 'ready'`)} AS ready
       FROM ${repositoryEnvironments} e
       JOIN ${catalogRepositories} c ON c.id = e.repository_id
-        AND c.removed_at IS NULL AND (e.branch IS NULL OR e.branch = c.branch)
+        AND c.removed_at IS NULL
       WHERE ${which}
       ORDER BY e.workspace_id, e.repository_id`),
   );

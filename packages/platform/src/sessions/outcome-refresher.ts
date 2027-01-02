@@ -27,6 +27,7 @@ import {
 import { startPolling } from "../polling.ts";
 import type {
   ClaimedOutcome,
+  FilesRead,
   OutcomeCheck,
   OutcomeFileChanges,
   SessionOutcomeStore,
@@ -291,13 +292,20 @@ export function createOutcomeRefresher(deps: {
     }
     const asked =
       state === "open" ? ((await deps.askedFile?.(outcome)) ?? null) : null;
-    const changes =
+    const filesRead =
       asked === null
         ? null
         : await changesFile(grant.api, outcome, asked, pullRequest, {
             quotaKey,
             leased,
           });
+    if (filesRead !== null && "limitedBy" in filesRead) {
+      return {
+        check: { kind: "release" },
+        rateLimit: filesRead.limitedBy,
+        limited: true,
+      };
+    }
     const time = (value: string | null) =>
       value === null ? null : new Date(value);
     return {
@@ -317,7 +325,10 @@ export function createOutcomeRefresher(deps: {
           changed_files: pullRequest.changedFiles,
           commits: pullRequest.commits,
           base: pullRequest.base,
-          ...(changes === null ? {} : { changes_environment: changes }),
+          ...(filesRead === null ? {} : { files_read: filesRead }),
+          ...(filesRead === null || filesRead.changes === null
+            ? {}
+            : { changes_environment: filesRead.changes }),
         },
         fileChanges: files?.fileChanges ?? null,
       },
@@ -327,16 +338,29 @@ export function createOutcomeRefresher(deps: {
   }
 
   /**
-   * Whether an open pull request changes `file`; null, logged, when that is
-   * not known: no budget left for its pages, or a list GitHub cut short.
+   * Whether an open pull request changes `file`, read once for what it is
+   * now. Null, logged, when another read may still tell: no budget left for
+   * its pages, or one that failed. A rate limit stops the unit.
    */
   async function changesFile(
     api: Pick<GitHubApi, "listPullRequestFiles">,
     outcome: ClaimedOutcome,
     file: string,
-    { changedFiles }: { changedFiles: number | null },
+    pullRequest: {
+      changedFiles: number | null;
+      headSha: string;
+      base: string;
+    },
     unit: { quotaKey: string; leased: () => boolean },
-  ): Promise<boolean | null> {
+  ): Promise<FilesRead | { limitedBy: GitHubRateLimit | null } | null> {
+    const { changedFiles, headSha, base } = pullRequest;
+    const before = outcome.filesRead;
+    if (before?.head_sha === headSha && before.base === base) return before;
+    const known = (changes: boolean | null) => ({
+      head_sha: headSha,
+      base,
+      changes,
+    });
     const unknown = (reason: string) => {
       logger.info("Outcome files not read", {
         outcome_id: outcome.id,
@@ -360,15 +384,19 @@ export function createOutcomeRefresher(deps: {
               filename === file || previousFilename === file,
           )
         ) {
-          return true;
+          return known(true);
         }
         seen += files.length;
         if (files.length < GITHUB_PAGE_ITEMS) break;
-      } catch {
-        return unknown("read_failed");
+      } catch (error) {
+        return error instanceof GitHubCallError && rateLimited(error)
+          ? { limitedBy: error.rateLimit }
+          : unknown("read_failed");
       }
     }
-    return seen === changedFiles ? false : unknown("incomplete");
+    if (seen === changedFiles) return known(false);
+    unknown("incomplete");
+    return changedFiles > PULL_REQUEST_FILES_LISTED_MAX ? known(null) : null;
   }
 
   /**

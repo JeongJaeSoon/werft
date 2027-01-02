@@ -73,6 +73,23 @@ test("an agent's list has its own repositories alone", async () => {
   expect(await theirs(randomUUID())).toEqual([]);
 });
 
+test("one whose registered branch was just changed stays in the list, with nothing known of it yet", async () => {
+  const plans = createPostgresEnvironmentPlanStore(db);
+  await plans.savePlan(key(), {
+    branch: "main",
+    commitSha: "c1",
+    plan: { commands: ["bun install"], hash: "h" } as never,
+  });
+  const plan = async () =>
+    (await read(world.agentId)).map((row) => row.plan?.hash ?? null);
+  expect(await plan()).toEqual(["h"]);
+  await db
+    .update(schema.catalogRepositories)
+    .set({ branch: "next" })
+    .where(eq(schema.catalogRepositories.id, repositoryId));
+  expect(await plan()).toEqual([null]);
+});
+
 test("an agent of it that takes public packages is known of", async () => {
   const packages = [];
   for (const packagesEnabled of [false, true]) {

@@ -94,6 +94,12 @@ async function* half(file: Uint8Array) {
   yield file.subarray(0, file.length / 2);
   throw new Error("the connection closed");
 }
+async function* unended(file: Uint8Array) {
+  yield file;
+  throw Object.assign(new Error("Premature close"), {
+    code: "ERR_STREAM_PREMATURE_CLOSE",
+  });
+}
 async function* garbled() {
   yield Bun.zstdCompressSync(new Uint8Array(4_096).fill(7));
 }
@@ -131,6 +137,7 @@ describe("what a session starts from", () => {
     ["the server cannot say", { refusal: 500 }, "not_unpacked"],
     ["the store takes too long", { stored: slowly }, "not_unpacked"],
     ["the store breaks off", { stored: half }, "not_unpacked"],
+    ["the store never ends its answer", { stored: unended }, "not_unpacked"],
     ["the file is no archive", { stored: garbled }, "not_unpacked"],
     ["the server is of before", { refusal: 404 }, null],
   ] as const)(

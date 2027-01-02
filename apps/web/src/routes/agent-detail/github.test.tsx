@@ -1172,6 +1172,24 @@ describe("에이전트 GitHub 쪽", () => {
     ).toBe(`?agent_id=${AGENT_ID}`);
   });
 
+  test("a repository's name leads to the same place before its state is known", async () => {
+    const { server } = await activeAgent();
+    renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        "GET /v1/repository-environments": () => new Promise(() => {}),
+      }),
+    );
+    const href = async (name: string) =>
+      (await screen.findByRole("link", { name })).getAttribute("href");
+    expect(await href("acme/werft-sandbox")).toBe(
+      `/agents/${AGENT_ID}/repositories/werft-sandbox`,
+    );
+    expect(await href("acme/docs-site")).toBe(
+      "https://github.com/acme/docs-site",
+    );
+  });
+
   test("구역 목차의 링크는 같은 id의 구역으로 포커스를 옮기고, 구역 이름은 제목이다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
