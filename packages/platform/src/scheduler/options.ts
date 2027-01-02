@@ -480,7 +480,8 @@ export type SchedulerRunSummary = {
   waitingForRoom: ExecutionRef[];
   /**
    * Unclaimed launches whose resource was to be built again on a retracted
-   * image: given back instead, so their sessions choose an image afresh.
+   * image, or on one the installation no longer admits: given back instead, so
+   * their sessions choose an image afresh.
    */
   launchesRetracted: ExecutionRef[];
   /**

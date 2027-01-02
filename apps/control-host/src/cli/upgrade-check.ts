@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import {
   listSlotHoldingWorkerSessions,
   listUnreleasedLaunchImages,
@@ -40,6 +41,7 @@ export type UpgradeCheckEnvironment = Readonly<
     UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS?: string | undefined;
     UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS_RUNTIME?: string | undefined;
     UPGRADE_DEPLOYED_WORKER_GATEWAY_URL?: string | undefined;
+    UPGRADE_OUTDATED_WORKER_IMAGES_FILE?: string | undefined;
     WORKER_GATEWAY_URL?: string | undefined;
   };
 
@@ -71,7 +73,10 @@ const UPGRADE_CHECK_EXIT = {
  * `_RUNTIME` of each (empty when none was declared); the target's
  * `WORKER_GATEWAY_URL` and the running scheduler's as
  * `UPGRADE_DEPLOYED_WORKER_GATEWAY_URL`;
- * `UPGRADE_APPROVED_SESSIONS`, a JSON array of session ids; and
+ * `UPGRADE_APPROVED_SESSIONS`, a JSON array of session ids;
+ * `UPGRADE_OUTDATED_WORKER_IMAGES_FILE`, a file the chart's Job fills with the
+ * target's worker images that cannot register here, one a line (absent when
+ * all can, unset by hand): any of them refuses, as no approval helps it; and
  * `UPGRADE_DEPLOYED_STATE`, what the chart read about the deployed release
  * when it has no worker image or runtime to compare:
  *
@@ -143,6 +148,18 @@ export async function runUpgradeCheck(input: {
     targetWorker: launchable[0]?.image ?? null,
     targetPreviousWorker: launchable[1]?.image ?? null,
   };
+
+  const outdated = outdatedImages(
+    environment.UPGRADE_OUTDATED_WORKER_IMAGES_FILE,
+  );
+  if (outdated.length > 0) {
+    return report({
+      verdict: "refused",
+      affected: [],
+      approved: [],
+      reason: `worker image(s) from before v0.11.0 cannot register on this version, so no session could start on them: ${outdated.join(", ")}. Upgrade to v0.11.0 first and list its worker images, or ones built from it, in images.workers (or images.worker)`,
+    });
+  }
 
   if (settings.deployed === null) {
     let unused: boolean;
@@ -229,6 +246,11 @@ export async function runUpgradeCheck(input: {
         }),
   );
 }
+
+const outdatedImages = (file: string | undefined): string[] =>
+  file && existsSync(file)
+    ? readFileSync(file, "utf8").split("\n").filter(Boolean)
+    : [];
 
 // The same address spelled two ways is one address. Not quoted: a value that
 // is not a URL may still hold a credential.

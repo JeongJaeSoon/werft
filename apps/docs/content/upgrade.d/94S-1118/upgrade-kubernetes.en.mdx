@@ -1,0 +1,15 @@
+### Release where a worker registers with its own Pod's token [#worker가-자기-pod의-token으로-등록하는-릴리스]
+
+A worker registers with its own Pod's ServiceAccount token. The token can only be used to register with Werft. The scheduler's Role has no `secrets`. On Kubernetes 1.30 or later the [rules on worker Pods](/run-server/self-hosting/kubernetes#worker-pod-rules) are installed too.
+
+Check these before you upgrade.
+
+1. **Go through `v0.11.0`.** Upgraded straight from an older release, the chart stops without changing anything and tells you to upgrade to `v0.11.0` first. An installation that does not read the cluster (GitOps rendered with `helm template`) cannot be stopped this way, so check the release you run yourself.
+2. **Worker images you list yourself must all be the worker image of `v0.11.0` or later, or built from one.** This means every image in `images.workers` that is not `retracted`, and `images.worker`. The check before the upgrade opens each image, and if one cannot register it stops and names it.
+3. The check pulls the worker images, so the first upgrade can take longer than before. Do not set `--timeout` below `10m`. If you set `upgrade.activeDeadlineSeconds` yourself, keep it at the default of `600` or more.
+4. On Kubernetes 1.30 or later, allow the account that upgrades the chart to create, change and delete `validatingadmissionpolicies` and `validatingadmissionpolicybindings`.
+5. If an admission webhook adds containers, volumes, or environment variables read from a Secret to worker Pods, take the worker namespace out of it. Move a pull Secret put on the `<fullname>-worker` ServiceAccount itself to `images.pullSecrets`.
+
+The order is [the usual one](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체): the egress proxy, the control plane, then the workers. Running sessions are not cut. A session started while the control plane is replaced can come up a little later. In an installation that does not read the cluster, new sessions wait without starting while only the egress proxy has been replaced, so go on to the control plane right away.
+
+If `vPREVIOUS` is `v0.11.0` or later you can go back with `helm rollback`. The earlier Role comes back and the rules go. The release you go back to starts the waiting sessions again, so there is nothing else to do.

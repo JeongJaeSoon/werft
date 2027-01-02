@@ -4,6 +4,19 @@
 {{- $workers := include "ap.workerNamespaces" . | fromJson }}
 {{- $docker := include "ap.dockerNamespaces" . | fromJson }}
 {{- $workerNamespaces := compact (list $workers.current $workers.previous $docker.current $docker.previous) }}
+{{- /* The release before this one is where the API learned how workers register here: one that skips it is stopped before anything changes. */}}
+{{- if lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-scheduler" (include "ap.fullname" .)) }}
+{{- $knows := false }}
+{{- range (lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-api" (include "ap.fullname" .)) | default dict | dig "spec" "template" "spec" "containers" list) }}
+{{- range .env }}
+{{- if eq .name "EXECUTION_K8S_WORKER_NAMESPACES" }}{{ $knows = true }}{{ end }}
+{{- end }}
+{{- end }}
+{{- if not $knows }}
+{{- fail "this installation has not run Werft v0.11.0 yet: upgrade to v0.11.0 first, then to this version. From this version workers register in a way the API and the workers learn in v0.11.0, so skipping it would leave sessions that cannot start. Nothing was changed (the Kubernetes upgrade page of the docs site)" }}
+{{- end }}
+{{- end }}
+{{- $registers := include "ap.workerPodsRegisterThemselves" . }}
 {{- /* Only where lookup answers: under `helm template` a missing Secret shows when a worker cannot pull. */}}
 {{- if and (ne $workers.current .Release.Namespace) (lookup "v1" "ServiceAccount" .Release.Namespace "default") }}
 {{- range .Values.images.pullSecrets }}
@@ -37,6 +50,11 @@ metadata:
   name: {{ include "ap.fullname" . }}-scheduler
   labels:
     {{- include "ap.labels" (dict "root" . "component" "scheduler") | nindent 4 }}
+  {{- if $registers }}
+  annotations:
+    # Read back by the next upgrade (ap.workerPodsRegisterThemselves).
+    werft.worker-registration: pod-token
+  {{- end }}
 spec:
   # A second scheduler never gets the pass lock: its health goes stale and
   # liveness restarts it in a loop. Recreate keeps a rollout from running two.
@@ -210,9 +228,11 @@ spec:
 {{- range $namespace := $workerNamespaces }}
 {{- with $ }}
 ---
-# Exactly what the kubernetes execution backend uses on worker Pods, their
-# nonce Secrets and workspace PVCs, in the worker namespace only (and the one
-# they are moving out of, until it is empty, and the docker sessions' one).
+# Exactly what the kubernetes execution backend uses on worker Pods and
+# workspace PVCs, in the worker namespace only (and the one they are moving
+# out of, until it is empty, and the docker sessions' one). Nothing else that
+# makes a Pod or a token may be added: worker-pods-policy.yaml holds the Pods
+# this account makes itself.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -231,9 +251,12 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get]
+  {{- if not $registers }}
+  # The scheduler still deployed hands each worker a Secret; gone with it.
   - apiGroups: [""]
     resources: [secrets]
     verbs: [get, list, create, delete]
+  {{- end }}
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
     verbs: [get, list, create, delete]

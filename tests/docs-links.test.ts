@@ -296,6 +296,8 @@ const NOT_SETTINGS: Record<string, string> = {
   WORKER_EXECUTION_ID: "given to each worker by the execution backend",
   WORKER_OBJECT_PREFIX: "given to each worker by the execution backend",
   KUBERNETES_SERVICE_PORT: "set in every Pod by the kubelet",
+  UPGRADE_OUTDATED_WORKER_IMAGES_FILE:
+    "set by the chart for its upgrade check's Job, beside what that Job writes there",
   WERFT_HANDOFF_PROXY:
     "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
   WERFT_HANDOFF_CLOSED:

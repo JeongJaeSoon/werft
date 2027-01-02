@@ -161,25 +161,24 @@ describe("ensureExecution", () => {
     },
   );
 
-  test("creates the PVC, then the Pod, then the Secret it owns", async () => {
+  test("creates the PVC, then the Pod, and hands the nonce to neither", async () => {
     const { api, backend } = setup();
     const { intent, issued } = intentFor();
     const result = await backend.ensureExecution(intent);
 
-    expect(
-      api.calls.filter((c) => c.verb === "create").map((c) => c.kind),
-    ).toEqual(["persistentvolumeclaims", "pods", "secrets"]);
+    const created = api.calls.filter((c) => c.verb === "create");
+    expect(created.map((c) => c.kind)).toEqual([
+      "persistentvolumeclaims",
+      "pods",
+    ]);
     const pod = await api.get(NS, "pods", podName);
     expect(result).toEqual({
       created: true,
       providerRef: pod?.metadata.uid as string,
       state: "pending",
     });
-    const [secret] = await api.list(NS, "secrets");
-    expect(secret?.metadata.ownerReferences).toEqual([
-      { apiVersion: "v1", kind: "Pod", name: podName, uid: result.providerRef },
-    ]);
     expect(issued).toHaveLength(1);
+    expect(JSON.stringify(created)).not.toContain(issued[0] as string);
   });
 
   test("adopts its own Pod without a new nonce", async () => {
@@ -195,36 +194,30 @@ describe("ensureExecution", () => {
     expect(issued).toHaveLength(1);
   });
 
-  test("replaces a Pending Pod whose Secret never landed, with a new nonce", async () => {
-    const { api, backend } = setup();
-    const { intent, issued } = intentFor();
-    const first = await backend.ensureExecution(intent);
-    const [secret] = await api.list(NS, "secrets");
-    api.removeRaw(NS, "secrets", secret?.metadata.name as string);
-    api.age(NS, "pods", podName, 120_000);
+  test.each([
+    ["Pending", true],
+    ["Running", false],
+  ])(
+    "a %s Pod of an earlier release, its nonce in a Secret, is made again: %p",
+    async (phase, again) => {
+      const { api, backend } = setup();
+      const { intent, issued } = intentFor();
+      const first = await backend.ensureExecution(intent);
+      const stored = api.objects.get(`${NS}/pods/${podName}`) as unknown as {
+        spec: { containers: Array<{ env: unknown[] }> };
+      };
+      stored.spec.containers[0]?.env.unshift({
+        name: "WORKER_BOOTSTRAP_NONCE",
+        valueFrom: { secretKeyRef: { key: "nonce", name: `${podName}-1234` } },
+      });
+      api.setPhase(NS, podName, phase);
 
-    const again = await backend.ensureExecution(intent);
-    expect(again.created).toBe(true);
-    expect(again.providerRef).not.toBe(first.providerRef);
-    expect(issued).toHaveLength(2);
-    expect(await api.list(NS, "secrets")).toHaveLength(1);
-  });
-
-  test("leaves a young Pending Pod without its Secret to the launch that may still be writing it", async () => {
-    const { api, backend } = setup();
-    const { intent, issued } = intentFor();
-    const first = await backend.ensureExecution(intent);
-    const [secret] = await api.list(NS, "secrets");
-    api.removeRaw(NS, "secrets", secret?.metadata.name as string);
-
-    await expect(backend.ensureExecution(intent)).rejects.toBeInstanceOf(
-      LaunchOutcomeUnknownError,
-    );
-    expect((await api.get(NS, "pods", podName))?.metadata.uid).toBe(
-      first.providerRef,
-    );
-    expect(issued).toHaveLength(1);
-  });
+      const ensured = await backend.ensureExecution(intent);
+      expect(ensured.created).toBe(again);
+      expect(ensured.providerRef === first.providerRef).toBe(!again);
+      expect(issued).toHaveLength(again ? 2 : 1);
+    },
+  );
 
   test("replaces a Pod holding a credential the registry no longer accepts", async () => {
     const { backend } = setup();
@@ -260,38 +253,6 @@ describe("ensureExecution", () => {
       backend.ensureExecution(intentFor({ operationId: "op-other" }).intent),
     ).rejects.toBeInstanceOf(ExecutionConflictError);
     expect(api.calls.filter((c) => c.verb === "delete")).toEqual([]);
-  });
-
-  test("a Secret create that is refused takes the Pod back and keeps the nonce out of the error", async () => {
-    const { api, backend } = setup();
-    const { intent } = intentFor();
-    api.failures.push({
-      error: new KubernetesApiError(
-        422,
-        "POST",
-        "secrets",
-        "invalid: wln_secret-1",
-      ),
-      kind: "secrets",
-      verb: "create",
-    });
-    const refused = await backend
-      .ensureExecution(intent)
-      .catch((e: Error) => e);
-    expect(refused).toBeInstanceOf(KubernetesApiError);
-    expect((refused as Error).message).not.toContain("wln_secret-1");
-    expect((refused as KubernetesApiError).body).not.toContain("wln_secret-1");
-    expect(await api.list(NS, "pods")).toEqual([]);
-  });
-
-  test("a Secret create with no answer is an unknown outcome, and the Pod stays for the next pass", async () => {
-    const { api, backend } = setup();
-    const { intent } = intentFor();
-    api.timeoutNext("create", "secrets");
-    await expect(backend.ensureExecution(intent)).rejects.toBeInstanceOf(
-      LaunchOutcomeUnknownError,
-    );
-    expect(await api.list(NS, "pods")).toHaveLength(1);
   });
 
   test("a Pod create with no answer is an unknown outcome", async () => {
@@ -1040,7 +1001,7 @@ describe("inspect", () => {
 });
 
 describe("terminate", () => {
-  test("deletes with the inspected Pod's UID as a precondition, and its Secret", async () => {
+  test("deletes with the inspected Pod's UID as a precondition", async () => {
     const { api, backend } = setup();
     const { intent } = intentFor();
     const { providerRef } = await backend.ensureExecution(intent);
@@ -1053,7 +1014,6 @@ describe("terminate", () => {
       body: { gracePeriodSeconds: 1, uid: providerRef },
       kind: "pods",
     });
-    expect(await api.list(NS, "secrets")).toEqual([]);
   });
 
   test("a Pod replaced after the inspect is reported and left running", async () => {
@@ -1248,7 +1208,6 @@ describe("moved to another namespace", () => {
     });
     expect((await backend.terminate(old)).outcome).toBe("terminated");
     expect(await api.list(OLD, "pods")).toEqual([]);
-    expect(await api.list(OLD, "secrets")).toEqual([]);
   });
 
   test("a session whose workspace is there launches there; a new one launches here", async () => {

@@ -103,7 +103,7 @@ node_logs() {
 finish() {
   local status=$?
   [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
-  rm -f "$auth" "$auth.approve"
+  rm -f "$auth" "$auth.approve" "$STATE_DIR"/smoke-enroll-token*
   [ "$status" = 0 ] || node_logs
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-smoke: state after the failure (step ${current:-none}, exit ${status})" >&2
@@ -277,7 +277,6 @@ for _ in $(seq 1 600); do
   if [ -n "$pod" ] && [ -z "${pod_listing:-}" ]; then
     # Gone again before it was read: look for the next one.
     pod_listing="$(kw get "$pod" -o wide --show-labels 2>/dev/null)" &&
-      execution="$(kw get "$pod" -o jsonpath='{.metadata.labels.werft\.session-execution-id}' 2>/dev/null)" &&
       mounted="$(kw get "$pod" -o jsonpath='{.spec.volumes[?(@.name=="workspace")].persistentVolumeClaim.claimName}' 2>/dev/null)" ||
       { pod=""; pod_listing=""; }
   fi
@@ -327,16 +326,10 @@ jq -e '.docker_gate == null' <<<"$found" >/dev/null || fail "a release without D
 pass
 
 # After terminate, the scheduler's own passes end the session's worker Pod and
-# nonce Secret and leave its workspace PVC, which is not an hour old. A pass
-# told to take any age reclaims that PVC and no other.
+# leave its workspace PVC, which is not an hour old. A pass told to take any age
+# reclaims that PVC and no other.
 step reclaim
-# This session's alone: the Pod and PVC by its id, the nonce Secret by the
-# execution the Pod ran.
-[ -n "${execution:-}" ] || fail "no execution id on ${pod}"
-session_resources() {
-  kw get pods -l "werft.session-id=${sid}" "$@"
-  kw get secrets -l "werft.session-execution-id=${execution}" "$@"
-}
+session_resources() { kw get pods -l "werft.session-id=${sid}" "$@"; }
 claim_of() { kw get pvc -l "werft.session-id=$1" -o name; }
 # A session that stays, for a workspace the pass must leave.
 staying="$(post /v1/sessions "$body" | jq -r .session_id)"
@@ -471,24 +464,34 @@ k delete pod k8s-smoke-control --wait=false >/dev/null
 pass
 
 # A new install puts workers in a namespace of their own, and the scheduler
-# may touch Secrets there alone: not this release's, the master key among
-# them.
+# touches no Secret there or in the release's, and starts nothing but Pods.
 step worker-namespace
 echo "workers run in ${worker_namespace}"
 if [ -n "$created" ] && [ "$worker_namespace" = "$NAMESPACE" ]; then
   fail "a new install launches workers in the release namespace ${NAMESPACE}"
 fi
 scheduler_sa="system:serviceaccount:${NAMESPACE}:${fullname}-scheduler"
-# can <verb> <namespace>: yes or no, as the API server answers for the scheduler.
-can() { kubectl auth can-i "$1" secrets -n "$2" --as="$scheduler_sa" 2>/dev/null || true; }
-for verb in get list create delete; do
-  [ "$(can "$verb" "$worker_namespace")" = yes ] ||
-    fail "the scheduler cannot ${verb} Secrets in ${worker_namespace}"
-  if [ "$worker_namespace" != "$NAMESPACE" ]; then
-    [ "$(can "$verb" "$NAMESPACE")" = no ] ||
-      fail "the scheduler can ${verb} Secrets in the release namespace ${NAMESPACE}"
-  fi
+# can <verb> <resource>[/<subresource>] <namespace>: yes or no, as the API
+# server answers for the scheduler. can-i itself reads `pods/exec` as a Pod
+# named exec.
+can() {
+  local subresource=""
+  case "$2" in */*) subresource="--subresource=${2#*/}" ;; esac
+  kubectl auth can-i "$1" "${2%/*}" ${subresource:+"$subresource"} -n "$3" --as="$scheduler_sa" 2>/dev/null || true
+}
+[ "$(can get pods/log "$worker_namespace")" = yes ] || fail "the scheduler cannot read Pod logs in ${worker_namespace}"
+[ "$(can create pods "$worker_namespace")" = yes ] || fail "the scheduler cannot create Pods in ${worker_namespace}"
+for namespace in "$worker_namespace" "$NAMESPACE"; do
+  for verb in get list watch create update patch delete; do
+    [ "$(can "$verb" secrets "$namespace")" = no ] || fail "the scheduler can ${verb} Secrets in ${namespace}"
+  done
+  for resource in deployments.apps daemonsets.apps statefulsets.apps replicasets.apps replicationcontrollers jobs.batch cronjobs.batch \
+    pods/exec pods/attach pods/ephemeralcontainers serviceaccounts/token configmaps roles.rbac.authorization.k8s.io; do
+    [ "$(can create "$resource" "$namespace")" = no ] || fail "the scheduler can create ${resource} in ${namespace}"
+  done
 done
+# A session ran above, and nothing was made for it to register with.
+[ -z "$(kw get secrets -l werft.session-execution-id -o name)" ] || fail "a worker was given a Secret"
 kubectl get namespace "$worker_namespace" \
   -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
 # The level the release namespace enforces, copied: the session above ran
@@ -500,6 +503,62 @@ echo "pod-security enforce: ${NAMESPACE} '$(enforce "$NAMESPACE")', ${worker_nam
 if [ "$worker_namespace" != "$NAMESPACE" ] && [ "$(enforce "$worker_namespace")" != "$(enforce "$NAMESPACE")" ]; then
   fail "${worker_namespace} does not enforce the Pod Security level of ${NAMESPACE}"
 fi
+pass
+
+# The rules on the Pods the scheduler makes (worker-pods-policy.yaml), on the
+# Pod of a session that waits for an approval, and what the token that Pod
+# registered with is good for besides: nothing.
+step worker-pod-rules
+rules_sid="$(post /v1/sessions "$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
+  message: ("GATE-SPEC " + ({id: "worker-rules", final: "done", steps: [{tool: "Write", input: {file_path: ".kube/rules.txt", content: "x"}}]} | tojson))}')" |
+  jq -r .session_id)"
+for _ in $(seq 1 180); do
+  [ "$(get "/v1/sessions/${rules_sid}" | jq -r .status)" != needs_input ] || break
+  sleep 1
+done
+rules_pod="$(kw get pods -l "${workers},werft.session-id=${rules_sid}" -o name)"
+[ "$(grep -c . <<<"$rules_pod")" = 1 ] || fail "the waiting session has not one worker Pod: '${rules_pod}'"
+worker_rules "$(kw get "$rules_pod" -o json)"
+# patched <refused|admitted> <what> <JSON patch>, on the running Pod.
+patched() {
+  local got=admitted said
+  said="$(kw patch "$rules_pod" --as="$scheduler_sa" --dry-run=server --type=json -p "$3" 2>&1)" || got=refused
+  [ "$got" = "$1" ] || fail "a running worker Pod given $2 is ${got}: ${said}"
+  echo "${got} on a running worker Pod: $2"
+}
+patched admitted "another annotation" '[{"op": "add", "path": "/metadata/annotations/werft.smoke", "value": "x"}]'
+patched refused "another image" '[{"op": "replace", "path": "/spec/containers/0/image", "value": "busybox"}]'
+patched refused "a container" '[{"op": "add", "path": "/spec/containers/-", "value": {"name": "x", "image": "busybox"}}]'
+patched refused "a volume" '[{"op": "add", "path": "/spec/volumes/-", "value": {"name": "x", "secret": {"secretName": "x"}}}]'
+patched refused "a deadline" '[{"op": "add", "path": "/spec/activeDeadlineSeconds", "value": 1}]'
+patched refused "no component label" '[{"op": "remove", "path": "/metadata/labels/app.kubernetes.io~1component"}]'
+patched refused "no installation label" '[{"op": "remove", "path": "/metadata/labels/werft.installation"}]'
+# Its text goes to files of this run alone, and is never printed.
+enroll="$STATE_DIR/smoke-enroll-token"
+kw exec "$rules_pod" -c worker -- cat /var/run/secrets/werft/worker/token >"$enroll"
+[ "$(wc -c <"$enroll")" -gt 200 ] || fail "the worker Pod holds no token to register with"
+{ printf 'Authorization: Bearer '; cat "$enroll"; } >"$enroll.header"
+kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d >"$STATE_DIR/smoke-ca.crt"
+answered="$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$STATE_DIR/smoke-ca.crt" -H @"$enroll.header" \
+  "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')/api/v1/namespaces/${worker_namespace}/pods")"
+[ "$answered" = 401 ] || fail "the Kubernetes API answered the worker's token ${answered}, not 401"
+echo "the Kubernetes API refuses the token: ${answered}"
+# nowhere <what>: the text on stdin does not hold it.
+nowhere() {
+  local found
+  found="$(grep -cF -f "$enroll" || true)"
+  [ "$found" = 0 ] || fail "the worker's token is in $1"
+  echo "the worker's token is not in $1"
+}
+for app in api scheduler egress-proxy reconciler; do
+  k logs "deploy/${fullname}-${app}" --all-containers | nowhere "the ${app}'s log"
+done
+kw logs "$rules_pod" --all-containers | nowhere "the worker's log"
+kubectl get events -A -o json | nowhere "the cluster's events"
+k exec deploy/postgres -- pg_dump -U postgres -d sessions --data-only | nowhere "the database"
+rm -f "$enroll" "$enroll.header"
+post "/v1/sessions/${rules_sid}/terminate" \
+  "$(get "/v1/sessions/${rules_sid}" | jq -c '{expected_revision: .revision, reason: "kind smoke"}')" >/dev/null
 pass
 
 # The namespace the chart made for workers carries the labels it renders:
@@ -560,6 +619,21 @@ k rollout status "deploy/${fullname}-api" --timeout=300s
 curl -sS --fail-with-body "$API/readyz" | jq -c .
 [ "$(export_key_uid)" != "$export_key" ] || fail "the upgrade kept the audit export's key"
 audit_uploaded_after "$(audit_export | jq -r '.last_uploaded_at // ""')"
+pass
+
+# A worker image without the code that registers by its Pod, busybox here, stops
+# the upgrade before anything of the release changes, and the check says why.
+step outdated-worker-image
+scheduler_before="$(k get deploy "${fullname}-scheduler" -o jsonpath='{.metadata.generation}')"
+if helm upgrade "$RELEASE" "$root/deploy/helm/werft" --namespace "$NAMESPACE" \
+  -f "$STATE_DIR/smoke-release-values.json" --timeout 10m \
+  --set images.worker.repository="${PROBE_IMAGE%@*}" --set images.worker.digest="${PROBE_IMAGE#*@}" \
+  --set-json 'images.worker.runtime={"cliVersion":"2.1.280","engine":"claude","profileDigestScheme":1,"sdkVersion":"0.3.280"}'; then
+  fail "the upgrade passed with a worker image that cannot register"
+fi
+upgrade_check_verdict '.verdict == "refused" and (.reason | contains("Upgrade to v0.11.0 first"))'
+[ "$(k get deploy "${fullname}-scheduler" -o jsonpath='{.metadata.generation}')" = "$scheduler_before" ] ||
+  fail "the stopped upgrade changed the scheduler"
 pass
 
 # The KubernetesBackend contract and integration suites (K8S_BACKEND_TEST=1)
@@ -659,6 +733,12 @@ start="$(jq -r '.items[] | select(.kind == "ConfigMap") | "-n \(.metadata.namesp
 # shellcheck disable=SC2086 # two words and a name, all from the shape
 kubectl get $start -o name || fail "the chart drew no start script ConfigMap the scheduler names (${start})"
 docker_rules "$(jq -c '.items[] | select(.kind == "Pod")' <<<"$shape")" "${fullname}-docker-pods-"
+# The same Pod asked for by the scheduler, on the worker image it launches.
+scheduler_sa="system:serviceaccount:${NAMESPACE}:${fullname}-scheduler"
+launched="$(k get deploy "${fullname}-scheduler" -o json |
+  jq -r '.spec.template.spec.containers[0].env[] | select(.name == "WORKER_IMAGE") | .value')"
+worker_rules "$(jq -c --arg image "$launched" '.items[] | select(.kind == "Pod")
+  | (.spec.initContainers[], (.spec.containers[] | select(.name == "worker"))).image = $image' <<<"$shape")" docker
 pod_security_words
 # The check gives up after 240 seconds, and on its other Pod after 90 before
 # that; the loop before it takes up to 30.

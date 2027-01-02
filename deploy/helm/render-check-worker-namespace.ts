@@ -11,6 +11,7 @@ import {
   type FakeObject,
   helmTemplateAgainst,
 } from "../../packages/testkit/src/fakes/kube-api.ts";
+import { withDeployedApi } from "./render-check-worker-pods.ts";
 
 type Rendered = {
   apiVersion: string;
@@ -553,7 +554,7 @@ export async function checkWorkerNamespace(
       chart,
       kinds,
       namespace: RELEASE,
-      objects,
+      objects: withDeployedApi(objects),
     });
     if (!ok) {
       errors.push(`worker namespace, ${label}: render failed:\n${out}`);
@@ -1130,7 +1131,7 @@ export async function checkWorkerNamespace(
       chart,
       kinds,
       namespace: RELEASE,
-      objects,
+      objects: withDeployedApi(objects),
     });
     if (ok || !out.includes(words)) {
       errors.push(

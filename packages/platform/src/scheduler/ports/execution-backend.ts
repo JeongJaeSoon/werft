@@ -255,6 +255,11 @@ export type ManagedExecution = ExecutionRef & {
 
 export type ExecutionBackendCapabilities = {
   suspend: boolean;
+  /**
+   * The installation refuses a worker on any image but the configured ones,
+   * by the reference they are configured with.
+   */
+  listedImagesOnly?: boolean;
 };
 
 /**

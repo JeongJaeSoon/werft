@@ -5,11 +5,12 @@ import {
   kubernetesNamePart,
   NO_PROXY_VALUE,
   podNameFor,
+  WORKER_ENROLL_AUDIENCE,
+  WORKER_ENROLL_TOKEN_PATH,
 } from "@werft-ai/contracts/execution";
 import {
   assertRuntimeInstalled,
   CodedError,
-  type ExecutionRef,
   hashWorkerToken,
   isolationNetworkOf,
   isolationStampOf,
@@ -50,13 +51,12 @@ export const LABELS = {
 export const PART_OF = "werft";
 
 export const COMPONENTS = {
-  bootstrap: "bootstrap",
   worker: "worker",
   workspace: "workspace",
 } as const;
 
 export const ANNOTATIONS = {
-  /** `launchNonceFingerprint` of the nonce in the Pod's Secret, never the nonce. */
+  /** `launchNonceFingerprint` of the launch's nonce, which no Pod is given. */
   bootstrapFingerprint: "werft.bootstrap-fingerprint",
   /** Which isolation contract the Pod was created under. */
   isolation: "werft.isolation",
@@ -187,9 +187,12 @@ export const MESH_EXCLUDED_LABELS = {
 
 export { ENV } from "@werft-ai/contracts/execution";
 
-/** The key in the nonce Secret the worker's env reads. */
-export const NONCE_KEY = "nonce";
 export const CONTAINER_NAME = "worker";
+
+/** The volume of the token a worker registers with. */
+export const ENROLL_VOLUME = "enroll";
+/** Read once, as the worker starts; the kubelet makes it as the Pod does. */
+const ENROLL_TOKEN_SECONDS = 3600;
 
 /**
  * The claim is mounted at `workspaceDir` and the checkout lives one level
@@ -210,7 +213,7 @@ export function checkoutDirOf(
  * running Pod does not pick up, so the scheduler replaces it.
  *
  * 1: non-root, read-only rootfs, dropped caps, RuntimeDefault seccomp, no
- *    ServiceAccount token, per-session PVC, nonce through a Secret.
+ *    token for the cluster's API, per-session PVC.
  * 2: no cluster DNS; the proxy's name reaches the Pod through hostAliases.
  *
  * Each bump records in isolation-contract.test.ts whether it needs the
@@ -360,11 +363,6 @@ export function workspaceClaimNameFor(
   return `${config.volumeNamePrefix}${config.installationId}-${kubernetesNamePart("Session id", sessionId)}`;
 }
 
-/** New for every create: an old Pod's Secret may still be on its way out. */
-export function nonceSecretNameFor(podName: string): string {
-  return `${podName}-${crypto.randomUUID().slice(0, 8)}`;
-}
-
 function baseLabels(
   component: keyof typeof COMPONENTS,
   installationId: string,
@@ -417,8 +415,10 @@ export function memoryRequestOf(
 }
 
 /**
- * The worker Pod. The nonce is not in here: the env entry for it names the
- * Secret that holds it, created right after the Pod and owned by it.
+ * The worker Pod. It registers with a token the cluster makes for this Pod
+ * alone, good for Werft's gateway and not for the cluster's own API; no
+ * Secret is made for it. The chart's rules for worker Pods (worker-pods-policy.yaml)
+ * admit this shape alone, so a field added here is added there too.
  *
  * `pidsLimit` has no Pod-level field — the bound is the node kubelet's
  * `podPidsLimit`, which the node pool has to set. It stays in the launch
@@ -430,7 +430,6 @@ export function memoryRequestOf(
 export function podFor(
   config: KubernetesBackendConfig,
   intent: LaunchIntent | WarmLaunchIntent,
-  secretName: string,
   bootstrapFingerprint: string,
   proxyAddress: string,
   pvcCapacityBytes?: number,
@@ -486,7 +485,7 @@ export function podFor(
   const workerEnv = workerEnvironmentFor(
     config,
     intent,
-    secretName,
+    bootstrapFingerprint,
     pvcCapacityBytes,
   );
   return {
@@ -567,6 +566,11 @@ export function podFor(
             { mountPath: config.workspaceDir, name: "workspace" },
             { mountPath: "/tmp", name: "tmp" },
             { mountPath: config.homeDir, name: "home" },
+            {
+              mountPath: posix.dirname(WORKER_ENROLL_TOKEN_PATH),
+              name: ENROLL_VOLUME,
+              readOnly: true,
+            },
             ...(docker === null ? [] : [socketMount]),
           ],
         },
@@ -690,6 +694,20 @@ export function podFor(
         },
         { emptyDir: tmpfs, name: "tmp" },
         { emptyDir: tmpfs, name: "home" },
+        {
+          name: ENROLL_VOLUME,
+          projected: {
+            sources: [
+              {
+                serviceAccountToken: {
+                  audience: WORKER_ENROLL_AUDIENCE,
+                  expirationSeconds: ENROLL_TOKEN_SECONDS,
+                  path: posix.basename(WORKER_ENROLL_TOKEN_PATH),
+                },
+              },
+            ],
+          },
+        },
         ...(docker === null
           ? []
           : [
@@ -724,38 +742,6 @@ export function podFor(
             ]),
       ],
     },
-  };
-}
-
-/**
- * The nonce's only home besides the worker's env. Owned by the Pod, so the
- * cluster removes it with the Pod however the Pod goes.
- */
-export function nonceSecretFor(
-  config: KubernetesBackendConfig,
-  ref: ExecutionRef,
-  pod: { name: string; uid: string },
-  secretName: string,
-  nonce: string,
-): Record<string, unknown> {
-  return {
-    apiVersion: "v1",
-    immutable: true,
-    kind: "Secret",
-    metadata: {
-      labels: {
-        ...baseLabels("bootstrap", config.installationId),
-        [LABELS.executionId]: ref.executionId,
-        [LABELS.generation]: String(ref.generation),
-      },
-      name: secretName,
-      namespace: config.namespace,
-      ownerReferences: [
-        { apiVersion: "v1", kind: "Pod", name: pod.name, uid: pod.uid },
-      ],
-    },
-    stringData: { [NONCE_KEY]: nonce },
-    type: "Opaque",
   };
 }
 
@@ -813,21 +799,15 @@ export function proxyHostOf(
   return new URL(config.egressProxyUrl).hostname;
 }
 
-type EnvVar =
-  | { name: string; value: string }
-  | {
-      name: string;
-      valueFrom: { secretKeyRef: { key: string; name: string } };
-    };
-
 /** What a worker Pod is told; the same contract as the Docker backend's env. */
 export function workerEnvironmentFor(
   config: KubernetesBackendConfig,
   intent: Parameters<typeof workerEnvironmentHead>[1],
-  secretName: string,
+  bootstrapFingerprint: string,
   pvcCapacityBytes?: number,
-): EnvVar[] {
-  const plain: Array<[string, string]> = [
+): Array<{ name: string; value: string }> {
+  const entries: Array<[string, string]> = [
+    [ENV.launchFingerprint, bootstrapFingerprint],
     ...workerEnvironmentHead(config, intent),
     [ENV.workspaceDir, checkoutDirOf(config)],
     [ENV.workspaceMountDir, config.workspaceDir],
@@ -842,13 +822,7 @@ export function workerEnvironmentFor(
         >)),
     ...workerEnvironmentTail(config, intent),
   ];
-  return [
-    {
-      name: ENV.bootstrapNonce,
-      valueFrom: { secretKeyRef: { key: NONCE_KEY, name: secretName } },
-    },
-    ...plain.map(([name, value]) => ({ name, value })),
-  ];
+  return entries.map(([name, value]) => ({ name, value }));
 }
 
 /** The limits a Pod's worker was started with, from its env. */
@@ -864,23 +838,16 @@ export function workerLimitsOfPod(pod: Pod): WorkerLimits | null {
   });
 }
 
-/** The Secret a Pod's env reads its nonce from, by name. */
-export function nonceSecretNameOf(pod: {
-  spec: {
-    containers: Array<{
-      env?: Array<{
-        name: string;
-        valueFrom?: { secretKeyRef?: { name: string } };
-      }>;
-    }>;
-  };
-}): string | null {
-  for (const container of pod.spec.containers) {
-    for (const entry of container.env ?? []) {
-      if (entry.name === ENV.bootstrapNonce) {
-        return entry.valueFrom?.secretKeyRef?.name ?? null;
-      }
-    }
-  }
-  return null;
+/**
+ * A Pod still waiting to start on the Secret an earlier release gave it:
+ * whether that Secret ever landed is no longer read, so it cannot be trusted
+ * to start.
+ */
+export function awaitsNonceSecret(pod: Pod): boolean {
+  return (
+    (pod.status?.phase ?? "Pending") === "Pending" &&
+    pod.spec.containers.some((container) =>
+      container.env?.some((e) => e.valueFrom?.secretKeyRef !== undefined),
+    )
+  );
 }

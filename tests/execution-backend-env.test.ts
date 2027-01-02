@@ -60,10 +60,14 @@ test("the Kubernetes backend tells the worker exactly what the Docker backend te
     intent,
     NONCE,
   );
-  const kubernetes = workerEnvironmentFor(config, intent, "secret-name").map(
-    (e) => ("value" in e ? `${e.name}=${e.value}` : `${e.name}=${NONCE}`),
+  const kubernetes = workerEnvironmentFor(config, intent, "fingerprint").map(
+    (e) => `${e.name}=${e.value}`,
   );
+  expect(kubernetes.join()).not.toContain(NONCE);
   const observations = [
+    // What a worker proves its launch with: the nonce, or its Pod's own token.
+    ENV.bootstrapNonce,
+    ENV.launchFingerprint,
     ENV.workspaceMountDir,
     ENV.workspaceQuotaBytes,
     // Docker's own measured limit; Kubernetes leaves inodes to the worker's default.

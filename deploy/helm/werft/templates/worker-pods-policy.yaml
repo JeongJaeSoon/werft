@@ -1,0 +1,123 @@
+{{- if and .Values.scheduler.enabled (include "ap.workerPodsRegisterThemselves" .) (include "ap.hasAdmissionPolicies" .) }}
+{{- $namespaces := splitList " " (include "ap.workerPodNamespaces" .) }}
+{{- $docker := include "ap.dockerNamespaces" . | fromJson }}
+{{- $account := printf "%s-worker" (include "ap.fullname" .) }}
+{{- $scheduler := printf "system:serviceaccount:%s:%s-scheduler" .Release.Namespace (include "ap.fullname" .) }}
+{{- /* Cluster-scoped: named for the namespace and fullname both, as the docker rules are. */}}
+{{- $name := printf "%s-worker-pods-%s" (include "ap.fullname" .) (printf "%s/%s" .Release.Namespace (include "ap.fullname" .) | sha256sum | trunc 10) }}
+# What the scheduler may make where workers run: a worker Pod as podFor
+# (specs.ts) shapes it, and no change to one but its labels and annotations.
+# Chosen by the account that asks, not by the Pod's labels. In a docker
+# namespace the rules of _docker.tpl hold its docker slot besides. Not kept
+# when the release goes: an earlier release's Pods have another shape.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: asked-by-the-scheduler
+      expression: request.userInfo.username == {{ $scheduler | squote }}
+  variables:
+    # A Pod made before these rules keeps the shape it has.
+    - name: kept
+      expression: request.operation == 'UPDATE'
+    - name: docker
+      expression: request.namespace in {{ toJson (compact (list $docker.current $docker.previous)) }}
+    - name: containers
+      expression: >-
+        object.spec.containers
+        + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+        + (has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : [])
+    - name: volumes
+      expression: "has(object.spec.volumes) ? object.spec.volumes : []"
+  validations:
+    - expression: >-
+        has(object.metadata.labels)
+        && object.metadata.labels[?'app.kubernetes.io/part-of'].orValue('') == 'werft'
+        && object.metadata.labels[?'app.kubernetes.io/component'].orValue('') == 'worker'
+        && object.metadata.labels[?'werft.installation'].orValue('') == {{ include "ap.installationId" . | squote }}
+      message: a worker Pod carries the worker labels, and keeps them
+    - expression: "!variables.kept || object.spec == oldObject.spec"
+      message: a worker Pod's spec is not changed once it is made
+    - expression: >-
+        variables.kept || variables.docker
+        || (size(object.spec.containers) == 1 && object.spec.containers[0].name == 'worker' && size(variables.containers) == 1)
+      message: a worker Pod has the worker container alone
+    - expression: >-
+        variables.kept
+        || variables.containers.all(c, (variables.docker && c.name == 'docker') || c.image in {{ include "ap.workerLaunchImages" . }})
+      message: a worker Pod runs a worker image this release lists (images.workers, or images.worker)
+    - expression: >-
+        variables.kept
+        || (!object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false)
+          && variables.containers.all(c, !has(c.ports) || c.ports.all(p, p.?hostPort.orValue(0) == 0)))
+      message: a worker Pod takes no host network, PID, IPC or port
+    - expression: >-
+        variables.kept || variables.docker || variables.containers.all(c, has(c.securityContext)
+          && !c.securityContext.?privileged.orValue(true)
+          && !c.securityContext.?allowPrivilegeEscalation.orValue(true)
+          && c.securityContext.?runAsNonRoot.orValue(false)
+          && c.securityContext.?readOnlyRootFilesystem.orValue(false)
+          && 'ALL' in c.securityContext.?capabilities.?drop.orValue([])
+          && size(c.securityContext.?capabilities.?add.orValue([])) == 0
+          && c.securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault')
+      message: the worker container is unprivileged, does not escalate, runs as non-root on a read-only root, without capabilities, under the seccomp profile RuntimeDefault
+    - expression: >-
+        variables.kept
+        || (!object.spec.?automountServiceAccountToken.orValue(true) && object.spec.?serviceAccountName.orValue('') == {{ $account | squote }})
+      message: {{ printf "a worker Pod runs as %s and mounts no default ServiceAccount token" $account | quote }}
+    - expression: >-
+        variables.kept || (variables.volumes.all(v, has(v.persistentVolumeClaim) || has(v.ephemeral) || has(v.emptyDir)
+            || (variables.docker && has(v.configMap))
+            || ({{ include "ap.enrollVolumeRule" . }}))
+          && variables.containers.all(c, !has(c.volumeDevices)))
+      message: a worker Pod mounts only PVCs, ephemeral volumes, emptyDir and the token it registers with, and no device
+    - expression: >-
+        variables.kept || variables.containers.all(c, !has(c.envFrom)
+          && (!has(c.env) || c.env.all(e, !has(e.valueFrom) || (variables.docker && has(e.valueFrom.fieldRef)))))
+      message: a worker Pod's environment is plain values, none from a Secret or ConfigMap
+    - expression: >-
+        variables.kept || !has(object.spec.imagePullSecrets)
+        || object.spec.imagePullSecrets.all(s, s.?name.orValue('') in {{ toJson .Values.images.pullSecrets }})
+      message: a worker Pod pulls its image with images.pullSecrets alone
+    # Named by what it allows: a device plugin's resource of any name is a host device.
+    - expression: >-
+        variables.kept || (!has(object.spec.resourceClaims)
+          && variables.containers.all(c, !has(c.resources) || (!has(c.resources.claims)
+            && (!has(c.resources.requests) || c.resources.requests.all(r, r in ['cpu', 'memory', 'ephemeral-storage']))
+            && (!has(c.resources.limits) || c.resources.limits.all(r, r in ['cpu', 'memory', 'ephemeral-storage'])))))
+      message: a worker Pod asks for cpu, memory and ephemeral-storage only
+    # A hook or a probe other than a command is a call the node makes.
+    - expression: >-
+        variables.kept || variables.containers.all(c, !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.startupProbe)
+          && (!has(c.readinessProbe) || has(c.readinessProbe.exec)))
+      message: a worker Pod runs no lifecycle hook, and no probe but a readiness command
+    - expression: variables.kept || object.spec.?nodeName.orValue('') == ''
+      message: a worker Pod names no node
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  policyName: {{ $name }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: {{ toJson $namespaces }}
+{{- end }}

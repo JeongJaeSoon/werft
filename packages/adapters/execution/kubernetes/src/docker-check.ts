@@ -25,6 +25,7 @@ import {
   CONTAINER_NAME,
   DOCKER_CONTAINER_NAME,
   DockerPodError,
+  ENROLL_VOLUME,
   LABELS,
   podDockerOf,
   podFor,
@@ -60,7 +61,12 @@ type PodBody = {
   kind: string;
   metadata: Record<string, unknown> & { name: string; namespace: string };
   spec: Record<string, unknown> & {
-    containers: Array<Record<string, unknown> & { name: string }>;
+    containers: Array<
+      Record<string, unknown> & {
+        name: string;
+        volumeMounts: Array<{ name: string }>;
+      }
+    >;
     volumes: Array<Record<string, unknown> & { name: string }>;
   };
 };
@@ -94,8 +100,8 @@ export function dockerFingerprintOf(
 
 /**
  * A worker's Pod as the scheduler makes it, running `worker` in its worker
- * slot: with no session's workspace, credential or environment, and no Secret
- * at all.
+ * slot: with no session's workspace, credential or environment, no Secret and
+ * no token.
  */
 function checkPodFor(
   config: KubernetesBackendConfig,
@@ -120,7 +126,7 @@ function checkPodFor(
     resources: { ...options.resources, pidsLimit: 1024 },
     sessionId: "docker-check",
   };
-  const pod = podFor(config, intent, "", "", options.proxyAddress) as PodBody;
+  const pod = podFor(config, intent, "", options.proxyAddress) as PodBody;
   return {
     ...pod,
     metadata: {
@@ -143,15 +149,25 @@ function checkPodFor(
       ...pod.spec,
       containers: pod.spec.containers.map((container) =>
         container.name === CONTAINER_NAME
-          ? { ...container, args: undefined, env: [], ...options.worker }
+          ? {
+              ...container,
+              args: undefined,
+              env: [],
+              volumeMounts: container.volumeMounts.filter(
+                (mount) => mount.name !== ENROLL_VOLUME,
+              ),
+              ...options.worker,
+            }
           : container,
       ),
       terminationGracePeriodSeconds: 0,
-      volumes: pod.spec.volumes.map((volume) =>
-        volume.name === "workspace"
-          ? { emptyDir: {}, name: "workspace" }
-          : volume,
-      ),
+      volumes: pod.spec.volumes
+        .filter((volume) => volume.name !== ENROLL_VOLUME)
+        .map((volume) =>
+          volume.name === "workspace"
+            ? { emptyDir: {}, name: "workspace" }
+            : volume,
+        ),
     },
   };
 }
@@ -288,7 +304,12 @@ function privilegedWorkerPod(
     spec: {
       automountServiceAccountToken: false,
       containers: [
-        { image, name: CONTAINER_NAME, securityContext: { privileged: true } },
+        {
+          image,
+          name: CONTAINER_NAME,
+          securityContext: { privileged: true },
+          volumeMounts: [],
+        },
       ],
       restartPolicy: "Never",
       ...(config.workerServiceAccount === null
@@ -506,7 +527,8 @@ export async function runDockerCheck(options: {
       privilegedDockerPod(asked),
       refusedBy("docker-pods"),
     );
-    const byWorkerRule = refusedBy("workers-no-privileged");
+    // Either of the chart's rules there: one answers for all that refuse.
+    const byWorkerRule = refusedBy("(?:workers-no-privileged|worker-pods)");
     workerNamespace = await refused(
       client,
       privilegedWorkerPod(config, asked, image),

@@ -44,7 +44,11 @@
 #                        change, and a new agent starts with them off until an
 #                        owner turns the default on. Model calls of an old day
 #                        move to the bucket after the upgrade, and read the
-#                        same before, after and back on the release.
+#                        same before, after and back on the release. Sessions
+#                        are started all through the control plane's upgrade
+#                        and the rollback, and each runs once. A release
+#                        before v0.11.0 must be refused by name instead, and
+#                        runs on.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -100,6 +104,7 @@ kind_claim_cluster
 forward_pid=""
 follow_pids=""
 traffic_pid=""
+traffic_pids=""
 record_pid=""
 auth="$STATE_DIR/upgrade-auth-header"
 work="$STATE_DIR/upgrade-work"
@@ -202,7 +207,7 @@ finish() {
     fi
   fi
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
-  for pid in $follow_pids $traffic_pid $record_pid; do kill "$pid" 2>/dev/null || true; done
+  for pid in $follow_pids $traffic_pid $traffic_pids $record_pid; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
   if [ -n "${UPGRADE_EVIDENCE_DIR:-}" ]; then
     mkdir -p "$UPGRADE_EVIDENCE_DIR" &&
@@ -244,8 +249,10 @@ printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-value
 if [ -n "$FROM_RELEASE" ]; then
   # A release with one runtime alone reads no replicas. Two runtimes and two
   # workers do not fit a runner-sized node at the runtime's default request;
-  # its limit, which sets how many turns it runs, stays.
-  printf 'conversationRuntime:\n  replicas: %s\n  resources:\n    requests:\n      memory: 1Gi\n' \
+  # its limit, which sets how many turns it runs, stays. Two workers of a whole
+  # CPU leave none for a hook or a surge Pod, and start_sessions always has the
+  # next worker waiting for what gets free.
+  printf '  cpus: 0.75\nconversationRuntime:\n  replicas: %s\n  resources:\n    requests:\n      memory: 1Gi\n' \
     "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
   helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
@@ -486,9 +493,13 @@ next_workers() {
 if [ -n "$FROM_RELEASE" ]; then
   step "upgrade from ${FROM_RELEASE}"
   image_of() { k get "deploy/${fullname}-$1" -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+  # Without the sessions start_sessions makes meanwhile.
   rows() {
+    local but
+    but="$(sed "s/.*/,'&'/" "$work"/started-* 2>/dev/null | tr -d '\n')"
     k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
-      'select (select count(*) from sessions) || chr(32) || (select count(*) from checkpoints)'
+      "select (select count(*) from sessions where id::text not in (''${but})) || ' ' ||
+        (select count(*) from checkpoints where session_id::text not in (''${but}))"
   }
   # built <app>: the registry digest of up.sh's build of this checkout.
   built() { docker inspect --format '{{index .RepoDigests 0}}' "${image_repo}-$1:dev" | sed 's/.*@//'; }
@@ -526,6 +537,94 @@ if [ -n "$FROM_RELEASE" ]; then
     echo "upgrade-check: ${verdict}"
     echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
       fail "upgrade-check did not say proceed with nothing to approve"
+  }
+  if ! printf 'v0.11.0\n%s\n' "$FROM_RELEASE" | sort -V -C; then
+    step "an upgrade from ${FROM_RELEASE}, which skips v0.11.0, stops and changes nothing"
+    if said="$(helm upgrade "$RELEASE" "$work/target" --namespace "$NAMESPACE" "${installation[@]}" --timeout 10m \
+      --set-json "images.workers=$(jq -c . "$work/target/files/release-images.json")" \
+      --set "images.controlHost.repository=${image_repo}-control-host,images.controlHost.digest=${control_host_new}" \
+      --set "images.egressProxy.repository=${image_repo}-egress-proxy,images.egressProxy.digest=${egress_proxy_new}" 2>&1)"; then
+      fail "the upgrade went through"
+    fi
+    echo "$said"
+    grep -qF 'upgrade to v0.11.0 first' <<<"$said" || fail "it was refused for another reason"
+    [ "$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq -c '[.version, .info.status]')" = "[${base},\"deployed\"]" ] ||
+      fail "the release is no longer revision ${base}, deployed"
+    [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
+    wait_turn "$(new_session '{"id":"skip-new","steps":[],"final":"still on the release"}')" 1
+    echo "S1 waits on in ${worker_before}, and a new session ran its turn on ${FROM_RELEASE}"
+    pass
+    exit 0
+  fi
+  # worker_rules_on <yes|no>: whether the rules on worker Pods are there, and the
+  # scheduler without Secrets; no is how a release before both has it.
+  worker_rules_on() {
+    local drawn secrets want="2 no"
+    [ "$1" = yes ] || want="0 yes"
+    drawn="$(kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings \
+      -l "app.kubernetes.io/instance=${RELEASE}" -o name | grep -c -- '-worker-pods-' || true)"
+    secrets="$(kubectl auth can-i create secrets -n "$NAMESPACE" \
+      --as="system:serviceaccount:${NAMESPACE}:${fullname}-scheduler" 2>/dev/null || true)"
+    [ "${drawn} ${secrets}" = "$want" ] || fail "worker Pod rules and the scheduler creating Secrets: ${drawn} ${secrets}, not ${want}"
+    echo "rules on worker Pods: ${drawn} objects; the scheduler may create Secrets: ${secrets}"
+  }
+  # start_sessions <tag> <port>: one session after another, each of one turn of
+  # 5 s and closed once that ended, until starts-stop. Two of these side by side
+  # have sessions waiting, starting and running whenever a scheduler goes.
+  start_sessions() {
+    local port="$2" pid="" key sid status _
+    trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true' EXIT
+    trap 'exit 1' TERM
+    asked() { curl -sS --fail-with-body --max-time 10 "http://127.0.0.1:${port}$1" -H @"$auth" -H 'Content-Type: application/json' "${@:2}" 2>/dev/null; }
+    reopen() {
+      [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+      kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "svc/${fullname}-api" "${port}:3000" >/dev/null 2>&1 &
+      pid=$!
+      sleep 2
+    }
+    while [ ! -e "$work/starts-stop" ]; do
+      key="$(openssl rand -hex 16)"
+      # The same key starts it once, however often the answer was lost.
+      until sid="$(asked /v1/sessions -H "Idempotency-Key: ${key}" -d "$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
+        message: ("GATE-SPEC " + ({id: "upgrade-start", final: "done", steps: [{delayMs: 5000, tool: "Bash", input: {description: "say it", command: "echo started"}}]} | tojson))}')" | jq -er .session_id)"; do
+        reopen
+      done
+      echo "$sid" >>"$work/started-$1"
+      for _ in $(seq 1 600); do
+        status="$(asked "/v1/sessions/${sid}/turns/1" | jq -r .status)" || reopen
+        case "$status" in completed | failed | interrupted | cancelled | outcome_unknown) break ;; esac
+        sleep 1
+      done
+      for _ in 1 2 3 4 5; do
+        asked "/v1/sessions/${sid}/terminate" -H "Idempotency-Key: $(openssl rand -hex 16)" \
+          -d "$(asked "/v1/sessions/${sid}" | jq -c '{expected_revision: .revision, reason: "upgrade test"}')" >/dev/null && break
+        reopen
+      done
+    done
+  }
+  starts_pids=""
+  starts_begin() {
+    rm -f "$work/starts-stop"
+    start_sessions "$1" $((API_PORT + 2)) &
+    starts_pids=$!
+    start_sessions "$1" $((API_PORT + 3)) &
+    starts_pids="${starts_pids} $!"
+    traffic_pids="$starts_pids"
+    sleep 15
+  }
+  # starts_end <tag>: none of them lost its turn, or had it run twice.
+  starts_end() {
+    touch "$work/starts-stop"
+    # shellcheck disable=SC2086
+    wait $starts_pids || fail "the sessions started during the $1 stopped early"
+    traffic_pids=""
+    turn_sql "SELECT s.id, 'asked ' || s.created_at::time(0), 'turn ' || t.status || ' ' || coalesce(t.started_at::time(0)::text, '-') || ' to ' || coalesce(t.ended_at::time(0)::text, '-'),
+        'attempts ' || (SELECT count(*) FROM attempts a WHERE a.session_id = s.id), 'executions ' || (SELECT count(*) FROM executions e WHERE e.session_id = s.id)
+      FROM sessions s LEFT JOIN turns t ON t.session_id = s.id
+      WHERE s.id::text IN (''$(sed "s/.*/,'&'/" "$work/started-$1" | tr -d '\n')) ORDER BY s.created_at" | tee "$work/pod-starts-$1.log"
+    [ "$(wc -l <"$work/pod-starts-$1.log")" -ge 4 ] || fail "too few sessions were started during the $1 to tell"
+    ! grep -vE '\|turn completed .*\|attempts 1\|' "$work/pod-starts-$1.log" ||
+      fail "a session started during the $1 did not run its turn exactly once"
   }
   # stop_servers <component>...: scaled to none, and gone.
   stop_servers() {
@@ -581,7 +680,8 @@ if [ -n "$FROM_RELEASE" ]; then
     UPDATE events SET created_at = created_at - '${old_by}'::interval WHERE session_id = '${s_old}';
     UPDATE sessions SET created_at = created_at - '${old_by}'::interval WHERE id = '${s_old}'"
   # old_reads <file>: what the usage screens are answered of that day: the
-  # summary, the list, each call, the tool's way to its call, and the cost.
+  # summary, the list, each call, the tool's way to its call, and the cost. The
+  # sessions of start_sessions call Bash as well, more than a default page of it.
   old_reads() {
     local calls id asked="scope=all&period=30d&from=${old_day}T00:00:00Z&to=${old_next}T00:00:00Z"
     calls="$(console GET "/v1/usage/model-calls?${asked}")"
@@ -589,7 +689,7 @@ if [ -n "$FROM_RELEASE" ]; then
       console GET "/v1/usage/model-calls/summary?${asked}"
       echo "$calls"
       for id in $(jq -r '.items[].id' <<<"$calls"); do console GET "/v1/usage/model-calls/${id}"; done
-      console GET "/v1/usage/tools/Bash/calls?scope=installation&since=${old_day}" |
+      console GET "/v1/usage/tools/Bash/calls?scope=installation&limit=100&since=${old_day}" |
         jq --arg s "$s_old" '[.calls[] | select(.session_id == $s) | .model_call_id]'
       console GET "/v1/usage/series?scope=installation&since=${old_day}&until=${old_next}"
     } | jq -S 'if type == "object" then del(.refreshed_at, .usual) else . end' >"$1" # .usual is of the last week
@@ -598,11 +698,16 @@ if [ -n "$FROM_RELEASE" ]; then
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
   # A session nobody used for long, out of sight and to be deleted in five days.
+  # The setting is on, or its booking is let go, and by more days than s_old has.
+  console PATCH /v1/installation-config '{"session_cleanup_after_days":50}' >/dev/null
   s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
   wait_turn "$s_unused" 1
   pause_session "$s_unused"
   turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
-    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 50, now() - interval '60 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    FROM sessions WHERE id = '${s_unused}';
+    INSERT INTO hidden_conversations (id, workspace_id, only_session_id, state, reason, hider_saw, hidden_at, deletion_hid)
+    SELECT gen_random_uuid(), workspace_id, id, 'delete_scheduled', 'other', false, now() - interval '2 days', true
     FROM sessions WHERE id = '${s_unused}'"
   # unused_booked <when>: it is booked still, and nobody is shown it.
   unused_booked() {
@@ -698,6 +803,7 @@ if [ -n "$FROM_RELEASE" ]; then
   release_upgrade "$work/proxy-phase.json"
   [ "$(image_of egress-proxy)" = "${image_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
   [ "$(image_of api)" = "$old_api" ] || fail "the proxy phase moved the api to $(image_of api)"
+  worker_rules_on no
   echo "egress proxy on this checkout; the api still on ${FROM_RELEASE}"
   echo control >"$work/dm-phase"
 
@@ -741,8 +847,13 @@ if [ -n "$FROM_RELEASE" ]; then
     stop_servers api slack scheduler
     rm "$work/dm-hold"
   fi
+  # A session whose worker has no api for long is taken up again, so none is
+  # started across a stop.
+  [ -n "$stops_first" ] || starts_begin control
   control_from="$(date -u +%s)"
   release_upgrade "$work/control-new.json" "${stops_first:+$take_back}"
+  worker_rules_on yes
+  [ -n "$stops_first" ] || starts_end control
   [ "$(replicas)" = "$replicas_before" ] || fail "the control phase left $(replicas) servers, not ${replicas_before}"
   for component in api scheduler reconciler; do
     [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
@@ -1074,9 +1185,12 @@ if [ -n "$FROM_RELEASE" ]; then
     k exec -i deploy/postgres -- psql -U postgres -d sessions -q -v ON_ERROR_STOP=1 <"$work/way-back.sql"
     echo "the servers stopped and the guide's way back ran: $(wc -l <"$work/way-back.sql") lines of SQL"
   fi
+  [ -n "$stops_first" ] || starts_begin rollback
   # shellcheck disable=SC2086
   helm rollback "$RELEASE" "$base" --namespace "$NAMESPACE" --wait --timeout 10m ${stops_first:+$take_back}
   rollout
+  worker_rules_on no
+  [ -n "$stops_first" ] || starts_end rollback
   [ "$(replicas)" = "$replicas_before" ] || fail "the rollback left $(replicas) servers, not ${replicas_before}"
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=600s
   helm history "$RELEASE" --namespace "$NAMESPACE"

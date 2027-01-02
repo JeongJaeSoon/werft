@@ -23,6 +23,7 @@ import {
   type FakeObject,
   helmTemplateAgainst,
 } from "../../packages/testkit/src/fakes/kube-api.ts";
+import { withDeployedApi } from "./render-check-worker-pods.ts";
 
 type Rendered = {
   apiVersion: string;
@@ -210,7 +211,7 @@ export async function checkWorkerDocker(
     ["unset", plain.out],
     ["off", off.out],
   ] as const) {
-    if (/ValidatingAdmissionPolicy|_DOCKER_|-docker\b/.test(out)) {
+    if (/-docker-pods-|-workers-no-privileged-|_DOCKER_|-docker\b/.test(out)) {
       fail(`${label}, the render names docker`);
     }
   }
@@ -243,7 +244,7 @@ export async function checkWorkerDocker(
   const docker = manifests.filter(
     (m) =>
       (m.kind === "Namespace" && m.metadata.name === DOCKER) ||
-      m.kind.startsWith("ValidatingAdmissionPolicy"),
+      /-docker-pods-|-workers-no-privileged-/.test(m.metadata.name),
   );
   if (
     docker.length !== 5 ||
@@ -894,7 +895,7 @@ export async function checkWorkerDocker(
       chart,
       kinds,
       namespace: RELEASE,
-      objects: [account, ...objects],
+      objects: withDeployedApi([account, ...objects]),
     });
   const renamed = (name: string) => [
     ...ENABLED,

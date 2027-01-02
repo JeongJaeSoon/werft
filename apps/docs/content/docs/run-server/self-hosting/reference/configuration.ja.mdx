@@ -165,7 +165,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `EXECUTION_K8S_NAMESPACE` | scheduler の namespace | worker Pod・Secret・PVC の配置 namespace |
+| `EXECUTION_K8S_NAMESPACE` | scheduler の namespace | worker Pod・PVC の配置 namespace |
 | `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | chart `<fullname>-worker` | worker Pod ServiceAccount（token 非マウント） |
 | `EXECUTION_K8S_STORAGE_CLASS` | クラスター既定 | workspace PVC の StorageClass |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | なし | カンマ区切りの imagePullSecrets 名 |
@@ -200,7 +200,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | なし | 常に `kubernetes`。`api.extraEnv`・`scheduler.extraEnv`・`config.limits` に書くとレンダリングを拒否 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 空なら未設定 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。ほかのリスクと準備するものは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にある） |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Pod ログを読み取り、Pod・PVC を作成・削除できるようになる。ほかのリスクと準備するものは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にある） |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |

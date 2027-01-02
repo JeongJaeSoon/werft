@@ -4,7 +4,8 @@
 # Runs before the migrate Job of an upgrade, on the target release's api image,
 # and fails the upgrade while a session would be left with no worker image to
 # resume on, or its running worker would end, and is not in
-# upgrade.approvedSessions. Not a pre-install hook:
+# upgrade.approvedSessions, or while a listed worker image cannot register
+# here. Not a pre-install hook:
 # nothing is deployed yet. `helm rollback` runs no hook; run the same command
 # by hand first (the Kubernetes upgrade page of the docs site (upgrade-kubernetes)).
 {{- $scheduler := printf "%s-scheduler" (include "ap.fullname" .) }}
@@ -61,6 +62,29 @@ spec:
       securityContext:
         {{- include "ap.podSecurityContext" . | nindent 8 }}
       {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      {{- $registers := include "ap.workerPodsRegisterThemselves" . }}
+      {{- if $registers }}
+      # Each worker image sessions will launch on, asked whether it holds the
+      # code that registers with its Pod's token; the ones that do not are
+      # written down for the check below.
+      initContainers:
+        {{- range $index, $image := (include "ap.workerLaunchImages" . | fromJsonArray) }}
+        - name: worker-image-{{ $index }}
+          image: {{ $image }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          command: ["/bin/sh", "-c", '[ -e /app/apps/worker/src/launch-proof.ts ] || echo "$IMAGE" >>/worker-images/outdated']
+          env:
+            - name: IMAGE
+              value: {{ $image | quote }}
+          resources:
+            {{- toYaml $.Values.upgrade.resources | nindent 12 }}
+          securityContext:
+            {{- include "ap.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            - name: worker-images
+              mountPath: /worker-images
+        {{- end }}
+      {{- end }}
       containers:
         - name: upgrade-check
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
@@ -84,12 +108,25 @@ spec:
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: UPGRADE_APPROVED_SESSIONS
               value: {{ toJson .Values.upgrade.approvedSessions | quote }}
+            {{- if $registers }}
+            - name: UPGRADE_OUTDATED_WORKER_IMAGES_FILE
+              value: /worker-images/outdated
+            {{- end }}
           resources:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "ap.tmpMount" . | nindent 12 }}
+            {{- if $registers }}
+            - name: worker-images
+              mountPath: /worker-images
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if $registers }}
+        - name: worker-images
+          emptyDir: {}
+        {{- end }}
         {{- include "ap.tmpVolume" . | nindent 8 }}
 {{- end }}

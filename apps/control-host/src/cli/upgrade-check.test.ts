@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createLogger } from "@werft-ai/observability";
 import type { UpgradeImage, UpgradeSession } from "@werft-ai/platform";
 import {
@@ -129,6 +132,27 @@ describe("runUpgradeCheck", () => {
       affected: [],
       approved: [],
     });
+  });
+
+  test("a worker image that cannot register here refuses by name, before anything is read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "upgrade-check-"));
+    try {
+      const file = join(dir, "outdated");
+      const check = (listSessions?: () => Promise<readonly UpgradeSession[]>) =>
+        run({ UPGRADE_OUTDATED_WORKER_IMAGES_FILE: file }, listSessions);
+      // No image wrote one down.
+      expect((await check()).code).toBe(0);
+      writeFileSync(file, "worker@sha256:old\nworker@sha256:older\n");
+      const { code, output } = await check(async () => {
+        throw new Error("the sessions were read");
+      });
+      expect(code).toBe(2);
+      expect(output.verdict).toBe("refused");
+      expect(output.reason).toContain("worker@sha256:old, worker@sha256:older");
+      expect(output.reason).toContain("Upgrade to v0.11.0 first");
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 
   test("an affected session refuses with exit 2 until UPGRADE_APPROVED_SESSIONS names exactly it", async () => {

@@ -520,6 +520,15 @@ test("a rule counts only when it refuses by name", async () => {
   ).toEqual(both(false));
 });
 
+test("the rules for worker Pods answering first count as the worker namespace's", async () => {
+  const said =
+    "ValidatingAdmissionPolicy 'werft-worker-pods-0a1b2c3d4e' with binding 'x' denied request: no";
+  expect(await refused(new KubernetesApiError(422, "POST", "", said))).toEqual({
+    dockerNamespace: false,
+    workerNamespace: true,
+  });
+});
+
 /** As the kind smoke's API server words it (`pod_security_words`). */
 const podSecurity = (level: string, rest = "") =>
   new KubernetesApiError(
@@ -567,7 +576,7 @@ test("no answer from the cluster's rules is no answer", async () => {
   ).toEqual(both(null));
 });
 
-test("neither of the check's Pods names a Secret, session, claim or environment of a worker's", () => {
+test("neither of the check's Pods names a Secret, token, session, claim or environment of a worker's", () => {
   const options = { image, proxyAddress: "10.96.0.9" };
   const peer = dockerCheckPeerFor(config, options);
   expect(peer.metadata.namespace).toBe("agents");
@@ -583,6 +592,7 @@ test("neither of the check's Pods names a Secret, session, claim or environment 
     const spelled = JSON.stringify(pod);
     expect(spelled).not.toContain("secretKeyRef");
     expect(spelled).not.toContain('"secret"');
+    expect(spelled).not.toContain("enroll");
     expect(spelled).not.toContain("persistentVolumeClaim");
     expect(
       pod.spec.containers

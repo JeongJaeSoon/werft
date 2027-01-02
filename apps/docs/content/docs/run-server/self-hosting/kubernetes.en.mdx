@@ -15,7 +15,7 @@ Install a production Werft server on a Kubernetes cluster with the published Hel
 
 | Item | Requirement |
 | --- | --- |
-| Cluster | Kubernetes with a CNI that enforces NetworkPolicy |
+| Cluster | Kubernetes with a CNI that enforces NetworkPolicy; 1.30 or later for the [rules on worker Pods](#worker-pod-rules) as well |
 | Tools | `helm` 3, `kubectl`, `curl` |
 | PostgreSQL | 16 (reachable from inside the cluster) |
 | S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
@@ -194,8 +194,8 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 A new install puts workers in a separate namespace, `<release namespace>-workers`. We recommend keeping it that way.
 
-<Callout type="warn" title="Workers in the release namespace let the permission that starts workers read the server's keys">
-  If you set `worker.namespace.name` to the release namespace, the scheduler can read that namespace's Secrets (including the master key) and Pod logs, and create and delete Secrets, Pods, and PVCs. It can also start Pods under another ServiceAccount (IRSA included), change the image of the server's Pods or delete them, receive connections meant for the server, and read what a PVC holds. A Pod that carries worker labels gets the paths to the egress proxy and the api too.
+<Callout type="warn" title="Workers in the release namespace extend the permission that starts workers to the server">
+  If you set `worker.namespace.name` to the release namespace, the scheduler can read that namespace's Pod logs, delete its Pods and PVCs, the server's included, and read what a PVC holds. Below Kubernetes 1.30, without the [rules on worker Pods](#worker-pod-rules), it can also start Pods that use the server's Secrets (including the master key) or another ServiceAccount (IRSA included), change the image of the server's Pods, and receive connections meant for the server. A Pod that carries worker labels gets the paths to the egress proxy and the api too.
 </Callout>
 
 With a worker namespace of its own, check these.
@@ -231,6 +231,41 @@ To pull on a node yourself, look up the chart's worker image references with the
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
   | sed -n 's/.*"repository":"\([^"]*\)","digest":"\([^"]*\)".*/\1@\2/p'
 sudo crictl pull '<worker-image>'
+```
+
+### Rules on worker Pods [#worker-pod-rules]
+
+A worker registers with its own Pod's ServiceAccount token. The token can only be used to register with Werft. The scheduler's Role has no `secrets`.
+
+On Kubernetes 1.30 or later the chart also installs the rules on worker Pods (one ValidatingAdmissionPolicy and its binding). They hold for the Pods the scheduler's account creates in the worker namespace, and a Pod that differs from the following cannot be created.
+
+| Item | Pods that can be created |
+| --- | --- |
+| Labels | They carry Werft's worker labels, which cannot be removed afterwards. |
+| Containers | `worker` alone |
+| Image | An image in `images.workers` that is not `retracted`, or `images.worker` |
+| Account | `<fullname>-worker`, without its default token |
+| Security settings | Not root, on a read-only root file system, with no capability and no privilege escalation, under seccomp `RuntimeDefault` |
+| Volumes | PVCs, ephemeral volumes, `emptyDir`, and the token it registers with |
+| Environment variables | Values written out |
+| Secrets that pull the image | The ones in `images.pullSecrets` |
+| Resources | `cpu`, `memory`, `ephemeral-storage` |
+| Node | No host network, PID, IPC or port, and no node picked by name |
+| Probes and hooks | A readiness probe that runs a command |
+| Changes afterwards | Labels and annotations |
+
+In the namespace of Docker sessions, that namespace's own rules set the containers, security settings and volumes.
+
+- The account that installs the chart must be allowed to create, change and delete `validatingadmissionpolicies` and `validatingadmissionpolicybindings` (`admissionregistration.k8s.io`).
+- Below Kubernetes 1.30 the rules are not installed, and the notes printed at the end of the installation say so. Workers run the same.
+- Keep admission webhooks that add containers, volumes, or environment variables read from a Secret out of the worker namespace. The rules refuse such a Pod, and sessions do not start.
+- Put pull Secrets in `images.pullSecrets`, not on the `<fullname>-worker` ServiceAccount itself.
+
+Check that the rules are there. Two lines come out.
+
+```bash
+kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings -o name \
+  -l app.kubernetes.io/instance=werft | grep worker-pods
 ```
 
 ## 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]

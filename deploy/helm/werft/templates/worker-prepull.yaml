@@ -1,19 +1,5 @@
 {{- if .Values.worker.prePull.enabled }}
 {{- $prePull := .Values.worker.prePull }}
-{{- /* The images sessions launch on, validated as the scheduler reads them. */}}
-{{- $images := list }}
-{{- if .Values.images.workers }}
-{{- range (include "ap.workerImages" . | fromJsonArray) }}
-{{- if not .retracted }}
-{{- $images = append $images .image }}
-{{- end }}
-{{- end }}
-{{- else }}
-{{- $images = append $images (include "ap.image" (dict "root" . "name" "worker")) }}
-{{- if .Values.images.workerPrevious.digest }}
-{{- $images = append $images (include "ap.image" (dict "root" . "name" "workerPrevious")) }}
-{{- end }}
-{{- end }}
 # Pulls each worker image onto every worker node, so the first session there
 # does not wait for it: one init container per image, which only runs
 # `true`, then a container that sleeps. A node is Ready here once it holds
@@ -41,7 +27,7 @@ spec:
         {{- include "ap.podSecurityContext" . | nindent 8 }}
       {{- include "ap.imagePullSecrets" . | nindent 6 }}
       initContainers:
-        {{- range $index, $image := $images }}
+        {{- range $index, $image := (include "ap.workerLaunchImages" . | fromJsonArray) }}
         - name: pull-{{ $index }}
           image: {{ $image }}
           imagePullPolicy: {{ $.Values.images.pullPolicy }}

@@ -18,8 +18,6 @@ import {
   DockerPodError,
   ENV,
   isolationStampFor,
-  nonceSecretFor,
-  nonceSecretNameOf,
   podDockerOf,
   podFor,
   podNameFor,
@@ -57,11 +55,7 @@ type PodShape = {
   spec: {
     automountServiceAccountToken: boolean;
     containers: Array<{
-      env: Array<{
-        name: string;
-        value?: string;
-        valueFrom?: { secretKeyRef?: { key: string; name: string } };
-      }>;
+      env: Array<{ name: string; value: string }>;
       resources: unknown;
       securityContext: unknown;
       volumeMounts: unknown[];
@@ -80,13 +74,7 @@ type PodShape = {
 };
 
 const PROXY_ADDRESS = "10.96.12.34";
-const pod = podFor(
-  config,
-  intent,
-  "secret-name",
-  "fingerprint",
-  PROXY_ADDRESS,
-) as PodShape;
+const pod = podFor(config, intent, "fingerprint", PROXY_ADDRESS) as PodShape;
 const [container] = pod.spec.containers;
 if (container === undefined) throw new Error("no container");
 
@@ -101,7 +89,6 @@ describe("worker Pod", () => {
             : { workspaceEnforcedByStorage }),
         },
         intent,
-        "secret-name",
         "fingerprint",
         PROXY_ADDRESS,
       ) as PodShape;
@@ -160,7 +147,6 @@ describe("worker Pod", () => {
         idleTimeoutSeconds === undefined
           ? intent
           : { ...intent, idleTimeoutSeconds },
-        "secret-name",
         "fingerprint",
         PROXY_ADDRESS,
       ) as PodShape;
@@ -207,7 +193,6 @@ describe("worker Pod", () => {
     const placed = podFor(
       sandboxed,
       intent,
-      "secret-name",
       "fingerprint",
       PROXY_ADDRESS,
     ) as PodShape & { spec: { runtimeClassName?: string } };
@@ -233,7 +218,6 @@ describe("worker Pod", () => {
       const placed = podFor(
         cfg,
         runtime === undefined ? intent : { ...intent, runtime },
-        "secret-name",
         "fingerprint",
         PROXY_ADDRESS,
       ) as PodShape & { spec: { runtimeClassName?: string } };
@@ -251,7 +235,6 @@ describe("worker Pod", () => {
         const placed = podFor(
           both,
           { ...intent, runtime },
-          "secret-name",
           "fingerprint",
           PROXY_ADDRESS,
         ) as PodShape;
@@ -286,7 +269,6 @@ describe("worker Pod", () => {
           podFor(
             both,
             { ...intent, runtime },
-            "secret-name",
             "fingerprint",
             PROXY_ADDRESS,
           ) as PodShape
@@ -380,7 +362,6 @@ describe("worker Pod", () => {
         const placed = podFor(
           both,
           { ...intent, runtime },
-          "secret-name",
           "fingerprint",
           PROXY_ADDRESS,
         ) as PodShape;
@@ -395,9 +376,7 @@ describe("worker Pod", () => {
     expect("hostUsers" in pod.spec).toBe(false);
     const off = { ...config, userNamespace: false };
     expect(
-      JSON.stringify(
-        podFor(off, intent, "secret-name", "fingerprint", PROXY_ADDRESS),
-      ),
+      JSON.stringify(podFor(off, intent, "fingerprint", PROXY_ADDRESS)),
     ).toBe(JSON.stringify(pod));
     expect(isolationStampFor(off, PROXY_ADDRESS)).toBe(
       isolationStampFor(config, PROXY_ADDRESS),
@@ -406,7 +385,6 @@ describe("worker Pod", () => {
     const placed = podFor(
       isolated,
       intent,
-      "secret-name",
       "fingerprint",
       PROXY_ADDRESS,
     ) as PodShape & { spec: { hostUsers?: boolean } };
@@ -437,7 +415,6 @@ describe("worker Pod", () => {
       podFor(
         { ...config, memoryRequestBytes },
         intent,
-        "secret-name",
         "fingerprint",
         PROXY_ADDRESS,
       ) as PodShape;
@@ -476,7 +453,6 @@ describe("worker Pod", () => {
         podFor(
           config,
           { ...intent, forPerson: false },
-          "secret-name",
           "fingerprint",
           PROXY_ADDRESS,
         ),
@@ -494,7 +470,6 @@ describe("worker Pod", () => {
         podFor(
           ranked,
           forPerson === undefined ? intent : { ...intent, forPerson },
-          "secret-name",
           "fingerprint",
           PROXY_ADDRESS,
         ) as { spec: { priorityClassName?: string } }
@@ -525,13 +500,7 @@ describe("worker Pod", () => {
       backendConfig: Parameters<typeof podFor>[0],
       launch: LaunchIntent,
     ) =>
-      podFor(
-        backendConfig,
-        launch,
-        "secret-name",
-        "fingerprint",
-        PROXY_ADDRESS,
-      ) as PodShape;
+      podFor(backendConfig, launch, "fingerprint", PROXY_ADDRESS) as PodShape;
     const pinned = podOf(config, {
       ...intent,
       resources: { ...intent.resources, workerLimits: limits },
@@ -704,6 +673,20 @@ describe("worker Pod", () => {
         emptyDir: { medium: "Memory", sizeLimit: String(16 * 1024 * 1024) },
         name: "home",
       },
+      {
+        name: "enroll",
+        projected: {
+          sources: [
+            {
+              serviceAccountToken: {
+                audience: "werft-worker",
+                expirationSeconds: 3600,
+                path: "token",
+              },
+            },
+          ],
+        },
+      },
     ]);
   });
 
@@ -718,13 +701,19 @@ describe("worker Pod", () => {
     });
   });
 
-  test("reads the nonce from its Secret and never holds it", () => {
+  test("registers with its own token and the launch's fingerprint, and names no Secret", () => {
     expect(JSON.stringify(pod)).not.toContain(NONCE);
+    expect(JSON.stringify(pod)).not.toContain("secretKeyRef");
     expect(container.env[0]).toEqual({
-      name: "WORKER_BOOTSTRAP_NONCE",
-      valueFrom: { secretKeyRef: { key: "nonce", name: "secret-name" } },
+      name: "WORKER_LAUNCH_FINGERPRINT",
+      value: "fingerprint",
     });
-    expect(nonceSecretNameOf(pod)).toBe("secret-name");
+    expect(pod.spec.automountServiceAccountToken).toBe(false);
+    expect(container.volumeMounts).toContainEqual({
+      mountPath: "/var/run/secrets/werft/worker",
+      name: "enroll",
+      readOnly: true,
+    });
   });
 
   test("refuses a CPU limit that rounds to none and limits that are not positive", () => {
@@ -733,7 +722,6 @@ describe("worker Pod", () => {
       podFor(
         config,
         { ...intent, resources: { ...intent.resources, memoryBytes: 0 } },
-        "s",
         "f",
         PROXY_ADDRESS,
       ),
@@ -783,14 +771,7 @@ describe("docker session Pod", () => {
   const make = (
     cfg: typeof config = dockerConfig,
     launch: LaunchIntent = dockerIntent,
-  ) =>
-    podFor(
-      cfg,
-      launch,
-      "secret-name",
-      "fingerprint",
-      PROXY_ADDRESS,
-    ) as DockerPodShape;
+  ) => podFor(cfg, launch, "fingerprint", PROXY_ADDRESS) as DockerPodShape;
   const docked = make();
   const slotOf = (shape: DockerPodShape) =>
     shape.spec.containers.find((c) => c.name === "docker");
@@ -998,39 +979,7 @@ describe("docker session Pod", () => {
   });
 });
 
-describe("nonce Secret and workspace claim", () => {
-  test("the Secret is owned by its Pod and labelled as bootstrap", () => {
-    expect(
-      nonceSecretFor(
-        config,
-        intent,
-        { name: "pod-a", uid: "uid-a" },
-        "pod-a-1234",
-        NONCE,
-      ),
-    ).toEqual({
-      apiVersion: "v1",
-      immutable: true,
-      kind: "Secret",
-      metadata: {
-        labels: {
-          "werft.generation": "3",
-          "werft.installation": "prod",
-          "werft.session-execution-id": "exec-1",
-          "app.kubernetes.io/component": "bootstrap",
-          "app.kubernetes.io/part-of": "werft",
-        },
-        name: "pod-a-1234",
-        namespace: "agents",
-        ownerReferences: [
-          { apiVersion: "v1", kind: "Pod", name: "pod-a", uid: "uid-a" },
-        ],
-      },
-      stringData: { nonce: NONCE },
-      type: "Opaque",
-    });
-  });
-
+describe("workspace claim", () => {
   test("the claim asks for the quota and names its StorageClass only when set", () => {
     const claim = workspaceClaimFor(config, intent.sessionId) as {
       metadata: { labels: Record<string, string> };
@@ -1073,12 +1022,12 @@ describe("nonce Secret and workspace claim", () => {
     const mounted = podFor(
       named,
       intent,
-      "secret-name",
       "fingerprint",
       PROXY_ADDRESS,
     ) as PodShape;
     expect(mounted.spec.volumes).toMatchObject([
       { persistentVolumeClaim: { claimName: expected } },
+      expect.anything(),
       expect.anything(),
       expect.anything(),
     ]);
