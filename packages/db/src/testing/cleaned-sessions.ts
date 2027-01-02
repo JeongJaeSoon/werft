@@ -16,7 +16,10 @@ async function purgeDue(db: Database) {
   }
 }
 
-/** Nobody used it for long, and the purge took what it held. */
+/**
+ * Nobody used it for long, and the purge took what it held: one that had begun
+ * goes on, whoever hears of the session by then.
+ */
 export async function cleanedUp(db: Database, sessionId: string) {
   await db.execute(sql`UPDATE turns SET status = 'completed'
     WHERE session_id = ${sessionId}::uuid`);
@@ -24,13 +27,13 @@ export async function cleanedUp(db: Database, sessionId: string) {
     SET admission_state = 'closed', status = 'stopped'
     WHERE id = ${sessionId}::uuid`);
   await db.execute(sql`
-    INSERT INTO session_cleanups (session_id, state, notice_id, period_days,
-      last_used_at, notified_at, slack_notice, notice_settled_at, delete_after,
-      deleted_at, purge_after)
-    VALUES (${sessionId}::uuid, 'deleted', gen_random_uuid(), 30,
+    INSERT INTO session_cleanups (session_id, state, cause, notice_id,
+      period_days, last_used_at, notified_at, slack_notice, notice_settled_at,
+      delete_after, deleted_at, purge_after, purge_claimed_at)
+    VALUES (${sessionId}::uuid, 'purging', 'unused', gen_random_uuid(), 30,
       now() - interval '37 days', now() - interval '14 days', 'no_thread',
       now() - interval '14 days', now() - interval '7 days',
-      now() - interval '7 days', now() - interval '1 minute')`);
+      now() - interval '7 days', now() - interval '1 minute', 'epoch')`);
   await purgeDue(db);
   const [row] = rowsOf<{ state: string }>(
     await db.execute(sql`SELECT state FROM session_cleanups

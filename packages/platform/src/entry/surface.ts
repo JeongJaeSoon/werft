@@ -80,3 +80,4 @@ export * from "../surface/thread-command.ts";
 export * from "../surface/uninstall-deadline.ts";
 export * from "../surface/unsaved-drain-notice.ts";
 export * from "../surface/unsaved-work-notice.ts";
+export * from "../surface/worker-outdated-notice.ts";

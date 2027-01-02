@@ -176,7 +176,8 @@ export const agentSchema = z
           "Set while the agent's monthly budget is 0: up to two workspace owners to ask, and how many more there are.",
       }),
     /** The saved settings the agent runs, or null before any activation. */
-    active_settings_id: agentReleaseIdSchema.nullable(),
+    // As stored, like the id of settings this build cannot read.
+    active_settings_id: z.string().nullable(),
     activation_revision: activationRevisionSchema,
     /**
      * Whether the agent's sessions reach the public package registries (npm,
@@ -828,7 +829,11 @@ export type Agent = z.infer<typeof agentSchema>;
 export type AgentSummary = z.infer<typeof agentSummarySchema>;
 export type AgentListItem = z.infer<typeof agentListItemSchema>;
 export type AgentVersion = z.infer<typeof agentVersionSchema>;
-export { releaseJudgmentModel, releaseModel } from "./release-model.ts";
+export {
+  releaseJudgmentModel,
+  releaseModel,
+  releaseTurnModel,
+} from "./release-model.ts";
 export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;

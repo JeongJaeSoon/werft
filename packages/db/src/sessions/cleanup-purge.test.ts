@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -15,6 +15,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { webInputBodyHash } from "../conversations/conversation-turns.ts";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -66,9 +67,10 @@ afterEach(async () => {
   await client.close();
 });
 
-const purge = (
-  surface: SessionPurgeParticipation = slackSessionPurgeParticipation,
-) =>
+/** Somebody hears of every session here: who does is unused-heard.test.ts's. */
+const heard = { ...slackSessionPurgeParticipation, heard: async () => true };
+
+const purge = (surface: SessionPurgeParticipation = heard) =>
   createPostgresSessionPurge(
     db,
     "disabled",
@@ -593,7 +595,6 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       await slackSessionCleanupNotices.tell(db, {
         sessionId,
         noticeId: randomUUID(),
-        task: false,
         idleDays: 23,
         deleteAfter: new Date(),
       }),
@@ -865,10 +866,23 @@ describe("claiming a deleted session for its purge", () => {
       unanswered.sessionId,
       new Date(Date.now() + DAY),
     );
+    // Hidden while its days ran; one hidden once they were over is not kept.
     const hidden = await closedSession();
+    const hiddenId = randomUUID();
+    await insertHiddenConversation(db, {
+      id: hiddenId,
+      workspaceId: randomUUID(),
+      sessionId: hidden.sessionId,
+      topicId: null,
+      thread: null,
+      reason: "other",
+      userId: null,
+      saw: false,
+      at: new Date(Date.now() - DAY),
+    });
     await putAway(db, {
       cause: "person_hid",
-      hiddenId: randomUUID(),
+      hiddenId,
       sessions: [{ sessionId: hidden.sessionId, relation: "own" }],
     });
     const kept = [launched, unanswered, hidden];
@@ -881,6 +895,39 @@ describe("claiming a deleted session for its purge", () => {
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }
+  });
+
+  test("one whose thread is not told yet is not purged, however long ago it was booked", async () => {
+    const s = await closedSession();
+    await deleted(s.sessionId);
+    const notice = (state: "pending" | "sent") =>
+      db.execute(sql`
+        UPDATE session_cleanups SET slack_notice = ${state}
+        WHERE session_id = ${s.sessionId}::uuid`);
+    await notice("pending");
+    // It takes no place in the run's list either, which another then misses.
+    const looked = spyOn(db, "transaction");
+    expect(await purge().claim()).toEqual({ claimed: [], waiting: 0 });
+    expect(looked).not.toHaveBeenCalled();
+    await notice("sent");
+    expect((await purge().claim()).claimed).toHaveLength(1);
+  });
+
+  test("nor is one whose thread is to be told again since the run listed it", async () => {
+    for (const s of [await closedSession(), await closedSession()]) {
+      await deleted(s.sessionId);
+    }
+    // As the first of the two is taken, the other's notice is open again.
+    const meanwhile = purge({
+      ...heard,
+      heard: async (tx, sessionId) => {
+        await tx.execute(sql`
+          UPDATE session_cleanups SET slack_notice = 'pending'
+          WHERE session_id <> ${sessionId}::uuid`);
+        return true;
+      },
+    });
+    expect((await meanwhile.claim()).claimed).toHaveLength(1);
   });
 
   test("two runs at once claim a session once", async () => {
@@ -1435,7 +1482,9 @@ describe("the rows of a purged session", () => {
     expect(await keptOutputBytes()).toBe(outputsBefore);
   });
 
-  test("a pull request the session opened stays listed, no longer naming its push request", async () => {
+  test("a pull request the session opened stays listed, no longer naming its push request once the purge ends; another session's still does", async () => {
+    const other = await closedSession();
+    await fill(other, { thread: false });
     const s = await closedSession();
     await fill(s);
     const url = `https://example.invalid/pr/${s.sessionId}`;
@@ -1459,15 +1508,23 @@ describe("the rows of a purged session", () => {
       { type: "github_pull_request_unread", url: `${url}/unread` },
     ]);
 
-    await run();
-    expect(await kept()).toEqual(before);
-    expect(
+    const requestOf = async ({ sessionId }: Seeded) =>
       rowsOf(
         await db.execute(sql`
           SELECT url, push_request_id, number FROM pull_requests
-          WHERE session_id = ${s.sessionId}::uuid`),
-      ),
-    ).toEqual([{ url, push_request_id: null, number: 7 }]);
+          WHERE session_id = ${sessionId}::uuid`),
+      );
+    const named = [{ push_request_id: expect.any(String) }];
+    const [claim] = (await purge().claim()).claimed;
+    if (!claim) throw new Error("not claimed");
+    expect(await requestOf(s)).toMatchObject(named);
+    const rows = await purge().rows(s.sessionId);
+    await purge().finish(claim, { rows, objects: NO_OBJECTS });
+    expect(await kept()).toEqual(before);
+    expect(await requestOf(s)).toEqual([
+      { url, push_request_id: null, number: 7 },
+    ]);
+    expect(await requestOf(other)).toMatchObject(named);
   });
 
   test("a session with more events than one statement takes loses them all", async () => {
@@ -1565,10 +1622,12 @@ describe("ending a purge", () => {
 
     // The first run stops part way: its surface's part fails.
     const stopping: SessionPurgeParticipation = {
+      heard: async () => true,
       async begin() {},
       async clear() {
         throw new Error("stopped");
       },
+      async purged() {},
     };
     const [claim] = (await purge(stopping).claim()).claimed;
     if (!claim) throw new Error("not claimed");

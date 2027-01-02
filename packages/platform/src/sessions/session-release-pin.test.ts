@@ -947,6 +947,36 @@ describe("a session pinned to an agent release", () => {
     ]);
   });
 
+  test("is accepted as unbilled by the word kept for the model its calls reach, and not by one kept for the name it was asked with", async () => {
+    const models = ["haiku", "opus", "claude-opus-5-5[1m]"];
+    const { service, caller, accepted } = setup({
+      catalog: testCatalog({
+        connections: {
+          "conn-1": testConnection({
+            models,
+            billingOverrides: {
+              "claude-haiku-5-5": "none",
+              opus: "none",
+              "claude-opus-5-5[1m]": "none",
+            },
+          }),
+        },
+        repositories: { app: APP },
+      }),
+    });
+    for (const model of models) {
+      await service.createSession(caller, {
+        idempotencyKey: `k-${model}`,
+        body: { ...body, model },
+      });
+    }
+    expect(accepted.map(({ model, unmetered }) => [model, unmetered])).toEqual([
+      ["haiku", true],
+      ["opus", false],
+      ["claude-opus-5-5[1m]", false],
+    ]);
+  });
+
   test("a new session says which model left the list, whether the request or the release named it", async () => {
     // The connection no longer offers claude-opus-5-5, the release's model.
     const narrowed = testCatalog({

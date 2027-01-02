@@ -723,11 +723,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     const sessionId = await sessionOf(fixture);
     await endTurn(sessionId, 1, "completed", [[text("hi")]]);
     expect(await outboxPass()).toMatchObject({ sent: 1 });
-    // The session ends, and 23 days go by with nothing said in its thread.
+    // The session ends, and 31 days go by with nothing said in its thread.
     await db
       .update(sessions)
       .set({ admissionState: "closed", status: "stopped" });
-    const by = sql`interval '23 days'`;
+    const by = sql`interval '31 days'`;
     await db.execute(sql`
       UPDATE sessions SET created_at = created_at - ${by},
         last_turn_at = last_turn_at - ${by}`);
@@ -742,7 +742,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
 
     expect(
       await schema.createPostgresSessionCleanup(db).apply(30),
-    ).toMatchObject({ notified: 1 });
+    ).toMatchObject({ booked: 1 });
     expect(await outboxPass()).toMatchObject({ sent: 1, failed: 0 });
     expect(await outboxPass()).toMatchObject({ sent: 0 });
 
@@ -751,7 +751,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       THREAD,
     ]);
     // The days unused, then when it is deleted, in any language.
-    expect(posted()[1]?.text).toMatch(/(?<!\d)23(?!\d)[^<]*<!date\^\d+\^/);
+    expect(posted()[1]?.text).toMatch(/(?<!\d)31(?!\d)[^<]*<!date\^\d+\^/);
     expect((await rows()).at(-1)).toMatchObject({
       kind: "failure_notice",
       status: "sent",
@@ -762,7 +762,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'`);
     await schema.createPostgresSessionCleanup(db).apply(30);
     const settled = (await db.execute(sql`
-      SELECT slack_notice, delete_after IS NOT NULL AS dated
+      SELECT slack_notice, purge_after > now() + interval '6 days' AS dated
       FROM session_cleanups WHERE session_id = ${sessionId}::uuid`)) as unknown as {
       rows: unknown[];
     };

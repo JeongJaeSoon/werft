@@ -240,11 +240,7 @@ function world(
     guests: "absent",
   };
   const holds = new Map<string, RoutineHold>();
-  const budget = {
-    limit: 20,
-    agentStopped: false,
-    shortOf: null as 80 | 100 | null,
-  };
+  const budget = { limit: 20, stopped: false };
   // What a routine, or an agent's next one, is judged under, and the change the
   // store finds as it writes.
   const teams = new Map<string, RoutineTeam>();
@@ -434,10 +430,7 @@ function world(
         workspaceId === WORKSPACE && agentId === AGENT
           ? ({
               limit: { costUsd: budget.limit },
-              usage: {
-                costUsd: { agentStopped: budget.agentStopped },
-                shortOfPercent: budget.shortOf,
-              },
+              usage: { costUsd: { stopped: budget.stopped } },
             } as AgentBudgetRead)
           : null,
     },
@@ -2819,16 +2812,13 @@ describe("what the list and the detail say the caller may do", () => {
       "writer_unconfirmed",
     ];
     expect(await said()).toEqual(held(null));
-    budget.agentStopped = true;
-    expect(await said()).toEqual(held("budget_refused"));
-    // Under the line, with too little left of it for one call.
-    Object.assign(budget, { agentStopped: false, shortOf: 80 });
+    budget.stopped = true;
     expect(await said()).toEqual(held("budget_refused"));
     expect(
       (await service.get(caller, made[0]?.id ?? "", { limit: 50 })).routine
         .held_reason,
     ).toBe("budget_refused");
-    Object.assign(budget, { limit: 0, shortOf: null, agentStopped: true });
+    budget.limit = 0;
     expect(await said()).toEqual(held("budget_zero"));
   });
 

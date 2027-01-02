@@ -101,7 +101,7 @@ Connections that already exist are not overwritten, so edit their model lists in
 <a id="사설-주소-허용-기준과-운영-주의사항" />
 <a id="private-address-rules-and-operator-safeguards" />
 
-Models in Werft's price table are charged at that price. See the table under **Model prices** in **Workspace settings > Basics > AI models**. For a model not in the table, it depends on the connection's address.
+Models in Werft's price table are charged at that price. See the table under **Model prices** in **Workspace settings > Basics > AI models**. A short name such as `opus` or `sonnet` is charged at the price of the model it calls. For a model not in the table, it depends on the connection's address.
 
 | Connection address | Before you enter a price |
 | --- | --- |
@@ -120,6 +120,8 @@ Models in Werft's price table are charged at that price. See the table under **M
 4. Save. It applies from the next call.
 
 You cannot delete a price once entered. To block the model, remove it from the connection's model list. In the settings document, write prices in `connections.<id>.model_rates` and billing in `model_billing`.
+
+Billing is set under the name of the model that is actually called. You cannot set it under a name that calls another model, such as `opus` or a name ending in `[1m]`; the screen shows which model that name calls now. A value a settings document sets under such a name is left out of the import, and you are told which name to set.
 
 ### Set a whole connection to $0 [#connection-billing-none]
 

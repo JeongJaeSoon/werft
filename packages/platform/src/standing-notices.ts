@@ -198,6 +198,7 @@ export const STANDING_RULES = {
   botTalkWaitsForPerson: WORK,
   "model.removed": WORK,
   "session.runtime_retired": WORK,
+  "session.worker_outdated": WORK,
   "repository.base_refused": WORK,
   "transcript.full": WORK,
   "save.dropped": WORK,
@@ -294,7 +295,7 @@ export const STANDING_RULES = {
   "wait.needs_person": WORK,
   "wait.fixes_stopped": WORK,
 
-  cleanupNoticeTask: CLEANUP,
+  cleanupNoticeOwn: CLEANUP,
   cleanupNoticeSession: CLEANUP,
 
   codeChannelHeld: SESSION,

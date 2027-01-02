@@ -15,8 +15,8 @@ import {
 } from "@werft-ai/contracts";
 import { mint, WIRE_VALUES } from "@werft-ai/system";
 import {
+  connectionCalls,
   connectionKindOf,
-  connectionModels,
   connectionNetworkOf,
   connectionOf,
   type SessionCatalog,
@@ -172,7 +172,7 @@ function callConnection(
   | { reason: ConversationCallUnavailable } {
   const connection = connectionOf(catalog, connectionId);
   if (!connection) return { reason: "connection_missing" };
-  return model !== undefined && connectionModels(connection).includes(model)
+  return model !== undefined && connectionCalls(connection, model)
     ? { connection }
     : { reason: "model_removed" };
 }
@@ -401,8 +401,7 @@ export function createConversationCalls(deps: {
     /**
      * The agent's unasked turn of a judgment that spoke: no one
      * is its requester, and each provider call the turn makes on the
-     * permit is reserved on the agent's account as root none, which stops
-     * at 80% of its budget.
+     * permit is reserved on the agent's account as root none.
      */
     async issueUnsolicitedTurn(input: {
       judgmentId: ConversationJudgmentId;

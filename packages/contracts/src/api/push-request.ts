@@ -186,11 +186,15 @@ export const RETIRED_PUSH_REFUSAL_VALUES = [
   "push_approval_removed",
   "pinned_source_invalid",
   "preview_role",
+  // An update ended it before it was sent.
+  "server_updated",
 ] as const;
 export type RetiredPushRefusal = (typeof RETIRED_PUSH_REFUSAL_VALUES)[number];
 export const pushRefusalSchema = z.enum([
   ...PUSH_REFUSAL_VALUES,
   ...RETIRED_PUSH_REFUSAL_VALUES,
+  // Asked for in a turn, and ended before it became a push request.
+  ...PUSH_INTENT_REFUSAL_VALUES,
 ]);
 
 /**

@@ -136,7 +136,6 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.workspace_list": { needs: { workspace: "owner" } },
   "audit_target.list": { needs: { workspace: "primary_owner" } },
   "audit_slack_text.manage": { needs: { workspace: "primary_owner" } },
-  "session.cleanup_restore": { needs: { workspace: "owner" } },
   "conversation.hide": { needs: { workspace: "member" } },
   "conversation.delete": { needs: { workspace: "owner" } },
   "session.execution_revoke": { needs: { workspace: "owner" } },

@@ -847,8 +847,9 @@ export const workerCredentials = pgTable(
       .defaultNow(),
   },
   (table) => [
-    // Every heartbeat extends the attempt's live credential, and revoked
-    // rows are kept as history: this one finds it by the attempt alone too.
+    // Every heartbeat extends the attempt's live credential, and ended rows
+    // stay some days (purgeEndedWorkerCredentials): this one finds it by the
+    // attempt alone too.
     uniqueIndex("worker_credentials_live_purpose_idx")
       .on(table.attemptId, table.purpose)
       .where(sql`${table.revokedAt} IS NULL`),

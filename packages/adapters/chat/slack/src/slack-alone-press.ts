@@ -1,7 +1,6 @@
 import {
   SLACK_INTERACTION_ACTIONS,
   type SlackEphemeralBlockActionsPayload,
-  slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type { CodeChannelStore } from "@werft-ai/platform";
 import { MCP_ASK_CHOICE_ACTIONS } from "./slack-account-ask.ts";
@@ -28,29 +27,6 @@ export const goesByDm = (action: string) =>
   action === SLACK_INTERACTION_ACTIONS.threadPostAllow ||
   action === SLACK_INTERACTION_ACTIONS.threadPostDeny;
 
-/** A button an earlier release sent: its presser is told where to hide now. */
-const createHidePress =
-  (host: PressHost): AlonePress =>
-  async (agentId, app, { team, user, channel, container }) => {
-    const input = {
-      teamId: team.id,
-      userId: user.id,
-      channelId: channel.id,
-      threadTs: container.thread_ts ?? container.message_ts,
-    };
-    const botToken = await host.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return host.ok("refused:no_bot_token");
-    host.defer(async () => {
-      const locale = await host.localeOf(agentId, app, input);
-      await host.tell(
-        { agentId, ...app, ...input, botToken, locale },
-        slackNoticeSaid(locale, { message: "hideInConsole" }),
-      );
-      host.handled(agentId, host.ok("hide:hideInConsole"));
-    });
-    return host.ok("accepted");
-  };
-
 /**
  * A press on a message one person alone sees, or on its copy in their direct
  * messages, by the button pressed.
@@ -70,16 +46,9 @@ export function createAlonePress(
     addressAsk: AlonePress;
   },
 ): AlonePress {
-  const hide = createHidePress(host);
   const emoji = createEmojiPickPress(host, deps);
   return async (agentId, app, payload) => {
     const action = payload.actions[0]?.action_id ?? "";
-    if (
-      action === SLACK_INTERACTION_ACTIONS.hideRequest ||
-      action === SLACK_INTERACTION_ACTIONS.hideWithdraw
-    ) {
-      return hide(agentId, app, payload);
-    }
     if (isEmojiPick(action)) return emoji(agentId, app, payload);
     if (action === SLACK_INTERACTION_ACTIONS.addressAsk) {
       return deps.addressAsk(agentId, app, payload);

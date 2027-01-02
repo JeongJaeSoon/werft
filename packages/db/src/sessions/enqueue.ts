@@ -12,7 +12,6 @@ import {
   turns,
   unassignedSessions,
 } from "../schema.ts";
-import { wakeDormant } from "./dormant.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { settleStatus } from "./session-events.ts";
 import { settleRest } from "./taken-along.ts";
@@ -58,7 +57,6 @@ export async function enqueueWithin(
       id: sessions.id,
       partition: sessions.partition,
       podId: sessions.podId,
-      dormantSince: sessions.dormantSince,
     })
     .from(sessions)
     .where(eq(sessions.id, input.sessionId))
@@ -74,9 +72,6 @@ export async function enqueueWithin(
   const waits =
     input.turnId === undefined ||
     (await stillQueued(tx, eq(turns.id, input.turnId)));
-  if (waits && input.turnId !== undefined && session.dormantSince !== null) {
-    await wakeDormant(tx, session.id);
-  }
   if (waits && session.podId === null) {
     await tx
       .insert(unassignedSessions)

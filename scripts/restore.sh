@@ -29,8 +29,9 @@
 # starts anything; --allow-missing-deletions goes on without them, and what
 # was deleted since the backup may then come back.
 #
-# Sessions the cleanup had told or hidden when the backup was taken are shown
-# again, and told anew before they are hidden.
+# A deletion that was scheduled when the backup was taken, of a conversation or
+# of an unused session, stays scheduled: the restored API counts its seven days
+# anew when it starts, and tells the primary owner.
 #
 # Refusals, by exit code: 2 usage, 3 schema mismatch (the backup's applied
 # migrations are not exactly this checkout's), 4 target project or bucket not
@@ -52,7 +53,7 @@ BUCKET=""
 ALLOW_MISSING_DELETIONS=0
 
 usage() {
-  sed -n '2,42p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,43p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -220,11 +221,10 @@ log "restore: $RESTORED_OBJECTS objects in $BUCKET, $(printf '%s\n' "$MANIFEST_K
 COPIED_DELETIONS="$(object_store "$INTO" "$BUCKET" upload "$DELETIONS" "$BACKED_UP_DELETIONS")" \
   || die "the deletion records made since the backup could not be copied to $BUCKET; project '$INTO' is unusable — tear it down and restore into a fresh project and bucket"
 log "restore: $COPIED_DELETIONS deletion records made since the backup copied; the API makes those deletions again when it starts"
-# Their notice and restore days ran on in the backup's rows, and nobody was
-# told since: the cleanup tells them anew.
-RESTARTED="$(checkpoint_pins "$INTO" "$BUCKET" restart-cleanups)" \
-  || die "the cleanup of unused sessions could not be started over; project '$INTO' is unusable — tear it down and restore into a fresh project and bucket"
-log "restore: $RESTARTED sessions the cleanup had told or hidden are shown again and told anew"
+# The backup may lack the objects of a session whose days were over by then.
+LEFT="$(checkpoint_pins "$INTO" "$BUCKET" leave-to-purge)" \
+  || die "the unused sessions past their seven days could not be left to the daily deletion; project '$INTO' is unusable — tear it down and restore into a fresh project and bucket"
+log "restore: $LEFT unused sessions past their seven days are left to the daily deletion; the API counts the days of every other scheduled deletion anew when it starts"
 
 # --- migration state ---------------------------------------------------------
 # The schema check already proved the dump's journal equals this checkout, so

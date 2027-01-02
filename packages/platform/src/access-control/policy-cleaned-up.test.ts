@@ -146,20 +146,4 @@ describe("a session the cleanup of unused sessions hid", () => {
     });
     expect(JSON.stringify(plain)).not.toContain("2026-11-08");
   });
-
-  test("leaves its restore to an owner, on the workspace", async () => {
-    const hidden = policy(CLEANED_AT);
-    const restore = (caller: Caller) =>
-      hidden.authorize({
-        subject: caller.subject,
-        action: "session.cleanup_restore",
-        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
-        request_id: "r",
-      });
-    expect((await restore(admin)).outcome).toBe("allow");
-    expect(await restore(creator)).toMatchObject({
-      outcome: "deny",
-      reason_code: "role",
-    });
-  });
 });

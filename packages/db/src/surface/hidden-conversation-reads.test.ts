@@ -22,7 +22,6 @@ import { timelineReplies } from "../conversations/timeline-replies.ts";
 import { createPostgresAgentGitHubStore } from "../github/agent-github.ts";
 import {
   createPostgresEndingNoticeStore,
-  createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
   createPostgresStoppedWaitStore,
 } from "../index.ts";
@@ -53,6 +52,7 @@ import { createPostgresBoundReplyStore } from "./bound-replies.ts";
 import { createPostgresJudgmentReviewStore } from "./judgment-review.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresShadowDayResultStore } from "./shadow-day-results.ts";
+import { releaseUnusedSession } from "./unused-deletions.ts";
 
 // Two threads of one channel with the same things in both: each read shows
 // both until an owner hides one, and the other alone after.
@@ -180,15 +180,6 @@ const toolTurn = (): ConversationToolTurn => ({
   thread: null,
 });
 
-const cleanupList = () =>
-  createPostgresSessionCleanupAdmin(db).list({
-    workspaceId: world.workspaceId,
-    viewer,
-    list: "notified",
-    cursor: undefined,
-    limit: 10,
-  });
-
 async function routineRuns() {
   const store = createPostgresRoutineStore(db);
   const all = await store.list(world.workspaceId, world.agentId);
@@ -218,7 +209,6 @@ const READS: Record<string, () => Promise<unknown>> = {
     ),
   "the sessions an owner may end, whoever sees them": () =>
     createPostgresSessionShareStore(db).listForAdmin(world.workspaceId, 10),
-  "the sessions the cleanup is to delete": cleanupList,
   "the costliest sessions": () =>
     createPostgresUsageReader(db).usageSessions(
       { kind: "installation" },
@@ -427,8 +417,7 @@ describe("a thread an owner hid", () => {
     ]).toEqual([true, true, false, false]);
   });
 
-  test("the cleanup counts none of its sessions, and brings none back", async () => {
-    expect((await cleanupList()).counts.notified).toBe(1);
+  test("the cleanup brings back none of its sessions", async () => {
     await seedSessionCleanup(db, {
       sessionId: hidden.sessionId,
       workspaceId: world.workspaceId,
@@ -436,14 +425,12 @@ describe("a thread an owner hid", () => {
     });
     const act = actIn(world, world.admin);
     expect(
-      await createPostgresSessionCleanupAdmin(db).restore({
-        workspaceId: world.workspaceId,
-        sessionId: hidden.sessionId,
-        userId: act.userId,
+      await releaseUnusedSession(db, hidden.sessionId, {
         principal: act.principal,
+        userId: act.userId,
         receiptId: act.receiptId,
       }),
-    ).toEqual({ outcome: "not_found" });
+    ).toBe(false);
     const [row] = rowsOf<{ state: string }>(
       await db.execute(sql`
         SELECT state FROM session_cleanups

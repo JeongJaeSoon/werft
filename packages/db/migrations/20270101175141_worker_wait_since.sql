@@ -1,0 +1,1 @@
+ALTER TABLE "sessions" ADD COLUMN "worker_wait_since" timestamp with time zone;

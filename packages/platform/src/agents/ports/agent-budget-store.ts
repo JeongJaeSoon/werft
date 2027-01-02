@@ -1,7 +1,4 @@
-import type {
-  AgentBudgetAlertLine,
-  PaginationQuery,
-} from "@werft-ai/contracts";
+import type { PaginationQuery } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** An agent's monthly budget in dollars; 0 takes no call from anyone. */
@@ -13,7 +10,6 @@ export type AgentBudgetUsage = {
   periodStart: string;
   /** The installation's budget time zone that cut this month. */
   timeZone: string;
-  agentStopPercent: number;
   estimatedCallCount: number;
   costUsd: {
     /** What the budget is held to: billed and converted together. */
@@ -23,16 +19,11 @@ export type AgentBudgetUsage = {
     /** Any agent of the workspace has `converted` this month. */
     convertedInWorkspace: boolean;
     reserved: number;
-    /** The agent's own work is refused now. */
-    agentStopped: boolean;
-    /** Every call is refused now. */
+    /** No call gets through now, nor once the running ones end. */
     stopped: boolean;
+    /** Stopped with some of it left: no call fits in that. */
+    short: boolean;
   };
-  /**
-   * The line, in percent of the budget, a call was refused this month for
-   * costing more than is left below it; null for none, and once raised.
-   */
-  shortOfPercent: AgentBudgetAlertLine | null;
   tokens: { spent: number; reserved: number };
 };
 
@@ -47,6 +38,8 @@ export type AgentBudgetRead = AgentBudgetLimitRead & {
   usage: AgentBudgetUsage;
   /** The active release's model when nothing prices it. */
   unpricedModel: string | null;
+  /** What a turn's call on that model reserves; null when nothing prices it. */
+  turnCallUsd: number | null;
 };
 
 /** One agent of the workspace's list, read as `get` reads it. */

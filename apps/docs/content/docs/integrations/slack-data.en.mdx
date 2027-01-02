@@ -33,7 +33,7 @@ When the message that asked for the work, or a message the agent read in it, is 
 
 | What | What it holds | When it is deleted |
 | --- | --- | --- |
-| Work requests and session records | Request text, agent replies, session events | Not automatically. With **Delete unused sessions** on, sessions unused for the set period (30–3650 days) are deleted after a 7-day notice, and purged with their workspace 7 days later. Deleting a conversation deletes its sessions too |
+| Work requests and session records | Request text, agent replies, session events | Not automatically. With **Delete unused sessions** on, sessions unused for the set period (30–3650 days) are scheduled for deletion with a notice, and deleted with their workspace 7 days later. Deleting a conversation deletes its sessions too |
 | Messages waiting to be judged | Text, location, the writer's Slack ID | Right after the judgment, usually within a minute. At once if the original is deleted or listening is turned off |
 | Judgments, engagement records, channels read | Locations of messages or channels, decisions and reasons. No text | Not automatically. Deleted with the conversation |
 | Channel summary | A paraphrased summary and the location of its sources | Only the current version and those of the last 7 days are kept. Deleting or editing a source deletes its lines, and deleting the channel deletes it all |

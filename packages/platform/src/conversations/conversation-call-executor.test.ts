@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  budgetAccountIdSchema,
   conversationCallIdSchema,
   conversationCallKeySchema,
   conversationIdSchema,
@@ -87,7 +88,10 @@ function harness(options: {
         ? options.answer()
         : answered(200, messagesAnswer(`<decision>${ANSWER}</decision>`));
     },
-    logger: { warn: (message, fields) => logs.push({ message, fields }) },
+    logger: {
+      info: (message, fields) => logs.push({ message, fields }),
+      warn: (message, fields) => logs.push({ message, fields }),
+    },
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   return { executor, issues, requests, logs, givenUp, counted };
@@ -220,23 +224,32 @@ describe("createConversationCallExecutor", () => {
     });
   });
 
-  test("a refused reservation never calls the provider", async () => {
-    const { executor, requests } = harness({
-      issue: () => ({
+  for (const by of ["budget", "unknown_price_tokens"] as const)
+    test(`a reservation refused by ${by} never calls the provider, and the log says what refused it`, async () => {
+      const accountId = budgetAccountIdSchema.parse(crypto.randomUUID());
+      const refused = {
         outcome: "refused",
-        rootKind: "none",
-        accountId: null,
-        by: "budget",
-      }),
+        rootKind: "user",
+        accountId,
+        by,
+      } as const;
+      const { executor, requests, logs } = harness({ issue: () => refused });
+      expect(await executor.run(request)).toEqual(refused);
+      expect(requests).toHaveLength(0);
+      expect(logs).toEqual([
+        {
+          message: "Conversation call refused",
+          fields: {
+            agent_id: request.agentId,
+            conversation_id: request.conversationId,
+            call_class: "m1",
+            reason_code: by,
+            budget_root_kind: "user",
+            budget_account_id: accountId,
+          },
+        },
+      ]);
     });
-    expect(await executor.run(request)).toEqual({
-      outcome: "refused",
-      rootKind: "none",
-      accountId: null,
-      by: "budget",
-    });
-    expect(requests).toHaveLength(0);
-  });
 
   test("no such agent, a connection the catalog lacks, and a failed reservation never call the provider", async () => {
     for (const [issue, outcome] of [

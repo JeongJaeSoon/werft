@@ -44,8 +44,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  legacyExtensions,
-  mostWorkspaceServers,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -166,7 +164,6 @@ import { contextCoverage, contextGap, logContextGap } from "./context-gap.ts";
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
-  restoreUnmet,
   reusableStamp,
   workspaceRestoreOf,
 } from "./context-restart.ts";
@@ -230,7 +227,6 @@ import { launchable, launchRefusal } from "./launch-gate.ts";
 import { recordLaunch, refuseWorkerImage } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
-  extensionPluginNamesOf,
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
@@ -309,10 +305,10 @@ import {
   stopHeard,
 } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
+import { waitForWorker, workerCannotCarry } from "./worker-wait.ts";
 import {
   claimedMcpFieldsOf,
   sessionWorkspaceMcpOf,
-  workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
 import {
   staleMarkFor,
@@ -1173,75 +1169,6 @@ async function bindingOf(
   };
 }
 
-// A config the row keeps from before the pin moved is handed over with the
-// skills it ran with, so they count as the session's own.
-function pinsQualifiedName(
-  session: Pick<SessionRow, "extensions" | "legacyRuntimeConfigs">,
-): boolean {
-  return [
-    ...pinnedExtensionsOf(session),
-    ...legacyExtensions(session.legacyRuntimeConfigs),
-  ].some((pin) => pin.name.includes(":"));
-}
-
-function keepsRenamedPlugin(
-  session: Pick<SessionRow, "legacyRuntimeConfigs">,
-): boolean {
-  return legacyExtensions(session.legacyRuntimeConfigs).some(
-    (pin) => pin.plugin_name !== undefined,
-  );
-}
-
-/**
- * What the session holds that this worker did not announce it can carry, as
- * the claim's answer; null when it can carry all of it. A new claim and a
- * retry of one are judged alike. Each of these needs an announcement of its
- * own: its workspace servers, and more of them than an older worker's claim
- * schema takes; a repository skill's `<source>:<name>`, which that schema
- * refuses; and two pinned sources whose plugin names the engine would show
- * alike, which an older worker hands over unrenamed.
- */
-async function workerCannotCarry(
-  tx: Database,
-  input: Pick<
-    ClaimInput,
-    | "executionId"
-    | "workspaceMcp"
-    | "workspaceMcpWide"
-    | "workspaceMcpOrdered"
-    | "qualifiedExtensionNames"
-    | "renamedExtensionPlugins"
-    | "workspaceRestore"
-    | "workspaceStale"
-    | "remoteBaseRestore"
-    | "attachedBaseRestore"
-  >,
-  session: SessionRow,
-): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  const unmet = await restoreUnmet(tx, input, session);
-  if (unmet !== null) return unmet;
-  const servers = await sessionWorkspaceMcpOf(tx, session);
-  // A config kept from another release is handed over with the servers it ran
-  // with there, so the worker's claim schema has to take those as well.
-  const mcp = workspaceMcpUncarried(
-    input,
-    session,
-    mostWorkspaceServers(servers, session.legacyRuntimeConfigs),
-  );
-  if (mcp !== null) return mcp;
-  if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
-    return { outcome: "qualified_extension_names_unsupported" };
-  }
-  if (
-    input.renamedExtensionPlugins !== true &&
-    (keepsRenamedPlugin(session) ||
-      (await extensionPluginNamesOf(tx, session)).size > 0)
-  ) {
-    return { outcome: "renamed_extension_plugins_unsupported" };
-  }
-  return null;
-}
-
 // The configs the session ran before its model moved, for a restore that
 // lands on a checkpoint made on one of them. Nothing without a restore.
 function withRestoreConfigs(
@@ -1642,10 +1569,18 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: raised ? "context_gap" : "no_session" };
         }
 
-        // Nothing is bound or written, so another worker claims the session
-        // later; it never runs without what it was accepted with.
+        // Nothing is bound: a later launch's worker claims the session, which
+        // never runs without what it was accepted with.
         const uncarried = await workerCannotCarry(tx, input, locked);
-        if (uncarried !== null) return uncarried;
+        if (uncarried !== null) {
+          await waitForWorker(tx, sources.notices, {
+            session: locked,
+            executionId: launch.executionId,
+            now: input.now,
+          });
+          logStartFailure(options.logger, launch, uncarried.outcome);
+          return uncarried;
+        }
 
         const stale = await volumeIsStale(tx, locked);
         // Read once: the binding hands the worker exactly the restore the
@@ -1662,6 +1597,7 @@ export function createPostgresWorkerUnitOfWork(
             executionId: launch.executionId,
             podId: launch.executionId,
             restoreAttemptId: input.attemptId,
+            workerWaitSince: null,
             // Good for one claim: this worker writes to the volume from here.
             workspaceStamp: null,
             workspaceAwayAttemptId: staleMarkFor(stale, locked, input),

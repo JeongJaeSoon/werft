@@ -232,11 +232,8 @@ const run: Way = async (heard, sharing) => {
     apps: { findForAgent: async () => ({ id: crypto.randomUUID() }) },
     budgets: {
       get: async () => ({
-        limit: { costUsd: 100, tokens: null },
-        usage: {
-          costUsd: { agentStopped: false },
-          tokens: { agentStopped: null },
-        },
+        limit: { costUsd: 100 },
+        usage: { costUsd: { stopped: false } },
       }),
     },
     providerRefused: async () => false,

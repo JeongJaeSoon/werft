@@ -4,7 +4,6 @@ import {
   announceLapsedInputWaits,
   createPostgresAccessEnds,
   createPostgresConversationCalls,
-  createPostgresConversationDeletion,
   createPostgresConversationRuntimeTokenStore,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
@@ -317,19 +316,6 @@ export async function reconcilerPass(
     await withDeletionRecords(logger, environment, async (records) => {
       await runPendingDeletionRecords({ db, logger, records });
       await noteDatabaseInUse(db);
-      const deleted = await createPostgresConversationDeletion(db, records).run(
-        (error) =>
-          logger.warn(purgeFailure("Conversation deletion", error), {
-            error: String(error),
-          }),
-      );
-      if (Object.values(deleted).some((n) => n > 0)) {
-        logger.info("Hidden conversations deleted", {
-          finished_count: deleted.finished,
-          waiting_count: deleted.waiting,
-          failed_count: deleted.failed,
-        });
-      }
     });
     const finished = await finishEarlierRecordDeletes(db, {
       budgetMs: EARLIER_DELETES_BUDGET_MS,

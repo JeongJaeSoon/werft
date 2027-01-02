@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type AchievementJudgeSettings,
+  calledModel,
   INSTALLATION_CONFIG,
   type ModelRates,
   parseEgressDestinationId,
@@ -68,11 +69,13 @@ export function addConnectionEntries(
       entries.connection_models[row.id] = { models: [...row.models] };
     }
     // A model the row no longer lists keeps its setting for when it
-    // is listed again, but a document names only listed ones. A
+    // is listed again, but a document names only those the list
+    // calls, by the names they are charged under. A
     // `per_token` model with rates is named under `model_rates`
     // alone, which makes it `per_token` again on import.
+    const called = new Set(row.models.map(calledModel));
     const listed = Object.entries(row.billingOverrides).filter(([model]) =>
-      row.models.includes(model),
+      called.has(model),
     );
     const rated = listed.flatMap(([model, set]) =>
       set.rates === undefined ? [] : [[model, set.rates] as const],

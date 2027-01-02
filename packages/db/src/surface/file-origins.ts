@@ -818,6 +818,47 @@ function attachedOf(
   return { gone, earlier, stands, unread };
 }
 
+/**
+ * What was in the files of earlier threads deleted since, which a copy in the
+ * workspace goes by: of the session, of those it was copied from and of those
+ * that gave it work. Not what a message of theirs still there brought as well,
+ * nor one of a thread only hidden.
+ */
+export async function contentsGone(
+  db: Database,
+  sessionId: string,
+): Promise<string[]> {
+  const found = await requestsOf(db, sessionId);
+  if (found === null) return [];
+  const session = withNoneHidden(found);
+  const gone = new Set<string>();
+  const seen: SessionRequests[] = [];
+  const collect = (one: SessionRequests | null | undefined) => {
+    if (!one) return;
+    seen.push(one);
+    for (const { scope, place, sha256 } of one.origins) {
+      if (scope === "sent" && place === null && sha256 !== null) {
+        gone.add(sha256);
+      }
+    }
+    collect(one.copied?.from);
+    collect(one.handed?.by);
+  };
+  collect(session);
+  if (gone.size === 0) return [];
+  const deleted = await deletedIn(db, session);
+  for (const one of seen) {
+    for (const sha256 of attachedOf(one, deleted).stands) gone.delete(sha256);
+    // Kept of the messages of a session whose own rows are gone.
+    for (const { place, sha256 } of one.origins) {
+      if (place !== null && sha256 !== null && !deleted(place)) {
+        gone.delete(sha256);
+      }
+    }
+  }
+  return [...gone].sort();
+}
+
 /** What a copy was given, before any revision of its own. */
 const takenHold = (why: FilesWithheld): Hold => ({
   why,

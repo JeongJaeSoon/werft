@@ -68,6 +68,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { judgeSpendOf } from "../usage/index.ts";
 import { managing } from "./achievement-rules.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { insertReceipt, principalReceipt } from "./receipt-writes.ts";
@@ -955,24 +956,21 @@ export function createPostgresAchievementJudgments(
           desc(achievementJudgments.id),
         )
         .limit(1);
-      const [spent] = await db
-        .select({
-          finished: count(achievementJudgments.finishedAt),
-          usd: sql<string>`COALESCE(sum(${achievementJudgments.costUsd}), 0)`,
-          estimated: sql<number>`COALESCE(sum(${achievementJudgments.estimatedCalls}), 0)::int`,
-        })
-        .from(achievementJudgments)
-        .where(eq(achievementJudgments.sessionId, sessionId));
+      const [spent] = rowsOf<{
+        judgments: number;
+        cost_usd: string;
+        estimated_calls: number;
+      }>(await db.execute(judgeSpendOf(sql`${sessionId}::uuid`)));
       const costSeen = await sessionCostsSeen(db, viewer, [sessionId]);
       return {
         items: items.map(achievementOf),
         judgment: latest
           ? judgmentOf(latest, await evidenceChangeOf(db, latest))
           : null,
-        judgment_count: spent?.finished ?? 0,
+        judgment_count: spent?.judgments ?? 0,
         ...(costSeen.has(sessionId) && {
-          judge_cost_usd: Number(spent?.usd ?? 0),
-          judge_estimated_call_count: spent?.estimated ?? 0,
+          judge_cost_usd: Number(spent?.cost_usd ?? 0),
+          judge_estimated_call_count: spent?.estimated_calls ?? 0,
         }),
       };
     },

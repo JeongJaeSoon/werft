@@ -312,7 +312,7 @@ describe("a talk whose team no longer manages the agent", () => {
     await move("deleting");
     expect(
       await s.hiding.find({ ...s.act(s.owner), hiddenId: again }),
-    ).toMatchObject({ returnsWhenCalledOff: false });
+    ).toBeNull();
     await move("delete_scheduled");
     expect(await s.cancel(again, s.owner)).toBe("done");
     await s.open();

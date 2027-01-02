@@ -363,13 +363,19 @@ describe("open sessions", () => {
   }
   async function open(
     releaseId: string | null,
-    seed: { admission?: string; dormant?: boolean; launches?: boolean[] } = {},
+    seed: {
+      admission?: string;
+      reclaimed?: "since" | "before";
+      launches?: boolean[];
+    } = {},
   ): Promise<string> {
     const id = await session({ admission: seed.admission ?? "active" });
     await client.query(
       `UPDATE sessions SET agent_release_id = $2,
-         dormant_since = CASE WHEN $3::boolean THEN now() END WHERE id = $1`,
-      [id, releaseId, seed.dormant ?? false],
+         rested_at = CASE WHEN $3 <> '' THEN now() - interval '2 days' END,
+         workspace_reclaimed_at = CASE $3 WHEN 'since' THEN now()
+           WHEN 'before' THEN now() - interval '3 days' END WHERE id = $1`,
+      [id, releaseId, seed.reclaimed ?? ""],
     );
     // true: a launch still holding its slot; false: one that gave it back.
     for (const [generation, held] of (seed.launches ?? []).entries()) {
@@ -396,13 +402,15 @@ describe("open sessions", () => {
       await open(helper, { launches: [true] });
       await open(helper, { launches: [false, true, true] });
       await open(helper, { admission: "pausing", launches: [true] });
-      // paused: a pause wins over being set aside.
+      // paused: a pause wins over a workspace taken back.
       await open(helper, { admission: "paused" });
-      await open(helper, { admission: "paused", dormant: true });
-      // checkpoint: set aside with no slot held.
-      await open(triage, { dormant: true });
-      await open(triage, { dormant: true, launches: [false] });
-      // volume: anything else open, a slot given back included.
+      await open(helper, { admission: "paused", reclaimed: "since" });
+      // checkpoint: its workspace taken back since it came to rest.
+      await open(triage, { reclaimed: "since" });
+      await open(triage, { reclaimed: "since", launches: [false] });
+      // volume: anything else open, a slot given back or a workspace taken
+      // back before its last worker included.
+      await open(triage, { reclaimed: "before" });
       await open(triage);
       await open(triage, { launches: [false] });
       await open(triage, { admission: "resuming" });
@@ -411,7 +419,7 @@ describe("open sessions", () => {
       await open(`rel-${crypto.randomUUID()}`);
       for (const admission of ENDED_ADMISSION_STATES) {
         await open(helper, { admission, launches: [true] });
-        await open(triage, { admission, dormant: true });
+        await open(triage, { admission, reclaimed: "since" });
       }
     } finally {
       await client.exec("SET session_replication_role = origin");
@@ -423,7 +431,7 @@ describe("open sessions", () => {
       { agent: "helper", holding: "paused", count: 2 },
       { agent: "helper", holding: "seat", count: 3 },
       { agent: "triage", holding: "checkpoint", count: 2 },
-      { agent: "triage", holding: "volume", count: 4 },
+      { agent: "triage", holding: "volume", count: 5 },
     ]);
     const [stored] = (
       await client.query<{ open: number }>(
@@ -432,7 +440,7 @@ describe("open sessions", () => {
       )
     ).rows;
     const counted = (await rows()).reduce((sum, row) => sum + row.count, 0);
-    expect(counted).toBe(13);
+    expect(counted).toBe(14);
     expect(counted).toBe(stored?.open ?? -1);
   });
 

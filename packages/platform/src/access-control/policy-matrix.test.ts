@@ -78,7 +78,6 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.rename": [onSession, STAFF],
   "session.audit_read": [onSession, PRIMARY_OWNER],
   "session.workspace_list": [onWorkspace, MANAGERS],
-  "session.cleanup_restore": [onWorkspace, MANAGERS],
   "conversation.hide": [onWorkspace, PEOPLE_ONLY],
   "conversation.delete": [onWorkspace, MANAGERS],
   "session.execution_revoke": [onSession, MANAGERS],

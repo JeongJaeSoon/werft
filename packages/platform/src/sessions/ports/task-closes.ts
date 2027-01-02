@@ -22,17 +22,6 @@ export type TaskCloseOutcome =
   | "not_found"
   | "refused";
 
-/**
- * What one pass of a task's time rules did: tasks set aside, tasks left to
- * a recovery decision whose close started, and tasks due but left as they
- * are because their workspace holds work no checkpoint covers.
- */
-export type TaskTimeRulesApplied = {
-  dormant: number;
-  closed: number;
-  held: number;
-};
-
 export interface TaskCloses {
   /** Closes a task for its requester with the reason they chose. */
   close(input: {
@@ -47,11 +36,8 @@ export interface TaskCloses {
    */
   closeOnPullRequests(limit: number): Promise<number>;
   /**
-   * Applies their time rules to at most `limit` open tasks that come due:
-   * idle for the idle days of their closing rules, or quiet for the quiet
-   * days once they reached their limits. One left to a recovery decision
-   * nobody made closes as abandoned after its idle days; any other is set
-   * aside, open, until a turn is queued for it.
+   * Closes as abandoned at most `limit` tasks left to a recovery decision
+   * nobody made for the idle days of their closing rules. Returns how many.
    */
-  applyTimeRules(limit: number): Promise<TaskTimeRulesApplied>;
+  applyTimeRules(limit: number): Promise<number>;
 }

@@ -8,8 +8,8 @@ const WHOSE: Readonly<Record<BudgetOwnerKind, string>> = {
 
 /**
  * A session's attention after a budget account refused one of its calls.
- * With `reserveCostUsd` only the call's reserve took the account over its
- * line, and the attention says so, with the amounts only when `seesAmounts`:
+ * With `reserveCostUsd` only the call's reserve took the account over the
+ * budget, and the attention says so, with the amounts only when `seesAmounts`:
  * the reader may read the agent's budget. `timeZone` is where its month
  * lifts, and `liftsOn` the day there; a refusal kept with none says nothing
  * of it.
@@ -19,7 +19,6 @@ export function budgetAccountAttention(
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
     budgetLeftUsd?: number | null;
-    budgetLinePercent?: number;
     timeZone?: string | null;
     liftsOn?: string | null;
     /** The agent has no budget at all, which no month lifts. */
@@ -58,9 +57,6 @@ export function budgetAccountAttention(
       : {
           budget_reserve_cost_usd: reserve.toFixed(6),
           ...(left === null ? {} : { budget_left_usd: left.toFixed(6) }),
-          ...(left === null || refused.budgetLinePercent === undefined
-            ? {}
-            : { budget_line_percent: refused.budgetLinePercent }),
         }),
     ...(refused.timeZone ? { budget_time_zone: refused.timeZone } : {}),
     ...(refused.liftsOn ? { budget_lifts_on: refused.liftsOn } : {}),

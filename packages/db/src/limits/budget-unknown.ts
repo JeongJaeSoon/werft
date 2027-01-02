@@ -29,9 +29,9 @@ import {
   type UnknownBudgetCallKind,
   writeBudgetCallReceipt,
 } from "./budget-accounts.ts";
+import { connectionRatesColumn } from "./budget-turn-call.ts";
 import {
   connectionNetworkColumns,
-  connectionRatesColumn,
   lockProviderExchange,
   networkOf,
   PROVIDER_EXCHANGE_LEASE_MS,

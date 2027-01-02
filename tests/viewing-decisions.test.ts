@@ -161,9 +161,6 @@ const READS: Record<string, readonly Call[] | string> = {
     [`${PLATFORM}/sessions/receipt-readers.ts`, '"session.read"'],
     [`${PLATFORM}/sessions/receipt-readers.ts`, '"conversation.view"'],
   ],
-  "/v1/workspace/session-cleanups": [
-    [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
-  ],
   "/v1/workspace/package-security/updates": [
     [`${DB}/package-security/repository-updates.ts`, "shownTo("],
   ],

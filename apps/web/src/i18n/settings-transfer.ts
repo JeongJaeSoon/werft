@@ -93,6 +93,8 @@ export const settingsTransferKo = {
   "settingsTransfer.note.widens_access": "외부 사이트 접속을 넓힘",
   "settingsTransfer.zero":
     "{connection} 연결의 {models} 사용은 비용이 $0으로 기록됩니다. 파일에 그렇게 정해져 있습니다.",
+  "settingsTransfer.unusedCost":
+    "{connection} 연결에서 {name} 이름으로 정한 비용은 쓰이지 않아 가져오지 않습니다. 비용은 {model} 이름으로 정합니다.",
   "settingsTransfer.why.different": "이 설치의 것과 다름: {fields}",
   "settingsTransfer.why.kept_key": "같은 이름의 키가 이 설치에 남아 있음",
   "settingsTransfer.why.env_name": "환경 변수 이름을 다른 API 연결이 쓰고 있음",
@@ -280,6 +282,8 @@ export const settingsTransferEn: Record<
   "settingsTransfer.note.widens_access": "Widens website access",
   "settingsTransfer.zero":
     "Use of {models} on {connection} is recorded at $0, as the file sets it.",
+  "settingsTransfer.unusedCost":
+    "The cost set under the name {name} on {connection} isn't used, so it is not imported. Set the cost under {model}.",
   "settingsTransfer.why.different": "Differs from the one here: {fields}",
   "settingsTransfer.why.kept_key":
     "A key under the same name is still kept here",
@@ -473,6 +477,8 @@ export const settingsTransferJa: Record<
   "settingsTransfer.note.widens_access": "外部サイトへのアクセスが広がる",
   "settingsTransfer.zero":
     "{connection} 接続の {models} の利用は $0 で記録されます。ファイルでそう設定されています。",
+  "settingsTransfer.unusedCost":
+    "{connection} 接続で {name} という名前に設定した費用は使われないため、取り込みません。費用は {model} の名前で設定します。",
   "settingsTransfer.why.different":
     "このインストール環境のものと違う: {fields}",
   "settingsTransfer.why.kept_key": "同じ名前のキーがここに残っている",

@@ -5,3 +5,4 @@ export {
   lockEditRight,
   usageOf,
 } from "./agent-usage.ts";
+export { judgeSpendOf } from "./judge-spend.ts";

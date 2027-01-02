@@ -49,6 +49,7 @@ outcome: "멈춘 세션, 막힌 로그인, 새어 나간 마스터 키, 느린 D
 | `CHECKPOINT_UNAVAILABLE` | 저장된 checkpoint가 없거나, 권한이 없거나, 내용이 맞지 않는다 | 원인을 고치고 `retry_restore` |
 | `incompatible_checkpoint` | 지금 runtime이나 설정이 checkpoint와 맞지 않는다 | runtime과 설정을 되돌리고 `retry_restore`, 또는 `start_fresh`·`close` |
 | `runtime_retired` | 이어서 쓸 이미지를 철회했다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)) | 수정 이미지를 등록하고 `retry_restore`, 또는 `start_fresh`·`close` |
+| `worker_outdated` | 뜨는 worker가 모두 이 세션을 잇지 못하는 앞선 판이다. 재시도 시각이 있으면 아직 기다리는 중이고, 보낸 메시지는 실패하지 않는다. 24시간이 지나면 멈춘다 | worker까지 새 판으로 올린다. 기다리는 중이면 저절로 이어지고, 멈췄으면 `retry_restore`나 `start_fresh` |
 | `STARTUP_FAILED` | 저장소 URL, branch, 자격이나 proxy 설정이 틀렸다 | 원인을 고치고 `start_fresh` 또는 `close` |
 | `worker_ownership_lost` / `worker_gone` | 메모리 부족이나 노드 소실로 worker가 사라졌다 | 대부분 스스로 이어 간다. 세션이 사람의 다음 말을 기다리면 바깥에 한 일을 확인하고 새 메시지를 보낸다 |
 

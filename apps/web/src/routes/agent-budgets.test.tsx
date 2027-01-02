@@ -1,6 +1,13 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { ListAgentBudgetsResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { budgetMonth, byUrgency, runsOutOn } from "./agent-budgets.tsx";
@@ -21,10 +28,11 @@ const row = (
     readonly converted?: number;
     readonly inWorkspace?: boolean;
     readonly team?: string | null;
+    readonly stopped?: boolean;
   } = {},
 ): Row => {
   const { reserved = 0, converted = 0, inWorkspace = false } = more;
-  const { team = "플랫폼" } = more;
+  const { team = "플랫폼", stopped = spent >= limit } = more;
   return {
     agent_id: crypto.randomUUID() as Row["agent_id"],
     name,
@@ -34,7 +42,7 @@ const row = (
     usage: {
       period_start: "2026-12-01",
       time_zone: "Asia/Seoul",
-      agent_stop_percent: 80,
+      agent_stop_percent: 100,
       estimated_call_count: 0,
       cost_usd: {
         spent,
@@ -42,8 +50,8 @@ const row = (
         converted,
         converted_in_workspace: inWorkspace,
         reserved,
-        agent_stopped: false,
-        stopped: false,
+        agent_stopped: stopped,
+        stopped,
       },
       tokens: { spent: 0, reserved: 0 },
     },
@@ -62,6 +70,8 @@ const cellsOf = (within_: HTMLElement) =>
     [...line.querySelectorAll("td")].map((cell) => cell.textContent),
   );
 
+// Every column, whatever the workspace's agents spend.
+beforeEach(() => setViewport({ width: 1600, height: 900 }));
 afterEach(() => {
   setSystemTime();
 });
@@ -77,7 +87,7 @@ describe("에이전트 예산 탭", () => {
           ok,
           row("다 쓴 이", 50, 50),
           row("예산 없는 이", 0, 0, { team: null }),
-          row("스스로 멈춘 이", 100, 85),
+          row("많이 쓴 이", 100, 85),
           row("빨리 쓰는 이", 100, 60),
         ]),
     });
@@ -86,14 +96,7 @@ describe("에이전트 예산 탭", () => {
     expect(cells.map((line) => line.slice(1))).toEqual([
       ["—", "$0.00", "$0.00", "—", "예산을 기다리는 중", "—"],
       ["플랫폼", "$50.00", "$50.00", "100%", "멈춤", "다 씀"],
-      [
-        "플랫폼",
-        "$100.00",
-        "$85.00",
-        "85%",
-        "스스로 하는 일 멈춤",
-        "12월 19일",
-      ],
+      ["플랫폼", "$100.00", "$85.00", "85%", "", "12월 19일"],
       ["플랫폼", "$100.00", "$60.00", "60%", "", "12월 27일"],
       ["플랫폼", "$100.00", "$40.00", "40%", "", "이번 달 안에는 다 쓰지 않음"],
     ]);
@@ -104,7 +107,7 @@ describe("에이전트 예산 탭", () => {
     ).toEqual([
       "예산 없는 이",
       "다 쓴 이",
-      "스스로 멈춘 이",
+      "많이 쓴 이",
       "빨리 쓰는 이",
       "문서 지기",
     ]);
@@ -118,15 +121,17 @@ describe("에이전트 예산 탭", () => {
       [...budgets.querySelectorAll('[data-slot="badge"]')].map(
         (pill) => pill.className.match(/tone-(\w+)-bg/)?.[1],
       ),
-    ).toEqual(["caution", "danger", "caution"]);
-    // The bar warns from the percent that stops what the agent does by itself.
+    ).toEqual(["caution", "danger"]);
+    // The bar warns from 80%.
     expect(
       [...budgets.querySelectorAll('[data-slot="meter-mark"]')].map((mark) =>
         mark.className.includes("caution"),
       ),
     ).toEqual([true, true, false, false]);
     expect(screen.getByText("12월 · 16일째")).toBeTruthy();
-    expect(document.body.textContent).toContain("80%를 쓰면");
+    expect(document.body.textContent).toContain(
+      "다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.",
+    );
     // The budgets' own total: 40 + 50 + 85 + 60.
     expect(
       document.querySelector('[data-card="budget"]')?.textContent,
@@ -141,8 +146,9 @@ describe("에이전트 예산 탭", () => {
         page([
           row("예산 없는 이", 0, 0),
           row("다 쓴 이", 50, 50),
-          row("스스로 멈춘 이", 100, 85),
-          row("또 멈춘 이", 100, 90),
+          row("모자란 이", 100, 60, { stopped: true }),
+          row("많이 쓴 이", 100, 85),
+          row("더 쓴 이", 100, 90),
           row("빨리 쓰는 이", 100, 60),
           ...Array.from({ length: 20 }, (_, at) =>
             row(`넉넉한 이 ${at + 1}`, 100, 10),
@@ -154,6 +160,10 @@ describe("에이전트 예산 탭", () => {
       screen.getByRole("button", { name: /모두 보기/ }),
     );
     const cells = cellsOf(budgets);
+    // Stopped with some of it left is not used up.
+    expect(
+      cells.filter((line) => line[5] === "멈춤").map((line) => line[6]),
+    ).toEqual(["다 씀", "남은 예산이 모자람"]);
     const states = cells.map((line) => line[5]);
     const inState = (...names: string[]) =>
       states.filter((state) => names.includes(state ?? "")).length;
@@ -163,11 +173,11 @@ describe("에이전트 예산 탭", () => {
         ?.children ?? []),
     ].map((figure) => figure.textContent);
     expect(figures).toEqual([
-      `스스로 하는 일 멈춤${inState("스스로 하는 일 멈춤")}예산의 80%를 넘김`,
-      `멈춤${inState("멈춤", "예산을 기다리는 중")}예산을 다 썼거나 0`,
-      `이번 달 소진 예상 에이전트${dated.length}가장 먼저 또 멈춘 이, 12월 18일`,
+      "80% 이상 씀2다 쓰면 모든 일이 멈춤",
+      `멈춤${inState("멈춤", "예산을 기다리는 중")}예산이 모자라거나 0`,
+      `이번 달 소진 예상 에이전트${dated.length}가장 먼저 더 쓴 이, 12월 18일`,
     ]);
-    expect([inState("스스로 하는 일 멈춤"), dated.length]).toEqual([2, 3]);
+    expect([inState("멈춤"), dated.length]).toEqual([2, 3]);
   });
 
   test("휴대폰의 이름 아래에는 쓴 돈과 예산, 환산한 비용, 다 쓰는 날이 줄마다 있다", async () => {
@@ -190,8 +200,13 @@ describe("에이전트 예산 탭", () => {
     expect(summaries).toEqual([
       ["$0.00 / $0.00", "청구 비용 $0.00 · 환산 비용 $0.00"],
       // Already spent: no day is left to name.
-      ["$50.00 / $50.00 · 100%", "청구 비용 $50.00 · 환산 비용 $0.00"],
       [
+        "플랫폼",
+        "$50.00 / $50.00 · 100%",
+        "청구 비용 $50.00 · 환산 비용 $0.00",
+      ],
+      [
+        "플랫폼",
         "$60.00 / $100.00 · 60%",
         "청구 비용 $40.00 · 환산 비용 $20.00",
         "다 쓰는 날 12월 27일",
@@ -199,42 +214,45 @@ describe("에이전트 예산 탭", () => {
     ]);
   });
 
-  test("768~1024px에서는 열 없이 휴대폰과 같은 줄과 상태만 있다", async () => {
-    setSystemTime(NOW);
-    const all = window.matchMedia;
-    const asked: string[] = [];
-    window.matchMedia = ((query: string) => {
-      asked.push(query);
-      return query === "(48rem <= width <= 64rem)"
-        ? { matches: true, addEventListener() {}, removeEventListener() {} }
-        : all.call(window, query);
-    }) as typeof window.matchMedia;
-    try {
+  test.each([
+    [768, false, 0],
+    [1280, false, 0],
+    [1439, false, 0],
+    [1440, false, 7],
+    [1440, true, 0],
+    [1535, true, 0],
+    [1536, true, 9],
+  ])(
+    "%dpx에서 환산 비용이 있는지(%p)에 따라, 열이 다 들어가지 않으면 열 없이 이름 아래의 줄과 상태만 있다",
+    async (width, inWorkspace, columns) => {
+      setSystemTime(NOW);
+      setViewport({ width, height: 900 });
       renderAt("/operations/limits", {
         "GET /v1/auth/me": () => json(200, me()),
         "GET /v1/agent-budgets": () =>
-          page([row("빨리 쓰는 이", 100, 85), row("문서 지기", 100, 0)]),
+          page([row("다 쓴 이", 100, 100, { inWorkspace })]),
       });
       const budgets = await table();
-      expect(asked).toContain("(48rem <= width <= 64rem)");
-      expect(within(budgets).queryAllByRole("columnheader")).toEqual([]);
+      expect(within(budgets).queryAllByRole("columnheader")).toHaveLength(
+        columns,
+      );
+      if (columns > 0) return;
       // The avatar's initials come first in the cell.
       expect(cellsOf(budgets)).toEqual([
         [
-          "빨쓰빨리 쓰는 이$85.00 / $100.00 · 85%다 쓰는 날 12월 19일",
-          "스스로 하는 일 멈춤",
+          `다쓴다 쓴 이플랫폼$100.00 / $100.00 · 100%${
+            inWorkspace ? "청구 비용 $100.00 · 환산 비용 $0.00" : ""
+          }`,
+          "멈춤",
         ],
-        ["문지문서 지기$0.00 / $100.00 · 0%", ""],
       ]);
       expect(
-        within(budgets).getByRole("link", { name: "빨리 쓰는 이" }),
+        within(budgets).getByRole("link", { name: "다 쓴 이" }),
       ).toBeTruthy();
-    } finally {
-      window.matchMedia = all;
-    }
-  });
+    },
+  );
 
-  test("진행 중인 호출이 잡아 둔 금액이 있는 에이전트에만 쓴 돈 아래에 그 금액이 있고, 상태도 그것까지 센다", async () => {
+  test("진행 중인 호출이 잡아 둔 금액이 있는 에이전트에만 쓴 돈 아래에 그 금액이 있고, 그것은 멈춤으로 세지 않는다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -246,18 +264,18 @@ describe("에이전트 예산 탭", () => {
     });
     const budgets = await table();
     const cells = cellsOf(budgets);
-    expect(cells[0]?.slice(2, 6)).toEqual([
+    expect(cells[1]?.slice(2, 6)).toEqual([
       "$10.00",
       "$2.00진행 중인 호출이 잡아 둔 금액 $8.00",
       "20%",
-      "멈춤",
+      "",
     ]);
-    expect(cells[1]?.[3]).toBe("$40.00");
+    expect(cells[0]?.[3]).toBe("$40.00");
     const summaries = [
       ...budgets.querySelectorAll('[data-slot="table-summary"]'),
     ].map((summary) => summary.textContent);
-    expect(summaries[0]).toContain("진행 중인 호출이 잡아 둔 금액 $8.00");
-    expect(summaries[1]).not.toContain("잡아 둔 금액");
+    expect(summaries[1]).toContain("진행 중인 호출이 잡아 둔 금액 $8.00");
+    expect(summaries[0]).not.toContain("잡아 둔 금액");
   });
 
   test("환산한 비용이 있는 워크스페이스에만 청구와 환산 열이 있다", async () => {
@@ -456,13 +474,8 @@ describe("예산의 달과 다 쓰는 날", () => {
       row("작은 반", 10, 5),
       row("큰 반", 100, 50),
       row("칠 할", 10, 7),
-      row("잡아 둔 몫까지 다 쓴 이", 100, 10, { reserved: 90 }),
+      row("모자라 멈춘 이", 100, 10, { stopped: true }),
     ]).map((agent) => agent.name);
-    expect(names).toEqual([
-      "잡아 둔 몫까지 다 쓴 이",
-      "칠 할",
-      "큰 반",
-      "작은 반",
-    ]);
+    expect(names).toEqual(["모자라 멈춘 이", "칠 할", "큰 반", "작은 반"]);
   });
 });

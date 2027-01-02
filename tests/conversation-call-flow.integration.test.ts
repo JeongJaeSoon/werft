@@ -64,7 +64,7 @@ const CONNECTION = "claude";
 const MODEL = "claude-haiku-4-5";
 // The fake answers a request whose prompt says so with this; the rest hang.
 const HANG = "hang";
-const silent = { warn: () => {} };
+const silent = { info: () => {}, warn: () => {} };
 
 integration("conversation call through the egress proxy on PostgreSQL", () => {
   let database: TempDatabase;

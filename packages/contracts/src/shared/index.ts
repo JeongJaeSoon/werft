@@ -1,4 +1,5 @@
 export * from "@werft-ai/system/canonical-json";
+export * from "./called-model.ts";
 export * from "./conversation-bounds.ts";
 export * from "./conversation-turn-requester.ts";
 export * from "./copied-text.ts";

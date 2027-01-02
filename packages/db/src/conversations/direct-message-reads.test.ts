@@ -714,7 +714,6 @@ describe("a DM topic's messages", () => {
         m.turns[0]?.refusal_reserve_cost_usd,
         m.turns[0]?.budget_short,
         m.turns[0]?.budget_left_usd,
-        m.turns[0]?.budget_line_percent,
       ]),
     ).toEqual(
       cases.map(([, reason, cost]) => [
@@ -722,7 +721,6 @@ describe("a DM topic's messages", () => {
         cost,
         cost === null ? undefined : true,
         cost === null ? null : "0.010000",
-        cost === null ? null : 100,
       ]),
     );
     const heldOf = async () =>

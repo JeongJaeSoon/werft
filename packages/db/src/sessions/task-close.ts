@@ -13,11 +13,8 @@ import {
   sessionWorkClosed,
   type TaskCloseOutcome,
   type TaskCloses,
-  type TaskTimeRulesApplied,
 } from "@werft-ai/platform";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { transactionWithBindingRetry } from "../control-shared.ts";
-import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -34,25 +31,17 @@ import {
   type SessionCloseParticipation,
   type ThreadScope,
 } from "./close-participation.ts";
-import { lockSessionForControl } from "./control-locks.ts";
-import {
-  activeRestorable,
-  type TimeRuleFacts,
-  timeRuleVerdict,
-} from "./dormant.ts";
+import type { lockSessionForControl } from "./control-locks.ts";
 import type { ClosedWorkParticipation } from "./handed-participation.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import { resumableFromStopped } from "./recovery-control.ts";
-import { recordEvent } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 import { ownTurn } from "./turn-projections.ts";
+import { activeRestorable } from "./workspace-reclaim.ts";
 
 /** Who past closes by the removed `admin close-session` command name. */
 const OPERATOR_CLI = "operator_cli";
-
-/** The stream record of a task its time rules set aside. */
-const TASK_DORMANT_SUBTYPE = "task_dormant";
 
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
@@ -123,66 +112,33 @@ const LIMITS_REACHED = sql`(
   OR a.worked >= make_interval(
     hours => (s.task_interpretation -> 'limits' ->> 'hours')::int))`;
 
-/** Days after task `s`'s last activity its idle rule, and its quiet rule, come due. */
+/** Days after its last activity a task left to a recovery decision closes. */
 const IDLE_DAYS = sql`make_interval(days => (s.task_closing ->> 'idleDays')::int)`;
-const QUIET_DAYS = sql`make_interval(
-  days => (s.task_closing ->> 'quietAfterLimitDays')::int)`;
-
-/** One waiting on a recovery decision gets its full idle days to decide. */
-const QUIET_RULE_STATES = sql`s.admission_state <> 'recovery_required'`;
 
 /**
- * When task `s`'s time rules come due, for the session detail's estimate:
- * TIME_RULE_DUE's own bounds turned around, idle days after its last
- * activity, or its quiet days once it reached its limits, whichever is
- * sooner. On a database clock without daylight saving the two agree to the
- * microsecond; across a shift they can differ by the shift.
- */
-const TIME_RULE_DUE_AT = sql`least(a.at + ${IDLE_DAYS},
-  CASE WHEN ${LIMITS_REACHED} AND ${QUIET_RULE_STATES}
-    THEN a.at + ${QUIET_DAYS} END)`;
-
-/**
- * The states a time rule judges a task in: the ones it sets one aside from,
- * and recovery_required, which it closes from (closeAtomic's four). One
- * settling (pausing, stopping, resuming) is taken once it is in one.
- */
-const TIME_RULE_STATES = sql`s.admission_state IN
-  ('active', 'paused', 'stopped', 'recovery_required')`;
-
-/**
- * A task's time rules, on the database clock, over sessions `s`
- * joined to their turns as `a` (`turnClock`): no activity for the idle
- * days of its closing rules, or for the quiet days once its turns or their
- * working hours reached its limits; only the idle days for one waiting on a
- * recovery decision. Never while a turn is queued or running, but for input
- * that waits on that decision.
+ * The time rule of a task, on the database clock, over sessions `s`
+ * joined to their turns as `a` (`turnClock`): one left to a recovery decision
+ * nobody made for the idle days of its closing rules, and no worker seen with
+ * it. Input queued behind the decision does not hold it; a turn running does.
  * A session without closing rules is no task and is never due.
  */
 const TIME_RULE_DUE = sql`
   s.task_closing IS NOT NULL
   AND s.task_closed_reason IS NULL
+  AND s.admission_state = 'recovery_required'
+  AND s.execution_id IS NULL AND s.pod_id IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM turns q
-    WHERE q.session_id = s.id AND (q.status = 'running'
-      OR (q.status = 'queued' AND s.admission_state <> 'recovery_required')))
-  AND (a.at <= now() - ${IDLE_DAYS}
-    OR (a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}
-      AND ${QUIET_RULE_STATES}))`;
+    WHERE q.session_id = s.id AND q.status = 'running')
+  AND a.at <= now() - ${IDLE_DAYS}`;
 
 /**
  * What TIME_RULE_DUE asks of task `s`'s own row, before any of its turns is
  * read: its last activity (turnClock) is never before its creation or its
- * last turn, so one due has both as old as its idle days, or as its quiet
- * days if it has limits to reach and waits on no recovery decision. A pass
- * reads the turns of those alone, not of every open task.
+ * last turn. A pass reads the turns of those alone.
  */
-const TIME_RULE_MAY_BE_DUE = sql`(
-  greatest(s.created_at, s.last_turn_at) <= now() - ${IDLE_DAYS}
-  OR (greatest(s.created_at, s.last_turn_at) <= now() - ${QUIET_DAYS}
-    AND ${QUIET_RULE_STATES}
-    AND coalesce(s.task_interpretation -> 'limits' ->> 'turns',
-      s.task_interpretation -> 'limits' ->> 'hours') IS NOT NULL))`;
+const TIME_RULE_MAY_BE_DUE = sql`
+  greatest(s.created_at, s.last_turn_at) <= now() - ${IDLE_DAYS}`;
 
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
@@ -213,10 +169,7 @@ export const turnClock = (
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
     FROM turns t WHERE t.session_id = s.id AND ${ownTurn(sql.raw("t"))}) a`;
 
-/**
- * A task left to a recovery decision its time rules, read under its lock,
- * close as abandoned. Any other they set aside (setAside).
- */
+/** The reason the time rule, read again under the task's lock, closes it with. */
 async function timeRuleReason(
   tx: Database,
   sessionId: string,
@@ -225,8 +178,7 @@ async function timeRuleReason(
   const due = rowsOf<{ id: string }>(
     await tx.execute(sql`
       SELECT s.id FROM ${sessions} s ${turnClock(close, "open")}
-      WHERE s.id = ${sessionId}::uuid
-        AND s.admission_state = 'recovery_required' AND ${TIME_RULE_DUE}`),
+      WHERE s.id = ${sessionId}::uuid AND ${TIME_RULE_DUE}`),
   );
   if (due.length === 0) throw notDue.abort();
   return "abandoned";
@@ -317,7 +269,7 @@ type LockedSession = NonNullable<
   Awaited<ReturnType<typeof lockSessionForControl>>
 >;
 
-/** Whether nothing is lost if the session's workspace goes (TimeRuleFacts). */
+/** Whether nothing is lost if the session's workspace goes. */
 export async function restorable(
   tx: Database,
   session: LockedSession,
@@ -330,69 +282,6 @@ export async function restorable(
     default:
       return true;
   }
-}
-
-/**
- * Judges task `sessionId` on its time rules under its lock, on the same
- * reckoning as the pass, and sets it aside when that is the verdict: the
- * mark alone, on the database clock, and the system's record on its stream.
- * Nothing else changes: not its admission, revision or updated_at (a
- * stopped session's volume clock), its queued input, its links or its lease.
- */
-async function setAside(
-  db: Database,
-  sessionId: string,
-  close: SessionCloseParticipation,
-) {
-  return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const session = await lockSessionForControl(tx, { sessionId, attempt });
-    if (!session) return "hold";
-    const [clock] = rowsOf<Pick<TimeRuleFacts, "due" | "turn">>(
-      await tx.execute(sql`
-        SELECT
-          -- The rule that came due first, as the detail's estimate names it.
-          CASE WHEN a.at <= now() - ${QUIET_DAYS} AND ${LIMITS_REACHED}
-              AND ${QUIET_RULE_STATES}
-              AND (s.task_closing ->> 'quietAfterLimitDays')::int
-                < (s.task_closing ->> 'idleDays')::int THEN 'quiet'
-            WHEN a.at <= now() - ${IDLE_DAYS} THEN 'idle'
-            ELSE 'none' END AS due,
-          CASE WHEN EXISTS (SELECT 1 FROM turns q
-              WHERE q.session_id = s.id AND q.status = 'running') THEN 'running'
-            WHEN EXISTS (SELECT 1 FROM turns q
-              WHERE q.session_id = s.id AND q.status = 'queued') THEN 'queued'
-            ELSE 'none' END AS turn
-        FROM ${sessions} s ${turnClock(close, "open")}
-        WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
-    );
-    const verdict = timeRuleVerdict({
-      task: clock !== undefined && session.taskClosedReason === null,
-      admissionState: session.admissionState,
-      due: clock?.due ?? "none",
-      turn: clock?.turn ?? "none",
-      bound: session.executionId !== null || session.podId !== null,
-      restorable: await restorable(tx, session),
-      dormant: session.dormantSince !== null,
-    });
-    if (verdict !== "set_aside") return verdict;
-    await tx
-      .update(sessions)
-      .set({ dormantSince: sql`now()` })
-      .where(eq(sessions.id, sessionId));
-    await recordEvent(tx, {
-      sessionId,
-      type: "system",
-      payload: {
-        type: "system",
-        subtype: TASK_DORMANT_SUBTYPE,
-        rule: clock?.due === "quiet" ? "quiet_after_limit" : "idle",
-        actor: { kind: "system", by: IDLE_RULE },
-      },
-      turnRowId: null,
-      now: await dbNow(tx),
-    });
-    return verdict;
-  });
 }
 
 /**
@@ -473,23 +362,16 @@ export function createPostgresTaskCloses(
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
           SELECT s.id FROM ${sessions} s ${turnClock(close, "open")}
-          WHERE ${TIME_RULE_STATES}
-            AND ${TIME_RULE_MAY_BE_DUE}
+          WHERE ${TIME_RULE_MAY_BE_DUE}
             AND ${TIME_RULE_DUE}
-            AND (s.dormant_since IS NULL
-              OR s.admission_state = 'recovery_required')
             AND NOT ${sessionHidden("s")}
           ORDER BY random()
           LIMIT ${limit}`),
       );
-      const applied: TaskTimeRulesApplied = { dormant: 0, closed: 0, held: 0 };
+      let closed = 0;
       let failure: unknown;
       for (const row of due) {
         try {
-          const verdict = await setAside(db, row.id, close);
-          if (verdict === "set_aside") applied.dormant += 1;
-          if (verdict === "unrestorable") applied.held += 1;
-          if (verdict !== "close") continue;
           const outcome = await closeTask(
             db,
             {
@@ -500,14 +382,13 @@ export function createPostgresTaskCloses(
             },
             close,
           );
-          if (outcome === "closing" || outcome === "closed")
-            applied.closed += 1;
+          if (outcome === "closing" || outcome === "closed") closed += 1;
         } catch (error) {
           failure ??= error;
         }
       }
       if (failure !== undefined) throw failure;
-      return applied;
+      return closed;
     },
   };
 }
@@ -516,9 +397,9 @@ const asDate = (value: Date | string): Date =>
   value instanceof Date ? value : new Date(value);
 
 /**
- * The session detail's `task`: its closing rules, how near its time rules
- * are on the pass's own bounds (TIME_RULE_DUE_AT), since when they set it
- * aside, and why and by whom it closed. Null for a session that is no task, or none at all.
+ * The session detail's `task`: its closing rules, when its time rule closes
+ * it if it waits on a recovery decision, and why and by whom it closed. Null
+ * for a session that is no task, or none at all.
  */
 export async function readSessionTask(
   db: Database,
@@ -536,8 +417,6 @@ export async function readSessionTask(
     worked_ms: number | string;
     reached: boolean;
     due_at: Date | string | null;
-    quiet_first: boolean;
-    dormant_since: Date | string | null;
   }>(
     await db.execute(sql`
       SELECT s.task_closing AS closing,
@@ -548,15 +427,9 @@ export async function readSessionTask(
         a.at, a.turns,
         greatest(0, floor(extract(epoch FROM a.worked) * 1000)) AS worked_ms,
         coalesce(${LIMITS_REACHED}, false) AS reached,
-        CASE WHEN s.task_closed_reason IS NULL AND ${TIME_RULE_STATES}
-            AND (s.dormant_since IS NULL
-              OR s.admission_state = 'recovery_required')
-          THEN ${TIME_RULE_DUE_AT} END AS due_at,
-        CASE WHEN s.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})
-          THEN s.dormant_since END AS dormant_since,
-        (s.task_closing ->> 'quietAfterLimitDays')::int
-          < (s.task_closing ->> 'idleDays')::int
-          AND ${QUIET_RULE_STATES} AS quiet_first
+        CASE WHEN s.task_closed_reason IS NULL
+            AND s.admission_state = 'recovery_required'
+          THEN a.at + ${IDLE_DAYS} END AS due_at
       FROM ${sessions} s ${turnClock(close, "open")}
       WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
   );
@@ -579,16 +452,9 @@ export async function readSessionTask(
     last_activity_at: asDate(row.at).toISOString(),
     estimated_close_at:
       row.due_at === null ? null : asDate(row.due_at).toISOString(),
-    estimated_close_rule:
-      row.due_at === null
-        ? null
-        : row.reached && row.quiet_first
-          ? "quiet_after_limit"
-          : "idle",
-    dormant_since:
-      row.dormant_since === null
-        ? null
-        : asDate(row.dormant_since).toISOString(),
+    estimated_close_rule: row.due_at === null ? null : "idle",
+    // No release since this one sets a task aside.
+    dormant_since: null,
     closed_reason: reason,
     // A person's close through the API gives no reason; who closed it is told
     // all the same.

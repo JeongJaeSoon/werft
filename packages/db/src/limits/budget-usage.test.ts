@@ -17,7 +17,10 @@ import {
 } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
-import { budgetUsageOf as usageWith } from "./budget-accounts.ts";
+import {
+  markBudgetUnknownIn,
+  budgetUsageOf as usageWith,
+} from "./budget-accounts.ts";
 import {
   BUDGET_TIME_ZONE_CHANGE_KEY,
   BUDGET_TIME_ZONE_KEY,
@@ -134,7 +137,7 @@ async function sessionCall(
 }
 
 describe("a team's budget usage this month, read from its ledger account", () => {
-  test("a $100 limit with $83.20 spent, $3.20 of it estimated: 83.2 spent, 1 estimated call, the agent's own work stopped", async () => {
+  test("a $100 limit with $83.20 spent, $3.20 of it estimated: 83.2 spent, 1 estimated call, nothing stopped", async () => {
     const { owner, choice } = newTeam();
     const reported = await charge(choice, { costUsd: 80, tokens: 1000 });
     await sessionCall(reported.callId, { costUsd: 80, estimated: false });
@@ -146,10 +149,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     ).toEqual({
       periodStart: thisMonth(),
       timeZone: "UTC",
-      agentStopPercent: 80,
       estimatedCallCount: 1,
-      costUsd: { spent: 83.2, reserved: 0, agentStopped: true, stopped: false },
-      shortOfPercent: null,
+      costUsd: { spent: 83.2, reserved: 0, stopped: false, short: false },
       convertedCostUsd: 0,
       convertedInWorkspace: false,
       tokens: { spent: 1050, reserved: 0 },
@@ -216,26 +217,36 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     });
   });
 
-  test("$70 spent is under 80% of $100, but $15 held by a running call takes the stop past it", async () => {
+  test("what a running call holds stops nothing, as it comes back; once its end is unknown it counts as spent", async () => {
     const { owner, choice } = newTeam();
     await charge(choice, { costUsd: 70, tokens: 10 });
-    await charge(choice, { costUsd: 15, tokens: 10 }, false);
+    const { callId } = await charge(choice, { costUsd: 30, tokens: 10 }, false);
+    const costNow = async () =>
+      (await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 })).costUsd;
 
-    expect(
-      await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
-    ).toMatchObject({
-      costUsd: { spent: 70, reserved: 15, agentStopped: true },
-      tokens: { spent: 10, reserved: 10 },
+    expect(await costNow()).toEqual({
+      spent: 70,
+      reserved: 30,
+      stopped: false,
+      short: false,
     });
+    await markBudgetUnknownIn(db, callId, true);
+    expect(await costNow()).toMatchObject({ stopped: true, short: false });
   });
 
-  test("$70 spent and nothing held stays under the stop", async () => {
+  test.each([
+    [99.99, false],
+    [100, true],
+  ])("$%d spent of $100: stopped is %p", async (costUsd, stopped) => {
     const { owner, choice } = newTeam();
-    await charge(choice, { costUsd: 70, tokens: 10 });
+    await charge(choice, { costUsd: 1, tokens: 10 });
+    await client.query("UPDATE budget_accounts SET spent_cost_usd = $1", [
+      costUsd,
+    ]);
 
     expect(
       (await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 })).costUsd,
-    ).toEqual({ spent: 70, reserved: 0, agentStopped: false, stopped: false });
+    ).toMatchObject({ stopped, short: false });
   });
 
   test("a preview session's call charged to the team is in the total", async () => {
@@ -252,7 +263,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     expect(
       await budgetUsageOf(db, workspaceId, owner, { costUsd: 100 }),
     ).toMatchObject({
-      costUsd: { spent: 20, reserved: 0, agentStopped: false },
+      costUsd: { spent: 20, reserved: 0, stopped: false },
       tokens: { spent: 200 },
     });
   });
@@ -275,10 +286,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     ).toEqual({
       periodStart: thisMonth(),
       timeZone: "UTC",
-      agentStopPercent: 80,
       estimatedCallCount: 0,
-      costUsd: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
-      shortOfPercent: null,
+      costUsd: { spent: 0, reserved: 0, stopped: false, short: false },
       convertedCostUsd: 0,
       convertedInWorkspace: false,
       tokens: { spent: 0, reserved: 0 },

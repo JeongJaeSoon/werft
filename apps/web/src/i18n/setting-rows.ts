@@ -192,14 +192,14 @@ export const settingRowsKo = {
   "setting.audit_export_enabled.detail":
     "저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
   "setting.audit_export_enabled.refused": "감사 기록의 사본을 만들지 않습니다.",
-  "setting.session_cleanup_after_days.name": "미사용 세션 삭제",
+  "setting.session_cleanup_after_days.name": "안 쓰는 세션 삭제",
   "setting.session_cleanup_after_days.hint":
-    "7일 전에 알린 뒤 숨기고, 숨긴 뒤 7일 동안 다시 보이게 하지 않으면 삭제합니다.",
+    "이 기간 동안 쓰지 않은 세션을 삭제합니다. 7일 안에 취소할 수 있습니다.",
   "setting.session_cleanup_after_days.detail":
-    "이 기간 동안 쓰지 않은 세션을 숨깁니다. 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다. 숨긴 세션은 7일 동안 워크스페이스 오너가 다시 보이게 할 수 있고, 그 뒤 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다. 감사 기록은 남습니다. 비용 기록과 PR 목록은 남습니다. 저장하면 다음 정리부터 적용됩니다.",
+    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다.",
   "setting.session_cleanup_after_days.zero": "삭제하지 않음",
   "setting.session_cleanup_after_days.refused":
-    "정리가 아무 세션도 알리거나 숨기지 않습니다.",
+    "안 쓰는 세션을 삭제하지 않습니다.",
   "setting.output_retention_days.name": "결과물 보존 기간",
   "setting.output_retention_days.hint":
     "기간이 지나면 버전째 삭제되어 내려받을 수 없습니다. 세션의 작업 파일과 Slack에 이미 올린 파일은 남습니다.",
@@ -451,12 +451,11 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_export_enabled.refused": "no copy of the audit log is made.",
   "setting.session_cleanup_after_days.name": "Delete unused sessions",
   "setting.session_cleanup_after_days.hint":
-    "Announced 7 days before it is hidden, and deleted unless shown again within 7 days.",
+    "Deletes sessions unused for this long. That can be cancelled within 7 days.",
   "setting.session_cleanup_after_days.detail":
-    "Sessions unused for this long are hidden. The Slack thread and the list of hidden conversations say so 7 days before. A workspace owner can show a hidden session again for 7 days; after that its conversation, saved copies and workspace files are deleted for good. Audit records stay. Cost records and the pull request list stay. A save applies from the next cleanup.",
+    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day.",
   "setting.session_cleanup_after_days.zero": "Not deleted",
-  "setting.session_cleanup_after_days.refused":
-    "the cleanup neither announces nor hides any session.",
+  "setting.session_cleanup_after_days.refused": "no unused session is deleted.",
   "setting.output_retention_days.name": "How long output files are kept",
   "setting.output_retention_days.hint":
     "After this long, every version is deleted and can no longer be downloaded. The session's working files and files already posted to Slack stay.",
@@ -570,35 +569,36 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
     "モデルやツールから何も返らない時間です。",
   "setting.turn_stall_after_sec.detail":
     "超えるとそのターンだけを失敗で終え、セッションは次の入力を受けます。人の回答を待つ間は数えません。保存すると次のターンから適用されます。",
-  "setting.turn_stall_after_sec.refused": "worker に新しいターンを渡しません。",
+  "setting.turn_stall_after_sec.refused":
+    "ワーカーに新しいターンを渡しません。",
   "setting.provider_max_retries.name": "モデルリクエストの再試行回数",
   "setting.provider_max_retries.hint":
     "失敗したモデルへの要求を送り直す回数です。",
   "setting.provider_max_retries.detail":
-    "0 なら送り直しません。保存すると、そのあとに起動する worker から適用されます。待機中の worker はすぐに止め、動いている worker はそのターンを終えてから止めます。",
+    "0 なら送り直しません。保存すると、そのあとに起動するワーカーから適用されます。待機中のワーカーはすぐに止め、動いているワーカーはそのターンを終えてから止めます。",
   "setting.provider_max_retries.refused":
-    "新しい worker を起動しません。すでに値を受けた worker はその値で動き続けます。",
+    "新しいワーカーを起動しません。すでに値を受けたワーカーはその値で動き続けます。",
   "setting.worker_idle_sec.name": "アイドルタイムアウト",
   "setting.worker_idle_sec.hint":
     "することがないセッションは、この時間が過ぎると枠を空けます。次のメッセージが来れば、保存した所から再開します。",
   "setting.worker_idle_sec.row": "することがないときに枠を空ける時間です。",
   "setting.worker_idle_sec.detail":
-    "待っている間、worker は枠を持ち続けます。保存すると次に起動する worker から適用され、起動中の worker は起動したときの値を使います。",
+    "待っている間、ワーカーは枠を持ち続けます。保存すると次に起動するワーカーから適用され、起動中のワーカーは起動したときの値を使います。",
   "setting.worker_idle_sec.refused":
-    "新しい worker を起動しません。起動中の worker は起動したときの値で動き続けます。",
+    "新しいワーカーを起動しません。起動中のワーカーは起動したときの値で動き続けます。",
   "setting.session_cost_limit_usd.name": "セッションあたりの最大コスト",
   "setting.session_cost_limit_usd.hint":
     "使い切ると、そのセッションにはそれ以上任せません。",
   "setting.session_cost_limit_usd.row":
     "使い切ると、そのセッションにはそれ以上任せません。",
   "setting.session_cost_limit_usd.detail":
-    "保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次に worker を受けるときに届きます。",
+    "保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次にワーカーを受けるときに届きます。",
   "setting.session_cost_limit_usd.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
   "setting.session_token_limit.name": "セッションあたりの最大トークン数",
   "setting.session_token_limit.hint": "制限がなければコストだけを見ます。",
   "setting.session_token_limit.detail":
-    "0 なら制限はありません。保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次に worker を受けるときに届きます。",
+    "0 なら制限はありません。保存すると 10 秒以内に適用されます。下げた値は動いているセッションの次のモデル呼び出しから止め、上げた値はそのセッションが次にワーカーを受けるときに届きます。",
   "setting.session_token_limit.zero": "制限なし",
   "setting.session_token_limit.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
@@ -621,15 +621,15 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.queue_owner_share_percent.detail":
     "これより多く使っている人やエージェントは、少なく使っている他の側が待っていると、ターンの終わりにすぐ枠を譲ります。保存すると 10 秒以内に適用されます。動いているターンは止めません。",
   "setting.queue_owner_share_percent.refused":
-    "新しい worker を起動せず、worker に新しいターンを渡しません。",
+    "新しいワーカーを起動せず、ワーカーに新しいターンを渡しません。",
   "setting.warm_seats.name": "予備の実行枠",
   "setting.warm_seats.hint":
-    "新しく来た人がすぐに始められるように、worker を先に起動しておきます。予備の枠で始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
+    "新しく来た人がすぐに始められるように、ワーカーを先に起動しておきます。予備の枠で始まったセッションが最初の保存の前に突然止まると、それまでのファイルは失われます。",
   "setting.warm_seats.row":
     "先に起動しておきます。最初の保存の前に突然止まると、それまでのファイルは失われます。",
   "setting.warm_seats.detail":
-    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しい worker で始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていない worker から止めます。",
-  "setting.warm_seats.refused": "worker を先に起動しません。",
+    "実行枠とは別に数え、使っていない間もサーバーの CPU とメモリを使います。Docker を使うセッションは、これまでどおり新しいワーカーで始まります。Kubernetes のインストールでだけ使います。保存すると 10 秒以内に適用されます。数を減らすと、まだセッションを受け取っていないワーカーから止めます。",
+  "setting.warm_seats.refused": "ワーカーを先に起動しません。",
   "setting.turn_yield_enabled.name": "長い作業の枠の譲渡",
   "setting.turn_yield_enabled.hint":
     "短い作業が待っていると、長い作業は一時停止して後で再開します。",
@@ -663,17 +663,17 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.workspace_enforce.hint":
     "作業スペースが容量を超えたとき、記録だけ残す、作業を止める、容量を測らない、から選びます。",
   "setting.workspace_enforce.detail":
-    "記録のみ: 超えたことをログに残し、作業は続けます。作業を止める: 超えたターンを止めます。測らない: 容量を見ません。保存すると、そのあとにセッションを受ける worker から適用されます。",
+    "記録のみ: 超えたことをログに残し、作業は続けます。作業を止める: 超えたターンを止めます。測らない: 容量を見ません。保存すると、そのあとにセッションを受けるワーカーから適用されます。",
   "setting.workspace_enforce.option.warn": "記録のみ",
   "setting.workspace_enforce.option.fail": "作業を止める",
   "setting.workspace_enforce.option.off": "測らない",
   "setting.workspace_enforce.refused":
-    "worker がセッションを受けないため、セッションが始まりません。",
+    "ワーカーがセッションを受けないため、セッションが始まりません。",
   "setting.checkpoint_workspace_limit_bytes.name": "保存データの最大サイズ",
   "setting.checkpoint_workspace_limit_bytes.hint":
     "途中保存のサイズです。超えるとスレッドに知らせます。",
   "setting.checkpoint_workspace_limit_bytes.detail":
-    "コミットしたものとしていないファイルを合わせて数えます。.gitignore で外したファイルは保存しません。超えるとそのセッションは待機中でも枠を手放しません。大きなファイルを削除するか作業スペースの外へ移すと解消します。保存すると、セッションが次に worker を受けるときに適用されます。",
+    "コミットしたものとしていないファイルを合わせて数えます。.gitignore で外したファイルは保存しません。超えるとそのセッションは待機中でも枠を手放しません。大きなファイルを削除するか作業スペースの外へ移すと解消します。保存すると、セッションが次にワーカーを受けるときに適用されます。",
   "setting.checkpoint_workspace_limit_bytes.refused":
     "セッションを新しく起動したり再開したりしません。",
   "setting.storage_limit_bytes.name": "メッセージの保存容量",
@@ -706,14 +706,14 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_export_enabled.detail":
     "保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
   "setting.audit_export_enabled.refused": "監査記録のコピーを作りません。",
-  "setting.session_cleanup_after_days.name": "未使用セッションの削除",
+  "setting.session_cleanup_after_days.name": "使っていないセッションの削除",
   "setting.session_cleanup_after_days.hint":
-    "7日前に知らせてから非表示にし、7日以内に再表示しなければ削除します。",
+    "この期間使われていないセッションを削除します。7日以内なら取り消せます。",
   "setting.session_cleanup_after_days.detail":
-    "この期間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。非表示のセッションは7日間ワークスペースオーナーが再表示でき、その後は会話の記録、保存データ、作業スペースのファイルを完全に削除します。監査記録は残ります。コストの記録と PR の一覧は残ります。保存すると次の整理から適用されます。",
+    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。",
   "setting.session_cleanup_after_days.zero": "削除しない",
   "setting.session_cleanup_after_days.refused":
-    "整理はどのセッションもお知らせせず、非表示にもしません。",
+    "使っていないセッションを削除しません。",
   "setting.output_retention_days.name": "成果物の保存期間",
   "setting.output_retention_days.hint":
     "期間が過ぎるとすべてのバージョンが削除され、ダウンロードできなくなります。セッションの作業ファイルと、Slack に投稿済みのファイルは残ります。",

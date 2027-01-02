@@ -136,6 +136,8 @@ type Hooks = {
   mcp?: AuditEvent["mcp"];
   /** Every row's actor agent. */
   agentId?: string;
+  /** The first row's principal kind alone, as it is stored. */
+  firstPrincipalKind?: string;
   /** Given to every row: the reads it stands for. */
   counted?: AuditEvent["counted"];
   /** Given to every row: the reason its request was made with. */
@@ -161,7 +163,14 @@ function readerWith(hooks: Hooks): AuditLogReader & {
     const one = row(i);
     return {
       ...one,
-      actor: { ...one.actor, agent_id: hooks.agentId ?? null },
+      actor: {
+        ...one.actor,
+        agent_id: hooks.agentId ?? null,
+        ...(i === 0 &&
+          hooks.firstPrincipalKind !== undefined && {
+            principal_kind: hooks.firstPrincipalKind,
+          }),
+      } as AuditEvent["actor"],
       mcp: hooks.mcp ?? null,
       ...(hooks.counted && { counted: hooks.counted }),
       // One name on both, so a read that masks it must mask it twice.
@@ -349,6 +358,25 @@ const granting = createAuthorizationPolicy({
     ],
   },
 });
+
+for (const stored of ["service_account", ""]) {
+  test(`a row whose principal kind is ${JSON.stringify(stored)} is listed and exported as it is stored, among the others`, async () => {
+    const { app } = appWith({ rows: 2, firstPrincipalKind: stored });
+    const owner = signIn("owner");
+    const listed = await get(app, owner);
+    expect(listed.status).toBe(200);
+    const { items } = (await listed.json()) as { items: AuditEvent[] };
+    expect(items.map((item) => String(item.actor.principal_kind))).toEqual([
+      stored,
+      "user",
+    ]);
+    const exported = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
+    expect(exported.status).toBe(200);
+    expect(JSON.stringify(await lines(exported))).toContain(
+      `"principal_kind":${JSON.stringify(stored)}`,
+    );
+  });
+}
 
 test("a target has its name, and one with none to give answers null", async () => {
   const targets = async (names: Record<string, string>) => {

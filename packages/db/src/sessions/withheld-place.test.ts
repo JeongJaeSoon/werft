@@ -6,7 +6,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
-  createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
 } from "../index.ts";
@@ -84,20 +83,12 @@ test.each([
       const listed = items.find((item) => item.id === id);
       const turns = await reader.listTurns(owner, sid, { limit: 9 }, readBy);
       const turn = await reader.getTurn(owner, sid, "1", readBy);
-      const cleaned = await createPostgresSessionCleanupAdmin(db).list({
-        workspaceId: world.workspaceId,
-        viewer,
-        list: "notified",
-        cursor: undefined,
-        limit: 9,
-      });
       return {
         links: [
           detail?.slack_permalink,
           listed?.slack_permalink,
           turns?.items[0]?.slack_permalink,
           turn?.slack_permalink,
-          cleaned.items.find((row) => row.sessionId === id)?.slackPermalink,
         ],
         channels: [
           detail?.slackPlace,
@@ -112,7 +103,7 @@ test.each([
     const link = told ? LINK : null;
     expect(await links(sessionId)).toEqual({
       // The list has no session of a channel they do not see.
-      links: [link, told ? LINK : undefined, link, link, link],
+      links: [link, told ? LINK : undefined, link, link],
       channels: Array(4).fill(told ? HIDING_CHANNEL : null),
       parent: told ? conversationId : null,
       carries: told,
@@ -142,7 +133,7 @@ test.each([
     });
     expect(change).toEqual({ outcome: "unchanged", share });
     expect(await links(bare)).toEqual({
-      links: Array(5).fill(LINK),
+      links: Array(4).fill(LINK),
       channels: Array(4).fill(HIDING_CHANNEL),
       parent: null,
       carries: true,

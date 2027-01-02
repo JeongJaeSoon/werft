@@ -128,6 +128,7 @@ function writes() {
       runtimeKinds: installedRuntimeKinds,
     }),
     drafts: schema.createPostgresWebTaskDrafts(db, w.secretKey),
+    useAgain: (thread) => schema.releaseUnusedOfTopic(db, thread),
     moves: {
       move: async () => {
         throw new Error("nothing is moved here");

@@ -91,10 +91,10 @@ Start the API if both commands print the same count. If an installation has [mov
 
 Run this once after you restore the database and before you start the services. The days start over in a database put back from a snapshot or a point in time too.
 
-- [Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) starts over from the notice. The sessions it had hidden show again.
-- As in a restore from a backup file, every scheduled conversation deletion is called off, and each conversation goes back to how it was before someone pressed delete. The primary owner is told.
+- Every conversation and session going to be deleted counts its `7` days from that day. The primary owner is told.
+- It is the same as in a restore from a backup file. A deletion cancelled after the backup shows as scheduled again, so cancel it again under **Hidden conversations**.
 
-`--dry-run` only shows what would start over and how many. Check it, then run the command without it. You can run it twice, but deletions scheduled in between are called off too.
+`--dry-run` only shows what would start over and how many. Check it, then run the command without it. You can run it twice. Each run starts the `7` days over.
 
 ```bash
 # Count first, then run it again without --dry-run
@@ -114,7 +114,7 @@ kubectl -n werft logs job/restart-cleanup-days
 kubectl -n werft delete job restart-cleanup-days
 ```
 
-`sessions_told` counts the sessions the cleanup had told, `sessions_hidden` the ones it had hidden, and `booked_deletions` the scheduled conversation deletions. If the exit code is not `0`, fix the error before you start the services.
+`unused_sessions` counts the sessions going to be deleted for not being used, and `booked_deletions` the conversations going to be deleted. If the exit code is not `0`, fix the error before you start the services.
 
 <a id="감사-기록의-사본" />
 

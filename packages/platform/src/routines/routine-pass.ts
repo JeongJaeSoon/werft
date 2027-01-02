@@ -469,7 +469,8 @@ export type RoutinePassDeps = {
   ): Promise<void>;
   /**
    * One line where the routine's runs go, of a run the agent's budget did not
-   * take: once until a run finds room in the budget again.
+   * take: for routines that run again, one for all of them there until one
+   * finds room in the budget. Nothing when a session's own limit ended it.
    */
   budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
@@ -605,13 +606,11 @@ export async function runRoutinePass(
     );
     await deps.pausedMissed(routine, run, cause);
   };
-  // A task's turn the budget stopped is told of in that turn's thread.
   const tellBudgetShort = async (
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ) => {
     if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
-    if (run.sessionId !== null && routine.kind === "task") return;
     try {
       await deps.budgetShort(routine, run);
     } catch (error) {

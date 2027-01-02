@@ -88,7 +88,6 @@ import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
-import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
 import { watchedWaitsKo } from "./watched-waits.ts";
@@ -396,6 +395,7 @@ export const slackKo = {
   "slack.channelId": "채널 ID: {id}",
   "slack.privateChannel": "비공개 채널",
   "slack.archivedChannel": "#{name} (보관됨)",
+  "slack.archivedPrivateChannel": "비공개 채널 (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
   "slack.public": "공개",
@@ -555,7 +555,6 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
-  ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...allowRulesKo,

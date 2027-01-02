@@ -27,7 +27,7 @@ import {
   NativeSelectOption,
   Text,
 } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { useRole } from "../auth/guard.tsx";
 import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import { ModelId } from "../components/model-id.tsx";
@@ -73,6 +73,56 @@ type SentBilling = {
   readonly rates?: SentRates;
   readonly expected_model_billing: SeenBilling;
 };
+
+/** One charge, with the other names a connection's list calls its model by. */
+export type ChargedModel = SettingsModelBilling & {
+  readonly names: readonly SettingsModelBilling[];
+};
+
+/**
+ * What a connection charges: one entry for each model its list calls, by the
+ * name it is charged under, whatever the list calls it.
+ */
+export function chargedModels(
+  entries: readonly SettingsModelBilling[],
+): ChargedModel[] {
+  const charged = new Map<string, ChargedModel>();
+  for (const entry of entries) {
+    const model = entry.called_model ?? entry.model;
+    const before = charged.get(model);
+    const names = [
+      ...(before?.names ?? []),
+      ...(model === entry.model ? [] : [entry]),
+    ];
+    charged.set(model, { ...(before ?? entry), model, names });
+  }
+  return [...charged.values()];
+}
+
+/** Under a name in the list: the model it calls, and a charge of its own that sets nothing. */
+export function CalledModel({
+  entry,
+}: {
+  readonly entry: SettingsModelBilling;
+}) {
+  const { t } = useI18n();
+  if (entry.called_model === undefined) return null;
+  return (
+    <>
+      <Text as="p" variant="meta" className="wrap-anywhere">
+        {t("settings.billing.calls", { model: entry.called_model })}
+      </Text>
+      {entry.unused === undefined ? null : (
+        <Text as="p" variant="meta" className="wrap-anywhere">
+          {t("settings.billing.unused", {
+            name: entry.model,
+            model: entry.called_model,
+          })}
+        </Text>
+      )}
+    </>
+  );
+}
 
 /** What a change of the entry says it was made on. */
 export const seenBilling = ({
@@ -188,8 +238,8 @@ export function ratesToSend(
 }
 
 /**
- * Each listed model's charge on one connection. Only what changed is sent,
- * one model per request, in the list's order.
+ * The charge of each model one connection's list calls. Only what changed is
+ * sent, one model per request, in the list's order.
  */
 export function ModelBillingDialog({
   item,
@@ -214,7 +264,9 @@ export function ModelBillingDialog({
     Readonly<Record<string, RateErrors>>
   >({});
   // The charges the dialog was opened on; the list may be read again meanwhile.
-  const [entries, setEntries] = useState(item?.model_billing ?? []);
+  const [entries, setEntries] = useState(() =>
+    chargedModels(item?.model_billing ?? []),
+  );
   const [conflict, setConflict] = useState(false);
   const [readAgain, setReadAgain] = useState(false);
   // First rates typed for a model ask for it to be charged by them; one that
@@ -236,7 +288,9 @@ export function ModelBillingDialog({
       ...settingsConnectionsQuery(client),
       staleTime: 0,
     });
-    return items.find((one) => one.id === id)?.model_billing ?? [];
+    return chargedModels(
+      items.find((one) => one.id === id)?.model_billing ?? [],
+    );
   };
   const save = useSettingsWrite(
     "connection",
@@ -433,7 +487,7 @@ function ModelBillingField({
   onChange,
   onRate,
 }: {
-  readonly entry: SettingsModelBilling;
+  readonly entry: ChargedModel;
   /** The entry was read again under the change begun on another. */
   readonly savedNow: boolean;
   readonly value: Billing;
@@ -484,6 +538,21 @@ function ModelBillingField({
             )}
           </span>
         </FieldDescription>
+        {entry.names.map(({ model, unused }) => (
+          <Fragment key={model}>
+            <FieldDescription>
+              {t("settings.billing.calledAs", { name: model })}
+            </FieldDescription>
+            {unused === undefined ? null : (
+              <FieldDescription>
+                {t("settings.billing.unused", {
+                  name: model,
+                  model: entry.model,
+                })}
+              </FieldDescription>
+            )}
+          </Fragment>
+        ))}
       </Field>
       {savedNow ? <BillingNow entry={entry} /> : null}
       {rateable(entry) ? (
