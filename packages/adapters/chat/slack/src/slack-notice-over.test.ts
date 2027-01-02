@@ -6,6 +6,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   SLACK_STANDING_NAMES,
   type SlackStandingName,
+  slackNoticeSaid,
   slackNoticeShown,
   slackNoticeUntil,
   slackWerftWord,
@@ -15,8 +16,10 @@ import {
   STANDING_RULES,
   type StandingFact,
   type SurfaceCardClaim,
+  type SurfaceCardSettleStore,
   type SurfaceCardStanding,
 } from "@werft-ai/platform";
+import { settleSlackCards } from "./slack-card-settle.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
 const NAMES = SLACK_STANDING_NAMES;
@@ -216,6 +219,43 @@ test("the first fact that holds says how it ended, whatever else does", () => {
     noticeStandingOf("ownershipLost", holds("gone_on", "session_over")),
   ).toBe("over");
   expect(noticeStandingOf("mentionLate", holds("thread_muted"))).toBe("muted");
+});
+
+test("one that now says how it ended leads to its session again", async () => {
+  const sessionId = crypto.randomUUID();
+  const claim = claimOf("mentionLate", {
+    sessionId,
+    rendered: "said:returnsBudget",
+  });
+  const due = [
+    {
+      ...claim,
+      body: slackNoticeSaid("en", { message: "returnsGaveUp" }),
+    },
+  ];
+  const edits: string[] = [];
+  await settleSlackCards({
+    store: {
+      expireInflight: async () => 0,
+      markDue: async () => 0,
+      claim: async () => due.splice(0),
+      standing: async () => ({ standing: "up" }),
+      beginSend: async () => new Date(),
+      finish: async () => true,
+    } as unknown as SurfaceCardSettleStore,
+    slack: {
+      updateMessage: async (_token, edit) => {
+        edits.push(JSON.stringify(edit));
+      },
+    },
+    botToken: async () => crypto.randomUUID(),
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: "https://werft.example",
+    batchSize: 1,
+    deadline: Date.now() + 1000,
+  });
+  expect(edits).toHaveLength(1);
+  expect(edits[0]).toContain(`https://werft.example/sessions/${sessionId}`);
 });
 
 // The restart list's [Set again] changes one line of a list that stays: it is

@@ -502,9 +502,9 @@ export function createHandoffPass(deps: {
         return;
       }
       await store.giveUpReturns(
-        back,
+        { ...due, back },
         "giver_stopped",
-        readers === "unknown" ? due.sessionId : undefined,
+        readers === "unknown",
       );
       logger.warn("Handoff returns given up", fields);
       return;
@@ -538,7 +538,7 @@ export function createHandoffPass(deps: {
         return;
       }
       await store.giveUpReturns(
-        back,
+        { ...due, back },
         refused === "asker_gone" ? refused : "giver_stopped",
       );
       logger.warn("Handoff returns given up", fields);

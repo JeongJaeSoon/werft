@@ -264,13 +264,16 @@ export interface HandoffStore {
   readersOf(sessionId: SessionId): Promise<HandingTurn["readers"]>;
   /**
    * The giver will not take these: an end counts as told, and work that
-   * waits for its word ends with `reason`. The thread of `unconfirmed`, the
-   * giver's session, hears once that who reads there was never confirmed.
+   * waits for its word ends with `reason`. The giver's thread hears once that
+   * who reads there was never confirmed, when that is why; else, where it was
+   * told that they wait for the budget, that they will not come.
    */
   giveUpReturns(
-    back: readonly HandoffReturnRef[],
+    returns: Pick<HandoffReturns, "sessionId" | "turnSequence"> & {
+      back: readonly HandoffReturnRef[];
+    },
     reason: HandoffEndReason,
-    unconfirmed?: SessionId,
+    unconfirmed?: boolean,
   ): Promise<void>;
   /** The giver's thread hears, once for its turn, that they wait for its budget. */
   tellReturnsWaitForBudget(

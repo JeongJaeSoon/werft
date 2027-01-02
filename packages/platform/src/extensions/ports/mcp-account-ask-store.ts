@@ -11,7 +11,10 @@ import type {
  */
 export const MCP_ACCOUNT_ASK_OPEN_FOR_MS = 24 * 60 * 60 * 1000;
 
-/** A question as a press of one of its buttons is judged against it. */
+/** Why work its person allowed did not begin: for good, or for now. */
+export type OwnWorkNotStarted = "refused" | "failed";
+
+/** A question as a pressof one of its buttons is judged against it. */
 export type McpAccountAskForPress = {
   workspaceId: WorkspaceId;
   agentId: AgentId;

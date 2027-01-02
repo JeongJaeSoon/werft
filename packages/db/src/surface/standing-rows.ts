@@ -30,6 +30,7 @@ import {
   proposalStateOfTurn,
 } from "../conversations/index.ts";
 import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
+import { UNTOLD } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   addressSettled,
@@ -326,6 +327,13 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
       AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'deleted')`,
     // The line's own reader keeps it as its work stands (handoff-lines.ts).
     handed_work_over: sql`false`,
+    // Its key ends in the turn: a session's by its number, a thread's by its id.
+    returns_told: sql`NOT EXISTS (
+    SELECT 1 FROM agent_handoffs u
+    WHERE (u.giver_turn_id = ${idAtEnd(row)}
+      OR (u.giver_session_id = ${row}.session_id
+        AND u.giver_turn_sequence = ${numberOf(row)}))
+      AND ${UNTOLD})`,
     address_settled: addressSettled({
       agent: expression(sql`${row}.agent_id`),
       host: expression(sql`(${row}.body #>> '{address_ask,host}')`),

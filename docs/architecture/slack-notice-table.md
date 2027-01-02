@@ -418,7 +418,8 @@
 | `hideInConsole` | `command.hide` | 한 사람의 답 | 한 사람 | 내려감 | 대화 숨기기는 콘솔의 대화 메뉴에서 합니다. 다른 대화를 숨기거나 삭제하려면 워크스페이스 오너에게 이 스레드의 링크를 보내 주세요(Slack의 글은 남습니다). |
 | `taskChannelShared` | `thread.shared` | 한 사람의 답 | 한 사람 | 내려감 | 이 채널에 다른 조직이 들어오거나 초대되어 이 작업은 웹에서 이어 갑니다. 여기서 새로 시작하려면 저를 다시 멘션해 주세요. |
 | `replyUndelivered` | `thread.undelivered` | 할 일 | 모두 | 결과로 바뀜 | {people} 작업이 10분 넘게 열리지 않아 메시지를 전달하지 못했습니다. 다시 보내 주세요. |
-| `returnsBudget` | `thread.returns_held` | 결과 | 모두 | 남음 | 예산이 모자라 맡긴 일의 답을 아직 전하지 못했습니다. 예산이 풀리면 여기에 전하겠습니다. |
+| `returnsBudget` | `thread.returns_held` | 결과 | 모두 | 결과로 바뀜 | 예산이 모자라 맡긴 일의 답을 아직 전하지 못했습니다. 예산이 풀리면 여기에 전하겠습니다. |
+| `returnsGaveUp` | `thread.returns_given_up` | 결과 | 모두 | 남음 | 맡긴 일의 답을 전하지 못했습니다.<br>[웹에서 볼 수 있습니다]. |
 | `returnsUnconfirmed` | `thread.returns_unconfirmed` | 결과 | 모두 | 남음 | 채널을 다른 조직과 함께 쓰는지 확인하지 못해 맡긴 일의 결과를 올리지 못했습니다. 새 스레드에서 이어 가 주세요. |
 | `handoff.under_way` | `handoff.opened` | 첫 줄 | 모두 | 결과로 바뀜 | `handed`: {agents}에게 일을 맡겼습니다.<br>`receiver`: {agents}의 답을 기다리고 있습니다.<br>`giver`: {agents}의 답을 기다리고 있습니다.<br>`asker`: {person} 님의 답을 기다리고 있습니다.<br>`approval`: {agents}에게 맡긴 일이 사람의 답을 기다리고 있습니다.<br>`asked`: {agents}에게 맡긴 일에 질문이 돌아왔습니다.<br>`unconfirmed`: {agents}에게 맡긴 일이 끝났는지 확인하고 있습니다. |
 | `handoff.done` | `handoff.opened` | 첫 줄 | 모두 | 결과로 바뀜 | `done`: {agents}에게 맡긴 일이 끝났습니다.<br>`partly`: {agents}에게 맡긴 일이 끝났고, {count}개는 하지 못했습니다. |

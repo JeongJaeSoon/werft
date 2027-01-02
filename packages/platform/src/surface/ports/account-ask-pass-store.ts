@@ -4,12 +4,13 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../../conversations/index.ts";
+import type { OwnWorkNotStarted } from "../../extensions/ports/mcp-account-ask-store.ts";
 import type { SurfaceConversationScope } from "../../ports/surface-outbox-store.ts";
 import type {
   AnswerMembership,
   ChannelMemberQuestion,
 } from "./channel-member-checkable.ts";
-import type { OwnWorkNotStarted, OwnWorkTold } from "./own-work-stand.ts";
+import type { OwnWorkTold } from "./own-work-stand.ts";
 
 /**
  * How many open questions one pass asks again whether they may still be

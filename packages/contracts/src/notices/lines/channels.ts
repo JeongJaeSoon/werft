@@ -246,6 +246,7 @@ export const CHANNEL_LINES = {
     on: "thread.returns_held",
     sign: "not_done",
     to: "thread",
+    until: "returns_told",
     emptied: "gone",
     says: {
       returnsBudget: {
@@ -258,6 +259,28 @@ export const CHANNEL_LINES = {
           "예산이 풀리면 여기에 전하겠습니다.",
           "I'll post it here once the budget has room.",
           "予算が使えるようになったら、ここでお伝えします。",
+        ),
+      },
+    },
+  }),
+  // In the place of the line that said they wait for the budget.
+  returnsGaveUp: result({
+    on: "thread.returns_given_up",
+    sign: "not_passed_on",
+    to: "thread",
+    emptied: "gone",
+    says: {
+      returnsGaveUp: {
+        reason: say(
+          "맡긴 일의 답을 전하지 못했습니다.",
+          "The answer to the handed-off work couldn't be passed on.",
+          "任せた作業の回答を伝えられませんでした。",
+        ),
+        next: "none",
+        link: say(
+          "[웹에서 볼 수 있습니다].",
+          "[See it on the web].",
+          "[Webで確認できます]。",
         ),
       },
     },

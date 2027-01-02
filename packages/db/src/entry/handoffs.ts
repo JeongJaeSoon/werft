@@ -39,6 +39,7 @@ export const createPostgresHandoffStore = (
     answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
     tellBudget: returnsBudgetNotices.tellSession,
+    tellGaveUp: returnsBudgetNotices.gaveUpSession,
     conversationTurnRuns,
     onError,
     onUnread,
@@ -51,6 +52,7 @@ export const createPostgresTopicHandoffWakes = (db: Database) =>
     answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
     tellBudget: returnsBudgetNotices.tellTopic,
+    tellGaveUp: returnsBudgetNotices.gaveUpTopic,
   });
 
 /** The work a session was handed and handed on, a deleted source's title withheld. */

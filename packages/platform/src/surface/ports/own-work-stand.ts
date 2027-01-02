@@ -62,6 +62,3 @@ export const ownWorkShown = (stands: readonly OwnWorkStand[]): OwnWorkShown =>
   OWN_WORK_SHOWN[
     OWN_WORK_STANDS.find((stand) => stands.includes(stand)) ?? "not_started"
   ];
-
-/** Why work its person allowed did not begin: for good, or for now. */
-export type OwnWorkNotStarted = "refused" | "failed";

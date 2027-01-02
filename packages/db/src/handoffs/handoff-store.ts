@@ -91,6 +91,8 @@ export type HandoffStoreParts = HandoffEndParts & {
     tx: Database,
     returns: Pick<HandoffReturns, "sessionId" | "turnSequence">,
   ): Promise<unknown>;
+  /** Has what `tellBudget` said tell that it will not be brought after all. */
+  tellGaveUp: HandoffStoreParts["tellBudget"];
   /**
    * Holds a conversation's turn, so that a stop of it comes before or after:
    * whether it runs still, and no emergency stop holds.
@@ -485,12 +487,14 @@ export function createPostgresHandoffStore(
 
     readersOf: (sessionId) => readersOf(db, parts.placeOf, sessionId),
 
-    async giveUpReturns(back, reason, unconfirmed) {
+    async giveUpReturns(returns, reason, unconfirmed = false) {
       // Told first: a replica that dies between the two tells it once still.
-      if (unconfirmed !== undefined) {
-        await db.transaction((tx) => parts.tellUnconfirmed(tx, unconfirmed));
-      }
-      for (const ref of back) {
+      await db.transaction((tx) =>
+        unconfirmed
+          ? parts.tellUnconfirmed(tx, returns.sessionId)
+          : parts.tellGaveUp(tx, returns),
+      );
+      for (const ref of returns.back) {
         await db.transaction((tx) => giveUpReturn(tx, ref, reason));
       }
     },

@@ -106,6 +106,7 @@ export type Until =
   | "docker_settled"
   | "cleanup_over"
   | "handed_work_over"
+  | "returns_told"
   | "wrapped_up"
   | "retry_goes_on"
   /** A card, drawn again from its own row and by no rule. */

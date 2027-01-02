@@ -19,6 +19,7 @@ export {
   type AnswersNotForAll,
   anyToldOfChannels,
   giveUpReturn,
+  UNTOLD,
   untoldAnswers,
   untoldReturns,
   writtenIn,

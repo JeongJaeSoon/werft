@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   reminderHeldText,
+  slackLineLink,
   slackMessageUrl,
   waitNoticeSaid,
 } from "@werft-ai/contracts";
@@ -350,8 +351,18 @@ async function drawChoice(
   }
   if (claim.kind !== "input_notice" && claim.body.tells !== undefined) {
     const standing = await store.standing(claim);
-    const again = { ...row, body: withNoticeOrigin(row.body, consoleOrigin) };
-    return slackNoticeNow(again, claim.body.tells, standing);
+    const { tells } = claim.body;
+    const body = withNoticeOrigin(row.body, consoleOrigin);
+    // As it was sent: a last line that leads to its session still does.
+    const link =
+      claim.sessionId !== null && slackLineLink(tells) !== null
+        ? sessionUrl(consoleOrigin, claim.sessionId)
+        : undefined;
+    const again = {
+      ...row,
+      body: { ...(link !== undefined && { link_url: link }), ...body },
+    };
+    return slackNoticeNow(again, tells, standing);
   }
   if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;

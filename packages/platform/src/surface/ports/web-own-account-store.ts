@@ -1,6 +1,7 @@
 import type { WebSessionId } from "@werft-ai/contracts";
+import type { OwnWorkNotStarted } from "../../extensions/ports/mcp-account-ask-store.ts";
 import type { AccountAskStanding } from "./account-ask-pass-store.ts";
-import type { OwnWorkNotStarted, OwnWorkStand } from "./own-work-stand.ts";
+import type { OwnWorkStand } from "./own-work-stand.ts";
 
 /**
  * A turn asked on the web, in a session others read too, that ended saying it

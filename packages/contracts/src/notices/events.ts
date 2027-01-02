@@ -218,6 +218,7 @@ export const NOTICE_EVENTS = {
   "thread.undelivered": { into: ["session", "idle"] },
   "thread.returns_held": { into: ["turn", "failed"] },
   "thread.returns_unconfirmed": { into: ["turn", "failed"] },
+  "thread.returns_given_up": { into: ["turn", "failed"] },
   "call.routed": { into: ["thread", "moved"] },
   "work.proposed": { into: ["thread", "opened"] },
   "work.started": { into: ["thread", "opened"] },

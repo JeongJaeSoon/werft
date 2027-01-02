@@ -81,6 +81,8 @@ export type StandingFact =
   | "cleanup_over"
   /** The work its line links is not under way any more. */
   | "handed_work_over"
+  /** Nothing its turn handed on waits to be passed back any more. */
+  | "returns_told"
   /** Its address was asked for since, or is allowed or blocked by now. */
   | "address_settled"
   /** Who it is shown to was disabled or unlinked, or may not sign in now. */
@@ -204,6 +206,7 @@ export const STANDING_RULES: Readonly<Record<SlackStandingRule, Rule>> = {
   docker_settled: [["docker_settled", "over"]],
   cleanup_over: [["cleanup_over", "over"]],
   handed_work_over: [["handed_work_over", "over"]],
+  returns_told: [["returns_told", "over"]],
   wrapped_up: [["wrapped_up", "over"]],
   retry_goes_on: [
     ...SESSION,
