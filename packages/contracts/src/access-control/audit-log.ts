@@ -129,6 +129,10 @@ export const auditEventSchema = z
       .strict()
       .optional()
       .meta({ description: "Only on a `rename_workspace` receipt." }),
+    connection_layer: z.enum(["workspace", "agent", "user"]).optional().meta({
+      description:
+        "Only on a `connect_workspace_mcp_server` or `disconnect_workspace_mcp_server` receipt: whether the connection is the workspace's, an agent's or a person's own (`user`). Which server a person connected is not told. Absent from a server older than the field.",
+    }),
     token_revocation: z
       .object({ server: z.string().nullable(), outcome: z.string() })
       .strict()

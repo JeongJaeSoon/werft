@@ -172,7 +172,6 @@ describe("감사 기록의 표", () => {
       session.slice(0, 8),
       "session.audit_read",
       "call_mcp",
-      "linear",
       "create_issue",
       "req-0123",
     ])
@@ -185,6 +184,42 @@ describe("감사 기록의 표", () => {
       grid.querySelector("[data-slot=table-summary]")?.textContent,
     ).toEndWith("Owner · 결제 웹훅 고치기");
   });
+
+  test("원격 MCP 호출의 둘째 줄에는 어느 서비스였는지 나온다", async () => {
+    const grid = await show([
+      receipt({
+        action: "call_mcp",
+        target: { kind: "session", id: crypto.randomUUID(), name: "주간 보고" },
+        mcp: { server: "linear", tool: "create_issue" },
+      }),
+    ]);
+    expect(lines(grid)[0]?.[2]).toBe("원격 MCP 호출linear");
+    expect(
+      grid.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toEndWith("linear · 주간 보고");
+  });
+
+  test.each([
+    ["connect", "workspace", "워크스페이스 MCP 서버 연결"],
+    ["connect", "agent", "에이전트의 MCP 서버 연결"],
+    ["connect", "user", "개인 MCP 서버 연결"],
+    ["disconnect", "workspace", "워크스페이스 MCP 서버 연결 끊기"],
+    ["disconnect", "agent", "에이전트의 MCP 서버 연결 끊기"],
+    ["disconnect", "user", "개인 MCP 서버 연결 끊기"],
+    // A server from before the field.
+    ["disconnect", undefined, "워크스페이스 MCP 서버 연결 끊기"],
+  ] as const)(
+    "%s, 누구의 연결인지(%s)가 이름에 있다",
+    async (did, layer, said) => {
+      const grid = await show([
+        receipt({
+          action: `${did}_workspace_mcp_server`,
+          ...(layer && { connection_layer: layer }),
+        }),
+      ]);
+      expect(lines(grid)[0]?.[2]).toBe(said);
+    },
+  );
 
   test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {
     const person = { ...agentActor, user_id: MEMBER_ID };

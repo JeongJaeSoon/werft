@@ -176,6 +176,17 @@ function ActorFace({
   );
 }
 
+const CONNECTION_ACTION = {
+  agent: {
+    on: "auditLog.action.connectAgent",
+    off: "auditLog.action.disconnectAgent",
+  },
+  user: {
+    on: "auditLog.action.connectOwn",
+    off: "auditLog.action.disconnectOwn",
+  },
+} as const;
+
 /** What was asked, in words; an action this build has none for reads as sent. */
 function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
   const { action } = row;
@@ -185,6 +196,15 @@ function actionLabel(t: Translate, locale: Locale, row: AuditEvent): string {
       action === "remove_egress_destination"
         ? "auditLog.action.removeBlock"
         : "auditLog.action.addBlock",
+    );
+  }
+  // The same two operations connect the workspace's server, which they name.
+  const layer = row.connection_layer;
+  if (layer === "agent" || layer === "user") {
+    return t(
+      CONNECTION_ACTION[layer][
+        action === "connect_workspace_mcp_server" ? "on" : "off"
+      ],
     );
   }
   if (row.kind === "receipt") {
@@ -224,6 +244,7 @@ function causeLabel(t: Translate, { action, cause }: AuditEvent) {
 
 /** What a line of the list says under the action. */
 const notesOf = (t: Translate, row: AuditEvent): string[] => [
+  ...(row.mcp ? [row.mcp.server] : []),
   ...(row.cause ? [causeName(t, row.cause)] : []),
   ...(row.recheck_of ? [t("auditLog.recheck")] : []),
 ];

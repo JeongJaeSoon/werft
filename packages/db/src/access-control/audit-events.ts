@@ -505,6 +505,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN jsonb_build_object(
                     'before', ${receipts.result} ->> 'name_before',
                     'after', ${receipts.result} ->> 'name_after') END`,
+                // The receipt names whose it was, but for the workspace's.
+                connectionLayer: sql<AuditEvent["connection_layer"] | null>`CASE
+                  WHEN ${receipts.operation} IN
+                    ('connect_workspace_mcp_server', 'disconnect_workspace_mcp_server')
+                  THEN coalesce(
+                    substring(${receipts.result} ->> 'subject' from '^(agent|user):'),
+                    'workspace') END`,
                 // A person's connection is theirs alone: no server for one, nor
                 // for one that does not say whose it was.
                 tokenRevocation: sql<AuditEvent["token_revocation"] | null>`CASE
@@ -599,6 +606,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             ...(row.egressBlock && { egress_block: true as const }),
             ...(row.package && { package: row.package }),
             ...(row.renamed && { renamed: row.renamed }),
+            ...(row.connectionLayer && {
+              connection_layer: row.connectionLayer,
+            }),
             ...(row.tokenRevocation && {
               token_revocation: row.tokenRevocation,
             }),
