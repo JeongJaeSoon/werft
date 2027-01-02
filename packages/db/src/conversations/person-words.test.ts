@@ -397,7 +397,11 @@ describe("work another agent handed on", () => {
       ["as a table", 4],
       ["and later", 9],
     ]);
-    await handed(second, bySession(first), [["request", at(2)]]);
+    // What the second was told once it had handed the work on is not of it.
+    await handed(second, bySession(first), [
+      ["request", at(2)],
+      ["answer", at(8)],
+    ]);
     await handed(world.sessionId, bySession(second), [["request", at(6)]]);
     expect(await words()).toEqual(["as a table", "in the folder Sales"]);
   });

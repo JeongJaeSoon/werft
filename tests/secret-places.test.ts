@@ -199,6 +199,14 @@ const PLACES: Readonly<Record<string, Place>> = {
     0,
     "a queued turn's text, for whoever may see it",
   ),
+  "packages/db/src/conversations/handoff-turns.ts": at(
+    0,
+    "a running turn's ask, kept with the work it hands on",
+  ),
+  "apps/control-host/src/wiring/handoffs.ts": at(
+    0,
+    "hands the box to the turns that hand work on",
+  ),
   "packages/db/src/surface/edited-texts.ts": at(
     3,
     "the text of a Slack message edited before it was taken, sealed until it is taken or its time is up",
