@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
+import { Duplex } from "node:stream";
 import tls from "node:tls";
 import {
   type AgentError,
@@ -1413,6 +1414,57 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     expect(answer).toBe("");
     expect(closed()).toBe(true);
     expect(dialled).toEqual([]);
+  });
+
+  test("nothing follows a 200 until the client had its time, and what it sent meanwhile is kept", async () => {
+    const time = Promise.withResolvers<void>();
+    const waits = [time.promise];
+    const held = await startProxy({
+      tunnelTaken: () => waits.shift() ?? Promise.resolve(),
+    });
+    const { raw } = await tunnel("api.example.com:443", held);
+    try {
+      // Carried by hand, so that what comes is seen before TLS takes it.
+      let answered = 0;
+      const carried = new Duplex({
+        read() {},
+        write: (chunk, _, done) => void raw.write(chunk, done),
+      });
+      raw.on("data", (chunk) => {
+        answered += chunk.length;
+        carried.push(chunk);
+      });
+      raw.resume();
+      const shaken = secured(
+        carried as unknown as net.Socket,
+        "api.example.com",
+      );
+      await until(() => raw.bytesWritten > 300);
+      // Another connection's whole exchange is time enough for an answer.
+      expect(await ask(get("/other"), held)).toContain("200 OK");
+      expect(answered).toBe(0);
+
+      time.resolve();
+      expect(await exchange(await shaken, get("/kept"))).toContain("200 OK");
+      expect(received).toEqual(["GET /other", "GET /kept"]);
+    } finally {
+      raw.destroy();
+      held.stop();
+    }
+  });
+
+  test("a client that leaves before its time is up holds no connection", async () => {
+    const time = Promise.withResolvers<void>();
+    const held = await startProxy({ tunnelTaken: () => time.promise });
+    const { raw, closed } = await tunnel("api.example.com:443", held);
+    raw.destroy();
+    await until(closed);
+    time.resolve();
+    await until(() => held.open() === 0);
+    expect(held.open()).toBe(0);
+    expect(reported).toEqual([]);
+    expect(kept).toEqual([]);
+    held.stop();
   });
 
   test("a client that does not trust the authority is reported once as a failed handshake", async () => {

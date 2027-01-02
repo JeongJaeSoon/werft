@@ -18,6 +18,11 @@ export const DEFAULT_HEAD_TIMEOUT_MS = 15_000;
  */
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 /**
+ * What a client is given to write its request behind a 200 before the TLS this
+ * proxy ends answers it. Twice what no connection was cut off at.
+ */
+export const TUNNEL_TAKEN_MS = 10;
+/**
  * How long a peer may leave a queue over its cap before the pair is dropped.
  * Pausing the fast side answers a peer that is merely slow; this answers one
  * that has stopped reading altogether, which nothing else reaps once the

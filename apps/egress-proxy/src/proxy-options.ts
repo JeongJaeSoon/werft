@@ -112,6 +112,8 @@ export type EgressProxyOptions = {
   stallTimeoutMs?: number;
   /** How long an idle upstream connection is kept for reuse. */
   upstreamIdleMs?: number;
+  /** Injected by tests; production waits `TUNNEL_TAKEN_MS`. */
+  tunnelTaken?: () => Promise<unknown>;
   /** Injected by tests; production dials with Bun. */
   connect?: UpstreamDialer;
   /** Injected by tests; production resolves through the OS. */

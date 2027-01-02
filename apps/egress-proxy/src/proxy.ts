@@ -60,6 +60,7 @@ import {
   MAX_HEAD_BYTES,
   MAX_RESEND_BYTES,
   OPEN,
+  TUNNEL_TAKEN_MS,
 } from "./proxy-limits.ts";
 import type { EgressProxyOptions } from "./proxy-options.ts";
 import {
@@ -246,6 +247,7 @@ export async function startEgressProxy(
       logger,
       leaves: options.leaves,
       handshakeTimeoutMs,
+      tunnelTaken: options.tunnelTaken ?? (() => Bun.sleep(TUNNEL_TAKEN_MS)),
       report: options.reportDenial,
       tell: options.tellAgent,
       room: (left) => lines.work.more(INSPECTED_EXTRA_BYTES, left),
