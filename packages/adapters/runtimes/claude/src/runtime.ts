@@ -1383,7 +1383,7 @@ function spawnEngine(
         ? ["pipe", "pipe", "ignore"]
         : ["pipe", "pipe", "ignore", "pipe"],
   });
-  processObserver?.onSpawn(child.pid);
+  processObserver?.onSpawn(child.pid, () => child.kill("SIGKILL"));
   // Not Bun's onExit, which may fire before spawn returns and so before the
   // SDK listens: `exited` settles no earlier than the next microtask.
   child.exited.then(

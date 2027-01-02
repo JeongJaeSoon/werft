@@ -3118,7 +3118,7 @@ export class WorkerHost {
     }
     const lingering = engines.running;
     this.logger.error("worker.engine.lingering", { pids: lingering });
-    engines.kill();
+    await engines.kill();
     const killed = await engines.exited(this.withinGrace(ENGINE_EXIT_GRACE_MS));
     this.logger[killed ? "warn" : "error"]("worker.engine.killed", {
       pids: lingering,

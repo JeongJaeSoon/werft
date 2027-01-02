@@ -730,7 +730,7 @@ describe("a dropped session's directory", () => {
     await s.asked();
     await settled();
     // Both killed and both exits waited for before either is answered.
-    expect(s.log).toEqual(["killed", "exit awaited", "killed", "exit awaited"]);
+    expect(s.log).toEqual(["killed", "killed", "exit awaited", "exit awaited"]);
     s.answer(false);
     s.answer(true);
     expect((await turn).outcome).toBe("completed");

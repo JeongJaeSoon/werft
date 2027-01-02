@@ -47,6 +47,7 @@ import {
   DockerApiError,
   DockerClient,
   type ImageInspect,
+  MIN_DOCKER_API,
   type NetworkInspect,
   type VolumeInspect,
 } from "./docker-client.ts";
@@ -54,7 +55,6 @@ import {
   apiAtLeast,
   assertOnlyOn,
   GATEWAY_MODE,
-  GATEWAY_MODE_MIN_API,
   GATEWAY_MODE_OPTION,
   GatewayModeUnsupportedError,
   membersFrom,
@@ -232,6 +232,12 @@ function stampOf(config: LocalDockerBackendConfig, limits: unknown): string {
 
 /** How long `terminate` without `waitForExit` waits on a stop. */
 const STOP_WAIT_MS = 5_000;
+
+/**
+ * Files one process of a worker may hold open. What the daemon gives instead
+ * differs from host to host, from 1,024 to more than a worker has memory for.
+ */
+const WORKER_OPEN_FILES = 65_536;
 
 const CONTAINER_NAME_PREFIX = "ap-worker-";
 const NETWORK_PREFIX = "werft-net-";
@@ -463,7 +469,7 @@ export class LocalDockerBackend implements ExecutionBackend {
   async verifyNetworkIsolation(): Promise<void> {
     await this.egressProxy();
     const { ApiVersion } = await this.client.version();
-    if (!apiAtLeast(ApiVersion, GATEWAY_MODE_MIN_API)) {
+    if (!apiAtLeast(ApiVersion, MIN_DOCKER_API)) {
       throw new GatewayModeUnsupportedError(ApiVersion);
     }
   }
@@ -1776,6 +1782,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         // daemon host that bypasses the proxy, and on an internal network it
         // would not work anyway. The gateway is reached through the proxy.
         Memory: intent.resources.memoryBytes,
+        MemorySwap: intent.resources.memoryBytes,
         Mounts: [
           {
             Source: workspace,
@@ -1793,6 +1800,9 @@ export class LocalDockerBackend implements ExecutionBackend {
           "/tmp": tmpfsOptions,
           [config.homeDir]: tmpfsOptions,
         },
+        Ulimits: [
+          { Hard: WORKER_OPEN_FILES, Name: "nofile", Soft: WORKER_OPEN_FILES },
+        ],
       },
       Image: image,
       Labels: {

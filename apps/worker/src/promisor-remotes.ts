@@ -17,7 +17,7 @@ export async function mayLackContents(gitDirectory: string): Promise<boolean> {
 }
 
 /**
- * The config of one fetch from `url` that leaves out the contents of files.
+ * The config of one fetch of `url` that leaves out the contents of files.
  * `--filter` would do so too, and write the address down in the repository.
  */
 export const withoutContents = (url: string): Array<[string, string]> => [

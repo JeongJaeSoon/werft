@@ -1300,6 +1300,7 @@ describe("LocalDockerBackend.ensureExecution", () => {
       CapDrop: ["ALL"],
       LogConfig: LOG_LIMIT,
       Memory: RESOURCES.memoryBytes,
+      MemorySwap: RESOURCES.memoryBytes,
       Mounts: [
         {
           Source: expect.stringMatching(
@@ -1321,6 +1322,7 @@ describe("LocalDockerBackend.ensureExecution", () => {
         "/home/worker": "rw,nosuid,nodev,size=67108864,uid=1000,gid=1000",
         "/tmp": "rw,nosuid,nodev,size=67108864,uid=1000,gid=1000",
       },
+      Ulimits: [{ Hard: 65_536, Name: "nofile", Soft: 65_536 }],
     });
     // No bind mounts at all: no Docker socket, no host HOME.
     expect(JSON.stringify(body)).not.toContain("docker.sock");
