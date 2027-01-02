@@ -84,7 +84,7 @@ The other agent gets only the text of the request. The conversation so far, file
 
 ### When it stops [#handoffs-ends]
 
-Write `stop` or `!restart` in the thread, or stop the session that handed the work over, and the handed work ends too. If the other side is denied or fails, the first agent is told why and goes on. Work ended by an emergency stop does not go on when the stop is lifted.
+Write `stop` or `!restart` in the thread, or stop the session that handed the work over, and the handed work ends too. If the other side is denied or fails, the first agent is told why and goes on. If the first agent's budget has too little left, the thread is told and the answer waits until there is room. If it can't be passed on after all, that notice changes to say so. Work ended by an emergency stop does not go on when the stop is lifted.
 
 Deleting the Slack message behind the request ends the handed work and erases what the agents wrote to each other. When the conversation that holds the request is deleted in Werft and the handed work goes on, the request message kept with that work is erased, and the title and request the agent wrote stay.
 

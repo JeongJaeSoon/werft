@@ -106,6 +106,8 @@ When something you asked for in a channel thread needs your account, a card only
 
 The work runs in a session only you see, and only what you choose to post reaches the thread. Read the answer and click **Post to thread** or **Don't post**. Everyone in the channel sees what you post. A private channel takes your post only if you are in the channel at that moment. Otherwise nothing is posted, and only you are told why, by DM and on the web. If Slack can't confirm it, Werft asks a few more times before deciding. If you miss the card, it comes as a DM after 5 minutes, and it is also in the Slack Home tab and the web inbox.
 
+Others in the channel see only whether the work waits for you, is under way, or how it ended. Why a result was not posted or the work could not finish is told to you alone. If the answer can't be posted any more, because the thread is gone or you have left the channel, the open question closes.
+
 <Callout type="warn" title="Writes to GitHub are not shown to you first">
   Only the answer for the thread is shown first. A push, a PR or a comment goes out at once, and anyone who can see that repository can read it.
 </Callout>
@@ -122,8 +124,8 @@ The work runs in a session only you see, and you read the whole answer first. **
 
 | Who | What they see |
 | --- | --- |
-| The person who asked | The question, what the tools did, a link to their own work, and the answer before it is posted |
-| Everyone else | Whose confirmation it waits for, that it stopped here, or the posted answer |
+| The person who asked | The question, what the tools did, a link to their own work, the answer before it is posted or when it is not, and why the work could not finish |
+| Everyone else | Whose confirmation it waits for, that it is under way, how it ended, and the posted answer |
 
 When the session is linked to a Slack channel, the answer is posted to the channel's thread too. You are then asked only if your Slack account is linked; if it is not, the agent tells you to link it and ask again. A private channel takes the post only if you are in it at that moment. If the session is disconnected from the thread after you click **Use it**, that answer is posted to neither. Ask again, and it is posted to the session alone.
 

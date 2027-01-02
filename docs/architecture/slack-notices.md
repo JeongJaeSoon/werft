@@ -43,6 +43,8 @@ MCP 서버의 계정이 없거나 풀려 일이 멈춘 안내는 부탁한 사�
 | `going_on` | 서버가 그 사이 다시 시작했다 | 글이 이미 들어갔으면 `went_on`. 아니면 `going_on`이고 다음 확인에서 같은 key로 넣으므로 한 번만 이어진다 |
 | `ended`, `went_on` | 같은 일이 같은 서버에서 다시 멈췄다 | 새 줄 `waiting` |
 
+본인 계정으로 하는 일이 지금 어디까지 왔고 어떻게 끝났는지는 [`own-work-stand.ts`](../../packages/platform/src/surface/ports/own-work-stand.ts) 한 곳이 정한다. Slack의 스레드와 웹의 세션이 같은 판정을 읽는다. 본인은 `OwnWorkStand`를 듣고 나머지 사람은 `OWN_WORK_SHOWN`이 묶은 것만 본다. 물음은 답할 수 없게 되면 닫는다. 어느 물음이 그런지는 열린 물음을 조금씩 다시 보아 정하고, Slack이 잠깐 답하지 않은 것으로는 닫지 않는다.
+
 계정의 안내 여섯은 부탁한 사람의 DM, Slack 홈, 웹의 수신함에도 간다. 무엇이 아직 서 있는지는 `STANDING_RULES`(`rowStands`) 한 곳이 정하고, 다시 그리기, DM을 보낼지, 홈과 수신함의 목록(`account-notices.ts`)이 모두 그것을 읽는다. 올릴 답(`account.hold`)은 요청이라 요청 목록에 있다.
 
 | 지금 | 일어난 일 | DM의 글 | 홈과 수신함 |
