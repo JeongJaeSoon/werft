@@ -863,9 +863,9 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         shared?.heldSkipped.add(token);
         return undefined;
       }
+      if (await isDeleted(ref)) return undefined;
       const head = await (shared?.head(ref.key, ref.version) ??
         objects.head(ref.key, ref.version));
-      if (await isDeleted(ref, head)) return undefined;
       if (head === undefined) {
         return broken(
           `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,

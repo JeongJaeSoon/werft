@@ -2,7 +2,6 @@ import { type FilesWithheld, saidOfWithheld } from "@werft-ai/contracts";
 import {
   type CheckpointManifest,
   type CheckpointOutput,
-  type ObjectHead,
   type ObjectRef,
   type StoredOutput,
   storedOutputs,
@@ -22,20 +21,20 @@ export function outputPathsProblem(
 }
 
 /**
- * Whether a ref is one of `outputs` that is deleted for its age under the
- * checkpoints that name it, or no longer held because that has begun. Nothing
- * restores from it: its file is in the workspace's own refs. The store is
- * asked once, when first needed.
+ * Whether a ref is one of `outputs` that is deleted for its age, or being
+ * deleted, under the checkpoints that name it. Nothing restores from it: its
+ * file is in the workspace's own refs. The store is asked once, when first
+ * needed.
  */
 export function deletedForAge(
   store: CheckpointStore,
   sessionId: string,
   outputs: readonly ObjectRef[],
-): (ref: ObjectRef, head: ObjectHead | undefined) => Promise<boolean> {
+): (ref: ObjectRef) => Promise<boolean> {
   const keys = new Set(outputs.map(({ key }) => key));
   let ended: Promise<ReadonlyMap<string, boolean>> | undefined;
-  return async ({ key }, head) => {
-    if (head?.held === true || !keys.has(key)) return false;
+  return async ({ key }) => {
+    if (!keys.has(key)) return false;
     ended ??= store.endedOutputs?.(sessionId);
     return (await ended)?.get(key) === true;
   };
