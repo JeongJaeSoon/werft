@@ -53,6 +53,7 @@ const SETTINGS = [
   ),
   `/settings/workspace/mcp-servers/${HELPDESK}`,
   `${AGENT}?tab=mcp&server=helpdesk`,
+  "/settings/linked-accounts/slack",
 ];
 // A page kept in parts opens on the first and has its name for a title.
 const FIRST_PARTS: Record<string, { en: string; ja: string } | undefined> = {

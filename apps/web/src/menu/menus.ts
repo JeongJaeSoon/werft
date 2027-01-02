@@ -154,7 +154,7 @@ export const keepsSettingsColumn = (
   pathname: string,
   agentPage: string | undefined,
 ): boolean =>
-  /^\/(?:account(?:\/api-keys\/(?:agents\/)?new)?|more\/settings|agents\/assistant|teams\/[^/]+)\/?$/.test(
+  /^\/(?:account(?:\/api-keys\/(?:agents\/)?new)?|more\/settings|agents\/assistant|agents\/[^/]+\/slack\/callback|settings\/linked-accounts\/[^/]+|teams\/[^/]+)\/?$/.test(
     pathname,
   ) ||
   ((agentPage !== undefined || isSettingsPath(pathname)) &&

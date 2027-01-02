@@ -463,6 +463,7 @@ function ConnectedRows({
       />
       <SettingRow
         title={t("slackSystem.last")}
+        describesValue
         description={
           last
             ? `${formatTableDateTime(last.at, locale, { now: Date.now() })} · ${t(LAST_KEY[last.status])}`

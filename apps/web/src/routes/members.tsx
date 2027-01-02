@@ -756,7 +756,7 @@ function MemberTable({
                     state
                   ) : (
                     // Cut short, a reason says nothing.
-                    <RowLines className="[&>*]:whitespace-normal">
+                    <RowLines className="group-data-[measuring]/table:min-w-32 [&>*]:whitespace-normal">
                       {state}
                       {notes.map((note, at) => (
                         // biome-ignore lint/suspicious/noArrayIndexKey: a row's notes keep their order
