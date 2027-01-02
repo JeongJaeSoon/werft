@@ -65,7 +65,8 @@ export interface Shutdown {
    * worker's next poll down the connection that just answered it. So every
    * answer says what becomes of its connection: `connection: keep-alive`
    * while running, which is what the proxy keeps a connection on, and
-   * `connection: close` once shutdown has started. A request that still
+   * `connection: close` once shutdown has started or when the handler gave up
+   * on the rest of a body. A request that still
    * arrives when the resources close is answered a retryable 503 here: it
    * never reaches a handler whose pool is gone.
    */
@@ -100,8 +101,8 @@ async function within(ms: number, work: Promise<unknown>): Promise<boolean> {
   }
 }
 
-function asksClose(request: Request): boolean {
-  return (request.headers.get("connection") ?? "")
+function saysClose({ headers }: Request | Response): boolean {
+  return (headers.get("connection") ?? "")
     .split(",")
     .some((token) => token.trim().toLowerCase() === "close");
 }
@@ -156,9 +157,10 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
         running += 1;
         try {
           const response = await fetch(request, ...rest);
-          // What the caller asked for is not contradicted.
+          // What the caller asked for, or the handler decided, is not
+          // contradicted.
           if (started) response.headers.set("connection", "close");
-          else if (!asksClose(request)) {
+          else if (!saysClose(request) && !saysClose(response)) {
             response.headers.set("connection", "keep-alive");
           }
           return response;

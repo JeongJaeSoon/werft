@@ -60,7 +60,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   "the person whose keys the path asks for": ["member.display_name"],
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
-    "allowlist.owner",
     "comment.author",
     "external_tenant_name",
     "external_user_name",
@@ -89,6 +88,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "giver.name",
     "listAssignedAgents.name",
     "listAgentBudgets.name",
+    "listAgentSettingsHistory.label",
     "listAgents.name",
     "listShadowDayResults.name",
     "listUsableAgents.name",
@@ -192,8 +192,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "version.name",
     "versions.name",
   ],
-  "a GitHub App, repository or package": [
-    "allowlist.name",
+  "a GitHub App or repository": [
     "apps.name",
     "candidates.name",
     "full_name",

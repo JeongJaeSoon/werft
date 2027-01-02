@@ -19,6 +19,7 @@ import type {
   AgentChannelSearchService,
   AgentEmergencyStopService,
   AgentGitHubService,
+  AgentHistoryService,
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
@@ -149,6 +150,7 @@ import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
+import { registerAgentHistoryRoutes } from "./routes/agents/agent-history.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
@@ -166,7 +168,6 @@ import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
 import { registerGitHubAppRoutes } from "./routes/github/github-app.ts";
-import { registerGitHubPackagesRoutes } from "./routes/github/github-packages.ts";
 import { registerGitHubRepositoryRoutes } from "./routes/github/github-repositories.ts";
 import { registerGitHubSettingsRoutes } from "./routes/github/github-settings.ts";
 import { registerGitHubWebhookRoutes } from "./routes/github/github-webhook.ts";
@@ -328,6 +329,7 @@ function apiApp() {
       );
       registerMemberRoutes(router, {} as MemberService, {} as InviteService);
       registerAgentRoutes(router, {} as AgentService);
+      registerAgentHistoryRoutes(router, {} as AgentHistoryService);
       registerAgentIdentityRoutes(router, {
         service: {} as AgentIdentityService,
       });
@@ -468,10 +470,6 @@ function apiApp() {
       registerGitHubAppRoutes(router, {} as GitHubAppService);
       registerGitHubRepositoryRoutes(router, {} as GitHubRepositoryService);
       registerGitHubSettingsRoutes(router, {} as GitHubSettingsService);
-      registerGitHubPackagesRoutes(
-        router,
-        {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
-      );
       registerRepositoryEnvironmentRoutes(router, {} as EnvironmentScreen);
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
       registerAgentWorkspaceMcpRoutes(

@@ -65,11 +65,20 @@ export function encodeCreatedAtCursor(cursor: CreatedAtCursor): string {
   return encodeJsonCursor(cursor);
 }
 
-export function decodeCreatedAtCursor(value: string): CreatedAtCursor {
+const isUuid = (id: unknown) => uuidSchema.safeParse(id).success;
+
+/** An id of a text column as stored, which may be one no schema takes. */
+export const isStoredText = (id: unknown) =>
+  typeof id === "string" && !id.includes("\0");
+
+export function decodeCreatedAtCursor(
+  value: string,
+  isId: (id: unknown) => boolean = isUuid,
+): CreatedAtCursor {
   return decodeJsonCursor(value, (parsed) =>
     typeof parsed.created_at === "string" &&
     PG_TIMESTAMPTZ_TEXT.test(parsed.created_at) &&
-    uuidSchema.safeParse(parsed.id).success
+    isId(parsed.id)
       ? (parsed as CreatedAtCursor)
       : undefined,
   );

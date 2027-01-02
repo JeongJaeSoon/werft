@@ -64,6 +64,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 로그인 서비스의 SCIM token | `directoryToken` | `wdt_<43자>` | api → 로그인 서비스의 SCIM 앱 | `Authorization: Bearer`. `/v1/scim/v2/<로그인 서비스>` 아래에서만 받음 | 해시만. 만료 없음. 새로 만들거나 자동 비활성화를 끄거나 서비스를 삭제하면 바로 못 씀 | 가림. 만들 때 한 번 보임 |
 | 로그인 확인값 셋 (OIDC state, nonce, verifier) | `oidcCheck` | `<43자>` | api → 로그인 서비스 → api | state와 nonce는 로그인 주소, verifier는 코드를 바꿀 때. 셋 다 암호화한 쿠키 | DB에 저장하지 않음. 10분 | 가림. state와 nonce는 주소창에 잠깐 |
 | 앱 연결 확인값 (Slack, GitHub, MCP의 state와 verifier) | `connectCheck` | `<43자>` | api → 각 서비스 → api | 돌아오는 주소 | state는 해시, verifier는 암호화. 10분, GitHub 앱은 60분 | 가림. 주소창에 잠깐 |
+| GitHub App의 webhook 비밀 값 (오너가 새로 만들 때) | `githubWebhookSecret` | `<43자>` | api → GitHub | 보내지 않음. GitHub가 이 값으로 webhook에 서명하고 api가 확인 | 암호화. 바꿀 때까지 | 가림 |
 
 ## 이용 token: Werft의 부분끼리 씀
 
@@ -93,7 +94,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 이름 | 모양 | 만드는 곳 → 쓰는 곳 | 실리는 자리 | 저장과 수명 | 로그, 보이는 사람 |
 | --- | --- | --- | --- | --- | --- |
 | 암호화 마스터 키 `PLATFORM_SECRET_KEY` | 64자 16진수 | 운영자 → api, Slack 서버 | 환경 변수나 파일 | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
-| proxy 확인 키 `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 | 운영자 → api와 proxy | 환경 변수, `Bearer` | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
+| proxy 확인 키 `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 | 운영자 → api와 proxy | 환경 변수, `Bearer` | 저장하지 않음. 운영자가 바꿈. 바꾸는 동안만 api가 앞의 값(`EGRESS_AUTHORIZER_TOKEN_PREVIOUS`)도 받음 | 가림. 운영자 |
 | 다른 키에서 계산한 키 | 32바이트 | api 안에서만 | 로그인 쿠키, 계정 연결 쿠키, 로그인 시도 집계, 내장 MCP 허가서의 서명, Slack 창의 메모(`private_metadata`)의 서명(창의 `external_id`) | 저장하지 않음. 원래 키를 바꾸면 함께 바뀜 | 가림. 없음 |
 | 비서의 웹 주소를 견주는 키 | `<43자>` | api가 만들고 api와 Slack 서버가 씀 | 없음 | 암호화. 비서를 처음 켤 때 설치마다 하나. 마스터 키를 바꾸면 새 키로 다시 싸고, 값은 그대로 둠. 바꾸면 앞서 남긴 값과 견줄 수 없으므로 새로 만들지 않음 | 가림. 없음 |
 | Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |

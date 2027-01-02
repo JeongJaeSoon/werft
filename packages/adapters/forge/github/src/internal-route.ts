@@ -4,7 +4,8 @@ import { MAX_PUSH_REFUSAL_FILES } from "@werft-ai/contracts";
  * The egress proxy's packages routes, as a worker's package managers are
  * pointed at them. A lockfile written in a session can keep one (Bun rewrites
  * its entries to the configured registry), and it means nothing outside the
- * installation.
+ * installation. Nothing answers the two of GitHub Packages any more; a lockfile
+ * from before may still name them.
  */
 const ROUTES =
   "(npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files|crates|crates-files|maven)";

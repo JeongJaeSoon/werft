@@ -12,6 +12,7 @@ import type {
 } from "@werft-ai/platform";
 import type { ObjectRouteSigner } from "@werft-ai/storage";
 import type { StoragePressure } from "../app.ts";
+import type { ProxyToken } from "./proxy-bearer.ts";
 import type { WebReadGrants } from "./web-read.ts";
 
 /**
@@ -160,6 +161,6 @@ export type EgressAuthorizerDeps = {
     grantKey: () => Promise<Uint8Array>;
     now?: () => number;
   };
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 };

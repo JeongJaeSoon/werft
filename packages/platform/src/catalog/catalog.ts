@@ -338,6 +338,8 @@ export type CatalogRepository = Omit<CatalogRepositoryConfig, "auth"> & {
    * part of what a binding hashes, so writing it moves no session.
    */
   network?: ConnectionNetwork | undefined;
+  /** GitHub's own number of it, hashed into no binding either. */
+  githubId?: number | undefined;
 };
 export type CredentialRef = { stored: string };
 

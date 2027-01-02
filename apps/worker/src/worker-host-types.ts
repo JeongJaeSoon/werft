@@ -311,9 +311,10 @@ export type WorkerHostOptions = {
    */
   packageManagers?: (
     token: string,
-    github?: { npm: string[]; rubygems: string[] },
     /** Go module paths fetched through the repository route (`GOPRIVATE`). */
     privateModules?: readonly string[],
+    /** Whether the session holds a GitHub Packages npm token's stand-in. */
+    githubNpm?: boolean,
   ) => Promise<Readonly<Record<string, string>>>;
   /** Puts what those managers download on the prepared workspace's volume. */
   packageDirectories?: () => Promise<void>;

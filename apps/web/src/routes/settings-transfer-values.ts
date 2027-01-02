@@ -2,7 +2,6 @@
 // why an entry is left out.
 import type {
   EgressEntryMethod,
-  GitHubPackagesAllowEntry,
   RepositoryCeiling,
   SettingsPlan,
   SettingsTodoItem,
@@ -73,7 +72,11 @@ function useSettingValueText() {
       return t(value === true ? "limits.switch.on" : "limits.switch.off");
     if (rule.kind === "number")
       return value === null
-        ? t("credentialLifetimes.noMaximum")
+        ? t(
+            id === "output_retention_days"
+              ? "setting.output_retention_days.never"
+              : "credentialLifetimes.noMaximum",
+          )
         : numberText(rule as NumberValue, value as number);
     return otherText(t, id, value);
   };
@@ -115,15 +118,6 @@ function otherText(t: Translate, id: SettingId, value: unknown): string {
         ].join(", ") || t("limits.none")
       );
     }
-    case "github_packages_allowlist":
-      return (
-        (value as GitHubPackagesAllowEntry[])
-          .map(
-            ({ registry, owner, name, repository_id }) =>
-              `${registry} ${owner}/${name}${repository_id === null ? "" : ` (${repository_id})`}`,
-          )
-          .join(", ") || t("limits.none")
-      );
     default:
       return "—";
   }

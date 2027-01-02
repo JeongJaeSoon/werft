@@ -1,5 +1,6 @@
 export * from "../action/change-request/agent-line.ts";
 export * from "../action/change-request/ci-stop-notes.ts";
+export { markdownLines } from "../action/change-request/markdown-lines.ts";
 export * from "../action/change-request/pull-request-service.ts";
 export * from "../action/change-request/pull-request-tail.ts";
 export * from "../action/change-request/pull-request-text.ts";

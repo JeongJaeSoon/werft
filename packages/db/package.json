@@ -44,6 +44,7 @@
     "./testing/many-threads": "./src/testing/many-threads.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",
     "./testing/people": "./src/testing/people.ts",
+    "./testing/pinned-release": "./src/testing/pinned-release.ts",
     "./testing/policy": "./src/testing/policy.ts",
     "./testing/routines": "./src/testing/routines.ts",
     "./testing/session-cleanups": "./src/testing/session-cleanups.ts",

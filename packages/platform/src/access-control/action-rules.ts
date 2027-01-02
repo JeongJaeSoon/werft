@@ -42,8 +42,11 @@ type Rule = {
   viewOnlyRefused?: true;
   /** Of the sessions, only a frozen one, so a relation alone does not settle it. */
   frozenOnly?: true;
-  /** Refused to a guest and another organization's person, whatever relation they hold. */
-  membersOnly?: true;
+  /**
+   * Refused to a guest and another organization's person, whatever relation
+   * they hold; with `or_owner`, save an owner of the workspace.
+   */
+  membersOnly?: true | "or_owner";
   /** Recorded when allowed, besides every action with needs or a conversation's. */
   recordAllowed?: true;
   /**
@@ -155,8 +158,15 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "conversation_turn.read": {
     needs: { workspace: "owner", agent: "team_member" },
   },
-  "egress_denial.read": { needs: { workspace: "owner", agent: "team_member" } },
-  "egress_access.read": { needs: { workspace: "owner", agent: "team_member" } },
+  // An owner reads them whoever they are: someone has to decide the requests.
+  "egress_denial.read": {
+    needs: { workspace: "owner", agent: "team_member" },
+    membersOnly: "or_owner",
+  },
+  "egress_access.read": {
+    needs: { workspace: "owner", agent: "team_member" },
+    membersOnly: "or_owner",
+  },
   "launch_record.read": { needs: { workspace: "owner", agent: "team_member" } },
   "egress_destination.read": {
     needs: { workspace: "owner", agent: "team_member" },
@@ -221,9 +231,9 @@ export const VIEW_ONLY_REFUSED_ACTIONS = actionsWhere(
 export const FROZEN_ONLY_ACTIONS = actionsWhere(
   (rule) => rule.frozenOnly === true,
 );
-export const MEMBERS_ONLY_ACTIONS = actionsWhere(
-  (rule) => rule.membersOnly === true,
-);
+/** Who of those who are no member an action is closed to; undefined for none. */
+export const membersOnlyOf = (action: AuthorizationAction) =>
+  ACTION_RULES[action].membersOnly;
 export const AGENT_READ_ACTIONS = actionsWhere(
   (rule) => rule.judged === "agent_read",
 );

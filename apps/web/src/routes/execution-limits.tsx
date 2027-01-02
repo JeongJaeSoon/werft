@@ -25,6 +25,7 @@ import { installationConfigQuery } from "./audit-export-status.tsx";
 import { INSTALLATION_READ } from "./execution-now.tsx";
 import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
 import { answered, LIMITS_PERMISSION, LimitRows } from "./limit-row.tsx";
+import { OutputRetention } from "./output-retention.tsx";
 import { sectionTarget } from "./section-target.ts";
 
 const PLACES = SETTING_PLACES.limits.flatMap(({ sections }) => sections);
@@ -103,7 +104,12 @@ function SessionRules() {
           {...sectionTarget(id)}
           title={t(title)}
           actions={id === "keep" ? <HiddenConversationsLink /> : null}
-          rows={<LimitRows ids={limitsIn("limits", id)} config={config} />}
+          rows={
+            <>
+              <LimitRows ids={limitsIn("limits", id)} config={config} />
+              {id === "keep" ? <OutputRetention /> : null}
+            </>
+          }
         />
       ))}
       {floor ? (

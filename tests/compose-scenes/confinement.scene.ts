@@ -62,6 +62,38 @@ test.each(ROLES)("%s can write /tmp and nothing of the app", async (role) => {
   ]);
 });
 
+test("the api reaches postgres at its address, and the egress proxy does not", async () => {
+  const networks = JSON.parse(
+    await docker([
+      "inspect",
+      "--format",
+      "{{json .NetworkSettings.Networks}}",
+      await serviceContainer("postgres"),
+    ]),
+  ) as Record<string, { IPAddress: string }>;
+  const [address, ...others] = Object.values(networks).map(
+    (network) => network.IPAddress,
+  );
+  expect(address).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  expect(others).toEqual([]);
+  const reach = async (role: string) =>
+    (
+      await docker([
+        "exec",
+        await serviceContainer(role),
+        "bun",
+        "-e",
+        `const socket = require("node:net").connect(5432, "${address}");
+         const end = (said) => { console.log(said); process.exit(0); };
+         socket.on("connect", () => end("connected"));
+         socket.on("error", () => end("refused"));
+         setTimeout(() => end("refused"), 5000);`,
+      ])
+    ).trim();
+  expect(await reach("api")).toBe("connected");
+  expect(await reach("egress-proxy")).toBe("refused");
+}, 30_000);
+
 test("the api can write where it holds a push, and that is no memory", async () => {
   const out = await docker([
     "exec",

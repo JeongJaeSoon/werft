@@ -201,7 +201,7 @@ describe("createWorkspaceMcpEgress", () => {
     const publicGate = {
       judge: async (url: string) => {
         judged.push(url);
-        return "public" as const;
+        return { deny: ["api"] };
       },
     } as PublicUpstreamGate;
     const { decide, recorded, credentialCalls } = egress(
@@ -973,7 +973,7 @@ describe("a server registered as public, judged again on every exchange", () => 
   };
 
   test("is granted while its name answers public addresses none of the installation's own", async () => {
-    const { asked, gate } = judging("public");
+    const { asked, gate } = judging({ deny: ["api"] });
     const { decide, calls } = egress(open, { publicGate: gate });
     expect(await decide(fenced, call("search"))).toMatchObject({
       kind: "granted",
@@ -1018,7 +1018,7 @@ describe("a server registered as public, judged again on every exchange", () => 
   });
 
   test("a sign-in whose refresh is held for where its token endpoint would go is refused for that reason, or held to ask again; no call is recorded", async () => {
-    const { gate } = judging("public");
+    const { gate } = judging({ deny: ["api"] });
     const refused = egress(open, {
       publicGate: gate,
       credentialError: new WorkspaceMcpRemoteError(
@@ -1175,11 +1175,14 @@ describe("a server under the public rules, for a proxy that reads a deny list on
     };
   };
   const publicGate = {
-    judge: async () => "public" as const,
+    judge: async () => ({ deny: OWN }),
   } satisfies PublicUpstreamGate;
 
-  test("a public server, judged, and one from before the network column go with the installation's own hosts, collected for each", async () => {
-    for (const current of [{ network: "public" as const }, {}]) {
+  test("a public server goes with the hosts its judgment went by, and one from before the network column, not judged, with those asked for", async () => {
+    for (const [current, collected] of [
+      [{ network: "public" as const }, 0],
+      [{}, 1],
+    ] as const) {
       const { asked, gate } = hosts(OWN);
       const { decide } = egress(current, { gate, publicGate });
       expect(await decide(fenced, reads)).toMatchObject({
@@ -1190,27 +1193,8 @@ describe("a server under the public rules, for a proxy that reads a deny list on
           deny: OWN,
         },
       });
-      expect(asked()).toBe(1);
+      expect(asked()).toBe(collected);
     }
-  });
-
-  test("the hosts are asked beside the judgment, not after it", async () => {
-    const { asked, gate } = hosts(OWN);
-    const before: number[] = [];
-    const { decide } = egress(
-      { network: "public" },
-      {
-        gate,
-        publicGate: {
-          judge: async () => {
-            before.push(asked());
-            return "public" as const;
-          },
-        },
-      },
-    );
-    expect(await decide(fenced, reads)).toMatchObject({ kind: "granted" });
-    expect(before).toEqual([1]);
   });
 
   test("a proxy that does not read it gets the grant as before, and the hosts are not collected", async () => {
@@ -1231,7 +1215,7 @@ describe("a server under the public rules, for a proxy that reads a deny list on
     for (const deny of [null, []]) {
       const { gate } = hosts(deny);
       const { decide, recorded, calls, credentialCalls } = egress(
-        { network: "public" },
+        {},
         { gate, publicGate },
       );
       expect(await decide(fenced, reads)).toMatchObject({

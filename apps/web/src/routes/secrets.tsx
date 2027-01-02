@@ -119,6 +119,7 @@ function Secrets() {
                 secret,
                 actions: (
                   <RowAction
+                    data-opens-row=""
                     aria-label={t("secrets.change.for", {
                       name: secretName(secret),
                     })}

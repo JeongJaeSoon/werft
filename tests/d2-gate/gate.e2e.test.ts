@@ -248,6 +248,8 @@ async function reconcileOnce(): Promise<string> {
     "--rm",
     "--network",
     env?.network ?? "",
+    "--network",
+    `${env?.project}_postgres`,
     "-e",
     "DATABASE_URL=postgres://postgres:dev@postgres:5432/sessions",
     "-e",

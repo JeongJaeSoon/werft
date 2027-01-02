@@ -26,6 +26,12 @@ export {
   sessionHidden,
 } from "../hidden-session.ts";
 export {
+  endedOutputs,
+  markEndedOutputs,
+  mayHaveEndedOutputs,
+  recordOutputsPurged,
+} from "../output-expiry.ts";
+export {
   closeToPurge,
   emptyJoinedSlackTurns,
   endWorkspaceRetention,

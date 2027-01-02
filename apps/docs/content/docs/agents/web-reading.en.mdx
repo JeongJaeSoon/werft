@@ -89,9 +89,9 @@ A new version is fetched once "New package version delay" under **Workspace sett
 
 The files compared by hash are `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1's `yarn.lock`, `Gemfile.lock` with `CHECKSUMS`, `go.sum`, `Cargo.lock`, `uv.lock`, and `requirements*.txt` with `--hash`. A new version in the `yarn.lock` of yarn 2 or later always waits.
 
-For a Go module, the wait counts from when the public mirror (`proxy.golang.org`) first received that version. When that time cannot be confirmed, the version waits and the agent is told why.
+For a Go module, the wait counts from when the public mirror (`proxy.golang.org`) first received that version. For Maven, it counts from when the version arrived in Google's copy of Maven Central (`maven-central.storage-download.googleapis.com`). An old version that arrived there again recently waits from then too. When that time cannot be confirmed, the version waits and the agent is told why.
 
-GitHub Packages, and anything fetched from somewhere other than a registry, have no waiting period.
+[GitHub Packages](/agents/secrets#github-packages), and anything fetched from somewhere other than a registry, have no waiting period.
 
 ### Versions known to be malicious [#malicious-packages]
 

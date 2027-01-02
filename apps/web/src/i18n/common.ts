@@ -74,7 +74,7 @@ export const commonKo = {
   "permission.api_key.manage_own": "개인 키 발급",
   "permission.audit_retention.manage": "감사 기록 표시 기간 변경",
   "permission.login_method.manage": "로그인 방법 변경",
-  "permission.session_cleanup.manage": "안 쓰는 세션 삭제 기간 변경",
+  "permission.session_cleanup.manage": "안 쓰는 세션과 결과물의 삭제 기간 변경",
   "permission.primary_owner.transfer": "프라이머리 오너 넘기기",
   "permission.workspace.manage": "워크스페이스 설정 변경",
   "permission.installation.settings.manage": "설치 설정 관리",
@@ -161,7 +161,8 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.api_key.manage_own": "Personal key",
   "permission.audit_retention.manage": "Audit log shown period",
   "permission.login_method.manage": "Sign-in methods",
-  "permission.session_cleanup.manage": "Deletion of unused sessions",
+  "permission.session_cleanup.manage":
+    "Deletion of unused sessions and output files",
   "permission.primary_owner.transfer": "Primary owner transfer",
   "permission.workspace.manage": "Workspace settings",
   "permission.installation.settings.manage": "Installation settings",
@@ -251,7 +252,8 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.api_key.manage_own": "個人キーの発行",
   "permission.audit_retention.manage": "監査ログ表示期間の変更",
   "permission.login_method.manage": "ログイン方法の変更",
-  "permission.session_cleanup.manage": "使っていないセッションの削除期間の変更",
+  "permission.session_cleanup.manage":
+    "使っていないセッションと成果物の削除期間の変更",
   "permission.primary_owner.transfer": "プライマリーオーナーの引き継ぎ",
   "permission.workspace.manage": "ワークスペース設定の変更",
   "permission.installation.settings.manage": "インストール設定の管理",

@@ -79,19 +79,21 @@ export async function pushAgent(
     {
       version_id: agent.body.versions[0]?.id,
       connection_id: engine.connectionId,
-      repository_id: engine.repositoryId,
-      github: {
-        repositories: [engine.repositoryId],
-        actions_allow: [],
-        features: {
-          workflows: false,
-          actions: false,
-          checks: false,
-          review: false,
-        },
-      },
     },
   );
+  await web("PUT", `/v1/agents/${agent.body.agent.id}/github/settings`, {
+    expected_revision: null,
+    settings: {
+      repositories: [engine.repositoryId],
+      actions_allow: [],
+      features: {
+        workflows: false,
+        actions: false,
+        checks: false,
+        review: false,
+      },
+    },
+  });
   await web("POST", `/v1/agents/${agent.body.agent.id}/activate`, {
     settings_id: saved.body.settings.id,
     expected_revision: -1,

@@ -78,13 +78,35 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 
 심볼릭 링크, `.git`, 이름이 UTF-8이 아닌 파일은 담지 않는다.
 
+## 결과물 보존 기간
+
+프라이머리 오너가 세션 규칙에서 `out/` 결과물을 얼마나 둘지 워크스페이스마다 정한다. 처음에는 삭제하지 않고, `7`일, `30`일, `90`일 가운데 고를 수 있다.
+
+<Callout type="warn" title="기간이 지나 삭제된 파일은 되살릴 수 없다">
+기간을 바꾸면 그 뒤에 모이는 결과물부터 적용된다. 이미 모인 결과물에는 적용되지 않는다.
+</Callout>
+
+- 결과물이 checkpoint에 모인 때부터 센다. 에이전트가 같은 경로의 파일을 고치면 앞선 버전도 새 버전의 기간이 끝날 때까지 남고, 그 뒤 모두 삭제된다.
+- 승인을 기다리는 동안 처음 모인 결과물은 기다리는 동안 삭제되지 않는다. 기다림이 끝난 뒤 첫 checkpoint부터 센다.
+- 기간이 지나면 바로 내려받을 수 없게 되고, 목록에는 이름과 크기만 남는다. bucket의 파일은 다음 [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)가 지운다.
+- 열린 세션의 결과물도 삭제한다. 파일이 작업 공간의 `out/`에 그대로 있으면 다음 checkpoint에 다시 모이고, 기간을 새로 센다.
+- "삭제하지 않음"으로 되돌리면 정해진 삭제 예정이 모두 취소된다. 나중에 기간을 다시 골라도 그 결과물에는 적용되지 않는다.
+- "저장본 정리: 건수만 확인"을 켰거나 보호 모드가 `unversioned`면 GC가 파일을 지우지 않는다. 내려받을 수 없게 될 뿐 bucket에는 남는다.
+
+| 삭제되는 것 | 남는 것 |
+| --- | --- |
+| 결과물로 모은 파일의 모든 버전 | 세션의 작업 파일과 그것을 담은 checkpoint |
+| 결과물 내려받기 | 결과물의 이름과 크기 |
+| | 답과 함께 건넨 파일, Slack에 이미 올린 파일 |
+| | 이미 만든 백업에 든 파일 |
+
 ## 공통 object store 보호
 
 기본 보호 모드는 `locked`다. bucket에 versioning, Object Lock, SSE-S3(`AES256`)를 켜고, 기본 retention과 만료 lifecycle은 두지 않는다. 만드는 방법과 최소 권한은 [저장소 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)에, 백업은 [백업과 복원](/run-server/self-hosting/backup-and-restore)에 있다.
 
 ## 데이터별 보존
 
-대부분의 데이터는 저절로 지워지지 않는다. 내용이 지워지는 길은 둘이다. [안 쓰는 세션 삭제](#안-쓰는-세션-정리)를 켜거나, 오너가 콘솔에서 [대화를 삭제](/hidden-conversations#once-deleted)한다. 표의 `대화 삭제`가 뒤의 것이다. API key로 부르는 삭제 API는 없다.
+대부분의 데이터는 저절로 지워지지 않는다. 내용이 지워지는 길은 셋이다. [안 쓰는 세션 삭제](#안-쓰는-세션-정리)를 켜거나, [결과물 보존 기간](#결과물-보존-기간)을 고르거나, 오너가 콘솔에서 [대화를 삭제](/hidden-conversations#once-deleted)한다. 표의 `대화 삭제`가 마지막 것이다. API key로 부르는 삭제 API는 없다.
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
@@ -112,6 +134,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
+| 결과물(`out/` 파일) | bucket `sessions/<id>/` | 세션 규칙의 [결과물 보존 기간](#결과물-보존-기간). 처음에는 checkpoint와 같다 | checkpoint GC·purge job | 세션 규칙 "결과물 보존 기간" |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
 | [미리 준비한 환경](/sessions/repository-config#prepared) | bucket `environments/` | 저장소마다 가장 새것 하나. `7`일 동안 쓰지 않거나 저장소를 쓰는 에이전트가 없어지면 삭제 | api | 없음 |
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
@@ -136,7 +159,9 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 2. 알림이 나간 때부터 `7`일 동안 [취소할 수 있다](/hidden-conversations#unused). 보낼 스레드가 없으면 **숨긴 대화**에 나온 때부터 센다.
 3. `7`일이 지나면 하루 한 번 도는 작업이 세션을 닫고 기록과 파일을 지운다.
 
-숨긴 대화의 세션과, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션도 빠진다. 알림을 볼 사람이 없는 세션은 [그대로 남고](/hidden-conversations#unused), 창에 나오는 수에도 들지 않는다. 설정을 끄거나 기간을 늘려도 이미 삭제 예정인 세션은 그대로 삭제된다.
+숨긴 대화의 세션과, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션도 빠진다. 알림을 볼 사람이 없는 세션은 [그대로 남고](/hidden-conversations#unused), 창에 나오는 수에도 들지 않는다.
+
+설정을 끄면 삭제 예정이 모두 풀리고, 기간을 늘리면 새 기간으로는 삭제할 때가 아닌 세션의 예정만 풀린다. 저장한 뒤 한 시간 안에, 그 전에 하루 한 번 도는 작업이 돌면 그 작업이 지우기 전에 풀린다. `7`일이 지났어도 삭제가 시작되지 않았으면 풀리고, 이미 닫힌 세션은 닫힌 채로 돌아온다. 쓰지 않은 날은 그때부터 다시 센다. 이미 삭제가 시작된 세션은 되살릴 수 없고, 사람이 삭제한 대화의 예정은 그대로다.
 
 | 삭제되는 것 | 남는 것 |
 | --- | --- |

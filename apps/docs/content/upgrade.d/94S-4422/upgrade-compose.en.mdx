@@ -1,0 +1,7 @@
+#### Release that moves the database to a network of its own [#db를-따로-둔-네트워크로-옮기는-릴리스]
+
+The `postgres` container leaves the `default` network for the `postgres` network. Only the Werft services that read the database share it; `egress-proxy` does not. The data and the port opened on `127.0.0.1` stay as they are. You can roll back to `vPREVIOUS`, and the networks go back with it.
+
+- **Upgrade when no turns, or few, are running.** This time `postgres` is recreated once. The database is unavailable from then until the new api is ready, so turns can be cut. A cut turn can be continued in its session.
+- **If a container you attached to the `default` network yourself reads the database**, attach it to the `postgres` network as well after upgrading. Otherwise it cannot find the name `postgres`. The Agent in `infra/compose.datadog.yml` needs nothing.
+- **If you use a compose file you edited yourself**, carry over the `networks` of the new `infra/compose.core.yml`: `[default, postgres]` for the services that read the database, and `[postgres]` for `postgres`. If you set the address range of `default`, set one for the `postgres` network too.

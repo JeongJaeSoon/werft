@@ -118,8 +118,12 @@ const PLACES = {
           "pending_request_ttl_sec",
           "session_cost_limit_usd",
           "session_token_limit",
+          "session_title_by_model",
         ]),
-        section("keep", "limits.section.keep", ["session_cleanup_after_days"]),
+        section("keep", "limits.section.keep", [
+          "session_cleanup_after_days",
+          "output_retention_days",
+        ]),
       ],
       advanced: [
         section("retry", "limits.group.retry", [
@@ -224,8 +228,6 @@ export const OFF_SCREEN: Readonly<
   daily_cost_limit_usd: "unused",
   idle_pause_minutes: "unused",
   github_repository_ceiling: "operator",
-  github_packages_allowlist: "operator",
-  github_packages_token: "operator",
   pending_request_park_after_sec: "operator",
   parked_request_ttl_sec: "operator",
   slack_events_global_per_minute: "operator",
@@ -280,6 +282,7 @@ const OWN_PERMISSION: Partial<Record<SettingId, AuthorizationAction>> = {
   permission_policy: "member.manage",
   password_login: "login_method.manage",
   session_cleanup_after_days: "session_cleanup.manage",
+  output_retention_days: "session_cleanup.manage",
   slack_events_address: "installation.settings.manage",
   github_webhook_address: "installation.settings.manage",
   web_session_max_days: "installation.settings.manage",

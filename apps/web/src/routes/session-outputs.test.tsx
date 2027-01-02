@@ -225,6 +225,7 @@ describe("session outputs", () => {
             // Not counted: binary, or a checkpoint from before the count.
             at("out/chart.png", null),
             outputs.items[2],
+            { ...at("out/old.md", null), sha256: null, expired: true },
           ],
         }),
       ),
@@ -240,6 +241,9 @@ describe("session outputs", () => {
     expect(row("chart.png").textContent).toContain("2kB");
     expect(row("chart.png").textContent).not.toContain("줄");
     expect(row("video.mp4").textContent).toContain("너무 커서 보관하지 않음");
+    expect(row("old.md").textContent).toContain("2kB · 보존 기간이 지남");
+    expect(within(row("old.md")).queryAllByRole("link")).toHaveLength(0);
+    expect(within(row("chart.png")).getAllByRole("link")).toHaveLength(1);
   });
 
   test("a text output's line count reads one line, or more, in English", async () => {

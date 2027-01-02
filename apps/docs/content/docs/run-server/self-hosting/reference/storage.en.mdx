@@ -74,13 +74,35 @@ Files the agent puts in `out/` are saved at every checkpoint. A file past the li
 
 Symbolic links, `.git`, and files whose names are not UTF-8 are not included.
 
+## How long output files are kept [#결과물-보존-기간]
+
+In the session rules, the primary owner sets for each workspace how long the output files of `out/` are kept. At first they are not deleted, and you can choose `7`, `30`, or `90` days.
+
+<Callout type="warn" title="Files deleted after this period cannot be recovered">
+A change applies to the output files collected after it. It does not apply to those already collected.
+</Callout>
+
+- The days count from when a file is collected at a checkpoint. When the agent changes the file at the same path, the earlier versions stay until the new version's period is over too, and then all of them are deleted.
+- A file first collected while the session waits for an approval is not deleted during the wait. Its days count from the first checkpoint after the wait.
+- Once the period is over, the file can no longer be downloaded, and only its name and size stay in the list. The next [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc) deletes the file from the bucket.
+- Output files of open sessions are deleted too. If the file is still in the workspace's `out/`, the next checkpoint collects it again, and its days count anew.
+- Going back to "Not deleted" cancels every deletion already scheduled. Choosing a period again later does not apply to those files.
+- With "Saved copy cleanup: count only" on, or in the `unversioned` protection mode, GC deletes no file. It can no longer be downloaded, but it stays in the bucket.
+
+| Deleted | Kept |
+| --- | --- |
+| Every version of the files collected as output | The session's working files and the checkpoints that hold them |
+| Downloads of the output files | The names and sizes of the output files |
+| | Files handed over with an answer, and files already posted to Slack |
+| | Files in backups already made |
+
 ## Shared object-store protection [#공통-object-store-보호]
 
 The default protection mode is `locked`. Turn on versioning, Object Lock, and SSE-S3 (`AES256`) on the bucket, and set no default retention or expiration lifecycle. How to create it and the least privileges are in [Prepare storage](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비); backups are in [Backup and restore](/run-server/self-hosting/backup-and-restore).
 
 ## Per-data retention [#데이터별-보존]
 
-Most data is never deleted by itself. Content is deleted in two ways: you turn on [Delete unused sessions](#안-쓰는-세션-정리), or an owner [deletes a conversation](/hidden-conversations#once-deleted) in the console. The table calls the second one conversation deletion. No delete API can be called with an API key.
+Most data is never deleted by itself. Content is deleted in three ways: you turn on [Delete unused sessions](#안-쓰는-세션-정리), you choose [how long output files are kept](#결과물-보존-기간), or an owner [deletes a conversation](/hidden-conversations#once-deleted) in the console. The table calls the last one conversation deletion. No delete API can be called with an API key.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
@@ -108,6 +130,7 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced). When a message is edited before it is handled, the edited text is kept encrypted for at most `15`m | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
+| Output files (`out/`) | Bucket `sessions/<id>/` | [The period in the session rules](#결과물-보존-기간). At first, as long as their checkpoint | Checkpoint GC, purge job | Session rule "How long output files are kept" |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Delete unused sessions" |
 | [Environments set up ahead](/sessions/repository-config#prepared) | Bucket `environments/` | The newest one of each repository; deleted after `7` days without use, or when no agent uses the repository | api | None |
 | Records of deletions (ids, revision numbers, Slack message locations, times) | Bucket `deletions/` | Indefinite; [must outlast every backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | None | None |
@@ -131,7 +154,9 @@ The primary owner sets `session_cleanup_after_days`. The default is `0` (off), a
 2. It [can be cancelled](/hidden-conversations#unused) for `7` days from that notice. With no thread to tell, the days count from when **Hidden conversations** shows it.
 3. After `7` days, a job that runs once a day closes the session and deletes its records and files.
 
-Sessions of a hidden conversation, and sessions waiting or running, are left out. So is a session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come. A session with nobody to see the notice [stays as it is](/hidden-conversations#unused), and the window does not count it. Turning the setting off or choosing a longer period does not cancel a deletion already scheduled.
+Sessions of a hidden conversation, and sessions waiting or running, are left out. So is a session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come. A session with nobody to see the notice [stays as it is](/hidden-conversations#unused), and the window does not count it.
+
+Turning the setting off cancels every deletion it scheduled, and a longer period cancels those of the sessions not due under it. This happens within an hour of the save, or, if the daily job runs first, before that job deletes anything. It holds after the `7` days too, as long as the deletion has not begun; a session already closed comes back closed. Its unused days count again from then. A session whose deletion has begun cannot be brought back, and the deletion of a conversation that a person asked for stays scheduled.
 
 | Deleted | Kept |
 | --- | --- |

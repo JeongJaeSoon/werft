@@ -221,7 +221,7 @@ describe("에이전트의 접속 기록", () => {
           allowed: true,
         }),
         denied("pypi.org", { notice: "packages_route", agent_id: null }),
-        denied("npm.pkg.github.com", {
+        denied("git.example.com", {
           notice: "credential_route",
           hints: ["git_fetch"],
         }),
@@ -231,7 +231,7 @@ describe("에이전트의 접속 기록", () => {
     for (const [host, says] of [
       ["registry.npmjs.org", "'공개 레지스트리 사용'를 켜야 받습니다."],
       ["pypi.org", "에이전트 없이 실행한 세션에서는 여는 방법이 없습니다."],
-      ["npm.pkg.github.com", "연결한 저장소, MCP 서버, GitHub Packages로만"],
+      ["git.example.com", "연결한 저장소나 MCP 서버로만"],
     ] as const) {
       const detail = await opened(host);
       expect(facts(detail).이유).toContain("허용해도 열리지 않습니다.");
@@ -263,6 +263,29 @@ describe("에이전트의 접속 기록", () => {
       cleanup();
     }
   });
+
+  test.each([
+    ["ko", "워크스페이스 멤버만 볼 수 있습니다.", "워크스페이스 오너에게"],
+    ["en", "Only members of the workspace", "ask a workspace owner"],
+    ["ja", "ワークスペースのメンバーだけです", "ワークスペースオーナーに"],
+  ] as const)(
+    "[보안] 서버가 주소를 거절하면 표와 찾기 없이 까닭과 물어볼 사람만 말한다 (%s)",
+    async (locale, why, whom) => {
+      renderAt(
+        PAGE,
+        {
+          ...agentLog([]),
+          [`GET ${LOG}`]: () => apiError(403, "FORBIDDEN", "role"),
+        },
+        locale,
+      );
+      const said = (await screen.findByText(new RegExp(why))).textContent;
+      expect(said).toContain(whom);
+      expect(said).not.toMatch(/\d/);
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("searchbox")).toBeNull();
+    },
+  );
 
   test("세지 못한 요청과 양은 0이 아니라 알 수 없다고 한다", async () => {
     renderAt(

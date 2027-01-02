@@ -3,6 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
+  type InstallationConfigValues,
 } from "@werft-ai/contracts";
 import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -58,7 +59,10 @@ function memoryStore(initial: Record<string, unknown> = {}) {
   };
 }
 
-function sourceOver(memory: ReturnType<typeof memoryStore>) {
+function sourceOver(
+  memory: ReturnType<typeof memoryStore>,
+  defaults: Partial<InstallationConfigValues> = {},
+) {
   let clock = 0;
   const warnings: string[] = [];
   const source = createInstallationConfigSource({
@@ -67,6 +71,7 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
     refreshMs: 10_000,
     retryMs: 60_000,
     maxStaleMs: 60_000,
+    defaults,
     now: () => clock,
   });
   return {
@@ -109,6 +114,24 @@ describe("createInstallationConfigSource", () => {
       providerMaxRetries: 2,
     });
     expect(source.loaded()).toBe(true);
+  });
+
+  test("a process's own default applies and shows until an owner saves the other", async () => {
+    const memory = memoryStore();
+    const { source, advance } = sourceOver(memory, {
+      session_title_by_model: false,
+    });
+    expect(await source.get("session_title_by_model")).toBe(false);
+    expect((await source.view()).session_title_by_model).toEqual({
+      value: false,
+      default: false,
+      saved: false,
+      blocked: false,
+    });
+    expect(await source.get("turn_yield_enabled")).toBe(true);
+    memory.saved.session_title_by_model = true;
+    advance(10_000);
+    expect(await source.get("session_title_by_model")).toBe(true);
   });
 
   test("with nothing saved an idle worker waits 120 s", async () => {

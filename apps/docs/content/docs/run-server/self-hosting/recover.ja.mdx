@@ -273,6 +273,53 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Werft が作った Slack アプリのボットトークン | エージェントの Slack 画面でアプリをもう一度インストールします |
 | Werft が作った Slack アプリの署名シークレットかクライアントシークレット | コンソールでアプリを削除し、作り直してインストールします。ボットトークンも一緒に壊れていれば、そのトークンは Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消します |
 
+### api と egress proxy のトークンを変える [#proxy-token]
+
+`EGRESS_AUTHORIZER_TOKEN` は api と egress proxy が互いを確認する値です。変える間、api に前の値（`EGRESS_AUTHORIZER_TOKEN_PREVIOUS`）も置くと、まだ前の値を使っている proxy のリクエストも拒否されません。マスターキーと違い、api は止めません。
+
+<Callout type="warn" title="アップグレードやロールバックと重ねて行いません">
+  前の値を知らないバージョンの api が一緒に動くと、片方の proxy のリクエストが拒否されます。下の手順を最後まで終えてからバージョンを変えます。
+</Callout>
+
+Kubernetes ではこの順に行います。External Secrets を使う場合、手順 1 と 4 の値は元のストアで変え、Secret に入ったことを確認してから次に進みます。
+
+1. 新しい値を作って入れ、今の値は前の値に移します。値は画面に出ません。前の値がすでにあれば、何も変えずに止まります。
+
+```bash
+kubectl -n werft get secret werft -o json \
+  | jq --rawfile new <(openssl rand -hex 24) 'if .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS then error("a change is under way") else
+      .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS = .data.EGRESS_AUTHORIZER_TOKEN
+      | .data.EGRESS_AUTHORIZER_TOKEN = ($new | rtrimstr("\n") | @base64) end' \
+  | kubectl replace -f -
+```
+
+2. すぐに api を起動し直し、すべて新しくなるまで待ちます。
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+3. egress proxy を起動し直し、すべて新しくなるまで待ちます。
+
+```bash
+kubectl -n werft rollout restart deploy/werft-egress-proxy
+kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
+```
+
+4. 前の値を消して api を起動し直します。**それまでは前の値も通るので、省かないでください。**
+
+```bash
+kubectl -n werft patch secret werft --type=json \
+  -p '[{"op":"remove","path":"/data/EGRESS_AUTHORIZER_TOKEN_PREVIOUS"}]'
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+単一サーバーでは、env ファイルの今の値を `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` に移し、`EGRESS_AUTHORIZER_TOKEN` に `openssl rand -hex 24` で作った値を入れて `scripts/test-ops.sh start` を実行します。終わったら `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` の行を消してもう一度実行します。api と egress proxy が一つずつなので、起動し直す間はリクエストが少し止まります。作業中のセッションがないときに行います。
+
+終えた後に egress proxy のログへ `Egress authorizer refused this proxy's bearer` が出たら、その proxy の値が api と違います。その proxy を起動し直します。
+
 ## 4. 遅い DB を調べる [#slow-database]
 
 接続がいっぱいか、遅い文があるか、ロックを待っているかを順に見ます。

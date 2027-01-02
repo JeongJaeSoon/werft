@@ -37,11 +37,15 @@ import {
 import {
   attemptHolds,
   CHECKPOINT_OBJECTS_LOST_REASON,
+  endedOutputs,
   hasRestorePoint,
   holdForLostCheckpoints,
+  markEndedOutputs,
+  mayHaveEndedOutputs,
   mayHaveRepositories,
   parentRevisionOf,
   readCheckpointPointer,
+  recordOutputsPurged,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -422,6 +426,16 @@ export function createPostgresCheckpointStore(
         );
     },
 
+    endedOutputs: (sessionId) => endedOutputs(db, sessionId),
+
+    endOutputs: async (sessionId, { dryRun }) =>
+      dryRun
+        ? new Set((await endedOutputs(db, sessionId)).keys())
+        : markEndedOutputs(db, sessionId),
+
+    outputsPurged: (sessionId, keys) =>
+      recordOutputsPurged(db, sessionId, keys),
+
     async listSessionIds(options: {
       after: string | null;
       limit: number;
@@ -431,7 +445,10 @@ export function createPostgresCheckpointStore(
         .from(sessions)
         .where(
           and(
-            isNull(sessions.checkpointCollectionSettledAt),
+            or(
+              isNull(sessions.checkpointCollectionSettledAt),
+              mayHaveEndedOutputs(db),
+            ),
             options.after === null ? undefined : gt(sessions.id, options.after),
           ),
         )

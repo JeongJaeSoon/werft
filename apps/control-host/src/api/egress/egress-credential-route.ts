@@ -2,10 +2,7 @@ import {
   createPostgresEgressDestinationStore,
   createPostgresWorkspaceMcpStore,
 } from "@werft-ai/db";
-import {
-  GITHUB_PACKAGES_UPSTREAMS,
-  PUBLIC_PACKAGE_HOSTS,
-} from "@werft-ai/platform";
+import { PUBLIC_PACKAGE_HOSTS } from "@werft-ai/platform";
 import { hostPortOf } from "../oidc/provider-http.ts";
 
 const keyOf = (url: string): string | null => {
@@ -23,20 +20,15 @@ export type CredentialSources = {
 
 /**
  * The host:ports every workspace's credential routes serve whatever it
- * registers: the public package registries, over plain HTTP as well, GitHub
- * Packages and the object store.
+ * registers: the public package registries, over plain HTTP as well, and the
+ * object store. GitHub Packages is none of them: its token is a secret.
  */
 function fixedCredentialKeys(objectStoreUrl: string | null): Set<string> {
   const fixed = new Set(
     PUBLIC_PACKAGE_HOSTS.flatMap((host) => [`${host}:443`, `${host}:80`]),
   );
-  for (const url of [
-    ...Object.values(GITHUB_PACKAGES_UPSTREAMS),
-    ...(objectStoreUrl === null ? [] : [objectStoreUrl]),
-  ]) {
-    const key = keyOf(url);
-    if (key !== null) fixed.add(key);
-  }
+  const key = objectStoreUrl === null ? null : keyOf(objectStoreUrl);
+  if (key !== null) fixed.add(key);
   return fixed;
 }
 

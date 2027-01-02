@@ -81,6 +81,10 @@ images:
 #                           rows and nothing more. Migrate fails the upgrade
 #                           without it (the Kubernetes page of the docs site)
 #   EGRESS_AUTHORIZER_TOKEN api, egress-proxy (the same value on both sides)
+#   EGRESS_AUTHORIZER_TOKEN_PREVIOUS
+#                           api, optional: the value before it, accepted too
+#                           while the token is being changed and removed after
+#                           (the recovery page of the docs site)
 #   AWS_ACCESS_KEY_ID,
 #   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint
 #                           object store), only while objectStoreKeys is true

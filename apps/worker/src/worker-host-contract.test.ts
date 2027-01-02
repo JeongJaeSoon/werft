@@ -734,6 +734,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         workspace,
         session_environment: [
           { name: "STAGE", value: "test", source: "api_connection" },
+          {
+            name: "NODE_AUTH_TOKEN",
+            value: "stand-in",
+            source: outcome === "none" ? "repository_file" : "api_connection",
+          },
           // The platform's own value stands over any that comes in.
           { name: "GRADLE_USER_HOME", value: "/w", source: "api_connection" },
         ],
@@ -744,8 +749,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         checkpoints: unwiredCheckpoints,
         execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
         gateway,
-        packageManagers: async (_token, _github, modules) => {
-          handed.push(modules);
+        packageManagers: async (_token, modules, githubNpm) => {
+          handed.push([modules, githubNpm]);
           return { GRADLE_USER_HOME: "/home/worker/.gradle" };
         },
         repositoryRoutes: async (given) => {
@@ -774,8 +779,18 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       // Without the routes, GOPRIVATE would send Go straight to github.com.
       expect(handed).toEqual([
         workspace,
-        outcome === "written" ? ["github.com/o/app", "github.com/o/docs"] : [],
-        { STAGE: "test", GRADLE_USER_HOME: "/home/worker/.gradle" },
+        [
+          outcome === "written"
+            ? ["github.com/o/app", "github.com/o/docs"]
+            : [],
+          // Only a secret's stand-in, not a repository's own value.
+          outcome !== "none",
+        ],
+        {
+          STAGE: "test",
+          GRADLE_USER_HOME: "/home/worker/.gradle",
+          ...(outcome === "none" ? {} : { NODE_AUTH_TOKEN: "stand-in" }),
+        },
       ]);
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(warnings.includes("worker.repository_routes.not_written")).toBe(
@@ -821,7 +836,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       },
       execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
       gateway,
-      packageManagers: async (_token, _github, given) => {
+      packageManagers: async (_token, given) => {
         modules.push(given);
         return {};
       },

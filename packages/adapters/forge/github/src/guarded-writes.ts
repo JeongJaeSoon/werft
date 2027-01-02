@@ -1,4 +1,5 @@
 import { unansweredStatus } from "@werft-ai/platform";
+import { ANSWER_TOO_LARGE_STATUS } from "./timed-send.ts";
 
 type Send = (url: string, init: RequestInit) => Promise<Response>;
 type Parameters = Record<string, unknown> & {
@@ -41,9 +42,11 @@ export function guardedWrites<Request>(
       const before = unanswered;
       unanswered = new Error("GitHub did not answer");
       const answer = await (parameters.request?.fetch ?? send)(url, init);
-      unanswered = unansweredStatus(answer.status)
-        ? Object.assign(unanswered, { status: answer.status })
-        : before;
+      unanswered =
+        unansweredStatus(answer.status) ||
+        answer.status === ANSWER_TOO_LARGE_STATUS
+          ? Object.assign(unanswered, { status: answer.status })
+          : before;
       return answer;
     };
     try {

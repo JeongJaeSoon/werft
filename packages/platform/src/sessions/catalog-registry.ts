@@ -95,6 +95,9 @@ export function withConsoleRepositories(
       branch: row.branch,
       auth: { kind: "github_app", registered: true },
       ...(row.network === undefined ? {} : { network: row.network }),
+      ...(row.github_repository_id === null
+        ? {}
+        : { githubId: row.github_repository_id }),
     };
   }
   return merged;

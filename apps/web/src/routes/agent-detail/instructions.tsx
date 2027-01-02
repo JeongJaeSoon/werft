@@ -44,6 +44,7 @@ import { savedOutcome } from "./held-settings.tsx";
 import { TakesFocus } from "./placement.tsx";
 import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
+import { useWholeHistory } from "./whole-history.ts";
 
 /** The save a card with only its instructions changed sends. */
 function requestBody(
@@ -120,7 +121,19 @@ export function AgentInstructions({
   const manages = useManagesAgent();
   const shown = shownVersion(detail);
   const current = shown?.card.agents_md ?? "";
-  const changed = current === "" ? undefined : changedIn(detail, shown);
+  // The version before the one found may have had the same text: versions are
+  // numbered without a gap, so a missing number is one not read yet.
+  const found = current === "" ? undefined : changedIn(detail, shown);
+  const unsure =
+    found !== undefined &&
+    found.version_no > 1 &&
+    !detail.versions.some((v) => v.version_no === found.version_no - 1);
+  const history = useWholeHistory(detail, unsure);
+  const changed = !unsure
+    ? found
+    : history.whole
+      ? changedIn(history.detail, shown)
+      : undefined;
   const draft = draftVersion(detail);
   const drafted =
     draft !== undefined && (draft.card.agents_md ?? "") !== current;

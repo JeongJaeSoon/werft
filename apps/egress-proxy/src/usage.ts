@@ -7,6 +7,14 @@
  */
 
 import { mediaIn } from "./media-tokens.ts";
+import {
+  count,
+  nameOf,
+  readRequest,
+  requestFacts,
+  storable,
+  tierSpeed,
+} from "./request-facts.ts";
 
 /** The figures of one metered call, whichever API the answer came from. */
 export type MessagesUsage = {
@@ -56,19 +64,6 @@ const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** The longest model name the API's report schema accepts. */
 const MAX_MODEL_LENGTH = 256;
 
-/**
- * A name Postgres can store: no NUL (so, here, no control character) and no
- * lone surrogate, which jsonb refuses. An answer's name that is not one
- * would fail the settlement and leave its reservation held.
- */
-function storable(value: string): boolean {
-  return (
-    Buffer.from(value, "utf8").toString("utf8") === value &&
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: what it refuses
-    !/[\x00-\x1f\x7f]/.test(value)
-  );
-}
-
 /** An answer's model as a report can carry it; anything else names none. */
 function modelOf(value: unknown): string | undefined {
   return typeof value === "string" &&
@@ -83,9 +78,6 @@ function messageIdOf(value: unknown): string | null {
   return typeof value === "string" && MESSAGE_ID.test(value) ? value : null;
 }
 
-/** Longer than any speed's or geo's name; what the API's report schema accepts. */
-const MAX_NAME_LENGTH = 64;
-
 type Counts = Partial<
   Record<(typeof COUNTS)[number] | (typeof TOOL_COUNTS)[number], number>
 > & {
@@ -94,65 +86,9 @@ type Counts = Partial<
   inferenceGeo?: string;
 };
 
-/** Absent or null says nothing; anything but a name is priced high. */
-function nameOf(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  return typeof value === "string" &&
-    value !== "" &&
-    value.length <= MAX_NAME_LENGTH &&
-    storable(value)
-    ? value
-    : "unknown";
-}
-
-function requested(request: Uint8Array | null): {
-  model: string;
-  maxTokens: number;
-  speed: string;
-  inferenceGeo: string;
-  messages?: unknown;
-} {
-  try {
-    const body = JSON.parse(new TextDecoder().decode(request ?? undefined));
-    return {
-      messages: body?.messages,
-      model:
-        typeof body?.model === "string" && body.model !== ""
-          ? body.model
-          : UNKNOWN_MODEL,
-      maxTokens: count(body?.max_tokens) ?? count(body?.max_output_tokens) ?? 0,
-      speed: nameOf(body?.speed) ?? tierSpeed(body?.service_tier),
-      inferenceGeo: nameOf(body?.inference_geo) ?? "unknown",
-    };
-  } catch {
-    return {
-      model: UNKNOWN_MODEL,
-      maxTokens: 0,
-      speed: "standard",
-      inferenceGeo: "unknown",
-    };
-  }
-}
-
-// Tiers priced as a standard call. `flex` is billed below it and `scale` at a
-// contract rate, so both err high or exact here, never low.
-const STANDARD_TIERS: ReadonlySet<string> = new Set([
-  "auto",
-  "default",
-  "flex",
-  "scale",
-]);
-
-/**
- * A request's `service_tier` as a speed. `priority` and `fast` are the fast
- * speed; a tier named by none of them is reported under its own name, which
- * the price table cannot match and so prices high.
- */
-function tierSpeed(tier: unknown): string {
-  if (tier === undefined || tier === null) return "standard";
-  if (tier === "priority" || tier === "fast") return "fast";
-  if (typeof tier === "string" && STANDARD_TIERS.has(tier)) return "standard";
-  return nameOf(tier) ?? "unknown";
+function requestedModel(request: Uint8Array | null): string {
+  const { model } = requestFacts(request);
+  return typeof model === "string" && model !== "" ? model : UNKNOWN_MODEL;
 }
 
 /**
@@ -174,16 +110,6 @@ function answerExtras(answer: unknown): Counts {
     ).length;
   }
   return extras;
-}
-
-/** A count is a safe integer of 0 or more; -0 is a negative that rounded. */
-function count(value: unknown): number | undefined {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    !Object.is(value, -0)
-    ? value
-    : undefined;
 }
 
 function countsOf(value: unknown): Counts {
@@ -275,8 +201,8 @@ function usageOf(
       counts.oneHour ?? 0,
       counts.cache_creation_input_tokens ?? 0,
     ),
-    speed: counts.speed ?? requested(request).speed,
-    inference_geo: counts.inferenceGeo ?? requested(request).inferenceGeo,
+    speed: counts.speed ?? requestFacts(request).speed,
+    inference_geo: counts.inferenceGeo ?? requestFacts(request).inferenceGeo,
     web_search_requests: counts.web_search_requests ?? 0,
     web_fetch_requests: counts.web_fetch_requests ?? 0,
     code_execution_requests: counts.code_execution_requests ?? 0,
@@ -286,7 +212,7 @@ function usageOf(
 
 /** A call the provider answered with an error, which it bills nothing for. */
 export function unbilledUsage(request: Uint8Array | null): MessagesUsage {
-  return usageOf(requested(request).model, {}, false, request);
+  return usageOf(requestedModel(request), {}, false, request);
 }
 
 /**
@@ -295,18 +221,27 @@ export function unbilledUsage(request: Uint8Array | null): MessagesUsage {
  * are bounded by what they are. Those are told apart as hour-long cache
  * writes, the dearest a prompt token is billed: a call that ends unanswered
  * is charged a quarter of its input bytes, and these are no bytes.
+ *
+ * Reading those takes the request itself, which is decoded again for it: only
+ * a call that shows files and whose answer named no token pays for that.
  */
 export function requestEstimate(request: Uint8Array | null): MessagesUsage {
-  const { model, maxTokens, speed, inferenceGeo, messages } =
-    requested(request);
-  const media = mediaIn(model, messages);
+  const model = requestedModel(request);
+  const { carriesMedia, outputTokens, speed, inferenceGeo } =
+    requestFacts(request);
+  const media = mediaIn(
+    model,
+    carriesMedia && request !== null
+      ? (readRequest(request).request() as { messages?: unknown }).messages
+      : undefined,
+  );
   return usageOf(
     model,
     {
       input_tokens: (request?.byteLength ?? 0) - media.bytes,
       cache_creation_input_tokens: media.tokens,
       oneHour: media.tokens,
-      output_tokens: maxTokens,
+      output_tokens: outputTokens,
       speed,
       inferenceGeo,
     },
@@ -494,7 +429,7 @@ export function usageMeter(
           const body = JSON.parse(decoder.decode(Buffer.concat(chunks)));
           messageId = messageIdOf(body?.id);
           const model = options.requestModel
-            ? requested(request).model
+            ? requestedModel(request)
             : modelOf(body?.model);
           if (model !== undefined) {
             const said = { ...countsOf(body?.usage), ...answerExtras(body) };

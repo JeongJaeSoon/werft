@@ -20,11 +20,13 @@ import {
   withAgentLine,
   withoutAgentLine,
 } from "./agent-line.ts";
+import { sectionsEndSurely, withSections } from "./pull-request-sections.ts";
 import {
   closeOpenBlocks,
   pullRequestTail,
   surfaceOfChannel,
   type TailRequester,
+  textAboveTail,
   withoutPullRequestTail,
   withPullRequestTail,
 } from "./pull-request-tail.ts";
@@ -81,6 +83,12 @@ const HEADINGS: Record<UserLocale, Record<SectionName, string>> = {
     notes: "備考",
   },
 };
+
+const OWN_HEADINGS: ReadonlyMap<string, SectionName> = new Map(
+  Object.values(HEADINGS).flatMap((headings) =>
+    SECTION_NAMES.map((name) => [headings[name], name] as const),
+  ),
+);
 
 const OMITTED: Record<UserLocale, string> = {
   ko: "…(생략)",
@@ -268,6 +276,9 @@ function shrunk(value: string, overflow: number, marker: string): string {
   return next.length <= value.length - overflow ? next : "";
 }
 
+/** Why a body on GitHub is not changed: see `PULL_REQUEST_REFUSAL_VALUES`. */
+export type BodyRefusal = "body_part_unclear" | "body_full";
+
 /**
  * The platform's default body for structured fields: a heading per field that
  * has content, in the workspace's language, then the tail. Every field goes
@@ -287,8 +298,16 @@ export function renderPullRequestBody(input: {
     repositories: Readonly<Record<string, { url: string }>>;
   };
   template?: PreparedTemplate | null | undefined;
-}): { body: string; relatedDropped: number; templateUsed: boolean } {
-  const { fields, locale, tail, maxLength, redact } = input;
+  /** The body to change: only the fields given are written in it anew. */
+  onto?: string | undefined;
+}): {
+  body: string;
+  relatedDropped: number;
+  templateUsed: boolean;
+  /** Why `body` is `onto` unchanged. */
+  refusal?: BodyRefusal;
+} {
+  const { fields, locale, tail, maxLength, redact, onto } = input;
   const redactRow = lineRedactor(redact);
   let template: PreparedTemplate | null =
     input.template == null
@@ -353,14 +372,49 @@ export function renderPullRequestBody(input: {
     related,
   };
   const marker = OMITTED[locale];
-  const render = () =>
-    withPullRequestTail(assemble(cleaned, locale, template), tail);
+  const given = SECTION_NAMES.filter((name) => fields[name] !== undefined);
+  const headings = { own: OWN_HEADINGS, template };
+  const held = (refusal: BodyRefusal) => ({
+    body: onto ?? "",
+    relatedDropped,
+    templateUsed: false,
+    refusal,
+  });
+  if (
+    onto !== undefined &&
+    !sectionsEndSurely(textAboveTail(onto), given, headings)
+  ) {
+    return held("body_part_unclear");
+  }
+  const render = () => {
+    if (onto === undefined) {
+      return withPullRequestTail(assemble(cleaned, locale, template), tail);
+    }
+    const blocks = blocksOf(cleaned);
+    return withPullRequestTail(onto, tail, (above) =>
+      withSections(
+        above,
+        Object.fromEntries(given.map((name) => [name, blocks[name]])),
+        HEADINGS[locale],
+        headings,
+      ),
+    );
+  };
+  const filled = () => {
+    const blocks = blocksOf(cleaned);
+    return (
+      given.filter((name) => blocks[name] !== "").length +
+      cleaned.changes.length
+    );
+  };
+  const asked = filled();
   let body = render();
   const shrinkable = (field: ShrinkField) =>
     field === "changes" ? cleaned.changes.length > 0 : cleaned[field] !== "";
   while (body.length > maxLength) {
     const field = SHRINK_ORDER.find(shrinkable);
     if (field === undefined) {
+      if (onto !== undefined) return held("body_full");
       if (template !== null) {
         template = null;
         return renderPullRequestBody({ ...input, template: null });
@@ -387,6 +441,8 @@ export function renderPullRequestBody(input: {
     } else {
       cleaned[field] = shrunk(cleaned[field], overflow, marker);
     }
+    // A part cut to nothing would not be in the body the call is answered for.
+    if (onto !== undefined && filled() < asked) return held("body_full");
     body = render();
   }
   return { body, relatedDropped, templateUsed: template !== null };
@@ -414,6 +470,14 @@ export type PullRequestBodyDeps = {
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
+};
+
+export type WrittenBody = {
+  body: string;
+  /** Why the body GitHub holds is not to be changed. */
+  refusal?: BodyRefusal;
+  source: PullRequestBodySource;
+  template: PullRequestTemplateRecord | null;
 };
 
 export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
@@ -453,24 +517,37 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     });
   }
 
+  /**
+   * Reads what the body needs and answers how it is written: a new one, or
+   * with `onto` the body GitHub holds, changed in the fields given alone.
+   */
   async function bodyFor(
     forge: RepositoryReadable & Pick<PullRequestWritable, "maxBodyLength">,
     source: Pick<PullRequestSource, "sessionId" | "repositoryId">,
     content: PullRequestFields & { body?: string | undefined },
     tail: string,
-  ): Promise<{
-    body: string;
-    source: PullRequestBodySource;
-    template: PullRequestTemplateRecord | null;
-  }> {
+  ): Promise<(onto?: string) => WrittenBody> {
     const { repositoryId } = source;
     const line = await lineOf(source);
-    if (hasStructuredFields(content)) {
-      const read = await readRepositoryTemplate(forge);
-      if (read.kind === "skipped" && read.error !== undefined) {
-        logger.warn("Pull request template not read", { error: read.error });
-      }
+    if (!hasStructuredFields(content)) {
+      const text = stripEngineSignatures(unwrapped(content.body) ?? "");
+      const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
+      return () => ({
+        template: null,
+        body: withAgentLine(line, withPullRequestTail(cleaned, tail)),
+        source: { kind: content.body === undefined ? "platform" : "agent" },
+      });
+    }
+    const read = await readRepositoryTemplate(forge);
+    if (read.kind === "skipped" && read.error !== undefined) {
+      logger.warn("Pull request template not read", { error: read.error });
+    }
+    return (onto) => {
+      // The line of the agent is put anew around what is under it.
+      const under = onto === undefined ? undefined : withoutAgentLine(onto);
+      const lined = under === onto && onto !== undefined ? "" : line;
       const rendered = renderPullRequestBody({
+        onto: under,
         fields: {
           ...content,
           summary: unwrapped(content.summary),
@@ -480,7 +557,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         },
         locale: DEFAULT_USER_LOCALE,
         tail,
-        maxLength: forge.maxBodyLength - withAgentLine(line, " ").length,
+        maxLength: forge.maxBodyLength - withAgentLine(lined, " ").length,
         redact,
         repository: { id: repositoryId, repositories: catalog.repositories },
         template: read.kind === "found" ? read.template : null,
@@ -490,7 +567,10 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
           ? { commit: read.commit, path: read.path, skipped: "too_large" }
           : templateRecord(read);
       return {
-        body: withAgentLine(line, rendered.body),
+        body: withAgentLine(lined, rendered.body),
+        ...(rendered.refusal === undefined
+          ? {}
+          : { refusal: rendered.refusal }),
         source: {
           kind: rendered.templateUsed ? "repository" : "platform",
           ...(record.path === undefined ? {} : { path: record.path }),
@@ -501,13 +581,6 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         },
         template: record,
       };
-    }
-    const text = stripEngineSignatures(unwrapped(content.body) ?? "");
-    const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
-    return {
-      template: null,
-      body: withAgentLine(line, withPullRequestTail(cleaned, tail)),
-      source: { kind: content.body === undefined ? "platform" : "agent" },
     };
   }
 

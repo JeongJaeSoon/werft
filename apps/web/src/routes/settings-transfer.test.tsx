@@ -216,8 +216,8 @@ const fileOf = (content: unknown, name = "werft-settings-2026-12-15.json") =>
     { type: "application/json" },
   );
 
-async function choose(file: File) {
-  await screen.findByRole("heading", { name: "가져오기" });
+async function choose(file: File, heading = "가져오기") {
+  await screen.findByRole("heading", { name: heading });
   const input = document.querySelector<HTMLInputElement>(
     "input[type=file]",
   ) as HTMLInputElement;
@@ -401,6 +401,65 @@ describe("[보안] importing a settings file", () => {
       "gateway 연결에서 opus 이름으로 정한 비용은 쓰이지 않아 가져오지 않습니다. 비용은 claude-opus-5-5 이름으로 정합니다.",
     );
   });
+
+  for (const [locale, heading, scope, lost, later] of [
+    [
+      "ko",
+      "가져오기",
+      /^이 워크스페이스에만 적용됩니다\. /,
+      "기간이 지나 삭제된 파일은 되살릴 수 없습니다.",
+      "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.",
+    ],
+    [
+      "en",
+      "Import",
+      /^Applies to this workspace only\. /,
+      "Files deleted after this period cannot be recovered.",
+      "A change applies to output files collected from now on. It does not apply to those already collected.",
+    ],
+    [
+      "ja",
+      "取り込み",
+      /^このワークスペースにのみ適用されます。/,
+      "期間が過ぎて削除されたファイルは復元できません。",
+      "変更は、これから集まる成果物に適用されます。すでに集まっている成果物には適用されません。",
+    ],
+  ] as const)
+    test(`a period for output files says what it does before the import, in ${locale}`, async () => {
+      for (const days of [7, 30, 90, null]) {
+        const { api } = renderAt(
+          PAGE,
+          routes(() =>
+            answered(
+              plan({
+                add: [
+                  added({
+                    kind: "setting",
+                    id: "output_retention_days",
+                    value: days,
+                    now: null,
+                  }),
+                ],
+              }),
+              "dry_run",
+            ),
+          ),
+          locale,
+        );
+        await choose(fileOf(DOCUMENT), heading);
+        await screen.findAllByRole("table");
+        expect(
+          [scope, lost, later].map(
+            (text) => screen.queryAllByText(text).length,
+          ),
+        ).toEqual(days === null ? [0, 0, 0] : [1, 1, 1]);
+        // Only the check was asked for: nothing is saved yet.
+        expect(imports(api).map((query) => query.get("dry_run"))).toEqual([
+          "true",
+        ]);
+        cleanup();
+      }
+    });
 
   test("what conflicts is named with its reason and left out of the number", async () => {
     renderAt(

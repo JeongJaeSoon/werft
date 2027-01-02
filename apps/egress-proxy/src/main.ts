@@ -75,6 +75,8 @@ import { createToldReporter, type TellAgent } from "./told-report.ts";
 import type { McpToolList } from "./tool-list-report.ts";
 
 const MIB = 1024 * 1024;
+/** How long a stop waits for the last model call records to reach the api. */
+const MODEL_CALLS_CLOSE_MS = 2_000;
 /** How long a stop waits for the last log lines to reach the api. */
 const LINES_CLOSE_MS = 1_000;
 
@@ -294,10 +296,10 @@ export async function main(
       await access?.stop();
       await ends?.stop();
       forwardAllow?.stop();
-      packages.stop();
       // The calls this stop cut are told before the process goes.
-      await modelCalls.settled();
+      await modelCalls.settled(MODEL_CALLS_CLOSE_MS);
       modelCalls.stop();
+      packages.stop();
       await lines?.close(LINES_CLOSE_MS);
     },
   };

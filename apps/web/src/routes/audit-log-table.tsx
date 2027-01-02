@@ -607,6 +607,12 @@ function Detail({
   const token = row.token_revocation;
   // Of a push that person did not make, and no refusal.
   const saidByPerson = row.reason_code === "said_by_person";
+  const failedWith =
+    row.kind === "receipt" &&
+    !saidByPerson &&
+    row.reason_code !== "more_refusals"
+      ? row.reason_code
+      : null;
   return (
     <div className="grid gap-4">
       <h2 className="m-0 font-medium text-body [overflow-wrap:anywhere]">
@@ -665,13 +671,17 @@ function Detail({
           // An allow's reason is always "ok"; only a refusal's says why.
           ...item(
             "auditLog.why",
-            row.reason_code && row.outcome !== "allow" && !saidByPerson ? (
+            row.reason_code &&
+              row.outcome !== "allow" &&
+              !saidByPerson &&
+              !failedWith ? (
               <>
                 {knownCodeLabel(t, "auditLog.refusal", row.reason_code)}
                 {code(row.reason_code)}
               </>
             ) : null,
           ),
+          ...item("auditLog.errorCode", failedWith && code(failedWith)),
           ...item(
             "auditLog.why",
             refused &&

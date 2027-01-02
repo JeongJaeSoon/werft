@@ -25,6 +25,8 @@ export type ErrorContext = {
   body: boolean;
   // The body has a `message` field, which carries its own size limit.
   message: boolean;
+  // The body has an `expected_revision`.
+  expectedRevision: boolean;
   query: boolean;
 };
 
@@ -155,19 +157,17 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   FORBIDDEN: forbidden,
   NOT_FOUND:
     "The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-  REQUEST_TIMEOUT:
-    "The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
-  PAYLOAD_TOO_LARGE: (context) =>
-    context.message
-      ? "The body is larger than 64 KiB, or `message` is longer than 32 KiB of UTF-8."
-      : "The body is larger than 64 KiB.",
+  REQUEST_TIMEOUT: ({ idempotencyKey }) =>
+    `The request body did not arrive in full within 15 seconds. The connection is closed; resend the request${idempotencyKey ? " (with the same `Idempotency-Key`)" : ""}.`,
+  PAYLOAD_TOO_LARGE: ({ message }) =>
+    `The body is larger than 64 KiB${message ? ", or `message` is longer than 32 KiB of UTF-8" : ""}. A body is read only up to its limit, sent in chunks or not, and the connection is then closed.`,
   STORAGE_LIMIT_EXCEEDED:
     "Accepting this message would exceed the installation's storage limit (`GET /v1/limits`). Retrying does not free space.",
   UNSUPPORTED_CAPABILITY:
     "This installation or the session's runtime cannot serve the request.",
   RATE_LIMITED: "Too many requests; wait for `Retry-After` and retry.",
-  BACKEND_UNAVAILABLE:
-    "Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+  BACKEND_UNAVAILABLE: ({ idempotencyKey }) =>
+    `Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request${idempotencyKey ? ", with the same `Idempotency-Key`," : ""} after \`Retry-After\`.`,
   NOT_READY:
     "A readiness check failed; `error.details.check` names it (`database`, `schema` or `config`), or is `shutdown` while the process is shutting down.",
   CURSOR_EXPIRED:
@@ -175,8 +175,10 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   IDEMPOTENCY_CONFLICT:
     "This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.",
   BOOTSTRAP_DONE: "An owner already exists; bootstrap runs once.",
-  REVISION_CONFLICT:
-    "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+  REVISION_CONFLICT: ({ expectedRevision }) =>
+    expectedRevision
+      ? "`expected_revision` is not the current `revision`. Read it again, check the intent still holds, and retry with the new revision."
+      : "What the request acts on is no longer, or not yet, in a state that allows it. Read it again and check the intent still holds.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
   SESSION_RESUMING: "The session is resuming; wait for the resume receipt.",
   SESSION_STOPPED:

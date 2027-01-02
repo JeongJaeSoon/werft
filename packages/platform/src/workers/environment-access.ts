@@ -7,11 +7,10 @@ import {
   environmentScope,
   type PreparationRun,
 } from "../environments/index.ts";
-import { isGitHubNpmTarball } from "../github/index.ts";
 import type { GitHubEnvironmentReadGate } from "../github/ports/github-gate.ts";
 import { hashToken } from "../token-hash.ts";
 import { forgeFailed, forgeUnavailable, moved } from "./catalog-refusals.ts";
-import { PUBLIC_ROUTE_ORIGINS, publicOriginOf } from "./package-registries.ts";
+import { publicOriginOf } from "./package-registries.ts";
 import {
   createUpstreamMarking,
   proxyReads,
@@ -121,14 +120,6 @@ export function environmentGrants(
     run: PreparationRun,
     request: Asked<"authorizePackagesEgress">,
   ): Promise<EgressGrant> {
-    if (
-      !Object.hasOwn(PUBLIC_ROUTE_ORIGINS, request.registry) ||
-      (request.registry === "npm" &&
-        request.path !== undefined &&
-        isGitHubNpmTarball(request.path))
-    ) {
-      throw refused("A preparation reaches public packages only");
-    }
     const upstream = await publicRegistry(
       publicOriginOf(request),
       proxyReads(request),

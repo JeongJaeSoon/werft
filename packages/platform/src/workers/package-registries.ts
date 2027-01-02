@@ -1,4 +1,3 @@
-import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { TOOL_ORIGINS } from "@werft-ai/system/tools";
 import type { ProxyAsks } from "./private-upstream.ts";
@@ -66,15 +65,6 @@ export const PUBLIC_PACKAGE_HOSTS: readonly string[] = [
 ];
 
 /**
- * GitHub Packages registries, reached with the workspace's bot token and
- * only for what its allowlist names.
- */
-export const GITHUB_PACKAGE_REGISTRIES = {
-  "github-npm": "npm",
-  "github-rubygems": "rubygems",
-} as const satisfies Record<string, GitHubPackagesRegistry>;
-
-/**
  * What the packages route answers with no credential, by the same switch. The
  * tools' origins are not in `PUBLIC_PACKAGE_REGISTRIES`, whose hosts a
  * session may never be let to directly: an owner may allow github.com.
@@ -82,21 +72,21 @@ export const GITHUB_PACKAGE_REGISTRIES = {
 export const PUBLIC_ROUTE_ORIGINS = {
   ...PUBLIC_PACKAGE_REGISTRIES,
   ...TOOL_ORIGINS,
+  // Google's copy of Maven Central: only the proxy itself asks it, when it
+  // first had a file, which whoever published the file does not choose.
+  "maven-copy": "https://maven-central.storage-download.googleapis.com/maven2",
 };
 
-export type PackageRegistry =
-  | keyof typeof PUBLIC_ROUTE_ORIGINS
-  | keyof typeof GITHUB_PACKAGE_REGISTRIES;
+export type PackageRegistry = keyof typeof PUBLIC_ROUTE_ORIGINS;
 
 /** A proxy asking about one package fetch, the first time or again. */
 export type PackageFetchAsked = ProxyAsks & {
   token: string;
   registry: PackageRegistry;
-  /** Path and query below the registry; required for GitHub's. */
+  /** Path and query below the registry, as the proxy tells it. */
   path?: string | undefined;
+  /** Never on a session's own request: the proxy goes on with a grant it has. */
   regrant?: boolean | undefined;
-  /** The proxy's id for the fetch, the same while it asks again. */
-  exchangeId?: string | undefined;
   /** Whether the proxy asks the tools' origins for listed files alone. */
   toolFiles?: boolean | undefined;
 };
@@ -105,21 +95,29 @@ export type PackageFetchAsked = ProxyAsks & {
 export function publicOriginOf({
   registry,
   toolFiles,
+  regrant,
 }: PackageFetchAsked): string {
-  if (registry in TOOL_ORIGINS && toolFiles !== true) {
-    throw new WorkerGatewayError(
+  const refused = (message: string) =>
+    new WorkerGatewayError(
       API_ERROR_DEFINITIONS.FORBIDDEN.status as WorkerGatewayStatus,
       "FORBIDDEN",
+      message,
+    );
+  if (registry in TOOL_ORIGINS && toolFiles !== true) {
+    throw refused(
       "This egress proxy does not keep to the list of tool versions",
     );
   }
-  return PUBLIC_ROUTE_ORIGINS[registry as keyof typeof PUBLIC_ROUTE_ORIGINS];
+  if (registry === "maven-copy" && regrant !== true) {
+    throw refused("Only the egress proxy itself reads this copy");
+  }
+  return PUBLIC_ROUTE_ORIGINS[registry];
 }
 
-export const PACKAGE_REGISTRY_NAMES = [
-  ...Object.keys(PUBLIC_ROUTE_ORIGINS),
-  ...Object.keys(GITHUB_PACKAGE_REGISTRIES),
-] as [PackageRegistry, ...PackageRegistry[]];
+export const PACKAGE_REGISTRY_NAMES = Object.keys(PUBLIC_ROUTE_ORIGINS) as [
+  PackageRegistry,
+  ...PackageRegistry[],
+];
 
 /** What a packages token is bound to: the same set for every session. */
 export const PACKAGES_BINDING = "public";

@@ -291,6 +291,23 @@ export const listSettingsConnectionsResponseSchema = z
   })
   .strict();
 
+/** A repository that names its own GitHub App, as the console sees it. */
+export const settingsRepositorySchema = z
+  .object({
+    id: z.string().min(1),
+    url: z.string(),
+    app_id: z.number().int().positive(),
+    installation_id: z.number().int().positive(),
+    state: settingsEntryStateSchema,
+    credential: settingsConnectionSchema.shape.credential,
+    created_at: z.string(),
+  })
+  .strict();
+
+export const listSettingsRepositoriesResponseSchema = z
+  .object({ items: z.array(settingsRepositorySchema) })
+  .strict();
+
 const modelPriceRatesShape = {
   input: z.number(),
   output: z.number(),
@@ -486,6 +503,10 @@ export type SettingsCredentialView = z.infer<
 export type SettingsConnection = z.infer<typeof settingsConnectionSchema>;
 export type ListSettingsConnectionsResponse = z.infer<
   typeof listSettingsConnectionsResponseSchema
+>;
+export type SettingsRepository = z.infer<typeof settingsRepositorySchema>;
+export type ListSettingsRepositoriesResponse = z.infer<
+  typeof listSettingsRepositoriesResponseSchema
 >;
 export type ModelPrice = z.infer<typeof modelPriceSchema>;
 export type ListSettingsModelPricesResponse = z.infer<

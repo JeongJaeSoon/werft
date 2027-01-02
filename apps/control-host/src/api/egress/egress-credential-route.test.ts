@@ -19,15 +19,13 @@ const sources = {
 };
 
 describe("the credential routes", () => {
-  test("[보안] a registry, GitHub Packages, the object store and a workspace's own credential hosts are routed, at their port only", async () => {
+  test("[보안] a registry, the object store and a workspace's own credential hosts are routed, at their port only", async () => {
     const route = egressCredentialRoute(sources);
     const routed = await egressRoutedHosts(sources)("ws");
     for (const host of [
       "registry.npmjs.org",
       "pypi.org",
       "files.pythonhosted.org",
-      "npm.pkg.github.com",
-      "rubygems.pkg.github.com",
       "objects.example.com",
       "llm.example.com",
       "github.com",

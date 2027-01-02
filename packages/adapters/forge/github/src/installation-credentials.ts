@@ -19,10 +19,15 @@ export function createInstallationCredentials(deps: {
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
+    numbered: (repo: Required<RepoRef>) => void,
   ) => Promise<GitCredential>;
-  findInstallation: (
-    repo: RepoRef,
-  ) => Promise<{ id: number; suspended: boolean } | null>;
+  /** Told GitHub's number of each repository asked for without one. */
+  numbered?: ((repo: Required<RepoRef>) => void) | undefined;
+  findInstallation: (repo: RepoRef) => Promise<{
+    id: number;
+    suspended: boolean;
+    updatedAt?: string | undefined;
+  } | null>;
   now: () => Date;
   lookupFailure: (error: unknown) => Error;
 }) {
@@ -32,6 +37,7 @@ export function createInstallationCredentials(deps: {
   const changes = new Map<number, { revision: number; blocked: boolean }>();
   let revision = 0;
   const repositoryInstallations = new Map<string, number>();
+  const updates = new Map<number, string>();
 
   function installationChanged(installationId: number, blocked: boolean) {
     changes.set(installationId, { revision: ++revision, blocked });
@@ -49,7 +55,14 @@ export function createInstallationCredentials(deps: {
     ) {
       throw new ForgeCredentialError("GitHub installation access changed");
     }
+    // A suspension ends the tokens issued before it, and no webhook has to
+    // say so: a connection may have none, and a check may be all that saw it.
+    const { updatedAt = "" } = found;
+    const known = updates.get(found.id) ?? updatedAt;
+    if (updatedAt > known) tokens.delete(found.id);
+    if (updatedAt >= known) updates.set(found.id, updatedAt);
     if (found.suspended) {
+      tokens.delete(found.id);
       throw new ForgeCredentialError(
         "GitHub installation is suspended",
         null,
@@ -98,10 +111,15 @@ export function createInstallationCredentials(deps: {
     if (previous !== undefined && previous !== installation)
       tokens.delete(previous);
     repositoryInstallations.set(repositoryKey, installation);
-    const key = `${repos.map(repoKeyOf).sort()}|${Object.entries(permissions)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, level]) => `${name}:${level}`)
-      .join(",")}|${use}`;
+    const numbers = new Map<string, number>();
+    const keyNow = () =>
+      `${repos.map((one) => `${repoKeyOf(one)}#${one.githubId ?? numbers.get(repoKeyOf(one)) ?? ""}`).sort()}|${Object.entries(
+        permissions,
+      )
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, level]) => `${name}:${level}`)
+        .join(",")}|${use}`;
+    const key = keyNow();
     const cache = tokens.get(installation) ?? new Map<string, CachedToken>();
     tokens.set(installation, cache);
 
@@ -124,12 +142,17 @@ export function createInstallationCredentials(deps: {
     }
 
     const pending: CachedToken = {
-      ready: issue(installation, repos, permissions),
+      ready: issue(installation, repos, permissions, (one) => {
+        numbers.set(repoKeyOf(one), one.githubId);
+        deps.numbered?.(one);
+      }),
     };
     cache.set(key, pending);
     try {
       pending.issued = await pending.ready;
       assertCurrent();
+      // Asked for by the numbers GitHub told from now on.
+      cache.set(keyNow(), pending);
       return { credential: pending.issued, fresh: true };
     } catch (error) {
       if (cache.get(key) === pending) cache.delete(key);

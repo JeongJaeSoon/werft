@@ -75,18 +75,15 @@ describe("a preparation's token", () => {
     });
   });
 
-  test("reaches no private registry", async () => {
+  test("leaves the copy of Maven Central to the proxy's own question", async () => {
     const { granting } = grants();
-    for (const of of [
-      { registry: "github-npm", path: "/@acme%2fui" },
-      { registry: "npm", path: "/download/@acme/ui/1.0.0/abcdef" },
-    ] as const) {
-      expect(
-        await refusal(
-          granting.authorizePackagesEgress({ token: TOKEN, ...of }),
-        ),
-      ).toBe(403);
-    }
+    const asked = { token: TOKEN, registry: "maven-copy" } as const;
+    expect(await refusal(granting.authorizePackagesEgress(asked))).toBe(403);
+    expect(
+      await refusal(
+        granting.authorizePackagesEgress({ ...asked, regrant: true }),
+      ),
+    ).toBeNull();
   });
 
   test("reads its own repository, and no other, and pushes to none", async () => {

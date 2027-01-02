@@ -54,6 +54,27 @@ describe("createGitHubAppHookConfig", () => {
     ]);
   });
 
+  test("a secret goes with its URL as JSON over checked TLS, and into no log", async () => {
+    const logged: unknown[] = [];
+    const log = (...entry: unknown[]) => void logged.push(entry);
+    const logging = createGitHubAppHookConfig({
+      retryAfterBaseMs: 1,
+      logger: { debug: log, info: log, warn: log, error: log } as never,
+    });
+    const made = crypto.randomUUID();
+    const url = "https://hooks.example.test/v1/github/webhook";
+    seen.length = 0;
+    status = 200;
+    expect(await logging(app, url, made)).toBe("updated");
+    expect(seen.map(({ body }) => body)).toEqual([
+      { url, secret: made, content_type: "json", insecure_ssl: "0" },
+    ]);
+    status = 422;
+    expect(await logging(app, url, made)).toBe("url_refused");
+    expect(logged.length).toBeGreaterThan(0);
+    expect(Bun.inspect(logged, { depth: 12 })).not.toContain(made);
+  });
+
   test("names GitHub's refusal: the App, the URL, or no answer", async () => {
     const outcomes: Record<number, string> = {};
     for (const code of [401, 404, 422, 500]) {

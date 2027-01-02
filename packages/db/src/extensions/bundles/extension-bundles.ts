@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { SkillAvailability } from "@werft-ai/contracts";
 import type {
-  GitHubRepositoryId,
-  SkillAvailability,
-} from "@werft-ai/contracts";
-import type {
+  ArchiveExtensionBundleResult,
   BundleManifest,
   ExtensionBundle,
   ExtensionBundleReview,
@@ -12,20 +10,27 @@ import type {
   ExtensionMode,
   GitVersionInput,
   Principal,
+  RefusalOf,
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
   ReviewExtensionBundleResult,
   SkillRepositorySkillCheck,
+  UnrecordedAllow,
 } from "@werft-ai/platform";
 import {
+  archiveRefusal,
   checkBaseline,
-  extensionSourceOf,
   repositoryVersionUsable,
+  reviewRefusal,
   roleHolds,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { lockedRole } from "../../access-control/index.ts";
+import {
+  decidedTransaction,
+  lockedRole,
+  recordDecisionIn,
+} from "../../access-control/index.ts";
 import { lockAgentToChange } from "../../agents/index.ts";
 import { UUID } from "../../control-shared.ts";
 import { DB_NOW } from "../../db-clock.ts";
@@ -84,34 +89,6 @@ function bundleOf(row: Row): ExtensionBundle {
     gate: gateRecordOf(row.gate),
     gateAutoApproved: row.gateAutoApproved,
   };
-}
-/**
- * What the engine's plugin name is worked out from, for versions a session
- * pinned: each one's manifest plugin name and the repository it was read
- * from. A version row is never deleted, and neither column is ever updated.
- */
-export async function pinnedPluginSourcesOf(
-  tx: Database,
-  ids: readonly string[],
-): Promise<Map<string, { slug: string; source: GitHubRepositoryId | null }>> {
-  if (ids.length === 0) return new Map();
-  const rows = await tx
-    .select({
-      id: extensionBundles.id,
-      manifest: extensionBundles.manifest,
-      git: extensionBundles.git,
-    })
-    .from(extensionBundles)
-    .where(inArray(extensionBundles.id, [...ids]));
-  return new Map(
-    rows.map((row) => [
-      row.id,
-      {
-        slug: (row.manifest as BundleManifest).slug,
-        source: extensionSourceOf(gitVersionOf(row.git)),
-      },
-    ]),
-  );
 }
 
 const ofSkill = (workspaceId: string, name: string) =>
@@ -818,6 +795,17 @@ export function createPostgresExtensionBundleStore(
     return row;
   }
 
+  /** A transaction that keeps the request's decision, when one is handed in. */
+  const writing =
+    <Result extends { outcome: string }>(
+      decision: UnrecordedAllow | undefined,
+      refusalOf: RefusalOf<Result["outcome"]>,
+    ) =>
+    (body: (tx: Database) => Promise<Result>): Promise<Result> =>
+      decision === undefined
+        ? db.transaction(body)
+        : decidedTransaction<Result>(db, decision, refusalOf)(body);
+
   /**
    * How a review or an archive opens: the manager, the skill's lock when the
    * bundle is a version, then the row FOR UPDATE, which an attach of the
@@ -933,6 +921,7 @@ export function createPostgresExtensionBundleStore(
     },
 
     recordRefusal: (input) => recordSkillRefusal(db, input),
+    keepDecision: (decision) => recordDecisionIn(db, decision),
     async mayManage(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
@@ -1097,22 +1086,21 @@ export function createPostgresExtensionBundleStore(
           return { outcome: "repository_skill" };
         }
         const from = await currentOf(tx, input.workspaceId, input.name);
-        const to =
-          from?.version == null
-            ? undefined
-            : await previousApproved(
-                tx,
-                input.workspaceId,
-                input.name,
-                from.version,
-              );
-        if (!from || !to) return { outcome: "no_previous_version" };
+        const to = await byId(tx, input.workspaceId, input.bundleId);
+        if (to?.name !== input.name) return { outcome: "not_found" };
+        if (to.archivedAt !== null) return { outcome: "archived" };
+        if (to.review !== "approved" || to.version === null) {
+          return { outcome: "not_approved" };
+        }
+        if (from?.id !== input.seenBundleId || from.id === to.id) {
+          return { outcome: "moved" };
+        }
         await makeCurrent(tx, input.workspaceId, input.name, to.id);
         const superseded = await supersedeBelow(
           tx,
           input.workspaceId,
           input.name,
-          to.version as number,
+          to.version,
           actor.userId,
         );
         await writeSucceededReceipt(tx, input.principal, {
@@ -1137,7 +1125,10 @@ export function createPostgresExtensionBundleStore(
     },
 
     review(input) {
-      return db.transaction(async (tx) => {
+      return writing<ReviewExtensionBundleResult>(
+        input.decision,
+        reviewRefusal,
+      )(async (tx) => {
         const locked = await lockBundleForManager(tx, input, true);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;
@@ -1414,7 +1405,10 @@ export function createPostgresExtensionBundleStore(
     },
 
     archive(input) {
-      return db.transaction(async (tx) => {
+      return writing<ArchiveExtensionBundleResult>(
+        input.decision,
+        archiveRefusal,
+      )(async (tx) => {
         const locked = await lockBundleForManager(tx, input);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;
@@ -1435,7 +1429,7 @@ export function createPostgresExtensionBundleStore(
         // A version a session that has not ended was started with.
         const pins = await liveSessionsPinning(tx, input.workspaceId, [row.id]);
         if (pins.length > 0) {
-          return { outcome: "in_use" };
+          return { outcome: "in_use", sessions: pins.length };
         }
         const [updated] = await tx
           .update(extensionBundles)
