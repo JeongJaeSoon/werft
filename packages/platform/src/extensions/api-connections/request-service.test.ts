@@ -348,6 +348,38 @@ test("[보안] Basic credentials keep their user name and get the key as the pas
   ).toEqual({ decision: "deny", reason: "foreign_key" });
 });
 
+test("[보안] a package registry's token left at reading only neither publishes nor deletes, and goes to no other address", async () => {
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const npm = field({ ...READS, followsAllowed: true });
+  const gems = field({
+    ...READS,
+    followsAllowed: true,
+    placement: "basic_password",
+    fakePrefix: "werft:werft_fake_",
+  });
+  for (const [of, authorization] of [
+    [npm, `Bearer ${standInOf(npm)}`],
+    [gems, `Basic ${Buffer.from(standInOf(gems)).toString("base64")}`],
+  ] as const) {
+    const { ask, read } = setUp({ fields: [of], keys });
+    for (const methods of [["PUT"], ["POST"], ["DELETE"]]) {
+      expect(await ask({ authorization }, { methods })).toEqual({
+        decision: "deny",
+        reason: "method",
+      });
+    }
+    // Where a download is sent on to, no secret is registered.
+    const elsewhere = setUp({ fields: [], keys });
+    expect(
+      await elsewhere.ask({ authorization }, { methods: ["GET"] }),
+    ).toEqual({ decision: "deny", reason: "not_connected" });
+    expect([...read, ...elsewhere.read]).toEqual([]);
+    expect(await ask({ authorization }, { methods: ["GET"] })).toMatchObject({
+      decision: "allow",
+    });
+  }
+});
+
 test("a named header is swapped, and its stand-in is masked out of the recorded path", async () => {
   const header = field({ placement: "header", paramName: "x-api-key" });
   const value = realValue();
