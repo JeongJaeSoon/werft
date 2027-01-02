@@ -51,11 +51,11 @@ export async function hidingWorld(
   };
 }
 
-async function onSlack(
+export async function onSlack(
   db: Database,
   workspaceId: string,
   agentId: string,
-  kind: string,
+  kind: "public_channel" | "private_channel",
 ) {
   const installationId = randomUUID();
   const bindingId = randomUUID();

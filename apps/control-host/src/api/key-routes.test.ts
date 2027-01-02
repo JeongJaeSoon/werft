@@ -42,47 +42,9 @@ const GUARDED = DECLARATIONS.filter(
     declaration.path.startsWith("/v1") && declaration.auth !== "public",
 );
 
-// The key kinds each route is open to, written out here and not read from the
-// table under test: a row changed in key-routes.ts differs from this list.
-// An operator key is in no row: it is refused everywhere.
-const ALL: readonly ApiKeyKind[] = ["personal", "agent"];
-const EXPECTED = {
-  getApiRoot: ALL,
-  getAuthMe: ALL,
-  createSession: ALL,
-  listSessions: ["personal"],
-  getSession: ALL,
-  getSessionUsage: ALL,
-  listSessionOutputs: ALL,
-  downloadSessionOutput: ALL,
-  downloadSessionFile: ALL,
-  appendSessionMessage: ALL,
-  listSessionTurns: ALL,
-  carrySession: ["personal"],
-  previewSessionCarry: ["personal"],
-  listCarriedTurns: ALL,
-  getSessionTurn: ALL,
-  continueSessionTurn: ALL,
-  streamSessionEvents: ALL,
-  listPendingRequests: ALL,
-  listSessionPushes: ALL,
-  listPullRequests: ALL,
-  openPullRequest: ALL,
-  updatePullRequest: ALL,
-  commentPullRequest: ALL,
-  interruptSession: ALL,
-  pauseSession: ALL,
-  closeSession: ALL,
-  terminateSession: ALL,
-  restartSession: ALL,
-  resumeSession: ALL,
-  decideSessionRecovery: ALL,
-  listUsableAgents: ALL,
-  getReceipt: ALL,
-} as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
-
-const EXPECTED_KINDS: Partial<Record<ApiOperationId, readonly ApiKeyKind[]>> =
-  EXPECTED;
+// Which key may call which route is docs/architecture/role-access.md's to say,
+// and role-access.test.ts holds the server to it. Here: how the rest is refused.
+const OPEN: Partial<Record<ApiOperationId, readonly ApiKeyKind[]>> = KEY_ROUTES;
 
 const WORKSPACE = crypto.randomUUID();
 const OWNER_OF_OPERATOR_KEY = crypto.randomUUID();
@@ -229,7 +191,8 @@ describe("a key against every declared route", () => {
     describe(`${kind} key`, () => {
       for (const declaration of GUARDED) {
         const label = `${declaration.method.toUpperCase()} ${declaration.path}`;
-        const open = EXPECTED_KINDS[declaration.operationId]?.includes(kind);
+        const open =
+          kind !== "operator" && OPEN[declaration.operationId]?.includes(kind);
 
         if (open) {
           test(`${label} gets past the middleware`, async () => {
@@ -297,96 +260,14 @@ test("a request refused for what its sender is or sent is an info line, not a wa
   expect(logs.records.map(({ level }) => level)).not.toContain("warn");
 });
 
-describe("a signed-in person on the routes keys no longer reach", () => {
-  const PERSON_ONLY = [
-    "GET /v1/agents",
-    "GET /v1/connections",
-    "GET /v1/sessions/{id}/share",
-    "GET /v1/agents/counts",
-    "GET /v1/agents/{id}",
-    "GET /v1/agents/{id}/additional-teams",
-    "GET /v1/agents/{id}/manager-candidates",
-    "GET /v1/agents/{id}/managers",
-    "GET /v1/agents/{id}/routines",
-    "GET /v1/routines/{id}",
-    "GET /v1/repository-docker-notices",
-    "GET /v1/workspace/mcp-servers",
-    "GET /v1/workspace/skills",
-    "GET /v1/workspace/image-packages",
-    "POST /v1/agents/{id}/routines",
-    "POST /v1/agents/{id}/routines/preview",
-    "POST /v1/routines/{id}/pause",
-    "POST /v1/routines/{id}/resume",
-    "POST /v1/routines/{id}/run",
-    "PUT /v1/routines/{id}",
-    "PUT /v1/routines/{id}/channels",
-    "PUT /v1/routines/{id}/instructions",
-    "POST /v1/workspace/sessions/{id}/recovery-decisions",
-    "GET /v1/sessions/counts",
-    "PATCH /v1/sessions/{id}",
-    "GET /v1/sessions/{id}/checkpoints",
-    "GET /v1/sessions/{id}/turns/{turn_id}/tool-calls",
-    "GET /v1/sessions/{id}/handoffs",
-    "GET /v1/console/stream",
-    "GET /v1/pending-requests",
-    "POST /v1/sessions/{id}/github/workflow-dispatches",
-    "GET /v1/sessions/{id}/github/workflow-runs/{run_id}",
-    "POST /v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
-    "GET /v1/sessions/{id}/github/attribution",
-    "GET /v1/sessions/{id}/github/refusals",
-    "GET /v1/sessions/{id}/outcomes",
-    "GET /v1/sessions/{id}/achievements",
-    "POST /v1/sessions/{id}/github/pull-requests/{number}/reviews",
-    "GET /v1/teams",
-    "GET /v1/teams/{team_id}",
-    "GET /v1/achievement-categories",
-    "GET /v1/achievement-types",
-    "GET /v1/achievement-rules",
-    "GET /v1/workspaces/{id}/achievement-judge",
-    "GET /v1/usage/summary",
-    "GET /v1/usage/outcomes",
-    "GET /v1/usage/achievements",
-    "GET /v1/usage/series",
-    "GET /v1/usage/breakdown",
-    "GET /v1/usage/sessions",
-    "GET /v1/usage/tools",
-    "GET /v1/usage/tools/{name}/calls",
-  ];
-  for (const label of PERSON_ONLY) {
-    test(`${label} passes the middleware with an owner's cookie`, async () => {
-      const declaration = GUARDED.find(
-        (candidate) =>
-          `${candidate.method.toUpperCase()} ${candidate.path}` === label,
-      );
-      expect(declaration).toBeDefined();
-      expect(
-        await world.passes(
-          { cookie: world.web.cookieFor("owner") },
-          declaration as Declaration,
-        ),
-      ).toBe(true);
-      expect(
-        keyMayCall(
-          "personal",
-          declaration?.method ?? "",
-          declaration?.path ?? "",
-        ),
-      ).toBe(false);
-    });
+test("no declared route is refused to a cookie by the key table", async () => {
+  for (const declaration of GUARDED) {
+    const label = `${declaration.method} ${declaration.path}`;
+    expect(
+      await world.passes({ cookie: world.web.cookieFor("owner") }, declaration),
+      label,
+    ).toBe(true);
   }
-
-  test("no declared route is refused to a cookie by the key table", async () => {
-    for (const declaration of GUARDED) {
-      const label = `${declaration.method} ${declaration.path}`;
-      expect(
-        await world.passes(
-          { cookie: world.web.cookieFor("owner") },
-          declaration,
-        ),
-        label,
-      ).toBe(true);
-    }
-  });
 });
 
 describe("keyRouteOf", () => {
@@ -466,46 +347,6 @@ describe("the key table is read before the scope check", () => {
     expect(error.error.message).toContain("does not hold");
     expect(error.error.details?.reason_code).not.toBe("web_session_required");
   });
-});
-
-// The tool-call list and the checkpoint list have no route test of their own
-// that names a key, so each is held here by its own path, apart from the loop
-// over the declarations.
-describe("a turn's tool calls and a session's checkpoints take no key", () => {
-  const ROUTES = [
-    {
-      method: "get",
-      path: "/v1/sessions/{id}/turns/{turn_id}/tool-calls",
-      operationId: "listSessionTurnToolCalls",
-    },
-    {
-      method: "get",
-      path: "/v1/sessions/{id}/checkpoints",
-      operationId: "listSessionCheckpoints",
-    },
-  ] as const satisfies readonly Declaration[];
-  for (const route of ROUTES) {
-    for (const kind of KINDS) {
-      test(`${route.operationId}: a ${kind} key is 403 web_session_required before the body or any service`, async () => {
-        const before = world.reached.length;
-        const token = world.tokens.get(kind) as string;
-        const { response, bodyRead } = await world.call({ token }, route);
-        expect(response.status).toBe(403);
-        const error = (await response.json()) as {
-          error: { code: string; details: { reason_code: string } };
-        };
-        expect(error.error.code).toBe("FORBIDDEN");
-        expect(error.error.details.reason_code).toBe("web_session_required");
-        expect(world.reached.length).toBe(before);
-        expect(bodyRead()).toBe(false);
-      });
-    }
-    test(`${route.operationId}: a signed-in owner's cookie passes the middleware`, async () => {
-      expect(
-        await world.passes({ cookie: world.web.cookieFor("owner") }, route),
-      ).toBe(true);
-    });
-  }
 });
 
 // What the identity store says of a key's row: the person behind a personal
@@ -633,17 +474,6 @@ describe("the key table and the declarations", () => {
         !(declaration.operationId in KEY_ROUTES),
     ).map((declaration) => declaration.operationId);
     expect(missing).toEqual([]);
-  });
-
-  test("the table gives each route the key kinds written out in this file", () => {
-    const sorted = (rows: Partial<Record<string, readonly string[]>>) =>
-      Object.fromEntries(
-        Object.entries(rows).map(([operationId, kinds]) => [
-          operationId,
-          [...(kinds ?? [])].sort(),
-        ]),
-      );
-    expect(sorted(KEY_ROUTES)).toEqual(sorted(EXPECTED));
   });
 
   test("every row names at least one key kind", () => {

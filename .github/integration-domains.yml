@@ -265,9 +265,11 @@ domains:
       - packages/adapters/runtimes/
       - packages/client/
       - packages/storage/
+      - apps/docs/content/docs/roles-and-permissions.
       - apps/docs/content/docs/run-server/self-hosting/reference/metrics.
       - apps/docs/src/lib/access-by-place.
       - docs/api/
+      - docs/architecture/role-access.md
       - docs/architecture/settings.md
       - docs/openapi.json
       - deploy/helm/werft/values-aws.example.yaml
@@ -281,7 +283,7 @@ domains:
       - tests/fixtures/settings/
       - tests/flow-harness.
       - tests/until.
-    shards: 2
+    shards: 3
     weights:
       apps/control-host/src/wiring/sent-files.test.ts: 198
       apps/control-host/src/wiring/background-news.test.ts: 162
@@ -289,6 +291,10 @@ domains:
       apps/control-host/src/wiring/told-sessions.test.ts: 124
       apps/control-host/src/api/routes/usage/model-calls.test.ts: 85
       apps/control-host/src/api/egress/git-push.test.ts: 75
+      apps/control-host/src/api/role-access.part-1.test.ts: 60
+      apps/control-host/src/api/role-access.part-2.test.ts: 60
+      apps/control-host/src/api/role-access.part-3.test.ts: 60
+      apps/control-host/src/api/role-access.part-4.test.ts: 50
       apps/control-host/src/api/server.integration.test.ts: 57
       apps/control-host/src/wiring/after-turn-replies.test.ts: 56
       apps/control-host/src/wiring/slack-home.test.ts: 54

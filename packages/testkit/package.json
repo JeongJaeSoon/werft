@@ -41,6 +41,7 @@
     "./fakes/slack-oidc": "./src/fakes/slack-oidc.ts",
     "./fakes/oidc": "./src/fakes/oidc.ts",
     "./pglite": "./src/pglite.ts",
+    "./pglite-wire": "./src/pglite-wire.ts",
     "./postgres": "./src/postgres.ts",
     "./property": "./src/property.ts",
     "./scripted-messages": "./src/fakes/scripted-messages.ts",

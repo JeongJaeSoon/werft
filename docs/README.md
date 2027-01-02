@@ -21,6 +21,7 @@
 | --- | --- |
 | [모듈 지도](architecture/modules.md) | 층, import 방향, 이름 규칙, 폴더의 소속 |
 | [권한 판정](architecture/permissions.md) | 권한이 정해지는 순서와 동작을 더하는 법 |
+| [역할마다 되는 일과 안 되는 일](architecture/role-access.md) | 모든 HTTP API를 역할마다 부를 수 있는지의 표, 새 API를 표에 더하는 법 |
 | [세션이 가진 것](architecture/session-state.md) | 이어 하기, 갈라서 시작, 새로 시작, 맡기기에서 무엇이 따라가는지, 새 상태를 더하는 법 |
 | [대화와 세션을 누가 보나](architecture/view-permissions.md) | 대화와 세션을 볼 수 있는지 정하는 규칙과 그 코드의 자리 |
 | [채널 읽기](architecture/channel-reading.md) | 에이전트가 다른 채널의 글을 읽고 답할 때 지키는 규칙 |
