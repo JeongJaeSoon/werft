@@ -23,6 +23,7 @@ export type SkillGateRule =
   | "instruction_like"
   | "host_not_allowlisted"
   | "network_call"
+  | "media_run"
   | "license_missing"
   | "license_unclassified"
   | "license_notice_missing"
@@ -333,6 +334,7 @@ const WARN_RULES: readonly SkillGateRule[] = [
   "instruction_like",
   "host_not_allowlisted",
   "network_call",
+  "media_run",
   "license_missing",
   "license_unclassified",
   "license_notice_missing",
@@ -560,6 +562,45 @@ function commentStart(line: string): number {
   return -1;
 }
 
+/** A command that runs the file it names, or makes it one that runs. */
+const RUNS_FILE =
+  /(?:^|[\s"'`(])(?:sh|bash|zsh|source|\.|python[\d.]*|node|chmod\s+\S*\+x)\s+(?:-\S+\s+)*["']?([^\s"'`)]+)/g;
+
+/**
+ * The media of its own skill each text has a command to run, by the text's
+ * path: a shell runs a file whose first bytes are also text, whatever its
+ * extension.
+ */
+function mediaRuns(
+  files: readonly CanonicalBundleFile[],
+): Map<string, Set<string>> {
+  // By skill and file name, as a command may spell the folders before it.
+  const media = new Map<string, string[]>();
+  const keyOf = (path: string, name: string) => `${skillOf(path)}/${name}`;
+  for (const { path } of files.filter((file) => mediaOf(file) !== null)) {
+    const own = normalized(path.split("/").slice(2).join("/"));
+    const key = keyOf(path, baseName(own));
+    media.set(key, [...(media.get(key) ?? []), own]);
+  }
+  const runs = new Map<string, Set<string>>();
+  if (media.size === 0) return runs;
+  for (const file of files) {
+    const kind = kindOf(file);
+    if (!("text" in kind)) continue;
+    const ran = changedCalls(kind.text, null).flatMap((command) =>
+      [...command.matchAll(RUNS_FILE)].flatMap((match) => {
+        const named = (match[1] as string).replace(/^(?:\.{1,2}\/)+/, "");
+        // From the skill's folder, from one inside it, or behind a variable.
+        return (media.get(keyOf(file.path, baseName(named))) ?? []).filter(
+          (own) => `/${own}`.endsWith(`/${named}`) || named.endsWith(`/${own}`),
+        );
+      }),
+    );
+    if (ran.length > 0) runs.set(file.path, new Set(ran));
+  }
+  return runs;
+}
+
 /** Judges one version of a repository skill; never throws on content. */
 export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
   const { before, after } = input;
@@ -580,6 +621,12 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
   };
   const old = new Map((before ?? []).map((file) => [file.path, file]));
   const files = after.filter((file) => file.path !== MANIFEST);
+  const ranBefore = mediaRuns(before ?? []);
+  for (const [path, media] of mediaRuns(files)) {
+    for (const one of media) {
+      if (!ranBefore.get(path)?.has(one)) flag("media_run", path, one);
+    }
+  }
 
   for (const file of after) {
     const kind = kindOf(file);

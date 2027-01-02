@@ -1,5 +1,9 @@
 import type { SkillAvailability, UsingAgent } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import {
+  refusals,
+  type UnrecordedAllow,
+} from "../../access-control/ports/decision-log.ts";
 import type { Seen } from "../../list-change.ts";
 import type { BundleManifest } from "../bundles/bundle-validator.ts";
 import type { ExtensionMode } from "../bundles/resolve.ts";
@@ -193,6 +197,12 @@ export type ReviewExtensionBundleResult =
         | "repository_unreadable";
     };
 
+export const reviewRefusal = refusals<ReviewExtensionBundleResult["outcome"]>({
+  actor_inactive: "role",
+  outranked: "role",
+  self_review: "self_review",
+});
+
 export type RevertSkillResult =
   | {
       outcome: "reverted";
@@ -234,6 +244,14 @@ export type ArchiveExtensionBundleResult =
    */
   | { outcome: "attached" | "current" }
   | { outcome: "in_use"; sessions: number };
+
+export const archiveRefusal = refusals<ArchiveExtensionBundleResult["outcome"]>(
+  {
+    actor_inactive: "role",
+    outranked: "role",
+    self_review: "self_review",
+  },
+);
 
 /** An agent that attaches a skill; the version is null when it follows. */
 export type SkillAgent = UsingAgent & { pinnedVersionId: string | null };
@@ -309,7 +327,11 @@ export interface ExtensionBundleStore {
     /** When the check the approver saw ran: a later one refuses the approval. */
     checkedAt?: string;
     principal: Principal;
+    /** Kept with the outcome as the request's one decision. */
+    decision?: UnrecordedAllow;
   }): Promise<ReviewExtensionBundleResult>;
+  /** Keeps the allow of a request that ended before its write was asked for. */
+  keepDecision(decision: UnrecordedAllow): Promise<void>;
   /**
    * Makes an approved, not archived version the skill's current one, in the
    * place of `seenBundleId`. Writes `revert_extension`.
@@ -361,6 +383,8 @@ export interface ExtensionBundleStore {
     workspaceId: string;
     bundleId: string;
     principal: Principal;
+    /** Kept with the outcome as the request's one decision. */
+    decision?: UnrecordedAllow;
   }): Promise<ArchiveExtensionBundleResult>;
   /**
    * The bundles the workspace offers, and with `agentId` those its agent

@@ -311,6 +311,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   "emergency_login",
   "primary_owner",
   "scope_not_grantable",
+  // Someone reviewing or retiring the skill version they registered, while
+  // another manager could.
+  "self_review",
   // Access decisions.
   // A workspace rule refused, or the policy could not be read.
   "access_policy_denied",

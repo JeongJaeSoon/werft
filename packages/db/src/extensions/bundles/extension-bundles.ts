@@ -4,6 +4,7 @@ import type {
   SkillAvailability,
 } from "@werft-ai/contracts";
 import type {
+  ArchiveExtensionBundleResult,
   BundleManifest,
   ExtensionBundle,
   ExtensionBundleReview,
@@ -12,20 +13,28 @@ import type {
   ExtensionMode,
   GitVersionInput,
   Principal,
+  RefusalOf,
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
   ReviewExtensionBundleResult,
   SkillRepositorySkillCheck,
+  UnrecordedAllow,
 } from "@werft-ai/platform";
 import {
+  archiveRefusal,
   checkBaseline,
   extensionSourceOf,
   repositoryVersionUsable,
+  reviewRefusal,
   roleHolds,
 } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { lockedRole } from "../../access-control/index.ts";
+import {
+  decidedTransaction,
+  lockedRole,
+  recordDecisionIn,
+} from "../../access-control/index.ts";
 import { lockAgentToChange } from "../../agents/index.ts";
 import { UUID } from "../../control-shared.ts";
 import { DB_NOW } from "../../db-clock.ts";
@@ -823,6 +832,17 @@ export function createPostgresExtensionBundleStore(
    * bundle is a version, then the row FOR UPDATE, which an attach of the
    * version holds FOR SHARE.
    */
+  /** A transaction that keeps the request's decision, when one is handed in. */
+  const writing =
+    <Result extends { outcome: string }>(
+      decision: UnrecordedAllow | undefined,
+      refusalOf: RefusalOf<Result["outcome"]>,
+    ) =>
+    (body: (tx: Database) => Promise<Result>): Promise<Result> =>
+      decision === undefined
+        ? db.transaction(body)
+        : decidedTransaction<Result>(db, decision, refusalOf)(body);
+
   async function lockBundleForManager(
     tx: Database,
     input: {
@@ -933,6 +953,7 @@ export function createPostgresExtensionBundleStore(
     },
 
     recordRefusal: (input) => recordSkillRefusal(db, input),
+    keepDecision: (decision) => recordDecisionIn(db, decision),
     async mayManage(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
@@ -1136,7 +1157,10 @@ export function createPostgresExtensionBundleStore(
     },
 
     review(input) {
-      return db.transaction(async (tx) => {
+      return writing<ReviewExtensionBundleResult>(
+        input.decision,
+        reviewRefusal,
+      )(async (tx) => {
         const locked = await lockBundleForManager(tx, input, true);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;
@@ -1413,7 +1437,10 @@ export function createPostgresExtensionBundleStore(
     },
 
     archive(input) {
-      return db.transaction(async (tx) => {
+      return writing<ArchiveExtensionBundleResult>(
+        input.decision,
+        archiveRefusal,
+      )(async (tx) => {
         const locked = await lockBundleForManager(tx, input);
         if ("outcome" in locked) return locked;
         const { actor, row } = locked;

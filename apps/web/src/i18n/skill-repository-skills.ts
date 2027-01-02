@@ -86,6 +86,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.rule.instruction_like": "지시처럼 보이는 문장",
   "skills.repos.rule.host_not_allowlisted": "허용 목록에 없는 host",
   "skills.repos.rule.network_call": "패키지 설치나 네트워크 호출",
+  "skills.repos.rule.media_run": "이미지나 글꼴 같은 파일을 실행하는 명령",
   "skills.repos.rule.license_missing": "라이선스 없음",
   "skills.repos.rule.license_unclassified": "분류하지 못한 라이선스",
   "skills.repos.rule.license_notice_missing":
@@ -279,6 +280,8 @@ export const skillRepositorySkillsEn = {
   "skills.repos.rule.instruction_like": "Text that reads like an instruction",
   "skills.repos.rule.host_not_allowlisted": "A host not on the allowlist",
   "skills.repos.rule.network_call": "A package install or a network call",
+  "skills.repos.rule.media_run":
+    "A command that runs an image, a font or another media file",
   "skills.repos.rule.license_missing": "No license",
   "skills.repos.rule.license_unclassified":
     "A license that could not be classified",
@@ -476,6 +479,8 @@ export const skillRepositorySkillsJa = {
   "skills.repos.rule.host_not_allowlisted": "許可リストにない host",
   "skills.repos.rule.network_call":
     "パッケージのインストールまたはネットワーク呼び出し",
+  "skills.repos.rule.media_run":
+    "画像やフォントなどのファイルを実行するコマンド",
   "skills.repos.rule.license_missing": "ライセンスなし",
   "skills.repos.rule.license_unclassified": "分類できないライセンス",
   "skills.repos.rule.license_notice_missing":

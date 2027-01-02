@@ -232,7 +232,10 @@ export const skillVersionSchema = z
     source: z.enum(["upload", "github"]),
     /** Where a GitHub version was read; null for an upload. */
     git: skillGitVersionSchema.nullable(),
-    size_bytes: z.number().int().positive(),
+    size_bytes: z.number().int().positive().meta({
+      description:
+        "The sizes of the version's files added up, the manifest the platform adds included. A version registered before the server counted them keeps the size of its stored archive, which is larger.",
+    }),
     has_scripts: z.boolean(),
     description: z.string().nullable().optional().meta({
       description:

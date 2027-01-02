@@ -9,10 +9,12 @@ import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
   agents,
+  authzDecisions,
   extensionAttachments,
   extensionBundles,
   receipts,
 } from "../../schema.ts";
+import { allowOf } from "../../testing/member-manage-allow.ts";
 import { idOf, newWorkspaceAdmin, person } from "../../testing/people.ts";
 import { createPostgresExtensionBundleStore } from "../bundles/extension-bundles.ts";
 
@@ -168,6 +170,49 @@ test("[보안] a member, and an owner of another workspace, change nothing", asy
     }),
   ).toEqual({ outcome: "not_found" });
   expect(await current()).toEqual([3]);
+});
+
+test("[보안] the audit record says a registrant's own review or retirement was refused, and another owner's allowed", async () => {
+  const other = await person(db, admin.ownerId, "owner");
+  const member = await person(db, admin.ownerId, "member");
+  const waiting = await version(4, { review: "pending" });
+  const kept = async (
+    act: "review" | "archive",
+    principal: Caller,
+  ): Promise<[string, string, string | null][]> => {
+    const requestId = randomUUID();
+    const input = {
+      receiptId: randomUUID(),
+      workspaceId: admin.ownerId,
+      bundleId: waiting,
+      principal,
+      decision: allowOf({
+        workspaceId: admin.ownerId,
+        actorUserId: idOf(principal),
+        action: "workspace.manage",
+        requestId,
+      }),
+    };
+    const { outcome } = await (act === "review"
+      ? store().review({ ...input, review: "approved" })
+      : store().archive(input));
+    const rows = await db
+      .select({
+        decision: authzDecisions.outcome,
+        reason: authzDecisions.reasonCode,
+      })
+      .from(authzDecisions)
+      .where(eq(authzDecisions.requestId, requestId));
+    return rows.map((row) => [outcome, row.decision, row.reason]);
+  };
+  for (const act of ["review", "archive"] as const) {
+    expect(await kept(act, admin)).toEqual([
+      ["self_review", "deny", "self_review"],
+    ]);
+    expect(await kept(act, member)).toEqual([["outranked", "deny", "role"]]);
+  }
+  const [[outcome, decision] = []] = await kept("review", other);
+  expect([outcome, decision]).toEqual(["reviewed", "allow"]);
 });
 
 test("names the agents that follow the skill apart from those set to one version", async () => {

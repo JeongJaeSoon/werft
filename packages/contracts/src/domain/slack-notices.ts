@@ -161,6 +161,8 @@ const NOTICE_FOR: Record<
   emergency_admin: "noRight",
   emergency_login: "noRight",
   scope_not_grantable: "noRight",
+  // A skill version's review: decided on the web only.
+  self_review: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.
   conversation_archived: "noRight",
   listening_off: "noRight",

@@ -226,6 +226,20 @@ describe("new_url through the rendered reading", () => {
     expect(newUrl("", "[x]: https://evil.example\n")).toEqual(["evil.example"]);
   });
 
+  test("a link whose host is a long run of combining marks names no host, and is read at once", () => {
+    const marks =
+      String.fromCharCode(0x315).repeat(32_768) +
+      String.fromCharCode(0x300).repeat(32_768);
+    const started = performance.now();
+    expect(
+      rules(base, [
+        ...base,
+        file("more.md", `<a href="https://a${marks}.example/">x</a>`),
+      ]),
+    ).not.toContain("new_url");
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
   test("a long authority is read whole, so a shared start hides no host", () => {
     const long = `https://${"a".repeat(2000)}.example/`;
     expect(rules(base, [...base, file("more.md", long)])).toContain("new_url");

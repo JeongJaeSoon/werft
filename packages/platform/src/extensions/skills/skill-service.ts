@@ -24,6 +24,7 @@ import {
   consoleUserOf,
   NOT_FOUND,
   OUTRANKED,
+  requireAllowedUnrecorded,
   requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
@@ -727,12 +728,16 @@ export function createSkillService(deps: SkillServiceDeps) {
       request: ReviewSkillVersionRequest,
     ): Promise<SkillVersionChangeResponse> {
       webUser(caller);
-      await requirePermitted(authorization, caller, "workspace.manage", {
-        ...workspace(caller),
-      });
+      const decision = await requireAllowedUnrecorded(
+        authorization,
+        caller,
+        "workspace.manage",
+        workspace(caller),
+      );
       const result = accepted(
         await bundles.review({
           principal: caller,
+          decision,
           bundleId: id,
           review: request.decision,
           ...(request.checked_at === undefined
@@ -773,15 +778,19 @@ export function createSkillService(deps: SkillServiceDeps) {
       id: string,
     ): Promise<SkillVersionChangeResponse> {
       webUser(caller);
-      await requirePermitted(authorization, caller, "workspace.manage", {
-        ...workspace(caller),
-      });
+      const decision = await requireAllowedUnrecorded(
+        authorization,
+        caller,
+        "workspace.manage",
+        workspace(caller),
+      );
       const result = accepted(
         await store.archive({
           receiptId: newId(),
           workspaceId: caller.ownerId,
           bundleId: id,
           principal: caller,
+          decision,
         }),
       );
       switch (result.outcome) {

@@ -90,6 +90,8 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
   const archives: Parameters<ExtensionBundleStore["archive"]>[0][] = [];
   const registers: Parameters<ExtensionBundleStore["register"]>[0][] = [];
   const refusals: Parameters<ExtensionBundleStore["recordRefusal"]>[0][] = [];
+  /** The decisions the store was asked to keep, by itself or with a write. */
+  const kept: unknown[] = [];
   const outcomes: {
     review?: ReviewExtensionBundleResult;
     archive?: ArchiveExtensionBundleResult;
@@ -109,6 +111,9 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     mayManage: async () => "ok",
     async recordRefusal(input) {
       refusals.push(input);
+    },
+    async keepDecision(decision) {
+      kept.push(decision);
     },
     async register(input) {
       registers.push(input);
@@ -139,6 +144,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
       return { outcome: "registered", bundle, receiptId: input.receiptId };
     },
     review: async (input) => {
+      kept.push(input.decision);
       if (outcomes.review) return outcomes.review;
       const row = rows.find((r) => r.id === input.bundleId);
       if (!row) return { outcome: "not_found" };
@@ -164,6 +170,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
       ]),
     async archive(input) {
       archives.push(input);
+      kept.push(input.decision);
       return outcomes.archive ?? { outcome: "not_found" };
     },
     async revert() {
@@ -206,6 +213,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     objects,
     registers,
     refusals,
+    kept,
     rows,
     attachments,
     unavailable,
@@ -1003,6 +1011,45 @@ describe("an upload passes the checks a repository's version passes", () => {
         service.review(web, first.version.id, { decision: "approved" }),
       ),
     ).toEqual(expected);
+  });
+
+  test("a review and a retirement hand the store the one allow they run under, wherever they end", async () => {
+    const { service, gate, kept, outcomes, objects, rows } = setup();
+    const first = await service.register(web, upload("notes"));
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    const approve = () =>
+      service.review(web, first.version.id, { decision: "approved" });
+    const allow = {
+      request: expect.objectContaining({
+        action: "workspace.manage",
+        request_id: web.requestId,
+      }),
+      decision: expect.objectContaining({ outcome: "allow" }),
+    };
+    const keeps = async (run: () => Promise<unknown>) => {
+      kept.length = 0;
+      await refusal(run());
+      return kept;
+    };
+    outcomes.review = { outcome: "self_review" };
+    outcomes.archive = { outcome: "self_review" };
+    expect(await keeps(approve)).toEqual([allow]);
+    expect(await keeps(() => service.archive(web, first.version.id))).toEqual([
+      allow,
+    ]);
+    // These end before the store is asked to write.
+    gate.answers = false;
+    expect(await keeps(approve)).toEqual([allow]);
+    gate.answers = true;
+    gate.secrets = [
+      { rule: "generic-api-key", path: "skills/notes/SKILL.md", line: 5 },
+    ];
+    expect(await keeps(approve)).toEqual([allow]);
+    objects.get = async () => {
+      throw new Error("object store down");
+    };
+    expect(await keeps(approve)).toEqual([allow]);
+    expect(rows[0]?.review).toBe("pending");
   });
 
   test("a path collision names the clashing file without the stored skills/<name>/ prefix", async () => {
