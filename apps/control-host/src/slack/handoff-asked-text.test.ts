@@ -160,6 +160,7 @@ test("work the turn woken by its answer hands on is for the first ask too", asyn
   expect(await askedTexts()).toEqual([ASKED, ASKED]);
   const second = (await h.given()).at(-1)?.id as HandoffId;
   expect(await wordsOf(second)).toEqual([ASKED]);
+  expect(await wordsOf(id)).toEqual([ASKED]);
 });
 
 test("[보안] it goes with the post that asked", async () => {

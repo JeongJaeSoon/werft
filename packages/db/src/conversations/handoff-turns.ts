@@ -121,15 +121,13 @@ export function createPostgresConversationHandingStore(
   secretBox: SecretBox,
 ): ConversationHandingStore {
   /** The ask itself: a turn woken by what came back goes on with the first. */
-  async function askedText(
+  const askedText = async (
     { handed }: HandingRow,
-    { asker, wokenBy }: ReturnType<typeof askOf>,
     turnId: ConversationTurnId,
-  ): Promise<string | null> {
-    if (handed !== null) return handed.asked_text;
-    if (asker === null || wokenBy !== "person") return null;
-    return (await keptTurnWords(db, secretBox, turnId))?.text ?? null;
-  }
+  ): Promise<string | null> =>
+    handed === null
+      ? ((await keptTurnWords(db, secretBox, turnId))?.text ?? null)
+      : handed.asked_text;
 
   return {
     async handingTurn(turnId) {
@@ -172,7 +170,7 @@ export function createPostgresConversationHandingStore(
       const told = await toldToTurn(db, turnId);
       return {
         ...ask,
-        askedText: await askedText(row, ask, turnId),
+        askedText: ask.asker === null ? null : await askedText(row, turnId),
         assistant: row.assistant,
         place:
           row.kind !== "channel" && row.installation_id === null
