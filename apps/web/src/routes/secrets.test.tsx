@@ -236,8 +236,16 @@ describe("[보안] the workspace's secrets", () => {
       });
       const { user, dialog, field: input, save } = await openAdd();
       await user.selectOptions(input("종류"), label);
-      for (const text of ["read:packages", ...lines])
+      for (const text of ["read:packages", "OWNER는", ...lines])
         expect(dialog.textContent).toContain(text);
+      const folded = (one: Element | null) =>
+        one !== null && one.closest("[hidden]") !== null;
+      for (const filledIn of ["이름", "주소", "넣는 위치"])
+        expect(folded(input(filledIn))).toBe(true);
+      expect(folded(dialog.querySelector("[role=radiogroup]"))).toBe(true);
+      for (const shown of ["종류", "값"])
+        expect(folded(input(shown))).toBe(false);
+      expect(folded(dialog.querySelector("pre, code"))).toBe(false);
       await user.type(input("값"), typed);
       await save();
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -263,6 +271,102 @@ describe("[보안] the workspace's secrets", () => {
     ] as const)
       expect((field(label) as HTMLInputElement).value).toBe(value);
     expect(dialog.textContent).not.toContain("read:packages");
+    expect(dialog.querySelector("[aria-expanded]") === null).toBe(true);
+  });
+
+  const openNpm = async () => {
+    const opened = await openAdd();
+    await opened.user.selectOptions(
+      opened.field("종류"),
+      "GitHub Packages (npm)",
+    );
+    const fold = within(opened.dialog).getByRole("button", { name: /^고급/ });
+    return {
+      ...opened,
+      unfolded: () => fold.getAttribute("aria-expanded") === "true",
+      press: () => opened.user.click(fold),
+    };
+  };
+
+  test("what a type filled in is changed once unfolded, and is not folded away while a part of it is empty", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${WORKSPACE_LIST}`]: () => json(201, { id: ID }),
+    });
+    const { user, field, save, unfolded, press } = await openNpm();
+    await press();
+    expect(unfolded()).toBe(true);
+    await user.clear(field("이름"));
+    await press();
+    expect(unfolded()).toBe(true);
+    await user.type(field("이름"), "NPM_TOKEN");
+    await user.selectOptions(field("넣는 위치"), "header");
+    await press();
+    expect(unfolded()).toBe(true);
+    await user.type(field("헤더 이름"), "X-Api-Key");
+    await press();
+    expect(unfolded()).toBe(false);
+    await user.type(field("값"), typed);
+    await save();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.find(({ method }) => method === "POST")?.body,
+    ).toMatchObject({
+      name: "NPM_TOKEN",
+      fields: [{ placement: "header", param_name: "x-api-key" }],
+    });
+  });
+
+  test("a wrong part unfolds on saving, and a wrong token alone does not", async () => {
+    renderAt(PAGE, routes([shared("NODE_AUTH_TOKEN", "npm.pkg.github.com")]));
+    await rows();
+    const { user, dialog, field, save, unfolded, press } = await openNpm();
+    await user.type(field("값"), typed);
+    await save();
+    expect(unfolded()).toBe(true);
+    expect(dialog.textContent).toContain("이미 있는 이름입니다.");
+    await user.type(field("이름"), "_2");
+    await press();
+    expect(unfolded()).toBe(false);
+    await user.clear(field("값"));
+    await user.type(field("값"), "short");
+    await save();
+    expect(dialog.textContent).toContain("8자에서 4096자까지");
+    expect(unfolded()).toBe(false);
+  });
+
+  test.each([
+    [400, "BAD_REQUEST", true],
+    [409, "ALREADY_EXISTS", true],
+    [503, "BACKEND_UNAVAILABLE", false],
+  ] as const)(
+    "a save refused with %i %s leaves what was filled in unfolded: %p",
+    async (status, code, unfolds) => {
+      renderAt(PAGE, {
+        ...routes([]),
+        [`POST ${WORKSPACE_LIST}`]: () => apiError(status, code, "no"),
+      });
+      const { user, field, save, unfolded } = await openNpm();
+      await user.type(field("값"), typed);
+      await save();
+      await screen.findByRole("alert");
+      expect(unfolded()).toBe(unfolds);
+    },
+  );
+
+  test("an address that stays blocked is said beside the fold too", async () => {
+    renderAt(
+      PAGE,
+      routes([], [{ ...allowed("npm.pkg.github.com"), kind: "block" }]),
+    );
+    const { dialog, press } = await openNpm();
+    const said = () =>
+      within(dialog)
+        .getAllByText(/^아직 막힌 주소입니다/)
+        .map((one) => one.closest("[hidden]") === null);
+    expect(said()).toEqual([false, true]);
+    await press();
+    expect(said()).toEqual([true]);
   });
 
   test("what is wrong is each field's own reason, the first is said by the button, and nothing is sent", async () => {

@@ -194,7 +194,7 @@ export const githubKo = {
   "github.table.readAt": "GitHub에서 읽음",
   "github.ownApps.title": "자기 App을 쓰는 저장소",
   "github.ownApps.hint":
-    "설정 파일로 가져온 저장소 중 자기 GitHub App으로 GitHub에 닿는 저장소입니다. 키를 바꿔도 저장소와 App, 설치는 그대로이고 실행 중인 세션은 멈추지 않습니다.",
+    "설정 파일로 가져온 저장소 중 자기 GitHub App으로 GitHub에 연결하는 저장소입니다. 키를 바꿔도 저장소와 App, 설치는 그대로이고 실행 중인 세션은 멈추지 않습니다.",
   "github.ownApps.app": "App ID {app} · 설치 ID {installation}",
   "github.ownApps.stored": "개인 키 저장됨",
   "github.ownApps.replace": "개인 키 바꾸기",
@@ -545,7 +545,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.readAt": "Read from GitHub",
   "github.ownApps.title": "Repositories with their own App",
   "github.ownApps.hint":
-    "Repositories from a settings file that reach GitHub with an App of their own. Replacing the key keeps the repository, its App and its installation, and stops no running session.",
+    "Repositories from a settings file that connect to GitHub with an App of their own. Replacing the key keeps the repository, its App and its installation, and stops no running session.",
   "github.ownApps.app": "App ID {app} · installation ID {installation}",
   "github.ownApps.stored": "private key saved",
   "github.ownApps.replace": "Replace private key",

@@ -896,3 +896,37 @@ test("on a tablet and a PC windows stand where they did", async () => {
   }
   expect(wrong).toEqual([]);
 }, 60_000);
+
+test.each([390, 820, 1440])(
+  "a form longer than the window keeps its buttons in view, at %i",
+  async (width) => {
+    const page = await phonePage("ko-KR", width);
+    await page.setViewportSize({ width, height: 560 });
+    await go(page, agentTab("secrets"));
+    await page.getByRole("button", { name: "비밀 값 추가" }).click();
+    const window = page.getByRole("dialog");
+    await window.getByLabel("종류").selectOption("github_npm");
+    await window.getByRole("button", { name: /^고급/ }).click();
+    const seen = () =>
+      window.evaluate((form) => ({
+        scrolls: form.scrollHeight > form.clientHeight,
+        pressable: [
+          ...form.querySelectorAll("[data-slot=dialog-footer] button"),
+        ].map((button) => {
+          const box = button.getBoundingClientRect();
+          return button.contains(
+            document.elementFromPoint(
+              (box.left + box.right) / 2,
+              (box.top + box.bottom) / 2,
+            ),
+          );
+        }),
+      }));
+    for (const to of [0, 9_999]) {
+      await window.evaluate((form, top) => form.scrollTo({ top }), to);
+      expect(await seen()).toEqual({ scrolls: true, pressable: [true, true] });
+    }
+    await page.context().close();
+  },
+  30_000,
+);

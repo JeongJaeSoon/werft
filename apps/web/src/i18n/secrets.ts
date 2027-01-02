@@ -63,8 +63,9 @@ export const secretsKo = {
   "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
   "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
   "secrets.form.packages":
-    "GitHub에서 패키지 읽기 권한(read:packages)만 준 토큰을 넣으세요. npm과 RubyGems를 모두 쓰면 같은 토큰을 한 번씩 등록합니다.",
-  "secrets.form.packagesFile": "저장소의 {file}에 넣을 내용입니다.",
+    "GitHub에서 패키지 읽기 권한(read:packages)만 준 토큰을 넣으세요. npm과 RubyGems를 모두 쓰면 같은 토큰을 종류마다 한 번씩 등록합니다.",
+  "secrets.form.packagesFile":
+    "저장소의 {file}에 넣을 내용입니다. OWNER는 GitHub의 회사(조직) 이름으로 바꾸고 소문자로 적으세요.",
   "secrets.form.basicHint":
     "이 값이 Basic 인증의 비밀번호 자리에 들어갑니다. 사용자 이름은 세션이 보낸 그대로 갑니다.",
   "secrets.form.name": "이름",
@@ -249,8 +250,9 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
   "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
   "secrets.form.packages":
-    "Enter a GitHub token that may only read packages (read:packages). If you use both npm and RubyGems, register the same token once for each.",
-  "secrets.form.packagesFile": "Put this in the repository's {file}.",
+    "Enter a GitHub token that may only read packages (read:packages). If you use both npm and RubyGems, register the same token once for each type.",
+  "secrets.form.packagesFile":
+    "Put this in the repository's {file}. Replace OWNER with your company's (organization's) name on GitHub, in lowercase.",
   "secrets.form.basicHint":
     "The value goes in as the password of Basic authentication. The user name goes out as the session sent it.",
   "secrets.form.name": "Name",
@@ -433,8 +435,9 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.form.kind.githubNpm": "GitHub Packages (npm)",
   "secrets.form.kind.githubRubygems": "GitHub Packages (RubyGems)",
   "secrets.form.packages":
-    "パッケージの読み取り権限（read:packages）だけを付けた GitHub のトークンを入力してください。npm と RubyGems の両方を使う場合は、同じトークンをそれぞれ登録します。",
-  "secrets.form.packagesFile": "リポジトリの {file} に入れる内容です。",
+    "パッケージの読み取り権限（read:packages）だけを付けた GitHub のトークンを入力してください。npm と RubyGems の両方を使う場合は、同じトークンを種類ごとに 1 回ずつ登録します。",
+  "secrets.form.packagesFile":
+    "リポジトリの {file} に入れる内容です。OWNER は GitHub の会社（組織）名に替え、小文字で書いてください。",
   "secrets.form.basicHint":
     "この値は Basic 認証のパスワードとして入ります。ユーザー名はセッションが送ったまま送られます。",
   "secrets.form.name": "名前",
