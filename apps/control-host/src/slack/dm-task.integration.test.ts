@@ -828,7 +828,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       slackUserId: PERSON,
       reason: "unlinked",
       notice: { message: "connect", link_url: "https://console.invalid" },
-      onceKey: `${installation.id}:${formatSurfaceRef(DM_CHANNEL, "100.000100")}:${PERSON}`,
+      onceKey: `${installation.id}:${formatSurfaceRef(DM_CHANNEL, "100.000100")}:${PERSON}:connect`,
     });
     expect(await endings()).toMatchObject({ spawned: 0 });
     await sendOutbox();
@@ -876,7 +876,7 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     expect(ephemerals()).toEqual([]);
   });
 
-  test("a DM thread told another notice first is not told to link the account: one notice per thread and person", async () => {
+  test("a DM thread told another notice first is told to link the account too: each reason once per thread and person", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     await deliver(fixture, dmMessage("100.000100"));
     await drain(handler().handle);
@@ -897,12 +897,13 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
       slackUserId: PERSON,
       reason: "guest_disabled",
       notice: { message: "guestDisabled" },
-      onceKey: `${installation.id}:${formatSurfaceRef(DM_CHANNEL, "100.000100")}:${PERSON}`,
+      onceKey: `${installation.id}:${formatSurfaceRef(DM_CHANNEL, "100.000100")}:${PERSON}:guestDisabled`,
     });
     expect(await endings()).toMatchObject({ spawned: 0 });
     await sendOutbox();
     expect(ephemerals().map((posted) => posted.text)).toEqual([
       SLACK_NOTICE_MESSAGES.en.guestDisabled,
+      expect.stringContaining(SLACK_NOTICE_MESSAGES.en.connect),
     ]);
     expect(threadPosts()).toEqual([]);
   });

@@ -2016,7 +2016,7 @@ export function createSlackSessionHandler(
         slackUserId: event.user,
         reason,
         notice: text,
-        onceKey: `${agent.installationId}:${surfaceRef}:${event.user}${
+        onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:${text.message}${
           wait === undefined ? "" : `:${wait.id}:${wait.revision}`
         }`,
       });
