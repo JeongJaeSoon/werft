@@ -60,6 +60,8 @@ export const WIRE_VALUES = {
   objectStoreToken: { kind: "token", prefix: "weo_", masked: true },
   mcpToken: { kind: "token", prefix: "wem_", masked: true },
   packagesToken: { kind: "token", prefix: "wek_", masked: true },
+  /** Of a repository's preparation, for all its worker asks. */
+  environmentToken: { kind: "token", prefix: "wev_", masked: true },
   /** Signed, not random: `v1.<payload>.<signature>`. */
   builtinMcpGrant: { kind: "token", prefix: "v1.", masked: true },
   conversationRuntimeToken: { kind: "token", prefix: "wrt_", masked: true },

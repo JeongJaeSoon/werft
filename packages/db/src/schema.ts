@@ -21,6 +21,7 @@ export * from "./conversations/schema-task-proposals.ts";
 export * from "./conversations/schema-topic-sessions.ts";
 export * from "./conversations/schema-web-task-drafts.ts";
 export * from "./conversations/schema-work-reads.ts";
+export * from "./environments/schema.ts";
 export * from "./extensions/api-connections/schema.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";

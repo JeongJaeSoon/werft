@@ -1,8 +1,7 @@
 import { choose, VERSION_FILES } from "@werft-ai/contracts/version-files";
 import type { GitHubApi } from "../action/ports/github-api.ts";
-import { usableEnv } from "../agents/werft-config/env.ts";
-import { parseWerftConfig } from "../agents/werft-config/parse.ts";
-import { isLockfile } from "../package-security/lockfiles.ts";
+import { parseWerftConfig, usableEnv } from "../agents/index.ts";
+import { isLockfile } from "../package-security/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 
 const CONFIG_FILE = ".werft/config.yaml";

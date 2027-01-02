@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./component-addresses": "./src/sessions/component-addresses.ts",
     "./earlier-work": "./src/surface/earlier-work.ts",
+    "./environments": "./src/environments/index.ts",
     "./github-work": "./src/surface/github-work.ts",
     "./memory-secrets": "./src/memory/secret-scans.ts",
     "./migrate": "./src/migrate.ts",

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -132,6 +132,32 @@ export async function reportedComponentAddresses(
     })
     .from(installationComponentAddresses)
     .where(gt(installationComponentAddresses.reportedAt, ago(times.heldMs)));
+}
+
+/**
+ * Every egress proxy that may have run at some time since `since`, by the id
+ * it reports under; one that went without a word among them.
+ */
+export async function egressProxiesSince(
+  db: Database,
+  since: Date,
+): Promise<string[]> {
+  const { instanceId, component, reportedAt, stoppedAt } =
+    installationComponentAddresses;
+  const rows = await db
+    .select({ instanceId })
+    .from(installationComponentAddresses)
+    .where(
+      and(
+        eq(component, "egress-proxy"),
+        gt(
+          reportedAt,
+          new Date(since.getTime() - COMPONENT_ADDRESS_TIMES.liveMs),
+        ),
+        or(isNull(stoppedAt), gt(stoppedAt, since)),
+      ),
+    );
+  return rows.map((row) => row.instanceId);
 }
 
 /** An address one of the installation's own host names answered with. */

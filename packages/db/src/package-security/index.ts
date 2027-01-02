@@ -15,7 +15,10 @@ export {
   type SessionPackagesSwitch,
   sessionPackagesSwitch,
 } from "./package-holds.ts";
-export { recordPackageInstalls } from "./package-installs.ts";
+export {
+  recordPackageInstalls,
+  recordSessionPackages,
+} from "./package-installs.ts";
 export { createPackageSecurityStoreWith } from "./package-security-store.ts";
 export { sessionOfPackagesToken } from "./packages-token.ts";
 export { recordUpdateSession } from "./repository-updates.ts";

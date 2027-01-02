@@ -1,0 +1,76 @@
+import type { EnvironmentPlan } from "../plan.ts";
+import type { EnvironmentBuild, EnvironmentBuildState } from "../rules.ts";
+
+export type EnvironmentKey = { workspaceId: string; repositoryId: string };
+
+/** What the API keeps of each repository the workspace's agents use. */
+export type EnvironmentPlanStore = {
+  /** Takes up the repositories agents use now, and lets go of the others. */
+  track(): Promise<void>;
+  /** Those whose branch is to be looked at, each taken by one caller. */
+  claimReads(
+    limit: number,
+  ): Promise<(EnvironmentKey & { branch: string; commitSha: string | null })[]>;
+  savePlan(
+    key: EnvironmentKey,
+    read: { branch: string; commitSha: string; plan: EnvironmentPlan },
+  ): Promise<void>;
+  /** Has a pushed branch looked at next; how many repositories it is of. */
+  pushed(push: {
+    /** GitHub's own number of it. */
+    repositoryId: string;
+    ref: string;
+  }): Promise<number>;
+  /** Drops the preparations no session starts from any more; how many. */
+  forget(): Promise<number>;
+  /** Which of these preparations still have a use for their file. */
+  standing(ids: readonly string[]): Promise<Set<string>>;
+};
+
+/** One preparation as the scheduler runs it. */
+export type RunningEnvironment = {
+  id: string;
+  operationId: string;
+  image: string;
+  state: EnvironmentBuildState;
+  claimed: boolean;
+  /** Its repository came down, so how it ends says something of that. */
+  fetched: boolean;
+  /** Its worker is done; the egress proxies have yet to say their part. */
+  reportedAt: Date | null;
+  startedAt: Date;
+};
+
+/** A repository with what decides when it is prepared. */
+export type EnvironmentFacts = EnvironmentKey & {
+  plan: EnvironmentPlan;
+  commitSha: string;
+  baseHash: string;
+  askedAt: Date | null;
+  wantedAt: Date;
+  latest: (EnvironmentBuild & { stops: number }) | null;
+  /** The workspace's secrets by name. Never leaves the server. */
+  secretNames: readonly string[];
+};
+
+export type EnvironmentBuildStore = {
+  /** The one preparation whose container may still stand. */
+  standing(): Promise<RunningEnvironment | null>;
+  /** The repositories with something to prepare, as `image` would run it. */
+  candidates(of: {
+    image: string;
+    minReleaseAgeDays: number;
+  }): Promise<EnvironmentFacts[]>;
+  /** Null where another one stands. */
+  start(
+    facts: EnvironmentFacts,
+    of: { image: string; stops: number },
+  ): Promise<RunningEnvironment | null>;
+  issueNonce(id: string): Promise<string>;
+  /** The stored hash of its one-time credential; null for none. */
+  nonceHash(id: string): Promise<Uint8Array | null>;
+  /** Ends one whose worker did not; no-op once it has ended. */
+  end(id: string, state: "stopped" | "failed"): Promise<void>;
+  /** Its container is gone. */
+  released(id: string): Promise<void>;
+};

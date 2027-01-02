@@ -8,6 +8,7 @@ export {
   defaultBranchVersions,
   type LockfileRepository,
 } from "./default-branch-versions.ts";
+export { isLockfile } from "./lockfiles.ts";
 export {
   type AdvisoriesInUse,
   createPackageFindings,
