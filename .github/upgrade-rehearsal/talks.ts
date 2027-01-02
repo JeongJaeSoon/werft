@@ -737,6 +737,18 @@ const outcome = (talk: Talk, turn: string | undefined) =>
     900_000,
   );
 
+/** The release of the workers a session had, oldest first, and why it stopped. */
+async function ranIn(label: string, name: string, id: string) {
+  const script = `cat "$1"/workers/*.log | grep -F "$2" | grep -oE '"timestamp":"[^"]+"|"version":"[^"]+"|"attempt_id":"[^"]{12}' | paste - - - | awk '!seen[$NF]++' | sort | sed -E 's/"(timestamp|version|attempt_id)"://g'`;
+  for (const line of (await Bun.$`bash -c ${script} _ ${root} ${id}`.nothrow().text()).split("\n"))
+    if (line) console.log(`SEEN ${label}: ${name}: worker ${line}`);
+  for (const line of (await sql(`SELECT left(id, 12), state, end_reason, started_at FROM attempts WHERE session_id = '${id}' ORDER BY started_at DESC LIMIT 3`)).split("\n"))
+    if (line) console.log(`SEEN ${label}: ${name}: attempt ${line}`);
+  const why = `for s in scheduler api reconciler; do docker logs --since 15m "$(docker ps -q --filter label=com.docker.compose.project=$1 --filter label=com.docker.compose.service=$s | head -1)" 2>&1; done | grep -F "$2" | grep -iE 'checkpoint|restore|incompatible|recovery|runtime' | grep -vE 'held_skipped' | cut -c1-600 | tail -5`;
+  for (const line of (await Bun.$`bash -c ${why} _ ${project} ${id}`.nothrow().text()).split("\n"))
+    if (line) console.log(`SEEN ${label}: ${name}: said ${line}`);
+}
+
 /** The next turn, an answer or a resume on a release that may not restore the save. */
 const tried = (label: string, wanted: string, name: string) =>
   scene(`${label}: ${name} tried`, async () => {
@@ -766,6 +778,7 @@ const tried = (label: string, wanted: string, name: string) =>
     console.log(
       `SEEN ${label}: ${name} (${talk.on ?? "runner"}, ${talk.repo ?? "no repository"}, was ${talk.state}): ${end.went}; session ${end.now.status} ${end.now.admission_state}, turn ${end.turn?.status ?? "-"}, actions ${JSON.stringify(end.now.available_actions)}`,
     );
+    await ranIn(label, name, talk.id).catch(() => console.log(`SEEN ${label}: ${name}: its workers could not be read`));
     check(`${label}: ${name} goes on or stops`, end.went, wanted);
     if (end.went === "stops") {
       check(
