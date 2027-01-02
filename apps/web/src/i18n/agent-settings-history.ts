@@ -1,6 +1,7 @@
 export const agentSettingsHistoryKo = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.auto": "지난 설정으로 되돌릴 수 있습니다.",
+  "agent.settingsHistory.auto":
+    "지난 설정으로 되돌릴 수 있습니다. 도구 권한은 되돌려도 지금 그대로이고, 바꾼 일은 감사 기록에 남습니다.",
   "agent.settingsHistory.colWhen": "저장 시각",
   "agent.settingsHistory.colBy": "만든 사람",
   "agent.settingsHistory.colWhat": "바뀐 것",
@@ -24,9 +25,9 @@ export const agentSettingsHistoryKo = {
   "agent.settingsHistory.rollingBack": "되돌리는 중…",
   "agent.rollback.title": "{settings}의 설정으로 되돌릴까요?",
   "agent.rollback.content":
-    "새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정의 모델·지시·도구를 씁니다.",
+    "새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정의 모델과 지시를 씁니다.",
   "agent.rollback.settingsKept":
-    "저장소, GitHub, MCP 서버는 지금 그대로입니다.",
+    "도구 권한, 저장소, GitHub, MCP 서버는 지금 그대로입니다.",
   "agent.rollback.mayRefuse":
     "연결이 꺼졌거나 그 모델이 연결에서 빠졌으면 거절되고 지금 설정이 유지됩니다.",
   "agent.rollback.kept": "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
@@ -101,7 +102,8 @@ export const agentSettingsHistoryEn: Record<
   string
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.auto": "You can go back to earlier settings.",
+  "agent.settingsHistory.auto":
+    "You can go back to earlier settings. Going back leaves tool permissions as they are; changes to them are in the audit log.",
   "agent.settingsHistory.colWhen": "Saved",
   "agent.settingsHistory.colBy": "Saved by",
   "agent.settingsHistory.colWhat": "Changed",
@@ -125,9 +127,9 @@ export const agentSettingsHistoryEn: Record<
   "agent.settingsHistory.rollingBack": "Going back…",
   "agent.rollback.title": "Go back to the settings of {settings}?",
   "agent.rollback.content":
-    "New sessions use these settings' model, instructions and tools at once, and sessions under way from their next turn.",
+    "New sessions use these settings' model and instructions at once, and sessions under way from their next turn.",
   "agent.rollback.settingsKept":
-    "Repositories, GitHub and MCP servers stay as they are.",
+    "Tool permissions, repositories, GitHub and MCP servers stay as they are.",
   "agent.rollback.mayRefuse":
     "A disabled connection or a model taken off it refuses the rollback and the current settings stay.",
   "agent.rollback.kept": "Nothing was rolled back. The current settings stay.",
@@ -203,7 +205,8 @@ export const agentSettingsHistoryJa: Record<
   string
 > = {
   "agent.settingsLabel": "{settings} · {connection}",
-  "agent.settingsHistory.auto": "以前の設定に戻せます。",
+  "agent.settingsHistory.auto":
+    "以前の設定に戻せます。ツールの権限は戻しても今のままで、変更は監査ログに残ります。",
   "agent.settingsHistory.colWhen": "保存日時",
   "agent.settingsHistory.colBy": "保存した人",
   "agent.settingsHistory.colWhat": "変更点",
@@ -227,9 +230,9 @@ export const agentSettingsHistoryJa: Record<
   "agent.settingsHistory.rollingBack": "戻しています…",
   "agent.rollback.title": "{settings}の設定に戻しますか？",
   "agent.rollback.content":
-    "新しいセッションはすぐに、未完了のセッションは次のターンから、この設定のモデル・指示・ツールを使います。",
+    "新しいセッションはすぐに、未完了のセッションは次のターンから、この設定のモデルと指示を使います。",
   "agent.rollback.settingsKept":
-    "リポジトリ、GitHub、MCP サーバーは今のままです。",
+    "ツールの権限、リポジトリ、GitHub、MCP サーバーは今のままです。",
   "agent.rollback.mayRefuse":
     "接続が無効、またはモデルが接続から外れた場合は拒否され、現在の設定が維持されます。",
   "agent.rollback.kept": "戻していません。現在の設定が維持されます。",

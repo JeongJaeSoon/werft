@@ -358,7 +358,10 @@ describe("the assistant and other agents", () => {
   test("a turn of the assistant hands no work on, and an agent's may", async () => {
     const turnOf = async (of: typeof world) => {
       const { turnId } = await (await of.person()).writeOnWeb("ask them");
-      return createPostgresConversationHandingStore(db).handingTurn(turnId);
+      return createPostgresConversationHandingStore(
+        db,
+        of.secretKey,
+      ).handingTurn(turnId);
     };
     expect(await turnOf(world)).toMatchObject({ assistant: true });
     expect(await turnOf(await dmTalkWorld(db))).toMatchObject({

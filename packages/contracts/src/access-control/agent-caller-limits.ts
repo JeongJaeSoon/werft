@@ -14,8 +14,8 @@ export const AGENT_CALLER_LIMIT_RULE_MAX = 100;
 
 /**
  * What a refusal for a caller limit names: the kind blocked, nothing else.
- * No limit refuses for `credential` any more; records kept from earlier
- * releases still name it.
+ * No limit refuses for `credential` or `mcp_server` any more; records kept
+ * from earlier releases still name them.
  */
 export const CALLER_LIMIT_DIMENSION_VALUES = [
   "repository",
@@ -39,6 +39,13 @@ const nameSchema = z.string().min(1).max(200);
 const distinct = (list: readonly string[] | null) =>
   list === null || new Set(list).size === list.length;
 
+const REMOVED_FIELDS: Record<string, string> = {
+  credentials_deny:
+    "credentials_deny was removed. Limit who can use the agent, or use tools_deny",
+  mcp_servers:
+    "mcp_servers was removed. Make an agent for each team and turn the MCP servers off on the agent",
+};
+
 export const agentCallerLimitRuleSchema = z
   .strictObject(
     {
@@ -51,23 +58,16 @@ export const agentCallerLimitRuleSchema = z
        * stay in a stored rule, and counts as absent.
        */
       repositories: nameList(catalogRepositoryIdSchema).nullable(),
-      /** All the caller may use: `null` is no limit, `[]` allows none. */
-      mcp_servers: nameList(nameSchema).nullable(),
     },
     {
       error: (issue) =>
-        issue.code === "unrecognized_keys" &&
-        issue.keys.includes("credentials_deny")
-          ? "credentials_deny was removed. Limit who can use the agent, or use tools_deny and mcp_servers"
+        issue.code === "unrecognized_keys"
+          ? issue.keys.map((key) => REMOVED_FIELDS[key]).find(Boolean)
           : undefined,
     },
   )
   .superRefine((rule, ctx) => {
-    for (const field of [
-      "tools_deny",
-      "repositories",
-      "mcp_servers",
-    ] as const) {
+    for (const field of ["tools_deny", "repositories"] as const) {
       if (!distinct(rule[field])) {
         ctx.addIssue({
           code: "custom",

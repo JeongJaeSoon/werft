@@ -161,7 +161,10 @@ const consoleEntryId = z
     "must be lowercase letters, digits, '.', '_' or '-', at most 64",
   );
 /** A value typed into the console: sealed at once, never echoed. */
-const credentialValue = z.string().min(1).max(8192);
+const credentialValue = z.string().min(8).max(8192).meta({
+  description:
+    "At least 8 characters, counted as characters and not as bytes, without control characters or surrounding whitespace.",
+});
 
 export const MODEL_BILLING_VALUES = ["per_token", "none"] as const;
 

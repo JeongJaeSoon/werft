@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole } from "@werft-ai/contracts";
+import { scopesForRole, type ToolPermission } from "@werft-ai/contracts";
 import {
   callerFor,
   createAgentWorkspaceMcpService,
@@ -114,33 +114,6 @@ async function sessionOf(): Promise<string> {
   ]);
   return id;
 }
-const startedTools = async (sessionId: string) =>
-  Object.fromEntries(
-    (
-      await client.query<{
-        start: { servers: { name: string; tools: string[] }[] };
-      }>("SELECT workspace_mcp_start AS start FROM sessions WHERE id = $1", [
-        sessionId,
-      ])
-    ).rows[0]?.start.servers.map((server) => [server.name, server.tools]) ?? [],
-  );
-// As a control-host from before tool rules writes it: every stored tool.
-const unfiltered = JSON.stringify({
-  servers: [
-    {
-      id: older,
-      name: "older",
-      url: "https://older.example.com/mcp",
-      tools: ["mcp__older__look", "mcp__older__wipe"],
-    },
-    {
-      id: fresh,
-      name: "fresh",
-      url: "https://fresh.example.com/mcp",
-      tools: ["mcp__fresh__find", "mcp__fresh__drop"],
-    },
-  ],
-});
 const receiptOf = async (operation: string) =>
   (
     await client.query<{ result: Record<string, unknown> }>(
@@ -194,66 +167,6 @@ test("a server that allows all allows every tool; one registered with no word le
   });
 });
 
-test("a session start an earlier control-host writes with every tool keeps only the tools the rules allow", async () => {
-  const sessionId = await sessionOf();
-  expect(await startedTools(sessionId)).toEqual({
-    older: ["mcp__older__look", "mcp__older__wipe"],
-    fresh: ["mcp__fresh__find"],
-  });
-  await client.query(
-    "UPDATE sessions SET workspace_mcp_start = $1 WHERE id = $2",
-    [unfiltered, sessionId],
-  );
-  expect(await startedTools(sessionId)).toEqual({
-    older: ["mcp__older__look", "mcp__older__wipe"],
-    fresh: ["mcp__fresh__find"],
-  });
-});
-
-test("a session start keeps what the agent's or its holder's own account is listed as read-only, and no other account's", async () => {
-  const sessionId = await sessionOf();
-  await client.query(
-    "UPDATE sessions SET created_by_user_id = $1 WHERE id = $2",
-    [admin, sessionId],
-  );
-  const lists = {
-    [`agent:${agentId}`]: { name: "count", readOnly: true },
-    [`user:${admin}`]: { name: "mine", readOnly: true },
-    [`user:${randomUUID()}`]: { name: "theirs", readOnly: true },
-    [`agent:${randomUUID()}`]: { name: "drop", readOnly: false },
-  };
-  for (const [subject, tool] of Object.entries(lists)) {
-    await client.query(
-      "INSERT INTO workspace_mcp_connections (server_id, subject, auth_kind, tool_list) VALUES ($1, $2, 'bearer', $3)",
-      [fresh, subject, JSON.stringify({ tools: [tool] })],
-    );
-  }
-  const tools = ["count", "mine", "theirs", "drop"];
-  await client.query(
-    "UPDATE sessions SET workspace_mcp_start = $1 WHERE id = $2",
-    [
-      JSON.stringify({
-        servers: [
-          {
-            id: fresh,
-            name: "fresh",
-            url: "https://fresh.example.com/mcp",
-            tools: tools.map((tool) => `mcp__fresh__${tool}`),
-          },
-        ],
-      }),
-      sessionId,
-    ],
-  );
-  expect(await startedTools(sessionId)).toEqual({
-    fresh: ["mcp__fresh__count", "mcp__fresh__mine"],
-  });
-  await client.query(
-    "DELETE FROM workspace_mcp_connections WHERE server_id = $1 AND subject <> 'workspace'",
-    [fresh],
-  );
-});
-
 test("a tool list read again without its read-only marks counts every tool as one that may write", async () => {
   await client.query(
     "UPDATE workspace_mcp_servers SET tools_read_at = now() WHERE id = $1",
@@ -267,25 +180,29 @@ test("a tool list read again without its read-only marks counts every tool as on
   expect((await start()).fresh).toEqual(["mcp__fresh__find"]);
 });
 
-test("an owner's word wins over the default, a tool added later takes the server's default, and the receipt holds before and after", async () => {
-  const saved = await servers().setToolRules({
+const putTools = (
+  serverId: string,
+  permissions: Record<string, ToolPermission>,
+  expected: Record<string, ToolPermission>,
+) =>
+  servers().setToolPermissions({
     ...asAdmin(),
     workspaceId,
-    serverId: fresh,
-    toolDefault: "read_only",
-    choices: { drop: "allow", find: "block" },
-    expected: { toolDefault: "read_only", choices: {} },
+    serverId,
+    permissions,
+    expected,
   });
+
+test("an owner's word wins over what the tool started with, and the receipt holds before and after", async () => {
+  const chosen = { drop: "allow", find: "block" } as const;
+  const saved = await putTools(fresh, chosen, { drop: "block", find: "allow" });
   if (saved.outcome !== "saved") throw new Error(saved.outcome);
   expect(saved.receiptId).not.toBeNull();
-  expect(await receiptOf("set_workspace_mcp_tools")).toMatchObject({
+  expect(await receiptOf("set_workspace_mcp_tools")).toEqual({
     server_id: fresh,
     name: "fresh",
-    before: { tool_default: "read_only", tool_choices: {} },
-    after: {
-      tool_default: "read_only",
-      tool_choices: { drop: "allow", find: "block" },
-    },
+    before: { drop: "block", find: "allow" },
+    after: chosen,
   });
   expect((await start()).fresh).toEqual(["mcp__fresh__drop"]);
 
@@ -302,78 +219,131 @@ test("an owner's word wins over the default, a tool added later takes the server
     fresh: ["mcp__fresh__drop"],
   });
 
-  const same = await servers().setToolRules({
-    ...asAdmin(),
-    workspaceId,
-    serverId: fresh,
-    toolDefault: "read_only",
-    choices: { find: "block", drop: "allow" },
-    expected: {
-      toolDefault: "read_only",
-      choices: { find: "block", drop: "allow" },
-    },
-  });
+  const same = await putTools(fresh, chosen, chosen);
   if (same.outcome !== "saved") throw new Error(same.outcome);
   expect(same.receiptId).toBeNull();
   expect(
-    (
-      await servers().setToolRules({
-        ...asAdmin(),
-        workspaceId,
-        serverId: fresh,
-        toolDefault: "read_only",
-        choices: { gone: "allow" },
-        expected: {
-          toolDefault: "read_only",
-          choices: { find: "block", drop: "allow" },
-        },
-      })
-    ).outcome,
+    (await putTools(fresh, { gone: "allow" }, { gone: "block" })).outcome,
   ).toBe("tool_unknown");
 });
 
-test("an agent's blocks narrow what the workspace allows; allow is refused before anything is saved", async () => {
-  const saved = await agentService().putTools(owner(), agentId, older, {
-    tool_choices: { wipe: "block" },
-    expected_tool_choices: {},
+const agentPut = (
+  permissions: Record<string, ToolPermission>,
+  expected_permissions: Record<string, ToolPermission>,
+) =>
+  agentService().putTools(owner(), agentId, older, {
+    permissions,
+    expected_permissions,
   });
+const agentRow = async () =>
+  (
+    await client.query<{ blocked_tools: string[]; ask_tools: string[] }>(
+      "SELECT blocked_tools, ask_tools FROM agent_mcp_server_settings WHERE agent_id = $1 AND server_id = $2",
+      [agentId, older],
+    )
+  ).rows[0];
+
+test("an agent narrows what the workspace allows, to a block or to asking, and takes it back", async () => {
+  const saved = await agentPut(
+    { wipe: "block", push: "ask" },
+    { wipe: "allow", push: "allow" },
+  );
   expect(saved.receipt_id).not.toBeNull();
-  expect(await receiptOf("set_agent_workspace_mcp_tools")).toMatchObject({
+  expect(await receiptOf("set_agent_workspace_mcp_tools")).toEqual({
     agent_id: agentId,
     server_id: older,
     name: "older",
-    before: [],
-    after: ["wipe"],
+    before: { push: "allow", wipe: "allow" },
+    after: { push: "ask", wipe: "block" },
+  });
+  // A release that knows no asking blocks what is in `blocked_tools`.
+  expect(await agentRow()).toEqual({
+    blocked_tools: ["push", "wipe"],
+    ask_tools: ["push"],
   });
   expect((await start()).older).toEqual([
     "mcp__older__look",
     "mcp__older__push",
   ]);
 
-  let refusal: unknown;
-  try {
-    await agentService().putTools(owner(), agentId, older, {
-      tool_choices: { look: "allow" },
-      expected_tool_choices: { wipe: "block" },
-    });
-  } catch (error) {
-    refusal = error;
-  }
-  expect(refusal).toMatchObject({
-    code: "BAD_REQUEST",
-    details: { reason_code: "agent_cannot_allow", field: "tool_choices.look" },
+  expect((await agentPut({ push: "ask" }, { push: "ask" })).receipt_id).toBe(
+    null,
+  );
+  await agentPut({ push: "allow" }, { push: "ask" });
+  expect(await agentRow()).toEqual({
+    blocked_tools: ["wipe"],
+    ask_tools: [],
   });
-  expect((await start()).older).toEqual([
-    "mcp__older__look",
-    "mcp__older__push",
+});
+
+test("an agent may make no tool looser than the workspace has it, and keeps its own where the workspace loosens", async () => {
+  await putTools(
+    older,
+    { look: "ask", push: "block" },
+    { look: "allow", push: "allow" },
+  );
+  for (const [tool, wanted, now] of [
+    ["look", "allow", "ask"],
+    ["push", "allow", "block"],
+    ["push", "ask", "block"],
+  ] as const) {
+    await expect(
+      agentPut({ [tool]: wanted }, { [tool]: now }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      details: {
+        reason_code: "agent_cannot_allow",
+        field: `permissions.${tool}`,
+      },
+    });
+  }
+  expect(await agentRow()).toEqual({ blocked_tools: ["wipe"], ask_tools: [] });
+
+  await agentPut({ look: "ask" }, { look: "ask" });
+  await putTools(
+    older,
+    { look: "allow", push: "allow" },
+    { look: "ask", push: "block" },
+  );
+  const [row] = (await agentService().list(owner(), agentId)).items.filter(
+    (item) => item.server_id === older,
+  );
+  expect(
+    row?.tools.map((tool) => [
+      tool.name,
+      tool.permission,
+      tool.workspace_permission,
+    ]),
+  ).toEqual([
+    ["look", "ask", "allow"],
+    ["wipe", "block", "allow"],
+    ["push", "allow", "allow"],
   ]);
 });
 
+test("[보안] an agent keeps nothing of a server of another workspace", async () => {
+  const [elsewhere, theirs] = [randomUUID(), randomUUID()];
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'elsewhere')",
+    [elsewhere, `ws-${elsewhere.slice(0, 8)}`],
+  );
+  await client.query(
+    "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tool_default) VALUES ($1, $2, 'theirs', 'https://theirs.example.com/mcp', 'none', $3, 'allow_all')",
+    [theirs, elsewhere, toolsOf(["look"])],
+  );
+  await expect(
+    agentService().putTools(owner(), agentId, theirs, {
+      permissions: { look: "block" },
+      expected_permissions: { look: "allow" },
+    }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
 test("a tool blocked after the session started is refused at the egress, which names who blocks it", async () => {
-  await agentService().putTools(owner(), agentId, older, {
-    tool_choices: {},
-    expected_tool_choices: { wipe: "block" },
-  });
+  await agentPut(
+    { look: "allow", wipe: "allow" },
+    { look: "ask", wipe: "block" },
+  );
   const sessionId = await sessionOf();
   const state = () =>
     createPostgresWorkspaceMcpEgressStore(db).sessionState({
@@ -386,18 +356,8 @@ test("a tool blocked after the session started is refused at the egress, which n
     "mcp__older__push",
     "mcp__older__wipe",
   ]);
-  await servers().setToolRules({
-    ...asAdmin(),
-    workspaceId,
-    serverId: older,
-    toolDefault: "allow_all",
-    choices: { wipe: "block" },
-    expected: { toolDefault: "allow_all", choices: {} },
-  });
-  await agentService().putTools(owner(), agentId, older, {
-    tool_choices: { push: "block" },
-    expected_tool_choices: {},
-  });
+  await putTools(older, { wipe: "block" }, { wipe: "allow" });
+  await agentPut({ push: "block" }, { push: "allow" });
   const now = await state();
   expect(now?.tools).toEqual(["mcp__older__look"]);
   expect(now?.toolBlocks).toEqual({

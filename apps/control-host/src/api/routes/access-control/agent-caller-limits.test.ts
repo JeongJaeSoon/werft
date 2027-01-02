@@ -26,7 +26,6 @@ const rule = (over: object = {}) => ({
   target: { kind: "team", id: TEAM },
   tools_deny: ["shell"],
   repositories: ["platform"],
-  mcp_servers: null,
   ...over,
 });
 const LIMITS: AgentCallerLimits = {
@@ -154,13 +153,14 @@ describe("PUT /v1/agents/{id}/caller-limits", () => {
       },
       {
         rules: [
-          rule({ mcp_servers: Array.from({ length: 201 }, (_, i) => `s${i}`) }),
+          rule({ tools_deny: Array.from({ length: 201 }, (_, i) => `t${i}`) }),
         ],
       },
       {},
       // Retired: refused, so a client is not left thinking the limit holds.
       { rules: [rule({ credentials_deny: [] })] },
       { rules: [rule({ credentials_deny: ["github"] })] },
+      { rules: [rule({ mcp_servers: null })] },
     ]) {
       expect((await call(never, "PUT", bad, { "If-Match": "1" })).status).toBe(
         400,
@@ -176,13 +176,18 @@ describe("PUT /v1/agents/{id}/caller-limits", () => {
         )
       ).status,
     ).toBe(413);
-    const retired = await call(
-      never,
-      "PUT",
-      { rules: [rule({ credentials_deny: ["github"] })] },
-      { "If-Match": "1" },
-    );
-    expect(await retired.text()).toContain("use tools_deny and mcp_servers");
+    for (const [field, says] of [
+      ["credentials_deny", "use tools_deny"],
+      ["mcp_servers", "turn the MCP servers off on the agent"],
+    ] as const) {
+      const retired = await call(
+        never,
+        "PUT",
+        { rules: [rule({ [field]: ["github"] })] },
+        { "If-Match": "1" },
+      );
+      expect(await retired.text()).toContain(says);
+    }
   });
 
   test("channel ids that differ only by case are two targets; team ids are not", async () => {

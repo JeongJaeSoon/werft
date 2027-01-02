@@ -4,18 +4,12 @@ import type {
   RequesterKind,
   SlackUserKind,
 } from "@werft-ai/contracts";
-import { lowestMemoryAccess } from "./document-machine.ts";
-
-/** Whose memory a folder is. An agent has at most one folder of each key. */
-export type MemoryFolderKey =
-  | { kind: "everyone" }
-  | { kind: "team"; teamId: string }
-  | { kind: "person"; userId: string }
-  | { kind: "channel"; slackTeamId: string; channelId: string }
-  | { kind: "shared_channel"; slackTeamId: string; channelId: string };
-
-/** A folder of an agent's memory, by its row's id. */
-export type HeldMemoryFolder = { id: string; key: MemoryFolderKey };
+import {
+  lowestMemoryAccess,
+  type MemoryFolderKey,
+  memoryFolderKeyText,
+  sameMemoryFolder,
+} from "../../memory/ports/memory-folders.ts";
 
 type Channel = { slackTeamId: string; channelId: string };
 
@@ -64,39 +58,6 @@ export const MEMORY_FOLDER_TABLE = {
   MemoryAudience["kind"],
   { reads: readonly MemoryFolderKind[]; writes: MemoryFolderKind | null }
 >;
-
-export const memoryFolderKeyText = (key: MemoryFolderKey): string => {
-  switch (key.kind) {
-    case "everyone":
-      return "everyone";
-    case "team":
-      return `team:${key.teamId}`;
-    case "person":
-      return `person:${key.userId}`;
-    case "channel":
-    case "shared_channel":
-      return `${key.kind}:${key.slackTeamId}:${key.channelId}`;
-  }
-};
-
-/**
- * What a turn's worker names a folder of `kind`. A channel's two folders are
- * never read together and share a name: the agent, and whoever reads what it
- * says, is not told that the channel has another.
- */
-export const MEMORY_FOLDER_DIRECTORIES = {
-  everyone: "everyone",
-  team: "team",
-  person: "me",
-  channel: "channel",
-  shared_channel: "channel",
-} as const satisfies Record<MemoryFolderKind, string>;
-
-export type MemoryFolderDirectory =
-  (typeof MEMORY_FOLDER_DIRECTORIES)[MemoryFolderKind];
-
-export const sameMemoryFolder = (a: MemoryFolderKey, b: MemoryFolderKey) =>
-  memoryFolderKeyText(a) === memoryFolderKeyText(b);
 
 /** The audience's own folder of `kind`; null when it has none of that kind. */
 function folderOf(
@@ -179,13 +140,29 @@ const GUESTS_MAY_READ: ReadonlySet<MemoryFolderKind> = new Set([
 ]);
 
 /** `folder`, unless what is `keptFromGuests` could be read in it by one. */
-export const folderKeptFromGuests = (
+const folderKeptFromGuests = (
   folder: MemoryFolderKey | null,
   keptFromGuests: boolean,
 ): MemoryFolderKey | null =>
   folder !== null && keptFromGuests && GUESTS_MAY_READ.has(folder.kind)
     ? null
     : folder;
+
+/**
+ * The folder a file from before the folders belongs in, when it was learned
+ * where `audiences` read. A channel with someone from outside in it has none
+ * here: when they came is not known, so what was learned there before may not
+ * be theirs.
+ */
+export function memoryHomeOf(
+  audiences: readonly MemoryAudience[],
+  keptFromGuests: boolean,
+): MemoryFolderKey | null {
+  const { write } = memoryFoldersFor(audiences);
+  return write?.kind === "shared_channel"
+    ? null
+    : folderKeptFromGuests(write, keptFromGuests);
+}
 
 /**
  * What the folders a turn is handed are judged on, when it is handed out and

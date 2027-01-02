@@ -1,4 +1,4 @@
-import type { AgentAccountOff, WorkspaceMcpLeftOut } from "@werft-ai/contracts";
+import type { WorkspaceMcpLeftOut } from "@werft-ai/contracts";
 import type { AttachedSkill } from "../bundles/session-attachments.ts";
 
 /** An MCP server as a claim names it. */
@@ -90,31 +90,17 @@ export function absentMcpServers(
   session: {
     workspaceMcpLeftOut?: WorkspaceMcpLeftOut | undefined;
     signInAgain?: readonly string[];
-    agentAccountOff?: Pick<AgentAccountOff, "name" | "todo">[] | undefined;
   },
   /** What the worker announced. */
-  worker:
-    | {
-        workspace_mcp_sign_in_again?: true | undefined;
-        workspace_mcp_agent_account_off?: true | undefined;
-      }
-    | undefined,
+  worker: { workspace_mcp_sign_in_again?: true | undefined } | undefined,
 ) {
-  const {
-    workspaceMcpLeftOut: leftOut,
-    signInAgain = [],
-    agentAccountOff,
-  } = session;
+  const { workspaceMcpLeftOut: leftOut, signInAgain = [] } = session;
   return {
     // Only a worker that announced `workspace_mcp_ordered` is bound to one.
     ...(leftOut === undefined ? {} : { workspace_mcp_left_out: leftOut }),
     // An older worker refuses the field; it runs untold.
     ...(signInAgain.length > 0 && worker?.workspace_mcp_sign_in_again === true
       ? { workspace_mcp_sign_in_again: [...signInAgain] }
-      : {}),
-    ...(agentAccountOff !== undefined &&
-    worker?.workspace_mcp_agent_account_off === true
-      ? { workspace_mcp_agent_account_off: agentAccountOff }
       : {}),
   };
 }

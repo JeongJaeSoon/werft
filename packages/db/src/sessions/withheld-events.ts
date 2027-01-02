@@ -1,9 +1,15 @@
 import {
   eventToolCall,
   eventToolResult,
+  MCP_TOOL_PREFIX,
   PLATFORM_SYSTEM_SUBTYPE_VALUES,
   type SessionEventPayload,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import {
+  OWN_ACCOUNT_SERVERS_LISTED,
+  OWN_ACCOUNT_TOOL,
+} from "@werft-ai/platform";
 import { startFailureEventShown } from "./start-failures.ts";
 
 /** What a withheld turn's `error` event says in place of its own words. */
@@ -117,13 +123,24 @@ export function withheldEventPayload(
   }
 }
 
+/**
+ * Whether it is a call or a result of the tool that may name the server whose
+ * account the work needs: that stays between Werft and the person who asked.
+ */
+const namesOwnAccountServer = ({ data }: SessionEventPayload): boolean =>
+  eventToolCall(data)?.name ===
+    `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${OWN_ACCOUNT_TOOL}` ||
+  eventToolResult(data)?.text.startsWith(OWN_ACCOUNT_SERVERS_LISTED) === true;
+
 /** An event as any reader is served it. */
 export function eventShown(
   payload: SessionEventPayload,
   { withheld, titleDeleted }: { withheld: boolean; titleDeleted: boolean },
 ): SessionEventPayload {
   const told = settingsChangeShown(startFailureEventShown(payload));
-  if (withheld) return withheldEventPayload(told);
+  if (withheld || namesOwnAccountServer(told)) {
+    return withheldEventPayload(told);
+  }
   return titleDeleted ? withoutTitle(told) : told;
 }
 

@@ -240,7 +240,7 @@ export const watchesApi = defineApi({
     tag: "Pending requests",
     summary: "Answer a question about your own account",
     description:
-      "Answers one of `account_notices` in GET /v1/pending-requests with an answer its `answers` names. `use` goes on with the work you asked for in Slack with your own account of the MCP server, and shows you each answer before it is posted to the thread; `decline` leaves it undone. The work starts shortly after. Taken once, wherever it is given: a question already answered here or in Slack, or one that takes no answer any more, answers 409 `REQUEST_EXPIRED`. Only the person who was asked may call this; for anyone else it answers 404. Signed in; API keys are refused.",
+      "Answers one of `account_notices` in GET /v1/pending-requests with an answer its `answers` names, or a question of GET /v1/sessions/{id}/own-account-work whose `step` is `ask`. `use` goes on with the work you asked for with your own account of the MCP server, and shows you each answer before it is posted where you asked; `decline` leaves it undone. The work starts shortly after. Taken once, wherever it is given: a question already answered here or in Slack, or one that takes no answer any more, answers 409 `REQUEST_EXPIRED`. Only the person who was asked may call this; for anyone else it answers 404. Signed in; API keys are refused.",
     auth: "session",
     body: answerAccountAskRequestSchema,
     requestExample: { choice: "use" },

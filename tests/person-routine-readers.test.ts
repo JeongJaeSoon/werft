@@ -11,6 +11,8 @@ const READERS: Record<string, string> = {
   "routines/person-routine-names.ts": "by the person's own id",
   "routines/deleted-agent-routines.ts": "ends them; reads no words",
   "access-control/person-columns.ts": "names the column; reads none",
+  "surface/mcp-connection-impact.ts":
+    "counts them, so an owner knows what ending a connection stops; reads no words",
 };
 
 test("[보안] a person's routines are read in these places alone", async () => {

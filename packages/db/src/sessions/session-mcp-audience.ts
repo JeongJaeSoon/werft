@@ -1,5 +1,4 @@
 import {
-  type AgentAccountOff,
   permissionModeOf,
   specSourceSchema,
   type UserId,
@@ -20,7 +19,7 @@ import {
   sessionStarter,
 } from "../access-control/index.ts";
 import type { SessionMcpTurn } from "../extensions/index.ts";
-import { causeOfTurn, type TurnCause } from "../github/index.ts";
+import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -36,6 +35,7 @@ import {
   attemptAskedInside,
   attemptAskedOnlyBy,
   attemptTurnsOf,
+  turnAskedFrom,
   turnRequestersOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
@@ -50,6 +50,8 @@ type Shown = {
   to: "personal" | "team_web" | "wide_web";
   /** Whether whoever started it, who always reads it, is inside the agent. */
   starterInside: boolean;
+  /** Someone not inside the agent reads it. */
+  outsiderReads: boolean;
   /** Wide only for being opened to a team that managed the agent before. */
   earlierTeam: boolean;
 };
@@ -57,8 +59,9 @@ type Shown = {
 type TurnOfSession = {
   sessionId: string;
   agentId: string;
-  /** Whose request the turn is (`causeOfTurn`). */
-  cause: Pick<TurnCause, "kind" | "id"> | null;
+  /** Who asked for the turn itself. */
+  asked: Awaited<ReturnType<typeof turnAskedFrom>>;
+  /** Whether every word the attempt acts on is of somebody inside. */
   askedInside: () => Promise<boolean>;
 };
 
@@ -74,58 +77,49 @@ export async function sessionMcpPlace(
   input: TurnOfSession,
 ): Promise<McpPlace> {
   const channels = answered.filter((channel) => channel.surfaceKind !== "dm");
+  const { fromOutside, outsidersKey } = input.asked;
+  const newKey = async () => ({
+    todo: "new_key" as const,
+    ...((await outsidersKey()) ? { outsidersKey: true as const } : {}),
+  });
   if (channels.length > 0) {
+    const on = channels.map(
+      (channel): McpPlaceChannel => ({
+        installationId: channel.installationId,
+        channelId: channel.channelId,
+        agentAccount:
+          channel.agentId === input.agentId ? channel.agentAccount : "off",
+      }),
+    );
+    const byKey =
+      fromOutside === "key" &&
+      on.every(({ agentAccount }) => agentAccount === "on");
     return {
       kind: "channels",
-      channels: channels.map(
-        (channel): McpPlaceChannel => ({
-          installationId: channel.installationId,
-          channelId: channel.channelId,
-          agentAccount:
-            channel.agentId === input.agentId ? channel.agentAccount : "off",
-        }),
-      ),
+      channels: on,
+      ...(byKey ? await newKey() : {}),
     };
   }
   const shown = await shownTo(db, input);
   if (shown.to === "wide_web" && !shown.earlierTeam) {
     return { kind: "wide_web" };
   }
-  const asked = await input.askedInside();
-  const insideAgent = shown.starterInside && asked;
-  const todo = insideAgent ? null : await agentAccountTodo(db, asked, input);
+  const insideAgent = shown.starterInside && (await input.askedInside());
   return {
     ...(shown.to === "wide_web"
       ? { kind: shown.to }
       : { kind: shown.to, insideAgent }),
-    ...(todo === null ? {} : { todo }),
+    // A key made by no one inside is used nowhere; whoever asked themselves
+    // and is inside may start a session the account is used in.
+    ...(fromOutside === "key"
+      ? await newKey()
+      : !insideAgent && fromOutside === null && (await input.asked.inside())
+        ? {
+            todo: "new_session" as const,
+            ...(shown.outsiderReads ? { outsiderReads: true as const } : {}),
+          }
+        : {}),
   };
-}
-
-/**
- * What whoever asked can do to have the agent's account used, where that is
- * known: with all of them inside, any of them may start a session it is used
- * in; a key made by no one inside is used nowhere.
- */
-async function agentAccountTodo(
-  db: Database,
-  asked: boolean,
-  { cause, agentId }: Pick<TurnOfSession, "cause" | "agentId">,
-): Promise<AgentAccountOff["todo"] | null> {
-  if (asked) return "new_session";
-  if (cause?.kind !== "api_key" || cause.id === null) return null;
-  const [row] = rowsOf<{ inside: boolean | null }>(
-    await db.execute(sql`
-      SELECT k.created_by_user_id IS NOT NULL AND ${insideAgent(
-        db,
-        sql`ka.workspace_id`,
-        sql`k.created_by_user_id`,
-        sql`ka.id`,
-      )} AS inside
-      FROM agents ka JOIN api_keys k ON k.id::text = ${cause.id}
-      WHERE ka.id = ${agentId}::uuid`),
-  );
-  return row?.inside === false ? "new_key" : null;
 }
 
 /**
@@ -142,6 +136,7 @@ async function shownTo(
   const wide: Shown = {
     to: "wide_web",
     starterInside: false,
+    outsiderReads: true,
     earlierTeam: false,
   };
   const [row] = await db
@@ -173,32 +168,42 @@ async function shownTo(
   if (row.scope !== "private" && !teams) return wide;
   // A team that managed the agent before still reads what was opened to it.
   if (teams && !row.openedToPresent) return { ...wide, earlierTeam: true };
+  const starter = await starterOf(db, sessionId, readBy);
   return {
     to: teams ? "team_web" : "personal",
-    starterInside: await starterInside(db, sessionId, readBy),
+    starterInside: starter.inside,
+    outsiderReads: starter.reads && !starter.inside,
     earlierTeam: false,
   };
 }
 
 /**
  * Whether whoever holds the session (`ownedBy` in session-shares.ts), a key as
- * its maker, is inside the agent now. True of one nobody holds.
+ * its maker, is inside the agent now: true of one nobody holds. `reads`: they
+ * read it still, as a person does until they leave the workspace.
  */
-async function starterInside(
+async function starterOf(
   db: Database,
   sessionId: string,
   agentId: string,
-): Promise<boolean> {
-  const [row] = rowsOf<{ inside: boolean | null }>(
+): Promise<{ inside: boolean; reads: boolean }> {
+  const [row] = rowsOf<{ inside: boolean | null; reads: boolean | null }>(
     await db.execute(sql`
       SELECT NOT holder.held OR (holder.id IS NOT NULL AND ${insideAgent(
         db,
         sql`ra.workspace_id`,
         sql`holder.id`,
         sql`ra.id`,
-      )}) AS inside
+      )}) AS inside,
+        holder.by_key OR ${liveMember(
+          db,
+          sql`ra.workspace_id`,
+          sql`holder.id`,
+        )} AS reads
       FROM agents ra CROSS JOIN LATERAL (
         SELECT coalesce(hs.created_by_user_id, hk.created_by_user_id) AS id,
+          hs.created_by_user_id IS NULL
+            AND hs.created_by_api_key_id IS NOT NULL AS by_key,
           num_nonnulls(hs.created_by_user_id, hs.created_by_api_key_id) > 0
             AS held
         FROM sessions hs
@@ -206,7 +211,7 @@ async function starterInside(
         WHERE hs.id = ${sessionId}::uuid) holder
       WHERE ra.id = ${agentId}::uuid`),
   );
-  return row?.inside === true;
+  return { inside: row?.inside === true, reads: row?.reads !== false };
 }
 
 /** Whether everyone inside the one agent is inside the other. */
@@ -377,6 +382,8 @@ type McpTurnSession = {
   id: string;
   parentConversationId: string | null;
   createdByUserId: string | null;
+  /** Another organization reads a channel of it (`McpSituation`). */
+  shared?: boolean;
 };
 
 function mcpTurn(
@@ -401,25 +408,31 @@ function mcpTurn(
         agentId: agent.agentId,
         parentConversationId: session.parentConversationId,
       });
+      const asked = await turnAskedFrom(db, agent, sessionId, turns);
       const place = await sessionMcpPlace(db, answered, {
         sessionId,
         agentId: agent.agentId,
-        cause,
+        asked,
         askedInside: async () =>
           turns !== null &&
           (await attemptAskedInside(db, agent, sessionId, turns)),
       });
-      const askedBy = cause?.kind ?? null;
-      const empty = { place, askedBy, guests: "absent" } as const;
+      const known = {
+        place,
+        askedBy: cause?.kind ?? null,
+        askedFromOutside: asked.fromOutside,
+        shared: session.shared === true,
+      };
+      const empty = { ...known, guests: "absent" } as const;
       if (place.kind !== "channels" || !mcpConnectionServes("agent", empty)) {
-        return { place, askedBy, guests: "unknown" };
+        return { ...known, guests: "unknown" };
       }
       const members = await Promise.all(
         place.channels.map((one) => participation.readByMembersOnly(db, one)),
       );
       return members.every((only) => only)
         ? empty
-        : { place, askedBy, guests: "unknown" };
+        : { ...known, guests: "unknown" };
     },
     async ownAccountOn(agent, servers) {
       const turns = await next();

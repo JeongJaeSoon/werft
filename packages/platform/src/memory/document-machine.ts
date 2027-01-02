@@ -1,9 +1,9 @@
-import {
-  type AgentId,
-  MEMORY_ACCESS_VALUES,
-  type MemoryAccess,
-  type MemoryHarvestTurnRefusal,
+import type {
+  AgentId,
+  MemoryAccess,
+  MemoryHarvestTurnRefusal,
 } from "@werft-ai/contracts";
+import { lowestMemoryAccess } from "./ports/memory-folders.ts";
 
 /** A file of an agent's memory folder; `absent` has no row (never made, or purged). */
 export const MEMORY_FILE_STATES = [
@@ -102,13 +102,6 @@ export function memoryFileMove(
 
 /** Why a turn's harvest is refused whole, before any file is read. */
 export type MemoryHarvestRefusal = MemoryHarvestTurnRefusal;
-
-export const lowestMemoryAccess = (
-  ...levels: readonly MemoryAccess[]
-): MemoryAccess =>
-  MEMORY_ACCESS_VALUES[
-    Math.min(...levels.map((level) => MEMORY_ACCESS_VALUES.indexOf(level)))
-  ] as MemoryAccess;
 
 /**
  * Whether a turn may hand its changed files in: only for its own session's

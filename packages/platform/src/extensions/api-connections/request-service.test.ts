@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EntryRule } from "@werft-ai/system/entry-rules";
-import type { SessionToolsGate } from "../../access-control/index.ts";
+import {
+  createSecretPlaces,
+  type SessionToolsGate,
+} from "../../access-control/index.ts";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
@@ -13,7 +16,6 @@ import {
   type ApiConnectionRequestRecord,
   type ApiConnectionRequestStore,
   createApiConnectionRequestService,
-  createSecretPlaces,
   githubStandIn,
   isGitHubApi,
   type SessionGitHubIdentity,
@@ -99,7 +101,7 @@ function setUp(options: {
       options.caller === null ? null : { ...caller, ...options.caller },
     fields: async () => options.fields,
     allowedApart: async () => options.allowed ?? null,
-    key: async ({ level }) => {
+    keyFor: async ({ level }) => {
       read.push(level);
       const values = options.keys?.[level];
       return values ? { version: level === "agent" ? 3 : 5, values } : null;
@@ -635,9 +637,7 @@ test("[보안] a session may use a secret of a level only where one of its reque
     shared = false,
   ) =>
     createSecretPlaces({
-      store: {
-        caller: async () => (found === null ? null : { ...caller, ...found }),
-      },
+      caller: async () => (found === null ? null : { ...caller, ...found }),
       tools: async () => ({ refused: null, shared }),
     })(randomBytes(32), levels);
   expect(await takes({}, ["agent"])).toBe(true);

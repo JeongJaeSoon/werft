@@ -21,11 +21,11 @@ export type CallerLimit = {
   v: 1;
   tools_deny: string[];
   repositories: string[] | null;
-  mcp_servers: string[] | null;
   /**
-   * Retired and always empty. Earlier releases cannot read a pinned limit
-   * without it and would run the session with no limit.
+   * Both retired: always null and always empty. Earlier releases cannot read a
+   * pinned limit without them and would run the session with no limit.
    */
+  mcp_servers: null;
   credentials_deny: string[];
   revision: number;
 };
@@ -38,7 +38,6 @@ export type CallerLimitSubject = {
 export type SessionReach = {
   tools: readonly string[];
   repositories: readonly string[];
-  mcp_servers: readonly string[];
 };
 
 const sortedUnique = (list: readonly string[]) => [...new Set(list)].sort();
@@ -85,18 +84,15 @@ export function mergeCallerLimit(
     }
   });
   if (matching.length === 0) return null;
-  const allowed = (pick: (rule: CallerLimitRuleFacts) => string[] | null) =>
-    intersect(
-      matching.flatMap((rule) => {
-        const list = pick(rule);
-        return list === null ? [] : [list];
-      }),
-    );
   return {
     v: 1,
     tools_deny: sortedUnique(matching.flatMap((rule) => rule.tools_deny)),
-    repositories: allowed((rule) => rule.repositories),
-    mcp_servers: allowed((rule) => rule.mcp_servers),
+    repositories: intersect(
+      matching.flatMap(({ repositories }) =>
+        repositories === null ? [] : [repositories],
+      ),
+    ),
+    mcp_servers: null,
     credentials_deny: [],
     revision,
   };
@@ -106,7 +102,7 @@ export function callerLimitDigest(limit: CallerLimit): string {
   const canonical = JSON.stringify({
     tools_deny: limit.tools_deny,
     repositories: limit.repositories,
-    mcp_servers: limit.mcp_servers,
+    mcp_servers: null,
     credentials_deny: [],
   });
   return `sha256:${createHash("sha256").update(canonical).digest("hex")}`;
@@ -117,12 +113,13 @@ export function narrowReach(
   pinned: CallerLimit | null,
 ): SessionReach {
   if (pinned === null) return reach;
-  const kept = (list: readonly string[], allow: readonly string[] | null) =>
-    allow === null ? list : list.filter((item) => allow.includes(item));
+  const { repositories } = pinned;
   return {
     tools: reach.tools.filter((tool) => !pinned.tools_deny.includes(tool)),
-    repositories: kept(reach.repositories, pinned.repositories),
-    mcp_servers: kept(reach.mcp_servers, pinned.mcp_servers),
+    repositories:
+      repositories === null
+        ? reach.repositories
+        : reach.repositories.filter((id) => repositories.includes(id)),
   };
 }
 
@@ -131,10 +128,13 @@ export function callerLimitRefusal(
   reach: SessionReach,
 ): CallerLimitDimension | null {
   if (limit === null) return null;
-  const outside = (list: readonly string[], allow: readonly string[] | null) =>
-    allow !== null && list.some((item) => !allow.includes(item));
-  if (outside(reach.repositories, limit.repositories)) return "repository";
-  if (outside(reach.mcp_servers, limit.mcp_servers)) return "mcp_server";
+  const { repositories } = limit;
+  if (
+    repositories !== null &&
+    reach.repositories.some((id) => !repositories.includes(id))
+  ) {
+    return "repository";
+  }
   if (reach.tools.some((tool) => limit.tools_deny.includes(tool))) {
     return "tool";
   }

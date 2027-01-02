@@ -14,7 +14,7 @@ import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns, webReadGrants } from "../schema.ts";
-import { spendAssistantWrite } from "./assistant-writes.ts";
+import { spendAskedCall } from "./asked-calls.ts";
 import { keepOwnRefusal } from "./egress-denials.ts";
 import { findForEntryRules, publicWebReadOf } from "./egress-forward.ts";
 import { egressStopped, lastHandedTurn } from "./egress-turn.ts";
@@ -155,7 +155,7 @@ export function createPostgresWebReadStore(
     },
 
     spendAllow: (caller, call) =>
-      db.transaction((tx) => spendAssistantWrite(tx, { ...caller, ...call })),
+      db.transaction((tx) => spendAskedCall(tx, { ...caller, ...call })),
 
     issue: (tokenHash, page) =>
       db.transaction(async (tx) => {

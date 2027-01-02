@@ -61,7 +61,7 @@ description: エージェントが誰で何を受け持つかを、指示文と�
 | --- | --- | --- |
 | `model` | はい | 選んだ接続のモデル一覧にあるモデル名 |
 | `capabilities.mcp` | はい | `null` 固定（サーバーを指定すると拒否） |
-| `capabilities.tool_policy` | | `per_tool` に、このエージェントでブロックする MCP ツールを `deny` で書く |
+| `capabilities.tool_policy` | | [ツールの権限](/agents/permissions#set-tools)。`per_tool` にはワークスペースと違う値にする MCP ツールを `mcp__<サーバー>__<ツール>` で、`builtin` には `shell`、`file_edit`、`web` を書く。値は `allow`、`ask`、`block`。`per_tool` を書くと、そこにない MCP ツールはワークスペースの値を書いたのと同じで、書かなかった部分はそのまま残る。カードでは今より厳しくすることだけができる。1 つでも緩くなる保存は `409 REVISION_CONFLICT` で拒否される。緩くするのはエージェントのツール権限の画面で行う |
 | `language` | | 回答言語: `follow-user`（既定）、`ko`、`en`、`ja` |
 | `agents_md` | | エージェントへの指示（Markdown）。作業セッションと会話のターンが読む |
 

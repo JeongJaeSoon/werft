@@ -22,7 +22,7 @@ import {
   madeBy,
   unappliedOf,
 } from "../deletion-records.ts";
-import { forgetHandoffsOfTurns } from "../handoffs/index.ts";
+import { emptyAsksLeft, forgetHandoffsOfTurns } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   stopSessionsOnDeletedSource,
@@ -259,7 +259,7 @@ export async function deleteConversationRecordsAgain(
  * carries the very time the delete left on the conversation: both are the
  * transaction's. One without that receipt is left alone. Each is finished
  * once. Answers how many; one that fails goes to `onFailure` and waits for
- * the next call.
+ * the next call. What one left of handed work (`emptyAsksLeft`) goes first.
  */
 export async function finishEarlierRecordDeletes(
   db: Database,
@@ -268,6 +268,7 @@ export async function finishEarlierRecordDeletes(
     onFailure: (conversationId: string, error: unknown) => void;
   },
 ): Promise<number> {
+  await emptyAsksLeft(db);
   const until = Date.now() + options.budgetMs;
   // In no order, so that ones that keep failing do not hold back the rest.
   // The time is read as text: a Date drops the microseconds rows compare by.
