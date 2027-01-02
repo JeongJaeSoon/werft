@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # A pull request tries the newest version of each alone.
-          NEWEST_ONLY: false
+          NEWEST_ONLY: ${{ github.event_name == 'pull_request' }}
         run: |
           # The worker image installations run: what a package downloads
           # depends on the system it is on.
