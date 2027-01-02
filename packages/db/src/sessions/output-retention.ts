@@ -4,7 +4,10 @@ import {
   roleHolds,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
-import { lockedRole } from "../access-control/index.ts";
+import {
+  lockedRole,
+  writeOutputRetentionDays,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -40,12 +43,7 @@ export function createPostgresOutputRetentionSetting(
           return null;
         }
         await lockOutputRetention(tx, workspaceId);
-        await tx
-          .update(workspaces)
-          .set({
-            settings: sql`jsonb_set(${workspaces.settings}, '{output_retention_days}', ${JSON.stringify(days)}::jsonb)`,
-          })
-          .where(eq(workspaces.id, workspaceId));
+        await writeOutputRetentionDays(tx, workspaceId, days);
         // A period chosen later gives these outputs no end again.
         const endsTakenOff =
           days === null ? await takeOffOutputEnds(tx, workspaceId) : 0;

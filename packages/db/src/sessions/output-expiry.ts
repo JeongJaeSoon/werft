@@ -42,7 +42,7 @@ export const lockOutputRetention = (tx: Database, workspaceId: string) =>
  * for a path it was not at before, which counts as a new version of that
  * path. Earlier versions of a path then end no sooner than the new one.
  */
-export async function giveOutputsEnds(
+async function giveOutputsEnds(
   tx: Database,
   input: {
     sessionId: string;
@@ -94,8 +94,46 @@ export async function giveOutputsEnds(
       AND earlier.expires_at > now() AND earlier.expires_at < g.expires_at`);
 }
 
+// A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one statement
+// for all of them would pass PostgreSQL's 65,535 bind parameters.
+const OUTPUT_ROWS_PER_INSERT = 5_000;
+
+/**
+ * Records the outputs a checkpoint names, each with its end, but for those
+ * whose deletion has begun: no figure counts them again.
+ */
+export async function recordCheckpointOutputs(
+  tx: Database,
+  input: Omit<Parameters<typeof giveOutputsEnds>[1], "outputs"> & {
+    revision: number;
+    outputs: readonly {
+      key: string;
+      bytes: number;
+      paths?: readonly string[];
+    }[];
+  },
+): Promise<void> {
+  const { outputs, revision, sessionId } = input;
+  if (outputs.length === 0) return;
+  const deleted = await deletedOutputKeys(tx, sessionId);
+  const kept = outputs.filter(({ key }) => !deleted.has(key));
+  await giveOutputsEnds(tx, { ...input, outputs: kept });
+  for (let start = 0; start < kept.length; start += OUTPUT_ROWS_PER_INSERT) {
+    await tx.insert(checkpointOutputs).values(
+      kept
+        .slice(start, start + OUTPUT_ROWS_PER_INSERT)
+        .map(({ key, bytes }) => ({
+          sessionId,
+          revision,
+          objectKey: key,
+          bytes,
+        })),
+    );
+  }
+}
+
 /** The session's outputs whose deletion has begun, which nothing undoes. */
-export async function deletedOutputKeys(
+async function deletedOutputKeys(
   db: Database,
   sessionId: string,
 ): Promise<ReadonlySet<string>> {

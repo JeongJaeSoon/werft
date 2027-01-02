@@ -2911,9 +2911,7 @@ export function createWorkerGateway(
         preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
-          ? {
-              workspaceLimitBytes: await saving.workspaceLimitBytes(),
-            }
+          ? { workspaceLimitBytes: await saving.workspaceLimitBytes() }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);

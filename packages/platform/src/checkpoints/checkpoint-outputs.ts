@@ -1,6 +1,62 @@
 import { type FilesWithheld, saidOfWithheld } from "@werft-ai/contracts";
-import type { CheckpointOutput, StoredOutput } from "@werft-ai/runtime-core";
+import {
+  type CheckpointManifest,
+  type CheckpointOutput,
+  type ObjectHead,
+  type ObjectRef,
+  type StoredOutput,
+  storedOutputs,
+  workspacePathsProblem,
+} from "@werft-ai/runtime-core";
 import type { CheckpointCore } from "./checkpoint-service.ts";
+import type { CheckpointStore } from "./ports/checkpoint-store.ts";
+
+/** Why a manifest's outputs are refused by their paths; undefined for none. */
+export function outputPathsProblem(
+  outputs: readonly CheckpointOutput[] = [],
+): string | undefined {
+  const unsafe = workspacePathsProblem(outputs.map(({ path }) => path));
+  if (unsafe !== undefined) return `manifest lists outputs unsafely: ${unsafe}`;
+  const outside = outputs.find(({ path }) => !path.startsWith("out/"));
+  return outside && `manifest lists output ${outside.path} outside out/`;
+}
+
+/**
+ * Whether a ref is one of `outputs` that is deleted for its age under the
+ * checkpoints that name it, or no longer held because that has begun. Nothing
+ * restores from it: its file is in the workspace's own refs. The store is
+ * asked once, when first needed.
+ */
+export function deletedForAge(
+  store: CheckpointStore,
+  sessionId: string,
+  outputs: readonly ObjectRef[],
+): (ref: ObjectRef, head: ObjectHead | undefined) => Promise<boolean> {
+  const keys = new Set(outputs.map(({ key }) => key));
+  let ended: Promise<ReadonlyMap<string, boolean>> | undefined;
+  return async ({ key }, head) => {
+    if (head?.held === true || !keys.has(key)) return false;
+    ended ??= store.endedOutputs?.(sessionId);
+    return (await ended)?.get(key) === true;
+  };
+}
+
+/**
+ * The digests of the outputs `manifest` names that are past their end: stored
+ * again where the file is still there, not named from it. Left out for none.
+ */
+export async function endedDigests(
+  store: CheckpointStore,
+  sessionId: string,
+  manifest: () => Promise<CheckpointManifest | undefined>,
+): Promise<{ endedOutputs?: string[] }> {
+  const ended = await store.endedOutputs?.(sessionId);
+  if (!ended?.size) return {};
+  const endedOutputs = storedOutputs((await manifest())?.outputs)
+    .filter(({ key }) => ended.has(key))
+    .map(({ sha256 }) => sha256);
+  return endedOutputs.length === 0 ? {} : { endedOutputs };
+}
 
 /** An output past its end: nobody is given its bytes any more. */
 export type ExpiredOutput = {
