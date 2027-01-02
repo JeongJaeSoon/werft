@@ -102,11 +102,12 @@ export async function liveDrainer(
 
 /**
  * Locks the launch, then the session. The launch is known only from the
- * session row, so it is read unlocked first; if the binding moved while the launch lock was taken, the caller
- * starts the transaction over rather than locking the new launch out of
- * order. The session row lock serializes this against every other control
- * and against the gateway paths, which lock the session before the attempt;
- * no attempt row is locked here, so the order holds.
+ * session row, so it is read unlocked first; if the binding moved while the
+ * launch lock was taken, the caller starts the transaction over rather than
+ * locking the new launch out of order. The session row lock serializes this
+ * against every other control and against the gateway paths, which lock the
+ * session before the attempt; no attempt row is locked here, so the order
+ * holds.
  */
 export async function lockSessionForControl(
   tx: Database,
