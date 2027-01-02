@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentBudgetStore,
@@ -112,18 +112,22 @@ const mute = () =>
 
 /** The thread's lines in order, each day in them as `DAY`. */
 const lines = async () =>
-  (await db.select().from(slackOutbox).orderBy(asc(slackOutbox.createdAt))).map(
-    ({ body }) => {
-      const { for_members } = body as { for_members?: string };
-      return {
-        text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
-        calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
-        ...(for_members !== undefined && {
-          forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
-        }),
-      };
-    },
-  );
+  (
+    await db
+      .select()
+      .from(slackOutbox)
+      .where(ne(slackOutbox.status, "failed"))
+      .orderBy(asc(slackOutbox.createdAt))
+  ).map(({ body }) => {
+    const { for_members } = body as { for_members?: string };
+    return {
+      text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
+      calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
+      ...(for_members !== undefined && {
+        forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
+      }),
+    };
+  });
 
 /** What the sender would post now. */
 const posted = async () =>
@@ -340,6 +344,39 @@ describe("a wait that goes no further", () => {
         ]);
       },
     );
+
+    test("the failed turn's own line waits for the wait's, which takes its place", async () => {
+      await membersAlone();
+      const outbox = createPostgresSlackOutboxStore(db);
+      const id = await armedWait(db, world);
+      await read(id);
+      await wake();
+      await refuseLast(BUDGET_REFUSAL);
+      const sequence = await endLast("failed");
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect((await wake()).held).toBe(1);
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect(await posted()).toEqual([`<@${ASKER}> ${HELD_BUDGET}`]);
+      await outbox.advanceAnswered();
+      const [at] = await db
+        .select({ through: sessionLinks.answeredThrough })
+        .from(sessionLinks)
+        .where(eq(sessionLinks.id, linkId));
+      expect(at?.through).toBe(sequence);
+    });
+
+    test("a woken turn that failed otherwise says so itself, once the wait has read it", async () => {
+      await membersAlone();
+      const outbox = createPostgresSlackOutboxStore(db);
+      await read(await armedWait(db, world));
+      await wake();
+      const sequence = await endLast("failed");
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect((await wake()).waiting).toBe(1);
+      expect(
+        (await outbox.unansweredTurns(10)).map(({ turnId }) => turnId),
+      ).toEqual([sequence]);
+    });
 
     test.each([
       [

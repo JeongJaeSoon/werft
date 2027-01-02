@@ -7,7 +7,7 @@ import {
   waitNoticeSaid,
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid, type WaitAskerOfAgent } from "@werft-ai/platform";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   linkedAccounts,
@@ -227,6 +227,28 @@ export async function tellNoWaitInDm(
   });
 }
 
+/** Why a turn's own line never went: its wait's line says how it ended. */
+const TOLD_BY_WAIT = "told_by_wait";
+
+/** The turn `wait` woke last, when it failed. */
+async function lastWokenFailure(
+  tx: Database,
+  wait: SessionWait,
+): Promise<number | undefined> {
+  const [last] = await tx
+    .select({ sequence: turns.sequence, status: turns.status })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, wait.place.sessionId),
+        sql`${turns.requesterAuth} ->> 'wait_id' = ${wait.id}`,
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return last?.status === "failed" ? last.sequence : undefined;
+}
+
 /**
  * Slack's part in a wait: Werft's grey line in the thread it was armed in,
  * calling the person who asked where the wait stopped or ended. A session
@@ -273,14 +295,44 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
     );
     return { tells, text: asker === null ? text : `<@${asker}> ${text}` };
   };
+  const place = {
+    workspaceId: link.workspaceId,
+    agentId: link.agentId,
+    slackAppId: link.slackAppId,
+    installationId: link.installationId,
+    channelId: link.channelId,
+    threadTs: link.threadTs,
+    sessionId: isSessionWait(wait) ? wait.place.sessionId : null,
+    sessionLinkId: link.id,
+  };
+  // Held for what the woken turn was refused: this line is that turn's too, so
+  // the row the turn's own would take is there, given up (answerWaits).
+  const refused =
+    notice.is === "held" &&
+    notice.cause !== null &&
+    notice.cause !== "mixed" &&
+    isSessionWait(wait)
+      ? await lastWokenFailure(tx, wait)
+      : undefined;
+  if (refused !== undefined) {
+    await tx
+      .insert(slackOutbox)
+      .values({
+        ...place,
+        id: randomUUID(),
+        kind: "failure_notice",
+        body: { text: "" },
+        dedupeKey: `failure:${link.id}:${refused}`,
+        status: "failed",
+        errorCode: TOLD_BY_WAIT,
+      })
+      .onConflictDoNothing({ target: slackOutbox.dedupeKey });
+  }
   await tx
     .insert(slackOutbox)
     .values({
+      ...place,
       id: randomUUID(),
-      workspaceId: link.workspaceId,
-      agentId: link.agentId,
-      slackAppId: link.slackAppId,
-      installationId: link.installationId,
       ...surfaceOutboxSaid({
         kind: "failure_notice",
         body: {
@@ -291,11 +343,7 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
           ...(notice.is === "armed" ? { wait_id: wait.id } : {}),
         },
       }),
-      channelId: link.channelId,
-      threadTs: link.threadTs,
       slackUserId: null,
-      sessionId: isSessionWait(wait) ? wait.place.sessionId : null,
-      sessionLinkId: link.id,
       dedupeKey,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey });

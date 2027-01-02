@@ -138,12 +138,28 @@ const inOriginThread =
 // turn, and this one would then be the last. In the thread work left for a code
 // channel, one that waits on an approval does not hold it: the thread has no
 // progress message to say the turn ended, and the wait may last days.
-export const completedWaits = (
+const completedWaits = (
   db: Database,
   turn: WaitingTurnAlias,
   link: SQL,
 ) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(db, turn, inOriginThread(link), sql`true`)})`;
+
+// A failed turn a wait woke, until the wait has read how it ended: held for
+// the refusal the turn met, the wait says so in the turn's place (its row
+// takes the turn's key); else the turn's own line goes.
+const failureWaitsForItsWait = (turn: WaitingTurnAlias) => {
+  const at = sql.raw(turn);
+  return sql`(${at}.status = 'failed' AND ${at}.requester_auth ->> 'method' = 'wait'
+    AND EXISTS (SELECT 1 FROM agent_waits w
+      WHERE w.id = (${at}.requester_auth ->> 'wait_id')::uuid
+        AND w.state = 'waking'))`;
+};
+
+/** Whether what a turn ended with is not to be posted yet. */
+export const answerWaits = (db: Database, turn: WaitingTurnAlias, link: SQL) =>
+  sql`(${completedWaits(db, turn, link)} OR ${failureWaitsForItsWait(turn)})`;
+
 // One the work went on past for good: a later turn completed or failed, so
 // it never owes its reply. Those stay ended, so this holds once true.
 export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
