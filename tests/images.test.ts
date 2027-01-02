@@ -4282,6 +4282,11 @@ esac
     });
   });
 
+  test("compose gives the API the fixed AUTH_MODE older releases are not ready without", () => {
+    const services = servicesOf(CORE) as Record<string, ComposeService>;
+    expect(services.api?.environment?.AUTH_MODE).toBe("api-key");
+  });
+
   test("the API is bound to loopback in compose", () => {
     expect(compose).toContain(
       '- "127.0.0.1:$' + '{TEST_OPS_API_PORT:-3000}:3000"',

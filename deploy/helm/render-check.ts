@@ -2406,6 +2406,24 @@ function checkPrivateDenyHosts(
 }
 
 /**
+ * An upgrade applies this chart with the api still on the older release's
+ * image, and waits for it to be ready (deploy/kind/upgrade.sh). Up to v0.10.0
+ * that api answers /readyz with 503 unless AUTH_MODE is "api-key".
+ */
+function checkOlderApiReady(label: string, manifests: Manifest[]): string[] {
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "api",
+  );
+  const env: EnvVar[] = podSpecOf(api as Manifest).containers[0].env;
+  const values = env.filter((e) => e.name === "AUTH_MODE").map((e) => e.value);
+  return JSON.stringify(values) === '["api-key"]'
+    ? []
+    : [
+        `${label}: the api's AUTH_MODE is ${JSON.stringify(values)}, not one "api-key": an older api is not ready under this chart`,
+      ];
+}
+
+/**
  * What the API always holds a private upstream off: every Service the chart
  * renders, the egress proxy's among them with a headless one that answers
  * with every proxy Pod. A Service left out is one a workspace MCP server
@@ -3268,6 +3286,11 @@ errors.push(
     { restricted: false, denied: [] },
   ),
   ...checkPrivateDenyHosts("default", render(["-f", ciDigests]), []),
+  ...checkOlderApiReady("default", render(["-f", ciDigests])),
+  ...checkOlderApiReady(
+    "values kept from an older chart",
+    render(["-f", ciDigests, "--set", "config.authMode=none"]),
+  ),
   ...checkComponentHosts("component hosts, default", render(["-f", ciDigests])),
   ...checkComponentHosts(
     "component hosts, both metrics on",

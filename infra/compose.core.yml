@@ -369,6 +369,11 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
+      # This release's API does not read it. An API of v0.10.0 or older is not
+      # ready without it, and an upgrade or a rollback can run one under this
+      # file. Drop it once the oldest release an upgrade may start from is
+      # newer than v0.10.0. Not a value to set.
+      AUTH_MODE: api-key
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
