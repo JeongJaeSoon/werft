@@ -254,6 +254,9 @@ const MOVED: Record<string, string[]> = {
   "public.installation_config": ["*"],
   "public.secret_values": ["*"],
   "public.memberships": ["cut_off_at"],
+  // GitHub's number of a repository that had none, and the count it moves.
+  "public.catalog_repositories": ["github_repository_id"],
+  "public.settings_generation": ["generation"],
 };
 const TOLD: Record<string, Record<string, string[]>> = {
   up: { ...CARRIED, ...MOVED },
@@ -262,9 +265,6 @@ const TOLD: Record<string, Record<string, string[]>> = {
     ...CARRIED,
     ...MOVED,
     "public.sessions": ["takeover_required_at", "updated_at"],
-    // GitHub's number of a repository that had none, and the count it moves.
-    "public.catalog_repositories": ["github_repository_id"],
-    "public.settings_generation": ["generation"],
     "public.web_sessions": ["revoked_at"],
     "public.workspace_mcp_connections": ["*"],
   },
