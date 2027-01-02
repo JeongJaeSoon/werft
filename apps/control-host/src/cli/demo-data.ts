@@ -61,7 +61,7 @@ export type DemoAgent = {
   name: string;
   role: string;
   instructions: string;
-  /** The release's repository, which its sessions work on. */
+  /** The repository its sessions are started on. */
   repositoryId?: string;
 };
 
@@ -501,7 +501,6 @@ export async function ensureAgent(
     {
       version_id: versionId,
       connection_id: CONNECTION_ID,
-      ...(agent.repositoryId ? { repository_id: agent.repositoryId } : {}),
     },
   );
   await owner.expect(200, "POST", `/v1/agents/${agentId}/activate`, {

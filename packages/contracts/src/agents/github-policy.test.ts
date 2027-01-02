@@ -10,7 +10,6 @@ import {
 import {
   type AgentGitHub,
   type AgentGitHubSettingsRow,
-  agentGitHubInputSchema,
   agentGitHubSchema,
   agentGitHubSettingsInputSchema,
   agentGitHubSettingsSchema,
@@ -976,16 +975,11 @@ describe("stored keys this build does not know (94S-2491)", () => {
     ).toBe(false);
   });
 
-  test("a save still refuses one: settings, a release pin and the ceiling stay strict", () => {
+  test("a save still refuses one: settings and the ceiling stay strict", () => {
     expect(
       agentGitHubSettingsInputSchema.safeParse({ ...SETTINGS, features: later })
         .success,
     ).toBe(false);
-    for (const features of [later, { ...KNOWN, merge: false }]) {
-      expect(agentGitHubInputSchema.safeParse(pinWith(features)).success).toBe(
-        false,
-      );
-    }
     expect(
       githubCeilingSchema.safeParse({
         ...ALL_OFF,

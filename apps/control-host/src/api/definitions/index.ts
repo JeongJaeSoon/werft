@@ -24,6 +24,7 @@ import { pullRequestsApi } from "./action/pull-requests.ts";
 import { agentBudgetApi } from "./agents/agent-budget.ts";
 import { agentBudgetAlertsApi } from "./agents/agent-budget-alerts.ts";
 import { agentEmergencyStopApi } from "./agents/agent-emergency-stop.ts";
+import { agentHistoryApi } from "./agents/agent-history.ts";
 import { agentsApi } from "./agents/agents.ts";
 import { assistantApi } from "./agents/assistant.ts";
 import { autoModeAllowRulesApi } from "./agents/auto-mode-allow-rules.ts";
@@ -181,6 +182,7 @@ export const API = {
   ...apiKeysApi,
   ...linkedAccountsApi,
   ...agentsApi,
+  ...agentHistoryApi,
   ...shadowDayResultsApi,
   ...assistantApi,
   ...personRoutinesApi,

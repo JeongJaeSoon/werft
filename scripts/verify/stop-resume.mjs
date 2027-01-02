@@ -292,7 +292,6 @@ async function makeAgent() {
     body: {
       version_id: made.versions[0].id,
       connection_id: "fake-messages",
-      repository_id: "sample-app",
     },
   });
   await must(200, `/v1/agents/${made.agent.id}/activate`, {

@@ -181,13 +181,10 @@ export async function deleteMadeAgents(): Promise<void> {
 export async function e2eStack({
   needsMessages = true,
   connectionId = process.env.E2E_CONNECTION_ID,
-  repositoryId = REPOSITORY_ID,
   recover = true,
 }: {
   needsMessages?: boolean;
   connectionId?: string | undefined;
-  /** The repository the agent's settings name. */
-  repositoryId?: string;
   /** Whether the key carries `sessions:recover`. */
   recover?: boolean;
 } = {}): Promise<E2eEnv & { agentId: string }> {
@@ -230,17 +227,14 @@ export async function e2eStack({
   if (connection === undefined || model === undefined) {
     throw new Error("the stack offers no connection with a model");
   }
-  // One agent per connection a suite asks for, and a second one whose
-  // settings name no repository: a session's repository is its settings'.
+  // One agent per connection a suite asks for, and a second one for the
+  // sessions that name no repository.
   const baseSlug =
     connectionId === undefined ? E2E_AGENT_SLUG : `e2e-${connectionId}`;
   const agents = await web<{
     items: { id: string; slug: string; activation_revision: number }[];
   }>(200, "GET", "/v1/agents?limit=100");
-  const publishedAgent = async (
-    slug: string,
-    repository: string | null,
-  ): Promise<string> => {
+  const publishedAgent = async (slug: string): Promise<string> => {
     const existing = agents.items.find((agent) => agent.slug === slug);
     if (existing && existing.activation_revision >= 0) return existing.id;
     type Made = {
@@ -251,7 +245,7 @@ export async function e2eStack({
     // not made again (its slug is taken).
     const made: Made = existing
       ? await web<Made>(200, "GET", `/v1/agents/${existing.id}`)
-      : await makeAgent(slug, repository);
+      : await makeAgent(slug);
     if (!existing) deleteAtEnd(env.apiUrl, cookie, made.agent.id);
     // Set after creation, since the upgrade suite makes its agent on an
     // older release: that one takes no budget then, and wants `tokens` here.
@@ -264,7 +258,6 @@ export async function e2eStack({
     const settings = {
       version_id: made.versions[0]?.id,
       connection_id: connection.id,
-      ...(repository === null ? {} : { repository_id: repository }),
     };
     type Saved = { id: string };
     const saved = await web<{ settings: Saved }>(
@@ -279,7 +272,7 @@ export async function e2eStack({
     });
     return made.agent.id;
   };
-  const makeAgent = async (slug: string, repository: string | null) => {
+  const makeAgent = async (slug: string) => {
     const { team } = await web<{ team: { id: string } }>(
       201,
       "POST",
@@ -296,7 +289,7 @@ export async function e2eStack({
       versions: { id: string }[];
     }>(201, "POST", "/v1/agents", {
       slug,
-      name: `E2E runner (${connection.id}${repository === null ? ", no repository" : ""})`,
+      name: `E2E runner (${slug})`,
       managing_team_id: team.id,
       card: {
         role: "e2e runner",
@@ -308,8 +301,8 @@ export async function e2eStack({
       },
     });
   };
-  const agentId = await publishedAgent(baseSlug, repositoryId);
-  const noRepositoryAgentId = await publishedAgent(`${baseSlug}-norepo`, null);
+  const agentId = await publishedAgent(baseSlug);
+  const noRepositoryAgentId = await publishedAgent(`${baseSlug}-norepo`);
   const key = await web<{ secret: string }>(201, "POST", "/v1/api-keys", {
     kind: "personal",
     scopes: [

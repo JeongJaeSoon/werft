@@ -2,18 +2,12 @@ import { randomUUID } from "node:crypto";
 import {
   type Agent,
   type AgentId,
-  type AgentRelease,
   type AgentStatus,
-  type AgentVersion,
-  agentIdSchema,
-  agentReleaseIdSchema,
-  agentReleaseSchema,
   behaviorKey,
   parseAgentId,
   parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
-  type UnreadableRelease,
 } from "@werft-ai/contracts";
 import type {
   ActivateResult,
@@ -37,7 +31,6 @@ import {
   isNull,
   max,
   or,
-  type SQL,
   sql,
 } from "drizzle-orm";
 import {
@@ -98,6 +91,12 @@ import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { newCharacter, redrawCharacter } from "./agent-character.ts";
 import { type AgentLaterWork, stopForDeletion } from "./agent-deletion.ts";
 import {
+  newestHistory,
+  readable,
+  readReleases,
+  versionOf,
+} from "./agent-history.ts";
+import {
   agentOf,
   audienceTeams,
   draftOf,
@@ -113,140 +112,15 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
-import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { findRelease, releaseSuperseded } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
-type VersionRow = typeof agentVersions.$inferSelect;
-
-function versionOf(row: VersionRow): AgentVersion {
-  return {
-    id: row.id,
-    agent_id: row.agentId,
-    version_no: row.versionNo,
-    card: storedAgentCardSchema.parse(row.card),
-    content_sha256: row.contentSha256,
-    created_by: row.createdBy,
-    created_at: row.createdAt.toISOString(),
-  };
-}
-
-type ActivationSpan = Pick<AgentRelease, "activated_at" | "deactivated_at">;
-
-// Each activation ends the one before it; a release's latest one counts.
-async function activationSpans(
-  db: Database,
-  agentIds: readonly string[],
-): Promise<Map<string, ActivationSpan>> {
-  const spans = new Map<string, ActivationSpan>();
-  if (agentIds.length === 0) return spans;
-  const events = await db
-    .select({
-      agentId: agentActivationEvents.agentId,
-      releaseId: agentActivationEvents.releaseId,
-      at: agentActivationEvents.createdAt,
-    })
-    .from(agentActivationEvents)
-    .where(
-      and(
-        inArray(agentActivationEvents.agentId, [...agentIds]),
-        eq(agentActivationEvents.kind, "activated"),
-      ),
-    )
-    .orderBy(
-      asc(agentActivationEvents.agentId),
-      asc(agentActivationEvents.activationRevision),
-    );
-  events.forEach((event, index) => {
-    const next = events[index + 1];
-    spans.set(event.releaseId, {
-      activated_at: event.at.toISOString(),
-      deactivated_at:
-        next?.agentId === event.agentId ? next.at.toISOString() : null,
-    });
-  });
-  return spans;
-}
-
-export type ReadRelease =
-  | AgentRelease
-  | { unreadable: UnreadableRelease; agent_id: string };
-
-export const readable = (read: ReadRelease): read is AgentRelease =>
-  !("unreadable" in read);
-
-export async function readReleases(
-  db: Database,
-  where: SQL | undefined,
-): Promise<ReadRelease[]> {
-  const rows = await db
-    .select({
-      release: agentReleases,
-      earlier: earlierInSecond(agentReleases),
-    })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(where)
-    .orderBy(asc(agentReleases.createdAt), asc(agentReleases.id));
-  const spans = await activationSpans(db, [
-    ...new Set(rows.map(({ release }) => release.agentId)),
-  ]);
-  return rows.map(({ release, earlier }) =>
-    releaseOf(release, earlier, spans.get(release.id)),
-  );
-}
-
-/**
- * A row as this build reads it. A row a newer build wrote (a pin key or switch
- * value this build does not know) is `unreadable`: named by id and the
- * column at fault, never with its values, so one such row cannot fail every
- * read of the agent. Rows are insert-only, so it cannot be fixed in place.
- */
-function releaseOf(
-  row: typeof agentReleases.$inferSelect,
-  earlier: number,
-  span: ActivationSpan | undefined,
-): ReadRelease {
-  const read = agentReleaseSchema.safeParse({
-    id: row.id,
-    agent_id: row.agentId,
-    version_id: row.versionId,
-    card_sha256: row.cardSha256,
-    connection_id: row.connectionId,
-    repository_id: row.repositoryId,
-    runtime_config_snapshot: row.runtimeConfigSnapshot,
-    effective_tools: row.effectiveTools,
-    policy_pins: row.policyPins,
-    instructions_snapshot: row.instructionsSnapshot,
-    instructions_length: row.instructionsLength,
-    created_by: row.createdBy,
-    created_at: row.createdAt.toISOString(),
-    approved_by: row.approvedBy,
-    approved_at: row.approvedAt?.toISOString() ?? null,
-    label: releaseLabel(row.createdAt, earlier),
-    activated_at: span?.activated_at ?? null,
-    deactivated_at: span?.deactivated_at ?? null,
-  });
-  if (read.success) return read.data;
-  return {
-    unreadable: {
-      // The primary key every build writes; one that fails is not a row to name.
-      id: agentReleaseIdSchema.parse(row.id),
-      reason_code: read.error.issues.every(
-        (issue) => issue.path[0] === "policy_pins",
-      )
-        ? "policy_pins_unreadable"
-        : "row_unreadable",
-    },
-    // Kept off every response: a caller checks whose row it is first.
-    agent_id: agentIdSchema.parse(row.agentId),
-  };
-}
-
+/** With `cardSha256`, its `versions` hold that card's too, however old. */
 async function detailOf(
   db: Database,
   workspaceId: string,
   agentId: string,
+  cardSha256?: string,
 ): Promise<AgentRecord | null> {
   const [row] = await db
     .select({
@@ -268,13 +142,7 @@ async function detailOf(
     .limit(1);
   if (!row) return null;
   const { agent } = row;
-  const versions = await db
-    .select()
-    .from(agentVersions)
-    .where(eq(agentVersions.agentId, agent.id))
-    .orderBy(asc(agentVersions.versionNo));
-  const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
-  const releases = read.filter(readable);
+  const history = await newestHistory(db, agent, cardSha256);
   return {
     agent: storedAgentOf(
       agent,
@@ -284,17 +152,11 @@ async function detailOf(
       row.stopperName,
       row.awaitingBudget,
     ),
-    versions: versions.map(versionOf),
-    settings_history: releases,
+    ...history,
     people: await namedPeople(
       db,
       workspaceId,
-      releases.map((release) => release.created_by),
-    ),
-    active_settings:
-      releases.find((release) => release.id === agent.activeReleaseId) ?? null,
-    unreadable_settings: read.flatMap((release) =>
-      "unreadable" in release ? [release.unreadable] : [],
+      history.settings_history.map((release) => release.created_by),
     ),
     behavior_revision: agent.behaviorRevision,
     draft: draftOf(agent),
@@ -1033,7 +895,12 @@ export function createPostgresAgentStore(
                 }),
           });
         }
-        const detail = await detailOf(tx, input.workspaceId, agent.id);
+        const detail = await detailOf(
+          tx,
+          input.workspaceId,
+          agent.id,
+          input.card?.contentSha256,
+        );
         if (!detail) throw new Error(`agent ${agent.id} vanished in its tx`);
         return { outcome: "updated", detail, saved };
       });

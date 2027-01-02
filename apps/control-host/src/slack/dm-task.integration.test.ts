@@ -62,6 +62,7 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
+import { pinnedRelease } from "@werft-ai/db/testing/pinned-release";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -277,12 +278,17 @@ async function agentInSlack(
     {
       version_id: created.versions[0]?.id ?? "",
       connection_id: connectionId,
-      ...(options.repositoryId ? { repository_id: options.repositoryId } : {}),
     },
   );
+  const releaseId =
+    options.repositoryId === undefined
+      ? release.id
+      : await pinnedRelease(db, release.id, {
+          repositoryId: options.repositoryId,
+        });
   if (options.activate !== false) {
     await agentsService.activateAgent(owner, agentId, {
-      settings_id: release.id,
+      settings_id: releaseId,
       expected_revision: -1,
     });
   }
@@ -371,7 +377,7 @@ async function agentInSlack(
     agentId,
     slackAppId,
     appId,
-    releaseId: release.id,
+    releaseId,
     bindingId: bound.binding.id,
   };
 }

@@ -29,6 +29,7 @@ import {
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { useAllowRuleChanges } from "../../components/allow-rules-data.ts";
+import { MoreFailure } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
 import {
@@ -52,6 +53,7 @@ import {
   SettingsChangeList,
   SettingsChangesSummary,
 } from "./settings-changes-view.tsx";
+import { useWholeHistory } from "./whole-history.ts";
 
 // Drawn as rows, the time and the row's button share the first line.
 const WHEN_CELL =
@@ -188,7 +190,7 @@ type Entry =
     };
 
 export function SettingsHistory({
-  detail,
+  detail: held,
   result,
   activating,
   onActivate,
@@ -204,6 +206,7 @@ export function SettingsHistory({
   const { t, locale } = useI18n();
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<SavedSettings | null>(null);
+  const { detail, older } = useWholeHistory(held, shown);
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
@@ -452,6 +455,13 @@ export function SettingsHistory({
           </Table>
         </TableContainer>
       )}
+      {older.isError ? (
+        <MoreFailure
+          error={older.error}
+          busy={older.isFetching}
+          onRetry={() => void older.refetch()}
+        />
+      ) : null}
       <RollbackConfirm
         settings={confirming}
         changes={

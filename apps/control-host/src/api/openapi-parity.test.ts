@@ -19,6 +19,7 @@ import type {
   AgentChannelSearchService,
   AgentEmergencyStopService,
   AgentGitHubService,
+  AgentHistoryService,
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
@@ -148,6 +149,7 @@ import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
+import { registerAgentHistoryRoutes } from "./routes/agents/agent-history.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
@@ -321,6 +323,7 @@ function apiApp() {
       );
       registerMemberRoutes(router, {} as MemberService, {} as InviteService);
       registerAgentRoutes(router, {} as AgentService);
+      registerAgentHistoryRoutes(router, {} as AgentHistoryService);
       registerAgentIdentityRoutes(router, {
         service: {} as AgentIdentityService,
       });

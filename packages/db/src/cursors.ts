@@ -3,6 +3,7 @@
 import {
   AGENT_NAME_MAX_LENGTH,
   type AuditEventKind,
+  type agentReleaseIdSchema,
   auditEventKindSchema,
   TEAM_NAME_MAX,
   type TimelineEventKind,
@@ -65,11 +66,14 @@ export function encodeCreatedAtCursor(cursor: CreatedAtCursor): string {
   return encodeJsonCursor(cursor);
 }
 
-export function decodeCreatedAtCursor(value: string): CreatedAtCursor {
+export function decodeCreatedAtCursor(
+  value: string,
+  ids: typeof uuidSchema | typeof agentReleaseIdSchema = uuidSchema,
+): CreatedAtCursor {
   return decodeJsonCursor(value, (parsed) =>
     typeof parsed.created_at === "string" &&
     PG_TIMESTAMPTZ_TEXT.test(parsed.created_at) &&
-    uuidSchema.safeParse(parsed.id).success
+    ids.safeParse(parsed.id).success
       ? (parsed as CreatedAtCursor)
       : undefined,
   );

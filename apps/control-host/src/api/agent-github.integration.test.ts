@@ -25,9 +25,9 @@ import {
   createPostgresWorkspaceKeyStore,
   memberships,
   users,
-  workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
+import { pinnedRelease } from "@werft-ai/db/testing/pinned-release";
 import { sessionPinValues } from "@werft-ai/db/testing/spec-pins";
 import { createGitHubAppDirectory } from "@werft-ai/forge-github";
 import {
@@ -138,7 +138,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         store: agentStore,
         catalog,
         githubSettings,
-        repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
         runtimes: TEST_RUNTIMES,
       });
       const keys = createApiKeyService({
@@ -199,7 +198,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       )
     ).rows[0];
   let agentId = "";
-  let versionId = "";
   let firstRelease = "";
   let githubRelease = "";
 
@@ -238,11 +236,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       "POST",
       `/v1/agents/${agentId}/settings`,
       asCookie(cookies.admin),
-      {
-        connection_id: TEST_CONNECTION_ID,
-        repository_id: "sample-app",
-        ...body,
-      },
+      { connection_id: TEST_CONNECTION_ID, ...body },
     );
     expect(response.status).toBe(200);
     return createAgentReleaseResponseSchema.parse(await response.json());
@@ -398,8 +392,8 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       versions: { id: string }[];
     };
     agentId = detail.agent.id;
-    versionId = detail.versions[0]?.id ?? "";
-    firstRelease = (await release({ version_id: versionId })).settings.id;
+    firstRelease = (await release({ version_id: detail.versions[0]?.id }))
+      .settings.id;
     await activate(firstRelease);
   });
 
@@ -457,14 +451,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     }
   });
 
-  test("before any save, a release may still pin settings (the legacy path); it and its activation are listed, a card-only release is not", async () => {
-    const saved = await release({ version_id: versionId, github: GITHUB });
-    expect(saved.created).toBe(true);
-    expect(saved.settings.version_id).toBe(versionId);
-    // A release pin still stores the retired switch, off, for images from
-    // before and for the release id.
-    expect(saved.settings.policy_pins.github).toEqual(PIN_STORED);
-    githubRelease = saved.settings.id;
+  test("before any save, an earlier release's pin is what the agent works under; its activation is listed, a card-only release is not", async () => {
+    githubRelease = await pinnedRelease(db, firstRelease, {
+      github: PIN_STORED,
+    });
     await activate(githubRelease);
 
     const read = agentGitHubResponseSchema.parse(
@@ -517,10 +507,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         item.operation,
         (item.result as { settings_id?: string }).settings_id,
       ]),
-    ).toEqual([
-      ["activate_agent", githubRelease],
-      ["save_agent_settings", githubRelease],
-    ]);
+    ).toEqual([["activate_agent", githubRelease]]);
     expect(items[0]?.actor?.actor_user_id).toBe(adminId);
     expect(items[0]?.result).toMatchObject({
       github: GITHUB,
@@ -534,8 +521,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
        SELECT $1, owner_id, 'create_agent_release', target_ref, status,
          jsonb_build_object('release_id', $3::text, 'github_changed', true),
          created_at - interval '1 minute'
-       FROM receipts WHERE id = $2`,
-      [stored, items[1]?.id, firstRelease],
+       FROM receipts WHERE owner_id = $2
+         AND operation = 'save_agent_settings'
+         AND result->>'settings_id' = $3`,
+      [stored, workspaceId, firstRelease],
     );
     expect(
       (await activity(cookies.admin)).find((item) => item.id === stored),
@@ -677,27 +666,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     ).json()) as { agent: { activation_revision: number } };
     expect(detail.agent.activation_revision).toBe(revisionBefore);
 
-    // A release request carrying `github` is refused from now on.
-    const refused = await send(
-      "POST",
-      `/v1/agents/${agentId}/settings`,
-      asCookie(cookies.admin),
-      {
-        version_id: versionId,
-        connection_id: TEST_CONNECTION_ID,
-        repository_id: "sample-app",
-        github: GITHUB,
-      },
-    );
-    expect(refused.status).toBe(409);
-    expect(
-      apiErrorResponseSchema.parse(await refused.json()).error,
-    ).toMatchObject({
-      code: "ALREADY_EXISTS",
-      details: { reason_code: "github_settings_exist" },
-    });
-    expect(await releasesOf()).toBe(releasesBefore);
-
     // Who manages the agent saves; another member does not.
     const other = await put(cookies.other, {
       expected_revision: 2,
@@ -834,7 +802,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       {
         version_id: otherDetail.versions[0]?.id,
         connection_id: TEST_CONNECTION_ID,
-        repository_id: "sample-app",
       },
     );
     const otherReleaseId = createAgentReleaseResponseSchema.parse(
@@ -847,7 +814,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
 
   // The new-agent flow releases without a
   // repository, and such an agent sets GitHub up from the tab first.
-  test("a release without a repository saves its first settings", async () => {
+  test("a release without a repository reads no settings, and one from before with a pin reads the pin", async () => {
     const created = await send("POST", "/v1/agents", asCookie(cookies.admin), {
       slug: "no-repo",
       name: "no-repo",
@@ -860,21 +827,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       versions: { id: string }[];
     };
     const id = made.agent.id;
-    const releaseOf = async (body: object) => {
-      const response = await send(
-        "POST",
-        `/v1/agents/${id}/settings`,
-        asCookie(cookies.admin),
-        {
-          version_id: made.versions[0]?.id,
-          connection_id: TEST_CONNECTION_ID,
-          ...body,
-        },
-      );
-      expect(response.status).toBe(200);
-      return createAgentReleaseResponseSchema.parse(await response.json())
-        .settings;
-    };
     const activateOf = async (releaseId: string) => {
       const detail = (await (
         await send("GET", `/v1/agents/${id}`, asCookie(cookies.admin))
@@ -900,7 +852,16 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       return agentGitHubResponseSchema.parse(await response.json());
     };
 
-    const first = await releaseOf({});
+    const released = await send(
+      "POST",
+      `/v1/agents/${id}/settings`,
+      asCookie(cookies.admin),
+      { version_id: made.versions[0]?.id, connection_id: TEST_CONNECTION_ID },
+    );
+    expect(released.status).toBe(200);
+    const first = createAgentReleaseResponseSchema.parse(
+      await released.json(),
+    ).settings;
     expect(first.repository_id).toBeNull();
     await activateOf(first.id);
     const before = await read();
@@ -914,10 +875,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       before.options.repositories.find((r) => r.id === "sample-app"),
     ).toMatchObject({ available: true, reason: null });
 
-    const saved = await releaseOf({ github: GITHUB });
-    expect(saved.repository_id).toBeNull();
-    expect(saved.policy_pins.github).toEqual(PIN_STORED);
-    await activateOf(saved.id);
+    await activateOf(await pinnedRelease(db, first.id, { github: PIN_STORED }));
     const after = await read();
     expect(after.github).toEqual(GITHUB_READ_FROM_PIN);
   });

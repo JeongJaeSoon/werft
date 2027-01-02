@@ -38,6 +38,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { pinnedRelease } from "./testing/pinned-release.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_RUNTIMES,
@@ -109,10 +110,6 @@ integration("a card save releases on PostgreSQL", () => {
         }),
         store: store(),
         catalog: CATALOG,
-        repositoryCeiling: async () => ({
-          repository_ids: ["app"],
-          github_app_repositories: "listed",
-        }),
         runtimes: TEST_RUNTIMES,
       }),
     );
@@ -247,13 +244,20 @@ integration("a card save releases on PostgreSQL", () => {
         },
       }),
     });
+    await service().activateAgent(caller, made.agent.id, {
+      settings_id: await pinnedRelease(
+        db,
+        made.settings_save.settings_id as string,
+        { repositoryId: "app" },
+      ),
+      expected_revision: made.agent.activation_revision,
+    });
     const { settings: release } = await snapshotting.createRelease(
       caller,
       made.agent.id,
       {
         version_id: made.versions[0]?.id as string,
         connection_id: TEST_CONNECTION_ID,
-        repository_id: "app",
       },
     );
     const expected = {
@@ -568,21 +572,20 @@ integration("a card save releases on PostgreSQL", () => {
       },
       actions_allow: [],
     };
-    const pinned = await agentsService.createRelease(caller, made.agent.id, {
-      version_id: made.versions[0]?.id ?? "",
-      connection_id: TEST_CONNECTION_ID,
-      repository_id: "app",
-      github,
-    });
+    const pinned = await pinnedRelease(
+      db,
+      made.settings_save.settings_id ?? "",
+      { repositoryId: "app", github },
+    );
     await agentsService.activateAgent(caller, made.agent.id, {
-      settings_id: pinned.settings.id,
+      settings_id: pinned,
       expected_revision: made.agent.activation_revision,
     });
     const saved = await agentsService.updateAgent(caller, made.agent.id, {
       card: card("v2"),
     });
     expect(saved.settings_save.status).toBe("applied");
-    expect(saved.active_settings?.id).not.toBe(pinned.settings.id);
+    expect(saved.active_settings?.id).not.toBe(pinned);
     expect(saved.active_settings?.policy_pins.github).toEqual(github);
     expect(saved.active_settings?.repository_id).toBe("app");
 
@@ -604,17 +607,8 @@ integration("a card save releases on PostgreSQL", () => {
 
   // A copy of `from` whose GitHub pin carries what a newer build may write,
   // as the insert-only table keeps it (2373 stack-d5-pin).
-  async function newerBuildRelease(from: string, github: unknown) {
-    const id = `sha256:${randomUUID().replaceAll("-", "").padEnd(64, "0")}`;
-    await db.execute(sql`
-      INSERT INTO agent_releases
-      SELECT (jsonb_populate_record(r, jsonb_build_object(
-        'id', ${id}::text,
-        'policy_pins', r.policy_pins || jsonb_build_object('github', ${JSON.stringify(github)}::jsonb),
-        'created_at', clock_timestamp()))).*
-      FROM agent_releases r WHERE r.id = ${from}`);
-    return id;
-  }
+  const newerBuildRelease = (from: string, github: unknown) =>
+    pinnedRelease(db, from, { github });
 
   const refusalOf = async (work: Promise<unknown>) => {
     const error = await work.then(
