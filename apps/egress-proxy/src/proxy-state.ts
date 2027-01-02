@@ -6,6 +6,7 @@
 import type { EntryRule } from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
 import type { AccessCounter } from "./access-report.ts";
+import type { Asked } from "./environment-witness.ts";
 import type { EgressDecision } from "./policy.ts";
 import type { Queue } from "./proxy-sockets.ts";
 import type {
@@ -211,9 +212,51 @@ export type ClientState = {
   upstream: Socket<undefined> | null;
   /** Counts the bytes of the exchange in flight; null when it is not counted. */
   access: AccessCounter | null;
+  /** The request under way, for what was not passed; null between two. */
+  asked: Asked | null;
   /** The API connection request in flight, until its end is told. */
   exchange: Exchange | null;
 };
+
+/** A connection just opened, in no line yet. */
+export function newClient(remote: string): ClientState {
+  return {
+    body: null,
+    buffer: new Uint8Array(0),
+    discarding: false,
+    closeWhenDrained: false,
+    reuseWhenDrained: false,
+    keepAlive: false,
+    reused: false,
+    slot: null,
+    lane: "work",
+    held: null,
+    dispatching: false,
+    early: [],
+    earlyBytes: 0,
+    headTimer: undefined,
+    hello: null,
+    helloBytes: 0,
+    helloCursor: undefined,
+    helloTimer: undefined,
+    wait: null,
+    phase: "waiting",
+    releaseDeferred: false,
+    remote,
+    stallBytes: 0,
+    stallTimer: undefined,
+    toClient: { bytes: 0, chunks: [] },
+    toUpstream: { bytes: 0, chunks: [] },
+    resend: null,
+    tunnelHost: null,
+    inspect: null,
+    upstream: null,
+    access: null,
+    asked: null,
+    exchange: null,
+    waitingSince: performance.now(),
+  };
+}
 
 /** What the connection's two queues hold together, in bytes. */
 export function owed(state: ClientState): number {

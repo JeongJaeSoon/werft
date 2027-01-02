@@ -4,7 +4,12 @@ import { NOT_CONNECTED } from "./agent-reply.ts";
 import { routeOf } from "./credential-route.ts";
 import { toldIn } from "./credential-told.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
-import { type RefusalJournal, refusalIn } from "./environment-witness.ts";
+import {
+  type Asked,
+  type Refusal,
+  type RefusalJournal,
+  refusalIn,
+} from "./environment-witness.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { agedReadOf } from "./package-security/package-age-registries.ts";
 import type { ClientState } from "./proxy-state.ts";
@@ -210,6 +215,32 @@ export type AnswersHeard = {
   refusals?: RefusalJournal;
 };
 
+/**
+ * `answer`, with its request noted as passed once its last byte is given. A
+ * client that left, or a body that broke off, leaves it not passed.
+ */
+function noted(
+  asked: Asked,
+  refusal: Refusal | null,
+  answer: Response,
+  left: AbortSignal,
+  purpose: EgressPurpose | undefined,
+): Response {
+  if (refusal !== null) asked.refused(refusal);
+  if (refusal !== null || left.aborted) return answer;
+  left.addEventListener("abort", () => asked.refused({ kind: "unanswered" }));
+  // A preparation is given nothing else, and a model's words are not counted.
+  const counted = purpose === "packages" || purpose === "repository";
+  if (answer.body === null || !counted) {
+    asked.passed();
+    return answer;
+  }
+  return new Response(
+    answer.body.pipeThrough(new TransformStream({ flush: asked.passed })),
+    answer,
+  );
+}
+
 /** The credential routes' `handle`, each answer given once it is kept. */
 export function telling<
   Server extends { requestIP(of: Request): { address: string } | null },
@@ -220,22 +251,27 @@ export function telling<
 ): (request: Request, server: Server) => Promise<Response> {
   return async (request, server) => {
     const { method, headers } = request;
+    const url = new URL(request.url);
+    const route = routeOf(method, url.pathname, url.search);
     const client = server.requestIP(request)?.address;
-    const response = await handle(request, server);
-    const error = toldIn(response);
-    const refusal = refusalIn(response.status);
+    // The object store's are of the worker itself, which reads them.
+    const asked =
+      client && route && route.purpose !== "object_store"
+        ? refusals?.asked(client)
+        : undefined;
+    const answer = await handle(request, server);
+    const error = toldIn(answer);
+    const refusal = refusalIn(answer.status);
+    const response =
+      asked === undefined
+        ? answer
+        : noted(asked, refusal, answer, request.signal, route?.purpose);
     if (
       error === undefined &&
       refusal === null &&
       !(response.ok && tell?.reached)
     ) {
       return response;
-    }
-    const url = new URL(request.url);
-    const route = routeOf(method, url.pathname, url.search);
-    // The object store's are of the worker itself, which reads them.
-    if (client && refusal && route && route.purpose !== "object_store") {
-      refusals?.note(client, refusal);
     }
     if (tell === undefined || (error === undefined && refusal !== null)) {
       return response;

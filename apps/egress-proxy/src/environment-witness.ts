@@ -3,16 +3,22 @@ import type { ProxyLogger } from "./logger.ts";
 import { unawaited } from "./unawaited.ts";
 
 /**
- * What this proxy refused, by who asked, for the one question the API has of
- * it: whether a repository was prepared without being refused anything. A
- * command may pass without the file it was refused, so what it made is kept
- * only on every proxy's word. A reported refusal may be dropped on its way;
- * here one that was lost is known to be.
+ * What this proxy was asked and did not pass, by who asked, for the one
+ * question the API has of it: whether a repository was prepared with all it
+ * asked for. A command may pass without a file it did not get, so what it
+ * made is kept only on every proxy's word.
  */
 export type RefusalJournal = {
-  note(client: string, refusal: Refusal): void;
-  /** What `client` was refused from `forMs` ago until `endedMs` ago. */
+  /** A request `client` began: not passed until its whole answer is said to be. */
+  asked(client: string): Asked;
+  /** What `client` asked from `forMs` ago until `endedMs` ago and did not get. */
   of(client: string, forMs: number, endedMs: number): Witness;
+};
+
+export type Asked = {
+  passed(): void;
+  /** Stands over `passed`, whichever comes first. */
+  refused(refusal: Refusal): void;
 };
 
 /**
@@ -32,36 +38,63 @@ export type Witness = {
 };
 
 const KEPT = 10_000;
+const UNDER_WAY: Refusal = { kind: "unanswered" };
 /** More hosts than these say nothing more. */
 const HOSTS_TOLD = 20;
 
 export function createRefusalJournal(
   now: () => number = () => performance.now(),
 ): RefusalJournal {
-  const kept: { at: number; client: string; refusal: Refusal }[] = [];
-  // Everything since then is in `kept`.
+  type One = { at: number; client: string; refusal: Refusal };
+  const kept = new Set<One>();
+  // Everything since then that was not passed is in `kept`.
   let wholeSince = now();
   const keyOf = (client: string) => addressKey(client) ?? client;
+  const keep = (one: One) => {
+    kept.add(one);
+    const [oldest] = kept;
+    if (kept.size <= KEPT || oldest === undefined) return;
+    kept.delete(oldest);
+    wholeSince = Math.max(wholeSince, oldest.at);
+  };
   return {
-    note(client, refusal) {
-      kept.push({ at: now(), client: keyOf(client), refusal });
-      if (kept.length > KEPT) wholeSince = kept.shift()?.at ?? now();
+    asked(client) {
+      const one: One = {
+        at: now(),
+        client: keyOf(client),
+        refusal: UNDER_WAY,
+      };
+      keep(one);
+      return {
+        passed() {
+          if (one.refusal === UNDER_WAY) kept.delete(one);
+        },
+        refused(refusal) {
+          one.refusal = refusal;
+          keep(one);
+        },
+      };
     },
     of(client, forMs, endedMs) {
       const since = now() - forMs;
       const until = now() - endedMs;
       const key = keyOf(client);
-      const theirs = kept
-        .filter(
-          (one) => one.client === key && one.at >= since && one.at <= until,
-        )
+      const then = [...kept].filter(({ at }) => at >= since && at <= until);
+      const theirs = then
+        .filter((one) => one.client === key)
         .map(({ refusal }) => refusal);
+      // A worker that reaches this proxy over IPv4 and IPv6 is known here by
+      // one of its two addresses, and the other could be anybody's.
+      const unplaced = then.some(
+        (one) => one.client.includes(":") !== key.includes(":"),
+      );
       const hosts = theirs.flatMap((one) =>
         one.kind === "address" ? [one.host] : [],
       );
       return {
         complete:
           wholeSince < since &&
+          !unplaced &&
           !theirs.some(({ kind }) => kind === "unanswered"),
         hosts: [...new Set(hosts)].slice(0, HOSTS_TOLD),
         refused: theirs.some(({ kind }) => kind === "other"),

@@ -5,6 +5,8 @@ import { startCredentialProxy } from "./credential.ts";
 import {
   createEnvironmentWitness,
   createRefusalJournal,
+  type Refusal,
+  type RefusalJournal,
   refusalIn,
 } from "./environment-witness.ts";
 import { createPackageInstallReporter } from "./package-security/package-install-report.ts";
@@ -40,6 +42,9 @@ async function until(done: () => boolean) {
   }
 }
 
+const refuse = (journal: RefusalJournal, client: string, refusal: Refusal) =>
+  journal.asked(client).refused(refusal);
+
 describe("the journal", () => {
   let at = 0;
   const journal = () => {
@@ -51,10 +56,10 @@ describe("the journal", () => {
 
   test("tells one client's refusals, each host once, and no other's", () => {
     const refusals = journal();
-    refusals.note("::ffff:10.0.0.9", { kind: "address", host: "b.example" });
-    refusals.note("10.0.0.9", { kind: "address", host: "b.example" });
-    refusals.note("10.0.0.8", { kind: "address", host: "c.example" });
-    refusals.note("10.0.0.8", { kind: "other" });
+    refuse(refusals, "::ffff:10.0.0.9", { kind: "address", host: "b.example" });
+    refuse(refusals, "10.0.0.9", { kind: "address", host: "b.example" });
+    refuse(refusals, "10.0.0.8", { kind: "address", host: "c.example" });
+    refuse(refusals, "10.0.0.8", { kind: "other" });
     expect(refusals.of("10.0.0.9", 500, 0)).toEqual({
       complete: true,
       hosts: ["b.example"],
@@ -65,7 +70,7 @@ describe("the journal", () => {
   test("leaves out what another worker was refused at the address since", () => {
     const refusals = journal();
     at = 1_400;
-    refusals.note("10.0.0.9", { kind: "address", host: "later.example" });
+    refuse(refusals, "10.0.0.9", { kind: "address", host: "later.example" });
     at = 1_500;
     expect(refusals.of("10.0.0.9", 600, 200).hosts).toEqual([]);
     expect(refusals.of("10.0.0.9", 600, 50).hosts).toEqual(["later.example"]);
@@ -78,16 +83,38 @@ describe("the journal", () => {
   test("is not complete once it had to let go of some of that time", () => {
     const refusals = journal();
     for (let one = 0; one < 10_001; one += 1) {
-      refusals.note("10.0.0.8", { kind: "other" });
+      refuse(refusals, "10.0.0.8", { kind: "other" });
     }
     at = 1_500;
     expect(refusals.of("10.0.0.9", 600, 0).complete).toBe(false);
     expect(refusals.of("10.0.0.9", 400, 0).complete).toBe(true);
   });
 
+  test("is complete only once each request begun in that time was passed", () => {
+    const refusals = journal();
+    const one = refusals.asked("10.0.0.9");
+    const of = (endedMs = 0) => refusals.of("10.0.0.9", 600, endedMs).complete;
+    at = 1_500;
+    expect(of()).toBe(false);
+    // Begun before the preparation ended, whenever it ends itself.
+    expect(of(200)).toBe(false);
+    one.passed();
+    expect(of()).toBe(true);
+    one.refused({ kind: "unanswered" });
+    one.passed();
+    expect(of()).toBe(false);
+  });
+
+  test("is not complete where another of the worker's addresses may have asked", () => {
+    const refusals = journal();
+    refusals.asked("fd00::9").refused({ kind: "other" });
+    expect(refusals.of("10.0.0.9", 500, 0).complete).toBe(false);
+    expect(refusals.of("fd00::8", 500, 0).complete).toBe(true);
+  });
+
   test("is not complete where a request could not be judged", () => {
     const refusals = journal();
-    refusals.note("10.0.0.9", { kind: "unanswered" });
+    refuse(refusals, "10.0.0.9", { kind: "unanswered" });
     expect(refusals.of("10.0.0.9", 500, 0).complete).toBe(false);
   });
 });
@@ -167,7 +194,7 @@ describe("the answer to the API's question", () => {
     let at = 0;
     const journal = createRefusalJournal(() => at);
     at = 1_000;
-    journal.note("10.0.0.9", { kind: "address", host: "files.example" });
+    refuse(journal, "10.0.0.9", { kind: "address", host: "files.example" });
     const options = { authorizerUrl: api.url, token: TOKEN, logger };
     const reports = startAddressReports({
       ...options,
