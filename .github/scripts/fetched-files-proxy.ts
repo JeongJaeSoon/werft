@@ -30,6 +30,12 @@ export type Note =
   | { url: string; unanswered: string };
 
 const SHORT = 64 * 1024;
+/**
+ * Node hangs up on a connection that has something to read before its request
+ * is written (`hasPendingRead`), and an answer from next door can be there by
+ * then. One from the host itself never is.
+ */
+const AS_IF_FAR_MS = 100;
 const NOT_PASSED_ON = [
   "host",
   "connection",
@@ -173,8 +179,8 @@ export function listen(
       const inner = connect((await serving).port ?? 0, "127.0.0.1", () => {
         client.write("HTTP/1.1 200 Connection established\r\n\r\n");
         inner.write(head.subarray(end + 4));
-        inner.pipe(client);
         client.pipe(inner);
+        setTimeout(() => inner.pipe(client), AS_IF_FAR_MS);
       });
       inner.on("error", () => client.destroy());
       client.on("close", () => inner.destroy());

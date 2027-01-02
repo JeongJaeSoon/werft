@@ -98,6 +98,9 @@ async function install(
       NODE_USE_ENV_PROXY: "1",
       ELECTRON_GET_USE_PROXY: "1",
       NODE_EXTRA_CA_CERTS: "/ca.crt",
+      SSL_CERT_FILE: "/ca.crt",
+      GIT_SSL_CAINFO: "/ca.crt",
+      REQUESTS_CA_BUNDLE: "/ca.crt",
       npm_config_update_notifier: "false",
     }).flatMap(([name, value]) => ["--env", `${name}=${value}`]);
     const ran =
