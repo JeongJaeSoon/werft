@@ -1,0 +1,7 @@
+#### 받은 파일을 견주고 환경을 저장하는 릴리스
+
+`setup`이 [워크스페이스 전체에 허용한 주소](/agents/network-access#add-and-remove-allowed-addresses)에서 파일을 받는 저장소도 올린 뒤 [미리 준비하기](/sessions/repository-config#prepared)가 저절로 시작된다. 세션은 시작할 때마다 그 파일을 다시 받아 견주고, 같을 때만 준비해 둔 것을 쓴다.
+
+- `setup`에 실행할 때마다 새로 만들어야 하는 것(식별자, 기기 등록)이 있으면 그 줄에 `when: [session_start]`를 적는다.
+- `PACKAGE_ADVISORIES_URL`을 사내 주소로 바꿔 두었으면 `tool-version-data` 브랜치의 `fetched-files-v1.gz`도 같은 폴더에 둔다. 두지 않으면 설치에 든 목록을 쓴다.
+- `vPREVIOUS`로 되돌릴 수 있다. 앞 판은 이 판이 준비한 것을 쓰지 않고 세션이 처음부터 설치한다. 새 표 둘과 칸 하나는 그대로 둔다. 다시 올리면 환경을 새로 준비한다.

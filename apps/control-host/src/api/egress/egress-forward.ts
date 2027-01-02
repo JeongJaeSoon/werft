@@ -10,6 +10,7 @@ import {
   createPostgresToldErrors,
   type Database,
   endEgressRequests,
+  findForWorkspace,
   githubLendRefusal,
   recordEgressAccess,
   recordEgressDenial,
@@ -20,7 +21,9 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiConnectionRequestService,
   createEgressForwardService,
+  createEgressPreparationAnswer,
   createSecretPlaces,
+  type EgressForwardOutcome,
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
@@ -147,7 +150,14 @@ export function egressTraceElsewhereLine(
 }
 
 export function createEgressForwardHandler(deps: {
-  service: EgressForwardService;
+  service: Omit<EgressForwardService, "answer"> & {
+    answer(
+      question: Parameters<EgressForwardService["answer"]>[0] & {
+        /** The proxy judges a preparation's requests by more than addresses. */
+        preparations?: boolean;
+      },
+    ): Promise<EgressForwardOutcome>;
+  };
   logger: StructuredLogger;
   token: ProxyToken;
   deadlineMs?: number;
@@ -333,6 +343,8 @@ export function createEgressForwardHandler(deps: {
           entryRules: features?.includes("entry-rules") === true,
           apiConnections: features?.includes("api-connections") === true,
           readsOnly: features?.includes("reads-only") === true,
+          preparations: features?.includes("preparations") === true,
+          comparing: features?.includes("comparing") === true,
         }),
         late,
       ]);
@@ -392,16 +404,20 @@ export function routeEgressReports(
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
     recordEgressDenial(db, report, logger);
   const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
+  const judging = {
+    credentialRoute: credential.route,
+    credentialHosts: credential.hosts,
+    modelEndpoint: credential.modelEndpoint,
+    installationHosts: deps.installationHosts,
+  };
   const service = createEgressForwardService({
+    ...judging,
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),
     mark: createPostgresEgressForwardMark(db),
     recordAccess: (access) =>
       recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
     shownElsewhere: (shown) => logger.warn(...egressTraceElsewhereLine(shown)),
-    credentialRoute: credential.route,
-    credentialHosts: credential.hosts,
-    modelEndpoint: credential.modelEndpoint,
     takesSecret: createSecretPlaces({
       caller: createPostgresApiConnectionRequests(
         db,
@@ -410,18 +426,34 @@ export function routeEgressReports(
       ).caller,
       tools: deps.tools,
     }),
-    installationHosts: deps.installationHosts,
     recordDenial: record,
     recordFailed: (error) =>
       logger.warn("Egress denial not recorded", {
         error,
       }),
   });
+  // No session has a preparation's id, so the sessions' reads know none.
   const preparations = createPostgresEnvironmentRunStore(db);
+  const ofPreparation = createEgressPreparationAnswer({
+    ...judging,
+    asking: preparations.asking,
+    find: (where) => findForWorkspace(db, where),
+  });
   const forward = createEgressForwardHandler({
     service: {
       ...service,
-      // No session has a preparation's id, so the sessions' read binds none.
+      async answer(question) {
+        const outcome = await service.answer(question);
+        const unknown =
+          outcome.kind === "answer" &&
+          outcome.answer.decision === "deny" &&
+          outcome.answer.reason === "stale";
+        return (
+          (unknown && question.preparations
+            ? await ofPreparation(question)
+            : null) ?? outcome
+        );
+      },
       async start(question) {
         const answer = await service.start(question);
         if (answer.bound || answer.elsewhere) return answer;

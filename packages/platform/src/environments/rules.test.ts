@@ -14,6 +14,8 @@ const made = (over: Partial<EnvironmentBuild> = {}): EnvironmentBuild => ({
   planHash: "plan",
   baseHash: "base",
   startedAt: ago(1),
+  discarded: false,
+  blockedUntil: null,
   ...over,
 });
 const due = (over: Partial<Parameters<typeof environmentDue>[1]> = {}) =>
@@ -50,13 +52,13 @@ test("one nobody used for seven days is prepared again only when a manager asks"
   expect(due({ askedAt: ago(2) })).toBe(false);
 });
 
-test("one that reached past the public registries waits for another plan or a manager, not for time or the base", () => {
+test("one with a file nothing verifies waits for other commands, other settings or a manager, not for time", () => {
   const outside = { state: "outside" } as const;
-  expect(
-    due({
-      latest: made({ ...outside, startedAt: ago(8 * 24), baseHash: "old" }),
-    }),
-  ).toBe(false);
+  expect(due({ latest: made({ ...outside, startedAt: ago(8 * 24) }) })).toBe(
+    false,
+  );
+  // An address may have been allowed since.
+  expect(due({ latest: made({ ...outside, baseHash: "old" }) })).toBe(true);
   expect(due({ latest: made({ ...outside, planHash: "old" }) })).toBe(true);
   expect(due({ latest: made(outside), askedAt: ago(0) })).toBe(true);
 });
@@ -87,6 +89,29 @@ test("the day it is made again is told only where nothing but time decides it", 
   ]) {
     expect(again({}, latest)).toBeNull();
   }
+});
+
+test("one that no longer matched what it downloaded is made again a day after it was made", () => {
+  const discarded = (hours: number) =>
+    due({ latest: made({ discarded: true, startedAt: ago(hours) }) });
+  expect([discarded(23.9), discarded(24)]).toEqual([false, true]);
+});
+
+test("one that met something blocked is made again the day that may be had, and else for other commands alone", () => {
+  const blocked = (blockedUntil: EnvironmentBuild["blockedUntil"]) =>
+    due({
+      latest: made({
+        state: "failed",
+        startedAt: ago(8 * 24),
+        blockedUntil,
+      }),
+    });
+  expect([
+    blocked(ago(-1)),
+    blocked(ago(0)),
+    blocked("unknown"),
+    blocked(null),
+  ]).toEqual([false, true, false, true]);
 });
 
 test("one stopped for sessions waits twice as long each time, up to six hours", () => {

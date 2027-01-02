@@ -15,6 +15,7 @@ import { placePackageDirectories } from "./package-managers.ts";
 import { preparedEnvironments } from "./prepared-environment.ts";
 import { packPrepared } from "./prepared-files.ts";
 
+const BUILD = crypto.randomUUID();
 let base: string;
 beforeEach(async () => {
   base = await realpath(await mkdtemp(join(tmpdir(), "prepared-")));
@@ -45,6 +46,8 @@ async function session(
     workspaceBytes?: number;
     refusal?: number;
     stored?: (file: Uint8Array) => AsyncIterable<Uint8Array>;
+    /** What the proxy finds of the files, which are then to be compared. */
+    compare?: () => Promise<boolean>;
   } = {},
 ) {
   const from = await workspace("prepared", []);
@@ -60,16 +63,19 @@ async function session(
     home: to.home,
     workspaceBytes: over.workspaceBytes ?? Number.POSITIVE_INFINITY,
     withinMs: over.stored === undefined ? 30_000 : 500,
-    async ask(id) {
-      asked.push(id);
+    async ask(id, compares) {
+      asked.push(compares ? id : `${id}, compared nowhere`);
       if (over.refusal !== undefined) {
         throw new WorkerGatewayRequestError(over.refusal, null, "", false);
       }
       const sha256 = over.sha256 ?? file.sha256;
-      return id === "app"
-        ? { environment: { object_key: "environments/b1/files", sha256, size } }
-        : { environment: null };
+      if (id !== "app") return { environment: null };
+      const made = { object_key: "environments/b1/files", sha256, size };
+      return {
+        environment: { ...made, ...(over.compare && { compare: BUILD }) },
+      };
     },
+    compare: async (id) => id === BUILD && (await over.compare?.()) === true,
     objects: (scope) => ({
       stream: async (key) =>
         scope === "environments/b1/" && key === `${scope}files`
@@ -93,6 +99,12 @@ async function* slowly(file: Uint8Array) {
 async function* half(file: Uint8Array) {
   yield file.subarray(0, file.length / 2);
   throw new Error("the connection closed");
+}
+async function* unended(file: Uint8Array) {
+  yield file;
+  throw Object.assign(new Error("Premature close"), {
+    code: "ERR_STREAM_PREMATURE_CLOSE",
+  });
 }
 async function* garbled() {
   yield Bun.zstdCompressSync(new Uint8Array(4_096).fill(7));
@@ -118,11 +130,34 @@ describe("what a session starts from", () => {
     await git("checkout", "--quiet", "-b", "work", "--track", "app/main");
     await prepared.beforeCommand();
     await prepared.beforeCommand();
+    // A command of the session's has run by now, and could be in the way.
     expect([asked, logged, await made()]).toEqual([
-      ["docs", "app"],
+      ["docs", "app, compared nowhere"],
       ["worker.prepared.unpacked"],
       "made",
     ]);
+  });
+
+  test("[보안] is nowhere, and no command runs, before it was compared", async () => {
+    const answer = Promise.withResolvers<boolean>();
+    const { prepared, made, logged, root } = await session({
+      compare: () => answer.promise,
+    });
+    prepared.start("app");
+    let ran = false;
+    const command = prepared.beforeCommand().then(() => {
+      ran = true;
+    });
+    const scratch = async () =>
+      (await readdir(join(root, ".git"), { recursive: true })).some((name) =>
+        name.endsWith("out/made"),
+      );
+    while (!(await scratch())) await Bun.sleep(5);
+    await Bun.sleep(100);
+    expect([ran, await made(), logged]).toEqual([false, null, []]);
+    answer.resolve(true);
+    await command;
+    expect(await made()).toBe("made");
   });
 
   test.each([
@@ -131,8 +166,19 @@ describe("what a session starts from", () => {
     ["the server cannot say", { refusal: 500 }, "not_unpacked"],
     ["the store takes too long", { stored: slowly }, "not_unpacked"],
     ["the store breaks off", { stored: half }, "not_unpacked"],
+    ["the store never ends its answer", { stored: unended }, "not_unpacked"],
     ["the file is no archive", { stored: garbled }, "not_unpacked"],
     ["the server is of before", { refusal: 404 }, null],
+    [
+      "what it came from is another now",
+      { compare: async (): Promise<boolean> => false },
+      "not_unpacked",
+    ],
+    [
+      "nobody can compare",
+      { compare: () => Promise.reject(new Error("closed")) },
+      "not_unpacked",
+    ],
   ] as const)(
     "is nothing where %s, and the command runs",
     async (_, over, line) => {

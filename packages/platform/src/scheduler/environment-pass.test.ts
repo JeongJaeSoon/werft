@@ -203,6 +203,8 @@ describe("starting a preparation", () => {
       planHash: "p1",
       baseHash: "b1",
       startedAt: ago(11 * 60_000),
+      discarded: false,
+      blockedUntil: null,
       stops: 2,
     } as const;
     expect((await pass({ candidates: [facts({ latest })] })).did).toEqual([

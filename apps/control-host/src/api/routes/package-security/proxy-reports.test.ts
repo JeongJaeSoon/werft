@@ -45,6 +45,7 @@ function routes(deps: Partial<PackageSecurityDeps> = {}) {
       recordInstalls: keep,
       advisories: async () => null,
       toolVersions: async () => null,
+      fetchedFiles: async () => null,
       defaultBranchVersions: async () => [],
       allowances: async () => [],
       blocked: () => {

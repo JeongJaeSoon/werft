@@ -5,11 +5,16 @@ export * from "../workers/egress-ca-x509.ts";
 export * from "../workers/egress-destinations-service.ts";
 export * from "../workers/egress-entry-rules.ts";
 export * from "../workers/egress-forward-service.ts";
+export * from "../workers/egress-preparation.ts";
 export {
   EXCHANGE_REFUSED_BY,
   exchangeBudgetRefusal,
   meteredCallRefusal,
 } from "../workers/egress-refusals.ts";
+export {
+  type EgressTrustSource,
+  trustOnWire,
+} from "../workers/egress-trust-wire.ts";
 export { environmentGrants } from "../workers/environment-access.ts";
 export * from "../workers/image-packages-service.ts";
 export * from "../workers/legacy-runtime-configs.ts";

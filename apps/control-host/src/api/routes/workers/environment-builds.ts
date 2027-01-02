@@ -3,11 +3,13 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
+  type EgressTrustSource,
   type EnvironmentRunStore,
   environmentObjectKey,
   hashToken,
   type SessionCatalog,
   SessionServiceError,
+  trustOnWire,
 } from "@werft-ai/platform";
 import { sanitizeText, storable } from "@werft-ai/system";
 import type { Context } from "hono";
@@ -26,9 +28,12 @@ export function registerEnvironmentBuildRoutes(
   {
     runs,
     catalog,
+    trusted,
   }: {
     runs: Pick<EnvironmentRunStore, "claim" | "fetched" | "finish">;
     catalog: Pick<SessionCatalog, "repositories">;
+    /** The authorities the egress proxy reads an https download under. */
+    trusted: EgressTrustSource["trusted"];
   },
 ) {
   const claim = ENVIRONMENT_BUILD_ROUTES["/environment-build/claim"];
@@ -43,6 +48,8 @@ export function registerEnvironmentBuildRoutes(
   router.post(
     `${WORKER_ROUTE_PREFIX}/environment-build/claim`,
     async (context) => {
+      // Before the claim, which is given once.
+      const trust = await trusted();
       const run = await runs.claim(hashOf(context));
       const entry = run && catalog.repositories[run.repositoryId];
       if (!run || !entry) throw ended();
@@ -58,6 +65,10 @@ export function registerEnvironmentBuildRoutes(
         },
         commands: [...run.plan.commands],
         env: { ...run.plan.env },
+        // A worker of an earlier release knows no such field.
+        ...(run.ruled && trust.length > 0
+          ? { egress_trust: trustOnWire(trust) }
+          : {}),
       });
     },
   );

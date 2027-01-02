@@ -10,6 +10,7 @@ import {
   type Caller,
   NOT_FOUND,
   requirePermitted,
+  SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
 import type { CatalogRepositoryStore } from "../catalog/ports/catalog-repository-store.ts";
@@ -65,6 +66,15 @@ export function environmentStateOf(
   }
   return startsFrom(row) === null ? "none" : "ready";
 }
+
+/** One never seen past its host's name goes by that. */
+const unverifiedOf = ({ unverifiedFiles, hosts }: ShownBuild) => [
+  ...unverifiedFiles,
+  ...hosts.filter(
+    (host) =>
+      !unverifiedFiles.some((file) => file.split(/[:/]/, 1)[0] === host),
+  ),
+];
 
 const againAt = ({ plan, baseHash, packages, ...row }: EnvironmentScreenRow) =>
   plan === null || baseHash === null || !packages
@@ -138,17 +148,21 @@ export function createEnvironmentScreen(deps: {
         : (await repositories.agentsUsing(reader.workspaceId, userId)).get(
             repositoryId,
           );
+    const agents = (using?.author ?? []).filter(
+      ({ id }) =>
+        agentIds.includes(id) && (agentId === undefined || id === agentId),
+    );
+    const blocked = await store.shellBlocked(agents.map(({ id }) => id));
     return {
       key: { workspaceId: reader.workspaceId, repositoryId },
       name: `${held.owner}/${held.name}`,
       branch: held.branch,
       row: rows[0] ?? null,
-      agents: (using?.author ?? [])
-        .filter(
-          ({ id }) =>
-            agentIds.includes(id) && (agentId === undefined || id === agentId),
-        )
-        .map(({ id, name }) => ({ id, name })),
+      agents: agents.map(({ id, name }) => ({
+        id,
+        name,
+        ...(blocked.includes(id) ? { shell_blocked: true as const } : {}),
+      })),
     };
   }
 
@@ -216,7 +230,16 @@ export function createEnvironmentScreen(deps: {
               finished_at: latest.finishedAt?.toISOString() ?? null,
               stopped_at: latest.stoppedAt,
               hosts: [...latest.hosts],
-              blocked: [...latest.blocked],
+              unverified_files: unverifiedOf(latest),
+              blocked: latest.blocked.map(({ name, version, reason }) => ({
+                name,
+                version,
+                reason,
+              })),
+              blocked_files: latest.blockedFiles.map(({ file, reason }) => ({
+                name: file,
+                reason,
+              })),
               again_at: (row && againAt(row))?.toISOString() ?? null,
               log_end:
                 canManage && latest.state === "failed"
@@ -285,12 +308,18 @@ export function createEnvironmentScreen(deps: {
         session_id: session?.seen === true ? session.sessionId : null,
       });
       const { key, name, row: before, agents } = await read();
-      if (before === null || !agents.some(({ id }) => id === agent_id)) {
-        throw NOT_FOUND();
+      const agent = agents.find(({ id }) => id === agent_id);
+      if (before === null || agent === undefined) throw NOT_FOUND();
+      if (before.session !== null) return already(before);
+      if (agent.shell_blocked) {
+        throw new SessionServiceError(
+          "AGENT_NOT_RUNNABLE",
+          "This agent's settings block the shell, so it cannot run the setup commands",
+          undefined,
+          { reason_code: "shell_blocked", agent_id },
+        );
       }
-      if (before.session !== null || !(await store.hold(key))) {
-        return already(before);
-      }
+      if (!(await store.hold(key))) return already(before);
       let sessionId: string | null = null;
       try {
         // Another's start may have let go between the read and the hold.

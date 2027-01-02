@@ -1,5 +1,6 @@
 export {
   claimPackageAdvisoryFetch,
+  fetchedFiles,
   type PublishedList,
   packageAdvisories,
   readPackageAdvisoryList,

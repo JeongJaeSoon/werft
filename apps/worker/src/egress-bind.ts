@@ -25,6 +25,8 @@ import { messageOf } from "./message-of.ts";
 
 /** The proxy's path; egress-proxy request.ts reads the same. */
 export const EGRESS_BIND_PATH = "/egress-bind";
+/** Likewise, the id of what it is asked to compare behind it. */
+export const ENVIRONMENT_COMPARISON_PATH = "/environment-comparison/";
 
 /**
  * The reason of a bind the proxy answered 409: the ID is held to another
@@ -199,11 +201,27 @@ export async function claimWithBoundToken(
   return rest;
 }
 
-/** One `POST /egress-bind` straight to the proxy, past any proxy variable. */
+/**
+ * Whether the proxy found the downloads of a preparation as they were. Any
+ * other answer, a proxy from before the question among them, is a no.
+ */
+export async function askComparison(
+  proxy: URL | null,
+  token: string,
+  id: string,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (proxy === null) return false;
+  const path = `${ENVIRONMENT_COMPARISON_PATH}${id}`;
+  return (await sendBind(proxy, token, timeoutMs, path)) === 200;
+}
+
+/** One bodiless POST straight to the proxy, past any proxy variable. */
 export function sendBind(
   proxy: URL,
   token: string,
   timeoutMs: number,
+  path: string = EGRESS_BIND_PATH,
 ): Promise<number> {
   const port = proxy.port === "" ? 80 : Number(proxy.port);
   const host = proxy.hostname.replace(/^\[(.*)\]$/, "$1");
@@ -212,7 +230,7 @@ export function sendBind(
     `${encodeURIComponent(username)}:${encodeURIComponent(password)}`,
   );
   const head =
-    `POST ${EGRESS_BIND_PATH} HTTP/1.1\r\n` +
+    `POST ${path} HTTP/1.1\r\n` +
     `host: ${proxy.host}\r\n` +
     `proxy-authorization: Basic ${credentials}\r\n` +
     "content-length: 0\r\n" +

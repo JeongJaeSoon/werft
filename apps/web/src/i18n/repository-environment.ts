@@ -8,8 +8,8 @@ export const repositoryEnvironmentKo = {
   "repoEnv.secret":
     "준비 명령이 비밀 값을 써서, 세션이 시작할 때마다 돌립니다.",
   "repoEnv.outside":
-    "준비 명령이 공개 패키지 저장소가 아닌 곳에서 파일을 받아서, 세션이 시작할 때마다 돌립니다.",
-  "repoEnv.outside.hosts": "받으려던 주소: {hosts}",
+    "준비하면서 받는 파일 가운데 확인할 수 없는 것이 있어서, 세션이 시작할 때마다 설치합니다.",
+  "repoEnv.outside.files": "확인할 수 없는 파일: {files}",
   "repoEnv.title": "환경",
   "repoEnv.when":
     "준비 명령, lockfile, 도구 버전이 바뀌면 다시 준비합니다. 바뀌지 않아도 7일마다 합니다.",
@@ -34,6 +34,9 @@ export const repositoryEnvironmentKo = {
   "repoEnv.blocked": "막힌 파일이 있어서 이번에 준비한 것은 쓰지 않습니다",
   "repoEnv.blocked.packages": "막힌 것: {packages}",
   "repoEnv.blocked.package": "{name} {version} ({reason})",
+  "repoEnv.blocked.file": "{name} ({reason})",
+  "repoEnv.blocked.differs": "알려진 것과 내용이 다름",
+  "repoEnv.blocked.withdrawn": "목록에서 거둠",
   "repoEnv.blocked.again": "{day}에 다시 준비합니다.",
   "repoEnv.ask": "에이전트에게 맡기기",
   "repoEnv.ask.title": "에이전트에게 준비 방법을 맡길까요?",
@@ -44,6 +47,7 @@ export const repositoryEnvironmentKo = {
   "repoEnv.fix.body":
     "멈춘 이유를 찾아 명령을 다시 돌려 본 뒤, 고친 내용을 담은 PR을 엽니다. 병합하면 적용됩니다. 비용은 이 에이전트의 예산에서 나갑니다.",
   "repoEnv.ask.agent": "맡길 에이전트",
+  "repoEnv.ask.shellBlocked": "셸을 차단한 에이전트에는 맡길 수 없습니다.",
   "repoEnv.ask.confirm": "맡기기",
   "repoEnv.state.none": "환경 준비 안 됨",
   "repoEnv.state.finding": "준비 방법 찾는 중",
@@ -68,8 +72,8 @@ export const repositoryEnvironmentEn: Record<Key, string> = {
   "repoEnv.secret":
     "The setup commands use a secret, so each session runs them when it starts.",
   "repoEnv.outside":
-    "The setup commands download files from outside the public package registries, so each session runs them when it starts.",
-  "repoEnv.outside.hosts": "Addresses it tried: {hosts}",
+    "Some files downloaded during setup can't be verified, so each session installs them when it starts.",
+  "repoEnv.outside.files": "Files that can't be verified: {files}",
   "repoEnv.title": "Environment",
   "repoEnv.when":
     "Runs again when the commands, the lockfile or the tool versions change, and every 7 days.",
@@ -94,6 +98,9 @@ export const repositoryEnvironmentEn: Record<Key, string> = {
   "repoEnv.blocked": "Something was blocked, so this setup won't be used",
   "repoEnv.blocked.packages": "Blocked: {packages}",
   "repoEnv.blocked.package": "{name} {version} ({reason})",
+  "repoEnv.blocked.file": "{name} ({reason})",
+  "repoEnv.blocked.differs": "Not the contents it is known for",
+  "repoEnv.blocked.withdrawn": "Taken off the list",
   "repoEnv.blocked.again": "Setup runs again on {day}.",
   "repoEnv.ask": "Ask an agent",
   "repoEnv.ask.title": "Ask an agent for the setup?",
@@ -104,6 +111,7 @@ export const repositoryEnvironmentEn: Record<Key, string> = {
   "repoEnv.fix.body":
     "It finds why it stopped, runs the commands again and opens a PR with the fix. Merging it applies it. The cost comes from this agent's budget.",
   "repoEnv.ask.agent": "Agent",
+  "repoEnv.ask.shellBlocked": "Agents with the shell blocked can't be asked.",
   "repoEnv.ask.confirm": "Ask",
   "repoEnv.state.none": "Environment not set up",
   "repoEnv.state.finding": "Looking for a setup",
@@ -125,8 +133,8 @@ export const repositoryEnvironmentJa: Record<Key, string> = {
   "repoEnv.secret":
     "準備コマンドがシークレットを使うため、セッションが始まるたびに実行します。",
   "repoEnv.outside":
-    "準備コマンドが公開パッケージレジストリ以外からファイルをダウンロードするため、セッションが始まるたびに実行します。",
-  "repoEnv.outside.hosts": "ダウンロードしようとしたアドレス: {hosts}",
+    "準備中にダウンロードするファイルに確認できないものがあるため、セッションが始まるたびにインストールします。",
+  "repoEnv.outside.files": "確認できないファイル: {files}",
   "repoEnv.title": "環境",
   "repoEnv.when":
     "準備コマンド、lockfile、ツールのバージョンが変わると準備し直します。変わらなくても 7 日ごとに行います。",
@@ -153,6 +161,9 @@ export const repositoryEnvironmentJa: Record<Key, string> = {
     "ブロックされたファイルがあるため、今回準備したものは使いません",
   "repoEnv.blocked.packages": "ブロックされたもの: {packages}",
   "repoEnv.blocked.package": "{name} {version}（{reason}）",
+  "repoEnv.blocked.file": "{name}（{reason}）",
+  "repoEnv.blocked.differs": "既知のものと内容が異なる",
+  "repoEnv.blocked.withdrawn": "リストから取り下げ",
   "repoEnv.blocked.again": "{day}に再度準備します。",
   "repoEnv.ask": "エージェントに任せる",
   "repoEnv.ask.title": "準備の方法をエージェントに任せますか？",
@@ -163,6 +174,8 @@ export const repositoryEnvironmentJa: Record<Key, string> = {
   "repoEnv.fix.body":
     "止まった理由を調べ、コマンドをもう一度試してから、直した内容の PR を開きます。マージすると適用されます。費用はこのエージェントの予算から出ます。",
   "repoEnv.ask.agent": "任せるエージェント",
+  "repoEnv.ask.shellBlocked":
+    "シェルをブロックしたエージェントには任せられません。",
   "repoEnv.ask.confirm": "任せる",
   "repoEnv.state.none": "環境は未準備",
   "repoEnv.state.finding": "準備の方法を調査中",

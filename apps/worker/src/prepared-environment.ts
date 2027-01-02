@@ -32,7 +32,13 @@ export function preparedEnvironments(of: {
   /** What the workspace may hold. */
   workspaceBytes: number;
   withinMs?: number;
-  ask(repositoryId: string): Promise<PreparedEnvironmentResponse>;
+  /** `compares`: whether files that need it may be answered with. */
+  ask(
+    repositoryId: string,
+    compares: boolean,
+  ): Promise<PreparedEnvironmentResponse>;
+  /** Whether what they came from is still the same, as the proxy finds it. */
+  compare(id: string, timeoutMs: number): Promise<boolean>;
   /** The object store, confined to the folder of one key. */
   objects(scope: string): Pick<CheckpointObjectStore, "stream">;
   log(
@@ -44,6 +50,8 @@ export function preparedEnvironments(of: {
   const { root, home } = of;
   const waiting = new Set<string>();
   let first = true;
+  // From the first command on, code of the session's runs beside this.
+  let commandsRun = false;
   let running: Promise<void> = Promise.resolve();
 
   async function unpack(repositoryId: string): Promise<void> {
@@ -52,9 +60,9 @@ export function preparedEnvironments(of: {
     const scratch = await workerScratch(root, "prepared");
     if (scratch === undefined) return;
     try {
-      const { environment } = await of.ask(repositoryId);
+      const { environment } = await of.ask(repositoryId, !commandsRun);
       if (environment === null) return;
-      const { object_key, sha256, size } = environment;
+      const { object_key, sha256, size, compare } = environment;
       const room = Math.min(
         await diskFree(root),
         of.workspaceBytes - (await bytesUnder(root)),
@@ -65,9 +73,21 @@ export function preparedEnvironments(of: {
         return;
       }
       const scope = object_key.slice(0, object_key.lastIndexOf("/") + 1);
+      const withinMs = of.withinMs ?? WITHIN_MS;
+      const stop = new AbortController();
+      const signal = AbortSignal.any([
+        AbortSignal.timeout(withinMs),
+        stop.signal,
+      ]);
+      const confirmed = (async () => {
+        if (compare === undefined || (await of.compare(compare, withinMs))) {
+          return;
+        }
+        throw new Error("What they were made from was not found the same");
+      })();
+      confirmed.catch((error: unknown) => stop.abort(error));
       const body = await of.objects(scope).stream(object_key);
       if (body === undefined) throw new Error("The prepared files are gone");
-      const signal = AbortSignal.timeout(of.withinMs ?? WITHIN_MS);
       await unpackPrepared({
         root,
         home,
@@ -76,6 +96,7 @@ export function preparedEnvironments(of: {
         size,
         first,
         scratch,
+        confirmed,
         signal,
       });
       first = false;
@@ -123,6 +144,7 @@ export function preparedEnvironments(of: {
         if (id !== undefined && waiting.delete(id)) start(id);
       }
       await running;
+      commandsRun = true;
     },
   };
 }

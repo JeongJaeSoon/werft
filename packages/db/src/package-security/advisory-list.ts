@@ -1,7 +1,11 @@
 import type { PackedAdvisoryList } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { packageAdvisoryList, toolVersionList } from "./schema.ts";
+import {
+  fetchedFileList,
+  packageAdvisoryList,
+  toolVersionList,
+} from "./schema.ts";
 
 /** A published list kept in one row: the one in use, and how the last try at a newer one went. */
 function publishedList(list: typeof packageAdvisoryList) {
@@ -107,4 +111,7 @@ export const {
 // Of the same columns but one, which nothing above names.
 export const toolVersions = publishedList(
   toolVersionList as unknown as typeof packageAdvisoryList,
+);
+export const fetchedFiles = publishedList(
+  fetchedFileList as unknown as typeof packageAdvisoryList,
 );

@@ -1,11 +1,16 @@
 import type { EnvironmentPlanStore } from "@werft-ai/platform";
 import { ENVIRONMENT_KEPT_MS } from "@werft-ai/platform";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { DB_NOW } from "../db-clock.ts";
 import { agentRepositories } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { environmentBuilds, repositoryEnvironments } from "./schema.ts";
+import {
+  environmentBuildFiles,
+  environmentBuilds,
+  repositoryEnvironments,
+} from "./schema.ts";
 
 // What agents use and the catalog still has.
 const used = sql`SELECT DISTINCT a.workspace_id, a.repository_id
@@ -116,6 +121,46 @@ export const createPostgresEnvironmentPlanStore = (
     return rowsOf(gone).length;
   },
 
+  async unverified() {
+    const rows = rowsOf<{
+      workspace_id: string;
+      repository_id: string;
+      urls: string[];
+      hosts: string[];
+    }>(
+      await db.execute(sql`
+        SELECT b.workspace_id, b.repository_id, to_json(b.hosts) AS hosts,
+          (SELECT coalesce(json_agg(f.url), '[]'::json) FROM ${environmentBuildFiles} f
+            WHERE f.build_id = b.id AND f.verdict = 'unverified') AS urls
+        FROM ${environmentBuilds} b
+        JOIN ${repositoryEnvironments} e
+          ON e.workspace_id = b.workspace_id AND e.repository_id = b.repository_id
+        WHERE b.state = 'outside' AND (e.asked_at IS NULL OR e.asked_at <= b.started_at)
+          AND NOT EXISTS (SELECT 1 FROM ${environmentBuilds} newer
+            WHERE newer.workspace_id = b.workspace_id AND newer.repository_id = b.repository_id
+              AND newer.started_at > b.started_at)`),
+    );
+    // A host with no file of its own was not seen past its name.
+    return rows.flatMap(({ workspace_id, repository_id, urls, hosts }) => {
+      const seen = new Set(urls.map((url) => new URL(url).hostname));
+      return urls.length > 0 && hosts.every((host) => seen.has(host))
+        ? [{ workspaceId: workspace_id, repositoryId: repository_id, urls }]
+        : [];
+    });
+  },
+
+  async ask({ workspaceId, repositoryId }) {
+    await db
+      .update(repositoryEnvironments)
+      .set({ askedAt: DB_NOW })
+      .where(
+        and(
+          eq(repositoryEnvironments.workspaceId, workspaceId),
+          eq(repositoryEnvironments.repositoryId, repositoryId),
+        ),
+      );
+  },
+
   async standing(ids) {
     if (ids.length === 0) return new Set();
     const rows = await db
@@ -125,6 +170,7 @@ export const createPostgresEnvironmentPlanStore = (
         and(
           inArray(environmentBuilds.id, [...ids]),
           inArray(environmentBuilds.state, ["running", "ready"]),
+          isNull(environmentBuilds.discardedAt),
         ),
       );
     return new Set(rows.map(({ id }) => id));
@@ -134,6 +180,7 @@ export const createPostgresEnvironmentPlanStore = (
     await db.execute(sql`
       DELETE FROM ${environmentBuilds} b
       WHERE b.state = 'ready' AND b.released_at IS NOT NULL
+        AND b.discarded_at IS NULL
         AND b.finished_at < ${madeBefore.toISOString()}::timestamptz
         AND b.id NOT IN (SELECT jsonb_array_elements_text(
           ${JSON.stringify(stored)}::jsonb)::uuid)`);

@@ -43,9 +43,11 @@ function setup(
     entryRules: boolean;
     apiConnections?: boolean;
     readsOnly?: boolean;
+    preparations?: boolean;
+    comparing?: boolean;
   }> = [];
   const lines: string[] = [];
-  const service: EgressForwardService = {
+  const service: Parameters<typeof createEgressForwardHandler>[0]["service"] = {
     answer: async (question) => {
       asked.push(question);
       return answer();
@@ -272,6 +274,8 @@ describe("the proxy's question about a destination off its lists", () => {
         entryRules: false,
         apiConnections: false,
         readsOnly: false,
+        preparations: false,
+        comparing: false,
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);

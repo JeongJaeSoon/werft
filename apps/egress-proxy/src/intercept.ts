@@ -24,6 +24,7 @@ import {
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { INSPECTED_BYTES, TUNNEL_BYTES } from "./open-files.ts";
+import { startReading, stopReading } from "./proxy-sockets.ts";
 import type { ClientState, Inspected, UpstreamDialer } from "./proxy-state.ts";
 import { clearHelloTimer } from "./proxy-state.ts";
 import type { ProxyRequest } from "./request.ts";
@@ -84,6 +85,7 @@ export function createHelloGate(deps: {
         host,
         reason,
       });
+      state.asked?.refused({ kind: "address", host });
       drop(socket);
     };
     if (verdict.kind === "incomplete") {
@@ -284,6 +286,8 @@ export type InterceptDeps = ReadDeps & {
   tell?: TellAgent | undefined;
   leaves: LeafCerts;
   handshakeTimeoutMs: number;
+  /** Waited out between a 200 and the TLS that starts behind it. */
+  tunnelTaken(): Promise<unknown>;
   /**
    * The bytes an inspected connection holds over a tunnel's, given back by
    * the release that comes; null once `gone` aborts or none may wait.
@@ -356,6 +360,7 @@ export function createInterceptor(deps: InterceptDeps) {
     const inspect = state.inspect;
     if (inspect === null || !inspect.named || inspect.failed) return;
     inspect.failed = true;
+    state.asked?.refused({ kind: "address", host: inspect.host });
     logger.warn("An inspected connection's TLS handshake failed", {
       host: inspect.host,
       port: inspect.port,
@@ -472,6 +477,12 @@ export function createInterceptor(deps: InterceptDeps) {
     state.tunnelHost = host;
     state.hello = new Uint8Array(MAX_CLIENT_HELLO_BYTES);
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    // Node drops a connection that has something to read before its request
+    // is written, and the TLS here answers sooner than any upstream would.
+    // What the client sends meanwhile stays in the kernel.
+    stopReading(socket);
+    await deps.tunnelTaken();
+    if (closed()) return null;
     // No ALPN is offered, so the client speaks HTTP/1.1.
     const [, secure] = (socket as unknown as Upgradable).upgradeTLS({
       data: state,
@@ -512,6 +523,7 @@ export function createInterceptor(deps: InterceptDeps) {
       );
       drop(secure);
     }, deps.handshakeTimeoutMs);
+    startReading(socket);
     return null;
   }
 

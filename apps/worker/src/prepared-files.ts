@@ -242,6 +242,8 @@ export async function unpackPrepared(of: {
   /** `packages` have nothing in them yet, and take the place they had. */
   first: boolean;
   scratch: string;
+  /** Nothing is put in place before it resolves, or once it rejects. */
+  confirmed: Promise<void>;
   signal: AbortSignal;
 }): Promise<void> {
   const { home, body, sha256, size, first, signal } = of;
@@ -254,6 +256,7 @@ export async function unpackPrepared(of: {
     stdio: ["pipe", "ignore", "ignore"],
   });
   const hash = createHash("sha256");
+  let read = false;
   let unpacked = 0;
   const written = pipeline(
     async function* () {
@@ -262,6 +265,7 @@ export async function unpackPrepared(of: {
         // A store may fill the same buffer again for the next one.
         yield Buffer.from(chunk);
       }
+      read = true;
     },
     createZstdDecompress(),
     passing((chunk) => {
@@ -271,12 +275,20 @@ export async function unpackPrepared(of: {
     tar.stdin,
     { signal },
   );
+  // `tar` may be gone before its input is known to have ended. Whether it was
+  // sent everything is the digest's to say. What it writes is another matter:
+  // output that closes early may lack something.
+  const closedByTar = (error: unknown) =>
+    read &&
+    (error as NodeJS.ErrnoException | null)?.code ===
+      "ERR_STREAM_PREMATURE_CLOSE";
   const code = await exitBeside(written, tar, closedByTar);
   if (code !== 0) throw new Error(`tar exited with ${code}`);
   if (hash.digest("hex") !== sha256) {
     throw new Error("The prepared files are not the ones that were kept");
   }
   const { packages, paths } = await manifestIn(scratch, root, signal);
+  await of.confirmed;
   for (const path of paths) {
     await moveUnlessThere(join(scratch, path), join(root, path));
   }
@@ -354,12 +366,3 @@ async function exitBeside(
   if (exit.status === "rejected") throw exit.reason;
   return exit.value;
 }
-
-/**
- * `tar` may be gone before its input is known to have ended. Whether it was
- * sent everything is the digest's to say. What it writes is another matter:
- * output that closes early may lack something.
- */
-const closedByTar = (error: unknown) =>
-  (error as NodeJS.ErrnoException | null)?.code ===
-  "ERR_STREAM_PREMATURE_CLOSE";

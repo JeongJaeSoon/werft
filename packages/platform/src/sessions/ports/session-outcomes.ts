@@ -14,6 +14,18 @@ export type ClaimedOutcome = {
   number: number;
   state: GitHubPullRequestOutcomeState;
   leaseToken: string;
+  /** What its files said when they were last read, if they ever were. */
+  filesRead?: FilesRead | undefined;
+};
+
+/**
+ * Whether the pull request changes the file it was asked for, null for a list
+ * GitHub cuts short. It stands while the head and the base do.
+ */
+export type FilesRead = {
+  head_sha: string;
+  base: string;
+  changes: boolean | null;
 };
 
 export type OutcomeFileChanges = {
@@ -40,6 +52,7 @@ export type OutcomeCheck =
         base?: string;
         /** Of an open one that was asked about; absent when it is not known. */
         changes_environment?: boolean;
+        files_read?: FilesRead;
       };
       /** A merge's files by what it did to each; null on any other read. */
       fileChanges: OutcomeFileChanges | null;

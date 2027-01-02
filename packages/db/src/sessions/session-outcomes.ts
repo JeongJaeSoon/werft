@@ -13,7 +13,11 @@ import {
   type SessionOutcome,
   type SessionOutcomeCheckError,
 } from "@werft-ai/contracts";
-import type { ClaimedOutcome, SessionOutcomeStore } from "@werft-ai/platform";
+import type {
+  ClaimedOutcome,
+  FilesRead,
+  SessionOutcomeStore,
+} from "@werft-ai/platform";
 import { and, asc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import {
@@ -310,6 +314,8 @@ export function createPostgresSessionOutcomes(
               number,
               state: row.state,
               leaseToken,
+              filesRead: (row.metadata as { files_read?: FilesRead })
+                .files_read,
             },
           ];
         });

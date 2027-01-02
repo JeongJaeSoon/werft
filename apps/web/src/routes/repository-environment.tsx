@@ -12,7 +12,9 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
+  FieldDescription,
   FieldLabel,
   formatTableDateTime,
   Link,
@@ -33,6 +35,7 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { reasonKey } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
@@ -192,17 +195,19 @@ function nextSession(
     }
     case "secret":
       return t("repoEnv.secret");
-    case "outside":
+    case "outside": {
+      const files = latest?.unverified_files ?? latest?.hosts ?? [];
       return (
         <>
           {t("repoEnv.outside")}
-          {latest && latest.hosts.length > 0 ? (
+          {files.length > 0 ? (
             <span className="block wrap-anywhere">
-              {t("repoEnv.outside.hosts", { hosts: latest.hosts.join(", ") })}
+              {t("repoEnv.outside.files", { files: files.join(", ") })}
             </span>
           ) : null}
         </>
       );
+    }
     default:
       return t(
         state === "none" && commands.length > 0
@@ -223,19 +228,28 @@ function Environment({
   const [asking, setAsking] = useState(false);
   const { state, commands, tools, latest, session, pull_request } = data;
   const failed = state === "failed";
-  // One that downloads from elsewhere is prepared only when asked.
+  // The same files would not be verified in seven days either.
   const byTime = data.can_prepare && state !== "outside";
   const ask = (variant: "default" | "outline") =>
     data.agents.length === 0 ? null : (
-      <Button
-        type="button"
-        size="sm"
-        variant={variant}
-        aria-haspopup="dialog"
-        onClick={() => setAsking(true)}
+      <DisabledReason
+        mode="control"
+        reason={
+          askable(data) === undefined
+            ? t("repoEnv.ask.shellBlocked")
+            : undefined
+        }
       >
-        {t(failed ? "repoEnv.fix" : "repoEnv.ask")}
-      </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={variant}
+          aria-haspopup="dialog"
+          onClick={() => setAsking(true)}
+        >
+          {t(failed ? "repoEnv.fix" : "repoEnv.ask")}
+        </Button>
+      </DisabledReason>
     );
 
   let body: ReactNode;
@@ -354,6 +368,12 @@ function Environment({
     </>
   );
 }
+
+/** The first agent that can be asked, or the one picked. */
+const askable = ({ agents }: RepositoryEnvironment, picked?: string) => {
+  const can = agents.filter((agent) => !agent.shell_blocked);
+  return can.find(({ id }) => id === picked) ?? can[0];
+};
 
 const Lines = ({ children }: { readonly children: string }) => (
   <CodeBlock dir="ltr" translate="no">
@@ -527,7 +547,30 @@ function Stopped({
   readonly fix: ReactNode;
 }) {
   const { t, locale } = useI18n();
-  const { stopped_at, blocked, again_at, log_end } = latest;
+  const { stopped_at, blocked_files = [], again_at, log_end } = latest;
+  const blocked = [
+    ...latest.blocked.map(({ name, version, reason }) =>
+      t("repoEnv.blocked.package", {
+        name,
+        version: version === "*" ? t("packageSecurity.everyVersion") : version,
+        reason: t(
+          reason === "known_malware"
+            ? "packageSecurity.reason.malware"
+            : "packageSecurity.reason.tooNew",
+        ),
+      }),
+    ),
+    ...blocked_files.map(({ name, reason }) =>
+      t("repoEnv.blocked.file", {
+        name,
+        reason: t(
+          reason === "differs"
+            ? "repoEnv.blocked.differs"
+            : "repoEnv.blocked.withdrawn",
+        ),
+      }),
+    ),
+  ];
   return (
     <SettingsSection
       title={
@@ -540,22 +583,7 @@ function Stopped({
           {blocked.length > 0 ? (
             <span className="block wrap-anywhere">
               {t("repoEnv.blocked.packages", {
-                packages: blocked
-                  .map(({ name, version, reason }) =>
-                    t("repoEnv.blocked.package", {
-                      name,
-                      version:
-                        version === "*"
-                          ? t("packageSecurity.everyVersion")
-                          : version,
-                      reason: t(
-                        reason === "known_malware"
-                          ? "packageSecurity.reason.malware"
-                          : "packageSecurity.reason.tooNew",
-                      ),
-                    }),
-                  )
-                  .join(", "),
+                packages: blocked.join(", "),
               })}
             </span>
           ) : null}
@@ -589,7 +617,7 @@ function AskDialog({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const [picked, setPicked] = useState<string>();
-  const agent = data.agents.find(({ id }) => id === picked) ?? data.agents[0];
+  const agent = askable(data, picked);
   // An answer that never came may still have started the session: the same key
   // and agent get that one back.
   const unanswered = useRef<{ key: string; agent: string } | null>(null);
@@ -617,7 +645,12 @@ function AskDialog({
       onOpenChange(false);
     },
     onError: ({ status }) => {
-      if (status >= 400 && status < 500) unanswered.current = null;
+      if (status < 400 || status >= 500) return;
+      unanswered.current = null;
+      // Its shell may have been blocked since the page was read.
+      void queryClient.invalidateQueries({
+        queryKey: environmentsKey(client, agentId),
+      });
     },
   });
   const fix = data.state === "failed";
@@ -645,15 +678,25 @@ function AskDialog({
             disabled={ask.isPending}
             onChange={(event) => setPicked(event.target.value)}
           >
-            {data.agents.map(({ id, name }) => (
-              <NativeSelectOption key={id} value={id}>
+            {data.agents.map(({ id, name, shell_blocked }) => (
+              <NativeSelectOption key={id} value={id} disabled={shell_blocked}>
                 {name}
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {data.agents.some(({ shell_blocked }) => shell_blocked) ? (
+            <FieldDescription>{t("repoEnv.ask.shellBlocked")}</FieldDescription>
+          ) : null}
         </Field>
       ) : null}
-      <RefusalNote>{ask.error && t(errorKey(ask.error.code))}</RefusalNote>
+      <RefusalNote>
+        {ask.error &&
+          t(
+            reasonKey(ask.error, {
+              shell_blocked: "repoEnv.ask.shellBlocked",
+            }) ?? errorKey(ask.error.code),
+          )}
+      </RefusalNote>
     </ConfirmDialog>
   );
 }

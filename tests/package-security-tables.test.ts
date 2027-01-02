@@ -10,6 +10,7 @@ import {
   PACKAGE_ECOSYSTEMS,
 } from "@werft-ai/system/package-advisories";
 import {
+  fetchedFileList,
   packageAdvisoryList,
   packageAlerts,
   packageAllowances,
@@ -60,6 +61,17 @@ const COLUMNS = {
   },
   tool_version_list: {
     table: toolVersionList,
+    columns: {
+      id: "the one row",
+      content: "public: the list as published",
+      sha256: "of the list",
+      generatedAt: "when the list was made",
+      triedAt: "when a newer one was last looked for",
+      failing: "whether that try failed",
+    },
+  },
+  fetched_file_list: {
+    table: fetchedFileList,
     columns: {
       id: "the one row",
       content: "public: the list as published",

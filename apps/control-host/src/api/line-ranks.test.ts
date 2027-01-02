@@ -38,6 +38,7 @@ function internalApp(seen: LineRank[]) {
         preparations: {
           runs: {} as EnvironmentRunStore,
           catalog: { repositories: {} },
+          trusted: async () => [],
         },
         tracer: noopTracer,
         logger: createLogger({ sinks: [] }),

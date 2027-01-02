@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
 import {
+  type EnvironmentFile,
   type EnvironmentOutcome,
   type EnvironmentPlan,
   hashToken,
@@ -23,6 +24,7 @@ import {
   createPostgresEnvironmentBuildStore,
   createPostgresEnvironmentPlanStore,
   createPostgresEnvironmentRunStore,
+  createPostgresEnvironmentScreenStore,
   createPostgresSessionEnvironmentStore,
 } from "./index.ts";
 
@@ -46,6 +48,19 @@ const MADE: EnvironmentOutcome = {
 };
 const WORKER = "10.0.0.9";
 const PROXY = randomUUID();
+const fileOf = (over: Partial<EnvironmentFile> = {}): EnvironmentFile => ({
+  verdict: "compared",
+  reason: null,
+  method: "GET",
+  url: "https://files.example/tool.tar.gz",
+  userAgent: "curl/8",
+  accept: "*/*",
+  status: 200,
+  location: null,
+  told: "[]",
+  sha256: "b".repeat(64),
+  ...over,
+});
 const LEFT_PAD = {
   registry: "npm",
   name: "left-pad",
@@ -203,15 +218,18 @@ const witness = (id: string, over = {}) => ({
   ...over,
 });
 
-async function made(workspaceId: string) {
+async function made(workspaceId: string, files: EnvironmentFile[] = []) {
   const build = await started(workspaceId);
   const runs = createPostgresEnvironmentRunStore(db);
+  expect(await runs.sawFiles(PROXY, build.id, files)).toBe(true);
   await runs.took(build.token, [LEFT_PAD]);
   await runs.finish(build.token, MADE);
   await runs.witnessed(PROXY, witness(build.id));
   await createPostgresEnvironmentBuildStore(db).released(build.id);
   return build;
 }
+
+const CDN = "https://cdn.example/tool";
 
 describe("what a preparation leaves is kept by the proxies' record alone", () => {
   let workspaceId: string;
@@ -285,8 +303,116 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
   test("nor where a package was", async () => {
     const build = await started(workspaceId);
     await runs().finish(build.token, MADE);
+    await runs().held(build.token, {
+      name: "left-pad",
+      version: "1.3.1",
+      reason: "known_malware",
+    });
     await runs().witnessed(PROXY, witness(build.id, { refused: true }));
     expect((await build.state()).state).toBe("failed");
+  });
+
+  // From the worst down: what is met first here decides, whatever else came.
+  const ANSWERS = {
+    unanswered: "stopped",
+    blocked: "failed",
+    unverified: "outside",
+    compared: "ready",
+    listed: "ready",
+  } as const;
+  type Answer = keyof typeof ANSWERS;
+  const answers = Object.keys(ANSWERS) as Answer[];
+  const mixes = Array.from({ length: 2 ** answers.length }, (_, bits) =>
+    answers.filter((_, at) => bits & (1 << at)),
+  );
+  test.each(mixes.map((mix) => [mix.join(" and ") || "nothing", mix] as const))(
+    "%s has one outcome, the worst one's, and a command that failed is one only beside what is kept",
+    async (_, mix) => {
+      for (const outcome of [
+        MADE,
+        { ...MADE, kind: "failed", at: 1, exitCode: 1 } as const,
+      ]) {
+        const build = await started(workspaceId);
+        await runs().sawFiles(
+          PROXY,
+          build.id,
+          mix.flatMap((verdict) =>
+            verdict === "unanswered"
+              ? []
+              : [
+                  fileOf({
+                    verdict,
+                    url: `https://files.example/${verdict}`,
+                    reason: verdict === "blocked" ? "differs" : null,
+                  }),
+                ],
+          ),
+        );
+        await runs().finish(build.token, outcome);
+        const complete = !mix.includes("unanswered");
+        await runs().witnessed(PROXY, witness(build.id, { complete }));
+        const worst = mix[0] === undefined ? "ready" : ANSWERS[mix[0]];
+        expect((await build.state()).state).toBe(
+          worst === "ready" && outcome !== MADE ? "failed" : worst,
+        );
+        await createPostgresEnvironmentBuildStore(db).released(build.id);
+      }
+    },
+  );
+
+  test("a registry that wanted a login is no failure of the commands", async () => {
+    const build = await started(workspaceId);
+    await runs().finish(build.token, MADE);
+    await runs().witnessed(PROXY, witness(build.id, { refused: true }));
+    expect((await build.state()).state).toBe("outside");
+  });
+
+  test.each([
+    ["other contents", { sha256: "c".repeat(64) }, "outside"],
+    ["nothing there", { status: 404, sha256: null }, "outside"],
+    ["another file's name", { told: '[["content-type","a/b"]]' }, "outside"],
+    ["another end", { location: "https://cdn.example/other" }, "outside"],
+    ["a newly signed end", { location: `${CDN}?sig=2` }, "ready"],
+    ["the same", {}, "ready"],
+    ["another question", { accept: "a/b", sha256: "c".repeat(64) }, "ready"],
+  ] as const)(
+    "where two proxies had %s of one request, it is %j: %s",
+    async (_, over, state) => {
+      const other = randomUUID();
+      await proxyRuns(other);
+      const build = await started(workspaceId);
+      const file = fileOf({ location: `${CDN}?sig=1` });
+      await runs().sawFiles(PROXY, build.id, [file]);
+      await runs().sawFiles(other, build.id, [{ ...file, ...over }]);
+      await runs().finish(build.token, MADE);
+      await runs().witnessed(PROXY, witness(build.id));
+      await runs().witnessed(other, witness(build.id));
+      expect((await build.state()).state).toBe(state);
+    },
+  );
+
+  test("what it asked for is heard of the one that runs, until that proxy has told", async () => {
+    const build = await started(workspaceId);
+    const files = [fileOf()];
+    expect(await runs().sawFiles(PROXY, randomUUID(), files)).toBe(false);
+    expect(await runs().asking(build.trace, WORKER)).toEqual({
+      id: build.id,
+      workspaceId,
+    });
+    expect(await runs().asking(build.trace, "10.0.0.10")).toBeNull();
+    await runs().finish(build.token, MADE);
+    await runs().witnessed(PROXY, witness(build.id));
+    expect(await runs().sawFiles(PROXY, build.id, files)).toBe(false);
+    expect(await runs().asking(build.trace, WORKER)).toBeNull();
+  });
+
+  test("one begun by an earlier release is answered as that release would", async () => {
+    const build = await started(workspaceId);
+    const builds = schema.environmentBuilds;
+    await db
+      .update(builds)
+      .set({ baseHash: sql`substr(${builds.baseHash}, 3)` });
+    expect(await runs().asking(build.trace, WORKER)).toBeNull();
   });
 
   test("nor where a proxy lost a part of its record", async () => {
@@ -529,9 +655,31 @@ describe("who starts from it", () => {
     await db.insert(schema.egressBundlePlaces).values({
       bundleId,
       workspaceId: mine.workspaceId,
+      agentId: mine.agentId,
+    });
+    // One agent's own is asked about as its session starts.
+    expect(await mine.find()).not.toBeNull();
+    await db.insert(schema.egressBundlePlaces).values({
+      bundleId,
+      workspaceId: mine.workspaceId,
       agentId: null,
     });
     expect(await mine.find()).toBeNull();
+  });
+
+  test("[보안] not one made under an earlier rule, which is made again once and not by turns", async () => {
+    const builds = schema.environmentBuilds;
+    await db
+      .update(builds)
+      .set({ baseHash: sql`substr(${builds.baseHash}, 3)` });
+    expect(await mine.find()).toBeNull();
+    const [facts] = await candidates();
+    // What an earlier release works out is a hash, and never equals one of these.
+    expect(facts?.baseHash).toMatch(/^2:[0-9a-f]{64}$/);
+    expect(facts?.baseHash).not.toBe(facts?.latest?.baseHash as string);
+    await made(mine.workspaceId);
+    const [after] = await candidates();
+    expect(after?.baseHash).toBe(after?.latest?.baseHash as string);
   });
 
   test("not where a command names a secret registered since", async () => {
@@ -553,6 +701,140 @@ describe("who starts from it", () => {
   test("still, while a changed plan waits to be prepared", async () => {
     await planned(mine.workspaceId, { ...PLAN, hash: "plan-2" });
     expect(await mine.find()).not.toBeNull();
+  });
+});
+
+describe("one to be compared first", () => {
+  let mine: Awaited<ReturnType<typeof workspaceWithSession>>;
+  const store = () => createPostgresSessionEnvironmentStore(db);
+  const compared = fileOf();
+  const listed = fileOf({
+    verdict: "listed",
+    url: "https://files.example/known?v=1",
+  });
+
+  beforeEach(async () => {
+    mine = await workspaceWithSession();
+    await planned(mine.workspaceId);
+  });
+
+  test("says so, and which of its files are", async () => {
+    const { id } = await made(mine.workspaceId, [compared, listed]);
+    expect(await mine.find()).toMatchObject({
+      id,
+      compares: true,
+      listed: [listed.url],
+    });
+    expect((await store().compared(id)).files).toEqual([compared]);
+  });
+
+  test("is not where all its files are on the list", async () => {
+    await made(mine.workspaceId, [listed]);
+    expect(await mine.find()).toMatchObject({ compares: false });
+  });
+
+  test("is nobody's start once let go of, and its file goes", async () => {
+    const { id } = await made(mine.workspaceId, [compared]);
+    const plans = createPostgresEnvironmentPlanStore(db);
+    expect((await plans.standing([id])).size).toBe(1);
+    await store().discard(id);
+    expect(await mine.find()).toBeNull();
+    expect((await plans.standing([id])).size).toBe(0);
+    // Its row stays, for when it is made again goes by it.
+    await plans.lost([], new Date(Date.now() + 1_000));
+    expect((await candidates())[0]?.latest).toMatchObject({ discarded: true });
+  });
+
+  test("leaves no record of its files behind", async () => {
+    const files = schema.environmentBuildFiles;
+    await made(mine.workspaceId, [compared]);
+    // Every statement so far went by without its foreign keys.
+    await client.exec("SET session_replication_role = origin");
+    await made(mine.workspaceId, [compared]);
+    await createPostgresEnvironmentPlanStore(db).forget();
+    expect(await db.$count(files)).toBe(1);
+    await db
+      .update(schema.agents)
+      .set({ githubEnabled: false })
+      .where(eq(schema.agents.id, mine.agentId));
+    await createPostgresEnvironmentPlanStore(db).track();
+    await createPostgresEnvironmentPlanStore(db).forget();
+    expect(await db.$count(files)).toBe(0);
+  });
+});
+
+describe("what kept one from being used", () => {
+  let workspaceId: string;
+  const latest = async () => (await candidates())[0]?.latest;
+
+  beforeEach(async () => {
+    ({ workspaceId } = await workspaceWithSession());
+    await planned(workspaceId);
+  });
+
+  test("is asked for again only where each file is known by its address", async () => {
+    const plans = createPostgresEnvironmentPlanStore(db);
+    const file = fileOf({ verdict: "unverified", url: `${CDN}?v=1` });
+    const build = await made(workspaceId, [file]);
+    const key = { workspaceId, repositoryId: "web" };
+    expect(await plans.unverified()).toEqual([{ ...key, urls: [file.url] }]);
+    await db
+      .update(schema.environmentBuilds)
+      .set({ hosts: ["cdn.example", "pinned.example"] })
+      .where(eq(schema.environmentBuilds.id, build.id));
+    expect(await plans.unverified()).toEqual([]);
+    await db
+      .update(schema.environmentBuilds)
+      .set({ hosts: ["cdn.example"] })
+      .where(eq(schema.environmentBuilds.id, build.id));
+    await plans.ask(key);
+    expect(await plans.unverified()).toEqual([]);
+  });
+
+  test("[보안] is told by address, never with what follows a `?`", async () => {
+    const shown = randomUUID();
+    await made(workspaceId, [
+      fileOf({ verdict: "unverified", url: `${CDN}?key=${shown}` }),
+      fileOf({
+        verdict: "blocked",
+        reason: "differs",
+        userAgent: shown,
+        url: `https://files.example/a?key=${shown}`,
+      }),
+    ]);
+    const screen = createPostgresEnvironmentScreenStore(db);
+    const [row] = await screen.list({
+      workspaceId,
+      agentId: undefined,
+      minReleaseAgeDays: DAYS,
+      viewer: { userId: null, agentIds: [] },
+    } as never);
+    expect(row?.latest).toMatchObject({
+      unverifiedFiles: ["cdn.example/tool"],
+      blockedFiles: [{ file: "files.example/a", reason: "differs" }],
+    });
+    expect(JSON.stringify(row)).not.toContain(shown);
+  });
+
+  test("has a day it ends where each thing blocked has one", async () => {
+    const until = (day: number) => `2027-01-0${day}T00:00:00.000Z`;
+    const runs = createPostgresEnvironmentRunStore(db);
+    const build = await started(workspaceId);
+    for (const day of [8, 9, 7]) {
+      await runs.held(build.token, {
+        name: `p${day}`,
+        version: "1.0.0",
+        reason: "release_too_new",
+        until: until(day),
+      });
+    }
+    expect((await latest())?.blockedUntil).toEqual(new Date(until(9)));
+    await runs.held(build.token, {
+      name: "evil",
+      version: "1.0.0",
+      reason: "known_malware",
+    });
+    expect((await latest())?.blockedUntil).toBe("unknown");
   });
 });
 

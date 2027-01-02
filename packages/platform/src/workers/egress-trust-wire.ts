@@ -14,6 +14,15 @@ export type EgressTrustSource = {
   onUnread(failure: { attemptId: string; reason: string }): void;
 };
 
+export const trustOnWire = (
+  records: readonly EgressCaRecord[],
+): EgressTrust => ({
+  certificates: records.map((record) => ({
+    fingerprint: record.fingerprint,
+    pem: new X509Certificate(record.certificate).toString(),
+  })),
+});
+
 /** One claim's handout of the authorities, read before the claim runs. */
 export type EgressTrustHandout = {
   /** What the claim keeps on the attempt: the fingerprints it hands. */
@@ -41,12 +50,7 @@ export async function egressTrustForClaim(
   try {
     const records = await source.trusted();
     if (records.length === 0) return none;
-    const wire: EgressTrust = {
-      certificates: records.map((record) => ({
-        fingerprint: record.fingerprint,
-        pem: new X509Certificate(record.certificate).toString(),
-      })),
-    };
+    const wire = trustOnWire(records);
     return {
       input: {
         egressCaFingerprints: wire.certificates.map(

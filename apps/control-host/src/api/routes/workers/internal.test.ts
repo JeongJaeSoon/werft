@@ -50,6 +50,7 @@ const app = createApiApp({
           { get: () => () => unreachable("preparations") },
         ) as EnvironmentRunStore,
         catalog: { repositories: {} },
+        trusted: async () => [],
       },
       tracer: noopTracer,
       logger: createLogger({ sinks: [] }),
@@ -122,6 +123,7 @@ describe("the listener's logger and storage pressure reach the worker routes", (
           preparations: {
             runs: {} as EnvironmentRunStore,
             catalog: { repositories: {} },
+            trusted: async () => [],
           },
           tracer: noopTracer,
           logger: createLogger({ sinks: [sink] }),

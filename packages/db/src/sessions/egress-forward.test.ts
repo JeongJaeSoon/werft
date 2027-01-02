@@ -40,7 +40,10 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "./egress-destinations.ts";
-import { createPostgresEgressForwardRead } from "./egress-forward.ts";
+import {
+  createPostgresEgressForwardRead,
+  findForWorkspace,
+} from "./egress-forward.ts";
 import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
@@ -188,6 +191,55 @@ async function anotherAgent(workspaceId: string): Promise<string> {
   });
   return id;
 }
+
+describe("an address as a whole workspace has it", () => {
+  const at = { host: "api.example.com", port: 443 };
+
+  test("is listed where the workspace allows it, and not where one agent's entry does", async () => {
+    const { workspaceId, agentId } = await asking();
+    const found = () => findForWorkspace(db, { workspaceId, ...at });
+    await row({ workspaceId, agentId });
+    expect((await found()).found).toEqual({ outcome: "unlisted" });
+    await row({ workspaceId });
+    expect((await found()).found).toMatchObject({ outcome: "listed" });
+  });
+
+  test("is not for what blocks it, which is told, nor for public web read", async () => {
+    const { workspaceId } = await asking();
+    await db
+      .update(workspaces)
+      .set({ settings: sql`'{"public_web_read":true}'::jsonb` })
+      .where(eq(workspaces.id, workspaceId));
+    const found = () => findForWorkspace(db, { workspaceId, ...at });
+    expect((await found()).found.outcome).toBe("unlisted");
+    await row({ workspaceId });
+    await row({ workspaceId, kind: "block" });
+    expect(await found()).toMatchObject({
+      found: { outcome: "unlisted" },
+      blocks: [{ kind: "block", methods: null, pathPatterns: [] }],
+    });
+  });
+
+  test("[보안] is not where a key of the workspace's goes to it, or the App's", async () => {
+    const { workspaceId } = await asking();
+    await row({ workspaceId });
+    await row({ workspaceId, host: "api.github.com" });
+    const found = async (host: string) =>
+      (await findForWorkspace(db, { workspaceId, host, port: 443 })).found
+        .outcome;
+    expect(await found("api.github.com")).toBe("unlisted");
+    expect(await found(at.host)).toBe("listed");
+    await client.exec("SET session_replication_role = replica");
+    const connectionId = crypto.randomUUID();
+    await db
+      .insert(schema.apiConnections)
+      .values({ id: connectionId, workspaceId, name: "files" } as never);
+    await db
+      .insert(schema.apiConnectionHosts)
+      .values({ connectionId, workspaceId, ...at });
+    expect(await found(at.host)).toBe("unlisted");
+  });
+});
 
 describe("an attempt a look-around run's turn runs on", () => {
   test("[보안] is answered as one that only reads, and a person's turn on a worker of its own is not", async () => {
@@ -783,9 +835,9 @@ async function forwarding(bindAt?: string) {
       entryRules: false,
     });
     if (outcome.kind !== "answer") throw new Error("not judged");
-    return outcome.answer.decision === "allow"
-      ? "allow"
-      : outcome.answer.reason;
+    return outcome.answer.decision === "deny"
+      ? outcome.answer.reason
+      : outcome.answer.decision;
   };
   const start = (client: string) =>
     service.start({ tokenHash, client: peer(client) });

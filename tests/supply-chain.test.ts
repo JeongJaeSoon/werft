@@ -708,6 +708,7 @@ describe("images.yml supply-chain", () => {
     expect(taken).toContain("apps/worker/python-requirements.txt");
     expect(taken).toContain("package-advisories-v1.gz");
     expect(taken).toContain("tool-versions-v1.gz");
+    expect(taken).toContain("fetched-files-v1.gz");
     for (const input of [
       ...new Set(taken),
       "scripts/agent-sdk-compat/bun.lock",

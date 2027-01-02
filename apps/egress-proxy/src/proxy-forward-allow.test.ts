@@ -285,7 +285,7 @@ describe("a destination off the lists, asked about", () => {
       host: "api.example.com",
       port: 443,
       client: "127.0.0.1",
-      features: ["entry-rules", "reads-only"],
+      features: ["entry-rules", "reads-only", "preparations"],
     };
     expect(authority.asked).toEqual([asked, asked]);
     second.socket.end();

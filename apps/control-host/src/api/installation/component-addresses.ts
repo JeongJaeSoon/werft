@@ -133,6 +133,8 @@ export function createComponentAddressHandler(deps: {
             client: question.client,
             for_ms: question.forMs,
             ended_ms: question.endedMs,
+            // `/environment-files` is served: the proxy tells what it saw.
+            files: true,
           },
         });
   };

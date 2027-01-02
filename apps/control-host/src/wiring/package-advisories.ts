@@ -2,12 +2,19 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import type { Database } from "@werft-ai/db";
 import {
+  fetchedFiles,
   type PublishedList,
   packageAdvisories,
   toolVersions,
 } from "@werft-ai/db/package-security";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { startPolling } from "@werft-ai/platform";
+import {
+  FETCHED_FILES_FILE,
+  type FetchedFileList,
+  MAX_FETCHED_FILES_BYTES,
+  unpackFetchedFiles,
+} from "@werft-ai/system/fetched-files";
 import {
   type AdvisoryList,
   MAX_PACKAGE_ADVISORIES_BYTES,
@@ -28,12 +35,12 @@ import {
 /** Where Werft's CI puts the newest of each list. */
 const PUBLISHED = "https://raw.githubusercontent.com/JeongJaeSoon/werft";
 const PUBLISHED_URL = `${PUBLISHED}/package-security-data/${PACKAGE_ADVISORIES_FILE}`;
-const PUBLISHED_TOOLS_URL = `${PUBLISHED}/tool-version-data/${TOOL_VERSIONS_FILE}`;
 
 /** A list this image came with, at the root of the tree it runs. */
 const bundled = (file: string) => join(import.meta.dir, "../../../..", file);
 export const BUNDLED_LIST = bundled(PACKAGE_ADVISORIES_FILE);
 export const BUNDLED_TOOL_VERSIONS = bundled(TOOL_VERSIONS_FILE);
+export const BUNDLED_FETCHED_FILES = bundled(FETCHED_FILES_FILE);
 
 const EVERY = { ms: 6 * 60 * 60_000, afterFailureMs: 30 * 60_000 };
 /** How often a replica looks whether a try is due. */
@@ -53,11 +60,12 @@ export function packageAdvisoriesUrlFromEnv(
 }
 
 /** Beside the advisory list, for an installation that has that one elsewhere. */
-export function toolVersionsUrlOf(advisoriesUrl: string): string {
-  return advisoriesUrl === PUBLISHED_URL
-    ? PUBLISHED_TOOLS_URL
-    : new URL(TOOL_VERSIONS_FILE, advisoriesUrl).href;
-}
+const besideAdvisories = (file: string) => (advisoriesUrl: string) =>
+  advisoriesUrl === PUBLISHED_URL
+    ? `${PUBLISHED}/tool-version-data/${file}`
+    : new URL(file, advisoriesUrl).href;
+export const toolVersionsUrlOf = besideAdvisories(TOOL_VERSIONS_FILE);
+export const fetchedFilesUrlOf = besideAdvisories(FETCHED_FILES_FILE);
 
 async function fetchList(
   url: string,
@@ -142,6 +150,24 @@ export const startToolVersions = (deps: Deps) =>
         joined: joinedVersions,
         pack: packToolVersions,
       },
+    },
+    deps,
+  );
+
+/** The list of the files the egress proxies know beside the packages. */
+export const startFetchedFiles = (deps: Deps) =>
+  startPublishedList<FetchedFileList>(
+    {
+      what: "fetched file list",
+      rows: fetchedFiles,
+      bundled: BUNDLED_FETCHED_FILES,
+      maxBytes: MAX_FETCHED_FILES_BYTES,
+      unpack: unpackFetchedFiles,
+      madeAt: (list) => list.generated_at,
+      refuses: (held, next) =>
+        next.files.size * 2 < held.files.size
+          ? "less than half of the list in use"
+          : null,
     },
     deps,
   );

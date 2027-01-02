@@ -218,7 +218,7 @@ describe("asking the authorizer", () => {
     const asked = question();
     await allow.ask(asked);
     expect(authorizer.asked).toEqual([
-      { ...asked, features: ["entry-rules", "reads-only"] },
+      { ...asked, features: ["entry-rules", "reads-only", "preparations"] },
     ]);
   });
 

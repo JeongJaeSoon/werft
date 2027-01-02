@@ -143,9 +143,9 @@ integration("a forward token's first questions on PostgreSQL", () => {
         entryRules: false,
       });
       if (outcome.kind !== "answer") throw new Error("not judged");
-      return outcome.answer.decision === "allow"
-        ? "allow"
-        : outcome.answer.reason;
+      return outcome.answer.decision === "deny"
+        ? outcome.answer.reason
+        : outcome.answer.decision;
     };
     const start = (client: string) =>
       service.start({ tokenHash, client: peer(client) });

@@ -10,7 +10,9 @@ import { createPostgresEnvironmentRunStore } from "@werft-ai/db/environments";
 import {
   allowancesOfPackagesToken,
   allowancesOfWorkspace,
-  readPackageAdvisoryList,
+  fetchedFiles,
+  type PublishedList,
+  packageAdvisories,
   recordPackageHold,
   recordPackageInstalls,
   sessionOfPackagesToken,
@@ -18,7 +20,6 @@ import {
 } from "@werft-ai/db/package-security";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
-  type AdvisoriesInUse,
   type AuthorizationPolicy,
   createPackageFindings,
   createPackageSecurityService,
@@ -30,13 +31,16 @@ import {
   type SessionService,
   startPolling,
 } from "@werft-ai/platform";
+import { unpackFetchedFiles } from "@werft-ai/system/fetched-files";
 import { unpackAdvisoryList } from "@werft-ai/system/package-advisories";
 import type { ApiRouter } from "../api/app.ts";
 import type { ProxyToken } from "../api/egress/proxy-bearer.ts";
 import { registerPackageSecurityRoutes } from "../api/routes/package-security/package-security.ts";
 import { routePackageSecurity } from "../api/routes/package-security/proxy-reports.ts";
 import {
+  fetchedFilesUrlOf,
   packageAdvisoriesUrlFromEnv,
+  startFetchedFiles,
   startPackageAdvisories,
   startToolVersions,
   toolVersionsUrlOf,
@@ -44,6 +48,7 @@ import {
 
 /** How often a replica looks for a repository, check or list that is due. */
 const LOOK_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
 
 type Deps = {
   db: Database;
@@ -97,13 +102,17 @@ export async function defaultBranchVersionsOfToken(
   );
 }
 
-/** The advisory list in use, unpacked again only once it changed. */
-function advisoriesInUse(db: Database) {
-  let held: AdvisoriesInUse | null = null;
-  return async (): Promise<AdvisoriesInUse | null> => {
-    const read = await readPackageAdvisoryList(db, held?.sha256);
+/** The list in use, unpacked again only once it changed. */
+export function listInUse<List>(
+  db: Database,
+  rows: Pick<PublishedList, "read">,
+  unpack: (packed: Uint8Array) => List | null,
+) {
+  let held: { sha256: string; list: List } | null = null;
+  return async (): Promise<{ sha256: string; list: List } | null> => {
+    const read = await rows.read(db, held?.sha256);
     if (read === "unchanged") return held;
-    const list = read && unpackAdvisoryList(read.content);
+    const list = read && unpack(read.content);
     held = read && list && { sha256: read.sha256, list };
     return held;
   };
@@ -119,8 +128,10 @@ export function wirePackageSecurity(
   const url = packageAdvisoriesUrlFromEnv(process.env);
   const advisories = startPackageAdvisories({ db, logger, url });
   const tools = startToolVersions({ db, logger, url: toolVersionsUrlOf(url) });
+  const files = startFetchedFiles({ db, logger, url: fetchedFilesUrlOf(url) });
   const stopping = new AbortController();
-  const inUse = advisoriesInUse(db);
+  const inUse = listInUse(db, packageAdvisories, unpackAdvisoryList);
+  const filesInUse = listInUse(db, fetchedFiles, unpackFetchedFiles);
   const findings = createPackageFindings({
     store: createPostgresPackageFindingsStore(db),
     gate: deps.gate,
@@ -171,8 +182,17 @@ export function wirePackageSecurity(
               (await preparations.held(report.tokenHash, {
                 name: report.package,
                 version: report.version,
-                reason:
-                  "advisoryId" in report ? "known_malware" : "release_too_new",
+                ...("advisoryId" in report
+                  ? { reason: "known_malware" }
+                  : {
+                      reason: "release_too_new",
+                      ...(report.publishedAt && {
+                        until: new Date(
+                          report.publishedAt.getTime() +
+                            report.minReleaseAgeDays * DAY_MS,
+                        ).toISOString(),
+                      }),
+                    }),
               }))
               ? { outcome: "preparation" }
               : recorded;
@@ -189,8 +209,9 @@ export function wirePackageSecurity(
             }
             return recorded;
           },
-          advisories: (held) => readPackageAdvisoryList(db, held),
+          advisories: (held) => packageAdvisories.read(db, held),
           toolVersions: (held) => toolVersions.read(db, held),
+          fetchedFiles: (held) => fetchedFiles.read(db, held),
           defaultBranchVersions: (hash) =>
             defaultBranchVersionsOfToken(deps, hash),
           async allowances(hash) {
@@ -208,6 +229,7 @@ export function wirePackageSecurity(
     loops: [
       { name: "package-advisories", close: () => advisories.stop() },
       { name: "tool-versions", close: () => tools.stop() },
+      { name: "fetched-files", close: () => files.stop() },
       {
         name: "dependabot-alerts",
         close: () => {
@@ -227,6 +249,7 @@ export function wirePackageSecurity(
     /** What a session that starts from a preparation is judged by. */
     judging: {
       advisories: inUse,
+      fetchedFiles: async () => (await filesInUse())?.list ?? null,
       allowances: (workspaceId: string) =>
         allowancesOfWorkspace(db, workspaceId),
       minReleaseAgeDays: deps.minReleaseAgeDays,

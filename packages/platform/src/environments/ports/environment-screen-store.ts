@@ -1,7 +1,7 @@
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { EnvironmentPlan } from "../plan.ts";
 import type { EnvironmentBuild } from "../rules.ts";
-import type { BlockedPackage } from "./environment-access.ts";
+import type { BlockedPackage, EnvironmentFile } from "./environment-access.ts";
 import type { EnvironmentKey } from "./environment-stores.ts";
 
 export type ShownBuild = EnvironmentBuild & {
@@ -13,6 +13,12 @@ export type ShownBuild = EnvironmentBuild & {
   stoppedAt: number | null;
   hosts: readonly string[];
   blocked: readonly BlockedPackage[];
+  /** What nothing vouches for, without what follows a `?`. */
+  unverifiedFiles: readonly string[];
+  blockedFiles: readonly {
+    file: string;
+    reason: NonNullable<EnvironmentFile["reason"]>;
+  }[];
 };
 
 /**
@@ -57,6 +63,8 @@ export type EnvironmentScreenStore = {
   }): Promise<EnvironmentScreenRow[]>;
   /** Whether the session was asked for the repository's commands. */
   asked(of: { sessionId: string; repositoryId: string }): Promise<boolean>;
+  /** Those of the agents whose settings block the shell. */
+  shellBlocked(agentIds: readonly string[]): Promise<readonly string[]>;
   log(buildId: string): Promise<string>;
   /** Has it prepared again, once there is room. */
   again(key: EnvironmentKey): Promise<void>;

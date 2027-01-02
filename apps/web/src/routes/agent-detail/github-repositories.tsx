@@ -338,6 +338,11 @@ export function RepositoryList({
               {rows.map((row, index) => {
                 const on = toggles.wanted[row.anchor] ?? row.on;
                 const environment = environments?.get(row.key);
+                // Until the states come, one in use is taken to have one.
+                const opens =
+                  environments === undefined
+                    ? data.enabled && row.on
+                    : environment !== undefined;
                 const disabled =
                   !editable || row.blocked !== null || row.target === null;
                 const reason =
@@ -372,7 +377,7 @@ export function RepositoryList({
                           row's 8px on a phone, the cell's 7.5px on a tablet. */}
                       <div className="flex min-w-0 flex-col gap-1 max-md:py-1 md:max-lg:py-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          {environment ? (
+                          {opens ? (
                             <Link
                               asChild
                               className="font-medium [overflow-wrap:anywhere]"

@@ -1,3 +1,4 @@
+import { builtinToolPermissionsOf } from "@werft-ai/contracts";
 import {
   ENVIRONMENT_ASK_WAITS_MS,
   type EnvironmentKey,
@@ -5,7 +6,7 @@ import {
   type EnvironmentSession,
   type SessionViewer,
 } from "@werft-ai/platform";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { agentNamedInSession } from "../access-control/index.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
@@ -13,6 +14,7 @@ import { repositoriesOfAgents } from "../github/index.ts";
 import { openPullRequest, shownTo } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agents,
   catalogRepositories,
   pendingRequests,
   sessions,
@@ -176,6 +178,16 @@ export const createPostgresEnvironmentScreenStore = (
         ),
       );
     return rows.length > 0;
+  },
+
+  async shellBlocked(agentIds) {
+    const rows = await db
+      .select({ id: agents.id, kept: agents.builtinTools })
+      .from(agents)
+      .where(inArray(agents.id, [...agentIds]));
+    return rows
+      .filter(({ kept }) => builtinToolPermissionsOf(kept).shell === "block")
+      .map(({ id }) => id);
   },
 
   async log(id) {

@@ -43,6 +43,11 @@ export type ProxyRequest =
    * at, before its engine holds the ID.
    */
   | { kind: "bind"; proxyAuthorization: ProxyAuthorization }
+  /**
+   * A worker asking whether what its session is to start from still is what
+   * comes from where it was downloaded (environment-files.ts).
+   */
+  | { kind: "comparison"; id: string; proxyAuthorization: ProxyAuthorization }
   | { kind: "invalid"; reason: string; status: number };
 
 /**
@@ -65,6 +70,8 @@ const HOP_BY_HOP: ReadonlySet<string> = new Set([
 const HEALTH_PATH = "/healthz";
 /** Where a worker binds its token; the worker writes the same path. */
 export const BIND_PATH = "/egress-bind";
+/** Where it asks about a preparation, whose id follows. */
+export const COMPARISON_PATH = "/environment-comparison/";
 
 /**
  * The authority of a CONNECT this proxy ended TLS on: what each request read
@@ -171,13 +178,24 @@ export function parseRequestHead(
   }
   if (target.startsWith("/")) {
     if (method === "GET" && target === HEALTH_PATH) return { kind: "health" };
-    if (method === "POST" && target === BIND_PATH) {
+    const comparison = target.startsWith(COMPARISON_PATH);
+    if (method === "POST" && (target === BIND_PATH || comparison)) {
       const body = bodyOf(headers);
-      return typeof body !== "string" &&
-        body.kind === "length" &&
-        body.bytes === 0
-        ? { kind: "bind", proxyAuthorization: proxyAuthorizationOf(headers) }
-        : invalid(400, "a bind carries no body");
+      const proxyAuthorization = proxyAuthorizationOf(headers);
+      if (
+        typeof body === "string" ||
+        body.kind !== "length" ||
+        body.bytes !== 0
+      ) {
+        return invalid(400, "a bind carries no body");
+      }
+      return comparison
+        ? {
+            kind: "comparison",
+            id: target.slice(COMPARISON_PATH.length),
+            proxyAuthorization,
+          }
+        : { kind: "bind", proxyAuthorization };
     }
     return invalid(400, "only absolute-form requests are proxied");
   }

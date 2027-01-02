@@ -5,13 +5,9 @@ import {
   createPostgresRepositoryPins,
   createPostgresSessionAttributionStore,
   createPostgresSessionOutcomes,
-  createPostgresTaskCloses,
 } from "@werft-ai/db";
-import { createPostgresEnvironmentScreenStore } from "@werft-ai/db/environments";
 import {
-  CONFIG_FILE,
   createInstructionsHeadService,
-  createOutcomeRefresher,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionPushList,
@@ -22,6 +18,7 @@ import { wireGitHubMcp } from "../../wiring/github-api.ts";
 import { wireGitHubWebhook } from "../../wiring/github-webhook.ts";
 import { wireGitHubWork } from "../../wiring/github-work.ts";
 import { startLookAroundMarks } from "../../wiring/look-around-watch.ts";
+import { wireOutcomeRefresher } from "../../wiring/outcome-refresher.ts";
 import { wirePushes, wireWrittenTextCheck } from "../../wiring/pushes.ts";
 import { wireBranchHeads } from "../../wiring/release-instructions.ts";
 import { startConfigReads } from "../../wiring/werft-config-pass.ts";
@@ -142,12 +139,8 @@ export function wireGitHubWorkParts(
   // Each replica reads the state of the pull requests sessions opened; the
   // rate-limit budget is shared through the database.
   const sessionOutcomes = createPostgresSessionOutcomes(db);
-  const environments = createPostgresEnvironmentScreenStore(db);
-  const outcomeRefresher = createOutcomeRefresher({
+  const outcomeRefresher = wireOutcomeRefresher(db, {
     store: sessionOutcomes,
-    tasks: createPostgresTaskCloses(db),
-    askedFile: async (of) =>
-      (await environments.asked(of)) ? CONFIG_FILE : null,
     gate: github,
     catalog,
     connections: githubConnections,

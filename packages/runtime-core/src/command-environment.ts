@@ -17,6 +17,31 @@ const HOST_PROXY_VARIABLES = [
 ] as const;
 
 /**
+ * The roots variables tools read: OpenSSL, Python, Go, uv and cargo the
+ * first; git, curl and requests one each. Node and Bun read
+ * `NODE_EXTRA_CA_CERTS`, which adds to their roots. No variable that turns
+ * verification off is ever set here.
+ */
+export function trustVariables(files: {
+  /** The egress proxy's authorities alone. */
+  authorities?: string | undefined;
+  /** The system's roots and those, for what replaces a tool's roots. */
+  bundle?: string | undefined;
+}): Record<string, string> {
+  const environment: Record<string, string> = {};
+  if (files.authorities !== undefined) {
+    environment.NODE_EXTRA_CA_CERTS = files.authorities;
+  }
+  if (files.bundle !== undefined) {
+    environment.SSL_CERT_FILE = files.bundle;
+    environment.GIT_SSL_CAINFO = files.bundle;
+    environment.CURL_CA_BUNDLE = files.bundle;
+    environment.REQUESTS_CA_BUNDLE = files.bundle;
+  }
+  return environment;
+}
+
+/**
  * What a repository's own commands run with in a worker, whoever starts them:
  * the engine for a session, the worker itself while a repository is prepared.
  */

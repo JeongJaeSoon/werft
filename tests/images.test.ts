@@ -41,12 +41,14 @@ import {
 import { PASS_LOOP_ROLES } from "../apps/control-host/src/pass-loop/loop.ts";
 import {
   BUNDLED_LIST,
+  BUNDLED_FETCHED_FILES as serverFiles,
   BUNDLED_TOOL_VERSIONS as serverTools,
 } from "../apps/control-host/src/wiring/package-advisories.ts";
 import { PUSH_SPACE_BYTES } from "../apps/control-host/src/wiring/push-space.ts";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
 import {
   BUNDLED_ADVISORIES,
+  BUNDLED_FETCHED_FILES as proxyFiles,
   BUNDLED_TOOL_VERSIONS as proxyTools,
 } from "../apps/egress-proxy/src/package-security/advisory-source.ts";
 import {
@@ -310,7 +312,7 @@ describe("app Dockerfiles", () => {
     ]);
     expect(shipped.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] fetched-files-v1.g[z] THIRD_PARTY_NOTICES.md ./",
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
@@ -334,17 +336,24 @@ describe("app Dockerfiles", () => {
 
   // The api runs the repository's tree at /app, the proxy its own folder.
   test.each([
-    ["control-host", ".", BUNDLED_LIST, serverTools],
-    ["egress-proxy", "apps/egress-proxy", BUNDLED_ADVISORIES, proxyTools],
+    ["control-host", ".", BUNDLED_LIST, serverTools, serverFiles],
+    [
+      "egress-proxy",
+      "apps/egress-proxy",
+      BUNDLED_ADVISORIES,
+      proxyTools,
+      proxyFiles,
+    ],
   ] as const)(
-    "%s reads the lists of advisories and tool versions where its image has them",
-    (app, folder, advisories, tools) => {
+    "%s reads the lists of advisories, tool versions and fetched files where its image has them",
+    (app, folder, advisories, tools, files) => {
       expect(basePins[app].source).toMatch(
-        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] tool-versions-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
+        /^COPY LICENSE LICENSE-FREEE\.md package-advisories-v1\.g\[z\] tool-versions-v1\.g\[z\] fetched-files-v1\.g\[z\] (?:[^\n]* )?\.\/$/m,
       );
       const at = join(import.meta.dir, "..", folder);
       expect(advisories).toBe(join(at, "package-advisories-v1.gz"));
       expect(tools).toBe(join(at, "tool-versions-v1.gz"));
+      expect(files).toBe(join(at, "fetched-files-v1.gz"));
     },
   );
 

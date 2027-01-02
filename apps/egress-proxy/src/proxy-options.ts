@@ -3,6 +3,7 @@ import type { WaitRoom } from "./admission.ts";
 import type { ConnectionRequests } from "./connection-request.ts";
 import type { EgressDenial } from "./denial-report.ts";
 import type { EgressWho } from "./egress-identity.ts";
+import type { EnvironmentFiles } from "./environment-files.ts";
 import type { RefusalJournal } from "./environment-witness.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
@@ -79,6 +80,8 @@ export type EgressProxyOptions = {
   reportDenial?: (denial: EgressDenial) => void;
   /** Where every refusal is noted, by who asked; nowhere when absent. */
   refusals?: RefusalJournal;
+  /** Sends a repository's preparation's requests; unset, they are refused. */
+  environmentFiles?: EnvironmentFiles;
   /** Where what a refusal told an agent is kept; nowhere when absent. */
   tellAgent?: TellAgent;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
@@ -112,6 +115,8 @@ export type EgressProxyOptions = {
   stallTimeoutMs?: number;
   /** How long an idle upstream connection is kept for reuse. */
   upstreamIdleMs?: number;
+  /** Injected by tests; production waits `TUNNEL_TAKEN_MS`. */
+  tunnelTaken?: () => Promise<unknown>;
   /** Injected by tests; production dials with Bun. */
   connect?: UpstreamDialer;
   /** Injected by tests; production resolves through the OS. */

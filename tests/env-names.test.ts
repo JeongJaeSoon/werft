@@ -559,6 +559,7 @@ const NOT_NAMES_PASSED: Readonly<
     assertGitEnvironment: 1,
     new: 1,
     telemetryEnvironment: 1,
+    trustVariables: 1,
   },
   "packages/contracts/src/shared/settings.ts": { name: 2 },
 };

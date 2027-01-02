@@ -1,5 +1,6 @@
 import { serveApiMetrics } from "../api-metrics.ts";
 import { createInternalApiApp, isStorageUnavailable } from "../app.ts";
+import { egressTrustSource } from "../gateway-wiring.ts";
 import { internalApiPortFromEnv, serveApiApp } from "../listeners.ts";
 import { registerInternalApiRoutes } from "../routes/workers/internal.ts";
 import { startTelemetryIngest } from "../tracing-startup.ts";
@@ -41,6 +42,7 @@ export async function serveInternalApi(
     db,
     monitoringPipeline,
     conversationRuntime,
+    secretKey,
   } = parts;
   const runtimeRoutes = await startupWait(
     "database",
@@ -54,7 +56,11 @@ export async function serveInternalApi(
     registerInternalRoutes: (router) =>
       registerInternalApiRoutes(router, {
         workers,
-        preparations: { runs: environments.runs, catalog },
+        preparations: {
+          runs: environments.runs,
+          catalog,
+          trusted: egressTrustSource(db, secretKey, logger).trusted,
+        },
         ...listener,
         stop: shutdown.stopWaiting,
         ...runtimeRoutes,

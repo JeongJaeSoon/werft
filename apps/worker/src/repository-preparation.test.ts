@@ -28,6 +28,7 @@ let upstream: GitHttpServer;
 let bare: string;
 let commit: string;
 let commands: string[];
+let trust: object | undefined;
 /** What the server closed: `/fetched` ends the repository for the token. */
 let fetched: boolean;
 let said: Array<{ path: string; credential: string | null; body: unknown }>;
@@ -41,6 +42,7 @@ beforeEach(async () => {
   );
   bindStatus = 200;
   fetched = false;
+  trust = undefined;
   said = [];
   stored = new Map();
   proxy = createServer((_, response) => {
@@ -76,6 +78,7 @@ beforeEach(async () => {
         repository: { id: "app", url: REMOTE, branch: "main", commit },
         commands,
         env: { GREETING: "hello" },
+        ...(trust && { egress_trust: trust }),
       });
     },
   });
@@ -152,6 +155,23 @@ describe("preparing a repository", () => {
     commands = ["git rev-parse HEAD"];
     await prepare();
     expect(outcome().log).toBe(`$ git rev-parse HEAD\n${commit}`);
+  });
+
+  test("has the commands trust the authority their downloads are read under", async () => {
+    const pem = "one certificate";
+    trust = { certificates: [{ fingerprint: "a".repeat(64), pem }] };
+    const names = [
+      "NODE_EXTRA_CA_CERTS",
+      "SSL_CERT_FILE",
+      "GIT_SSL_CAINFO",
+      "CURL_CA_BUNDLE",
+      "REQUESTS_CA_BUNDLE",
+    ];
+    commands = names.map((name) => `tail -n 1 "$${name}"`);
+    await prepare();
+    expect(outcome().log).toBe(
+      commands.map((command) => `$ ${command}\n${pem}`).join("\n"),
+    );
   });
 
   test("gives the commands nothing to read the repository with", async () => {

@@ -92,7 +92,7 @@ These are connections the servers start on their own, and requests that come in 
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | api | `admin.googleapis.com`, `oauth2.googleapis.com` (whether each person's account is deactivated; read only) | `443` | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is connected for a Google login provider. Every hour |
 | Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, reading lockfiles and Dependabot alerts, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
-| Out | api | `raw.githubusercontent.com` (lists of malicious packages and of tool versions, download only; change the address with [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)) | `443` | Every 6 hours. If you block it, the lists built into the installation still apply |
+| Out | api | `raw.githubusercontent.com` (lists of malicious packages, of tool versions and of downloaded files, download only; change the address with [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)) | `443` | Every 6 hours. If you block it, the lists built into the installation still apply |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |

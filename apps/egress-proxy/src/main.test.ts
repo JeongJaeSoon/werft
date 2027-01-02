@@ -1,4 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { gzipSync } from "node:zlib";
+import { packToolVersions } from "@werft-ai/system/tools";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import * as forwardAllowModule from "./forward-allow.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -10,7 +12,7 @@ const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
 
 /** What the proxy asks for as it starts; 204 where the API has none yet. */
-const LISTS = ["/package-advisories", "/tool-versions"];
+const LISTS = ["/package-advisories", "/tool-versions", "/fetched-files"];
 
 const cleanups: Array<() => void> = [];
 // Newest first, and waited for: a reporter's last word goes to its own
@@ -306,16 +308,16 @@ test.each([
   ["fails on it", () => new Response("no", { status: 500 })],
   ["never answers it", () => new Promise<Response>(() => {})],
 ])(
-  "the proxy works with an API that %s when asked for the tool versions",
+  "the proxy works with an API that %s when asked for the tool versions and the downloaded files",
   async (_, answer) => {
-    let asked = 0;
+    const asked = new Set<string>();
     const authorizer = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch(request) {
         const { pathname } = new URL(request.url);
-        if (pathname === "/tool-versions") {
-          asked += 1;
+        if (["/tool-versions", "/fetched-files"].includes(pathname)) {
+          asked.add(pathname);
           return answer();
         }
         return pathname.endsWith("/messages") || request.method === "POST"
@@ -336,7 +338,7 @@ test.each([
     });
     cleanups.push(() => server.stop());
     const deadline = Date.now() + 3_000;
-    while (asked === 0) {
+    while (asked.size < 2) {
       if (Date.now() > deadline) throw new Error("not asked in 3s");
       await Bun.sleep(5);
     }
@@ -352,6 +354,76 @@ test.each([
     expect(call.status).toBe(401);
   },
 );
+
+test("[보안] a tool's version with no checksum of its maker's is not had because its address is on the list of downloaded files", async () => {
+  const made = new Date().toISOString();
+  const at =
+    "https://github.com/casey/just/releases/download/1.0.0/just-1.0.0.tar.gz";
+  const lists: Record<string, Uint8Array> = {
+    "/tool-versions": packToolVersions({
+      generated_at: made,
+      tools: {
+        just: {
+          "1.0.0": { at: "2026-01-01T00:00:00.000Z", tag: "1.0.0", files: {} },
+        },
+      },
+    }),
+    "/fetched-files": gzipSync(
+      JSON.stringify({
+        format: 1,
+        generated_at: made,
+        files: { [at]: { state: "listed", sha256: "0".repeat(64) } },
+      }),
+    ),
+  };
+  const given = new Set<string>();
+  const authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      const list = lists[pathname];
+      if (list !== undefined) {
+        given.add(pathname);
+        return new Response(new Uint8Array(list));
+      }
+      return Response.json({
+        session_id: "sess-1",
+        attempt_id: "att-1",
+        // Judged, and never connected to: the answer comes from the list.
+        upstream: {
+          url: "http://10.254.254.254",
+          headers: [],
+          allow: "private",
+          deny: [],
+        },
+      });
+    },
+  });
+  cleanups.push(() => authorizer.stop(true));
+  const credentialPort = freePort();
+  const server = await main({
+    WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
+    EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+    EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+    EGRESS_CREDENTIAL_PORT: String(credentialPort),
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(freePort()),
+    LOG_LEVEL: "error",
+  });
+  cleanups.push(() => server.stop());
+  const deadline = Date.now() + 3_000;
+  while (given.size < 2) {
+    if (Date.now() > deadline) throw new Error("not asked in 3s");
+    await Bun.sleep(5);
+  }
+  await Bun.sleep(50);
+  const answer = await fetch(
+    `http://127.0.0.1:${credentialPort}/packages/tools-github/just/1.0.0/linux-x64`,
+    { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+  );
+  expect(await answer.json()).toEqual({ because: "no_checksum" });
+});
 
 test("--drain-seconds sets how long a stop waits, and takes no other value", () => {
   expect(drainCapOf([])).toBeUndefined();

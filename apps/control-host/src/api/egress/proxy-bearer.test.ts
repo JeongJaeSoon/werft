@@ -43,7 +43,7 @@ import {
   EGRESS_REQUEST_ENDS_PATH,
 } from "./egress-request-ends.ts";
 import {
-  ENVIRONMENT_WITNESSES_PATH,
+  ENVIRONMENT_PROXY_PATHS,
   routeEnvironmentWitnesses,
 } from "./environment-witnesses.ts";
 import type { ProxyToken } from "./proxy-bearer.ts";
@@ -101,11 +101,12 @@ const HANDLERS: readonly [string, (token: ProxyToken) => Handler][] = [
     EGRESS_REQUEST_ENDS_PATH,
     (token) => createEgressRequestEndsHandler({ end: unused, logger, token }),
   ],
-  [
-    ENVIRONMENT_WITNESSES_PATH,
-    (token) =>
-      routeEnvironmentWitnesses({ witnessed: unused, logger, token }, unused),
-  ],
+  ...Object.values(ENVIRONMENT_PROXY_PATHS).map(
+    (path): [string, (token: ProxyToken) => Handler] => [
+      path,
+      (token) => routeEnvironmentWitnesses({ logger, token } as never, unused),
+    ],
+  ),
   [
     EGRESS_TOLD_ERRORS_PATH,
     (token) => createToldErrorsHandler({ keep: unused, logger, token }),

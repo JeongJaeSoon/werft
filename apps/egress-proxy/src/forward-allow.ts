@@ -35,6 +35,8 @@ export type ForwardQuestion = {
   client: string;
   /** A tunnel this proxy can read, so it can ask about each request in it. */
   apiConnections?: true;
+  /** For a request of this proxy's own: no turn's, and on no session's log. */
+  comparing?: true;
 };
 
 export type ForwardGrant = {
@@ -67,12 +69,15 @@ export type ForwardGrant = {
  * What this proxy keeps to, told in every question. With "entry-rules" the
  * API answers an address an entry narrows with its rules, rather than not
  * at all. With "reads-only" it answers an attempt that only reads with
- * `reads_only`, rather than not at all.
+ * `reads_only`, rather than not at all, and with "preparations" it tells a
+ * repository's preparation apart (environment-files.ts).
  */
-export const FORWARD_FEATURES = ["entry-rules", "reads-only"];
+export const FORWARD_FEATURES = ["entry-rules", "reads-only", "preparations"];
 
 export type ForwardAnswer =
   | { kind: "allow"; grant: ForwardGrant }
+  /** Asked for a preparation; its workspace allows the address when `opened`. */
+  | { kind: "preparation"; id: string; opened: boolean; grant: ForwardGrant }
   | { kind: "deny"; reason: string }
   /** An API from before the question: it answers 404. */
   | { kind: "older" }
@@ -208,13 +213,22 @@ export function forwardAnswerOf(
     connection,
     web_read,
     reads_only,
+    id,
+    opened,
   } = body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
       ? { kind: "deny", reason }
       : null;
   }
-  if (decision !== "allow") return null;
+  const ofPreparation = decision === "preparation";
+  if (decision !== "allow" && !ofPreparation) return null;
+  if (
+    ofPreparation &&
+    !(typeof id === "string" && typeof opened === "boolean")
+  ) {
+    return null;
+  }
   if (network !== "public" && network !== "private") return null;
   if (recheck !== undefined && recheck !== true) return null;
   if (web_read !== undefined && web_read !== true) return null;
@@ -237,7 +251,9 @@ export function forwardAnswerOf(
     return null;
   }
   return {
-    kind: "allow",
+    ...(ofPreparation
+      ? { kind: "preparation", id: id as string, opened: opened as boolean }
+      : { kind: "allow" }),
     grant: {
       network,
       deny: denied,
@@ -271,7 +287,7 @@ const rulesKey = (grant: ForwardGrant): string =>
 // The peer is part of the key: a question from another address shares no
 // answer in flight and no recheck, so the API sees every address that asks.
 const keyOf = (question: ForwardQuestion): string =>
-  `${question.token} ${question.host} ${question.port} ${question.client} ${question.apiConnections ?? false}`;
+  `${question.token} ${question.host} ${question.port} ${question.client} ${question.apiConnections ?? false} ${question.comparing ?? false}`;
 
 export function createForwardAllow(options: {
   authorizerUrl: string;
@@ -357,12 +373,14 @@ export function createForwardAllow(options: {
     let answer: ForwardAnswer;
     let status: number | null = null;
     try {
-      const { apiConnections, ...asked } = question;
+      const { apiConnections, comparing, ...asked } = question;
       const response = await post({
         ...asked,
-        features: apiConnections
-          ? [...FORWARD_FEATURES, "api-connections"]
-          : FORWARD_FEATURES,
+        features: [
+          ...FORWARD_FEATURES,
+          ...(apiConnections ? ["api-connections"] : []),
+          ...(comparing ? ["comparing"] : []),
+        ],
       });
       status = response.status;
       if (status === 404) {

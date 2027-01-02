@@ -26,6 +26,8 @@ export const PACKAGE_SECURITY_PATHS = {
   advisories: "/package-advisories",
   /** The list of the tool versions it hands out files of. */
   toolVersions: "/tool-versions",
+  /** The list of the files it knows beside the packages. */
+  fetchedFiles: "/fetched-files",
   /** The versions the session's default branches already hold. */
   defaultBranch: "/default-branch-versions",
   /** The refused versions an owner of the session's workspace let in. */
@@ -88,6 +90,7 @@ export type PackageSecurityDeps = {
   /** `held` is the sha256 of the list the proxy has. */
   advisories: PublishedListReader;
   toolVersions: PublishedListReader;
+  fetchedFiles: PublishedListReader;
   /** Null when they cannot be told: the proxy then asks again. */
   defaultBranchVersions(
     tokenHash: Uint8Array,
@@ -233,6 +236,10 @@ export function routePackageSecurity(
     [
       PACKAGE_SECURITY_PATHS.toolVersions,
       { method: "GET", answer: publishedList(deps.toolVersions) },
+    ],
+    [
+      PACKAGE_SECURITY_PATHS.fetchedFiles,
+      { method: "GET", answer: publishedList(deps.fetchedFiles) },
     ],
     [
       PACKAGE_SECURITY_PATHS.defaultBranch,

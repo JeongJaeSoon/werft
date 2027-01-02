@@ -7,6 +7,7 @@ import {
   assertGitEnvironment,
   commandEnvironment,
   type TelemetryExport,
+  trustVariables,
 } from "@werft-ai/runtime-core";
 import { z } from "zod";
 
@@ -227,19 +228,14 @@ export function runtimeEnvironment(
     // only what is left there (transcript-shortening.ts).
     environment.CLAUDE_CODE_TRANSCRIPT_LOCAL_GC = "1";
   }
-  if (config.trustedCaBundle !== undefined) {
-    environment.NODE_EXTRA_CA_CERTS = config.trustedCaBundle;
-  }
-  // The roots variables tools read: OpenSSL, Python, Go, uv and cargo the
-  // first; git, curl and requests one each. Node and Bun read the one above,
-  // which adds to their roots. After `gitEnvironment`, so the bundle wins over
-  // a git value. No variable that turns verification off is ever set here.
-  if (config.combinedCaBundle !== undefined) {
-    environment.SSL_CERT_FILE = config.combinedCaBundle;
-    environment.GIT_SSL_CAINFO = config.combinedCaBundle;
-    environment.CURL_CA_BUNDLE = config.combinedCaBundle;
-    environment.REQUESTS_CA_BUNDLE = config.combinedCaBundle;
-  }
+  // After `gitEnvironment`, so the bundle wins over a git value.
+  Object.assign(
+    environment,
+    trustVariables({
+      authorities: config.trustedCaBundle,
+      bundle: config.combinedCaBundle,
+    }),
+  );
   if (config.telemetry !== undefined) {
     Object.assign(environment, telemetryEnvironment(config.telemetry));
   }

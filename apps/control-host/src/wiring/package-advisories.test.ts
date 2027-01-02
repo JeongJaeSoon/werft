@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import {
+  fetchedFiles,
   readPackageAdvisoryListAt,
   toolVersions,
 } from "@werft-ai/db/package-security";
@@ -23,7 +24,9 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { recordingLogger } from "../testing/listener-refusal.ts";
 import {
+  fetchedFilesUrlOf,
   packageAdvisoriesUrlFromEnv,
+  startFetchedFiles,
   startPackageAdvisories,
   startToolVersions,
   toolVersionsUrlOf,
@@ -372,6 +375,58 @@ describe("the tool version list", () => {
     );
     expect(toolVersionsUrlOf("https://mirror.example.com/a/list.gz")).toBe(
       "https://mirror.example.com/a/tool-versions-v1.gz",
+    );
+  });
+});
+
+describe("the list of fetched files", () => {
+  const files = (at: number, count: number) =>
+    Bun.gzipSync(
+      JSON.stringify({
+        format: 1,
+        generated_at: DAY(at),
+        files: Object.fromEntries(
+          Array.from({ length: count }, (_, n) => [
+            `https://files.example/${n}`,
+            { state: "listed", sha256: "a".repeat(64) },
+          ]),
+        ),
+      }),
+    );
+
+  async function after(published: () => Uint8Array) {
+    const { logger, records } = recordingLogger();
+    const bundled = join(folder, "files.gz");
+    await Bun.write(bundled, files(2, 10));
+    const polling = startFetchedFiles({
+      db,
+      logger,
+      url: "https://lists.example.invalid/files.gz",
+      bundled,
+      fetchList: async () => published(),
+    });
+    await polling.stop();
+    return {
+      at: (await fetchedFiles.readAt(db))?.toISOString(),
+      warnings: records.filter(({ level }) => level === "warn").length,
+    };
+  }
+
+  test.each([
+    ["the newer one published", () => files(3, 5), 3, 0],
+    ["the image's where none can be had", unreachable, 2, 1],
+    ["the image's where less than half is left", () => files(3, 4), 2, 1],
+    ["the image's where it is none", () => listOf(3, 5), 2, 1],
+  ] as const)("is %s", async (_, published, at, warnings) => {
+    expect(await after(published)).toEqual({ at: DAY(at), warnings });
+  });
+
+  test("is looked for beside the tool versions", () => {
+    expect(fetchedFilesUrlOf(packageAdvisoriesUrlFromEnv({}))).toBe(
+      "https://raw.githubusercontent.com/JeongJaeSoon/werft/tool-version-data/fetched-files-v1.gz",
+    );
+    expect(fetchedFilesUrlOf("https://mirror.example.com/a/list.gz")).toBe(
+      "https://mirror.example.com/a/fetched-files-v1.gz",
     );
   });
 });

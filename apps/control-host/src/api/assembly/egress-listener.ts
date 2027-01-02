@@ -125,6 +125,8 @@ export function serveEgress(
                       }),
                       routeEnvironmentWitnesses(
                         {
+                          ...environments.comparisons,
+                          sawFiles: environments.runs.sawFiles,
                           witnessed: environments.runs.witnessed,
                           logger,
                           token: egressAuthorizer.token,

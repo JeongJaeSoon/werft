@@ -93,18 +93,22 @@ Werft runs the `setup` of the registered branch once, outside any session, and k
 | `setup` with `when` | Does not run | Runs at the times written |
 | `start` | Does not run | Runs as `when` says |
 
-- The **Environment** box of a repository shows how it stands. If there is no configuration file, **Ask an agent** has an agent find the commands and propose them as a PR. Nothing changes until it is merged. How the setup stands is shown to people who can see the repository. What is in the session asked is shown only to people who can see that session.
-- It is set up again when the `setup` lines without `when`, a lock file, or a tool version change on the registered branch, and every 7 days even if nothing changed. Until that is done, sessions start with what was set up before. After a change of the runtime image, the network rules, or the package rules, what was set up before is not used.
+- The **Environment** box of a repository shows how it stands. If there is no configuration file, **Ask an agent** has an agent find the commands and propose them as a PR. An agent with the shell blocked can't be asked. Nothing changes until it is merged. How the setup stands is shown to people who can see the repository. What is in the session asked is shown only to people who can see that session.
+- It is set up again when the `setup` lines without `when`, a lock file, or a tool version change on the registered branch, and every 7 days even if nothing changed. Until that is done, sessions start with what was set up before. After a change of the runtime image, the workspace's network rules, or the package rules, what was set up before is not used.
 - What is kept is the installed packages, the download caches, and build results that git ignores. `.env` files and logs are not kept. New files that git does not ignore and data put into a database are not kept either. Write `when: [session_start]` on those lines.
 - The commands run once more in each session, so write ones that are fine to run twice and finish quickly when nothing changed.
+- Write `when` on anything that must be made anew each time it runs, such as an identifier or a device registration. Without it, many sessions share the one made during the setup.
 - One repository at a time is set up, in a slot no session needs. If a session is waiting, the setup stops, gives up the slot, and is tried again later. Sessions start even when a setup fails.
 - A public package registry that turns requests away because there are too many, or does not answer, does not count as a failure. The state stays as it was, and the setup is tried again a little later.
-- If the [package rules](/agents/web-reading#package-wait) blocked a file, the setup is not used even if every command succeeds.
+- If the [package rules](/agents/web-reading#package-wait) blocked a file, or a file does not have the contents it is known for, the setup is not used even if every command succeeds.
+- Public packages, and the tool versions and files on Werft's lists, are kept once their contents are verified. An [address allowed for the whole workspace](/agents/network-access#add-and-remove-allowed-addresses) can be read during a setup too. Files from there are downloaded again and compared each time a session starts, and what was kept is used only if they are the same.
+- While they are compared the session is already open, and only its first command waits: up to half the time the setup took, and 3 minutes at most. If the contents changed, that session installs from scratch and the environment is set up again, at most once a day. If the address does not answer, only that session installs from scratch.
 
 The following repositories are not set up ahead. Each session runs their `setup` when it starts, and the screen shows **Set up in each session**.
 
 - The `setup` commands or `env` name a registered [secret](/agents/secrets). Secrets are never put where the setup runs.
-- The setup commands download files from outside the public package registries. Addresses allowed for the agent are not open during a setup either. The result is not kept even if every command succeeds.
+- The setup commands download files that can't be verified: files that are not on Werft's lists and come from an address not allowed for the whole workspace, or files whose contents differ on each download. The result is not kept even if every command succeeds. Once the file is listed, or the address is allowed for the whole workspace, the repository is set up again on its own.
+- The setup commands use an address allowed for one agent only or one that gets a key, or send a request that writes. Those are not open during a setup.
 
 A command that needs a login but does not name a secret fails to set up. Write `when: [session_start]` on that line to run it only in sessions. Nothing is set up if no agent that uses the repository has [package downloads](/agents/web-reading#package-registries) on.
 
