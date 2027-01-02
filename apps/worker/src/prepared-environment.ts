@@ -31,6 +31,7 @@ export function preparedEnvironments(of: {
   home: string;
   /** What the workspace may hold. */
   workspaceBytes: number;
+  withinMs?: number;
   ask(repositoryId: string): Promise<PreparedEnvironmentResponse>;
   /** The object store, confined to the folder of one key. */
   objects(scope: string): Pick<CheckpointObjectStore, "stream">;
@@ -66,9 +67,17 @@ export function preparedEnvironments(of: {
       const scope = object_key.slice(0, object_key.lastIndexOf("/") + 1);
       const body = await of.objects(scope).stream(object_key);
       if (body === undefined) throw new Error("The prepared files are gone");
-      const signal = AbortSignal.timeout(WITHIN_MS);
-      const into = { root, home, body, sha256, first, scratch, signal };
-      await unpackPrepared(into);
+      const signal = AbortSignal.timeout(of.withinMs ?? WITHIN_MS);
+      await unpackPrepared({
+        root,
+        home,
+        body,
+        sha256,
+        size,
+        first,
+        scratch,
+        signal,
+      });
       first = false;
       const ms = Math.round(performance.now() - began);
       of.log("info", "worker.prepared.unpacked", { ...fields, size, ms });

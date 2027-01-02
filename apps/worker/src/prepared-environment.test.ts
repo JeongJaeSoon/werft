@@ -40,12 +40,18 @@ async function workspace(name: string, repositories: string[]) {
 
 /** A session, and the server's answers to it for what `app` was prepared with. */
 async function session(
-  over: { sha256?: string; workspaceBytes?: number; refusal?: number } = {},
+  over: {
+    sha256?: string;
+    workspaceBytes?: number;
+    refusal?: number;
+    stored?: (file: Uint8Array) => AsyncIterable<Uint8Array>;
+  } = {},
 ) {
   const from = await workspace("prepared", []);
   await Bun.write(join(from.root, "out/made"), "made");
   const signal = AbortSignal.timeout(30_000);
   const { file, size } = await packPrepared({ ...from, signal });
+  const bytes = await new Response(file.open() as never).bytes();
   const to = await workspace("session", ["app", "docs"]);
   const asked: string[] = [];
   const logged: string[] = [];
@@ -53,6 +59,7 @@ async function session(
     root: to.root,
     home: to.home,
     workspaceBytes: over.workspaceBytes ?? Number.POSITIVE_INFINITY,
+    withinMs: over.stored === undefined ? 30_000 : 500,
     async ask(id) {
       asked.push(id);
       if (over.refusal !== undefined) {
@@ -66,12 +73,26 @@ async function session(
     objects: (scope) => ({
       stream: async (key) =>
         scope === "environments/b1/" && key === `${scope}files`
-          ? file.open()
+          ? (over.stored?.(bytes) ?? file.open())
           : undefined,
     }),
     log: (_, message) => void logged.push(message),
   });
   return { ...to, asked, logged, prepared };
+}
+
+async function* slowly(file: Uint8Array) {
+  for (const byte of file) {
+    yield Uint8Array.of(byte);
+    await Bun.sleep(50);
+  }
+}
+async function* half(file: Uint8Array) {
+  yield file.subarray(0, file.length / 2);
+  throw new Error("the connection closed");
+}
+async function* garbled() {
+  yield Bun.zstdCompressSync(new Uint8Array(4_096).fill(7));
 }
 
 describe("what a session starts from", () => {
@@ -99,6 +120,9 @@ describe("what a session starts from", () => {
     ["it is not what was kept", { sha256: "0".repeat(64) }, "not_unpacked"],
     ["the workspace has no room", { workspaceBytes: 4096 }, "no_room"],
     ["the server cannot say", { refusal: 500 }, "not_unpacked"],
+    ["the store takes too long", { stored: slowly }, "not_unpacked"],
+    ["the store breaks off", { stored: half }, "not_unpacked"],
+    ["the file is no archive", { stored: garbled }, "not_unpacked"],
     ["the server is of before", { refusal: 404 }, null],
   ] as const)(
     "is nothing where %s, and the command runs",

@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { constants, createReadStream, createWriteStream } from "node:fs";
 import {
   chmod,
   lstat,
   mkdir,
+  open,
   readdir,
-  readFile,
   readlink,
+  realpath,
   rename,
+  rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -21,6 +23,9 @@ import { PACKAGE_DIRECTORIES } from "./package-managers.ts";
 import { runGit, workerScratch } from "./workspace.ts";
 
 const MANIFEST = ".git/werft-prepared.json";
+const MANIFEST_MAX_BYTES = 8 * 1024 * 1024;
+/** As `placePackageDirectories` names it. */
+const PACKAGES = /^werft-packages-[A-Za-z0-9]+$/;
 /** What a package manager writes of a run, not of a package. */
 const OF_ONE_RUN = new Set(["tmp", "_logs"]);
 
@@ -69,6 +74,74 @@ async function packagesOf(home: string): Promise<string | null> {
   return place === null ? null : dirname(place);
 }
 
+/** What the tree is known to hold of itself: links in it lead nowhere. */
+const inPlace = async (root: string, path: string) =>
+  (await realpath(join(root, path)).catch(() => null)) === join(root, path);
+
+/**
+ * The list of a preparation, whose commands could have written all of it and
+ * made every folder around it: read as no more than it may be, and refused
+ * whole where one path of it would take from, or put, anywhere but the
+ * workspace's own folders.
+ */
+async function manifestIn(scratch: string, root: string): Promise<Manifest> {
+  const refused = (what: string) =>
+    new Error(`The prepared files' list is not one: ${what}`);
+  if (!(await inPlace(scratch, ".git"))) throw refused("its folder");
+  const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
+  const file = await open(
+    join(scratch, MANIFEST),
+    O_RDONLY | O_NONBLOCK | O_NOFOLLOW,
+  );
+  let text: string;
+  try {
+    const found = await file.stat();
+    if (!found.isFile() || found.size > MANIFEST_MAX_BYTES) {
+      throw refused("its file");
+    }
+    text = await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
+  const { packages, paths } = JSON.parse(text) as Partial<
+    Record<keyof Manifest, unknown>
+  >;
+  if (typeof packages !== "string" || !PACKAGES.test(packages)) {
+    throw refused("its packages");
+  }
+  if (!Array.isArray(paths)) throw refused("its paths");
+  const downloaded = join(".git", packages);
+  if (
+    (await found(join(scratch, downloaded))) !== null &&
+    !(await inPlace(scratch, downloaded))
+  ) {
+    throw refused("its packages");
+  }
+  for (const path of paths) {
+    if (typeof path !== "string" || !(await movable(path, scratch, root))) {
+      throw refused("a path");
+    }
+  }
+  return { packages, paths };
+}
+
+/** Whether the folders `path` is in are folders on both sides, none of git's. */
+async function movable(
+  path: string,
+  scratch: string,
+  root: string,
+): Promise<boolean> {
+  const parts = path.split("/");
+  if (parts.some((part) => /^(|\.|\.\.|\.git)$/i.test(part))) return false;
+  const folders = parts.slice(0, -1);
+  if (!(await inPlace(scratch, folders.join("/")))) return false;
+  // Those the workspace has not are made.
+  while (folders.length > 0 && (await found(join(root, ...folders))) === null) {
+    folders.pop();
+  }
+  return inPlace(root, folders.join("/"));
+}
+
 /**
  * What the commands left behind, as one compressed file: what git ignores in
  * the workspace, which is what they installed and built, and what the package
@@ -82,7 +155,11 @@ export async function packPrepared(of: {
   const { root, home, signal } = of;
   const packages = await packagesOf(home);
   const scratch = await workerScratch(root, "prepared");
-  if (packages === null || scratch === undefined) {
+  if (
+    packages === null ||
+    !PACKAGES.test(basename(packages)) ||
+    scratch === undefined
+  ) {
     throw new Error("The workspace has no place for what was downloaded");
   }
   const files = (await ignoredIn(root, false, signal)).filter(
@@ -100,7 +177,11 @@ export async function packPrepared(of: {
       .map((path) => path.replace(/\/$/, ""))
       .filter((path) => !leftOut(path)),
   };
-  await writeFile(join(root, MANIFEST), JSON.stringify(manifest));
+  // Whatever a command left there, a link among them, is not written through.
+  await rm(join(root, MANIFEST), { recursive: true, force: true });
+  await writeFile(join(root, MANIFEST), JSON.stringify(manifest), {
+    flag: "wx",
+  });
   const list = join(scratch, "files");
   await writeFile(
     list,
@@ -112,11 +193,10 @@ export async function packPrepared(of: {
     signal,
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const exited = exitOf(tar);
   let size = 0;
   let bytes = 0;
   const hash = createHash("sha256");
-  await pipeline(
+  const written = pipeline(
     tar.stdout,
     passing((chunk) => {
       size += chunk.length;
@@ -130,7 +210,7 @@ export async function packPrepared(of: {
     { signal },
   );
   // 1: a file changed while it was read, as a daemon a command left would do.
-  const code = await exited;
+  const code = await exitBeside(written, tar);
   if (code !== 0 && code !== 1) throw new Error(`tar exited with ${code}`);
   return {
     file: {
@@ -152,19 +232,25 @@ export async function unpackPrepared(of: {
   home: string;
   body: AsyncIterable<Uint8Array>;
   sha256: string;
+  /** What they take once unpacked; more is not written. */
+  size: number;
   /** `packages` have nothing in them yet, and take the place they had. */
   first: boolean;
   scratch: string;
   signal: AbortSignal;
 }): Promise<void> {
-  const { root, home, body, sha256, first, scratch, signal } = of;
+  const { home, body, sha256, size, first, signal } = of;
+  const [root, scratch] = await Promise.all([
+    realpath(of.root),
+    realpath(of.scratch),
+  ]);
   const tar = spawn("tar", ["-xf", "-", "-C", scratch], {
     signal,
     stdio: ["pipe", "ignore", "ignore"],
   });
-  const exited = exitOf(tar);
   const hash = createHash("sha256");
-  await pipeline(
+  let unpacked = 0;
+  const written = pipeline(
     async function* () {
       for await (const chunk of body) {
         hash.update(chunk);
@@ -173,17 +259,19 @@ export async function unpackPrepared(of: {
       }
     },
     createZstdDecompress(),
+    passing((chunk) => {
+      unpacked += chunk.length;
+      if (unpacked > size) throw new Error("The prepared files are too large");
+    }),
     tar.stdin,
     { signal },
   );
-  const code = await exited;
+  const code = await exitBeside(written, tar);
   if (code !== 0) throw new Error(`tar exited with ${code}`);
   if (hash.digest("hex") !== sha256) {
     throw new Error("The prepared files are not the ones that were kept");
   }
-  const { packages, paths } = JSON.parse(
-    await readFile(join(scratch, MANIFEST), "utf8"),
-  ) as Manifest;
+  const { packages, paths } = await manifestIn(scratch, root);
   for (const path of paths) {
     await moveUnlessThere(join(scratch, path), join(root, path));
   }
@@ -227,13 +315,32 @@ async function merge(from: string, to: string): Promise<void> {
 const passing = (seen: (chunk: Uint8Array) => void) =>
   new Transform({
     transform(chunk, _, done) {
-      seen(chunk);
-      done(null, chunk);
+      try {
+        seen(chunk);
+        done(null, chunk);
+      } catch (error) {
+        done(error as Error);
+      }
     },
   });
 
-const exitOf = (child: ReturnType<typeof spawn>) =>
-  new Promise<number | null>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", resolve);
+/**
+ * How `tar` ended, once it has and `streams` are through. Both are waited for
+ * whichever fails: nothing is left writing, and no failure goes unheard.
+ */
+async function exitBeside(
+  streams: Promise<void>,
+  tar: ReturnType<typeof spawn>,
+): Promise<number | null> {
+  const exited = new Promise<number | null>((resolve, reject) => {
+    tar.once("error", (error) => {
+      // One that was stopped still has to end.
+      if (tar.pid === undefined) reject(error);
+    });
+    tar.once("close", resolve);
   });
+  const [, exit] = await Promise.allSettled([streams, exited]);
+  await streams;
+  if (exit.status === "rejected") throw exit.reason;
+  return exit.value;
+}

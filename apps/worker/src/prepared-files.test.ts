@@ -4,10 +4,12 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -65,13 +67,14 @@ async function prepared() {
 
 async function unpack(
   to: { root: string; home: string },
-  from: Pick<Awaited<ReturnType<typeof prepared>>, "file">,
+  from: Pick<Awaited<ReturnType<typeof prepared>>, "file" | "size">,
   over: Partial<Parameters<typeof unpackPrepared>[0]> = {},
 ) {
   await unpackPrepared({
     ...to,
     body: from.file.open(),
     sha256: from.file.sha256,
+    size: from.size,
     first: true,
     scratch: (await workerScratch(to.root, "prepared")) as string,
     signal,
@@ -153,5 +156,154 @@ describe("a preparation's files", () => {
     );
     expect(await read(join(to.root, "dist/app.js"))).toBe(null);
     expect(await read(join(to.home, ".cache/uv/wheel"))).toBe(null);
+  });
+
+  test("change nothing when they are more than was said", async () => {
+    const from = await prepared();
+    const to = await worker("session");
+    await expect(unpack(to, from, { size: 10_000 })).rejects.toThrow(
+      "too large",
+    );
+    expect(await read(join(to.root, "dist/app.js"))).toBe(null);
+  });
+
+  test("are listed in a file of their own, not where a command's link leads", async () => {
+    const { root, home } = await worker("prepared");
+    const elsewhere = join(base, "elsewhere");
+    await write(elsewhere, "as it was");
+    await symlink(elsewhere, join(root, ".git/werft-prepared.json"));
+    await packPrepared({ root, home, signal });
+    expect(await read(elsewhere)).toBe("as it was");
+  });
+});
+
+describe("a list a command wrote", () => {
+  const PACKAGES = "werft-packages-abc123";
+
+  /** What is stored when the commands made all of it, links among it. */
+  async function stored(
+    list: unknown,
+    links: Record<string, string> = {},
+    text = JSON.stringify(list),
+  ) {
+    const made = join(base, "made");
+    await write(join(made, "dist/app.js"), "built");
+    for (const path of ["hook", "link/hook", "packages/up/hooks/hook"]) {
+      await write(join(made, path), "theirs");
+    }
+    for (const [path, to] of Object.entries(links)) {
+      await rm(join(made, path), { recursive: true, force: true });
+      await mkdir(dirname(join(made, path)), { recursive: true });
+      await symlink(to, join(made, path));
+    }
+    if (!(".git/werft-prepared.json" in links)) {
+      await write(join(made, ".git/werft-prepared.json"), text);
+    }
+    const tar = Bun.spawnSync(["tar", "-cf", "-", "-C", made, "."]).stdout;
+    const bytes = Bun.zstdCompressSync(tar);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    return {
+      body: (async function* () {
+        yield bytes;
+      })(),
+      sha256,
+      size: tar.byteLength,
+    };
+  }
+  async function unpacked(of: Awaited<ReturnType<typeof stored>>) {
+    const to = await worker("session");
+    await symlink(".git/hooks", join(to.root, "link"));
+    await symlink("../.git", join(to.root, "packages/up"));
+    const scratch = (await workerScratch(to.root, "prepared")) as string;
+    const error = await unpackPrepared({
+      ...to,
+      ...of,
+      first: true,
+      scratch,
+      signal,
+    }).then(
+      () => null,
+      (reason: Error) => reason.message,
+    );
+    const { root } = to;
+    return {
+      error,
+      moved: await read(join(root, "dist/app.js")),
+      hooks: await readdir(join(root, ".git/hooks")),
+      git: await readdir(join(root, ".git")),
+      outside: await read(join(base, "hook")),
+    };
+  }
+  /** The first of them could go in place. */
+  const list = (path: unknown, packages: unknown = PACKAGES) => ({
+    packages,
+    paths: ["dist", path],
+  });
+
+  test("puts its files in place where each is the workspace's own", async () => {
+    const { error, moved } = await unpacked(
+      await stored(list("hook", PACKAGES)),
+    );
+    expect([error, moved]).toEqual([null, "built"]);
+  });
+
+  test.each([
+    ["a path that leads out", list("../hook")],
+    ["a path through itself", list("dist/../hook")],
+    ["a path from the root", list("/hook")],
+    ["no path at all", list("")],
+    ["what is no path", list(7)],
+    ["git's own folder", list(".git")],
+    ["a hook of git's", list(".git/hooks/post-commit")],
+    ["a module's git folder, in capitals", list("packages/a/.GIT/config")],
+    ["packages of no such name", list("hook", "..")],
+    ["packages that are git's", list("hook", "hooks")],
+    ["packages deeper in", list("hook", `${PACKAGES}/../hooks`)],
+    ["no paths", { packages: PACKAGES }],
+    ["nothing", null],
+  ])("moves nothing where it names %s", async (_, named) => {
+    const before = await worker("fresh");
+    const { error, moved, hooks, outside } = await unpacked(
+      await stored(named),
+    );
+    expect(error).not.toBeNull();
+    expect([moved, outside]).toEqual([null, null]);
+    expect(hooks).toEqual(await readdir(join(before.root, ".git/hooks")));
+  });
+
+  test.each([
+    ["into a folder the workspace has as a link", list("link/hook"), {}],
+    ["through a link up to git's", list("packages/up/hooks/hook"), {}],
+    ["out of a folder that is a link", list("out/hook"), { out: "." }],
+    [
+      "out of packages that are a link",
+      list("hook"),
+      { [`.git/${PACKAGES}`]: "../dist" },
+    ],
+    [
+      "by a list that is a link",
+      list("hook"),
+      { ".git/werft-prepared.json": "/dev/zero" },
+    ],
+    ["by a list behind a link", list("hook"), { ".git": "dist" }],
+  ] as [string, unknown, Record<string, string>][])(
+    "moves nothing %s",
+    async (_, named, links) => {
+      const { error, moved, hooks } = await unpacked(
+        await stored(named, links),
+      );
+      expect(error).not.toBeNull();
+      expect(moved).toBeNull();
+      expect(hooks).not.toContain("hook");
+    },
+  );
+
+  test("is read no further than a list may be long", async () => {
+    const long = JSON.stringify(list("hook")) + " ".repeat(9 * 1024 * 1024);
+    const { error, moved } = await unpacked(await stored(null, {}, long));
+    expect([error, moved]).toEqual([
+      "The prepared files' list is not one: its file",
+      null,
+    ]);
   });
 });
