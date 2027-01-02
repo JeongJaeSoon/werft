@@ -778,7 +778,11 @@ export function createGitHubGate(deps: {
           );
           if (work.purpose !== "review") {
             if (error instanceof RepositoryReplacedError) {
-              throw new RepositoryReplacedError(error.repositories, receiptId);
+              throw new RepositoryReplacedError(
+                error.repositories,
+                receiptId,
+                error.ownApp,
+              );
             }
             throw new ForgeCredentialError(
               error.message,

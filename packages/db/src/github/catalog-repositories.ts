@@ -7,11 +7,12 @@ import type {
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNull,
-  ne,
   notExists,
+  notInArray,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -31,6 +32,7 @@ import {
 } from "../schema.ts";
 import {
   insertPrincipalReceipt,
+  keepNumbersByName,
   lockSettingsGeneration,
   repositoryNetworkOf,
 } from "../sessions/index.ts";
@@ -147,11 +149,10 @@ export async function numberRepository(
           githubAppRows,
           isNull(catalogRepositories.githubRepositoryId),
           named(found),
-          notExists(holding(tx, found.githubId, githubAppRows)),
+          notExists(holding(tx, found.githubId)),
         ),
       );
     if (row === undefined) return;
-    await freeNumber(tx, found.githubId);
     await tx
       .update(catalogRepositories)
       .set({ githubRepositoryId: found.githubId })
@@ -160,9 +161,8 @@ export async function numberRepository(
 }
 
 /**
- * The same for a repository with an App of its own, by its id here. One the
- * console's App has as well keeps its number there (`numbersByName`): the
- * table takes a number once.
+ * The same for a repository with an App of its own, by its id here. It keeps
+ * the number whatever becomes of the console App's row of that repository.
  */
 export async function numberOwnAppRepository(
   db: Database,
@@ -170,6 +170,7 @@ export async function numberOwnAppRepository(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockCatalogWrites(tx);
+    await keepNumbersByName(tx);
     await tx
       .update(catalogRepositories)
       .set({ githubRepositoryId: found.githubId })
@@ -179,7 +180,6 @@ export async function numberOwnAppRepository(
           isNull(catalogRepositories.removedAt),
           eq(catalogRepositories.authKind, "github_app_explicit"),
           isNull(catalogRepositories.githubRepositoryId),
-          notExists(holding(tx, found.githubId)),
         ),
       );
   });
@@ -195,6 +195,7 @@ async function renameRow(
   now: { owner: string; name: string; url: string },
   userId: string,
 ): Promise<Row> {
+  await keepNumbersByName(tx);
   const [renamed] = await tx
     .update(catalogRepositories)
     .set({
@@ -215,30 +216,29 @@ async function renameRow(
   return renamed;
 }
 
-const holding = (tx: Database, githubId: number, ofKind?: SQL) =>
+const holding = (tx: Database, githubId: number) =>
   tx
     .select({ id: catalogRepositories.id })
     .from(catalogRepositories)
     .where(
       and(
         isNull(catalogRepositories.removedAt),
+        githubAppRows,
         eq(catalogRepositories.githubRepositoryId, githubId),
-        ofKind,
       ),
     );
 
-/** Takes the number off a row with an App of its own, for the console App's. */
-async function freeNumber(tx: Database, githubId: number): Promise<void> {
-  await tx
-    .update(catalogRepositories)
-    .set({ githubRepositoryId: null })
-    .where(
-      and(
-        isNull(catalogRepositories.removedAt),
-        ne(catalogRepositories.authKind, "github_app"),
-        eq(catalogRepositories.githubRepositoryId, githubId),
-      ),
-    );
+/**
+ * Takes the names off the rows, for each to take the one GitHub has for it:
+ * two that swapped names never hold one name at once.
+ */
+async function freeNames(tx: Database, rows: readonly Row[]): Promise<void> {
+  for (const row of rows) {
+    await tx
+      .update(catalogRepositories)
+      .set({ owner: "", name: String(row.githubRepositoryId) })
+      .where(eq(catalogRepositories.id, row.id));
+  }
 }
 
 export type PostgresCatalogRepositoryStore = CatalogRepositoryStore & {
@@ -272,7 +272,7 @@ export function createPostgresCatalogRepositoryStore(
             ]),
           ),
         )
-        .orderBy(asc(catalogRepositories.id));
+        .orderBy(desc(githubAppRows), asc(catalogRepositories.id));
       return rows.map(rowOf);
     },
 
@@ -347,24 +347,55 @@ export function createPostgresCatalogRepositoryStore(
             : byName.id !== byId.id)
             ? byName
             : undefined;
+        let alsoRenamed: { repository_id: string; renamed_to: string }[] = [];
         if (holder !== undefined) {
           if (input.replaces?.id !== holder.id) {
             return { outcome: "name_held" as const, id: holder.id };
           }
-          const now = input.replaces.now;
+          const { now, next = [] } = input.replaces;
           if (now === null) {
             await removeRepositoryRow(tx, holder.id, input.userId);
           } else {
-            const [other] = await tx
-              .select({ id: catalogRepositories.id })
-              .from(catalogRepositories)
-              .where(
-                and(active, named(now), ne(catalogRepositories.id, holder.id)),
-              );
-            if (other !== undefined) {
-              return { outcome: "name_held" as const, id: other.id };
+            const following = [];
+            for (const { id, now } of next) {
+              const [row] = await tx
+                .select()
+                .from(catalogRepositories)
+                .where(and(active, eq(catalogRepositories.id, id)));
+              if (row !== undefined) following.push({ row, now });
             }
-            await renameRow(tx, holder, now, input.userId);
+            const renames = [{ row: holder, now }, ...following];
+            const moving = [
+              ...renames.map(({ row }) => row),
+              ...(byId === undefined ? [] : [byId]),
+            ];
+            for (const { now } of renames) {
+              const [other] = await tx
+                .select({ id: catalogRepositories.id })
+                .from(catalogRepositories)
+                .where(
+                  and(
+                    active,
+                    named(now),
+                    notInArray(
+                      catalogRepositories.id,
+                      moving.map(({ id }) => id),
+                    ),
+                  ),
+                );
+              if (other !== undefined) {
+                return { outcome: "name_held" as const, id: other.id };
+              }
+            }
+            await keepNumbersByName(tx);
+            await freeNames(tx, moving);
+            for (const { row, now } of renames) {
+              await renameRow(tx, row, now, input.userId);
+            }
+            alsoRenamed = following.map(({ row, now }) => ({
+              repository_id: row.id,
+              renamed_to: `${now.owner}/${now.name}`,
+            }));
           }
         }
         const removed =
@@ -380,6 +411,9 @@ export function createPostgresCatalogRepositoryStore(
                 replaced_renamed_to: input.replaces?.now
                   ? `${input.replaces.now.owner}/${input.replaces.now.name}`
                   : null,
+                ...(alsoRenamed.length === 0
+                  ? {}
+                  : { also_renamed: alsoRenamed }),
               };
         const own = holder === undefined ? byName : undefined;
         if (byId) {
@@ -415,7 +449,6 @@ export function createPostgresCatalogRepositoryStore(
             ...removed,
           };
         }
-        await freeNumber(tx, input.githubRepositoryId);
         if (own) {
           const [filled] = await tx
             .update(catalogRepositories)

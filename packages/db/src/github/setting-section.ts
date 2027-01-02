@@ -18,7 +18,7 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { requestAuditOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { catalogRepositories, githubWorkspaceSettings } from "../schema.ts";
-import { sealedLast4 } from "../sessions/index.ts";
+import { keepNumbersByName, sealedLast4 } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { createPostgresGitHubSettingsStore } from "./github-settings.ts";
 
@@ -55,6 +55,7 @@ export async function insertRepositoryRow(
   const authKind = repositoryAuthKindOf(add.entry);
   const { owner, name } = repositoryNameOf(add.entry);
   const own = authKind !== "github_app";
+  await keepNumbersByName(tx);
   await tx.insert(catalogRepositories).values({
     id: add.id,
     owner,
@@ -97,6 +98,7 @@ export async function removeRepositoryRow(
   id: string,
   removedBy: string,
 ): Promise<void> {
+  await keepNumbersByName(tx);
   const at = sql`now()`;
   await tx
     .update(catalogRepositories)

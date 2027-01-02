@@ -39,6 +39,7 @@ import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
   HeldName,
+  RepositoryNow,
 } from "../../catalog/ports/catalog-repository-store.ts";
 import {
   GitHubAppCheckError,
@@ -757,21 +758,50 @@ export function createGitHubRepositoryService(deps: {
     if (id === null) {
       throw refused("invalid_ref", "`replaces` names no catalog repository");
     }
-    const number = (await store.listActive()).find(
-      (row) => row.id === id,
-    )?.github_repository_id;
-    if (number == null) return { id, now: null };
-    const now = await directory
-      .repositoryById(picked.app, installationId, number)
-      .catch((error: unknown) => {
-        throw githubFailure(error, "installation");
-      });
-    if (now === null) return { id, now: null };
-    const { owner, name } = now;
-    return fullNameOf(owner, name) ===
-      fullNameOf(picked.repository.owner, picked.repository.name)
-      ? undefined
-      : { id, now: { owner, name, url: cloneUrlOf(now) } };
+    const rows = await store.listActive();
+    const row = rows.find((one) => one.id === id);
+    if (row === undefined || row.github_repository_id === null) {
+      return { id, now: null };
+    }
+    /** What GitHub calls the row's repository now; null when it has none. */
+    const nameNow = async (number: number): Promise<RepositoryNow | null> => {
+      const found = await directory
+        .repositoryById(picked.app, installationId, number)
+        .catch((error: unknown) => {
+          throw githubFailure(error, "installation");
+        });
+      return found === null
+        ? null
+        : { owner: found.owner, name: found.name, url: cloneUrlOf(found) };
+    };
+    const now = await nameNow(row.github_repository_id);
+    if (now === null) return { id, now };
+    const taken = new Set([
+      fullNameOf(picked.repository.owner, picked.repository.name),
+    ]);
+    if (taken.has(fullNameOf(now.owner, now.name))) return undefined;
+    // The name it takes can be one a third row has, whose repository was
+    // renamed as well. One that is gone, or has the name still, is left.
+    const moved = new Set([
+      id,
+      rows.find((one) => one.github_repository_id === picked.repository.id)?.id,
+    ]);
+    const next: { id: string; now: RepositoryNow }[] = [];
+    for (let last = now; ; ) {
+      const wanted = fullNameOf(last.owner, last.name);
+      taken.add(wanted);
+      const held = rows.find(
+        (one) =>
+          !moved.has(one.id) && fullNameOf(one.owner, one.name) === wanted,
+      );
+      if (held === undefined || held.github_repository_id === null) break;
+      const its = await nameNow(held.github_repository_id);
+      if (its === null || taken.has(fullNameOf(its.owner, its.name))) break;
+      moved.add(held.id);
+      next.push({ id: held.id, now: its });
+      last = its;
+    }
+    return { id, now, ...(next.length === 0 ? {} : { next }) };
   }
 
   return {

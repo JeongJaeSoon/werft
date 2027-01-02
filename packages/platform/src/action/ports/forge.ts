@@ -106,9 +106,15 @@ export class RepositoryReplacedError extends ForgeCredentialError {
     /** `repoKeyOf` of each. */
     readonly repositories: readonly string[],
     receiptId: string | null = null,
+    /** Registered with a GitHub App of its own, which no agent's settings replace. */
+    readonly ownApp = false,
   ) {
     super(
-      `${repositories.join(", ")} on GitHub is not the repository that was registered: it was deleted, renamed or moved, and the name now belongs to another one. To use the new one, a person who manages the agent turns it on in the agent's GitHub settings`,
+      `${repositories.join(", ")} on GitHub is not the repository that was registered: it was deleted, renamed or moved, and the name now belongs to another one. ${
+        ownApp
+          ? "It is registered with a GitHub App of its own: to use the new one, a workspace owner registers it again as a new entry with a settings file, and a person who manages the agent turns that one on in the agent's GitHub settings"
+          : "A person who manages the agent opens the agent's GitHub settings, which say what has the name now, to use that one or to take the name this one has now"
+      }`,
       receiptId,
       false,
       true,

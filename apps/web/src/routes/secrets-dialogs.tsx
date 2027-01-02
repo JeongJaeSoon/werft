@@ -48,6 +48,7 @@ import {
   covers,
   names,
   neverUsed,
+  packageFilesOf,
   parseAddress,
   type Secret,
   sameAddress,
@@ -443,8 +444,12 @@ function AddSecret({
   // Said once the addresses are read.
   const staysBlocked =
     to !== null && addresses !== undefined && (blocked || !(opened || allowed));
+  const files = to?.port === 443 ? PACKAGE_FILE_HOSTS[to.host] : undefined;
   const filesToo =
-    to?.port === 443 && to.host in PACKAGE_FILE_HOSTS && opened && !blocked;
+    files !== undefined &&
+    !blocked &&
+    (opens ||
+      (overridden !== undefined && packageFilesOf(overridden).includes(files)));
   // Nothing wrong can be folded away, where nobody would find it.
   const wrong = header && (headerName.trim() === "" || "header" in problems);
   return (
@@ -850,6 +855,7 @@ function ChangeSecret({
 function DeleteSecret({
   owner,
   secret,
+  own,
   workspace,
   fallbackFocus,
   onDone,
@@ -857,6 +863,7 @@ function DeleteSecret({
 }: {
   readonly owner: SecretOwner;
   readonly secret: Secret & Partial<WorkspaceSecret>;
+  readonly own: readonly Secret[];
   readonly workspace: readonly Secret[];
   /** The row's button is gone with the row, and the dialog before with its own. */
   readonly fallbackFocus: () => HTMLElement | null;
@@ -943,6 +950,12 @@ function DeleteSecret({
     else if (host.closes_to_new_agents)
       lines.push(t("secrets.delete.closesNew", { address }));
   }
+  const kept = [...own, ...workspace]
+    .filter((other) => other.id !== secret.id)
+    .flatMap(packageFilesOf);
+  const files = packageFilesOf(secret).filter((host) => !kept.includes(host));
+  if (files.length > 0)
+    lines.push(t("secrets.delete.files", { address: files.join(", ") }));
   if (same.length > 0 && !idle)
     lines.push(
       t("secrets.delete.same", { address: same.map(secretAddress).join(", ") }),

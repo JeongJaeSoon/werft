@@ -520,21 +520,27 @@ describe("GitHub's number of a repository", () => {
     },
   );
 
-  test("the work is told that the name belongs to another repository now, with its receipt", async () => {
-    const { grant, author } = harness({ catalog: numbered });
-    Object.assign(author?.connection ?? {}, {
-      credential: async () => {
-        throw new RepositoryReplacedError(["acme/app"]);
-      },
-    });
-    const error = await grant({ purpose: "push" }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(RepositoryReplacedError);
-    expect(error).toMatchObject({
-      receiptId: "receipt-1",
-      repositories: ["acme/app"],
-    });
-    expect(() => forgeFailed(error)).toThrow(/turns it on in the agent's/);
-  });
+  test.each([
+    [false, /opens the agent's GitHub settings, which say/],
+    [true, /registers it again as a new entry with a settings file/],
+  ])(
+    "the work is told that the name belongs to another repository now, with its receipt and what can be done (an App of its own: %p)",
+    async (ownApp, way) => {
+      const { grant, author } = harness({ catalog: numbered });
+      Object.assign(author?.connection ?? {}, {
+        credential: async () => {
+          throw new RepositoryReplacedError(["acme/app"], null, ownApp);
+        },
+      });
+      const error = await grant({ purpose: "push" }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(RepositoryReplacedError);
+      expect(error).toMatchObject({
+        receiptId: "receipt-1",
+        repositories: ["acme/app"],
+      });
+      expect(() => forgeFailed(error)).toThrow(way);
+    },
+  );
 
   test("so does a read no session asks for", async () => {
     const { gate, author } = harness({ catalog: numbered });

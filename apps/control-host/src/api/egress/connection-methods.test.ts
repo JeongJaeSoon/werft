@@ -538,6 +538,19 @@ describe("[보안] the host a registry's downloads come from", () => {
     expect(await at(NPM_FILES)).toBe("not_listed");
   });
 
+  test("a secret that goes with writes alone does not open it, nor does one in its place", async () => {
+    await save(world.admin, null, { methods: ["PUT"] }, { host: NPM });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await save(world.agentAdmin, world.agentId, {}, { host: NPM });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await npm(world.admin, null, "NPM_READ");
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    const { agentAdmin, agentId } = world;
+    const writes = { name: "NPM_READ", host: NPM };
+    await save(agentAdmin, agentId, { methods: ["PUT"] }, writes);
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
   test("another agent's secret opens nothing", async () => {
     const other = await fixtureAgent(db, {
       id: randomUUID(),

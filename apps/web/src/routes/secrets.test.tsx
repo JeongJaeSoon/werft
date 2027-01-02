@@ -889,6 +889,40 @@ describe("[보안] the workspace's secrets", () => {
     },
   );
 
+  test("[보안] deleting a registry's last secret that reads says where its packages come from closes too", async () => {
+    const npm = "npm.pkg.github.com";
+    const gems = "rubygems.pkg.github.com";
+    renderAt(
+      PAGE,
+      routes([
+        shared("NPM_KEY", npm),
+        shared("NPM_WRITE", npm, { methods: ["PUT"] }),
+        shared("NPM_CLOSED", npm, { opens_hosts: false }),
+        shared("NPM_EMPTY", npm, { has_key: false }),
+        shared("NPM_PORT", npm, {
+          hosts: [{ host: npm, port: 8443, closes_on_delete: true }],
+        }),
+        shared("GEM_ONE", gems),
+        shared("GEM_TWO", gems),
+        shared("OTHER_KEY", "api.example.com"),
+      ]),
+    );
+    const files = async (name: string) =>
+      (await said(name)).filter((line) => line?.includes("패키지를 내려받는"));
+    expect(await files("NPM_KEY")).toEqual([
+      "패키지를 내려받는 주소 pkg-npm.githubusercontent.com도 함께 닫힙니다. 같은 레지스트리의 다른 비밀 값을 쓰는 에이전트와 따로 허용한 주소는 그대로입니다.",
+    ]);
+    for (const name of [
+      "NPM_WRITE",
+      "NPM_CLOSED",
+      "NPM_EMPTY",
+      "NPM_PORT",
+      "GEM_ONE",
+      "OTHER_KEY",
+    ])
+      expect([name, await files(name)]).toEqual([name, []]);
+  });
+
   test("deleting an address that stays open to some agents says it closes and names them, and one never used says that", async () => {
     const agent = { agent_id: crypto.randomUUID(), name: "배포 지기" };
     const host = { host: "api.github.com", port: 443, closes_on_delete: false };

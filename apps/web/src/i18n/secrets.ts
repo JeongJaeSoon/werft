@@ -133,6 +133,8 @@ export const secretsKo = {
     "이 값으로 열린 {address}도 닫힙니다. 다른 설정으로도 열려 있어 닫히지 않는 에이전트: {agents}",
   "secrets.delete.closesNew":
     "{address} 주소는 지금 있는 에이전트에게는 다른 설정으로도 열려 있어 닫히지 않습니다. 나중에 만드는 에이전트에게는 닫힙니다.",
+  "secrets.delete.files":
+    "패키지를 내려받는 주소 {address}도 함께 닫힙니다. 같은 레지스트리의 다른 비밀 값을 쓰는 에이전트와 따로 허용한 주소는 그대로입니다.",
   "secrets.delete.same": "{address} 주소의 접속 허용은 그대로입니다.",
   "secrets.delete.done": "{name} 비밀 값을 삭제했습니다.",
   "secrets.attached": "붙는 비밀 값: {names}",
@@ -314,6 +316,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "{address}, opened by this value, closes too. It stays open for agents that other settings also open it for: {agents}",
   "secrets.delete.closesNew":
     "{address} stays open for the agents you have now, because other settings also open it for them. It closes for agents made later.",
+  "secrets.delete.files":
+    "{address}, where its packages are downloaded from, closes too. Agents with another secret for the same registry and addresses allowed on their own stay as they are.",
   "secrets.delete.same": "Access to {address} stays as it is.",
   "secrets.delete.done": "Deleted {name}.",
   "secrets.attached": "Secret attached: {names}",
@@ -496,6 +500,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この値で開いた {address} も閉じます。別の設定でも開いているため、閉じないエージェント: {agents}",
   "secrets.delete.closesNew":
     "{address} は、今あるエージェントには別の設定でも開いているため、閉じません。後から作るエージェントには閉じます。",
+  "secrets.delete.files":
+    "パッケージをダウンロードする接続先 {address} も一緒に閉じます。同じレジストリの別のシークレットを使うエージェントと、個別に許可した接続先はそのままです。",
   "secrets.delete.same": "{address} へのアクセス許可はそのままです。",
   "secrets.delete.done": "{name} を削除しました。",
   "secrets.attached": "付くシークレット: {names}",

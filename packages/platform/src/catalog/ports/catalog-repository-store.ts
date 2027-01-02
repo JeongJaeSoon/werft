@@ -32,14 +32,22 @@ interface RepositoryWrite {
 export type HeldName = {
   id: string;
   /** What GitHub calls the row's own repository; null when it has none. */
-  now: { owner: string; name: string; url: string } | null;
+  now: RepositoryNow | null;
+  /**
+   * The rows whose names that one and each after it take in turn, with the
+   * name GitHub has for each.
+   */
+  next?: readonly { id: string; now: RepositoryNow }[];
 };
+
+export type RepositoryNow = { owner: string; name: string; url: string };
 
 export interface CatalogRepositoryStore {
   listActive(): Promise<CatalogRepositoryRow[]>;
   /**
    * `listActive` and the rows with an App of their own (`github_app_explicit`):
-   * every repository an agent can be given, since a PAT one cannot.
+   * every repository an agent can be given, since a PAT one cannot. Both can
+   * have one GitHub id: the console App's come first.
    */
   listAgentChoosable(): Promise<CatalogRepositoryRow[]>;
   /**

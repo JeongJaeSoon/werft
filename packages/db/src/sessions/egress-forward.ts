@@ -137,8 +137,8 @@ const ruleOf = (entry: AddressSettings["entries"][number]) => ({
 });
 
 /**
- * Adds what the address is to a session that may use a secret registered for
- * the registry whose downloads come from it. What an entry allows there
+ * Adds what the address is to a session that may use a secret registered to
+ * read the registry whose downloads come from it. What an entry allows there
  * stands, and so does what one blocks. Nothing is added where every read goes
  * already, nor where a key goes to the address itself.
  */
@@ -165,12 +165,14 @@ async function withPackageFiles(
     .filter(
       (field) =>
         field.opensAddress &&
+        reads(field) &&
+        (field.openedBy.length === 0 || field.openedBy.some(reads)) &&
         apiConnectionHeaderOf(field) !== null &&
         !envNameUnusable(field.envName),
     )
     .map((field) => (field.agentId === null ? "workspace" : "agent"));
   if (levels.length === 0) return found;
-  const reads = {
+  const downloads = {
     kind: "allow" as const,
     methods: ["GET", "HEAD"],
     pathPatterns: [],
@@ -181,18 +183,20 @@ async function withPackageFiles(
       levels: [...new Set(levels)],
       instead:
         found.outcome === "listed"
-          ? { ...found, rules: [reads, ...(found.rules ?? [])] }
+          ? { ...found, rules: [downloads, ...(found.rules ?? [])] }
           : {
               outcome: "listed",
               workspaceId: where.workspaceId,
               network: "public",
               allowedBy: registry,
-              rules: [reads, ...entries.map(ruleOf)],
+              rules: [downloads, ...entries.map(ruleOf)],
             },
     },
   };
 }
 
+const reads = ({ methods }: { methods: string[] | null }) =>
+  methods === null || methods.includes("GET");
 const HTTPS_PORT = 443;
 const registryOf = (host: string): string | undefined =>
   Object.keys(PACKAGE_FILE_HOSTS).find(

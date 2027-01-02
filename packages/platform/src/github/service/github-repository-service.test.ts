@@ -795,12 +795,97 @@ describe("picking a repository in the place of the one that had its name", () =>
     ).toBeUndefined();
   });
 
-  test("nothing is changed while GitHub does not say what became of it, or for a ref that names nothing", async () => {
-    const down = replacing(() => {
-      throw new GitHubAppCheckError("github_unreachable");
+  test("a third repository whose name that one has now is followed by what GitHub calls it, unless it is gone or has it still", async () => {
+    const row = (id: string, github_repository_id: number | null) => ({
+      ...ROW,
+      id,
+      name: id,
+      github_repository_id,
     });
-    expect((await failed(down.pickIt())).code).toBe("GITHUB_UNAVAILABLE");
-    expect(down.resolved).toEqual([]);
+    const rows = [
+      row("old-name", 8),
+      ROW,
+      row("third", 6),
+      row("fourth", 7),
+      row("unnumbered", null),
+    ];
+    const next = async (names: Record<number, string>) => {
+      const asked: number[] = [];
+      const { service } = serviceWith(
+        {
+          async repositoryById(_app, _installation, id) {
+            asked.push(id);
+            const name = { 8: "widget", ...names }[id];
+            return name === undefined ? null : repository(id, name);
+          },
+          async installationFor() {
+            return { id: INSTALLATION, permissions: {} };
+          },
+        },
+        apps,
+        null,
+        rows,
+      );
+      const { replaces } = await service.selection(caller, AGENT, {
+        installation_id: INSTALLATION,
+        github_repository_id: 8,
+        replaces: repositoryRefOf("widget"),
+      });
+      return {
+        asked: asked.slice(1),
+        names: [
+          replaces?.now,
+          ...(replaces?.next ?? []).map(({ now }) => now),
+        ].map((now) => now?.name),
+      };
+    };
+    // Two that swapped names ask of no third.
+    expect(await next({ 5: "old-name" })).toEqual({
+      asked: [5],
+      names: ["old-name"],
+    });
+    // Around all four.
+    expect(await next({ 5: "third", 6: "fourth", 7: "old-name" })).toEqual({
+      asked: [5, 6, 7],
+      names: ["third", "fourth", "old-name"],
+    });
+    expect(await next({ 5: "third" })).toEqual({
+      asked: [5, 6],
+      names: ["third"],
+    });
+    expect(await next({ 5: "unnumbered" })).toEqual({
+      asked: [5],
+      names: ["unnumbered"],
+    });
+    expect(await next({ 5: "third", 6: "third" })).toEqual({
+      asked: [5, 6],
+      names: ["third"],
+    });
+  });
+
+  test.each([
+    ["no answer", new GitHubAppCheckError("github_unreachable")],
+    ["a timeout", new DOMException("timed out", "TimeoutError")],
+    ["a rate limit", new GitHubAppCheckError("github_rejected", 429)],
+    ["a refusal", new GitHubAppCheckError("github_rejected", 403)],
+    ["an outage", new GitHubAppCheckError("github_unreachable", 502)],
+  ])(
+    "the one before is not taken out on %s, and the pick is asked for again",
+    async (_, thrown) => {
+      const unknown = replacing(() => {
+        throw thrown;
+      });
+      expect((await failed(unknown.pickIt())).code).toBe("GITHUB_UNAVAILABLE");
+      expect(unknown.resolved).toEqual([]);
+    },
+  );
+
+  test("the answer names no agent, nor how many are left without it", async () => {
+    const answer = await replacing(() => null).pickIt();
+    expect(Object.keys(answer).sort()).toEqual(["catalog_id", "receipt_id"]);
+  });
+
+  test("nothing is changed for a ref that names nothing", async () => {
     const unnamed = replacing(() => null, "r1.");
     expect(await reasonOf(unnamed.pickIt())).toBe("invalid_ref");
     expect(unnamed.resolved).toEqual([]);

@@ -754,9 +754,13 @@ export const catalogRepositories = pgTable(
     network: text().$type<"public" | "private">(),
   },
   (table) => [
-    uniqueIndex("catalog_repositories_github_id_key")
+    // One with a credential of its own keeps its number beside the console
+    // App's row of the same repository.
+    uniqueIndex("catalog_repositories_app_github_id_key")
       .on(table.githubRepositoryId)
-      .where(sql`${table.removedAt} IS NULL`),
+      .where(
+        sql`${table.removedAt} IS NULL AND ${table.authKind} = 'github_app'`,
+      ),
     uniqueIndex("catalog_repositories_full_name_key")
       .on(sql`lower(${table.owner})`, sql`lower(${table.name})`)
       .where(

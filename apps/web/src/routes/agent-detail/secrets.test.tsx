@@ -187,6 +187,10 @@ describe("[보안] an agent's secrets", () => {
   test("the address packages are downloaded from is said to open only where the registry's does", async () => {
     open([
       listed("NODE_AUTH_TOKEN", "npm.pkg.github.com", { level: "workspace" }),
+      listed("NPM_WRITE", "npm.pkg.github.com", {
+        level: "workspace",
+        methods: ["PUT"],
+      }),
     ]);
     await rows();
     const user = await setupUser();
@@ -199,6 +203,10 @@ describe("[보안] an agent's secrets", () => {
     await user.type(field("이름"), "_MINE");
     expect(dialog.textContent).not.toContain(filesToo);
     expect(dialog.textContent).toContain("아직 막힌 주소입니다.");
+    await user.clear(field("이름"));
+    await user.type(field("이름"), "NPM_WRITE");
+    expect(dialog.textContent).not.toContain("아직 막힌 주소입니다.");
+    expect(dialog.textContent).not.toContain(filesToo);
   });
 
   test("a workspace secret with no value opens nothing for the agent's own of that name", async () => {

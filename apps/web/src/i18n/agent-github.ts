@@ -64,8 +64,16 @@ export const agentGitHubKo = {
     "GitHub에서 지금 이 이름을 쓰는 저장소입니다. 켜면 전에 쓰던 저장소를 이 저장소로 바꿉니다.",
   "agentGitHub.replaceTitle": "이 저장소로 바꿔 쓸까요?",
   "agentGitHub.replaceBody":
-    "GitHub에서 이 이름을 쓰는 저장소가 전과 다릅니다. 바꾸면 이 에이전트는 새 저장소에서 일합니다. 전의 저장소가 GitHub에 없으면 모든 에이전트에서 빠지고, 다른 에이전트는 각자의 GitHub 설정에서 새 저장소를 켜야 합니다.",
+    "GitHub에서 이 이름을 쓰는 저장소가 전과 다릅니다. 바꾸면 이 에이전트는 새 저장소에서 일합니다. GitHub App으로 전의 저장소를 볼 수 없으면 모든 에이전트에서 빠지고, 다시 필요하면 에이전트마다 GitHub 설정에서 켜야 합니다.",
   "agentGitHub.replaceConfirm": "바꿔 쓰기",
+  "agentGitHub.repositoryRenamed":
+    "GitHub에서 이 저장소의 지금 이름은 {name}입니다.",
+  "agentGitHub.renameTitle": "GitHub의 지금 이름으로 바꿀까요?",
+  "agentGitHub.renameBody":
+    "저장소는 그대로이고 이름만 바뀝니다. 이 저장소를 쓰는 모든 에이전트에 적용됩니다.",
+  "agentGitHub.renameTaken":
+    "이 이름으로 등록된 다른 저장소도 GitHub의 지금 이름으로 바뀝니다. GitHub App으로 그 저장소를 볼 수 없으면 모든 에이전트에서 빠지고, 다시 필요하면 에이전트마다 GitHub 설정에서 켜야 합니다.",
+  "agentGitHub.renameConfirm": "지금 이름으로 바꾸기",
   "agentGitHub.repositoriesFoot":
     "목록에 없으면 GitHub에서 App 설치에 더하세요.",
   "agentGitHub.permissionsHint":
@@ -294,8 +302,16 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The repository that has this name on GitHub now. Turning it on replaces the one used before.",
   "agentGitHub.replaceTitle": "Use this repository instead?",
   "agentGitHub.replaceBody":
-    "The repository with this name on GitHub is not the one used before. Once replaced, this agent works in the new one. If the earlier repository is gone from GitHub, it is removed from every agent, and the others turn on the new one in their own GitHub settings.",
+    "The repository with this name on GitHub is not the one used before. Once replaced, this agent works in the new one. If the GitHub App cannot see the earlier repository, it is removed from every agent, and each agent that needs it again turns it on in its own GitHub settings.",
   "agentGitHub.replaceConfirm": "Replace",
+  "agentGitHub.repositoryRenamed":
+    "This repository is named {name} on GitHub now.",
+  "agentGitHub.renameTitle": "Use its current name on GitHub?",
+  "agentGitHub.renameBody":
+    "The repository stays the same and only its name changes, for every agent that uses it.",
+  "agentGitHub.renameTaken":
+    "Another repository registered under this name takes its current name on GitHub too. If the GitHub App cannot see that one, it is removed from every agent, and each agent that needs it again turns it on in its own GitHub settings.",
+  "agentGitHub.renameConfirm": "Use current name",
   "agentGitHub.repositoriesFoot":
     "Missing one? Add it to the App's installation on GitHub.",
   "agentGitHub.permissionsHint":
@@ -526,8 +542,16 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "GitHub で今この名前を使っているリポジトリです。オンにすると、以前のリポジトリをこのリポジトリに切り替えます。",
   "agentGitHub.replaceTitle": "このリポジトリに切り替えますか？",
   "agentGitHub.replaceBody":
-    "GitHub でこの名前を使っているリポジトリが以前と異なります。切り替えると、このエージェントは新しいリポジトリで作業します。以前のリポジトリが GitHub にない場合はすべてのエージェントから外れ、ほかのエージェントはそれぞれの GitHub 設定で新しいリポジトリをオンにする必要があります。",
+    "GitHub でこの名前を使っているリポジトリが以前と異なります。切り替えると、このエージェントは新しいリポジトリで作業します。GitHub App から以前のリポジトリが見えない場合はすべてのエージェントから外れ、再び必要になったらエージェントごとに GitHub 設定でオンにする必要があります。",
   "agentGitHub.replaceConfirm": "切り替える",
+  "agentGitHub.repositoryRenamed":
+    "GitHub でのこのリポジトリの現在の名前は {name} です。",
+  "agentGitHub.renameTitle": "GitHub の現在の名前に変更しますか？",
+  "agentGitHub.renameBody":
+    "リポジトリはそのままで、名前だけが変わります。このリポジトリを使うすべてのエージェントに適用されます。",
+  "agentGitHub.renameTaken":
+    "この名前で登録されている別のリポジトリも、GitHub の現在の名前に変わります。GitHub App からそのリポジトリが見えない場合はすべてのエージェントから外れ、再び必要になったらエージェントごとに GitHub 設定でオンにする必要があります。",
+  "agentGitHub.renameConfirm": "現在の名前に変更",
   "agentGitHub.repositoriesFoot":
     "一覧にない場合は、GitHub で App のインストールに加えてください。",
   "agentGitHub.permissionsHint":

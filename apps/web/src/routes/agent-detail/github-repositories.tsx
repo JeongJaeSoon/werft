@@ -4,6 +4,7 @@ import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
+  Button,
   ConfirmDialog,
   EmptyState,
   Link,
@@ -58,6 +59,8 @@ export type RepositoryRow = {
   readonly target: RepositoryTarget | null;
   /** Two GitHub repositories had this name: the catalog's, and the one that has it now. */
   readonly nameTaken?: "before" | "now";
+  /** Registered under another name than GitHub has for it now: `to`, and the pick that takes it. */
+  readonly renamed?: { readonly to: string; readonly target: RepositoryTarget };
 };
 
 const GITHUB = "https://github.com/";
@@ -119,7 +122,11 @@ export function repositoryRows(
   for (const listed of installed) {
     const own =
       listed.catalog_id === null ? undefined : rows.get(listed.catalog_id);
-    const replaces = own ? undefined : (listed.name_held_by ?? undefined);
+    const renamed =
+      own !== undefined &&
+      own.name.toLowerCase() !== listed.full_name.toLowerCase();
+    const replaces =
+      own && !renamed ? undefined : (listed.name_held_by ?? undefined);
     const before =
       replaces === undefined
         ? undefined
@@ -147,6 +154,9 @@ export function repositoryRows(
           known.blocked === "no_target" && installationId !== null
             ? null
             : known.blocked,
+        ...(renamed && target !== null
+          ? { renamed: { to: listed.full_name, target } }
+          : {}),
       });
       continue;
     }
@@ -203,6 +213,7 @@ export function RepositoryList({
   const cut = useTeamCut(agentId)?.repositories;
   const [installation, setInstallation] = useState<number | undefined>();
   const [replacing, setReplacing] = useState<RepositoryRow | null>(null);
+  const renaming = replacing?.renamed;
   const [from, setFrom] = useLocalFrom();
   const perPage = usePerPage();
   const page = pageHolding(from, perPage);
@@ -306,11 +317,15 @@ export function RepositoryList({
                 const reason =
                   row.blocked !== null && row.blocked !== "no_target"
                     ? t(`agentGitHub.repositoryReason.${row.blocked}`)
-                    : row.nameTaken === undefined
-                      ? undefined
-                      : row.nameTaken === "before"
-                        ? t("agentGitHub.repositoryNameTaken.before")
-                        : t("agentGitHub.repositoryNameTaken.now");
+                    : row.renamed
+                      ? t("agentGitHub.repositoryRenamed", {
+                          name: row.renamed.to,
+                        })
+                      : row.nameTaken === undefined
+                        ? undefined
+                        : row.nameTaken === "before"
+                          ? t("agentGitHub.repositoryNameTaken.before")
+                          : t("agentGitHub.repositoryNameTaken.now");
                 const refusal = toggles.errors[row.anchor];
                 // The row's text reaches its switch, not only the live region.
                 const reasonId = `${idBase}-${index}-reason`;
@@ -359,6 +374,20 @@ export function RepositoryList({
                             {reason}
                           </Text>
                         )}
+                        {/* One that is off takes the name as it is turned on. */}
+                        {row.renamed && on ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mt-1 self-start"
+                            aria-describedby={reasonId}
+                            disabled={disabled}
+                            onClick={() => setReplacing(row)}
+                          >
+                            {t("agentGitHub.renameConfirm")}
+                          </Button>
+                        ) : null}
                         <span id={errorId} hidden={true}>
                           {refusal}
                         </span>
@@ -376,7 +405,10 @@ export function RepositoryList({
                           checked={on}
                           disabled={disabled}
                           onCheckedChange={(checked) => {
-                            if (checked && row.nameTaken === "now") {
+                            if (
+                              checked &&
+                              (row.renamed || row.nameTaken === "now")
+                            ) {
                               setReplacing(row);
                             } else if (row.target) {
                               toggles.toggle(row.anchor, row.target, checked);
@@ -408,14 +440,32 @@ export function RepositoryList({
         onOpenChange={(open) => {
           if (!open) setReplacing(null);
         }}
-        title={t("agentGitHub.replaceTitle")}
-        consequence={t("agentGitHub.replaceBody")}
-        target={replacing?.name}
-        confirmLabel={t("agentGitHub.replaceConfirm")}
+        title={t(
+          renaming ? "agentGitHub.renameTitle" : "agentGitHub.replaceTitle",
+        )}
+        consequence={
+          renaming
+            ? [
+                t("agentGitHub.renameBody"),
+                "replaces" in renaming.target
+                  ? t("agentGitHub.renameTaken")
+                  : "",
+              ]
+                .join(" ")
+                .trim()
+            : t("agentGitHub.replaceBody")
+        }
+        target={
+          renaming ? `${replacing?.name} → ${renaming.to}` : replacing?.name
+        }
+        confirmLabel={t(
+          renaming ? "agentGitHub.renameConfirm" : "agentGitHub.replaceConfirm",
+        )}
         cancelLabel={t("common.cancel")}
         onConfirm={() => {
-          if (replacing?.target) {
-            toggles.toggle(replacing.anchor, replacing.target, true);
+          const target = renaming?.target ?? replacing?.target;
+          if (replacing && target) {
+            toggles.toggle(replacing.anchor, target, true);
           }
           setReplacing(null);
         }}

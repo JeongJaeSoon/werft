@@ -5,7 +5,7 @@ import type {
   ListAgentApiConnectionsResponse,
   ListApiConnectionsResponse,
 } from "@werft-ai/contracts";
-import { keptAddress, readAddress } from "@werft-ai/core";
+import { keptAddress, PACKAGE_FILE_HOSTS, readAddress } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
 import { addressOf } from "./egress-allow-requests-data.ts";
@@ -76,6 +76,16 @@ export const withoutValue = (secret: Secret) => !secret.has_key;
 /** Werft's own credentials take every address of it, so it is never attached. */
 export const neverUsed = (secret: Secret) =>
   secret.hosts.length > 0 && secret.hosts.every(({ unused }) => unused);
+
+/** The hosts its registries' packages are downloaded from, which it opens too. */
+export const packageFilesOf = (secret: Secret): string[] =>
+  !secret.opens_hosts ||
+  withoutValue(secret) ||
+  secret.methods?.includes("GET") === false
+    ? []
+    : secret.hosts.flatMap(({ host, port }) =>
+        port === 443 ? (PACKAGE_FILE_HOSTS[host] ?? []) : [],
+      );
 
 /** What a session reads it as; one the API registered may hold several. */
 export const secretName = (secret: Secret) =>

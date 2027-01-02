@@ -153,28 +153,65 @@ const nameKey = ({ owner, name }: { owner: string; name: string }) =>
   `${owner}/${name}`.toLowerCase();
 
 /**
- * GitHub's numbers of the console App's repositories, by name: a number is
- * kept on one row, so one that also has an App of its own reads it here.
+ * By id, the number of each repository with a credential of its own that has
+ * none yet: the one the console App's first repository of its name has, of
+ * those not removed before it was registered. Once any such repository of that
+ * name is numbered, the others ask GitHub: one was registered again, for what
+ * has the name now.
  */
-async function consoleNumbers(tx: Database): Promise<Map<string, number>> {
+async function numbersByName(tx: Database): Promise<Map<string, number>> {
   const rows = await tx
     .select({
+      id: catalogRepositories.id,
+      url: catalogRepositories.url,
       owner: catalogRepositories.owner,
       name: catalogRepositories.name,
+      authKind: catalogRepositories.authKind,
       githubId: catalogRepositories.githubRepositoryId,
+      createdAt: catalogRepositories.createdAt,
+      removedAt: catalogRepositories.removedAt,
     })
     .from(catalogRepositories)
-    .where(
-      and(
-        isNull(catalogRepositories.removedAt),
-        eq(catalogRepositories.authKind, "github_app"),
-      ),
-    );
-  return new Map(
-    rows.flatMap((row) =>
-      row.githubId === null ? [] : [[nameKey(row), row.githubId] as const],
-    ),
+    .orderBy(asc(catalogRepositories.createdAt));
+  const own = rows.filter(
+    (row) =>
+      row.authKind !== "github_app" &&
+      URL.parse(row.url)?.host === "github.com",
   );
+  const numbered = new Set(
+    own.filter((row) => row.githubId !== null).map(nameKey),
+  );
+  return new Map(
+    own.flatMap((row) => {
+      const githubId = rows.find(
+        (one) =>
+          one.authKind === "github_app" &&
+          one.githubId !== null &&
+          nameKey(one) === nameKey(row) &&
+          (one.removedAt === null || one.removedAt > row.createdAt),
+      )?.githubId;
+      return githubId == null ||
+        row.githubId !== null ||
+        row.removedAt !== null ||
+        numbered.has(nameKey(row))
+        ? []
+        : [[row.id, githubId] as const];
+    }),
+  );
+}
+
+/**
+ * Writes those numbers on the repositories' own rows. Before every write that
+ * changes which repository the console App's row of a name is, or adds or
+ * removes a row, so that none changes a number once known.
+ */
+export async function keepNumbersByName(tx: Database): Promise<void> {
+  for (const [id, githubId] of await numbersByName(tx)) {
+    await tx
+      .update(catalogRepositories)
+      .set({ githubRepositoryId: githubId })
+      .where(eq(catalogRepositories.id, id));
+  }
 }
 
 export function createPostgresInstallationSettingsStore(
@@ -244,7 +281,7 @@ export function createPostgresInstallationSettingsStore(
             network?: "public" | "private";
             githubId?: number;
           }> = [];
-          const numbersByName = await consoleNumbers(tx);
+          const byName = await numbersByName(tx);
           for (const row of await tx
             .select()
             .from(catalogRepositories)
@@ -271,11 +308,7 @@ export function createPostgresInstallationSettingsStore(
               continue;
             }
             if (ref !== null) refs.push(ref);
-            const githubId =
-              row.githubRepositoryId ??
-              (URL.parse(row.url)?.host === "github.com"
-                ? numbersByName.get(nameKey(row))
-                : undefined);
+            const githubId = row.githubRepositoryId ?? byName.get(row.id);
             repositories.push({
               id: row.id,
               repository: parsed.data,

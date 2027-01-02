@@ -797,7 +797,7 @@ function issuer(
         permissions,
         refresh: true,
       });
-      requireRegistered(repos, cut, numbered);
+      requireRegistered(repos, cut, numbered, fixed !== undefined);
       return {
         username: "x-access-token",
         password: token,
@@ -843,6 +843,7 @@ function requireRegistered(
     repositoryNames?: string[] | undefined;
   },
   numbered: ConnectionOptions["numbered"],
+  ownApp: boolean,
 ) {
   const ids = cut.repositoryIds?.map(Number);
   const numbers = new Map(
@@ -861,7 +862,7 @@ function requireRegistered(
     (repo) => repo.githubId !== undefined && repo.githubId !== numberOf(repo),
   );
   if (replaced.length > 0) {
-    throw new RepositoryReplacedError(replaced.map(repoKeyOf));
+    throw new RepositoryReplacedError(replaced.map(repoKeyOf), null, ownApp);
   }
   for (const repo of repos) {
     const githubId = numberOf(repo);

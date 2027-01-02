@@ -66,12 +66,19 @@ function appConnection(
     apiBase?: string;
     numbered?: (repo: Required<RepoRef>) => void;
     fetch?: typeof fetch;
+    /** The console's App, which looks each repository's installation up. */
+    console?: boolean;
   } = {},
 ) {
   const warnings: Array<Record<string, unknown>> = [];
   const connection = createGitHubConnection({
     apiBase: options.apiBase ?? github.origin,
-    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+    credentials: {
+      kind: "app",
+      appId: 101,
+      ...(options.console ? {} : { installationId: 1 }),
+      privateKey,
+    },
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.numbered === undefined ? {} : { numbered: options.numbered }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -251,11 +258,13 @@ describe("a GitHub App connection", () => {
     );
     // The number of what was deleted under the name, or renamed away from it.
     const gone = { ...repo, githubId: second.githubId };
-    for (const ask of [
-      () => connection.credential(gone, READ, "session"),
-      () => issue([other, gone], READ),
-    ]) {
-      const refused = await ask().then(
+    const shared = appConnection({ console: true }).connection;
+    for (const [ask, ownApp] of [
+      [() => connection.credential(gone, READ, "session"), true],
+      [() => issue([other, gone], READ), true],
+      [() => shared.credential(gone, READ, "session"), false],
+    ] as const) {
+      const refused: unknown = await (ask() as Promise<unknown>).then(
         () => null,
         (error: unknown) => error,
       );
@@ -263,6 +272,7 @@ describe("a GitHub App connection", () => {
       expect(refused).toMatchObject({
         repositories: ["acme/app"],
         noAccess: true,
+        ownApp,
       });
     }
     // Only what was asked for without a number is told.
