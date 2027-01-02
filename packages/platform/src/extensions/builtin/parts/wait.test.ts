@@ -430,7 +430,7 @@ describe("set_follow_up", () => {
     const answer = await askTime({ after_minutes: 180 });
     expect(answer.isError).toBe(false);
     expect(answer.text).toContain("Monday 2026-12-28 09:00 (Asia/Seoul)");
-    expect(answer.text).not.toContain("took the place");
+    expect(answer.text).toContain("took the place of none");
     await askTime({ in_days: 1, time: "09:30" });
     const request = { id: expect.any(String), note: "look again" };
     expect(times).toEqual([
