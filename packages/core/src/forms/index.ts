@@ -33,6 +33,11 @@ export {
   RUNTIME_KIND_VALUES,
   usdPerMtokSchema,
 } from "@werft-ai/contracts";
+export {
+  keptAddress,
+  PACKAGE_FILE_HOSTS,
+  readAddress,
+} from "@werft-ai/contracts/input-rules";
 
 export const inviteStep = z.object({
   email: trimmed(createInviteRequestSchema.shape.email),
