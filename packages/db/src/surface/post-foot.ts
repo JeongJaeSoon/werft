@@ -1,5 +1,5 @@
 import type { OwnWorkShown, SurfacePostFoot } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { talkWordsAnswered } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -268,28 +268,33 @@ export const nameableIn = async (
  * on again.
  */
 export async function markFeetDue(db: Database): Promise<number> {
-  const moved = sql`o.kind = 'reply' AND o.status = 'sent'
+  const drawn = sql`o.kind = 'reply' AND o.status = 'sent'
     AND o.slack_ts IS NOT NULL
-    AND coalesce(o.settle_state, 'settled') = 'settled'
+    AND coalesce(o.settle_state, 'settled') = 'settled'`;
+  const mayMove = (only: SQL) => sql`
+    SELECT o.id ${ofReply}
+    WHERE o.settle_rendered LIKE 'foot:wait:%' AND ${only}
+    UNION ALL
+    SELECT o.id ${ofReply}
+    WHERE o.settle_rendered LIKE 'foot:ask:%' AND o.id IN (
+      SELECT said.id FROM sessions goes
+      JOIN thread_personal_sessions p ON p.session_id = goes.id
+      JOIN mcp_account_asks a ON a.slack_channel_id = p.channel_id
+        AND a.slack_thread_ts = p.thread_ts
+        AND a.requester_user_id = p.requester_user_id
+      JOIN slack_outbox said ON said.session_id = a.session_id
+        AND said.sources_turn = a.turn_sequence
+      WHERE goes.status IN ('running', 'needs_input'))
+      AND ${only}`;
+  // Most passes find none: a short look spares them the large statement.
+  const any = await db.execute(sql`${mayMove(drawn)} LIMIT 1`);
+  if (rowsOf(any).length === 0) return 0;
+  const moved = sql`${drawn}
     AND o.settle_rendered IS DISTINCT FROM ${footMark(db)}`;
   return rowsOf(
     await db.execute(sql`
       UPDATE slack_outbox SET settle_state = 'due'
-      WHERE id IN (
-        SELECT o.id ${ofReply}
-        WHERE o.settle_rendered LIKE 'foot:wait:%' AND ${moved}
-        UNION ALL
-        SELECT o.id ${ofReply}
-        WHERE o.settle_rendered LIKE 'foot:ask:%' AND o.id IN (
-          SELECT said.id FROM sessions goes
-          JOIN thread_personal_sessions p ON p.session_id = goes.id
-          JOIN mcp_account_asks a ON a.slack_channel_id = p.channel_id
-            AND a.slack_thread_ts = p.thread_ts
-            AND a.requester_user_id = p.requester_user_id
-          JOIN slack_outbox said ON said.session_id = a.session_id
-            AND said.sources_turn = a.turn_sequence
-          WHERE goes.status IN ('running', 'needs_input'))
-          AND ${moved})
+      WHERE id IN (${mayMove(moved)})
       RETURNING id`),
   ).length;
 }
