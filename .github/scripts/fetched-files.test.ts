@@ -37,7 +37,12 @@ import {
   versionsToTry,
   WAIT_MS,
 } from "./fetched-files.ts";
-import { packagesIn, saidOf } from "./fetched-files-install.ts";
+import {
+  lookedFor,
+  packagesIn,
+  saidOf,
+  WORDS,
+} from "./fetched-files-install.ts";
 import {
   answer,
   atMostNotes,
@@ -1008,7 +1013,7 @@ case "$*" in
   "logs fetched-files-8-proxy") echo '${note(`${URL_}?unread`)}' ;;
   *" --name fetched-files-8 --network none "*) exit 1 ;;
   "logs fetched-files-9-proxy") echo '${note(`${URL_}?wordy`)}' ;;
-  *" --name fetched-files-9 --network none "*) head -c 4000001 /dev/zero | tr '\\0' x ;;
+  *" --name fetched-files-9 --network none "*) head -c 64000001 /dev/zero | tr '\\0' x ;;
 esac
 `,
     );
@@ -1092,7 +1097,7 @@ esac
     expect(own).toHaveLength(3);
     const [came, ran, words] = own;
     expect(came).toMatch(
-      / --volume fetched-files-6-packages:\/workspace .* --ignore-scripts .* lock good@1\.0\.0/,
+      / --volume fetched-files-6-packages:\/workspace .* --ignore-scripts --allow-git=none .* lock good@1\.0\.0/,
     );
     expect(ran).toMatch(
       / --volume fetched-files-6:\/workspace .* install good@1\.0\.0/,
@@ -1129,6 +1134,89 @@ describe("the maker's words on a file", () => {
     `SHA256 (engine.zip) = ${other}`,
   ])("are another hash: %s", (words) => {
     expect(said(words)).toBe("other");
+  });
+
+  test.each([
+    `{"engine.zip":{"sha256":"${other}"}}`,
+    `{\n  "engine.zip": {\n    "sha512": "${hashOf("another", "sha512")}"\n  }\n}`,
+    `[{"name":"engine.zip","integrity":"sha512-${Buffer.from(hashOf("another", "sha512"), "hex").toString("base64")}"}]`,
+    `[{"sha256":"${other}","url":"https://cdn.example.com/1/engine.zip"}]`,
+    `engine.zip:\n  ${other.toUpperCase()}`,
+  ])("are another hash in a table: %s", (words) => {
+    expect(said(words)).toBe("other");
+  });
+
+  test("are its hash in capital letters too", () => {
+    expect(said(`"engine.zip": "${sha256.toUpperCase()}"`)).toBe("same");
+  });
+
+  describe("in the packages", () => {
+    const files = ["engine-linux-x64.zip", "engine-small-linux-x64.zip"].map(
+      (name) => ({
+        url: `https://cdn.example.com/1/${name}`,
+        name,
+        sha256: hashOf(name),
+        sha512: hashOf(name, "sha512"),
+      }),
+    );
+    /** What a folder with these files in it says of the two. */
+    const read = async (texts: Record<string, string>, shut?: string) => {
+      const folder = await mkdtemp(join(tmpdir(), "fetched-files-words-"));
+      cleanups.push(() => rm(folder, { recursive: true, force: true }));
+      for (const [path, text] of Object.entries(texts)) {
+        await Bun.write(join(folder, path), text);
+      }
+      if (shut !== undefined) await chmod(join(folder, shut), 0);
+      const { exitCode, stdout } =
+        await $`bash -c ${WORDS} words ${lookedFor(files)} ${folder}`
+          .quiet()
+          .nothrow();
+      const words = stdout.toString();
+      return {
+        exitCode,
+        // The files beside them say they are right.
+        said: files.map((file) =>
+          saidOf(
+            file,
+            words,
+            new Map([[`${file.url}.sha256`, `${file.sha256}  ${file.name}`]]),
+          ),
+        ),
+      };
+    };
+    const shapes = ["sha256", "sha512"].flatMap((kind) =>
+      [0, 2].map((indent) => [kind, indent] as const),
+    );
+
+    test.each(shapes)(
+      "[보안] are found for each file of a table: %s, indented by %d",
+      async (kind, indent) => {
+        const table = (of: (name: string) => string) =>
+          `module.exports=${JSON.stringify(
+            Object.fromEntries(files.map(({ name }) => [name, of(name)])),
+            null,
+            indent,
+          )}`;
+        expect(
+          await read({
+            "a folder/sums.js": table((name) => hashOf(`not ${name}`, kind)),
+          }),
+        ).toEqual({ exitCode: 0, said: ["other", "other"] });
+        expect(
+          await read({ "sums.js": table((name) => hashOf(name, kind)) }),
+        ).toEqual({ exitCode: 0, said: ["same", "same"] });
+      },
+    );
+
+    test("[보안] fail when a file cannot be read, not when nothing is found", async () => {
+      expect(await read({ "index.js": "1" })).toEqual({
+        exitCode: 0,
+        said: ["same", "same"],
+      });
+      const sums = `${hashOf("x")}  engine-linux-x64.zip`;
+      const { exitCode } = await read({ a: sums, b: "1" }, "b");
+      expect(exitCode).not.toBe(0);
+    });
   });
 
   test("may come in a file beside it", () => {
