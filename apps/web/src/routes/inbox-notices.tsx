@@ -10,7 +10,6 @@ import {
   formatTableDateTime,
   KeyValueList,
   personInitials,
-  useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { type MouseEvent, useEffect } from "react";
@@ -360,16 +359,15 @@ export function NoticeBody({
 
 export function NoticeDetail({
   notice,
-  opened,
+  chosen,
 }: {
   readonly notice: SystemNoticeItem;
-  /** Opened over the list, where the panel is no column beside it. */
-  readonly opened: boolean;
+  /** The reader picked it; one the screen shows by itself stays unread. */
+  readonly chosen: boolean;
 }) {
-  const column = useDetailPanelColumn();
   const markRead = useReadNotice();
   const { id, open } = notice;
-  const unseen = !notice.read && (column || opened);
+  const unseen = !notice.read && chosen;
   useEffect(() => {
     if (unseen) markRead(id);
   }, [unseen, id, markRead]);

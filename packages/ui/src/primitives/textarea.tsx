@@ -17,7 +17,7 @@ export function Textarea({
       data-slot="textarea"
       className={cn(
         FIELD_CLASS,
-        "field-sizing-content flex max-h-64 min-h-16 w-full px-3 py-2 transition-[color,border-color] placeholder:text-subtle-foreground disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
+        "field-sizing-content flex max-h-64 min-h-16 w-full min-w-0 wrap-anywhere px-3 py-2 transition-[color,border-color] placeholder:text-subtle-foreground disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
         className,
       )}
       {...useFieldControl(props)}

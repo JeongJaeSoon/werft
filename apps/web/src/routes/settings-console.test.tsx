@@ -6,10 +6,14 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import type { SettingsConnection } from "@werft-ai/contracts";
+import {
+  SETTINGS_ENTRY_ID_PATTERN,
+  type SettingsConnection,
+} from "@werft-ai/contracts";
 import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { ENTRY_ID } from "./model-connections.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -149,6 +153,35 @@ describe("모델 연결", () => {
         value: "example-key",
       },
     ]);
+  });
+
+  test("an id the server would refuse is said at its field, and nothing is sent", async () => {
+    expect(ENTRY_ID.source).toBe(SETTINGS_ENTRY_ID_PATTERN);
+    const { api } = renderAt(CONNECTIONS_PAGE, {
+      ...routes(me(), null, { anthropic: "https://api.anthropic.com" }),
+      [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("openai")),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "연결 추가" }));
+    const dialog = await screen.findByRole("dialog");
+    const id = within(dialog).getByLabelText<HTMLInputElement>("id");
+    await user.type(id, "OpenAI");
+    await user.type(within(dialog).getByLabelText("키 값"), "example-key");
+    const make = within(dialog).getByRole("button", { name: "만들기" });
+    await user.click(make);
+    await waitFor(() => expect(id.getAttribute("aria-invalid")).toBe("true"));
+    const described = (id.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((one) => document.getElementById(one)?.textContent ?? "");
+    expect(described.join(" ")).toContain("id에 쓸 수 없는 글자가 있습니다.");
+    expect(document.activeElement === id).toBe(true);
+    expect(writes(api.calls)).toEqual([]);
+
+    await user.clear(id);
+    await user.type(id, "openai");
+    expect(id.getAttribute("aria-invalid")).toBeNull();
+    await user.click(make);
+    await screen.findByText("openai 연결을 만들었습니다.");
   });
 
   test("a kind with no default address says so at the field, and is not made without one", async () => {

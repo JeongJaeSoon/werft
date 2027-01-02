@@ -338,7 +338,7 @@ describe("공급자 콜백", () => {
         apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {
           reason_code: "flow_elsewhere",
         }),
-        `로그인을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소(${window.location.origin})에서 처음부터 다시 시작하세요.`,
+        `로그인이나 가입을 마치지 못했습니다 — 시작한 주소와 돌아온 주소가 다르거나, 시작한 뒤 시간이 너무 지났을 수 있습니다. 이 주소(${window.location.origin})에서 처음부터 다시 하세요. 초대를 받았다면 초대 링크를 다시 여세요.`,
       ],
       [
         apiError(401, "UNAUTHORIZED", "Sign-in was not accepted", false, {

@@ -1026,7 +1026,7 @@ describe("공급자 가입의 콜백", () => {
     );
   });
 
-  test("흐름이 돌아오지 않은 가입은 시작한 주소가 다르다고 말한다", async () => {
+  test("흐름이 돌아오지 않은 가입은 주소가 다르거나 시간이 지났을 수 있다고 말한다", async () => {
     sessionStorage.setItem("ap.inviteFlow", "s1");
     renderAt(`${CALLBACK}?code=c1&state=s1`, {
       "POST /v1/auth/oidc/callback": () =>
@@ -1035,7 +1035,7 @@ describe("공급자 가입의 콜백", () => {
         }),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      `가입을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소(${window.location.origin})에서 받은 초대 링크를 다시 열어 처음부터 시도하세요.`,
+      `로그인이나 가입을 마치지 못했습니다 — 시작한 주소와 돌아온 주소가 다르거나, 시작한 뒤 시간이 너무 지났을 수 있습니다. 이 주소(${window.location.origin})에서 처음부터 다시 하세요. 초대를 받았다면 초대 링크를 다시 여세요.`,
     );
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
       "초대 수락",

@@ -260,11 +260,29 @@ describe("the notices tab", () => {
     ).toBe(notice.open?.path as string);
   });
 
-  test("a row nobody opened stays unread", async () => {
-    const { api } = open([item("api_key_revoked", "named")]);
-    await screen.findByText("오늘");
-    expect(marked(api)).toHaveLength(0);
-  });
+  test.each(["pressed", "picked with the keyboard"])(
+    "the first, shown beside the list by itself, stays unread until it is %s",
+    async (how) => {
+      const user = await setupUser();
+      const notice = item("api_key_revoked", "named");
+      const { api } = open([notice]);
+      // All of it is on the screen already.
+      await screen.findByText(notice.note as string);
+      expect(marked(api)).toHaveLength(0);
+      const row = screen.getByRole("link", { name: notice.short });
+      if (how === "pressed") await user.click(row);
+      else {
+        row.focus();
+        expect(marked(api)).toHaveLength(0);
+        await user.keyboard("{Enter}");
+      }
+      await waitFor(() =>
+        expect(marked(api).map(({ body }) => body)).toEqual([
+          { ids: [notice.id] },
+        ]),
+      );
+    },
+  );
 });
 
 describe("the number of what waits", () => {

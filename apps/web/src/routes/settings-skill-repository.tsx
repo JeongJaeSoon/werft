@@ -698,7 +698,14 @@ function Repository({
             said &&
             !outgrown(generation, said.upTo) &&
             (removed ? said.removal || said.failedRemoval : !said.removal)
-              ? said.outcome
+              ? said.refused && !removed && said.outcome.kind === "error"
+                ? // Registered again since: what became of the request, not
+                  // what the page shows now.
+                  {
+                    kind: "error",
+                    text: t("skills.repos.refused.repository_was_removed"),
+                  }
+                : said.outcome
               : null
           }
           also={removed && said?.removal ? (said.also ?? null) : null}

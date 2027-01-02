@@ -10,7 +10,6 @@ const {
   DetailPanel,
   DetailPanelRoot,
   DetailPanelTrigger,
-  useDetailPanelColumn,
   usePanelPage,
 } = await import("./detail-panel.tsx");
 
@@ -476,24 +475,6 @@ describe("DetailPanel beside a list", () => {
     expect(changes).toEqual([false]);
     expect(view.container.querySelector("aside")?.textContent).toBe("내용");
   });
-});
-
-test("useDetailPanelColumn은 틀이 재어져 옆 칸이 보일 때만 참이다", () => {
-  function Mark() {
-    return <p>{useDetailPanelColumn() ? "칸" : "칸 없음"}</p>;
-  }
-  const view = render(
-    <DetailPanelRoot>
-      <DetailLayout reading>
-        <Mark />
-      </DetailLayout>
-    </DetailPanelRoot>,
-  );
-  expect(view.queryByText("칸 없음")).not.toBeNull();
-  resizeFrames(1200);
-  expect(view.queryByText("칸")).not.toBeNull();
-  resizeFrames(900);
-  expect(view.queryByText("칸 없음")).not.toBeNull();
 });
 
 test("DetailPanelRoot 없이 쓰면 바로 알린다", () => {

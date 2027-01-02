@@ -205,18 +205,6 @@ export function DetailPanelRoot({
 }
 
 /**
- * Whether the panel shows as a column, for a part under the root that marks
- * what the column holds: false until the layout is measured.
- */
-export function useDetailPanelColumn(): boolean {
-  const root = useContext(RootContext);
-  if (!root) {
-    throw new Error("useDetailPanelColumn needs a DetailPanelRoot around it");
-  }
-  return root.column === true;
-}
-
-/**
  * The one button that opens a conversation's panel as a sheet; hidden from
  * 1024px, where the panel is always open. A list has none: its rows open it.
  * It names no popup: on a tablet it toggles a region, not a dialog, and its

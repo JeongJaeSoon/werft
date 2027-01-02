@@ -533,6 +533,7 @@ function Inbox() {
     );
 
   const pick = (id: string) => {
+    setFollowed(undefined);
     setPickedId(id);
     opened.show(id);
   };
@@ -910,7 +911,7 @@ function Inbox() {
                     <NoticeDetail
                       key={picked.id}
                       notice={picked.notice}
-                      opened={opened.open && picked.id === opened.id}
+                      chosen={picked.id === pickedId && picked.id !== followed}
                     />
                   ) : picked.request ? (
                     <>

@@ -25,7 +25,7 @@ export const authKo = {
   "login.provider.askOwner":
     "이 계정으로 로그인하지 못했습니다 — 워크스페이스 오너에게 물어보세요.",
   "login.provider.elsewhere":
-    "로그인을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소({origin})에서 처음부터 다시 시작하세요.",
+    "로그인이나 가입을 마치지 못했습니다 — 시작한 주소와 돌아온 주소가 다르거나, 시작한 뒤 시간이 너무 지났을 수 있습니다. 이 주소({origin})에서 처음부터 다시 하세요. 초대를 받았다면 초대 링크를 다시 여세요.",
   "login.provider.forbidden":
     "이 계정으로는 로그인할 수 없습니다 — 워크스페이스가 허용한 도메인의 계정을 쓰세요.",
   "login.provider.cancelled": "로그인을 마치지 못했습니다 — 다시 시도하세요.",
@@ -109,8 +109,6 @@ export const authKo = {
     "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 이 계정을 연결하세요.",
   "invite.provider.cancelled":
     "가입을 마치지 못했습니다 — 받은 초대 링크를 다시 열어 시도하세요.",
-  "invite.provider.elsewhere":
-    "가입을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소({origin})에서 받은 초대 링크를 다시 열어 처음부터 시도하세요.",
   "invite.provider.forbidden":
     "이 계정으로는 가입할 수 없습니다 — 워크스페이스가 허용한 도메인의 계정을 쓰세요.",
   "invite.provider.unavailable":
@@ -147,7 +145,7 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.provider.askOwner":
     "Could not log in with this account — ask an owner of the workspace.",
   "login.provider.elsewhere":
-    "The login started at a different address than the one it came back to — start over at this address ({origin}).",
+    "Logging in or joining was not completed — it may have started at another address than the one it came back to, or too long ago. Start over at this address ({origin}). If you were invited, open your invite link again.",
   "login.provider.forbidden":
     "This account cannot log in here — use an account from a domain this workspace allows.",
   "login.provider.cancelled": "The login was not completed — try again.",
@@ -235,8 +233,6 @@ export const authEn: Record<keyof typeof authKo, string> = {
     "Could not join — open your invite link again and start over. If it keeps failing, the invite may have been revoked or expired, so ask whoever invited you. If you already use Werft, log in the way you do now and connect this account in {menu.account} > {menu.loginMethods}.",
   "invite.provider.cancelled":
     "Joining was not completed — open your invite link again to retry.",
-  "invite.provider.elsewhere":
-    "Joining started at a different address than the one it came back to — open your invite link again at this address ({origin}) and start over.",
   "invite.provider.forbidden":
     "This account cannot join here — use an account from a domain this workspace allows.",
   "invite.provider.unavailable":
@@ -273,7 +269,7 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.provider.askOwner":
     "このアカウントでログインできませんでした。ワークスペースのオーナーにお問い合わせください。",
   "login.provider.elsewhere":
-    "ログインを始めたアドレスと戻ってきたアドレスが異なります。このアドレス（{origin}）で最初からやり直してください。",
+    "ログインまたは参加が完了しませんでした。始めたアドレスと戻ってきたアドレスが異なるか、始めてから時間がたちすぎた可能性があります。このアドレス（{origin}）で最初からやり直してください。招待された方は、招待リンクをもう一度開いてください。",
   "login.provider.forbidden":
     "このアカウントではログインできません。ワークスペースで許可されたドメインのアカウントを使ってください。",
   "login.provider.cancelled":
@@ -361,8 +357,6 @@ export const authJa: Record<keyof typeof authKo, string> = {
     "参加できませんでした。受け取った招待リンクをもう一度開いて、最初からお試しください。解決しない場合は、招待が取り消されたか期限切れの可能性があるため、招待した人にお問い合わせください。すでに Werft をお使いの場合は、今お使いの方法でログインし、{menu.account} > {menu.loginMethods}でこのアカウントを連携してください。",
   "invite.provider.cancelled":
     "参加が完了しませんでした。受け取った招待リンクをもう一度開いてお試しください。",
-  "invite.provider.elsewhere":
-    "参加を始めたアドレスと戻ってきたアドレスが異なります。このアドレス（{origin}）で受け取った招待リンクをもう一度開き、最初からやり直してください。",
   "invite.provider.forbidden":
     "このアカウントでは参加できません。ワークスペースで許可されたドメインのアカウントを使ってください。",
   "invite.provider.unavailable":

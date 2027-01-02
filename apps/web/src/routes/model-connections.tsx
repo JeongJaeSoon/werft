@@ -22,6 +22,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -963,6 +964,9 @@ export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
 
 const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 
+/** What the server takes for an id (SETTINGS_ENTRY_ID_PATTERN). */
+export const ENTRY_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
 /**
  * What a new connection sends. No billing: the server judges each model's
  * charge, and an owner changes it per model afterwards.
@@ -1011,6 +1015,8 @@ export function AddConnection({
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<NewConnection | null>(null);
   const sent = useRef<NewConnection | null>(null);
+  const idField = useRef<HTMLInputElement>(null);
+  const [idWrong, setIdWrong] = useState(false);
   const create = useSettingsWrite(
     "connection",
     (client, body: NewConnection) => {
@@ -1052,6 +1058,7 @@ export function AddConnection({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
+        setIdWrong(false);
         if (!next) {
           setKind(initialKind);
           setEdited(null);
@@ -1070,8 +1077,14 @@ export function AddConnection({
         // server's to fill, so its billing check still runs.
         const named = (edited ?? "").trim();
         if (named === "" && fallback === undefined) return;
+        const id = String(form.get("id")).trim();
+        if (!ENTRY_ID.test(id)) {
+          setIdWrong(true);
+          idField.current?.focus();
+          return;
+        }
         create.mutate({
-          id: String(form.get("id")).trim(),
+          id,
           kind,
           // Left empty, the server fills the kind's default.
           ...(named === "" ? {} : { endpoint: named }),
@@ -1091,8 +1104,11 @@ export function AddConnection({
           maxLength={64}
           autoComplete="off"
           spellCheck={false}
+          ref={idField}
+          onChange={() => setIdWrong(false)}
         />
         <FieldDescription>{t("settings.idHint")}</FieldDescription>
+        <FieldError>{idWrong && t("settings.idWrong")}</FieldError>
       </Field>
       {decision ? (
         <DecisionModelField />

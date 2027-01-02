@@ -119,7 +119,6 @@ export {
   DetailPanelRoot,
   type DetailPanelRootProps,
   DetailPanelTrigger,
-  useDetailPanelColumn,
   usePanelPage,
 } from "./detail-panel.tsx";
 export {
