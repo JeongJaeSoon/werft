@@ -209,6 +209,49 @@ describe("[보안] an agent's secrets", () => {
     expect(dialog.textContent).not.toContain(filesToo);
   });
 
+  const REGISTRY = "npm.pkg.github.com";
+  const DOWNLOADS = "pkg-npm.githubusercontent.com";
+  const block = (host: string) => ({
+    ...destination(host),
+    kind: "block",
+    network: null,
+  });
+  const said = {
+    opens: "패키지를 내려받는 주소도 함께 열립니다.",
+    blocked: "아직 막힌 주소입니다.",
+    separately: `패키지를 내려받는 주소는 함께 열리지 않습니다. 오너가 따로 허용해야 합니다: ${DOWNLOADS}`,
+  };
+  test.each([
+    ["only the registry allowed", [destination(REGISTRY)], ["separately"]],
+    ["a wildcard", [destination("*.pkg.github.com")], ["separately"]],
+    ["nothing allowed", [], ["blocked"]],
+    ["the registry blocked", [block(REGISTRY)], ["blocked"]],
+    ["both allowed", [destination(REGISTRY), destination(DOWNLOADS)], []],
+    [
+      "the downloads blocked",
+      [destination(REGISTRY), destination(DOWNLOADS), block(DOWNLOADS)],
+      ["separately"],
+    ],
+  ])(
+    "an agent manager's secret for a package registry, with %s, says just what is still shut",
+    async (_, items, expected) => {
+      open([], { [`GET ${ALLOWED}`]: () => json(200, { items }) });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "비밀 값 추가" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "비밀 값 추가",
+      });
+      await user.type(within(dialog).getByLabelText("보낼 주소"), REGISTRY);
+      const shown = () =>
+        Object.entries(said).flatMap(([key, text]) =>
+          dialog.textContent?.includes(text) ? [key] : [],
+        );
+      await waitFor(() => expect(shown()).toEqual(expected));
+    },
+  );
+
   test("a workspace secret with no value opens nothing for the agent's own of that name", async () => {
     open([
       listed("REPORT_API_KEY", "report.example.com", {

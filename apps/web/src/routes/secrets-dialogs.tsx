@@ -459,6 +459,15 @@ function AddSecret({
     !blocked &&
     (opens ||
       (overridden !== undefined && packageFilesOf(overridden).includes(files)));
+  // The registry takes the value, and where it sends a download on to is shut.
+  const filesAt = files !== undefined && { host: files, port: 443 };
+  const filesShut =
+    filesAt &&
+    addresses !== undefined &&
+    !staysBlocked &&
+    !filesToo &&
+    (blockedOver({ agent_id: owner?.id ?? null, ...filesAt }, addresses) ||
+      !addresses.some((row) => covers(row, filesAt)));
   // Nothing wrong can be folded away, where nobody would find it.
   const wrong = header && (headerName.trim() === "" || "header" in problems);
   return (
@@ -561,6 +570,11 @@ function AddSecret({
           {staysBlocked ? (
             <FieldDescription role="status">
               {t("secrets.form.staysBlocked")}
+            </FieldDescription>
+          ) : null}
+          {filesShut ? (
+            <FieldDescription role="status">
+              {t("secrets.form.packageFilesShut", { address: filesAt.host })}
             </FieldDescription>
           ) : null}
           <FieldError>{problems.address && t(problems.address)}</FieldError>

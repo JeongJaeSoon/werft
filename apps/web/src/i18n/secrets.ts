@@ -71,6 +71,8 @@ export const secretsKo = {
   "secrets.form.addressHint": "이 주소로 보낼 때만 진짜 값을 붙입니다.",
   "secrets.form.packageFiles":
     "패키지를 내려받는 주소도 함께 열립니다. 그 주소로는 값을 보내지 않습니다.",
+  "secrets.form.packageFilesShut":
+    "패키지를 내려받는 주소는 함께 열리지 않습니다. 오너가 따로 허용해야 합니다: {address}",
   "secrets.form.placement": "넣는 위치",
   "secrets.form.bearer": "Bearer 인증",
   "secrets.form.basic": "Basic 인증의 비밀번호",
@@ -257,6 +259,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "The real value is attached only on requests to this address.",
   "secrets.form.packageFiles":
     "The address packages are downloaded from opens too. The value is not sent there.",
+  "secrets.form.packageFilesShut":
+    "The address packages are downloaded from does not open with it. An owner must allow it separately: {address}",
   "secrets.form.placement": "Placement",
   "secrets.form.bearer": "Bearer authentication",
   "secrets.form.basic": "Password of Basic authentication",
@@ -442,6 +446,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この送信先へのリクエストにだけ本物の値が付きます。",
   "secrets.form.packageFiles":
     "パッケージをダウンロードする接続先も一緒に開きます。そこには値を送りません。",
+  "secrets.form.packageFilesShut":
+    "パッケージをダウンロードする接続先は一緒に開きません。オーナーが別に許可する必要があります: {address}",
   "secrets.form.placement": "挿入位置",
   "secrets.form.bearer": "Bearer 認証",
   "secrets.form.basic": "Basic 認証のパスワード",
