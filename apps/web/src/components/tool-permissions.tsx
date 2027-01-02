@@ -387,7 +387,7 @@ export function ToolPermissions({
             {/* Padded as the rows are, so the choices make one column. */}
             <div
               data-kind="tool-group"
-              className="flex min-h-6 flex-wrap items-center justify-between gap-x-3 pr-4 md:flex-nowrap [&>div]:-my-1"
+              className="@container flex min-h-6 flex-wrap items-center justify-between gap-x-3 pr-4 md:flex-nowrap [&>div]:-my-1"
             >
               <h3 className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 font-medium text-control leading-5">
                 {title} {mine.length}
@@ -408,7 +408,7 @@ export function ToolPermissions({
                   <span
                     aria-hidden="true"
                     // On the narrowest phones the line has no room for it.
-                    className="text-description text-muted-foreground leading-5 max-[389px]:hidden"
+                    className="text-description text-muted-foreground leading-5 @max-xs:hidden"
                   >
                     {t("toolPermission.all")}
                   </span>
