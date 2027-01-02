@@ -264,6 +264,7 @@ const EMERGENCY_STOPPED = error(
   "FORBIDDEN",
   "An owner emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
   403,
+  { reason_code: "emergency_stopped" },
 );
 const agentDeleted = (method: Method): Row => [
   method,

@@ -455,6 +455,14 @@ describe("offering the card", () => {
     expect(await cards()).toEqual([]);
   });
 
+  test.each([
+    ["never.example.com", "not_denied"],
+    ["*.example.com", "not_allowable"],
+  ])("pressed for %s, asks nothing and is told %s", async (host, told) => {
+    expect(await press("owner", host)).toBe(told as never);
+    expect(await requests()).toEqual([]);
+  });
+
   test("[보안] once the turn is over there is none", async () => {
     const call = await asked("owner");
     await refuse(call);

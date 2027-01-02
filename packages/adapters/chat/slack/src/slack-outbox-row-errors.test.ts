@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES, slackLineText } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxLost,
@@ -8,7 +8,6 @@ import type {
 } from "@werft-ai/platform";
 import type { RowDelivery } from "./outbox-delivery.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { SLACK_OUTBOX_MESSAGES } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 // A row working on which throws is ended on its own: what a pass does with it
@@ -192,7 +191,8 @@ describe("a row working on which throws", () => {
       const session = { kind: "reply", sessionId: "session-1" } as const;
       const reply = await givenUp(session);
       expect(reply.enqueued).toEqual(["uncertain:a"]);
-      expect(reply.told).toEqual([SLACK_OUTBOX_MESSAGES.en.uncertain]);
+      // It never left for Slack, so nothing of it is in doubt.
+      expect(reply.told).toEqual([slackLineText("en", "answer.notSent", {})]);
     });
 
     test("tells nothing of an answer nobody waits for, or of a notice", async () => {

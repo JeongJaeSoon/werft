@@ -77,9 +77,15 @@ function changerFor(
     bindings: schema.createPostgresSurfaceBindingStore(db),
     consoleOrigin: "https://console.example",
   });
-  const change = (slackUserId: string) =>
+  const change = (
+    slackUserId: string,
+    press: Parameters<typeof changer.change>[0]["press"] = {
+      kind: "mention_only",
+      proposalId: stage.proposalId,
+    },
+  ) =>
     changer.change({
-      press: { kind: "mention_only", proposalId: stage.proposalId },
+      press,
       agentId: stage.agentId,
       workspaceId: stage.workspaceId,
       slackAppId: randomUUID(),
@@ -128,6 +134,43 @@ describe("the mention-only button through its changer", () => {
       message: "listenAlready",
     });
     expect(await outboxLines(stage)).toBe(1);
+  });
+
+  test.each([
+    ["a channel no longer connected", "channelUnbound"],
+    ["an agent deleted since", "pressOver"],
+    ["an [Undo] whose change is no longer the last", "listenUndoElsewhere"],
+    ["a proposal that is not there", "listenUnavailable"],
+  ] as const)("%s is told as %s", async (what, message) => {
+    const stage = await proposalPressStage(db);
+    const { userId, slackUserId } = await stage.member();
+    await client.query(
+      "UPDATE memberships SET role = 'owner' WHERE user_id = $1",
+      [userId],
+    );
+    const of = (set: string) =>
+      client.query<{ id: string }>(`${set} RETURNING id`, [stage.agentId]);
+    let press: Parameters<ReturnType<typeof changerFor>["change"]>[1];
+    if (message === "channelUnbound") {
+      await of(
+        "UPDATE surface_bindings SET revoked_at = now(), status = 'revoked' WHERE agent_id = $1",
+      );
+    } else if (message === "pressOver") {
+      await of(
+        `UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = '${userId}' WHERE id = $1`,
+      );
+    } else if (message === "listenUndoElsewhere") {
+      const { rows } = await of(
+        "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      );
+      press = { kind: "undo", bindingId: rows[0]?.id ?? what };
+    } else {
+      press = { kind: "mention_only", proposalId: randomUUID() };
+    }
+    expect(await changerFor(stage).change(slackUserId, press)).toEqual({
+      kind: "told",
+      message,
+    });
   });
 
   test("a linked member without the right to manage the agent is refused and nothing changes", async () => {

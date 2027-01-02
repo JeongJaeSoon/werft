@@ -779,14 +779,13 @@ export async function enqueueSlackTurnAnswers(deps: {
     // After a turn of unknown outcome with no save point before it, the
     // thread's next message starts over.
     const startFresh = !ownershipLost && turn.startFreshOffered === true;
+    // Said before that: a message that starts over meets the same refusal.
     const refusal =
-      turn.state === "completed" || ownershipLost || startFresh
-        ? null
-        : turn.budgetRefusal;
+      turn.state === "completed" || ownershipLost ? null : turn.budgetRefusal;
     // One of the session's own limits: the owner's Session rules lift it,
     // not waiting, so it is told in place of "try again".
     const sessionLimit =
-      turn.state === "completed" || ownershipLost || startFresh
+      turn.state === "completed" || ownershipLost
         ? null
         : (turn.sessionLimit ?? null);
     const refused =
@@ -848,16 +847,16 @@ export async function enqueueSlackTurnAnswers(deps: {
             }
         : card !== null
           ? { tells: card.tells, text: card.text }
-          : startFresh
-            ? notice("startFresh")
-            : refused !== null
-              ? refused
-              : sessionLimit !== null
-                ? notice(
-                    sessionLimit === "spend"
-                      ? "sessionLimitSpend"
-                      : "sessionLimitUnknownPrice",
-                  )
+          : refused !== null
+            ? refused
+            : sessionLimit !== null
+              ? notice(
+                  sessionLimit === "spend"
+                    ? "sessionLimitSpend"
+                    : "sessionLimitUnknownPrice",
+                )
+              : startFresh
+                ? notice("startFresh")
                 : turn.terminalReason === TURN_STALLED_REASON
                   ? notice("turnStalled")
                   : notice("failed");

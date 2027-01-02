@@ -9,6 +9,7 @@ import {
   type SlackBlockActionsPayload,
   type SlackHandoffValue,
   slackHandoffValueSchema,
+  slackLineText,
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -291,7 +292,10 @@ export type HandoffPress = PressApp & {
 
 /** The line as whoever pressed may read it; null when it is not that place's. */
 export type HandoffViewer = {
-  view(press: HandoffPress): Promise<HandoffLine | "unlinked" | null>;
+  /** `not_here`: there is no such line, or none this presser may see. */
+  view(
+    press: HandoffPress,
+  ): Promise<HandoffLine | "unlinked" | "not_here" | null>;
 };
 
 /**
@@ -362,6 +366,9 @@ export function createHandoffPress(
             label: SLACK_NOTICE_MESSAGES[locale].connect,
             url: deps.connectUrl,
           });
+        } else if (line === "not_here") {
+          result = line;
+          view = only(slackLineText(locale, "handoff.notHere", {}));
         } else if (line) {
           result = "shown";
           view = slackHandoffWindow({

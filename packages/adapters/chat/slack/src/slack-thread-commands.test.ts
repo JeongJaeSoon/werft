@@ -489,7 +489,7 @@ describe("`!restart`", () => {
     expect(early.seen.alone).toEqual([]);
     const last = asked(down, { attempts: SLACK_INBOUND_MAX_ATTEMPTS });
     await expect(last.done).rejects.toBe(down);
-    expect(last.seen.alone).toEqual([{ message: "stopGaveUp" }]);
+    expect(last.seen.alone).toEqual([{ message: "restartGaveUp" }]);
   });
 
   test("a refusal waiting cannot clear is told at once and not tried again", async () => {
@@ -497,7 +497,7 @@ describe("`!restart`", () => {
       new SessionServiceError("IDEMPOTENCY_CONFLICT", "no"),
     );
     expect(await done).toBe(true);
-    expect(seen.alone).toEqual([{ message: "stopFailed" }]);
+    expect(seen.alone).toEqual([{ message: "restartFailed" }]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  RoutinePassDeps,
   RoutineRecord,
   RoutineRunPlace,
   RoutineRunRecord,
@@ -155,16 +156,59 @@ describe("a routine's pause line", () => {
       } as RoutineRecord;
       const run = pausedRun(routine, null);
       await lineUp(routine, run, "ja");
-      await createPostgresRoutineRunLines(
-        db,
-        createPostgresSlackOutboxStore(db),
-      ).serverDown({ routine, run });
+      // Nothing of anyone's, so who is in the channel is not asked.
+      await whyNot("present", { routine, run }, "server_down");
       expect(await posts()).toEqual([
         {
           dedupe_key: `routine-run:${run.id}`,
           over: `予定の時刻から10分以内に開始できず、今回の実行をスキップしました。${next}`,
         },
       ]);
+    },
+  );
+
+  const whyNot = (
+    guests: "absent" | "present" | "unknown",
+    ...said: Parameters<RoutinePassDeps["whyNot"]>
+  ) =>
+    createPostgresRoutineRunLines(db, createPostgresSlackOutboxStore(db), {
+      guestsIn: async () => guests,
+    }).whyNot(...said);
+
+  test.each([
+    ["ko", "이 회차는 실패했습니다. 에이전트에 관리자가 없었습니다."],
+    ["en", "This run failed. The agent had no manager."],
+    ["ja", "この回は失敗しました。エージェントに管理者がいませんでした。"],
+  ] as const)(
+    "[보안] a run that failed says the run list's reason on its first line in %s where everyone in the channel is known to be of the workspace, and nowhere else",
+    async (locale, said) => {
+      const routine = await routineMadeBy(null);
+      const run = pausedRun(routine, null);
+      await lineUp(routine, run, locale);
+      for (const [guests, over] of [
+        ["present", null],
+        ["unknown", null],
+        ["absent", said],
+      ] as const) {
+        await whyNot(guests, { routine, run }, "no_agent_admin");
+        expect((await posts())[0]?.over).toBe(over);
+      }
+    },
+  );
+
+  test.each([
+    "budget_refused",
+    "budget_zero",
+    "provider_refused",
+    "failed",
+  ] as const)(
+    "[보안] a run's first line never gives %s as its reason",
+    async (reason) => {
+      const routine = await routineMadeBy(null);
+      const run = pausedRun(routine, null);
+      await lineUp(routine, run, "en");
+      await whyNot("absent", { routine, run }, reason);
+      expect((await posts())[0]?.over).toBeNull();
     },
   );
 
@@ -264,35 +308,6 @@ describe("a routine's pause line", () => {
       const again = await refuse(routine);
       await refuse(other);
       expect(await keys()).toEqual([routineBudgetShortKey(first.id), again]);
-    });
-
-    test("a run whose first line is up says it there alone, and the agent's other routines there stay silent after it", async () => {
-      const routine = await routineMadeBy(null);
-      const run = await claimed(routine, "budget_refused");
-      await lineUp(routine, run, "ko");
-      await say(routine, run);
-      await refuse(await routineOf({ name: "friday report" }));
-      expect(await posts()).toEqual([
-        {
-          dedupe_key: `routine-run:${run.id}`,
-          over: budgetMissedSaid("ko", {
-            work: "routine",
-            name: routine.name,
-            why: "spent",
-          }).text,
-        },
-      ]);
-    });
-
-    test("[보안] a first line another organization may read says nothing of a budget", async () => {
-      await client.query("UPDATE surface_bindings SET external_shared = true");
-      const routine = await routineMadeBy(null);
-      const run = await claimed(routine, "budget_refused");
-      await lineUp(routine, run, "en");
-      await say(routine, run);
-      const [line] = await posts();
-      expect(line?.over).toStartWith("The routine");
-      expect(line?.over).not.toMatch(/budget/i);
     });
 
     test("another channel, and a thread a routine was made in, are told on their own", async () => {
@@ -521,12 +536,12 @@ describe("a routine's pause line", () => {
       const run = pausedRun(routine);
       const open = { routine, run, createdByName: "Kim" };
       await createPostgresRoutineRunNotices(db, outbox)(open, place);
-      await createPostgresRoutineRunLines(db, outbox).codeChannelHeld(
-        open,
-        place,
-        "1792800000.000100",
-        { sessionId: randomUUID(), again: false },
-      );
+      await createPostgresRoutineRunLines(db, outbox, {
+        guestsIn: async () => "absent",
+      }).codeChannelHeld(open, place, "1792800000.000100", {
+        sessionId: randomUUID(),
+        again: false,
+      });
       await createPostgresRoutinePausedLines(db, outbox)(routine, run);
       await createPostgresRoutineBudgetLines(db, outbox)(routine, run);
       // Asked for in words, and stopped by a person.

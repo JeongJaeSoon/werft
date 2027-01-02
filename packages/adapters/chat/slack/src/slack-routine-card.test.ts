@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   ROUTINE_CARD_ACT_VALUES,
   type RoutineLocalTime,
+  routineRunReason,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackBlockActionsPayload,
@@ -225,6 +226,17 @@ describe("a press of its button", () => {
     ["running", ko.routineCardRunning, 0],
     ["time_past", ko.routineCardTimePast, 0],
     ["unlinked", ko.routineCardUnlinked, 0],
+    ["gone", ko.pressOver, 0],
+    [
+      { notOpened: "place_unreachable" },
+      `회차를 열지 않았습니다: ${routineRunReason("ko", "place_unreachable")}.`,
+      0,
+    ],
+    [
+      { notOpened: "budget_zero", budget: { message: "agentUnavailable" } },
+      ko.agentUnavailable,
+      0,
+    ],
     [new Error("gone"), ko.routineCardUnavailable, 0],
   ] as const)(
     "that did nothing, or has more to say (%s), tells who pressed",

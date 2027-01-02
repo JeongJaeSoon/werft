@@ -72,9 +72,8 @@ export function slackHandoffViewer(deps: {
         },
         viewer,
       );
-      return line !== null && viewer.userId === null
-        ? handoffLineOutside(line)
-        : line;
+      if (line === null) return "not_here";
+      return viewer.userId === null ? handoffLineOutside(line) : line;
     },
   };
 }

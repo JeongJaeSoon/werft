@@ -435,10 +435,14 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   /**
-   * Has the run's first line say, once the run is over, that it did not go
-   * while the server was down.
+   * Has the run's first line say, once the run is over, why it did not go, as
+   * far as all who read it may know. Called before the run is ended, so that
+   * the line is not drawn without it.
    */
-  serverDown(open: Pick<OpenRoutineRun, "routine" | "run">): Promise<void>;
+  whyNot(
+    open: Pick<OpenRoutineRun, "routine" | "run">,
+    why: RoutineRunReason | "stopped",
+  ): Promise<void>;
   codeChannels: CodeChannelJudge;
   /**
    * One line in the run's thread at `ts`, written once: what it was to do did
@@ -464,11 +468,9 @@ export type RoutinePassDeps = {
     cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
   /**
-   * Says of a run that the agent's budget did not take it: on its first line,
-   * before the run is ended, or for one with none up in one line where the
-   * routine's runs go; for routines that run again, that is one for all of them
-   * there until one finds room in the budget. Nothing when a session's own
-   * limit ended it.
+   * One line where the routine's runs go, of a run the agent's budget did not
+   * take: for routines that run again, one for all of them there until one
+   * finds room in the budget. Nothing when a session's own limit ended it.
    */
   budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
@@ -607,9 +609,8 @@ export async function runRoutinePass(
   const tellBudgetShort = async (
     routine: RoutineRecord,
     run: RoutineRunRecord,
-    reason: RoutineRunReason | null = run.reason,
   ) => {
-    if (reason !== "budget_refused" && reason !== "budget_zero") return;
+    if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
     try {
       await deps.budgetShort(routine, run);
     } catch (error) {
@@ -644,7 +645,6 @@ export async function runRoutinePass(
     /** Of a run that may have failed for the agent's budget. */
     routine?: RoutineRecord,
   ) => {
-    if (routine !== undefined) await tellBudgetShort(routine, run, reason);
     const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
@@ -653,6 +653,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    if (routine !== undefined) await tellBudgetShort(routine, finished.run);
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -937,11 +938,15 @@ export async function runRoutinePass(
     };
     const failOpen = async (why: string, reason?: RoutineSkipReason) => {
       await leaveLine();
+      if (reason !== undefined) await deps.whyNot(open, reason);
       return fail(run, why, reason, routine);
     };
     // Stopped or deleted since the run opened. A person may start a paused
     // one's run, so there only deleting it stops the run.
     if (routine.state !== "on" && !(run.manual && routine.state === "paused")) {
+      if (routine.state === "deleted" || routine.pausedReason === "person") {
+        await deps.whyNot(open, "stopped");
+      }
       return failOpen(`routine_${routine.state}`);
     }
     const read = await deps.placeOf(routine);
@@ -1015,7 +1020,7 @@ export async function runRoutinePass(
     };
     // Not the routine's doing: its line says so, and no miss is counted.
     const skipAsDown = async () => {
-      await deps.serverDown(open);
+      await deps.whyNot(open, "server_down");
       await skip(run, "server_down");
     };
     let next = routineRunNext(
@@ -1297,18 +1302,18 @@ export async function runRoutinePass(
             continue;
           }
         }
-        const reason =
-          end === "ended"
-            ? undefined
-            : (await deps.store.runBudgetRefused(run))
-              ? "budget_refused"
-              : "failed";
-        await tellBudgetShort(open.routine, run, reason);
         const finished =
-          reason === undefined
+          end === "ended"
             ? await deps.store.finishRun(run.id, "ended")
-            : await deps.store.finishRun(run.id, "failed", reason);
+            : await deps.store.finishRun(
+                run.id,
+                "failed",
+                (await deps.store.runBudgetRefused(run))
+                  ? "budget_refused"
+                  : "failed",
+              );
         result[end] += 1;
+        await tellBudgetShort(open.routine, finished.run);
         await paused(finished.stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.

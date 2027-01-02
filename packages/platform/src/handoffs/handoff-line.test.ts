@@ -117,7 +117,7 @@ describe("the line as it stays in Slack till its next edit", () => {
       "South asked a question about the work · 3 messages",
     );
     expect(title(work("North", "handed"), work("South", "done", 2))).toBe(
-      "Work handed to North · 3 messages",
+      "I handed work to North · 3 messages",
     );
   });
 });
@@ -151,7 +151,7 @@ describe("the first words of a line", () => {
 
   test("say first what needs a person", () => {
     expect(title(work("North", "receiver"), work("South", "approval"))).toBe(
-      "Work handed to South waits for a person · 2 messages",
+      "The work handed to South waits for a person · 2 messages",
     );
     expect(title(work("North", "receiver"), work("South", "asker"))).toBe(
       "Waiting for Kim · 2 messages",
@@ -166,9 +166,9 @@ describe("the first words of a line", () => {
 
   test.each<[HandoffLineStanding, HandoffLineStanding, string]>([
     ["done", "done", "2 agents finished the work"],
-    ["failed", "done", "Work handed to 2 agents is over · 1 not done"],
-    ["stopped", "done", "Work handed to 2 agents is over · 1 not done"],
-    ["stopped", "failed", "2 agents could not do the work"],
+    ["failed", "done", "The work handed to 2 agents is over; 1 not done"],
+    ["stopped", "done", "The work handed to 2 agents is over; 1 not done"],
+    ["stopped", "failed", "2 agents couldn't do the work"],
   ])(
     "say once it is over how much was not done: %s and %s",
     (north, south, said) => {

@@ -73,14 +73,12 @@ test("[Turn back on] is answered from the routine and its presser's link before 
   }
 
   await routineState("paused");
-  for (const elsewhere of [
-    { routineId: crypto.randomUUID() },
-    { agentId: crypto.randomUUID() },
-    { channelId: "C2" },
-  ]) {
-    expect(await pauser().resume({ ...pressed, ...elsewhere })).toBe(
-      "unavailable",
-    );
+  for (const [elsewhere, answer] of [
+    [{ routineId: crypto.randomUUID() }, "over"],
+    [{ agentId: crypto.randomUUID() }, "over"],
+    [{ channelId: "C2" }, "unavailable"],
+  ] as const) {
+    expect(await pauser().resume({ ...pressed, ...elsewhere })).toBe(answer);
   }
   const from = (subject: { status: string; workspaceId?: string }) =>
     pauser({

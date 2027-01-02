@@ -1,12 +1,16 @@
 import {
   DEFAULT_USER_LOCALE,
   type RoutineCardAct,
+  type RoutineRunWhy,
   routineCardTitle,
+  routineRunReason,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_SIGNS,
   type SlackBlockActionsPayload,
+  type SlackNotice,
   type SlackNoticeMessage,
   type SlackRoutineCardValue,
+  slackLineText,
   slackNoticeSaid,
   slackRoutineCardValueSchema,
   type UserLocale,
@@ -286,7 +290,11 @@ export type RoutineCardPressed =
   | "not_in_channel"
   | "running"
   | "time_past"
-  | "unavailable";
+  /** There is no such card of this agent's. */
+  | "gone"
+  | "unavailable"
+  /** No run opens now, and why; `budget`: as much of it as they may read. */
+  | { notOpened: RoutineRunWhy; budget?: SlackNotice };
 
 /**
  * Judges the presser as the console would, and does what the card shows as
@@ -299,6 +307,7 @@ export type RoutineCardPresser = {
     slackAppId: string;
     teamId: string;
     slackUserId: string;
+    channelId: string;
     cardId: string;
     version: number;
   }): Promise<RoutineCardPressed>;
@@ -322,9 +331,10 @@ const TOLD = {
   not_in_channel: "routineCardNotInChannel",
   running: "routineCardRunning",
   time_past: "routineCardTimePast",
+  gone: "pressOver",
   unavailable: "routineCardUnavailable",
 } as const satisfies Record<
-  Exclude<RoutineCardPressed, "done">,
+  Exclude<RoutineCardPressed, "done" | object>,
   SlackNoticeMessage
 >;
 
@@ -372,6 +382,7 @@ export function createRoutineCardPress(
               slackAppId: app.slackAppId,
               teamId: input.teamId,
               slackUserId: input.userId,
+              channelId: input.channelId,
               cardId: value.c,
               version: value.v,
             })
@@ -379,16 +390,29 @@ export function createRoutineCardPress(
               host.failed(pressed, error);
               return undefined;
             })) ?? "unavailable";
+        const how =
+          typeof outcome === "string"
+            ? outcome
+            : `not_opened:${outcome.notOpened}`;
         if (REDRAWN.includes(outcome)) {
           await host.settle(pressed, payload.message.ts);
         }
         if (outcome !== "done") {
           await host.tell(
             pressed,
-            slackNoticeSaid(locale, { message: TOLD[outcome] }),
+            typeof outcome === "string"
+              ? slackNoticeSaid(locale, { message: TOLD[outcome] })
+              : outcome.budget
+                ? slackNoticeSaid(locale, outcome.budget)
+                : {
+                    tells: "routineRunNotOpened",
+                    text: slackLineText(locale, "routineRunNotOpened", {
+                      reason: routineRunReason(locale, outcome.notOpened),
+                    }),
+                  },
           );
         }
-        host.handled(agentId, host.ok(`routine_card:${outcome}`));
+        host.handled(agentId, host.ok(`routine_card:${how}`));
       } catch (error) {
         host.failed(pressed, error);
       }

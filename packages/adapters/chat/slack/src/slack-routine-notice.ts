@@ -65,6 +65,7 @@ const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
     resumed_unposted: "routineResumedUnposted",
     already_on: "routineAlreadyOn",
     deleted: "routineDeleted",
+    over: "pressOver",
     unlinked: "routineResumeUnlinked",
     inactive: "routineResumeInactive",
     refused: "routineResumeNoRight",
@@ -77,6 +78,8 @@ const ROUTINE_PAUSE_NOTICES: Record<RoutinePauseResult, SlackNoticeMessage> = {
   paused: "routinePaused",
   already_paused: "routineAlreadyPaused",
   deleted: "routineDeleted",
+  over: "pressOver",
+  unlinked: "routinePauseUnlinked",
   refused: "routinePauseNoRight",
   unavailable: "routinePauseUnavailable",
 };
@@ -90,6 +93,7 @@ export const ROUTINE_PRESS_NOTICES = {
   resume: ROUTINE_RESUME_NOTICES,
   stopLookBack: {
     stopped: null,
+    stopped_untold: "followUpCancelled",
     refused: "followUpStopRefused",
     unlinked: "followUpStopUnlinked",
     unavailable: "followUpStopUnavailable",

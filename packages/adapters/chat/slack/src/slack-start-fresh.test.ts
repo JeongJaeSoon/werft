@@ -59,21 +59,24 @@ async function rowsFor(turns: SurfaceUnansweredTurn[]) {
   return rows;
 }
 
-test("a turn of unknown outcome with no save point is told in one line with no button, before any refusal on it", async () => {
-  const [row, refused, plain] = await rowsFor([
+test("a turn of unknown outcome with no save point is told in one line with no button, after what it was refused for", async () => {
+  const [row, limited, plain] = await rowsFor([
     turn(1, { terminalReason: "execution_gone", startFreshOffered: true }),
-    turn(2, {
-      startFreshOffered: true,
-      budgetRefusal: { owner: "user", first: false },
-    }),
+    turn(2, { startFreshOffered: true, sessionLimit: "spend" }),
     turn(3, { terminalReason: "execution_gone" }),
   ]);
+  const words = async (over: Partial<SurfaceUnansweredTurn>) =>
+    (
+      await rowsFor([
+        turn(4, { budgetRefusal: { owner: "user", first: false }, ...over }),
+      ])
+    ).map(({ kind, surfaceUserId, body }) => [kind, surfaceUserId, body.text]);
+  expect(await words({ startFreshOffered: true })).toEqual(await words({}));
   expect(row?.kind).toBe("failure_notice");
   expect(row?.dedupeKey).toBe("failure:link-1:1");
   expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.startFresh);
   expect(row?.body.blocks).toBeUndefined();
-  expect(refused?.surfaceUserId).toBeNull();
-  expect(refused?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.startFresh);
+  expect(limited?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.sessionLimitSpend);
   // One with a save point keeps the plain notice: abandon comes first there.
   expect(plain?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });

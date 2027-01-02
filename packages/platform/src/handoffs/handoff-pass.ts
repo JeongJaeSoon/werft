@@ -8,6 +8,7 @@ import {
   MESSAGE_MAX_BYTES,
   type SessionId,
   scopesForRole,
+  TURN_EMERGENCY_STOPPED_REASON,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
@@ -132,8 +133,11 @@ export function handoffErrorOf(
     case "NOT_FOUND":
       return "agent_unavailable";
     case "FORBIDDEN":
-      // An emergency stop of the channel says no reason of its own.
-      if (reason === "" || reason === WORKSPACE_STOPPED_REASON) {
+      if (
+        reason === "" ||
+        reason === TURN_EMERGENCY_STOPPED_REASON ||
+        reason === WORKSPACE_STOPPED_REASON
+      ) {
         return "stopped";
       }
       return ASKER_REASONS.has(reason) ? "asker_gone" : "agent_unavailable";

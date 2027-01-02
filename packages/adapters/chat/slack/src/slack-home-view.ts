@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import type { AccountNotice } from "@werft-ai/platform";
 import { mcpAskButton } from "./slack-account-ask.ts";
+import type { SlackPerson } from "./slack-confirmed-person.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
 import {
@@ -127,12 +128,12 @@ export type HomeAccounts = Readonly<
 };
 
 /**
- * Who is looking at the tab. One `unconfirmed` is told of the agent alone:
- * who they are is not known, or they are no member of the workspace.
+ * Who is looking at the tab. An `outsider`, and one `unconfirmed`, is told of
+ * the agent alone.
  */
 export type HomeViewer =
   | { kind: "confirmed"; work: HomeWork; accounts: HomeAccounts }
-  | { kind: "unlinked" | "stale" | "unconfirmed" };
+  | Exclude<SlackPerson, { kind: "confirmed" }>;
 
 export type HomeList = keyof HomeLists;
 

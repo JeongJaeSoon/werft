@@ -1,5 +1,6 @@
 import { scopesForRole } from "@werft-ai/contracts";
 import { type Database, tellDockerBlocked } from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentService,
   callerFor,
@@ -17,6 +18,7 @@ export function slackDockerBlocker(deps: {
   db: Database;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   agentSettings: Pick<AgentService, "getAgent" | "updateAgent">;
+  logger: Pick<StructuredLogger, "warn">;
 }): DockerBlocker {
   return {
     async block({ agentId, workspaceId, teamId, slackUserId }) {
@@ -55,7 +57,15 @@ export function slackDockerBlocker(deps: {
         }
         throw error;
       }
-      await tellDockerBlocked(deps.db, agentId, userId);
+      try {
+        await tellDockerBlocked(deps.db, agentId, userId);
+      } catch (error) {
+        deps.logger.warn("Docker block's notices not written", {
+          agent_id: agentId,
+          error,
+        });
+        return { result: "blocked_untold" };
+      }
       return { result: "blocked" };
     },
   };

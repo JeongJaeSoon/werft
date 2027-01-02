@@ -491,10 +491,10 @@ async function restartOf(
       error instanceof SessionServiceError &&
       !RETRYABLE_SESSION_CODES.has(error.code)
     ) {
-      return { lines: [{ message: "stopFailed" }] };
+      return { lines: [{ message: "restartFailed" }] };
     }
     if (!slackInboundLastTry(post.claim.attempts)) throw error;
-    return { lines: [{ message: "stopGaveUp" }], failed: error };
+    return { lines: [{ message: "restartGaveUp" }], failed: error };
   }
   switch (went.outcome) {
     case "not_permitted":

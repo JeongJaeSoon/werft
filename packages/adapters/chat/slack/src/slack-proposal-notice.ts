@@ -52,5 +52,7 @@ export const ROUTINE_PROPOSAL_NOTICES: Record<
   already_started: "routineProposalAlreadyStarted",
   refused: "routineProposalNoRight",
   sharing_unconfirmed: "routineProposalSharingUnconfirmed",
+  shared: "routineProposalShared",
+  over: "proposalOver",
   unavailable: "proposalUnavailable",
 };

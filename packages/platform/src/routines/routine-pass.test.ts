@@ -550,7 +550,8 @@ function stage(
     /** What a search had found for each, in the same order. */
     appendedFound: [] as unknown[],
     sessionTokens: new Map<string, number>(),
-    downLines: [] as string[],
+    /** What a run's first line was given to say, before the run was over. */
+    whyNot: [] as string[],
     /** What the people of a code channel are judged now, and each link asked of. */
     codeChannel: "yes" as "yes" | "no" | "unknown" | "refused" | null,
     judged: [] as string[],
@@ -822,8 +823,9 @@ function stage(
       world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
     },
-    serverDown: async ({ run }) => {
-      world.downLines.push(`${run.id} ${run.state}`);
+    whyNot: async ({ run }, why) => {
+      expect(run.state).toBe("open");
+      world.whyNot.push(why);
     },
     codeChannels: {
       ofLink: async (linkId) => {
@@ -1874,7 +1876,7 @@ describe("runRoutinePass", () => {
     world.nowMs = decided + ROUTINE_RUN_GRACE_MS - 1;
     expect(await pass()).toEqual(NOTHING);
     expect(world.runs.map((r) => r.state)).toEqual(["open"]);
-    expect(world.downLines).toEqual([]);
+    expect(world.whyNot).toEqual([]);
 
     world.nowMs = decided + ROUTINE_RUN_GRACE_MS;
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
@@ -1887,7 +1889,7 @@ describe("runRoutinePass", () => {
       sessionId: null,
     });
     expect(world.routine.consecutiveMisses).toBe(2);
-    expect(world.downLines).toEqual([`${run?.id} open`]);
+    expect(world.whyNot).toEqual(["server_down"]);
     expect(world.tries).toMatchObject([
       { state: "decided", effect: "failed", queued: false },
     ]);
@@ -2073,7 +2075,7 @@ describe("runRoutinePass", () => {
     before.world.nowMs = DUE + ROUTINE_RUN_GRACE_MS - 1;
     await before.pass();
     expect(before.world.tries.map((t) => t.attempt)).toEqual([1, 2]);
-    expect(before.world.downLines).toEqual([]);
+    expect(before.world.whyNot).toEqual([]);
 
     const { world, pass, lineEnds } = stage({
       routine: { consecutiveMisses: 2 },
@@ -2092,7 +2094,7 @@ describe("runRoutinePass", () => {
       sessionId: null,
     });
     expect(world.routine.consecutiveMisses).toBe(2);
-    expect(world.downLines).toEqual([`${run?.id} open`]);
+    expect(world.whyNot).toEqual(["server_down"]);
     expect(world.tries).toMatchObject([
       { attempt: 1, state: "no_decision", endReason: "not_taken" },
     ]);
@@ -2110,7 +2112,7 @@ describe("runRoutinePass", () => {
       state: "skipped",
       reason: "server_down",
     });
-    expect(world.downLines.length).toBe(1);
+    expect(world.whyNot).toEqual(["server_down"]);
   });
 
   test("the effect wins: a try decided before the line ended its row goes on to its session, past the run's time too, and is not queued again", async () => {
@@ -2131,7 +2133,7 @@ describe("runRoutinePass", () => {
     expect(await pass()).toEqual({ ...NOTHING, started: 1 });
     expect(world.tries.length).toBe(1);
     expect(world.tries[0]?.effect).toBe("opened");
-    expect(world.downLines).toEqual([]);
+    expect(world.whyNot).toEqual([]);
   });
 
   test("C10: a try an emergency stop ended fails the run", async () => {
@@ -2146,14 +2148,21 @@ describe("runRoutinePass", () => {
     expect(world.opened).toEqual([]);
   });
 
-  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session, as failed or for what is in the way", async () => {
-    const stopped = stage({ notice: "pending" });
-    await stopped.pass();
-    stopped.world.routine.state = "paused";
-    stopped.world.notice = { ts: "1792800000.000100" };
-    expect(await stopped.pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(stopped.world.runs).toMatchObject([{ reason: "failed" }]);
-    expect(stopped.world.opened).toEqual([]);
+  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session, as failed or for what is in the way, and its first line is given a person's stop or that reason", async () => {
+    for (const [change, whyNot] of [
+      [{ state: "paused", pausedReason: "person" }, ["stopped"]],
+      [{ state: "deleted" }, ["stopped"]],
+      [{ state: "paused", pausedReason: "misses" }, []],
+    ] as const) {
+      const stopped = stage({ notice: "pending" });
+      await stopped.pass();
+      Object.assign(stopped.world.routine, change);
+      stopped.world.notice = { ts: "1792800000.000100" };
+      expect(await stopped.pass()).toEqual({ ...NOTHING, failed: 1 });
+      expect(stopped.world.runs).toMatchObject([{ reason: "failed" }]);
+      expect(stopped.world.opened).toEqual([]);
+      expect(stopped.world.whyNot).toEqual([...whyNot]);
+    }
 
     const blocked = stage({ notice: "pending" });
     await blocked.pass();
@@ -2161,6 +2170,7 @@ describe("runRoutinePass", () => {
     blocked.world.notice = { ts: "1792800000.000100" };
     expect(await blocked.pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(blocked.world.runs).toMatchObject([{ reason: "agent_stopped" }]);
+    expect(blocked.world.whyNot).toEqual(["agent_stopped"]);
     expect(blocked.world.opened).toEqual([]);
     expect(blocked.world.noticed.length).toBe(1);
   });
@@ -3207,7 +3217,7 @@ describe("[보안] runRoutinePass, a run that says nothing in its channel", () =
     world.nowMs += ROUTINE_RUN_GRACE_MS;
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
     expect(world.runs).toMatchObject([{ reason: "server_down" }]);
-    expect(world.downLines).toEqual([]);
+    expect(world.whyNot).toEqual([]);
   });
 
   test("leaves the line of a thread its run waited in", async () => {

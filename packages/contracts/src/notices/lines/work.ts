@@ -1396,6 +1396,21 @@ export const WORK_LINES = {
           "Webで確認してください。",
         ),
       },
+      "answer.notSent": {
+        reason: unknown(
+          say(
+            "답을 Slack에 올리지 못했습니다.",
+            "I couldn't post the answer to Slack.",
+            "返答をSlackに投稿できませんでした。",
+          ),
+          "It never left Werft, for an error of Werft's own.",
+        ),
+        next: say(
+          "웹에서 확인해 주세요.",
+          "Read it on the web.",
+          "Webで確認してください。",
+        ),
+      },
     },
   }),
   "answer.empty": result({

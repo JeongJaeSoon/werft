@@ -444,14 +444,16 @@ export const standsOtherwise = (db: Database) => {
 };
 
 // What a run's first line says, by its run's own turns. One stopped on a
-// deleted source is stored as failed with no reason (routine-store.ts).
+// deleted source is stored as failed with no reason (routine-store.ts), and one
+// a person stopped before it began says so on its line.
 const runOfRow = (row: Expression) => sql`(
   SELECT json_build_object('state', rr.state,
-    'source_deleted', rr.state = 'failed' AND rr.reason IS NULL
-      AND ${sessionSourceDeletedBy(
-        expression(sql`rr.session_id`),
-        expression(sql`rr.ended_at`),
-      )},
+    'stopped', ${row}.body ? 'run_stopped'
+      OR rr.state = 'failed' AND rr.reason IS NULL
+        AND ${sessionSourceDeletedBy(
+          expression(sql`rr.session_id`),
+          expression(sql`rr.ended_at`),
+        )},
     'turns', ${routineTurnStatuses(
       sql`rr.session_id`,
       sql`rr.routine_id`,
@@ -499,7 +501,7 @@ async function standingNow(
     resumed_at: number | null;
     run: {
       state: Parameters<typeof routineRunOutcome>[0];
-      source_deleted: boolean;
+      stopped: boolean;
       turns: TurnStatus[];
     } | null;
   }>(
@@ -525,9 +527,9 @@ async function standingNow(
       ...(row.resumed_at !== null && { resumedAt: row.resumed_at }),
     };
   }
-  const { state, source_deleted, turns } = row.run;
+  const { state, stopped, turns } = row.run;
   return {
     standing,
-    run: source_deleted ? "stopped" : routineRunOutcome(state, turns.at(-1)),
+    run: stopped ? "stopped" : routineRunOutcome(state, turns.at(-1)),
   };
 }

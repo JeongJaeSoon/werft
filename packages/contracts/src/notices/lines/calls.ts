@@ -506,6 +506,18 @@ export const CALL_LINES = {
         ),
         next: LINK_SLACK,
       },
+      routinePauseUnlinked: {
+        reason: say(
+          "여기서는 Slack 계정을 연결한 사람만 멈출 수 있습니다.",
+          "Only someone who linked their Slack account can pause it here.",
+          "ここではSlackアカウントを連携した人だけが停止できます。",
+        ),
+        next: say(
+          "웹 콘솔에서 연결해 주세요.",
+          "Link yours in the web console.",
+          "WebコンソールでSlackアカウントを連携してください。",
+        ),
+      },
       routineResumeUnlinked: {
         reason: say(
           "Slack 계정을 연결한 사람만 다시 켤 수 있습니다.",

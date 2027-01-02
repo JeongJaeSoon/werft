@@ -858,6 +858,12 @@ test("a run whose source was deleted reads as stopped", async () => {
   expect(await settledNotices(db)).toMatchObject([{ run: "stopped" }]);
 });
 
+test("a run a person stopped before it began reads as stopped", async () => {
+  await ranAs("failed", "failed", "failed");
+  await run(`UPDATE slack_outbox SET body = body || '{"run_stopped":true}'`);
+  expect(await settledNotices(db)).toMatchObject([{ run: "stopped" }]);
+});
+
 async function ranAs(state: string, reason: string | null, status: string) {
   await run(
     `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, reason,

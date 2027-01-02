@@ -1,5 +1,10 @@
 import type { UserLocale } from "../access-control/auth.ts";
+import { say } from "../notices/definition.ts";
 import { slackLineText } from "../notices/slack-lines.ts";
+import {
+  ROUTINE_DIGEST_MESSAGES,
+  type RoutineDigestReason,
+} from "./routine-digest.ts";
 import type { SlackNoticeMessage, SlackSaid } from "./slack-notice-kinds.ts";
 
 /**
@@ -83,6 +88,53 @@ export function routineNoticeSaid(
   }
   return { tells, text };
 }
+
+// A digest lists no run that had nothing to do, so it has no words for these.
+const NOTHING_TO_DO = {
+  update_pull_request: say(
+    "먼저 연 업데이트 PR이 아직 열려 있습니다",
+    "An earlier update pull request is still open",
+    "先に開いた更新のPRがまだ開いています",
+  ),
+  update_session: say(
+    "다른 세션이 업데이트하는 중입니다",
+    "Another session is already updating",
+    "別のセッションが更新中です",
+  ),
+  unchanged: say("바뀐 것이 없습니다", "Nothing changed", "変更がありません"),
+  no_sources: say(
+    "볼 곳이 없습니다",
+    "There is nothing to look at",
+    "確認する場所がありません",
+  ),
+} as const;
+
+export type RoutineRunWhy = RoutineDigestReason | keyof typeof NOTHING_TO_DO;
+
+export const isRoutineRunWhy = (reason: string): reason is RoutineRunWhy =>
+  Object.hasOwn(NOTHING_TO_DO, reason) ||
+  Object.hasOwn(ROUTINE_DIGEST_MESSAGES.en.reason, reason);
+
+/** The console's word on why a run did not go, with no stop after it. */
+export const routineRunReason = (
+  locale: UserLocale,
+  reason: RoutineRunWhy,
+): string =>
+  reason in NOTHING_TO_DO
+    ? NOTHING_TO_DO[reason as keyof typeof NOTHING_TO_DO][locale]
+    : ROUTINE_DIGEST_MESSAGES[locale].reason[
+        reason as RoutineDigestReason
+      ].replace(/[.。]$/, "");
+
+/** What a failed run's first line says where its reason may be read. */
+export const routineRunFailedText = (
+  locale: UserLocale,
+  reason: RoutineRunWhy,
+): string => {
+  const why = routineRunReason(locale, reason);
+  const failed = slackLineText(locale, "routineRunFailed", {});
+  return locale === "ja" ? `${failed}${why}。` : `${failed} ${why}.`;
+};
 
 export const routineNoticeText = (
   locale: UserLocale,

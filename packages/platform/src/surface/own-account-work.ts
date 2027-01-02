@@ -10,6 +10,7 @@ import {
   messageOrigin,
   placeSource,
   RETRYABLE_SESSION_CODES,
+  standingRefusalLine,
   storedSourceSet,
 } from "../conversations/index.ts";
 import type { SessionService } from "../sessions/index.ts";
@@ -166,6 +167,8 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
     } catch (error) {
       const final =
         error instanceof SessionServiceError &&
+        // Work being resumed takes it once it is back.
+        error.code !== "SESSION_RESUMING" &&
         !RETRYABLE_SESSION_CODES.has(error.code);
       // Another try of the same question may have opened the session first.
       if ((await deps.store.chosen(askId)) === null) return;
@@ -175,7 +178,10 @@ export function createOwnAccountWork(deps: OwnAccountWorkDeps) {
         ask_id: askId,
         error: final ? error.code : "gave_up",
       });
-      await deps.tell(ask, final ? "proposalNotStarted" : "failed");
+      await deps.tell(
+        ask,
+        final ? (standingRefusalLine(error) ?? "proposalNotStarted") : "failed",
+      );
       await deps.store.done(askId);
     }
   };

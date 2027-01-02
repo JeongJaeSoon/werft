@@ -731,7 +731,13 @@ describe("a press of a proposal's [Start]", () => {
     proposal.offered = " ";
     reads = { elsewhere: true, open: false, channels: ["C0READ"] };
     expect(await run()).toBe("refused");
-    expect(told).toEqual([{ message: "proposalNotStarted" }]);
+    // Which channels it read cannot be told now.
+    reads = { elsewhere: true, open: false, channels: null };
+    expect(await run()).toBe("refused");
+    expect(told).toEqual([
+      { message: "proposalOver" },
+      { message: "proposalNotStarted" },
+    ]);
     expect([starts, opened, proposal.state]).toEqual([[], [], "open"]);
   });
 
@@ -765,16 +771,16 @@ describe("a press of a proposal's [Start]", () => {
   });
 
   test.each([
-    ["gone", "expired"],
-    ["unplaced", "unavailable"],
+    ["gone", "expired", []],
+    ["unplaced", "refused", [{ message: "proposalOver" }]],
   ] as const)(
     "one the store has %s is answered %s, and starts nothing",
-    async (standing, result) => {
+    async (standing, result, lines) => {
       row = standing;
       expect(await run()).toBe(result);
       expect(starts).toEqual([]);
       expect(opened).toEqual([]);
-      expect(told).toEqual([]);
+      expect(told).toEqual([...lines]);
     },
   );
 
@@ -859,7 +865,8 @@ describe("a press of a proposal's [Start]", () => {
   ])(
     "a press from %s than the proposal's starts nothing",
     async (_name, over) => {
-      expect(await run(press(over))).toBe("unavailable");
+      expect(await run(press(over))).toBe("refused");
+      expect(told).toEqual([{ message: "proposalOver" }]);
       expect(starts).toEqual([]);
     },
   );
@@ -1007,6 +1014,30 @@ describe("a press of a proposal's [Start]", () => {
       "callerLimitedRepository",
     ],
     ["the storage limit", "STORAGE_LIMIT_EXCEEDED", {}, "storageLimit"],
+    [
+      "a stop of the workspace",
+      "FORBIDDEN",
+      { reason_code: "workspace_stopped" },
+      "workspaceStopped",
+    ],
+    [
+      "a stop of the agent",
+      "FORBIDDEN",
+      { reason_code: "emergency_stopped" },
+      "emergencyStop",
+    ],
+    [
+      "an agent paused",
+      "AGENT_NOT_RUNNABLE",
+      { reason_code: "agent_inactive" },
+      "agentInactive",
+    ],
+    [
+      "an agent deleted",
+      "FORBIDDEN",
+      { reason_code: "agent_deleted" },
+      "agentDeleted",
+    ],
     [
       "any other final refusal",
       "UNSUPPORTED_CAPABILITY",
@@ -1233,9 +1264,20 @@ describe("a press of a proposal's [Start]", () => {
     test("a session that refuses it for good tells the presser, the task started but not recorded", async () => {
       const made = heldWithSession();
       proposal.siblingSessionId = made;
-      appendError = new SessionServiceError("SESSION_CLOSED", "closed");
-      expect(await run()).toBe("started");
-      expect(told).toEqual([{ message: "proposalNotStarted" }]);
+      for (const [code, message] of [
+        ["SESSION_PAUSED", "workPaused"],
+        ["SESSION_STOPPED", "workStopped"],
+        ["SESSION_CLOSING", "workEnded"],
+        ["SESSION_CLOSED", "workEnded"],
+        ["RECOVERY_REQUIRED", "needsPersonRecovery"],
+        ["SESSION_RESUMING", "proposalStartUnfinished"],
+        ["UNSUPPORTED_CAPABILITY", "proposalNotStarted"],
+      ] as const) {
+        told = [];
+        appendError = new SessionServiceError(code, "refused");
+        expect(await run()).toBe("started");
+        expect(told).toEqual([{ message }]);
+      }
       expect(recorded).toEqual([]);
 
       // Its agent's budget went to 0 since: that is what is told.
@@ -2092,9 +2134,9 @@ describe("a press of a look-around proposal's card", () => {
 
   test("a press from outside the card's own thread, or by one not allowed to spawn, puts up nothing and starts nothing", async () => {
     card("listed");
-    expect(await run(press({ threadTs: CARD }))).toBe("unavailable");
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
     card("alone");
-    expect(await run(press({ threadTs: LIST }))).toBe("unavailable");
+    expect(await run(press({ threadTs: LIST }))).toBe("refused");
     card("listed");
     spawn = deny("role");
     expect(await run(press({ threadTs: LIST }))).toBe("refused");

@@ -196,7 +196,7 @@ export function createHomePress(
     kind: Exclude<SlackPerson["kind"], "confirmed">,
   ) => {
     const { refused } = SLACK_HOME_MESSAGES[pressed.locale];
-    return kind === "unconfirmed"
+    return kind === "unconfirmed" || kind === "outsider"
       ? say(pressed, refused.unconfirmed)
       : say(pressed, refused.link, deps.connectUrl);
   };

@@ -53,6 +53,7 @@ describe("what an error means for the handoff", () => {
     ["stopped", refused("SESSION_CLOSED")],
     ["stopped", refused("FORBIDDEN")],
     ["stopped", refused("FORBIDDEN", WORKSPACE_STOPPED_REASON)],
+    ["stopped", refused("FORBIDDEN", "emergency_stopped")],
     ["source_deleted", refused("SOURCE_DELETED")],
     ["asker_gone", refused("FORBIDDEN", "disabled")],
     ["asker_gone", refused("FORBIDDEN", "unlinked")],

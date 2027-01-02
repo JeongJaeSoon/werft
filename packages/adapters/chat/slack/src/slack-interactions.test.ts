@@ -2266,6 +2266,7 @@ describe("the [Block] button on a docker notice", () => {
 
   test.each([
     ["already", SLACK_NOTICE_MESSAGES.en.dockerBlockAlready],
+    ["blocked_untold", SLACK_NOTICE_MESSAGES.en.dockerBlockAlready],
     ["refused", SLACK_NOTICE_MESSAGES.en.dockerBlockNoRight],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.dockerBlockUnavailable],
   ] as const)(
@@ -2375,6 +2376,8 @@ describe("the [Pause] button on a routine run's first line", () => {
     ["already_paused", SLACK_NOTICE_MESSAGES.en.routineAlreadyPaused],
     ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routinePauseNoRight],
+    ["over", SLACK_NOTICE_MESSAGES.en.pressOver],
+    ["unlinked", SLACK_NOTICE_MESSAGES.en.routinePauseUnlinked],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable],
   ] as const)(
     "a press the pauser answers %s tells the presser alone, once",
@@ -2494,6 +2497,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],
     ["inactive", SLACK_NOTICE_MESSAGES.en.routineResumeInactive, null],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineResumeNoRight, null],
+    ["over", SLACK_NOTICE_MESSAGES.en.pressOver, null],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable, null],
   ] as const)(
     "a press the resumer answers %s tells the presser alone, once, with its link",
@@ -2570,6 +2574,7 @@ describe("the [Stop] button on a look back's line", () => {
   });
 
   test.each([
+    ["stopped_untold", messages.followUpCancelled, false],
     ["refused", messages.followUpStopRefused, false],
     ["unlinked", messages.followUpStopUnlinked, true],
     ["unavailable", messages.followUpStopUnavailable, false],
@@ -2660,6 +2665,8 @@ describe("the [Start] button on a routine draft the agent proposed", () => {
       "sharing_unconfirmed",
       SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,
     ],
+    ["shared", SLACK_NOTICE_MESSAGES.en.routineProposalShared],
+    ["over", SLACK_NOTICE_MESSAGES.en.proposalOver],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
   ] as const)(
     "a press the routine starter answers %s tells the presser alone, once",
@@ -3861,6 +3868,8 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
     test.each([
       ["refused", SLACK_NOTICE_MESSAGES.en.addressAskNoRight],
+      ["not_denied", SLACK_NOTICE_MESSAGES.en.addressAskNotDenied],
+      ["not_allowable", SLACK_NOTICE_MESSAGES.en.addressAskNotAllowable],
       ["unavailable", SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
       [new Error("store down"), SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
     ] as const)(

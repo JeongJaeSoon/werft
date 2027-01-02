@@ -55,6 +55,7 @@ const NOTICES: Record<
 > = {
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
+  over: "proposalOver",
   unavailable: "proposalUnavailable",
 };
 

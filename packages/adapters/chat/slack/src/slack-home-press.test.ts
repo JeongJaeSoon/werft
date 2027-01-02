@@ -293,7 +293,7 @@ const TAKEN: [string, string][] = [
 
 /** Who is not shown or let do what is the person's own, and what they read. */
 const NOT_CONFIRMED: [Parameters<typeof harness>[0], string, string][] = [
-  [{ user: { is_restricted: true } }, "unconfirmed", "멤버인지 확인하지"],
+  [{ user: { is_restricted: true } }, "outsider", "멤버인지 확인하지"],
   [{ link: { ...linked, status: "disabled" } }, "unconfirmed", "멤버인지"],
   [{ link: { status: "unlinked" } }, "unlinked", CONNECT],
   [{ link: { ...linked, status: "stale" } }, "stale", CONNECT],

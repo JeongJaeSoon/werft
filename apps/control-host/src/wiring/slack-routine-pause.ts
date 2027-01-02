@@ -116,13 +116,28 @@ export function slackRoutinePauser(
         : { channelMembers: { ...members, forOneRead: () => members } }),
     }).move(caller, pressed.agentId, { act, id: pressed.routineId });
   };
+  /** Away from the routine's channel, only a person confirmed presses. */
+  const barredElsewhere = (presser: Presser | null) => {
+    switch (presser?.person.kind) {
+      case "confirmed":
+        return null;
+      case "unlinked":
+      case "stale":
+        return "unlinked";
+      case "outsider":
+        return "refused";
+      default:
+        return "unavailable";
+    }
+  };
   return {
     async pause(pressed) {
       const routine = await routineOf(pressed);
-      if (routine === null) return "unavailable";
+      if (routine === null) return "over";
       const here = routine.channelId === pressed.channelId;
       const presser = await presserOf(pressed);
-      if (!here && presser?.person.kind !== "confirmed") return "unavailable";
+      const barred = here ? null : barredElsewhere(presser);
+      if (barred !== null) return barred;
       // A line Slack did not take the edit of still has its [Pause].
       if (await routineRunOverAt(deps.db, routine.id, pressed.messageTs)) {
         return "run_over";
@@ -139,12 +154,13 @@ export function slackRoutinePauser(
 
     async resume(pressed) {
       const routine = await routineOf(pressed);
-      if (routine === null) return "unavailable";
+      if (routine === null) return "over";
       const here = routine.channelId === pressed.channelId;
       const presser = await presserOf(pressed);
       const confirmed =
         presser?.person.kind === "confirmed" ? presser.person : null;
-      if (!here && confirmed === null) return "unavailable";
+      const barred = here ? null : barredElsewhere(presser);
+      if (barred !== null) return barred;
       if (routine.state === "deleted") return "deleted";
       if (routine.state === "on") return "already_on";
       // An ended one has no run left to turn back on to.
@@ -180,11 +196,10 @@ export function slackRoutinePauser(
 
     async stopLookBack(pressed) {
       const presser = await presserOf(pressed);
-      if (presser === null) return "unavailable";
+      const barred = barredElsewhere(presser);
+      if (barred !== null) return barred;
+      if (presser?.person.kind !== "confirmed") return "unavailable";
       const { person } = presser;
-      if (person.kind !== "confirmed") {
-        return person.kind === "unconfirmed" ? "refused" : "unlinked";
-      }
       // Read before it ends: its note goes with it.
       const [lookBack] = await work.lookBacks(
         pressed.workspaceId,
@@ -197,14 +212,24 @@ export function slackRoutinePauser(
       if (moved === "unchanged") return "refused";
       if (moved === "refused" || moved === "unavailable") return moved;
       const stopped = { by: pressed.slackUserId, at: new Date() };
-      await work.say(
-        pressed,
-        { ...lookBack, stopped },
-        {
-          userId: person.userId,
-          dedupeKey: lookBackStoppedKey(lookBack.id),
-        },
-      );
+      try {
+        await work.say(
+          pressed,
+          { ...lookBack, stopped },
+          {
+            userId: person.userId,
+            dedupeKey: lookBackStoppedKey(lookBack.id),
+          },
+        );
+      } catch (error) {
+        deps.logger.warn("Stopped reminder's line not written", {
+          workspace_id: pressed.workspaceId,
+          agent_id: pressed.agentId,
+          follow_up_id: lookBack.id,
+          error,
+        });
+        return "stopped_untold";
+      }
       return "stopped";
     },
   };

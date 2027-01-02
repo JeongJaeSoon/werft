@@ -59,14 +59,19 @@ export type ListenChangeResult =
   | { outcome: "shared" }
   /** The presser lost the right to manage the agent's channels. */
   | { outcome: "refused" }
+  /** The agent is gone. */
+  | { outcome: "over" }
+  | { outcome: "unbound" }
+  /** The setting is no longer what the line's own change left. */
+  | { outcome: "elsewhere" }
   | { outcome: "unavailable" };
 
 type Thread = { ts: string; installationId: string; slackAppId: string };
 
 // The binding of the pressed post, locked, when every id the press names is
 // one the stored rows agree on: the agent, the workspace, the channel and,
-// for a proposal, the ts its post went up at. Null for a press that names
-// another place.
+// for a proposal, the ts its post went up at. `unbound` when no binding of the
+// agent's is ready in the channel; null for a press that names another post.
 async function pressedBinding(tx: Database, input: ListenChangeInput) {
   const { press, workspaceId, agentId, channelId } = input;
   const place = and(
@@ -82,7 +87,7 @@ async function pressedBinding(tx: Database, input: ListenChangeInput) {
       .from(surfaceBindings)
       .where(and(eq(surfaceBindings.id, press.bindingId), place))
       .for("update");
-    return binding === undefined ? null : { binding, thread: null };
+    return binding === undefined ? "unbound" : { binding, thread: null };
   }
   const [proposal] = rowsOf<{ turn_id: ConversationTurnId }>(
     await tx.execute(sql`
@@ -116,7 +121,7 @@ async function pressedBinding(tx: Database, input: ListenChangeInput) {
     installationId: post.installation_id,
     slackAppId: post.slack_app_id,
   };
-  return binding === undefined ? null : { binding, thread };
+  return binding === undefined ? "unbound" : { binding, thread };
 }
 
 /**
@@ -139,11 +144,12 @@ export function changeBindingListen(
     const locked = await lockAgentToChange(tx, input, input.agentId);
     if ("outcome" in locked) {
       return locked.outcome === "not_found"
-        ? { outcome: "unavailable" }
+        ? { outcome: "over" }
         : { outcome: "refused" };
     }
     const pressed = await pressedBinding(tx, input);
     if (pressed === null) return { outcome: "unavailable" };
+    if (pressed === "unbound") return { outcome: "unbound" };
     const { binding, thread } = pressed;
     if (thread !== null) {
       if (binding.listen !== "free") return { outcome: "already" };
@@ -159,7 +165,7 @@ export function changeBindingListen(
     // Only the line its own change left: its key names the change.
     const { listenChangedAt, listenChangedVia } = binding;
     if (listenChangedAt === null || listenChangedVia !== "slack") {
-      return { outcome: "unavailable" };
+      return { outcome: "elsewhere" };
     }
     const [line] = rowsOf<{ id: string; body: SurfaceOutboxBody }>(
       await tx.execute(sql`
@@ -171,7 +177,7 @@ export function changeBindingListen(
           AND channel_id = ${input.channelId}
           AND slack_ts = ${input.messageTs}`),
     );
-    if (line === undefined) return { outcome: "unavailable" };
+    if (line === undefined) return { outcome: "elsewhere" };
     if (binding.externalShared) return { outcome: "shared" };
     await setListen(tx, input, userId, binding, "free");
     const [agent] = await tx

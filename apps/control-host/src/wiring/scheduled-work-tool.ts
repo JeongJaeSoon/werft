@@ -114,9 +114,11 @@ export function wireScheduledWorkTool(
     };
     return {
       standing:
-        person.kind === "confirmed" || person.kind === "unconfirmed"
-          ? person.kind
-          : "unlinked",
+        person.kind === "unlinked" || person.kind === "stale"
+          ? "unlinked"
+          : person.kind === "confirmed"
+            ? "confirmed"
+            : "unconfirmed",
       caller: confirmed && consoleCallerOf(confirmed, workspaceId),
       say: (work, what) =>
         stored.say(

@@ -14,13 +14,14 @@ import type { SlackBotApi } from "./slack-config-api.ts";
 /**
  * Who is behind a Slack account now. Only `confirmed` is shown, or lets
  * them act on, what is theirs. `unlinked` and `stale` are the team's own
- * members, who may be asked to link; anyone else is `unconfirmed`: a guest, a
- * person of another organization, one who left the workspace, or one Slack
- * could not tell of.
+ * members, who may be asked to link. `outsider` is known to be no member here:
+ * a guest, a bot, a person of another organization or linked to another
+ * workspace, or one who left Slack. `unconfirmed` is one Slack could not tell
+ * of now, or whose account here is turned off.
  */
 export type SlackPerson =
   | { kind: "confirmed"; userId: string; role: WorkspaceRole }
-  | { kind: "unlinked" | "stale" | "unconfirmed" };
+  | { kind: "unlinked" | "stale" | "outsider" | "unconfirmed" };
 
 export type SlackPersonDeps = {
   slack: Pick<SlackBotApi, "userInfo">;
@@ -45,12 +46,9 @@ export async function confirmSlackPerson(
   let kind: SlackUserKind;
   try {
     const user = await deps.slack.userInfo(asked.botToken, asked.slackUserId);
-    if (
-      user.id !== asked.slackUserId ||
-      user.is_bot === true ||
-      user.deleted === true
-    ) {
-      return { kind: "unconfirmed" };
+    if (user.id !== asked.slackUserId) return { kind: "unconfirmed" };
+    if (user.is_bot === true || user.deleted === true) {
+      return { kind: "outsider" };
     }
     kind = slackUserKindOf(user, asked.teamId);
   } catch (error) {
@@ -60,7 +58,7 @@ export async function confirmSlackPerson(
     });
     return { kind: "unconfirmed" };
   }
-  if (kind !== "member") return { kind: "unconfirmed" };
+  if (kind !== "member") return { kind: "outsider" };
   const linked = await deps.links.resolveLinkedSubject({
     provider: "slack",
     externalTenant: asked.teamId,
@@ -68,7 +66,7 @@ export async function confirmSlackPerson(
   });
   if (linked.status === "unlinked") return { kind: "unlinked" };
   // Linked to a person of another workspace: nothing of theirs is here.
-  if (linked.workspaceId !== asked.workspaceId) return { kind: "unconfirmed" };
+  if (linked.workspaceId !== asked.workspaceId) return { kind: "outsider" };
   if (linked.status === "stale") return { kind: "stale" };
   return linked.status === "linked"
     ? { kind: "confirmed", userId: linked.userId, role: linked.role }

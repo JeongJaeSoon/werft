@@ -40,6 +40,77 @@ export const PRESS_LINES = {
     sign: "not_done",
     to: "one",
     says: {
+      // Said of a routine nobody is told is there, too: it names no cause.
+      pressOver: {
+        reason: say(
+          "이 버튼은 이제 쓸 수 없습니다.",
+          "This button no longer works.",
+          "このボタンはもう使えません。",
+        ),
+      },
+      proposalOver: {
+        reason: say(
+          "이 제안은 이제 시작할 수 없습니다.",
+          "This proposal can no longer be started.",
+          "この提案はもう開始できません。",
+        ),
+        next: say(
+          "필요하면 저를 멘션해 다시 요청해 주세요.",
+          "Mention me to ask again if you still need it.",
+          "必要なら私をメンションしてもう一度依頼してください。",
+        ),
+      },
+      listenUndoElsewhere: {
+        reason: say(
+          "여기서는 되돌릴 수 없습니다.",
+          "This can't be undone here.",
+          "ここでは元に戻せません。",
+        ),
+        next: say(
+          "웹 콘솔에서 바꿔 주세요.",
+          "Change it in the web console.",
+          "Webコンソールで変更してください。",
+        ),
+      },
+      routineProposalShared: {
+        reason: say(
+          "다른 조직과 공유한 채널에서는 루틴을 만들 수 없습니다.",
+          "Routines can't be made in a channel shared with another organization.",
+          "他の組織と共有しているチャンネルではルーティンを作成できません。",
+        ),
+        next: say(
+          "공유하지 않은 채널에서 요청해 주세요.",
+          "Ask in a channel that isn't shared.",
+          "共有していないチャンネルで依頼してください。",
+        ),
+      },
+      // One line for what is not there and for what its reader may not see.
+      "handoff.notHere": {
+        reason: say(
+          "여기서는 볼 수 없습니다.",
+          "You can't see this here.",
+          "ここでは表示できません。",
+        ),
+      },
+      addressAskNotDenied: {
+        reason: say(
+          "이 주소가 막힌 기록이 없어 요청할 수 없습니다.",
+          "There is no record of this address being blocked, so it can't be requested.",
+          "このアドレスがブロックされた記録がないため、依頼できません。",
+        ),
+        next: say(
+          "다시 막히면 그때 요청해 주세요.",
+          "If it is blocked again, ask then.",
+          "もう一度ブロックされたら、そのときに依頼してください。",
+        ),
+      },
+      addressAskNotAllowable: {
+        reason: say(
+          "허용할 수 없는 주소라 요청할 수 없습니다.",
+          "This address can't be allowed, so it can't be requested.",
+          "許可できないアドレスのため、依頼できません。",
+        ),
+      },
       startFreshPressed: {
         sign: "note",
         reason: say(
@@ -952,6 +1023,14 @@ export const PRESS_LINES = {
           "今は処理できませんでした。",
         ),
       ),
+      // `reason` is the console's word on why no run opens.
+      routineRunNotOpened: {
+        reason: say(
+          "회차를 열지 않았습니다: {reason}.",
+          "No run was opened: {reason}.",
+          "実行を開きませんでした: {reason}。",
+        ),
+      },
       routinePauseUnavailable: notNow(
         say(
           "지금은 루틴을 멈추지 못했습니다.",

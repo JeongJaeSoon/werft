@@ -1,15 +1,19 @@
 import {
   budgetMissedSaid,
   DEFAULT_USER_LOCALE,
+  type RoutineRunReason,
   routineNoticeSaid,
   routineNoticeText,
+  routineRunFailedText,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type ChannelGuestsReadable,
   ROUTINE_STOP_AFTER,
   type RoutinePassDeps,
   type RoutineRecord,
   type RoutineRunRecord,
+  type SurfaceOutboxBody,
   type SurfaceOutboxStatus,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -89,29 +93,29 @@ export async function routineMaker(
 }
 
 /**
- * Has the first line of a run that did no work say why, once it says that the
- * run is over: said there, no post of its own follows. False where the run has
- * no line up. Written before the run is ended, so its line is not drawn
- * without it.
+ * Why a run did not go, as its first line says it once the run is over; null
+ * where it says no more than that. What the run list has no reason for, and
+ * what a line of its own says of the budget or the model connection.
  */
-async function sayOnRunLine(
-  db: Database,
-  runId: string,
-  why: (locale: UserLocale) => string,
-): Promise<boolean> {
-  const line = sql`dedupe_key = ${routineRunNoticeKey(runId)}
-    AND status = 'sent'`;
-  const [first] = rowsOf<{ locale: UserLocale | null }>(
-    await db.execute(
-      sql`SELECT body->>'locale' AS locale FROM slack_outbox WHERE ${line}`,
-    ),
-  );
-  if (first === undefined) return false;
-  const over = why(first.locale ?? DEFAULT_USER_LOCALE);
-  await db.execute(sql`
-    UPDATE slack_outbox SET body = body || ${JSON.stringify({ over })}::jsonb
-    WHERE ${line}`);
-  return true;
+function whyOnRunLine(
+  locale: UserLocale,
+  routine: RoutineRecord,
+  reason: RoutineRunReason,
+): string | null {
+  switch (reason) {
+    case "failed":
+    case "budget_refused":
+    case "budget_zero":
+    case "provider_refused":
+      return null;
+    case "server_down":
+      return routineNoticeText(locale, {
+        kind: "server_down",
+        once: routine.schedule.kind === "once",
+      });
+    default:
+      return routineRunFailedText(locale, reason);
+  }
 }
 
 /** The agent and its Slack app where the routine posts, and the line's language. */
@@ -184,8 +188,6 @@ async function restToldOf(
       JOIN routines told ON told.id = b.routine_id
       JOIN slack_outbox o
         ON o.dedupe_key = ${routineBudgetShortKey("")}::text || b.id
-        OR (o.dedupe_key = ${routineRunNoticeKey("")}::text || b.id
-          AND o.body ? 'over' AND b.reason IN ('budget_refused', 'budget_zero'))
       WHERE ${there("told")}
         AND told.thread_ts IS NOT DISTINCT FROM ${routine.threadTs}::text
         AND told.schedule ->> 'kind' <> 'once' AND b.id <> ${run.id}::uuid
@@ -204,11 +206,10 @@ async function restToldOf(
 }
 
 /**
- * The line of a run the budget did not take: the run's own where it has one
- * up, or one where the routine's runs go. That one calls the maker of a routine
- * that runs once, as it does not come again; of one that runs again it says for
- * all the agent's routines there that they rest, and is silent while an earlier
- * line says so.
+ * The line of a run the budget did not take, where the routine's runs go. One
+ * that runs once calls its maker, as it does not come again; one that runs
+ * again says for all the agent's routines there that they rest, and is silent
+ * while an earlier line says so.
  */
 export function createPostgresRoutineBudgetLines(
   db: Database,
@@ -227,7 +228,10 @@ export function createPostgresRoutineBudgetLines(
       return;
     }
     const once = routine.schedule.kind === "once";
-    const missed = {
+    if (!once && (await restToldOf(db, routine, run))) return;
+    const { appId, locale } = await lineWriter(db, routine);
+    const maker = once ? await routineMaker(db, routine) : undefined;
+    const said = budgetMissedSaid(locale, {
       work: once ? "once" : "routine",
       name: routine.name,
       why: await budgetMissedWhy(
@@ -235,17 +239,7 @@ export function createPostgresRoutineBudgetLines(
         routine,
         end === null ? undefined : end === "no_budget" ? "spent" : "short",
       ),
-    } as const;
-    const onItsLine = await sayOnRunLine(
-      db,
-      run.id,
-      (locale) => budgetMissedSaid(locale, missed).text,
-    );
-    if (onItsLine) return;
-    if (!once && (await restToldOf(db, routine, run))) return;
-    const { appId, locale } = await lineWriter(db, routine);
-    const maker = once ? await routineMaker(db, routine) : undefined;
-    const said = budgetMissedSaid(locale, missed);
+    });
     await outbox.enqueue({
       workspaceId: routine.workspaceId,
       agentId: routine.agentId.toLowerCase(),
@@ -330,22 +324,50 @@ export function createPostgresRoutinePausedLines(
 
 /**
  * What a run that did no work says, in the language of its first line: on that
- * line where the server let it pass; in its thread, once and with no [Pause],
- * where it was kept from its thread's work, for what is said of that work goes
- * when the work does.
+ * line why, where everyone in the channel is known to be of the workspace, or
+ * the server let it pass; in its thread, once and with no [Pause], that it was
+ * kept from its thread's work, for what is said of that work goes when the work
+ * does.
  */
 export function createPostgresRoutineRunLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
-): Pick<RoutinePassDeps, "serverDown" | "codeChannelHeld"> {
+  { guestsIn }: ChannelGuestsReadable,
+): Pick<RoutinePassDeps, "whyNot" | "codeChannelHeld"> {
   return {
-    serverDown: async ({ routine, run }) => {
-      await sayOnRunLine(db, run.id, (locale) =>
-        routineNoticeText(locale, {
-          kind: "server_down",
-          once: routine.schedule.kind === "once",
-        }),
+    whyNot: async ({ routine, run }, why) => {
+      const line = sql`dedupe_key = ${routineRunNoticeKey(run.id)}
+        AND status = 'sent'`;
+      const [first] = rowsOf<{ locale: UserLocale | null }>(
+        await db.execute(
+          sql`SELECT body->>'locale' AS locale FROM slack_outbox WHERE ${line}`,
+        ),
       );
+      if (first === undefined) return;
+      const say = (body: Pick<SurfaceOutboxBody, "over" | "run_stopped">) =>
+        db.execute(sql`UPDATE slack_outbox
+          SET body = body || ${JSON.stringify(body)}::jsonb WHERE ${line}`);
+      if (why === "stopped") {
+        await say({ run_stopped: true });
+        return;
+      }
+      const over = whyOnRunLine(
+        first.locale ?? DEFAULT_USER_LOCALE,
+        routine,
+        why,
+      );
+      if (over === null) return;
+      if (
+        why !== "server_down" &&
+        (await guestsIn(
+          routine.workspaceId,
+          routine.agentId,
+          routine.channelId,
+        )) !== "absent"
+      ) {
+        return;
+      }
+      await say({ over });
     },
     codeChannelHeld: async (
       { routine, run },

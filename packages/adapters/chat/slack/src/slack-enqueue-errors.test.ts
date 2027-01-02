@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { ConversationInputId } from "@werft-ai/contracts";
+import { type ConversationInputId, slackLineText } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxDue,
@@ -13,7 +13,6 @@ import {
   type SlackEnqueueErrors,
 } from "./slack-enqueue-each.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
-import { SLACK_OUTBOX_MESSAGES } from "./slack-outbox-render.ts";
 
 // A post that throws as it is put in the outbox is ended on its own, over the
 // passes of a store that keeps its rows as the real one does: by their keys.
@@ -258,7 +257,7 @@ describe("a post that throws as it is queued", () => {
       kind: "failure_notice",
       threadTs: turn("a").threadTs,
       sessionLinkId: "a",
-      body: { text: SLACK_OUTBOX_MESSAGES.en.uncertain },
+      body: { text: slackLineText("en", "answer.notSent", {}) },
     });
     expect(rows.size).toBe(2);
     expect(errors.held.size).toBe(0);

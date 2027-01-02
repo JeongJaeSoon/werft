@@ -264,7 +264,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     const wired = wiredProposalPresses(db, stage);
 
     await wired.press(slackUserId, card.press);
-    expect(await wired.results(1)).toEqual(["proposal:unavailable"]);
+    expect(await wired.results(1)).toEqual(["proposal:shared"]);
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });

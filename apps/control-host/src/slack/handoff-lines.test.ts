@@ -1173,9 +1173,40 @@ describe("[보안] what the button opens", () => {
     },
   );
 
+  test("to one who may not see the session behind a code channel, is what a line that is not there is", async () => {
+    await w.linkedPerson("U0MATE");
+    const { sessionId } = await handedInSession(FOLLOW_UP_CHANNEL);
+    await posted(soon());
+    await sql(
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+       SELECT id, owner_id, workspace_id, 'private' FROM sessions WHERE id = $1
+       ON CONFLICT (session_id) DO UPDATE SET scope = 'private'`,
+      sessionId,
+    );
+    await sql("SET session_replication_role = replica");
+    await sql(
+      `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+         installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+         origin_private, requested_slack_user_id, locale, state, channel_id,
+         conversation_id, link_id, opened_at)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), $5, '77.1',
+         false, 'U0ASKER', 'en', 'open', 'C0CODE', gen_random_uuid(),
+         gen_random_uuid(), now())`,
+      w.world.workspaceId,
+      w.world.agentId,
+      sessionId,
+      w.place.installationId,
+      FOLLOW_UP_CHANNEL,
+    );
+    await sql("SET session_replication_role = DEFAULT");
+    expect(await view("U0ASKER")).toMatchObject({ works: [{}] });
+    expect(await view("U0MATE")).toBe("not_here");
+    expect(await view("U0MATE", { lineId: randomUUID() })).toBe("not_here");
+  });
+
   test("is nothing from another channel, or of another agent", async () => {
     await working();
-    expect(await view("U0ASKER", { lineId: randomUUID() })).toBeNull();
+    expect(await view("U0ASKER", { lineId: randomUUID() })).toBe("not_here");
     const { rows } = await sql<{ id: string }>("SELECT id FROM handoff_lines");
     const at = {
       id: rows[0]?.id as string,
@@ -1189,7 +1220,7 @@ describe("[보안] what the button opens", () => {
     expect(await read({ ...at, workspaceId: randomUUID() }, viewer)).toBeNull();
     expect(await read({ ...at, agentId: receiver }, viewer)).toBeNull();
     await sql("UPDATE slack_outbox SET channel_id = 'C0ELSE'");
-    expect(await view("U0ASKER")).toBeNull();
+    expect(await view("U0ASKER")).toBe("not_here");
   });
 });
 

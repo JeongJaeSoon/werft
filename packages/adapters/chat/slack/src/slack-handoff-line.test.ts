@@ -8,6 +8,7 @@ import {
   SLACK_HANDOFF_MESSAGES,
   SLACK_INTERACTION_ACTIONS,
   type SlackBlockActionsPayload,
+  slackLineText,
   USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
 import {
@@ -492,7 +493,7 @@ describe("a press of [View the exchange]", () => {
   } as unknown as SlackBlockActionsPayload;
 
   function harness(
-    answer: HandoffLine | "unlinked" | null | "throws",
+    answer: HandoffLine | "unlinked" | "not_here" | null | "throws",
     { left = false } = {},
   ) {
     const asked: HandoffPress[] = [];
@@ -577,6 +578,16 @@ describe("a press of [View the exchange]", () => {
     await h.press();
     expect(h.views[1]).toContain(words.unlinked);
     expect(h.views[1]).toContain("https://werft.example/connect");
+  });
+
+  test("says what is not there cannot be seen here, and not to press again", async () => {
+    const h = harness("not_here");
+    await h.press();
+    expect(h.views.at(-1)).toContain(
+      slackLineText("en", "handoff.notHere", {}),
+    );
+    expect(h.views.at(-1)).not.toContain(words.unavailable);
+    expect(h.handled).toEqual(["handoff_view:not_here"]);
   });
 
   test.each([null, "throws"] as const)(

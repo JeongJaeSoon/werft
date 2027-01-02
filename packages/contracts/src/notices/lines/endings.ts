@@ -299,9 +299,39 @@ export const ENDING_LINES = {
           "The stop was not taken, and nothing says why.",
         ),
         next: say(
-          "기다리던 글은 취소됐을 수 있으니 잠시 뒤 다시 말해 주세요.",
-          "Waiting messages may have been cancelled, so ask again in a moment.",
-          "待っていたメッセージは取り消された可能性があるため、しばらくしてからもう一度伝えてください。",
+          "기다리던 글은 취소됐을 수 있으니 잠시 뒤 다시 시도해 주세요.",
+          "Waiting messages may have been cancelled, so try again in a moment.",
+          "待っていたメッセージは取り消された可能性があるため、しばらくしてからもう一度お試しください。",
+        ),
+      },
+      restartFailed: {
+        reason: unknown(
+          say(
+            "새로 시작하지 못했습니다.",
+            "I couldn't start over.",
+            "最初からやり直せませんでした。",
+          ),
+          "Starting over was not taken, and nothing says why.",
+        ),
+        next: say(
+          "기다리던 글은 취소됐을 수 있으니 웹의 세션에서 확인해 주세요.",
+          "Waiting messages may have been cancelled, so check the session on the web.",
+          "待っていたメッセージは取り消された可能性があるため、Webのセッションで確認してください。",
+        ),
+      },
+      restartGaveUp: {
+        reason: unknown(
+          say(
+            "새로 시작하지 못했습니다.",
+            "I couldn't start over.",
+            "最初からやり直せませんでした。",
+          ),
+          "Starting over was not taken, and nothing says why.",
+        ),
+        next: say(
+          "기다리던 글은 취소됐을 수 있으니 잠시 뒤 다시 시도해 주세요.",
+          "Waiting messages may have been cancelled, so try again in a moment.",
+          "待っていたメッセージは取り消された可能性があるため、しばらくしてからもう一度お試しください。",
         ),
       },
     },
