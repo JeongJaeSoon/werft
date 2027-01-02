@@ -759,7 +759,7 @@ retireColumns(
   "teamSnapshot",
 );
 
-// How often an ordinary allow of a read came within one hour, beside the one
+// How often an allow or a refusal of a read came within one hour, beside the one
 // authz_decisions row that hour keeps of it (a row no write may change). No
 // foreign key, as on that table. A row only counts up: its migration's
 // trigger refuses every other update, and the apps' role may not delete one.

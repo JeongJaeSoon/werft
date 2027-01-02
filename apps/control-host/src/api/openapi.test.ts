@@ -660,7 +660,7 @@ describe("OpenAPI document", () => {
       string,
       unknown
     >;
-    const seen = { revision: [0, 0], key: [0, 0] };
+    const seen = new Set<string>();
     for (const [name, operation] of operations()) {
       const { parameters, requestBody, responses } = operation as unknown as {
         parameters?: { name?: string }[];
@@ -682,7 +682,7 @@ describe("OpenAPI document", () => {
           conflict.includes("`expected_revision` is not the current"),
           name,
         ).toBe(sendsRevision);
-        seen.revision[Number(sendsRevision)] += 1;
+        seen.add(`revision ${sendsRevision}`);
       }
       for (const status of ["408", "503"]) {
         const said = responses[status]?.description;
@@ -690,10 +690,11 @@ describe("OpenAPI document", () => {
         expect(said.includes("the same `Idempotency-Key`"), name).toBe(
           sendsKey,
         );
-        seen.key[Number(sendsKey)] += 1;
+        seen.add(`key ${sendsKey}`);
       }
     }
-    expect(Math.min(...seen.revision, ...seen.key)).toBeGreaterThan(0);
+    // Both kinds of caller were met for each.
+    expect(seen.size).toBe(4);
   });
 
   test("404 says a missing and another owner's resource answer the same", () => {

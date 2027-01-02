@@ -170,8 +170,8 @@ const LOST_TO_ANOTHER = new Set(["40001", "40P01", "55P03"]);
  * Keeps decisions as they are made, those made while a write is under way
  * together in the next: one statement, so one transaction, for all of them,
  * and no timer, so a decision made alone waits for nobody. `record` settles
- * only once its row is committed. An ordinary allow of a read is a row once
- * an hour and a count beside it after that (countingInsert); every other
+ * only once its row is committed. An ordinary allow or a refusal of a read is
+ * a row once an hour and a count beside it after that (countingInsert); every other
  * decision is a row each time. A statement lost to a concurrent
  * transaction is sent once more, each row under the id it was decided with,
  * so a first write that landed after all leaves no second row, and counts a
