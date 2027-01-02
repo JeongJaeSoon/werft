@@ -293,7 +293,7 @@ function Tasks({ tools }: { readonly tools: readonly Tool[] }) {
               {shown.map(({ task, has }) => (
                 <li key={task.id}>
                   <details className="group">
-                    <summary className="flex min-h-(--werft-row-lines-min-height) cursor-pointer list-none items-center gap-3 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-(--werft-row-lines-min-height) cursor-pointer list-none items-center gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
                       <IconTile icon={ICONS[task.id]} size="two-line" />
                       <RowLines>
                         <Text as="span" weight="medium">
@@ -308,7 +308,7 @@ function Tasks({ tools }: { readonly tools: readonly Tool[] }) {
                         className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"
                       />
                     </summary>
-                    <ul className="m-0 flex list-none flex-col gap-3 border-t px-4 py-3">
+                    <ul className="m-0 flex list-none flex-col gap-3 border-t px-0 py-3">
                       {has.map((tool) => (
                         <li
                           key={tool.name}

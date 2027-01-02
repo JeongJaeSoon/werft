@@ -125,7 +125,7 @@ async function open(
     reducedMotion: still ? "reduce" : "no-preference",
   });
   // A session is drawn once it is known that it opens in no conversation.
-  const placed = /^\/sessions\/[^?]+$/.test(path)
+  const placed = /^\/sessions\/[0-9a-f-]{36}$/.test(path)
     ? page.waitForResponse((answer) =>
         new URL(answer.url()).pathname.endsWith(`${path}/conversation`),
       )
@@ -403,6 +403,25 @@ describe("under a finger", () => {
     );
     expect(seen).toEqual(seen.map(([path]) => [path, [height]]));
   });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "the last of a phone's tabs stands whole in the screen when its page opens: %s",
+    async (locale) => {
+      for (const path of ["/operations/limits", "/sessions/hidden"]) {
+        const page = await open(path, 390, { locale });
+        const on = page.locator(
+          "[data-slot=link-tabs] [aria-current=page], [role=tab][aria-selected=true]",
+        );
+        const at = await box(on.first());
+        expect([path, at.x >= 0, at.x + at.width <= 390]).toEqual([
+          path,
+          true,
+          true,
+        ]);
+        await page.context().close();
+      }
+    },
+  );
 
   test.each([390, 820])(
     "at %i a press anywhere in what is drawn is its own",

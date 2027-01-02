@@ -39,7 +39,17 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * column has (`--werft-stack-gap`). The tab one is on is brought into view, again once the words
  * or counts of the tabs change their widths.
  */
-export function LinkTabs({
+export function LinkTabs(props: LinkTabsProps): JSX.Element {
+  // The row is drawn anew once a phone's place for it is there, and has to
+  // bring its tab into view again.
+  return (
+    <PageTabs own={props.variant === "segment"}>
+      <LinkTabRow {...props} />
+    </PageTabs>
+  );
+}
+
+function LinkTabRow({
   className,
   children,
   variant = "line",
@@ -57,32 +67,30 @@ export function LinkTabs({
     scrollSideways(box, current, 16);
   });
   return (
-    <PageTabs own={variant !== "line"}>
-      <nav
-        ref={nav}
-        data-slot="link-tabs"
-        data-orientation="horizontal"
+    <nav
+      ref={nav}
+      data-slot="link-tabs"
+      data-orientation="horizontal"
+      className={cn(
+        "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
+        variant === "line" &&
+          "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
+        className,
+      )}
+      {...props}
+    >
+      <ul
+        data-variant={variant}
         className={cn(
-          "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-          variant === "line" &&
-            "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
-          className,
+          "group/tabs-list m-0 list-none",
+          variant === "segment"
+            ? segmentTrackClassName
+            : "flex w-max min-w-full gap-(--werft-space-tab-gap) border-border border-b py-0 pr-1 pl-0 max-md:px-4",
         )}
-        {...props}
       >
-        <ul
-          data-variant={variant}
-          className={cn(
-            "group/tabs-list m-0 list-none",
-            variant === "segment"
-              ? segmentTrackClassName
-              : "flex w-max min-w-full gap-(--werft-space-tab-gap) border-border border-b py-0 pr-1 pl-0 max-md:px-4",
-          )}
-        >
-          {children}
-        </ul>
-      </nav>
-    </PageTabs>
+        {children}
+      </ul>
+    </nav>
   );
 }
 
