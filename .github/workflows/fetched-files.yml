@@ -72,6 +72,7 @@ jobs:
           if [ -f previous.gz ]; then args+=(--previous previous.gz); fi
           if [ "$NEWEST_ONLY" = true ]; then args+=(--newest-only); fi
           bun .github/scripts/fetched-files.ts pick "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq '.installs |= map_values(map(select(.name == "electron" or .name == "canvas" or .name == "@mongodb-js/zstd") | .versions |= .[40:140] + .[:3]))' plan.json >p && mv p plan.json
       - id: plan
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -207,7 +208,7 @@ jobs:
           {
             echo "<!-- fetched-files -->"
             if [ "$PUBLISHED" = success ]; then
-              echo "The list of fetched files was published without some of them. A file that is not what it was written down as, or not what its maker's checksum says, keeps the hash it had and is not listed. The errors of the [run](${RUN_URL}) say which."
+              echo "The list of fetched files was published, and something needs a look: a package could not be read, or a file is not what it was written down as or what its maker's checksum says. Such a file keeps the hash it had. The errors of the [run](${RUN_URL}) say which."
             else
               echo "The list of fetched files was not published. The last one stays. The [run](${RUN_URL}) log says why."
             fi

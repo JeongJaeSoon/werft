@@ -106,7 +106,8 @@ async function install(
         .nothrow();
     await $`docker rm --force ${id}`.quiet().nothrow();
     await $`docker stop --time 2 ${id}-proxy`.quiet();
-    const notes = (await $`docker logs ${id}-proxy`.quiet())
+    const said = await $`docker logs ${id}-proxy`.quiet();
+    const notes = said
       .text()
       .split("\n")
       .filter((line) => line.startsWith("{"))
@@ -143,7 +144,8 @@ async function install(
       log: [
         ran.exitCode === 0
           ? ""
-          : `exit ${ran.exitCode}: ${ran.text().slice(-600)}`,
+          : `exit ${ran.exitCode}: ${ran.text().slice(-2_000)}`,
+        said.stderr.toString().slice(-2_000),
         ...unanswered.map(({ url, unanswered }) => `${url}: ${unanswered}`),
       ].join("\n"),
       files: files.map((file) => ({

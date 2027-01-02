@@ -174,6 +174,7 @@ describe("a file an install downloaded", () => {
     const { list: next } = settle(held, { malicious: from });
     expect(next.files[URL_]?.state).toBe("withdrawn");
     expect(settle(next, { again: "engine" }).list).toBe(next);
+    expect(settle(next, { malicious: from }).list).toBe(next);
   });
 
   test("[보안] is not taken from a package nobody asked to install", () => {
@@ -454,6 +455,48 @@ describe("what goes through the proxy", () => {
       await $`curl -s -o /dev/null -w ${"%{http_code}"} --proxy http://127.0.0.1:${port} http://cdn.example.com/`.text();
     expect(plain).toBe("403");
   });
+
+  test("loses no connection, however many a tool opens", async () => {
+    const body = Buffer.alloc(3_000_000, 7);
+    const upstream = spyOn(globalThis, "fetch").mockImplementation(
+      (async () => {
+        await Bun.sleep(Math.random() * 300);
+        return new Response(body);
+      }) as unknown as typeof fetch,
+    );
+    cleanups.push(() => upstream.mockRestore());
+    const notes: Note[] = [];
+    const server = listen(ca, 0, (note) => notes.push(note));
+    cleanups.push(() => server.close());
+    await new Promise((done) => server.once("listening", done));
+    const { port } = server.address() as AddressInfo;
+    const tool = `
+      const https = require("node:https");
+      const one = (i) => new Promise((done) => {
+        const asked = https.get("https://h" + i + ".example.com/" + i, (got) => {
+          let bytes = 0;
+          got.on("data", (piece) => { bytes += piece.length; });
+          got.on("end", () => done(bytes));
+          got.on("error", (error) => done("body " + error.message));
+        });
+        asked.on("error", (error) => done(i + " " + error.code + " " + error.message));
+      });
+      const queue = Array.from({ length: 300 }, (_, i) => i).values();
+      const said = {};
+      Promise.all(Array.from({ length: 6 }, async () => {
+        for (const i of queue) { const got = await one(i); said[got] = (said[got] ?? 0) + 1; }
+      })).then(() => console.log(JSON.stringify(said)));`;
+    const said = await $`node -e ${tool}`
+      .env({
+        PATH: String(process.env.PATH),
+        HTTPS_PROXY: `http://127.0.0.1:${port}`,
+        NODE_USE_ENV_PROXY: "1",
+        NODE_EXTRA_CA_CERTS: `${ca}/ca.crt`,
+      })
+      .json();
+    expect(said).toEqual({ "3000000": 300 });
+    expect(notes).toHaveLength(300);
+  }, 40_000);
 });
 
 describe("the maker's words on a file", () => {

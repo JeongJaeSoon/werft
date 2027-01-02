@@ -150,11 +150,7 @@ export function isFileUrl(value: unknown): value is string {
   const url = URL.parse(value);
   return (
     url !== null &&
-    url.href === value &&
-    url.origin === `https://${url.hostname}` &&
-    url.username === "" &&
-    url.password === "" &&
-    !value.includes("#") &&
+    value === `https://${url.hostname}${url.pathname}${url.search}` &&
     HOST.test(url.hostname) &&
     !PACKAGE_HOSTS.includes(url.hostname)
   );
