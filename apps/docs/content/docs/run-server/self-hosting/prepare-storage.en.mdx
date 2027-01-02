@@ -143,27 +143,28 @@ On a production installation, first check that `S3_BUCKET` is right, and [restor
   Unfinished sessions lose their saved work files and conversation context.
 </Callout>
 
-On Kubernetes, take the API down, delete the worker Pods, then run the command in the reconciler, which has the same object store settings. Running turns end as failed. A session whose worker Pod is left behind refuses `start_fresh`. `werft-workers` is the default name. If you set `worker.namespace.name`, or the workers run in Werft's own namespace, use that name.
+On Kubernetes, take the API and the scheduler down together, delete the worker Pods, then run the command in the reconciler, which has the same object store settings. Note the two numbers the first line shows and use them in the last two lines. Running turns end as failed. A session whose worker Pod is left behind refuses `start_fresh`. `werft-workers` is the default name. If you set `worker.namespace.name`, or the workers run in Werft's own namespace, use that name.
 
 ```bash
-kubectl -n werft get deploy werft-api   # note the number after the slash in READY
-kubectl -n werft scale deploy/werft-api --replicas=0
-kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft get deploy werft-api werft-scheduler   # note both numbers after the slash in READY
+kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'   # repeat until no pods
 kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts   # shows the bucket, changes nothing
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts --bucket <bucket>
 kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 ```
 
 | Output | What to do |
 | --- | --- |
-| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again. If it is refused with `abandon or confirm it`, `abandon` that turn first, then send `start_fresh` |
+| `recovery_required <session ID>` | Send `start_fresh` or `close` as the [recovery decision](/sessions/lifecycle#recovery-decision). The session cannot be opened again. If it is refused with `abandon or confirm it`, `abandon` that turn first, then send `start_fresh`. If `start_fresh` is refused with `The previous execution has not been confirmed gone; decide once its termination is observed`, send the same request again after a short while |
 | `unchanged <session ID>` | Nothing |
 | `Nothing was changed` | If the name is this installation's bucket, run it again with that name as `--bucket`. If not, correct `S3_BUCKET` |
 | `The checkpoint bucket is …, not …` | The name you passed is not the configured bucket, so nothing was changed. Find out which is right |
 | `still holds object versions` | The bucket still holds objects, so nothing was changed. Check the settings and permissions. Objects written after the bucket was lost give the same answer, and the API starts |
 
-Take the API down as soon as you know the bucket is lost. Once new objects are written to it, this command can no longer give the checkpoints up. If it refuses with `still holds object versions`, do not delete the objects that are left.
+Take the API and the scheduler down together as soon as you know the bucket is lost. Once new objects are written to it, this command can no longer give the checkpoints up. If it refuses with `still holds object versions`, do not delete the objects that are left.
 
 If you split the roles, give the reconciler `s3:ListBucketVersions` only while you run this command.
 

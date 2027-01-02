@@ -17,10 +17,12 @@ SQL
 admission() { psqlq <<<"SELECT admission_state FROM sessions WHERE id = '${S[$1]}'"; }
 last_turn() { psqlq <<<"SELECT max(sequence) FROM turns WHERE session_id = '${S[$1]}'"; }
 
+wait_words='The previous execution has not been confirmed gone; decide once its termination is observed'
+
 step "the chart and the images"
 check "chart sha256" "$(sha256sum "$CHART_PACKAGE" | cut -d' ' -f1)" "$WANT_CHART_SHA256"
 check "running image, reconciler" "$(k get pods -l app.kubernetes.io/component=reconciler -o json | jq -r '[.items[].status.containerStatuses[].imageID | sub(".*@"; "")] | unique | join(",")')" "$WANT_CONTROL_HOST"
-check "lines of the page" "${#lines[@]}" 7
+check "lines of the page" "${#lines[@]}" 8
 check "the page's worker namespace" "$(kind_worker_namespace)" werft-workers
 pass
 
@@ -34,7 +36,7 @@ sleep 30
 workers
 pass
 
-step "the api down and the workers gone, as the page says"
+step "the api and the scheduler down and the workers gone, as the page says"
 [ "$SCENE" != lost-quick ] || wipe_bucket
 down
 deleted_at=$SECONDS
@@ -83,7 +85,7 @@ rows busy
 for n in idle busy; do check "$n waits" "$(admission "$n")" recovery_required; done
 pass
 
-step "the api back, and start_fresh once"
+step "the api and the scheduler back, and start_fresh once"
 up
 # The one that was at work first: the sooner, the less is settled of it.
 for n in busy idle; do
@@ -97,12 +99,16 @@ for n in busy idle; do
   fi
   # Refused until the stop of the work it had is seen: how long, and by whom.
   asked=$SECONDS
+  if [ "${answer:0:1}" != 2 ]; then
+    check "$n: refused with the page's words" "$(grep -cF "$wait_words" <<<"$answer")" 1
+    check "those words are on the page" "$(grep -cF "$wait_words" "$doc")" 1
+  fi
   for look in $(seq 1 24); do
     [ "${answer:0:1}" != 2 ] || break
     # A worker that came after the page's delete: the same line once more,
     # and then the other decisions the page names.
     if [ "$look" = 9 ]; then
-      echo "$n: still refused after $((SECONDS - asked)) s"
+      check "$n: start_fresh is taken by asking again" "refused for $((SECONDS - asked)) s" taken
       rows "$n"
       kubectl -n werft-workers logs -l "werft.session-id=${S[$n]}" --tail=6 2>&1 | cut -c1-400
       run_line "${lines[3]}"

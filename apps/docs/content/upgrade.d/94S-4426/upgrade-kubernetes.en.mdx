@@ -1,5 +1,0 @@
-### Release that shares a session as view only [#세션을-보기만으로-공유하는-릴리스]
-
-When you share a session, pick **Can continue** or **View only** for each person and team ([Share scope](/sessions/start#공유-범위)). Everyone a session is shared with now stays **Can continue**, and there is nothing to do for the upgrade. It adds the column `view_only` to the table `session_share_targets`.
-
-**If you roll back to `vPREVIOUS`**, that release does not know the column, so people a session is shared with as **View only** can send messages, stop it and end it. Take anyone who must not out of the share before you roll back. The choices come back when you upgrade again, but a session whose sharing was changed in the meantime has everyone as **Can continue**.

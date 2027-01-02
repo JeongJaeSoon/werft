@@ -18,11 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TARGET_RUN: '53286646287'
-  TARGET_COMMIT: bb92de78225f540efbc74cfbcdc4b969a411d124
+  TARGET_RUN: '53317754864'
+  TARGET_COMMIT: 6eb6d6da81589b0da239dd681d273246e50c92d7
   # What that run named its artifacts: chart and image-digests-published on
   # main, both with -release at the end for a release.
-  TARGET_SUFFIX: ''
+  TARGET_SUFFIX: '-release'
   WANT_CHART_SHA256: 'bf341979a2ec69ffc650445a56fd54bbaa9a3434166daa85044214c5a9740999'
   WANT_CONTROL_HOST: 'sha256:2756ddbd3abbe301d1782513bcead2b24a7ed14845a5e1c3dc14ecab33f9ae4b'
   WANT_EGRESS_PROXY: 'sha256:178303c7c0d64f74aa85027577756f6fd8e6c01b24f2248b1b1e781940dab1ff'

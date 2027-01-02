@@ -348,6 +348,26 @@ describe("the phone's header line", () => {
     ).toBeTruthy();
   });
 
+  // The first is the one already chosen.
+  test.each(["결과물", "활동", "상세"])(
+    "a session's tab %s under the line opens what it names",
+    async (name) => {
+      const summary = workSession("결제 오류 살피기", "idle");
+      renderAt(`/sessions/${summary.id}`, {
+        ...signedIn,
+        [`GET /v1/sessions/${summary.id}`]: () =>
+          json(200, workSessionDetail(summary)),
+      });
+      await (await setupUser()).click(
+        await screen.findByRole("tab", { name: new RegExp(name) }),
+      );
+      const panel = await screen.findByRole("dialog", { name: "세션 정보" });
+      expect(
+        within(panel).getByRole("tab", { selected: true }).textContent,
+      ).toContain(name);
+    },
+  );
+
   test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
     const summary = workSession("캐시만 읽는 세션", "idle");
     const { api, services } = renderAt(`/sessions/${summary.id}`, {

@@ -123,17 +123,10 @@ run_line() {
   cut -c1-700 <<<"$said"
   echo "[exit $code]"
 }
-replicas=""
-# lost-both: the api and the scheduler down together, and up again together.
-if [ "$SCENE" = lost-both ]; then
-  lines[0]='kubectl -n werft get deploy werft-api werft-scheduler'
-  lines[1]='kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0'
-  lines[2]="kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'"
-  lines[6]="kubectl -n werft scale deploy/werft-api --replicas=<api-replicas> && kubectl -n werft scale deploy/werft-scheduler --replicas=$(k get deploy "$fullname-scheduler" -o jsonpath='{.spec.replicas}')"
-  printf 'line tried: %s\n' "${lines[@]}"
-fi
+replicas="" schedulers=""
 down() {
   replicas="$(k get deploy "$fullname-api" -o jsonpath='{.spec.replicas}')"
+  schedulers="$(k get deploy "$fullname-scheduler" -o jsonpath='{.spec.replicas}')"
   run_line "${lines[0]}"
   run_line "${lines[1]}"
   for _ in $(seq 1 60); do
@@ -141,11 +134,12 @@ down() {
     grep -q 'No resources found' <<<"$said" && break
     sleep 2
   done
-  echo "api pods: $said"
+  echo "api and scheduler pods: $said"
   run_line "${lines[3]}"
 }
 up() {
   run_line "${lines[6]//<api-replicas>/$replicas}"
+  run_line "${lines[7]//<scheduler-replicas>/$schedulers}"
   if k rollout status "deploy/$fullname-api" --timeout=180s; then fwd; else api_start_message; fi
 }
 api_start_message() {

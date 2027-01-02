@@ -1,8 +1,0 @@
-#### Release with one rule for hiding and deleting [#숨기기와-삭제를-한-규칙으로-맞추는-릴리스]
-
-Hidden conversations and scheduled deletions carry on as they are, and the time a deletion is due does not change. There is nothing you have to do.
-
-- The migrate step moves sessions hidden for not being used into **Hidden conversations** as scheduled deletions. It compares the counts before and after, and if any differ it stops and leaves the database as it was. If that happens, [report the error on GitHub](https://github.com/JeongJaeSoon/werft/issues).
-- A session that was told it would be hidden soon stays as an unused one. On the set day it is scheduled for deletion, and told again then.
-- Conversations deleted in an earlier release follow the same rule. The job that runs once a day handles them after the upgrade and logs how many it deleted. To run it now, use [this command](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리).
-- You can go back to `vPREVIOUS`. Sessions going to be deleted stay out of sight while you are back, and are deleted when due. Until then, cancel on that release's unused sessions screen.
