@@ -36,6 +36,7 @@ import {
   describeBucketProtection,
   type ObjectRouteSigner,
   objectRouteHost,
+  objectStoreEndpoint,
   S3_METADATA_REQUEST_TIMEOUT_MS,
   S3_REQUEST_BOUNDS,
   type S3ClientLike,
@@ -156,12 +157,13 @@ export const API_CHECKPOINT_CODECS: CheckpointServiceDependencies["codecs"] =
 /**
  * Read: `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and
  * `AWS_SECRET_ACCESS_KEY` (optional together; see `storageS3Credentials`),
- * `AWS_ENDPOINT_URL` (optional), `CHECKPOINT_OBJECT_STORE` and
- * `CHECKPOINT_OBJECT_PROTECTION`. `CHECKPOINT_OBJECT_STORE=disabled` runs the
- * API with no object store: every checkpoint is refused and the worker
- * checkpoint protocol answers CHECKPOINT_UNAVAILABLE. It has to be said out
- * loud — a missing bucket is a misconfiguration, and one that would otherwise
- * hide behind turns that keep finalizing without a checkpoint.
+ * the store's address (optional; see `objectStoreEndpoint`),
+ * `CHECKPOINT_OBJECT_STORE` and `CHECKPOINT_OBJECT_PROTECTION`.
+ * `CHECKPOINT_OBJECT_STORE=disabled` runs the API with no object store: every
+ * checkpoint is refused and the worker checkpoint protocol answers
+ * CHECKPOINT_UNAVAILABLE. It has to be said out loud — a missing bucket is a
+ * misconfiguration, and one that would otherwise hide behind turns that keep
+ * finalizing without a checkpoint.
  *
  * `CHECKPOINT_OBJECT_PROTECTION` is `locked` (default) or `unversioned`, the
  * CheckpointService `objectProtection`. Degrading to `unversioned` has to be
@@ -201,12 +203,12 @@ export function checkpointStorageConfigFromEnv(
       `CHECKPOINT_OBJECT_STORE must be "s3" (default) or "disabled", not ${mode}`,
     );
   }
-  const endpoint = environment.AWS_ENDPOINT_URL?.trim();
+  const endpoint = objectStoreEndpoint(environment);
   let endpointHost: string | undefined;
   if (endpoint) {
     let parsed: URL | undefined;
     try {
-      parsed = new URL(endpoint);
+      parsed = new URL(endpoint.url);
     } catch {
       parsed = undefined;
     }
@@ -215,10 +217,10 @@ export function checkpointStorageConfigFromEnv(
     // The value is not echoed: an endpoint pasted with userinfo would put
     // a credential into the startup log.
     if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
-      throw new Error("AWS_ENDPOINT_URL is not an http(s) URL");
+      throw new Error(`${endpoint.variable} is not an http(s) URL`);
     }
     if (parsed.username !== "" || parsed.password !== "") {
-      throw new Error("AWS_ENDPOINT_URL must not carry userinfo");
+      throw new Error(`${endpoint.variable} must not carry userinfo`);
     }
     endpointHost = parsed.hostname;
   }
@@ -291,7 +293,7 @@ export function checkpointStorageConfigFromEnv(
     ...(accessKeyId !== undefined && secretAccessKey !== undefined
       ? { credentials: { accessKeyId, secretAccessKey } }
       : {}),
-    ...(endpoint ? { endpoint } : {}),
+    ...(endpoint ? { endpoint: endpoint.url } : {}),
     ...(encryptionCheck === "warn" ? { encryptionCheck } : {}),
     ...(objectsLost === "forget" ? { objectsLost } : {}),
     protection: protection === "unversioned" ? "unversioned" : "locked",

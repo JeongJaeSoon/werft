@@ -62,6 +62,25 @@ export interface StorageS3StaticKeys {
 }
 
 /**
+ * The address an environment gives for the object store, and the variable that
+ * gave it: `AWS_ENDPOINT_URL`, or `AWS_ENDPOINT_URL_S3` while that is empty.
+ * Undefined means AWS S3 itself. Everyone who needs the store's address (its
+ * client, the signer of the worker's route, the hosts a private upstream is
+ * held off) asks here: the SDK reads the second by itself, and one that did
+ * not would name another host than the client reaches.
+ */
+export function objectStoreEndpoint(
+  environment: Readonly<Record<string, string | undefined>>,
+):
+  | { variable: "AWS_ENDPOINT_URL" | "AWS_ENDPOINT_URL_S3"; url: string }
+  | undefined {
+  const general = environment.AWS_ENDPOINT_URL?.trim();
+  if (general) return { variable: "AWS_ENDPOINT_URL", url: general };
+  const forS3 = environment.AWS_ENDPOINT_URL_S3?.trim();
+  return forS3 ? { variable: "AWS_ENDPOINT_URL_S3", url: forS3 } : undefined;
+}
+
+/**
  * The static keys when given, else the SDK's default credential chain:
  * environment, shared config, web identity (IRSA on EKS), container and
  * instance metadata. Never anonymous: a chain that finds nothing fails the
