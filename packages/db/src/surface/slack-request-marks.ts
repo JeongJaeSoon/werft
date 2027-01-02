@@ -92,6 +92,32 @@ export async function openSlackRequestMark(
 }
 
 /**
+ * Has each message that calls an agent, a mention or a person's own message in
+ * a DM, show that it came in, before it is read: what it asks may be turned
+ * down yet, and the emoji goes off again then.
+ */
+export async function openCalledRequestMarks(db: Database): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO slack_request_marks (
+      workspace_id, agent_id, installation_id, team_id, channel_id, ts, ask_ts)
+    SELECT DISTINCT e.workspace_id, e.agent_id, i.id, e.team_id,
+      e.payload->'event'->>'channel', e.payload->'event'->>'ts',
+      e.payload->'event'->>'ts'
+    FROM slack_inbound_events e
+    JOIN slack_apps a ON a.id = e.slack_app_id AND a.agent_id = e.agent_id
+    JOIN slack_installations i ON i.app_id = a.app_id
+      AND i.team_id = e.team_id AND i.status = 'verified'
+    WHERE e.status = 'received' AND e.from_bot IS NOT TRUE
+      AND e.stop_word IS NOT TRUE
+      AND (e.event_type = 'app_mention' OR (e.event_type = 'message'
+        AND e.payload->'event'->>'channel_type' = 'im'))
+      AND coalesce(e.event_subtype, 'file_share')
+        IN ('file_share', 'thread_broadcast')
+      AND ${slackAppCanSql(sql`a.bot_scopes`, SLACK_FEATURES.reactions)}
+    ON CONFLICT DO NOTHING`);
+}
+
+/**
  * The session the engagement `e` of an ask led to: the one it is of, the one
  * its conversation turn handed it to, or the one opened from it.
  */
@@ -169,6 +195,10 @@ const standing = (db: Database) => {
 
 /** How long an ask stopped or cut short is looked at, should it go on. */
 const LEFT_DAYS = 7;
+/** How long a message read and not taken on is looked at, should it be. */
+const UNTAKEN_MINUTES = 10;
+/** How long a turn that decided nothing may still be tried again. */
+const UNDECIDED_MINUTES = 60;
 
 const UNFINISHED = sqlLiterals(UNFINISHED_TURN_STATUSES);
 const EYES = sql.raw("'eyes'");
@@ -198,8 +228,9 @@ const GIVEN_UP = sql.raw(
 
 /**
  * The marks `m` that `which` takes, each with the emoji its work is at now
- * (`wanted`) and whether that changes no more (`final`). A turn with no session
- * shows its answer's way out; one not decided yet shows nothing. A session that
+ * (`wanted`) and whether that changes no more (`final`). A message not read yet
+ * and a turn not decided yet are at work; one read and turned down shows
+ * nothing. A turn with no session shows its answer's way out. A session that
  * left the thread it was asked in shows nothing there for good.
  *
  * Each OFFSET 0 keeps the planner from writing `state`, a long query of its
@@ -221,9 +252,12 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         ELSE CASE WHEN marks.asked_turn IN (${UNFINISHED})
           THEN ${EYES} ELSE ${STUCK} END END
       WHEN marks.session_id IS NOT NULL THEN ${emojiOf(sql`marks.state`)}
-      WHEN ${GIVEN_UP} OR marks.turn_state = 'voided_by_delete' THEN ${NONE}
+      WHEN ${GIVEN_UP} OR marks.turn_state = 'voided_by_delete'
+        OR marks.untaken OR marks.undecided THEN ${NONE}
       WHEN marks.turn_state = 'no_decision' AND marks.said IS NOT NULL
         THEN ${STUCK}
+      WHEN marks.turn_state IS NULL OR marks.turn_state <> 'decided'
+        THEN ${EYES}
       WHEN marks.turn_state = 'decided' THEN CASE
         WHEN marks.said = 'sent' THEN ${DONE}
         WHEN marks.said IN ('failed', 'voided_by_delete') THEN ${STUCK}
@@ -248,8 +282,11 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         OR (marks.state LIKE 'idle:%' AND marks.state NOT LIKE '%:cut')
         OR (marks.created_at < now() - make_interval(days => ${LEFT_DAYS})
           AND ${emojiOf(sql`marks.state`)} IN (${NONE}, ${STUCK}))
+      WHEN marks.untaken THEN marks.created_at
+        < now() - make_interval(mins => ${UNTAKEN_MINUTES})
+      WHEN marks.turn_state IS NULL THEN false
       ELSE ${GIVEN_UP} OR marks.turn_state = 'voided_by_delete'
-        OR (marks.turn_state = 'no_decision' AND marks.said IS NOT NULL)
+        OR marks.undecided OR (marks.turn_state = 'no_decision' AND marks.said IS NOT NULL)
         OR (marks.turn_state = 'decided' AND (
           marks.said IN ('sent', 'failed', 'voided_by_delete')
           OR marks.kept_quiet
@@ -262,6 +299,16 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
       ${stoppedInChannel(sql.raw("m"))} AS held,
       ct.id AS conversation_turn_id, ct.state AS turn_state, ct.decision,
       ct.given_up_at IS NOT NULL AS given_up,
+      ct.state = 'no_decision' AND ct.ended_at
+          < now() - make_interval(mins => ${UNDECIDED_MINUTES})
+        AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+          WHERE o.conversation_turn_id = ct.id) AS undecided,
+      -- Read, and no work came of it: turned down, or a word for Werft itself.
+      e.ts IS NULL AND NOT EXISTS (SELECT 1 FROM slack_inbound_events q
+        WHERE q.status = 'received' AND q.agent_id = m.agent_id
+          AND q.team_id = m.team_id
+          AND q.payload->'event'->>'channel' = m.channel_id
+          AND q.payload->'event'->>'ts' = m.ts) AS untaken,
       (SELECT o.status FROM slack_outbox o
         WHERE o.conversation_turn_id = ct.id
         ORDER BY o.seq DESC LIMIT 1) AS said,
@@ -292,9 +339,9 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
     JOIN slack_installations i ON i.id = m.installation_id
       AND i.status <> 'revoked'
     JOIN slack_apps a ON a.app_id = i.app_id AND a.agent_id = m.agent_id
-    JOIN LATERAL (
+    LEFT JOIN LATERAL (
       SELECT ${askedSession(sql`m.installation_id`)} AS session_id,
-        e.conversation_turn_id
+        e.conversation_turn_id, e.ts
       FROM conversation_engagements e
       WHERE e.agent_id = m.agent_id AND e.team_id = m.team_id
         AND e.channel_id = m.channel_id AND e.ts = m.ask_ts) e ON true

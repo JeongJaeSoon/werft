@@ -65,8 +65,8 @@ async function slackPass(role: SlackRole): Promise<SlackInboxDrain> {
   try {
     const { drain } = await assemble(Promise.resolve({ ...role, passOver }))
       .add(startPass)
-      .add(drainInbox)
       .add(wireCalls)
+      .add(drainInbox)
       .add(endMentions)
       .add(markRequests)
       .add(openOutbox)
