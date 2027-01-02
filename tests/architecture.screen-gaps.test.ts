@@ -5,6 +5,7 @@
  */
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { STACK } from "../packages/ui/src/foundations/stack.ts";
 import { ownColumns, screenGapsAllowlist } from "./screen-gaps-allowlist.ts";
 
 const root = join(import.meta.dir, "..");
@@ -43,9 +44,29 @@ test("a screen writes no gap of its own beyond tests/screen-gaps-allowlist.ts", 
     const folder = path.slice(screens.length + 1).split("/")[0] as string;
     if (found) counts[folder] = (counts[folder] ?? 0) + found;
   }
-  // More is a gap written anew: take `STACK` or a part of @werft-ai/ui.
-  // Fewer is one taken away: lower the count in the same PR.
-  expect(counts).toEqual(screenGapsAllowlist);
+  const wrong = Object.keys({ ...screenGapsAllowlist, ...counts }).flatMap(
+    (folder) => {
+      const [now, listed] = [
+        counts[folder] ?? 0,
+        screenGapsAllowlist[folder] ?? 0,
+      ];
+      if (now === listed) return [];
+      return now < listed
+        ? [
+            `${screens}/${folder} has ${now} gaps, and the list says ${listed}: write ${now} in tests/screen-gaps-allowlist.ts.`,
+          ]
+        : [
+            `${screens}/${folder} has ${now} gaps, ${now - listed} more than listed. Do not raise the list. A stack of things takes its class from STACK of @werft-ai/ui: ${Object.entries(
+              STACK,
+            )
+              .map(([name, value]) => `${name} (${value.match(/gap-\d+/)})`)
+              .join(
+                ", ",
+              )}. A list, a section, a row of filters or a window's foot is a part of @werft-ai/ui: RowList, SettingsSection, FilterBar, DialogFooter. See packages/ui/README.md.`,
+          ];
+    },
+  );
+  expect(wrong).toEqual([]);
 });
 
 test("every gap is one of the seven values", async () => {
@@ -57,7 +78,9 @@ test("every gap is one of the seven values", async () => {
     await sources(screens, "packages/react/src", "packages/ui/src")
   )
     .flatMap(([path, text]) =>
-      (text.match(offScale) ?? []).map((gap) => `${path}: ${gap}`),
+      (text.match(offScale) ?? []).map(
+        (gap) => `${path}: ${gap}, not one of 1, 2, 3, 4, 6, 8 and 16`,
+      ),
     )
     .sort();
   expect(found).toEqual([]);
