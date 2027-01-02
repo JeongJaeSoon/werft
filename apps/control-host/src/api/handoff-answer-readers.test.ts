@@ -17,6 +17,7 @@ import {
   type Database,
   memberTeams,
   receipts,
+  sessions,
   turns,
 } from "@werft-ai/db";
 import { idOf, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
@@ -253,6 +254,16 @@ describe("[보안] an answer made of other work its person alone may see", () =>
   test("goes back to them alone", async () => {
     await share(world.giverSessionId, { scope: "private" });
     expect(await answered(await told())).toContain(ANSWER);
+  });
+
+  test("is kept where who reads what comes back is not known", async () => {
+    await share(world.giverSessionId, { scope: "private" });
+    const work = await told();
+    await db
+      .update(sessions)
+      .set({ handedFromSessionId: null })
+      .where(eq(sessions.id, work.sessionId));
+    await expectKept(work, answered(work));
   });
 
   test("is kept from a session its team reads too", async () => {

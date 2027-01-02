@@ -476,6 +476,42 @@ describe("who is asked", () => {
     await linkSlackAccount();
     expect(await needs().servers(of)).toEqual(["calendar", "linear"]);
   });
+
+  test("not in a preview, nor in work that is another's or already their own", async () => {
+    const preview = await asked();
+    await run("UPDATE sessions SET preview = true WHERE id = $1", [
+      preview.sessionId,
+    ]);
+    const handed = await asked();
+    await run("UPDATE sessions SET handed_from_session_id = $2 WHERE id = $1", [
+      handed.sessionId,
+      preview.sessionId,
+    ]);
+    const { own } = await working();
+    await shared(own.sessionId, "workspace");
+    await run("UPDATE sessions SET created_by_user_id = $2 WHERE id = $1", [
+      own.sessionId,
+      JUN,
+    ]);
+    for (const of of [preview, handed, own]) {
+      expect(await needs().servers(of)).toEqual([]);
+      expect(await note(of)).toBe(false);
+    }
+  });
+
+  test("not once the server is turned off for the agent", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await run(
+      "INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, state, state_by_user_id, state_at) VALUES ($1, $2, $3, 'off', $4, now())",
+      [AGENT, WORKSPACE, LINEAR, JUN],
+    );
+    await pass();
+    await run("DELETE FROM agent_mcp_server_settings");
+    expect(await stepOf(of)).toEqual(["stopped"]);
+  });
 });
 
 describe("what is asked", () => {
@@ -600,6 +636,111 @@ describe("what they chose", () => {
     await pass();
     expect(opened).toHaveLength(0);
     expect(await stepOf(of)).toEqual(["stopped"]);
+  });
+
+  test("[보안] opens nothing for a session put away since", async () => {
+    const of = await asked();
+    await connect();
+    await note(of);
+    await ended(of);
+    await pass();
+    await answer(of, "use");
+    await run(
+      `WITH hidden AS (INSERT INTO hidden_conversations
+         (id, workspace_id, session_id, state, reason, hider_saw, hidden_at)
+         VALUES (gen_random_uuid(), $1, $2, 'hidden', 'other', true, now())
+         RETURNING id, session_id)
+       INSERT INTO hidden_sessions (session_id, hidden_id, relation)
+       SELECT session_id, id, 'own' FROM hidden`,
+      [WORKSPACE, of.sessionId],
+    );
+    await pass();
+    expect(opened).toHaveLength(0);
+  });
+
+  describe("[보안] of words that rest on a deleted post", () => {
+    const from = (ts: string) =>
+      JSON.stringify({
+        direct: [{ team_id: "T0ACME", channel_id: "C0ROOM", ts }],
+        inherited: [],
+      });
+    const askedFrom = async (deleted: number) => {
+      const of = await asked("when is the review?");
+      await ended(of);
+      await turn(of, 2, "put it on my calendar");
+      await run("UPDATE turns SET sources = $2 WHERE sequence = $1", [
+        deleted,
+        from("1700000000.000300"),
+      ]);
+      await connect();
+      await note(of);
+      await ended(of);
+      await pass();
+      await answer(of, "use");
+      await run(
+        "INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at) VALUES ($1, 'T0ACME', 'C0ROOM', '1700000000.000300', now())",
+        [WORKSPACE],
+      );
+      await pass();
+      await run("DELETE FROM deleted_sources");
+    };
+
+    test("opens nothing where they asked for it", async () => {
+      await askedFrom(2);
+      expect(opened).toHaveLength(0);
+    });
+
+    test("leaves out the earlier ones", async () => {
+      await askedFrom(1);
+      expect(opened).toHaveLength(1);
+      expect(opened[0]?.message).toBe("put it on my calendar");
+    });
+  });
+
+  test("[보안] goes on in no session while it may not be read, or is stopped", async () => {
+    const { of, own } = await working(undefined, true);
+    await ended(own);
+    await turn(of, 2, "and next week?");
+    await note(of);
+    await ended(of);
+    const store = createPostgresWebOwnAccountStore(db);
+    const ask = async () => {
+      const [id] = await store.undone(1);
+      return id as string;
+    };
+    await run(
+      "UPDATE mcp_account_asks SET state = 'chosen', offered = '{review,decline}', chosen = 'review', remember = false, chosen_at = now() WHERE turn_sequence = 2",
+    );
+    await run(
+      "UPDATE surface_bindings SET mode = 'off', emergency_stopped_at = now(), emergency_stop_reason = 'test'",
+    );
+    await expect(store.attach(await ask(), own.sessionId)).rejects.toThrow(
+      "stopped",
+    );
+    await run(
+      "UPDATE surface_bindings SET mode = 'on', emergency_stopped_at = NULL, emergency_stop_reason = NULL",
+    );
+    await run("UPDATE sessions SET created_by_user_id = $2 WHERE id = $1", [
+      of.sessionId,
+      JUN,
+    ]);
+    await shared(of.sessionId, "private");
+    await expect(store.attach(await ask(), own.sessionId)).rejects.toThrow(
+      "opens no session",
+    );
+  });
+
+  test("[보안] is listed in its own workspace alone", async () => {
+    const { of, own } = await working();
+    await approve(own, "Two items.");
+    await post(own, "Two items.");
+    const { list } = createPostgresWebOwnAccountStore(db);
+    const here = await list(WORKSPACE, of.sessionId);
+    expect([here.work.length, here.posts.length]).toEqual([1, 1]);
+    expect(await list(crypto.randomUUID(), of.sessionId)).toEqual({
+      work: [],
+      posts: [],
+    });
   });
 
   test("opens nothing for one who left the workspace", async () => {
