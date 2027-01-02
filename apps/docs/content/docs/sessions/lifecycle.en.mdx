@@ -100,6 +100,8 @@ When there is no room for the worker, `wait_reason` and `waiting_since` are fill
 | `waiting_for_slot` | No execution slot is free in scheduler queue | Waiting for a work slot |
 | `waiting_after_slot_return` | Returned slot and rejoined the queue | Gave its slot to other work, waiting again |
 
+When a worker restoring the session takes more than 10 seconds to fetch the repository's history again, `wait_reason` is `fetching_history`. The console and the progress line in the Slack thread say "Fetching the repository's history again" at once, and drop it when the fetch is done or has failed.
+
 When `wait_position.place` in the session detail is `1`, the session gets the next free slot. Sessions of people using fewer slots go first, so this can differ from the order they arrived in.
 
 ## List and inspect sessions [#list]
@@ -133,7 +135,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 
 ## Share scope and carrying on [#share-api]
 
-The kinds of viewers are in [Share scope](/sessions/start#공유-범위). Reading it ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)) and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) need a web login. API keys get `403` (`reason_code: web_session_required`).
+The kinds of viewers are in [Share scope](/sessions/start#공유-범위). Reading it ([`getSessionShare`](/reference/http-api/sessions/getSessionShare)) and changing it ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)) need a web login. API keys get `403` (`reason_code: web_session_required`). When you change it, whoever is in `view_only_user_ids` and `view_only_team_ids` only views the session. Leave the two out and whoever it is shared with already stays as they were, and whoever you add can continue it.
 
 Over the API, send the first `message` and `share_scope` (`private` by default, `workspace` for the responsible team) to [`POST /v1/sessions/{id}/carry`](/reference/http-api/sessions/carrySession). A person's API key can only open a new session that person alone sees, and an agent key cannot call it. `GET` on the same address reads the words that would come along. Read the carried words with `GET /v1/sessions/{id}/carried-turns` on the new session. `carry_on` in the session detail says whether you can continue it now.
 
@@ -162,6 +164,7 @@ Unfinished turns are `queued`, `running` or `needs_input`. Finished ones are `co
 
 When the worker goes away or storage does not answer, the turn ends as `failed` and the session goes on from its last checkpoint.
 
+- **When it was cut off after the agent gave its last answer**, it is not run again (`answer_not_saved`). The answer stays, with a line saying "The answer came, but the work behind it wasn't saved." Files the answer names or the agent changed may not have been kept. The agent is told so in its next turn. **Run again** starts the same request from the beginning.
 - **When nothing reached outside**, Werft runs the same request again, up to three times counting the first.
 - **When it may have reached outside**, it is not run again by itself (`may_have_reached_outside`). Check what was already done, then go on with **Continue** in the console or Slack (when that is not possible, the console shows why, and the API says so in `continue_refused`), or [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn).
 - **When the result of a push or tool call is unknown**, Werft checks it on GitHub by reading for up to 15 minutes, and then waits for a person's next message. Meanwhile `status` is `idle` and `admission_state` is `recovery_required`, and the unconfirmed work is in `continues_from_save.unconfirmed_work`. A message from an agent key does not go on, so send a [recovery decision](#recovery-decision). When the result of a GitHub comment, a PR merge or a workflow run is confirmed within 15 minutes of saying it was not, the message already sent changes to that result. A direct message to someone who cannot see the session now does not change. For a workflow it says only whether the run was started.
@@ -170,12 +173,13 @@ When the worker goes away or storage does not answer, the turn ends as `failed` 
 ### What remains when a session goes on [#what-survives]
 
 <Callout type="warn" title="Files outside the working folder are not kept">
-  Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. Keep files in the working folder, and push important work.
+  Files in the home folder and `/tmp`, running programs, and changes made after the last checkpoint do not come back. A home folder that fills up has the worker replaced once the turn ends, with the same result. Keep files in the working folder, and push important work.
 </Callout>
 
 - **What comes back**: commits and branches the session made, uncommitted changes, stashes and untracked files. Files that `.gitignore` leaves out and untracked symbolic links do not. In a session that attached a repository midway, a file only marked with `git add -N` comes back untracked, with its contents unchanged.
 - **Ignore rules in a session that attached a repository midway**: a new file that an ignore rule such as `.gitignore` starts to match after the repository was attached is not saved, so it is missing when the session goes on. Moving to a branch that ignores it does the same. A file that was saved once before the attach and already matched an ignore rule when the repository was attached is still saved. Commit a file you need to keep, or give it a name that is not ignored.
 - **The repositories must be readable.** History is not saved but downloaded again, so when the agent cannot read even one of them, the session stops and says so. The saved work stays.
+- **Old file contents of a large repository are downloaded when used.** For a repository that GitHub says is 200 MB or larger, a new session and one that goes on both start with the commit history and the current files only. A command that reads old contents, such as `git log -p`, downloads them then. If that fails, the command fails and prints why. Repositories attached midway are downloaded whole.
 - **When a force push removed commits from the remote**, the session's commits are moved onto the current branch. Their IDs change and signatures are lost. After a conflict, commits on other branches and stashes may not come back.
 - **Work inside a submodule** is saved only once it is pushed as a branch or tag in that submodule too. Uncommitted changes, commits missing from its remote, a newly added submodule, or a repository cloned separately in the working folder stop the save, and the session screen and thread say which.
 
@@ -215,7 +219,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 Reference: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`. If the last turn finished but left background work running (`background_work` on the session detail), the interrupt stops that work.
+Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`. If the turn was cut by a pause or a worker change and would go on by itself, the interrupt stops it from going on, or interrupts the turn that already carries it on. If the last turn finished but left background work running (`background_work` on the session detail), the interrupt stops that work.
 
 ## Pause and resume [#pause-resume]
 
@@ -223,7 +227,7 @@ Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already fin
 
 Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and [`heavy_token_use`](#heavy-token-use)). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
 
-A turn waiting on a question or an approval does not hold the pause: it is saved and stopped at once. Answering the request meanwhile returns `409 SESSION_PAUSED`. After `resume` the session waits for the same request again with `pause_reason: awaiting_input`, and the answer carries the work on. An answer given before the pause is kept and used after the `resume`. A turn whose work cannot be saved at that point is not stopped at once: as before, it waits for the answer, or until the request expires, and then pauses.
+A turn waiting on a question or an approval does not hold the pause: it is saved and stopped at once. Answering the request meanwhile returns `409 SESSION_PAUSED`. After `resume` the session waits for the same request again with `pause_reason: awaiting_input`, and the answer carries the work on. An answer given before the pause is kept and used after the `resume`. A process a shell left running in the background is stopped so the work can be saved, and the agent is told when it goes on. A turn whose work cannot be saved at that point is not stopped at once: as before, it waits for the answer, or until the request expires, and then pauses.
 
 Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession), [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
@@ -313,7 +317,7 @@ When human action is needed, session detail includes `attention` with a `code` a
 | --- | --- |
 | `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | Drain exceeded 60 s (`long_turn`, `pending_request`, etc.) |
 | `BUDGET_EXCEEDED` | Session cost or token budget exceeded |
-| `TRANSCRIPT_LIMIT` | Transcript near or past max size (start a new session) |
+| `TRANSCRIPT_LIMIT` | Transcript near max size (it shrinks on its own once the conversation is summarized) or past it (start a new session) |
 | `STARTUP_FAILED`, `RESTORE_FAILED` | Worker startup or checkpoint restore failed |
 | `CATALOG_MISMATCH` | Connection disabled, model removed, or repository changed |
 | `CONTEXT_GAP` | Recovery decision dropped part of earlier context |

@@ -91,6 +91,10 @@ export * from "../conversations/topic-session-checks.ts";
 export * from "../conversations/topic-session-holds.ts";
 export * from "../conversations/turn-lease-order.ts";
 export * from "../conversations/turn-people.ts";
+export type {
+  TurnPickUpCheck,
+  TurnPickUpRefusal,
+} from "../conversations/turn-pick-up.ts";
 export * from "../conversations/turn-words.ts";
 export * from "../conversations/turn-work.ts";
 export * from "../conversations/web-inputs.ts";

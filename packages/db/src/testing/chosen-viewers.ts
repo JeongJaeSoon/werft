@@ -115,8 +115,9 @@ export async function chosenViewers(db: Database) {
     sessionId: string,
     scope: Exclude<SessionShareScope, "private_channel">,
     named: Viewer = "picked",
+    on: Database = db,
   ) =>
-    shares.set({
+    createPostgresSessionShareStore(on).set({
       principal: callers.starter,
       ownerId: ws,
       workspaceId: ws,

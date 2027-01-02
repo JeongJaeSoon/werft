@@ -44,6 +44,7 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { outgrownHome } from "./home-room.ts";
 import { inputWords } from "./input-words.ts";
 import { harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
@@ -71,6 +72,7 @@ import {
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { startTools } from "./tools/session-tools.ts";
+import { logEngineAnswer, logInputWritten } from "./turn-input-log.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
@@ -90,6 +92,7 @@ import {
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
+  gatewayRetryMs,
   INTERRUPT_GRACE_MS,
   inputUuid,
   limitTerminal,
@@ -124,17 +127,14 @@ export type { WorkerLogger };
 export {
   frameTurn,
   inputUuid,
-  type ObjectStoreAccess,
   OUTSIDE_TURN_CHECKPOINT,
   type OutsideTurnCheckpoint,
   type RuntimeLaunch,
   type RuntimeLauncher,
   type RuntimeRegistry,
-  type TurnOutcome,
   type WorkerGatewaySession,
   type WorkerHostOptions,
   type WorkerRunSummary,
-  type WorkerTerminalStatus,
 } from "./worker-host-types.ts";
 
 /**
@@ -230,10 +230,10 @@ export class WorkerHost {
     this.wakeups = new WakeupNotices(() => this.publisher, options.now);
     this.checkpoints = options.checkpoints;
     // Until a claim names the rest, the nonce and the host's own secrets.
-    this.scrubber = new SecretScrubber([
-      options.execution.bootstrapNonce,
-      ...(options.secrets ?? []),
-    ]);
+    this.scrubber = new SecretScrubber(
+      [options.execution.bootstrapNonce, ...(options.secrets ?? [])],
+      options.execution.pod?.token,
+    );
     this.logger = scrubbingLogger(
       options.logger ?? createConsoleLogger(),
       () => this.scrubber,
@@ -412,10 +412,10 @@ export class WorkerHost {
     if (goingOn()) await this.startup.writeEngineRoutes(claim, goingOn);
 
     // Everything this process holds that the engine's tools could print.
-    this.scrubber = new SecretScrubber([
-      ...claimSecrets(claim, this.options.execution.bootstrapNonce),
-      ...(this.options.secrets ?? []),
-    ]);
+    this.scrubber = new SecretScrubber(
+      claimSecrets(claim, this.options),
+      this.options.execution.pod?.token,
+    );
     if (claim.telemetry?.enabled === true && this.options.telemetry) {
       this.tracing = protectSession(this.options.telemetry, {
         telemetry: claim.telemetry,
@@ -1068,12 +1068,11 @@ export class WorkerHost {
       // never given would be left for recovery as if it might have run.
       if (!(await this.interruptSettled())) return;
       if (this.mirrorError !== undefined) {
-        // The next turn would run on a transcript that can no longer be
-        // checkpointed; the gateway blocks new turns once the heartbeat
-        // records it, and this stops the one that could slip in before.
-        this.stop({ kind: "drain", reason: this.mirrorError });
-        return;
+        // A turn no checkpoint covers could come before the gateway knows.
+        return this.stop({ kind: "drain", reason: this.mirrorError });
       }
+      const full = await outgrownHome(this.options, this.turns);
+      if (full !== null) return this.stop(full);
       this.owedCapture.oweForOutput();
       // Between turns, the one safe boundary a pause waits for.
       if (this.pauseControl !== undefined) {
@@ -1083,10 +1082,10 @@ export class WorkerHost {
           continue;
         }
         const control = this.pauseControl;
-        const done = this.wakeups.pausing(run, () => this.commitPause(control));
-        if ((await done) !== "withdrawn") return;
-        // The pause was cancelled: the same engine carries on, and the time
-        // spent held is not idleness.
+        const commit = () => this.commitPause(run, control);
+        const done = await this.wakeups.pausing(run, commit);
+        if (done !== "withdrawn") return;
+        // Cancelled: the same engine carries on; time held is not idleness.
         lastInputAt = performance.now();
         continue;
       }
@@ -1178,14 +1177,13 @@ export class WorkerHost {
    * coordinator to commit the pause is the release itself. Everything the
    * attempt owes goes out first, since nothing it writes lands afterwards.
    * A refusal for want of a safe checkpoint keeps the lease and the engine:
-   * the session stays pausing and shows why, and the release is asked again
-   * every heartbeat interval until it commits or something else stops this
-   * attempt (terminate fences it, SIGTERM drains it). Once the pause is no
-   * longer the open one — a resume cancelled it, or a newer pause
-   * replaced it — the answer is REQUEST_STALE and the attempt goes back to
-   * its input loop as if it had never been asked.
+   * the session stays pausing and shows why, the save is tried again, and the
+   * release is asked every heartbeat interval until it commits or something
+   * else stops this attempt. Once the pause is not the open one (resumed, or
+   * replaced) the answer is REQUEST_STALE and the input loop goes on.
    */
   private async commitPause(
+    run: AgentRun,
     controlId: string,
   ): Promise<"committed" | "withdrawn" | "ended"> {
     const flushed = await settledWithin(
@@ -1290,6 +1288,7 @@ export class WorkerHost {
         await this.untilStopped(
           this.sleep(this.options.timeouts.heartbeatIntervalMs),
         );
+        await this.owedCapture.retryForPause(run);
         if (this.stopping !== undefined) return "ended";
       }
     }
@@ -1659,6 +1658,7 @@ export class WorkerHost {
     turn.sent = true;
     this.checkpoints.inputSent?.();
     this.armStall(run, turn);
+    logInputWritten(this.logger, turn, run);
   }
 
   /**
@@ -2632,6 +2632,7 @@ export class WorkerHost {
             turn.spans.onEvent(event);
             turn.phases.onEvent(event);
             if (isActivity(event, this.eventCodec)) turn.stall?.touch();
+            logEngineAnswer(this.logger, turn, event, this.stopping);
           }
           const settling = routeRuntimeEvent(event, {
             public: ({ event: published, maskedSecrets: masked }) => {
@@ -3118,7 +3119,7 @@ export class WorkerHost {
     }
     const lingering = engines.running;
     this.logger.error("worker.engine.lingering", { pids: lingering });
-    engines.kill();
+    await engines.kill();
     const killed = await engines.exited(this.withinGrace(ENGINE_EXIT_GRACE_MS));
     this.logger[killed ? "warn" : "error"]("worker.engine.killed", {
       pids: lingering,
@@ -3221,15 +3222,14 @@ export class WorkerHost {
   }
 
   /**
-   * Retries a transient failure until `giveUp` says the result is no longer
-   * wanted: by default any stop, but a finalize keeps trying for as long as
-   * the drain budget lasts.
+   * Retries a transient failure until `giveUp` says the result is not wanted:
+   * by default any stop, for a finalize the end of the drain budget.
    */
   private async withRetry<T>(
     call: () => Promise<T>,
     giveUp: () => boolean = () => this.stopping !== undefined,
   ): Promise<T> {
-    for (;;) {
+    for (let tries = 0; ; tries += 1) {
       try {
         return await call();
       } catch (error) {
@@ -3239,7 +3239,7 @@ export class WorkerHost {
         }
         if (!isRetryable(error) || giveUp()) throw error;
         this.logger.warn("worker.gateway.retry", { reason: describe(error) });
-        await this.sleep(GATEWAY_RETRY_MS);
+        await this.sleep(gatewayRetryMs(error, tries));
         // What gave up during the backoff sends nothing more.
         if (giveUp()) throw error;
       }

@@ -1295,6 +1295,48 @@ describe("PendingRequestRegistry", () => {
     ]);
   });
 
+  test("the subagent that made the call goes with the request, and a server older than it is asked again without, all else kept", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if ("subagent" in request.request) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: subagent",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    const limit = { kind: "in_a_row", count: 3, reason: "Deletes files" };
+    for (const id of ["req-old-1", "req-old-2"]) {
+      void harness.ask({
+        ...permission(id),
+        folder: "payments",
+        classifierLimit: limit,
+        subagent: "a1b2c3",
+      } as ApprovalRequested);
+      await harness.idFor(id);
+    }
+    const kept = { folder: "payments", classifier_limit: limit };
+    expect(bodies.map((body) => body.request)).toMatchObject([
+      { ...kept, subagent: "a1b2c3" },
+      kept,
+      kept,
+    ]);
+    expect(
+      bodies.map((body) => ["subagent" in body.request, body.timed_park]),
+    ).toEqual([
+      [true, true],
+      [false, true],
+      [false, true],
+    ]);
+  });
+
   test("a server older than both, told so by a request with no folder, is asked again without the folder of the next one", async () => {
     const gateway = new FakeWorkerGateway();
     const register = gateway.registerPending.bind(gateway);

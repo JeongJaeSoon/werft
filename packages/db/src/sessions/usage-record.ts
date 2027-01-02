@@ -9,8 +9,26 @@ import { type SQL, sql } from "drizzle-orm";
 import type { Requester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import type { sessions } from "../schema.ts";
+import { answeredUnsaved } from "./answered-cut-turn.ts";
 import { leftUnknown } from "./status-sets.ts";
 import { budgetRefusedOnTurn, ownTurn } from "./turn-projections.ts";
+
+/**
+ * What a run counts its turn `t` as: one that gave its last answer did what
+ * the run was for, though its work was not saved.
+ */
+const statusInRun = () => sql`CASE WHEN ${answeredUnsaved(sql.raw("t"))}
+  THEN 'completed' ELSE t."status" END`;
+
+const askedByRoutine = (sessionId: SQL, routineId: SQL, fromSequence: SQL) =>
+  sql`t."session_id" = ${sessionId}
+    AND t."requester_kind" = 'routine'
+    AND t."requester_id" = ${routineId}::text
+    AND t."sequence" >= ${fromSequence}`;
+
+const askedByPersonRoutine = (sessionId: SQL) =>
+  sql`t."session_id" = ${sessionId}
+    AND t."requester_auth" ->> 'method' = 'person_routine'`;
 
 /**
  * The statuses of the turns a routine asked for in a session, from the turn
@@ -21,11 +39,8 @@ export function routineTurnStatuses(
   routineId: SQL,
   fromSequence: SQL,
 ): SQL {
-  return sql`ARRAY(SELECT t."status" FROM "turns" t
-    WHERE t."session_id" = ${sessionId}
-      AND t."requester_kind" = 'routine'
-      AND t."requester_id" = ${routineId}::text
-      AND t."sequence" >= ${fromSequence}
+  return sql`ARRAY(SELECT ${statusInRun()} FROM "turns" t
+    WHERE ${askedByRoutine(sessionId, routineId, fromSequence)}
     ORDER BY t."sequence")`;
 }
 
@@ -35,11 +50,31 @@ export function routineTurnStatuses(
  * there since.
  */
 export function personRoutineTurnStatuses(sessionId: SQL): SQL {
-  return sql`ARRAY(SELECT t."status" FROM "turns" t
-    WHERE t."session_id" = ${sessionId}
-      AND t."requester_auth" ->> 'method' = 'person_routine'
+  return sql`ARRAY(SELECT ${statusInRun()} FROM "turns" t
+    WHERE ${askedByPersonRoutine(sessionId)}
     ORDER BY t."sequence")`;
 }
+
+const lastAnswerNotSaved = (ofRun: SQL) => sql`coalesce((
+  SELECT ${answeredUnsaved(sql.raw("t"))} FROM "turns" t
+  WHERE ${ofRun} ORDER BY t."sequence" DESC LIMIT 1), false)`;
+
+/**
+ * Whether the last turn a routine's run asked for answered and its work was
+ * not saved. `until` is the turn the session's next run began with, or null.
+ */
+export const routineAnswerNotSaved = (run: {
+  sessionId: SQL;
+  routineId: SQL;
+  from: SQL;
+  until: SQL;
+}) =>
+  lastAnswerNotSaved(sql`${askedByRoutine(run.sessionId, run.routineId, run.from)}
+    AND t."sequence" < coalesce(${run.until}, 'infinity'::float8)`);
+
+/** The same of a run of a person's routine, which has its session to itself. */
+export const personRoutineAnswerNotSaved = (sessionId: SQL) =>
+  lastAnswerNotSaved(askedByPersonRoutine(sessionId));
 
 /** Whether a budget refused a call of one of those turns. */
 export function personRoutineBudgetRefused(sessionId: SQL): SQL {

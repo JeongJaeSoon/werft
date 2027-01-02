@@ -55,6 +55,7 @@ test("worker environment names retain both proxy spellings", () => {
     objectRegion: "AWS_REGION",
     stopGrace: "WORKER_STOP_GRACE_SEC",
     idleTimeout: "WORKER_IDLE_TIMEOUT_SEC",
+    launchFingerprint: "WORKER_LAUNCH_FINGERPRINT",
     maxTurnSeconds: "WORKER_MAX_TURN_SEC",
     providerMaxRetries: "WORKER_PROVIDER_MAX_RETRIES",
     logFormat: "LOG_FORMAT",

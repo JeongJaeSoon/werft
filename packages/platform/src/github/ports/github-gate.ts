@@ -277,8 +277,9 @@ export interface GitHubGate {
   additionalRepositories?(sessionId: string): Promise<string[]>;
   /**
    * Those of the repositories the session may work on, its own among them,
-   * that GitHub just said are private, as `<host>/<owner>/<name>`, and
-   * whether that is `every` one, which it is not of none. One GitHub does not
+   * that GitHub says are private, as `<host>/<owner>/<name>`, and whether that
+   * is `every` one, which it is not of none. GitHub is asked again once its
+   * answer is `VISIBILITY_KNOWN_MS` old, however often this is. One it does not
    * say so of in time is left out: whoever asks takes that one for public.
    * With `toAttach`, those it may still attach are among them too.
    */

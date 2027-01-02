@@ -19,6 +19,7 @@ import {
   liveMember,
   workspaceAdmin,
 } from "./relations.ts";
+import { sharedToView } from "./share-view-only.ts";
 
 /** Who asks, as a session's viewer is known; a person may be a column. */
 type Viewer = {
@@ -154,7 +155,8 @@ const handedFolders = sql`FROM source
  * that `viewer` is not among the readers of now, themselves or in a session
  * they were forked from: the transcript holds what was in it, and an answer to
  * them could tell it. They read such a session and do nothing in it, whatever
- * its share lets them; whoever started it still stops it.
+ * its share lets them; whoever started it still stops it. With them, those
+ * whose share lets `viewer` only read (`sharedToView`).
  */
 export async function sessionsOnlyViewedBy(
   db: Database,
@@ -162,10 +164,12 @@ export async function sessionsOnlyViewedBy(
   viewer: Viewer,
 ): Promise<Set<string>> {
   if (sessionIds.length === 0) return new Set();
+  const shared = sharedToView(sessionIds, viewer);
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`${withSources(sessionIds)}
-      SELECT DISTINCT source.root AS id ${handedFolders}
-        AND (${heldFor(db, viewer, sql`mf`)}) IS NOT TRUE`),
+      SELECT source.root AS id ${handedFolders}
+        AND (${heldFor(db, viewer, sql`mf`)}) IS NOT TRUE
+      ${shared === null ? sql`GROUP BY 1` : sql`UNION ${shared}`}`),
   );
   return new Set(rows.map(({ id }) => id));
 }

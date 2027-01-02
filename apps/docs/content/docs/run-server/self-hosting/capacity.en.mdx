@@ -33,9 +33,9 @@ Check each node's allocatable, the requests of other Pods, and the number of slo
 
 ## 1. Worker memory [#1-복원-비용과-안전-여유]
 
-The default 4608MiB keeps memory within half the limit even when resuming a transcript that has grown to 512MiB. Lowering it shrinks that room.
+The default 4608MiB can resume a transcript that has grown to the 512MiB limit. Resuming takes the worker up to about 0.7GiB with a 100MiB transcript and about 2.5GiB with a 512MiB one. Summarizing a conversation that has grown to 500MiB takes up to about 3.5GiB. Lowering the memory leaves less room. A transcript past 256MiB [shrinks when it is summarized](/run-server/self-hosting/reference/storage#transcript-상한), and so does the memory it takes to resume.
 
-| `worker.memoryMb` | Transcript that resumes with room to spare |
+| `worker.memoryMb` | Transcript it can resume |
 | --- | --- |
 | 4608 (default) | Up to 512MiB (the limit) |
 | 2048 | Up to about 150MiB |
@@ -69,6 +69,8 @@ On a single server (Docker Compose), up to `EXECUTION_SLOT_LIMIT` (default 10) w
 ### Who goes first when seats run out [#seat-order]
 
 When every slot is taken, new work is not refused. It waits in line. The person, agent, or API key using the fewest slots goes first, and short work a person is waiting for goes before long work. When something is waiting, idle workers stop first. If that is not enough, background work left by an idle session is stopped, or long-running work is asked to give up its seat. Work that gives way saves, stops, and carries on by itself when its turn comes.
+
+For each waiting person, only one session's background work is stopped, and that person gets the seat. This also holds while more workers run than there are slots, after you lower the slot count or while warm seats are in use. The number of running workers does not grow, and it falls back to the slot count as work ends.
 
 An owner can change these under **Workspace settings > Runtime > Session rules**.
 
@@ -163,7 +165,7 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- **Choosing the request**: use 1024 for transcripts within 150MiB, and 2048 to cover up to 512MiB. At 768 or below, workers may be evicted when several sessions resume at once.
+- **Choosing the request**: use 1024 for transcripts within 150MiB, and 2560 to cover up to 512MiB. At 768 or below, workers may be evicted when several sessions resume at once.
 - **CPU**: its request stays at `worker.cpus` (default 1). On a node with 16GiB and 4 vCPU, CPU fills first and only 3 start even with the memory request at 1024.
 - **Slots**: raise `EXECUTION_SLOT_LIMIT` by the room you gained.
 - **Priority**: with `worker.priorityClasses.enabled: true`, work a person started gets a free place on a node first, and background work is evicted first when memory runs short. Creating a PriorityClass needs cluster-wide permission.

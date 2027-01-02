@@ -11,11 +11,12 @@ import {
   clusterSigner as signer,
 } from "../testing/kubernetes-tokens.ts";
 import {
+  accountOf,
   createKubernetesEnrollment,
   kubernetesEnrollmentFromServiceAccount,
-  runtimeAccountOf,
   type SigningKey,
-  verifyRuntimeServiceAccountToken,
+  RUNTIME_SEAT as seat,
+  verifyServiceAccountToken,
 } from "./kubernetes-enrollment.ts";
 
 const NOW = new Date("2026-12-16T09:00:00.000Z");
@@ -37,7 +38,7 @@ const kubernetes = (change: Record<string, unknown>) => ({
 describe("a conversation runtime's service account token", () => {
   const cluster = signer();
   const verdict = (token: string, keys: SigningKey[] = [cluster.jwk]) =>
-    verifyRuntimeServiceAccountToken({ token, keys, own, now: NOW });
+    verifyServiceAccountToken({ token, keys, own, seat, now: NOW });
 
   test("enrols the Pod it names, as its seat", () => {
     expect(verdict(mint(cluster, runtimeClaims()))).toEqual({
@@ -50,10 +51,11 @@ describe("a conversation runtime's service account token", () => {
   test("is checked the same under an ECDSA cluster key", () => {
     const ec = signer("ec");
     expect(
-      verifyRuntimeServiceAccountToken({
+      verifyServiceAccountToken({
         token: mint(ec, runtimeClaims()),
         keys: [ec.jwk],
         own,
+        seat,
         now: NOW,
       }),
     ).toMatchObject({ ok: true, podUid });
@@ -164,15 +166,16 @@ describe("a conversation runtime's service account token", () => {
   });
 
   test("is refused when the API's own account does not name the runtime's", () => {
-    expect(runtimeAccountOf("werft-api")).toBe("werft-conversation-runtime");
-    expect(runtimeAccountOf("release-api")).toBe(
-      "release-conversation-runtime",
+    expect(accountOf("werft-api", "conversation-runtime")).toBe(
+      "werft-conversation-runtime",
     );
-    expect(runtimeAccountOf("default")).toBeNull();
+    expect(accountOf("release-api", "worker")).toBe("release-worker");
+    expect(accountOf("default", "worker")).toBeNull();
     expect(
-      verifyRuntimeServiceAccountToken({
+      verifyServiceAccountToken({
         token: mint(cluster, runtimeClaims()),
         keys: [cluster.jwk],
+        seat,
         own: { ...own, account: "default" },
         now: NOW,
       }),

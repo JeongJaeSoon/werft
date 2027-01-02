@@ -187,6 +187,7 @@ export const STANDING_RULES = {
     ["later_turn", "went_on"],
   ],
   cutTurnGaveUp: CUT,
+  answeredUnsaved: CUT,
   cutRoutineOfGuest: WORK,
   cutRoutineUnconfirmed: WORK,
   startFresh: WORK,

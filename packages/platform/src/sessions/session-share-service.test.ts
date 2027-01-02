@@ -129,6 +129,52 @@ test("[보안] a share is read, and answered after a change, as the caller may s
   expect(asked).toMatchObject([viewer, viewer]);
 });
 
+test.each([
+  ["people", "user_ids", "view_only_user_ids", "viewOnlyUserIds"],
+  ["team", "team_ids", "view_only_team_ids", "viewOnlyTeamIds"],
+] as const)(
+  "who only views a session shared with %s reaches the store as it was said, none and nothing said told apart, and is read back",
+  async (scope, ids, views, stored) => {
+    const chosen = [crypto.randomUUID()];
+    const share = { updatedAt: null, [stored]: chosen };
+    const asked: Record<string, unknown>[] = [];
+    const service = createSessionShareService({
+      authorization: {
+        authorize: async () => ({ outcome: "allow" }),
+      } as unknown as AuthorizationPolicy,
+      store: {
+        get: async () => share,
+        set: async (input: Record<string, unknown>) => {
+          asked.push(input);
+          return { outcome: "changed", share };
+        },
+      } as unknown as SessionShareStore,
+    });
+    const caller = callerFor(
+      {
+        kind: "user",
+        id: crypto.randomUUID(),
+        workspace_id: crypto.randomUUID(),
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+    const session = crypto.randomUUID();
+    const named = { scope, [ids]: chosen };
+    await service.setShare(caller, session, { ...named, [views]: chosen });
+    await service.setShare(caller, session, { ...named, [views]: [] });
+    await service.setShare(caller, session, named);
+    expect(asked.map((input) => input[stored])).toEqual([
+      chosen,
+      [],
+      undefined,
+    ]);
+    expect((await service.getShare(caller, session))[views]).toEqual(chosen);
+  },
+);
+
 describe("setShare: a private session is not widened", () => {
   const workspace = crypto.randomUUID();
   const owner = crypto.randomUUID();

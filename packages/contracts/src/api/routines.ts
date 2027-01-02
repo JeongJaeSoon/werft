@@ -395,6 +395,10 @@ export const routineRunSchema = z
       description:
         "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
     }),
+    answer_not_saved: z.boolean().optional().meta({
+      description:
+        "True on an ended run whose agent gave its answer, after which the work of that turn could not be saved: its answer stands, and files it made or changed may be gone. The run does not count as a failure. Absent from a server older than the field.",
+    }),
     refused_unanswered: z.int().min(0).optional().meta({
       description:
         "How many calls and questions of the run needed an answer and were refused at once, as no one is there to give it. The run goes on without them and ends as any other. The session's events say which they were. Absent from a server older than the field.",

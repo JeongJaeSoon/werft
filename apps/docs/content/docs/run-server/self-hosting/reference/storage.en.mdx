@@ -55,9 +55,14 @@ Change every time except the `14` days in the [session rules](/run-server/self-h
 
 The transcripts in one checkpoint may total `512` MiB, and one file `16` MiB.
 
+A conversation past half of that (`256` MiB) shrinks on its own once the agent has summarized its beginning. From the next checkpoint on, the summarized beginning and the transcripts of finished subagents are left out, and kept as they are in the bucket under `sessions/<id>/transcript-archive/`. The conversation goes on as before, and the web shows the same content. What is kept is deleted with the session, or when it is cleaned up.
+
+- When the agent gives a subagent that was left out more work, its transcript is brought back and it goes on with its whole conversation. One too long to be saved beside the main conversation does not go on, and the agent is told why.
+- A session made with [Continue in a new session](/sessions/start#carry-on) does not have the beginning that was left out. Only the original session keeps it.
+
 | When | What happens | What to do |
 | --- | --- | --- |
-| It reaches `80`% (`409.6` MiB) | The session's `attention` becomes `TRANSCRIPT_LIMIT` and the thread is told once. Work goes on. | Prepare a new session |
+| It reaches `80`% (`409.6` MiB) | The session's `attention` becomes `TRANSCRIPT_LIMIT` and the thread is told once. Work goes on, and the transcript shrinks once the conversation is summarized. | Prepare a new session, in case it passes the limit before that |
 | It goes over the limit | The turn's checkpoint is not saved. New messages are refused with `409 CHECKPOINT_UNAVAILABLE`. | Open a new session, or use Start over on the web |
 | It goes over on an interrupted turn | The session becomes `recovery_required` | Restore the last checkpoint. Work after it is lost. |
 
@@ -129,7 +134,7 @@ Most data is never deleted by itself. Content is deleted in three ways: you turn
 | Hidden conversations (`hidden_conversations`, `hidden_sessions`) and requests to hide received by an earlier release (`conversation_hide_requests`); no content | PostgreSQL | Indefinite (the hidden rows go when it is shown again) | Showing it again | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced). When a message is edited before it is handled, the edited text is kept encrypted for at most `15`m | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
-| Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
+| Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents; `transcript-archive/` until the purge | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
 | Output files (`out/`) | Bucket `sessions/<id>/` | [The period in the session rules](#결과물-보존-기간). At first, as long as their checkpoint | Checkpoint GC, purge job | Session rule "How long output files are kept" |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Delete unused sessions" |
 | [Environments set up ahead](/sessions/repository-config#prepared) | Bucket `environments/` | The newest one of each repository; deleted after `7` days without use, or when no agent uses the repository | api | None |

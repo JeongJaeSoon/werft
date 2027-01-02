@@ -686,26 +686,36 @@ export async function giveUpLostCheckpointsAtStart(
  * A bucket with any version left did not lose everything, so nothing is
  * given up there; a missing object or two is the backup's per-version
  * check to find.
+ *
+ * An empty bucket that is not the installation's looks the same, and only the
+ * operator can tell: without `bucket`, the name they give, it says what it
+ * would give up and changes nothing, and another name is refused.
  */
 export async function forgetLostCheckpointObjects(
   config: CheckpointStorageConfig,
   options: {
-    readonly hasUncollectedCheckpoint: () => Promise<boolean>;
+    readonly bucket: string | undefined;
+    readonly countSessions: () => Promise<number>;
     readonly forget: () => Promise<LostCheckpoints>;
     /** Tests substitute a fake; the product path never passes this. */
     readonly client?: S3ClientLike;
   },
-): Promise<LostCheckpoints> {
-  if (!(await options.hasUncollectedCheckpoint())) {
-    return { held: [], unchanged: [] };
-  }
+): Promise<{ readonly sessions: number; readonly lost?: LostCheckpoints }> {
+  const sessions = await options.countSessions();
+  if (sessions === 0) return { sessions };
   const check = async (client: S3ClientLike) => {
     if (await bucketHoldsObjectVersion(client, config.bucket)) {
       throw new Error(
         `Checkpoint bucket ${config.bucket} still holds object versions, so it did not lose its checkpoints; nothing was changed`,
       );
     }
-    return options.forget();
+    if (options.bucket === undefined) return { sessions };
+    if (options.bucket !== config.bucket) {
+      throw new Error(
+        `The checkpoint bucket is ${config.bucket}, not ${options.bucket}; the checkpoints of ${sessions} session(s) would be given up, and nothing was changed`,
+      );
+    }
+    return { sessions, lost: await options.forget() };
   };
   if (options.client !== undefined) return check(options.client);
   const client = checkpointS3Client(config);

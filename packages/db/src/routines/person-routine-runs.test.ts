@@ -36,6 +36,7 @@ import { dmWork } from "../testing/dm-work.ts";
 import { finishTurn } from "../testing/gateway.ts";
 import { personRoutines, ROUTINE_WORDS } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
+import { saidInTurn } from "../testing/turn-events.ts";
 import { namedPersonRuns } from "./person-routine-names.ts";
 
 let client: PGlite;
@@ -239,6 +240,25 @@ describe("a run of a person's routine", () => {
       null,
       "previous_run_open",
     ]);
+  });
+
+  test("whose turn answered and was not saved ends well, and its record says so", async () => {
+    const dm = await person({ linked: false });
+    const { routine, sessionId } = await opened(dm);
+    const notSaved = async () =>
+      (await routines.store.ofPerson(routines.personOf(dm))).map(
+        ({ lastRun }) => [lastRun?.state, lastRun?.answerNotSaved],
+      );
+    await work.ended(sessionId, 1, "done", "failed");
+    await db.execute(sql`UPDATE turns SET terminal_reason = 'worker_gone'
+      WHERE session_id = ${sessionId}::uuid`);
+    await saidInTurn(db, { sessionId, sequence: 1 }, [{ ends: "success" }]);
+    expect(await notSaved()).toEqual([["open", false]]);
+    expect(await pass()).toMatchObject({ ended: 1, failed: 0 });
+    expect(await notSaved()).toEqual([["ended", true]]);
+    await routines.dueAgain(routine.id);
+    expect(await pass()).toMatchObject({ opened: 1 });
+    expect(await notSaved()).toEqual([["open", false]]);
   });
 
   test("ends by its own turn, whatever its person writes in the thread after", async () => {

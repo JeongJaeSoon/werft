@@ -34,6 +34,7 @@ import {
 import { oneHostOutbound } from "../outbound-http.ts";
 import { packagesMinReleaseAgeDaysOf } from "../packages-config.ts";
 import { startSessionNotifier } from "../session-notifier.ts";
+import { workerPodEnrollment } from "../worker-pods.ts";
 import type { Access } from "./access.ts";
 import type { Achievements } from "./achievements.ts";
 import type { Catalog } from "./catalog.ts";
@@ -138,6 +139,7 @@ export function wireWorkerGateway(
     wakeup: notifier,
     holdUntil: waitWorkerHold(db),
     telemetry,
+    pods: workerPodEnrollment({ db, logger, environment: process.env }),
     egressTrust: egressTrustSource(db, secretKey, logger),
     authorization,
     catalog,

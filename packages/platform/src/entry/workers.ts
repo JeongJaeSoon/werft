@@ -20,6 +20,7 @@ export { uuidV5 } from "../workers/mcp-egress/mcp-egress.ts";
 export * from "../workers/mcp-egress/refusal-told.ts";
 export * from "../workers/mcp-egress/werft-mcp-egress.ts";
 export * from "../workers/package-registries.ts";
+export type { WorkerPodEnrollment } from "../workers/pod-enrollment.ts";
 export * from "../workers/ports/egress-allow-requests.ts";
 export * from "../workers/ports/egress-ca.ts";
 export * from "../workers/ports/egress-destinations.ts";

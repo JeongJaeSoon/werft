@@ -851,7 +851,7 @@ describe("the claim's runtime config", () => {
     const told = {
       allowRules: async () => [],
       allowRulesLeftOut: () => {},
-      privateRepositories: async () => [],
+      privateRepositories: async () => ({ names: [], every: false }),
       privateRepositoriesLeftOut: () => {},
     };
     expect(

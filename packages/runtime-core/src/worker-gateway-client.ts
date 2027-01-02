@@ -18,6 +18,8 @@ import type {
   FinalizeResponse,
   HeartbeatRequest,
   HeartbeatResponse,
+  HistoryFetchRequest,
+  HistoryFetchResponse,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
   MemoryFilesRequest,
@@ -135,6 +137,11 @@ export interface WorkerGatewayClient {
   privateRepositories?(
     request: PrivateRepositoriesRequest,
   ): Promise<PrivateRepositoriesResponse>;
+  /**
+   * That a restore is taking long to fetch history, and that it stopped.
+   * Optional: a worker without it restores and tells nobody why it is long.
+   */
+  historyFetch?(request: HistoryFetchRequest): Promise<HistoryFetchResponse>;
   /**
    * Seals the workspace volume on the way out. Optional: a worker without it
    * leaves the volume to be restored over.

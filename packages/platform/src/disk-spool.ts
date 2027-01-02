@@ -1,10 +1,26 @@
 import { readdirSync, rmSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { OutsideError } from "@werft-ai/runtime-core";
 import { diskRoom } from "@werft-ai/system";
 
 /** Written between two looks at the disk, which others write to as well. */
 const ROOM_ASKED_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Whether a failure, or what caused it, is this server's own disk without
+ * room: a write of ours, or one of the git it runs. Another service's full
+ * disk, such as the database's, is not.
+ */
+export function localDiskFull(error: unknown): boolean {
+  for (let at = error; at instanceof Error; at = at.cause) {
+    if ((at as NodeJS.ErrnoException).code === "ENOSPC") return true;
+    if (at instanceof OutsideError && at.source === "git") {
+      if (/no space left on device/i.test(at.message)) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Directories for one body each, gone once its work has ended. A server that

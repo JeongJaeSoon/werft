@@ -111,6 +111,8 @@ const PEOPLE: Record<string, string> = {
   [`${ACCESS}/relations.ts`]: "the relations themselves",
   [`${ACCESS}/schema.ts`]: "the tables",
   [`${ACCESS}/session-shares.ts`]: "the teams a session is shared with",
+  [`${ACCESS}/share-view-only.ts`]:
+    "the teams a session is shared with to view, and nothing more",
   [`${ACCESS}/session-team.ts`]:
     "the team a session was shared with, over time",
   "packages/db/src/agents/agent-row.ts": "names the teams added to an agent",

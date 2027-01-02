@@ -47,6 +47,8 @@ export type RuntimeResumePlan =
       instructionsPin?: InstructionsPin;
       replacedBase?: ReplacedWorkspace & { revision: number };
       /** As for a resume. */
+      contentsOnDemand?: boolean;
+      /** As for a resume. */
       lostSubmodules?: { count: number; paths: string[] };
       /** As for a resume. */
       placedRepositories?: string[];
@@ -68,6 +70,11 @@ export type RuntimeResumePlan =
       instructionsPin?: InstructionsPin;
       /** The checkpoint's changes were merged onto a branch that moved on. */
       replacedBase?: ReplacedWorkspace & { revision: number };
+      /**
+       * Whether the restored workspace may lack contents of old files, where
+       * the claim let it be fetched without. Absent, the claim's word stands.
+       */
+      contentsOnDemand?: boolean;
       /**
        * Set by a restore whose `committedInstructions`, read at the session
        * branch's tip, differ from those the checkpoint pinned: the engine's

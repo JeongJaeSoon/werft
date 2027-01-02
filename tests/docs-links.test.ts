@@ -270,6 +270,7 @@ const NOT_SETTINGS: Record<string, string> = {
     "written into the engine's environment, not read",
   CLAUDE_CODE_TMPDIR:
     "the engine's own variable, handed on to it when set; the tests set it",
+  CLAUDE_CODE_TRANSCRIPT_LOCAL_GC: "written into the engine's environment",
   DISABLE_COMPACT: "written into the engine's environment, not read",
   NEXT_PUBLIC_BASE_PATH: "inlined into the docs site by its next.config.mjs",
   DEMO_FIXTURES:

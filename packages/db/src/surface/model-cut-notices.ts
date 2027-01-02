@@ -56,6 +56,8 @@ import {
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
   unsavedWorkNoticeText,
+  unusedAllowDedupeKey,
+  unusedAllowNoticeText,
   workerOutdatedDedupeKey,
   workerOutdatedNoticeText,
   workspaceReplacedDedupeKey,
@@ -249,7 +251,7 @@ export function enqueueCheckpointStorageLimitNotices(
  * What the thread hears when a refusal that outlives the turn is first
  * recorded: a workspace over what one checkpoint may pin (once until a
  * checkpoint commits again), or a transcript past what it may hold (once per
- * session, since the transcript only grows), each saying what went over when
+ * session, which it ends), each saying what went over when
  * the worker's detail reads as a size.
  */
 export async function enqueueCheckpointRefusalNotices(
@@ -697,6 +699,15 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueUnsavedWorkNotice,
   enqueueMutedUnsavedDrainNotice,
   enqueueDrainHeldNotice,
+  enqueueUnusedAllowNotice(tx, { sessionId, turnSequence }) {
+    return enqueueThreadNotice(tx, sessionId, {
+      everyReportMode: true,
+      tells: "allow.unused",
+      text: unusedAllowNoticeText,
+      dedupeKey: (workspaceId, linkId) =>
+        unusedAllowDedupeKey(workspaceId, sessionId, turnSequence, linkId),
+    });
+  },
   redrawParkedCards,
 };
 

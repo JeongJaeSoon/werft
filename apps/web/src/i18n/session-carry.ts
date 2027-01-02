@@ -3,6 +3,9 @@ export const sessionCarryKo = {
     "지금 볼 수 없는 기억 폴더를 읽은 세션이라 읽기만 할 수 있습니다.",
   "session.viewOnly.control":
     "지금 볼 수 없는 기억 폴더를 읽은 세션이라 이 세션을 바꿀 수 없습니다.",
+  "session.viewOnly.shared":
+    "보기만 할 수 있게 공유받은 세션이라 이 세션을 바꿀 수 없습니다.",
+  "session.viewOnly.refused": "지금은 이 세션을 읽기만 할 수 있습니다.",
   "sessionCarry.readOnly": "공유받은 세션이라 읽기만 할 수 있습니다.",
   "sessionCarry.go": "새 세션에서 이어 하기",
   "sessionCarry.toTeam": "팀 세션에서 이어 하기",
@@ -52,6 +55,9 @@ export const sessionCarryEn: Record<keyof typeof sessionCarryKo, string> = {
     "This session read a memory folder you can't see now, so you can only read it.",
   "session.viewOnly.control":
     "This session read a memory folder you can't see now, so you can't change it.",
+  "session.viewOnly.shared":
+    "This session is shared with you as view only, so you can't change it.",
+  "session.viewOnly.refused": "You can only read this session now.",
   "sessionCarry.readOnly": "You can only read this shared session.",
   "sessionCarry.go": "Continue in a new session",
   "sessionCarry.toTeam": "Continue in a team session",
@@ -101,6 +107,9 @@ export const sessionCarryJa: Record<keyof typeof sessionCarryKo, string> = {
     "今は見られないメモリフォルダを読んだセッションのため、閲覧のみできます。",
   "session.viewOnly.control":
     "今は見られないメモリフォルダを読んだセッションのため、変更できません。",
+  "session.viewOnly.shared":
+    "閲覧のみで共有されたセッションのため、変更できません。",
+  "session.viewOnly.refused": "今はこのセッションを読むことだけができます。",
   "sessionCarry.readOnly": "共有されたセッションなので、閲覧のみできます。",
   "sessionCarry.go": "新しいセッションで続ける",
   "sessionCarry.toTeam": "チームのセッションで続ける",

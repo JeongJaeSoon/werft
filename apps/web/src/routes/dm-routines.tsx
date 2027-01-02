@@ -402,7 +402,11 @@ function LastRun({ run }: { readonly run: PersonRoutine["last_run"] }) {
     time: formatTime(run.scheduled_at, locale, undefined, { tableForm: true }),
     result:
       run.reason === null
-        ? t(RUN_STATE[run.state])
+        ? t(
+            run.answer_not_saved === true
+              ? "agent.routines.run.answerNotSaved"
+              : RUN_STATE[run.state],
+          )
         : t(RUN_REASON[run.reason], { count: run.missed_count }),
   });
   return (

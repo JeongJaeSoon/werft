@@ -21,6 +21,7 @@ export {
   transcriptGenerationDirectory,
   transcriptGenerationOf,
   transcriptParts,
+  transcriptShortenBytes,
   transcriptSizeProblem,
   transcriptWarnBytes,
   untrackedFiles,
@@ -71,6 +72,7 @@ export type * from "./repository-guide.ts";
 export * from "./restore-refusal.ts";
 export * from "./sha256.ts";
 export type * from "./tool-decision.ts";
+export * from "./transcript-archive.ts";
 export * from "./transcript-store.ts";
 export {
   isOwnershipLost,

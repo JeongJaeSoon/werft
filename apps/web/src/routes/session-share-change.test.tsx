@@ -155,6 +155,11 @@ async function routes({
       current = shareOf({
         user_ids: [],
         team_ids: [],
+        // A server from before the choice says nothing of it.
+        ...("view_only_user_ids" in current && {
+          view_only_user_ids: [],
+          view_only_team_ids: [],
+        }),
         ...body,
         expected_revision: undefined,
         revision: (current.revision as number) + 1,
@@ -468,6 +473,88 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         "이어서 대화할 수 없는 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.",
       ),
     );
+  });
+
+  const accessOf = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("combobox", {
+      name: `${name} 할 수 있는 일`,
+    }) as HTMLSelectElement;
+  const WHY =
+    "이어서 대화할 수 없는 사람은 이 세션을 읽기만 하고, 이어서 부탁하려면 새 세션을 엽니다.";
+
+  test("고른 사람마다 이어서 대화와 보기만을 고르고, 기억 때문에 보기만인 사람은 고를 수 없다", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({
+          scope: "people",
+          user_ids: [HANA, JUN, GONE],
+          view_only_user_ids: [HANA],
+          view_only_team_ids: [],
+        }),
+        views: [GONE],
+      })),
+      ...listsMembers,
+    });
+    const { user, dialog } = await openChange();
+    await waitFor(() => expect(accessOf(dialog, "김하나").value).toBe("view"));
+    expect(accessOf(dialog, "김준").value).toBe("continue");
+    expect(
+      [...accessOf(dialog, "김준").options].map((option) => option.text),
+    ).toEqual(["이어서 대화", "보기만"]);
+    expect(within(dialog).getAllByRole("combobox")).toHaveLength(2);
+    expect(notesOf(dialog)).toContain(WHY);
+    await user.selectOptions(accessOf(dialog, "김하나"), "continue");
+    await user.selectOptions(accessOf(dialog, "김준"), "view");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        {
+          scope: "people",
+          user_ids: [HANA, JUN, GONE],
+          view_only_user_ids: [JUN],
+          expected_revision: 2,
+        },
+      ]),
+    );
+  });
+
+  test("고른 팀마다 고르고, 여러 팀에 있는 사람은 넓은 쪽이라고 말하고, 다시 열면 그대로 보인다", async () => {
+    const elsewhere = { ...TEAM, id: crypto.randomUUID(), name: "가맹" };
+    const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...(await routes({
+        share: shareOf({
+          scope: "team",
+          team_ids: [TEAM_ID, elsewhere.id],
+          view_only_user_ids: [],
+          view_only_team_ids: [],
+        }),
+      })),
+      "GET /v1/teams": () =>
+        json(200, { items: [elsewhere, TEAM], next_cursor: null }),
+    });
+    const { user, dialog } = await openChange();
+    await waitFor(() =>
+      expect(accessOf(dialog, "가맹").value).toBe("continue"),
+    );
+    const SEVERAL =
+      "고른 팀 여러 곳에 있는 사람은 한 팀이라도 이어서 대화이면 이어서 대화할 수 있습니다.";
+    expect(notesOf(dialog)).not.toContain(SEVERAL);
+    await user.selectOptions(accessOf(dialog, "가맹"), "view");
+    expect(notesOf(dialog).slice(0, 2)).toEqual([WHY, SEVERAL]);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sharePosts(api)).toEqual([
+        {
+          scope: "team",
+          team_ids: [TEAM_ID, elsewhere.id],
+          view_only_team_ids: [elsewhere.id],
+          expected_revision: 2,
+        },
+      ]),
+    );
+    const again = (await openChange()).dialog;
+    await waitFor(() => expect(accessOf(again, "가맹").value).toBe("view"));
+    expect(accessOf(again, "재무").value).toBe("continue");
   });
 
   test("한 명도 고르지 않으면 보내지 않고 고르라고 한다", async () => {

@@ -7,6 +7,7 @@ import {
   integerSetting,
   positiveNumberSetting,
 } from "@werft-ai/contracts/settings";
+import { type LaunchProof, launchProofFromEnv } from "./launch-proof.ts";
 import {
   objectStoreConfigFromEnv,
   type WorkerObjectStoreConfig,
@@ -36,6 +37,7 @@ export type WorkerEnvironment = WorkerObjectStoreEnvironment & {
   WORKER_EXECUTION_GENERATION?: string | undefined;
   WORKER_EXECUTION_ID?: string | undefined;
   WORKER_GATEWAY_URL?: string | undefined;
+  WORKER_LAUNCH_FINGERPRINT?: string | undefined;
   WORKER_STOP_GRACE_SEC?: string | undefined;
   WORKER_WORKSPACE_DIR?: string | undefined;
   WORKER_WORKSPACE_ENFORCED_BY_STORAGE?: string | undefined;
@@ -167,8 +169,7 @@ export type WorkerRuntimeSettings = {
   providerMaxRetries: number;
 };
 
-export type WorkerConfig = {
-  bootstrapNonce: string;
+export type WorkerConfig = LaunchProof & {
   /**
    * The egress proxy's credential routes: where the engine's
    * Messages calls and the workspace's git fetches go with the tokens the
@@ -195,6 +196,7 @@ export type WorkerWorkspaceSettings = {
 
 export function workerConfigFromEnv(
   environment: WorkerEnvironment,
+  launchTokenPath?: string,
 ): WorkerConfig & { workspace: WorkerWorkspaceSettings } {
   const home = required(environment.HOME, "HOME");
   const stopGraceMs =
@@ -209,10 +211,7 @@ export function workerConfigFromEnv(
     "WORKER_EGRESS_CREDENTIAL_URL",
   );
   const config: WorkerConfig = {
-    bootstrapNonce: required(
-      environment.WORKER_BOOTSTRAP_NONCE,
-      "WORKER_BOOTSTRAP_NONCE",
-    ),
+    ...launchProofFromEnv(environment, launchTokenPath),
     executionGeneration: integerSetting(
       environment,
       "WORKER_EXECUTION_GENERATION",

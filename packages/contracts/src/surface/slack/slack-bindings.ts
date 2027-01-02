@@ -14,6 +14,7 @@ import {
   receiptIdSchema,
   revisionSchema,
   surfaceBindingIdSchema,
+  timestampSchema,
 } from "../../shared/index.ts";
 
 // How an agent answers in each Slack channel of its app's install, and in
@@ -115,11 +116,20 @@ export const patchSlackBindingRequestSchema = z
     home: z.boolean().optional(),
     /** As in the PUT: required to turn on an emergency-stopped channel. */
     reason: z.string().trim().min(1).max(500).optional(),
+    /**
+     * The `emergency_stop.stopped_at` whoever turns the channel on has read:
+     * one stopped again since is not turned on.
+     */
+    emergency_stopped_at: timestampSchema.optional(),
   })
   .strict()
   .refine(
-    ({ channel_id: _channel, reason: _reason, ...changes }) =>
-      Object.values(changes).some((value) => value !== undefined),
+    ({
+      channel_id: _channel,
+      reason: _reason,
+      emergency_stopped_at: _stopped,
+      ...changes
+    }) => Object.values(changes).some((value) => value !== undefined),
     { message: "name at least one setting to change" },
   );
 

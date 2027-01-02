@@ -25,6 +25,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/sent-files": "finishing",
   "/told-errors": "other",
   "/restore-plan": "other",
+  "/history-fetch": "other",
   "/ready": "other",
   "/allow-check": "finishing",
   "/register-pending": "finishing",

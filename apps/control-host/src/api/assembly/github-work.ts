@@ -1,6 +1,5 @@
 import {
   createPostgresCommitAttributionLedger,
-  createPostgresEnvironmentScreenStore,
   createPostgresGitHubMcpStore,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
@@ -8,6 +7,7 @@ import {
   createPostgresSessionOutcomes,
   createPostgresTaskCloses,
 } from "@werft-ai/db";
+import { createPostgresEnvironmentScreenStore } from "@werft-ai/db/environments";
 import {
   CONFIG_FILE,
   createInstructionsHeadService,

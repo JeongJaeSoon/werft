@@ -102,7 +102,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 | `EXECUTION_NETWORK_LIMIT` | None | How many worker networks one Docker daemon holds at once |
 | `EXECUTION_DOCKER_COMMAND` | None | Test-only entrypoint override |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon address |
-| `DOCKER_API_VERSION` | `v1.44` | Docker Engine API version |
+| `DOCKER_API_VERSION` | `v1.48` | Docker Engine API version |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | Proxy credential port (must match `EGRESS_CREDENTIAL_PORT`) |
 | `API_MEMORY_MB` | `8192` | Compose `api` container `mem_limit` (MiB) |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | Per-git-process address-space MiB for bundle verification (min `512`) |
@@ -204,7 +204,8 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label. The scheduler and the API get the same value |
+| `EXECUTION_K8S_WORKER_NAMESPACES` | Auto-generated | Namespaces worker Pods start in (separated by spaces). The API takes a worker's ServiceAccount token from these namespaces only. Do not change it by hand |
 | `EXECUTION_WORKSPACE_QUOTA_MB` / `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` / `enforcedByStorage` | PVC request and enforcement declaration |
 | `WORKER_CPUS` / `WORKER_MEMORY_MB` | `worker.cpus` / `worker.memoryMb` | Worker CPU and memory |
 | `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | Unset when empty (request = `worker.memoryMb`). From 1 to `worker.memoryMb` ([Lowering the memory request, and priority](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)) |

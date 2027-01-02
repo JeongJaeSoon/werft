@@ -15,9 +15,39 @@ export const DEFAULT_WORKSPACE_QUOTA_MB = 4096;
 export const MIN_WORKSPACE_QUOTA_MB = 1024;
 export const DEFAULT_WORKSPACE_GC_MIN_AGE_SEC = 3600;
 
+/**
+ * Who a worker Pod's own service account token must be made out to: a token
+ * with this audience registers a worker here and opens nothing else.
+ */
+export const WORKER_ENROLL_AUDIENCE = "werft-worker";
+/** Where a worker finds that token. Absent, it registers with its nonce. */
+export const WORKER_ENROLL_TOKEN_PATH = "/var/run/secrets/werft/worker/token";
+
+const KUBERNETES_NAME_PART = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** `value` as it stands inside a Kubernetes object's name; throws when it cannot. */
+export function kubernetesNamePart(kind: string, value: string): string {
+  // Also a label value, so the 63-character bound applies here too.
+  if (!KUBERNETES_NAME_PART.test(value)) {
+    throw new Error(
+      `${kind} ${value} cannot be used in a Kubernetes name (lowercase letters, digits and '-', at most 63)`,
+    );
+  }
+  return value;
+}
+
+/** The Pod a launch runs in. Deterministic per launch, so a retried create collides instead of doubling. */
+export function podNameFor(
+  launch: { executionId: string; generation: number },
+  installationId: string,
+): string {
+  return `ap-worker-${installationId}-${kubernetesNamePart("Execution id", launch.executionId)}-g${launch.generation}`;
+}
+
 /** Names shared by worker containers and Pods; values come from each launch. */
 export const ENV = {
   bootstrapNonce: "WORKER_BOOTSTRAP_NONCE",
+  launchFingerprint: "WORKER_LAUNCH_FINGERPRINT",
   executionGeneration: "WORKER_EXECUTION_GENERATION",
   executionId: "WORKER_EXECUTION_ID",
   environmentBuild: "WORKER_ENVIRONMENT_BUILD",

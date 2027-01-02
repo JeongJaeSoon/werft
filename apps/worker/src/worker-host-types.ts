@@ -57,6 +57,7 @@ import type { WorkerTimeouts } from "./config.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
+import { type LaunchProof, launchCredential } from "./launch-proof.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import type { PreparedEnvironments } from "./prepared-environment.ts";
@@ -171,7 +172,7 @@ export type WorkerRunSummary = {
 
 export type WorkerHostOptions = {
   checkpoints: WorkerCheckpointPort;
-  execution: { bootstrapNonce: string; generation: number; id: string };
+  execution: LaunchProof & { generation: number; id: string };
   gateway: WorkerGatewaySession;
   runtimes: RuntimeRegistry;
   timeouts: WorkerTimeouts;
@@ -215,6 +216,8 @@ export type WorkerHostOptions = {
   engineTelemetry?: Pick<EngineTelemetryRelay, "open" | "hold">;
   /** Hands the claim's commit author and trailers to the image's git config and hook. */
   gitTrailers?: (claim: BootstrapClaimResponse) => Promise<void>;
+  /** The bytes left where the engine's HOME is. */
+  homeRoom?: () => Promise<number>;
   /**
    * Leaves the platform's instructions in the workspace once it is ready,
    * before the engine starts; the answer is what happened, for the log.
@@ -337,13 +340,14 @@ export type Stop = {
   /** What the gateway answered the heartbeat that lost the lease with. */
   heartbeat?: { status: number; code: string | null };
   /**
-   * A drain asked of this process from outside (`drain`), unlike the ones
-   * it decides itself: a mirror error can end a startup as surely as a
-   * failure does.
+   * A drain that saves the last turn before it goes: one asked of this
+   * process from outside (`drain`), or for a full HOME. The others it decides
+   * itself do not: a mirror error can end a startup as surely as a failure
+   * does.
    */
   requested?: true;
-  /** Why an idle stop is not the idle timeout's, for the stop count. */
-  cause?: "budget_exceeded" | "drain_requested" | "unsaved";
+  /** What the stop count says of a stop beyond its kind. */
+  cause?: "budget_exceeded" | "drain_requested" | "home_full" | "unsaved";
 };
 
 /**
@@ -483,6 +487,8 @@ export type Turn = {
   boundaryStop?: BoundaryStopAsk | undefined;
   /** The input went to the engine: an interrupt can only reach it from here. */
   sent: boolean;
+  /** The engine's first answer to the input is in the log. */
+  answered?: true;
   /**
    * The input check found the engine holding no such input. While `sent` is
    * still false, nothing of this turn ran anywhere.
@@ -520,7 +526,7 @@ export const claimRequestOf = ({
   capabilities: WORKER_CAPABILITIES,
   execution_id: execution.id,
   execution_generation: execution.generation,
-  credential: { kind: "launch_nonce", nonce: execution.bootstrapNonce },
+  credential: launchCredential(execution),
   ...(imageRuntime === undefined
     ? {}
     : {
@@ -539,6 +545,17 @@ export const waitsForSession = ({ details }: WorkerGatewayRequestError) =>
   "reason_code" in details &&
   details.reason_code === WAITS_FOR_SESSION_REASON;
 export const GATEWAY_RETRY_MS = 500;
+const GATEWAY_RETRY_MAX_MS = 5_000;
+/**
+ * The wait before try `tries + 2` of a gateway call. One that got an answer
+ * waits longer each time, as what it asks for may be costly and the server
+ * says it cannot; one that got none, a server starting again, is tried at the
+ * same pace.
+ */
+export const gatewayRetryMs = (error: unknown, tries: number) =>
+  error instanceof WorkerGatewayRequestError
+    ? Math.min(GATEWAY_RETRY_MS * 2 ** tries, GATEWAY_RETRY_MAX_MS)
+    : GATEWAY_RETRY_MS;
 // How long a turn's memory harvest is waited for. The turn is finalized by
 // then; past this the folder is put back and the next input is asked for.
 export const MEMORY_HARVEST_BUDGET_MS = 30_000;

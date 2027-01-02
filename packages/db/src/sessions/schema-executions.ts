@@ -467,6 +467,9 @@ export const attempts = pgTable(
     relaunchRequestedAt: timestamp("relaunch_requested_at", {
       withTimezone: true,
     }),
+    // Since when this attempt's restore is long at fetching history from the
+    // session's repositories (history-fetch.ts). Null while it is not.
+    historyFetchSince: timestamp("history_fetch_since", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

@@ -221,6 +221,11 @@ export function runtimeEnvironment(
   if (config.compactionOff === true) {
     // DISABLE_AUTO_COMPACT leaves /compact; this one stops both.
     environment.DISABLE_COMPACT = "1";
+  } else {
+    // Off by default: after a summary the engine drops what came before it
+    // from its own transcript. A long conversation's checkpoints then carry
+    // only what is left there (transcript-shortening.ts).
+    environment.CLAUDE_CODE_TRANSCRIPT_LOCAL_GC = "1";
   }
   if (config.trustedCaBundle !== undefined) {
     environment.NODE_EXTRA_CA_CERTS = config.trustedCaBundle;

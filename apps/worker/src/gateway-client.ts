@@ -26,7 +26,10 @@ import {
   finalizeResponseSchema,
   type HeartbeatRequest,
   type HeartbeatResponse,
+  type HistoryFetchRequest,
+  type HistoryFetchResponse,
   heartbeatResponseSchema,
+  historyFetchResponseSchema,
   type ImagePackagesDigest,
   type ImagePackagesRequest,
   type ImagePackagesResponse,
@@ -154,8 +157,11 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 export type HttpWorkerGatewayClientOptions = {
   baseUrl: string;
-  /** The launch nonce to start with; `useCredential` swaps in the session token. */
-  credential: string;
+  /**
+   * What the launch is proved with to start; a function is asked at each
+   * request. `useCredential` swaps in the session token.
+   */
+  credential: string | (() => string);
   fetch?: FetchLike;
   requestTimeoutMs: number;
   /**
@@ -178,7 +184,7 @@ export type HttpWorkerGatewayClientOptions = {
  * addresses the daemon host.
  */
 export class HttpWorkerGatewayClient implements WorkerGatewaySession {
-  private credential: string;
+  private credential: () => string;
   private readonly baseUrl: string;
   private readonly call: FetchLike;
   private readonly requestTimeoutMs: number;
@@ -188,7 +194,9 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   constructor(options: HttpWorkerGatewayClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, "");
-    this.credential = options.credential;
+    const { credential } = options;
+    this.credential =
+      typeof credential === "string" ? () => credential : credential;
     this.call =
       options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     this.requestTimeoutMs = options.requestTimeoutMs;
@@ -204,7 +212,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   }
 
   useCredential(credential: string): void {
-    this.credential = credential;
+    this.credential = () => credential;
   }
 
   private unconfirmed: (() => Promise<void> | undefined) | undefined;
@@ -421,6 +429,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     return this.post("/restore-plan", request, restorePlanResponseSchema);
   }
 
+  historyFetch(request: HistoryFetchRequest): Promise<HistoryFetchResponse> {
+    return this.post("/history-fetch", request, historyFetchResponseSchema);
+  }
+
   ready(request: WorkerReadyRequest): Promise<WorkerReadyResponse> {
     return this.post("/ready", request, workerReadyResponseSchema);
   }
@@ -457,7 +469,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     try {
       response = await this.call(`${this.baseUrl}/internal/worker${path}`, {
         method: "GET",
-        headers: { Authorization: `Bearer ${this.credential}` },
+        headers: { Authorization: `Bearer ${this.credential()}` },
         signal:
           options.signal === undefined
             ? timeout
@@ -551,7 +563,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       response = await this.call(`${this.baseUrl}/internal/worker${path}`, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${this.credential}`,
+          Authorization: `Bearer ${this.credential()}`,
           "Content-Type": "application/json",
           ...(traceparent === undefined ? {} : { traceparent }),
         },

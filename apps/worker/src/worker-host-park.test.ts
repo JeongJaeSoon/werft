@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ControlIntent } from "@werft-ai/contracts";
+import {
+  BACKGROUND_TASKS_STOPPED_SUBTYPE,
+  type ControlIntent,
+  WORKER_CHANGE_REASON,
+} from "@werft-ai/contracts";
 import type { AgentRun } from "@werft-ai/runtime-core";
 import {
   approvalInputHash,
@@ -9,6 +13,7 @@ import {
 import type { ScriptedStep } from "@werft-ai/runtime-core/testing";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
+import type { EngineExitWatch } from "./engine-processes.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
@@ -61,7 +66,13 @@ function committedOn(
   return {
     restorePlan: async () => ({ mode: "new" }),
     capture: async (preparation, context) => {
-      if (preparation.status !== "ready") return null;
+      if (preparation.status !== "ready") {
+        context.refused?.({
+          reason: preparation.reason,
+          infrastructure: false,
+        });
+        return null;
+      }
       captured.push(context.workerState);
       const revision = (gateway.checkpointRevision ?? -1) + 1;
       return {
@@ -77,6 +88,7 @@ function committedOn(
 function harness(
   steps: ScriptedStep[],
   overrides: {
+    engines?: EngineExitWatch;
     gateway?: FakeWorkerGateway;
     parkBlocked?: string;
     timeouts?: Partial<WorkerTimeouts>;
@@ -108,9 +120,41 @@ function harness(
     runtimes,
     timeouts: { ...timeouts, ...overrides.timeouts },
     workspace: noWorkspace,
+    ...(overrides.engines === undefined
+      ? {}
+      : {
+          engines: overrides.engines,
+          outsideTurnCheckpoint: { stopSignalWaitMs: 50, settleWaitMs: 50 },
+        }),
   });
   return { captured, gateway, host, log, runtime };
 }
+
+/**
+ * A process the agent's shell left running that the engine lists as no task
+ * (`nohup server &`), gone with the first of `heeds`.
+ */
+function leftBehind(heeds: readonly ("SIGTERM" | "SIGKILL")[]) {
+  let alive = true;
+  const signals: string[] = [];
+  const engines: EngineExitWatch = {
+    descendants: async () => (alive ? [7] : []),
+    commands: async () => ["server"],
+    signal: (_, signal) => {
+      signals.push(signal);
+      if (heeds.includes(signal)) alive = false;
+    },
+    exited: async () => true,
+    running: [],
+    kill() {},
+  };
+  return { engines, signals };
+}
+
+const stopNotices = (gateway: FakeWorkerGateway) =>
+  gateway.events
+    .map((event) => event.data as Record<string, unknown>)
+    .filter((data) => data.subtype === BACKGROUND_TASKS_STOPPED_SUBTYPE);
 
 /** One turn that asks for BASH_LS, then would finish if let through. */
 function askingTurn(): ScriptedStep[] {
@@ -386,6 +430,82 @@ describe("WorkerHost park", () => {
     );
     expect(runtime.inputs.map((input) => input.message)).toEqual(["run ls"]);
   });
+
+  const CUTS = {
+    pause: (_: WorkerHost, gateway: FakeWorkerGateway) => {
+      gateway.control = PAUSE;
+    },
+    drain: (host: WorkerHost) => host.drain("received SIGTERM"),
+  };
+
+  test.each([
+    ["pause", "SIGTERM"],
+    ["pause", "SIGKILL"],
+    ["drain", "SIGTERM"],
+    ["drain", "SIGKILL"],
+  ] as const)(
+    "a %s stops what a shell of the waiting turn left running (gone with %s), saves the turn and names what it stopped",
+    async (how, heeds) => {
+      const left = leftBehind([heeds]);
+      const { captured, gateway, host } = harness(askingTurn(), {
+        engines: left.engines,
+        timeouts: { drainTimeoutMs: 6_000 },
+      });
+      gateway.enqueue("run ls");
+      const loop = host.runLoop();
+      await waitFor(() => registered(gateway), "the request to register");
+
+      CUTS[how](host, gateway);
+      const summary = await loop;
+
+      expect(summary.turns).toEqual([
+        { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
+      ]);
+      expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+      expect(captured.map((state) => state?.pendingApprovals.length)).toEqual([
+        1,
+      ]);
+      expect(left.signals.at(-1)).toBe(heeds);
+      expect(stopNotices(gateway)).toEqual([
+        expect.objectContaining({
+          commands: ["server"],
+          reason: WORKER_CHANGE_REASON,
+        }),
+      ]);
+      // The next worker's input tells of it, so it is stored before this one
+      // is gone.
+      const stored = gateway.calls.lastIndexOf("appendEvents");
+      expect(stored).toBeGreaterThan(gateway.calls.indexOf("finalize"));
+      expect(stored).toBeLessThan(gateway.calls.indexOf("release"));
+    },
+  );
+
+  test.each(["pause", "drain"] as const)(
+    "a %s whose leftover process no signal ends saves nothing and leaves the turn unknown, within its time",
+    async (how) => {
+      const left = leftBehind([]);
+      const { captured, gateway, host } = harness(askingTurn(), {
+        engines: left.engines,
+        timeouts: { drainTimeoutMs: 6_000 },
+      });
+      gateway.enqueue("run ls");
+      const loop = host.runLoop();
+      await waitFor(() => registered(gateway), "the request to register");
+
+      CUTS[how](host, gateway);
+      const summary = await loop;
+
+      expect(left.signals).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(captured).toEqual([]);
+      expect(summary.turns).toEqual([
+        {
+          turnId: "1",
+          status: "outcome_unknown",
+          reason: "interrupt_checkpoint_unavailable",
+        },
+      ]);
+    },
+  );
 
   test("a pause lets a working turn go on, and parks it once it asks a person", async () => {
     const { gateway, host, log } = harness([

@@ -35,6 +35,14 @@ export const permissionRequestSchema = z
     // then names no folder; an older server refuses it, and the worker asks
     // again without it.
     folder: workingFolderSchema.optional(),
+    // The subagent that made the call, by the id its engine wakes it with:
+    // whoever goes on from a parked turn is told to wake it. An older worker
+    // leaves it out; an older server refuses it, and the worker asks again
+    // without it.
+    subagent: z
+      .string()
+      .regex(/^[\w-]{1,64}$/)
+      .optional(),
     // An MCP server asks a person about the call, which has already been let
     // out to it: the answer is one of its options. Never remembered, parked
     // or offered as a rule.

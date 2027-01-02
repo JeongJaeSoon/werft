@@ -229,6 +229,36 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
+  test("a background subagent is background work in the middle of a call too; a shell beside a call is not", () => {
+    const ledger = new TurnLedger("s1");
+    const tasks = (...types: string[]) =>
+      ledger.observe({
+        type: "system",
+        subtype: "background_tasks_changed",
+        tasks: types.map((type) => ({ task_id: type, task_type: type })),
+      });
+    const reason = () => {
+      const verdict = ledger.prepareCheckpoint();
+      return verdict.status === "rejected" ? verdict.reason : verdict.status;
+    };
+    ledger.queued("a");
+    ledger.toolStarting("toolu_sub");
+    tasks("local_agent", "local_bash");
+    expect(reason()).toBe("turn_in_flight");
+    ledger.observe({
+      type: "result",
+      session_id: "s1",
+      user_message_uuid: "a",
+    });
+    expect(reason()).toBe("background_writer");
+    // Waiting on a person, it is not to be stopped for a seat.
+    ledger.permissionStarting("toolu_ask");
+    expect(reason()).toBe("tool_in_flight");
+    ledger.permissionSettled("toolu_ask");
+    tasks("local_bash");
+    expect(reason()).toBe("tool_in_flight");
+  });
+
   test("an open permission callback is a tool about to run", () => {
     const ledger = new TurnLedger("s1");
     expect(ledger.permissionStarting("toolu_1")).toEqual({ allowed: true });

@@ -72,6 +72,7 @@ export function turnEndedOf(
             ...(typeof result.api_error_status === "number"
               ? { httpStatus: result.api_error_status }
               : {}),
+            ...(outputBlocked(result) ? { outputBlocked: true as const } : {}),
           },
         }
       : {}),
@@ -104,6 +105,16 @@ function failureReason(result: NativeSdkMessage, subtype: string): string {
     result.terminal_reason.length > 0
     ? result.terminal_reason
     : "error";
+}
+
+// `safety_stops` is not in the SDK's types: the engine counts there what the
+// provider's content filter stopped (output-blocked.integration.test.ts).
+function outputBlocked(result: NativeSdkMessage): boolean {
+  return (
+    result.terminal_reason === "api_error" &&
+    typeof result.safety_stops === "number" &&
+    result.safety_stops > 0
+  );
 }
 
 function engineResult(

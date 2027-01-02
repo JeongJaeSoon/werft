@@ -1,5 +1,6 @@
 export { OutsideError, UsageError } from "@werft-ai/runtime-core";
 export { dataBlock } from "../data-block.ts";
+export { localDiskFull } from "../disk-spool.ts";
 export * from "../list-change.ts";
 export * from "../outside-image.ts";
 export { payloadHash } from "../payload-hash.ts";

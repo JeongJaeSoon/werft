@@ -31,6 +31,7 @@ import {
   restartsContext,
   restoreRef,
   reusableStamp,
+  seatsHandedOver,
   type WorkerSources,
 } from "../sessions/index.ts";
 import { announceLowered } from "./isolation-lowered.ts";
@@ -238,7 +239,14 @@ export function reservationStore(
           .select({ count: sql<number>`count(*)::int` })
           .from(workerLaunches)
           .where(holdsExecutionSlot());
-        if ((capacity?.count ?? 0) >= input.slotLimit) return null;
+        if (
+          (capacity?.count ?? 0) >= input.slotLimit &&
+          (input.takesHandedOver !== true ||
+            input.slotLimit === 0 ||
+            (await seatsHandedOver(tx)).handedOverLeft === 0)
+        ) {
+          return null;
+        }
         return reserveFor(tx, input, budget, async (session) => {
           const intent = {
             executionId: `${WIRE_VALUES.executionId.prefix}${randomUUID()}`,

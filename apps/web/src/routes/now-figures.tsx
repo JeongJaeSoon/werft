@@ -1,12 +1,8 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type { CountSessionsResponse } from "@werft-ai/contracts";
-import {
-  pendingRequestsQuery,
-  readOnceMore,
-  waitingSessionsQuery,
-} from "@werft-ai/core";
+import { readOnceMore, waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   FIGURE_GRID,
@@ -26,38 +22,21 @@ import { SEATS_ID } from "./operations-search.ts";
 
 /**
  * The longest wait. It stays unknown unless one page holds every waiting
- * session and every list answered: a partial read would name the wrong
- * request. With `agentId`, that agent's alone.
+ * session and says since when each waits, which an older server does not: a
+ * partial read would name the wrong one. With `agentId`, that agent's alone.
  */
 export function useWaits(agentId?: string) {
   const { client } = useWerft();
-  const waiting = useQuery({
-    ...waitingSessionsQuery(client),
-    select: (page) =>
-      agentId === undefined
-        ? page
-        : {
-            ...page,
-            items: page.items.filter((item) => item.agent?.id === agentId),
-          },
-  });
+  const read = useQuery(waitingSessionsQuery(client));
+  const since = (read.data?.items ?? [])
+    .filter((item) => agentId === undefined || item.agent?.id === agentId)
+    .map((item) => item.input_wait?.since);
   // A failed refetch keeps the old page in data, so it must have succeeded.
-  const complete = waiting.isSuccess && waiting.data.next_cursor === null;
-  return useQueries({
-    queries: (waiting.data?.items ?? []).map((session) =>
-      pendingRequestsQuery(client, session.id),
-    ),
-    combine: (lists) => ({
-      reads: [waiting, ...lists],
-      oldest:
-        complete && lists.every((list) => list.isSuccess)
-          ? lists
-              .flatMap((list) => list.data?.items ?? [])
-              .map((request) => request.created_at)
-              .sort()[0]
-          : undefined,
-    }),
-  });
+  const complete =
+    read.isSuccess &&
+    read.data.next_cursor === null &&
+    !since.includes(undefined);
+  return { read, oldest: complete ? since.sort()[0] : undefined };
 }
 
 /**
@@ -113,7 +92,7 @@ export function NowFigures({ now }: { readonly now: number }) {
   const line = slots?.usage.sessions_in_line;
   // A failed read says so, with a retry, rather than leaving an unknown figure
   // to pass for nothing waiting.
-  const failed = [...(operator ? [limits] : []), counts, ...waits.reads].filter(
+  const failed = [...(operator ? [limits] : []), counts, waits.read].filter(
     failedRead,
   );
   return (

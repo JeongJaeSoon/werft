@@ -70,6 +70,7 @@ import {
   insertAcceptance,
   lastTurnStatus,
   principalReceipt,
+  routineAnswerNotSaved,
   routineTurnStatuses,
   sessionCleanedUp,
   sessionMadeUnderKey,
@@ -882,6 +883,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         page.cursor === undefined
           ? sql``
           : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
+      // The turn the session's next run began with; null for none.
+      const nextRunAt = sql`(SELECT min(later.turn_sequence)
+        FROM routine_runs later
+        WHERE later.session_id = u.session_id
+          AND later.turn_sequence > u.turn_sequence)`;
       // One still to be tried again keeps the code of its last try.
       const failedAs = (code: string) =>
         sql`coalesce(card.status, post.status) = 'failed'
@@ -897,6 +903,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           paused_for_tokens: boolean;
           paused_for_input: boolean;
           unanswered_calls: number;
+          answer_not_saved: boolean;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
           place_reads: RoutineRunRead["placeReads"];
@@ -951,12 +958,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               ${unansweredInRun({
                 sessionId: sql`u.session_id`,
                 from: sql`u.turn_sequence`,
-                until: sql`(SELECT min(later.turn_sequence)
-                  FROM routine_runs later
-                  WHERE later.session_id = u.session_id
-                    AND later.turn_sequence > u.turn_sequence)`,
+                until: nextRunAt,
                 agentId: sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
               })} AS unanswered_calls,
+              u.state = 'ended' AND ${routineAnswerNotSaved({
+                sessionId: sql`u.session_id`,
+                routineId: sql`u.routine_id`,
+                from: sql`u.turn_sequence`,
+                until: nextRunAt,
+              })} AS answer_not_saved,
               (SELECT json_build_object(
                   'open', count(*) FILTER (WHERE p.state = 'open'
                     AND p.expires_at > now()),
@@ -1019,6 +1029,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
             unansweredCalls: row.unanswered_calls,
+            answerNotSaved: row.answer_not_saved,
             proposals: row.proposals,
             channels: row.channels,
             placeReads: row.place_reads,

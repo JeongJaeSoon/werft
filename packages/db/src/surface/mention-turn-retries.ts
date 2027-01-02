@@ -489,35 +489,37 @@ export function createPostgresMentionTurnRetries(
                 ? "mentionFailed"
                 : line === "too_large"
                   ? "mentionTooLarge"
-                  : line === "provider_refused"
-                    ? direct && turn.for_member
-                      ? "mentionProviderRefused"
-                      : "mentionExpiredShort"
-                    : line === "expired"
-                      ? !direct || turn.outsider
-                        ? "mentionExpiredShort"
-                        : "mentionExpired"
-                      : line === "unfinished"
-                        ? "mentionUnfinished"
-                        : line === "author_unconfirmed"
-                          ? "authorUnconfirmed"
-                          : line === "agent_inactive"
-                            ? "agentInactive"
-                            : zeroNotice
-                              ? zeroNotice.message
-                              : turn.refused_by === "unknown_price_tokens"
-                                ? "unknownPriceTokens"
-                                : short
-                                  ? budgetReserveNotice(
-                                      turn.budget_tellable && !turn.outsider,
-                                      turn.unasked_root,
-                                      turn.budget_held,
-                                    )
-                                  : !turn.budget_tellable || turn.outsider
-                                    ? "budgetUntold"
-                                    : turn.unknown_price_too
-                                      ? "budgetAccountAgentAndUnknownPrice"
-                                      : "budgetAccountAgent";
+                  : line === "output_blocked"
+                    ? "mentionOutputBlocked"
+                    : line === "provider_refused"
+                      ? direct && turn.for_member
+                        ? "mentionProviderRefused"
+                        : "mentionExpiredShort"
+                      : line === "expired"
+                        ? !direct || turn.outsider
+                          ? "mentionExpiredShort"
+                          : "mentionExpired"
+                        : line === "unfinished"
+                          ? "mentionUnfinished"
+                          : line === "author_unconfirmed"
+                            ? "authorUnconfirmed"
+                            : line === "agent_inactive"
+                              ? "agentInactive"
+                              : zeroNotice
+                                ? zeroNotice.message
+                                : turn.refused_by === "unknown_price_tokens"
+                                  ? "unknownPriceTokens"
+                                  : short
+                                    ? budgetReserveNotice(
+                                        turn.budget_tellable && !turn.outsider,
+                                        turn.unasked_root,
+                                        turn.budget_held,
+                                      )
+                                    : !turn.budget_tellable || turn.outsider
+                                      ? "budgetUntold"
+                                      : turn.unknown_price_too
+                                        ? "budgetAccountAgentAndUnknownPrice"
+                                        : "budgetAccountAgent";
       // A bot reads no message of its own: one that called is told nothing of
       // a wait that ran out or of no budget at all, and the rest in the thread.
       const readerId = slackUserId ?? turn.caller_id;

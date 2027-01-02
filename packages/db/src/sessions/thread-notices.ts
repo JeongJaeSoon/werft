@@ -276,6 +276,11 @@ export type SessionThreadNotices = {
     tx: Database,
     input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
+  /** Once a turn, and a muted thread too: a person there allowed the call. */
+  enqueueUnusedAllowNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
+  ): Promise<number>;
 };
 
 /**

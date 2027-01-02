@@ -52,6 +52,8 @@ export async function prepareRepository(
   logger: Pick<WorkerLogger, "info" | "warn">,
 ): Promise<void> {
   const { cwd: root, home } = config.runtime;
+  const nonce = config.bootstrapNonce;
+  if (nonce === undefined) throw new Error("Started without a nonce");
   const warn = (message: string, fields: Record<string, unknown>) =>
     logger.warn(message, fields);
   const signal = AbortSignal.timeout(WITHIN_MS);
@@ -80,11 +82,7 @@ export async function prepareRepository(
     ) as ReturnType<Routes[Path]["response"]["parse"]>;
   }
 
-  const claim = await call(
-    "/environment-build/claim",
-    config.bootstrapNonce,
-    {},
-  );
+  const claim = await call("/environment-build/claim", nonce, {});
   const { token, egress_trace_id: traceId, repository } = claim;
   const bound = await createEgressBind({ proxy: egressProxyOf(process.env) })(
     traceId,
@@ -117,7 +115,7 @@ export async function prepareRepository(
   // Closed on the server: from here on the token reads no repository.
   await call("/environment-build/fetched", token, {});
 
-  const scrubber = new SecretScrubber([config.bootstrapNonce, token, traceId]);
+  const scrubber = new SecretScrubber([nonce, token, traceId]);
   const log: string[] = [];
   const say = (text: string) => void log.push(scrubber.forLog(text));
   const finish = (outcome: Omit<EnvironmentBuildFinish, "arch" | "log">) => {

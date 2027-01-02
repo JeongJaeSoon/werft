@@ -16,35 +16,33 @@ type ClaimRepositoryDeps = {
 };
 
 /**
- * The size, as GitHub reports it, from which a new session's repository is
- * cloned without the contents of old files. Below it the clone is short
- * anyway, and commands that read old contents would only get slower.
+ * The size, as GitHub reports it, from which a session's repository is fetched
+ * without the contents of old files. Below it the fetch is short anyway, and
+ * commands that read old contents would only get slower.
  */
 export const LARGE_REPOSITORY_KILOBYTES = 200_000;
 const SIZE_WAIT_MS = 3_000;
+/** A repository hardly changes size, and a session may be claimed every turn. */
+const SIZE_KEPT_MS = 60 * 60_000;
+const sizes = new WeakMap<
+  GitHubGate,
+  Map<string, { kilobytes: number; until: number }>
+>();
 
 /** The repositories a claim hands its worker, reached with `token`. */
 export async function claimRepositories(
   deps: ClaimRepositoryDeps,
-  binding: Pick<
-    WorkerBinding,
-    "sessionId" | "repository" | "restore" | "workspaceRestore"
-  >,
+  { sessionId, repository }: Pick<WorkerBinding, "sessionId" | "repository">,
   token: string,
   capabilities: WorkerCapabilities | undefined,
 ): Promise<{
   repository: WorkspaceDescriptor["repository"];
   additional: AdditionalWorkspaceRepository[];
 }> {
-  const { sessionId, repository, restore, workspaceRestore } = binding;
-  // A restore brings the whole history back, so only a new session is asked for.
-  const asked =
-    capabilities?.contents_on_demand === true &&
-    repository !== null &&
-    restore === null &&
-    workspaceRestore === undefined;
   const [large, additional] = await Promise.all([
-    asked && isLargeRepository(deps.github, sessionId),
+    capabilities?.contents_on_demand === true &&
+      repository !== null &&
+      isLargeRepository(deps.github, sessionId, repository.url),
     additionalWorkspaceRepositories(
       deps,
       sessionId,
@@ -65,15 +63,25 @@ export async function claimRepositories(
 async function isLargeRepository(
   github: GitHubGate | undefined,
   sessionId: string,
+  url: string,
 ): Promise<boolean> {
-  const size = async () => {
-    const grant = await github?.grant({
+  if (github === undefined) return false;
+  const kept = sizes.get(github) ?? new Map();
+  sizes.set(github, kept);
+  const size = async (): Promise<number | undefined> => {
+    const last = kept.get(url);
+    if (last !== undefined && last.until > Date.now()) return last.kilobytes;
+    const grant = await github.grant({
       sessionId,
       purpose: "clone",
       actor: null,
       optional: true,
     });
-    return (await grant?.api.getRepository())?.sizeKilobytes;
+    const kilobytes = (await grant?.api.getRepository())?.sizeKilobytes;
+    if (kilobytes !== undefined) {
+      kept.set(url, { kilobytes, until: Date.now() + SIZE_KEPT_MS });
+    }
+    return kilobytes;
   };
   const signal = AbortSignal.timeout(SIZE_WAIT_MS);
   const late = new Promise<undefined>((resolve) => {

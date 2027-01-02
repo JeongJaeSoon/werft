@@ -937,6 +937,21 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       summary.orphansUnresolved.length -
       summary.orphansStopping.length,
   );
+  // Slots handed over for a waiting person that left none free, more running
+  // than the slot limit: theirs all the same, or one more worker would be
+  // asked to stop for them each time, down to the limit.
+  let handed =
+    options.slotLimit === 0
+      ? 0
+      : Math.max(0, (demand.handedOverLeft ?? 0) - free);
+  /** The sessions of the line read so far that may take one of `handed`. */
+  const askers = new Set<string>();
+  const slotFor = (sessionId: string) =>
+    free > 0 || (handed > 0 && askers.has(sessionId));
+  const slotTaken = () => {
+    if (free > 0) free -= 1;
+    else handed = Math.max(0, handed - 1);
+  };
   // Workers up with no session, given in line order beside the slots: with
   // none free too.
   let warm = warmSeats(demand.warm);
@@ -945,7 +960,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     const given = await store.giveWarm(reservation);
     if (given === null) return false;
     warm -= 1;
-    free = Math.max(0, free - 1);
+    slotTaken();
     summary.warmGiven.push(refOf(given));
     logger.info("Session given a worker started ahead", {
       ...fieldsOf(refOf(given)),
@@ -1027,9 +1042,17 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
     let entrusted = demand.entrusted;
     let personFirst = (demand.handedOver ?? 0) + warm;
     for (;;) {
+      let asks = false;
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
+        else if (waiting.awaitedByPerson || waiting.awaitedByRoutine) {
+          askers.add(waiting.sessionId);
+          asks = true;
+        }
       }
+      // While any seat is a person's the store reads theirs first: with none
+      // here, none is left.
+      if (!asks) handed = 0;
       const { launches } = planLaunches({
         seats: limit,
         slotLimit: options.slotLimit,
@@ -1041,7 +1064,6 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         personFirst,
       });
       entrusted = 0;
-      personFirst = 0;
       for (const launch of launches) {
         seen.push(launch.sessionId);
         yield launch;
@@ -1051,13 +1073,16 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         if (joined === null) return;
         page = joined;
         limit = free;
+        personFirst = handed;
         at = now();
         continue;
       }
+      personFirst = handed;
       if (free > 0) limit = free;
       // Read to its end for a warm seat: whom it goes to may stand behind
       // sessions that take none.
-      else limit = warm > 0 ? options.slotLimit : await stillToCount();
+      else if (warm > 0) limit = options.slotLimit;
+      else limit = Math.max(await stillToCount(), handed);
       if (limit <= 0) return;
       lock.throwIfAborted();
       page = await store.inspectDemand({ limit, excluding: seen, longWork });
@@ -1076,14 +1101,21 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
   let settled: PromiseSettledResult<Started>[] = [];
   try {
     for await (const { sessionId, owner, source } of eligible()) {
-      if (free <= 0 && (await stillToCount()) <= 0 && warm <= 0) break;
-      if (free > 0) await ctx.starts.room();
+      if (
+        free <= 0 &&
+        handed <= 0 &&
+        (await stillToCount()) <= 0 &&
+        warm <= 0
+      ) {
+        break;
+      }
+      if (slotFor(sessionId)) await ctx.starts.room();
       // A start that threw (the lock lost, a write failed), this step's or
       // step 1's: nothing more is reserved under it.
       if (ctx.starts.stopped) break;
       // Checked after the wait for a start: that wait is launching time too.
       if (
-        free > 0 &&
+        slotFor(sessionId) &&
         launchingSince !== undefined &&
         options.passIntervalMs !== undefined &&
         now().getTime() - launchingSince >=
@@ -1098,9 +1130,9 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       if (images === undefined) images = await pinnedImages();
       if (images === null) break;
       lock.throwIfAborted();
-      const chosen = await imageFor(sessionId, images, free > 0);
+      const chosen = await imageFor(sessionId, images, slotFor(sessionId));
       if (chosen === null) continue;
-      if (free <= 0 && warm <= 0) {
+      if (!slotFor(sessionId) && warm <= 0) {
         if (!returnedForRoom.has(sessionId)) blocked += 1;
         continue;
       }
@@ -1124,7 +1156,7 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
         warmUnfit.add(sessionId);
         lock.throwIfAborted();
       }
-      if (free <= 0) {
+      if (!slotFor(sessionId)) {
         if (!returnedForRoom.has(sessionId)) blocked += 1;
         passedOver.push(reservation);
         continue;
@@ -1132,9 +1164,10 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
       const stored = await store.reserveLaunch({
         ...reservation,
         slotLimit: options.slotLimit,
+        ...(free > 0 ? {} : { takesHandedOver: true }),
       });
       if (stored === null) continue;
-      free -= 1;
+      slotTaken();
       launchingSince ??= now().getTime();
       lock.throwIfAborted();
       const launch = await openAttempt(ctx, {
