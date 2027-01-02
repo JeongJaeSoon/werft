@@ -14,6 +14,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackEmojiStore } from "./slack-emoji-asks.ts";
 import {
@@ -304,5 +305,190 @@ describe("one ask of an emoji on a message", () => {
     await later();
     expect(await claim(other, "1.1")).toBe(false);
     expect(await claim(other, "1.3")).toBe(false);
+  });
+});
+
+describe("how the routine drafted in a message's thread stands", () => {
+  const OTHER_CHANNEL = "C0ELSEWHERE";
+  const at = (agentId: string, threadTs = THREAD) =>
+    store().routineAt({
+      workspaceId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      threadTs,
+      agentId,
+    });
+
+  /** A routine of the agent's, as a press of its card made it. */
+  async function routineOf(
+    tx: Database,
+    agentId: string,
+    over: { state?: string; channelId?: string; told?: boolean } = {},
+  ) {
+    const id = randomUUID();
+    const state = over.state ?? "on";
+    await tx.execute(sql`
+      INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+        schedule, time_zone, installation_id, channel_id, state,
+        paused_reason, deleted_at, told_updates)
+      VALUES (${id}, ${workspaceId}, ${agentId}, 'Sum up', 'Sum up the channel',
+        '{"kind": "once", "date": "2026-12-31", "time": "09:00"}', 'Asia/Seoul',
+        ${randomUUID()}, ${over.channelId ?? CHANNEL}, ${state},
+        ${state === "paused" ? "person" : null},
+        ${state === "deleted" ? sql`now()` : null},
+        ${over.told ? "[]" : null}::jsonb)`);
+    return id;
+  }
+
+  /** The draft a turn in the thread put up; `routine`, as it was started. */
+  async function drafted(
+    agentId: string,
+    how: {
+      routine?: Parameters<typeof routineOf>[2];
+      expired?: boolean;
+      card?: boolean;
+      /** In a DM's talk: known by the message alone. */
+      talk?: boolean;
+      hidden?: boolean;
+      age?: number;
+    } = {},
+  ) {
+    const conversationId = randomUUID();
+    const turnId = randomUUID();
+    await db.transaction(async (transaction) => {
+      const tx = transaction as unknown as Database;
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      const routineId =
+        how.routine === undefined
+          ? null
+          : await routineOf(tx, agentId, how.routine);
+      const [held] = rowsOf<{ id: string }>(
+        await tx.execute(sql`
+          SELECT id FROM conversation_topics WHERE agent_id = ${agentId}`),
+      );
+      const topicId = held?.id ?? randomUUID();
+      if (held === undefined) {
+        await tx.execute(sql`
+          INSERT INTO conversation_topics (id, workspace_id, agent_id,
+            conversation_id, conversation_kind, slack_team_id,
+            slack_channel_id, slack_thread_ts, floor, slack_placed_at)
+          VALUES (${topicId}, ${workspaceId}, ${agentId}, ${conversationId},
+            ${how.talk ? "dm" : "channel"}, ${TEAM}, ${CHANNEL},
+            ${how.talk ? null : THREAD}, ${how.talk === true},
+            ${how.talk ? sql`now()` : null})`);
+      }
+      await tx.execute(sql`
+        INSERT INTO conversation_turns (id, workspace_id, agent_id,
+          conversation_id, topic_id, origin, state, requester_kind,
+          requester_id, decision, decision_reason, answer_text, ended_at)
+        VALUES (${turnId}, ${workspaceId}, ${agentId}, ${conversationId},
+          ${topicId}, 'm2', 'decided', 'user', ${randomUUID()}, 'reply',
+          'asked', 'Here it is.', now())`);
+      await tx.execute(sql`
+        INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+          channel_id, ts, kind, conversation_turn_id)
+        VALUES (${workspaceId}, ${agentId}, ${TEAM}, ${CHANNEL},
+          ${how.talk ? THREAD : `${Date.now()}.${turnId.replace(/\D/g, "").slice(0, 6)}`},
+          'mention', ${turnId})`);
+      const opened = sql`now() - make_interval(hours => ${how.age ?? 1})`;
+      if (how.card) {
+        await tx.execute(sql`
+          INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
+            routine_id, topic_id, turn_id, changes, target, channel_id,
+            closed_to_guests, created_at, decided_by_user_id, decided_at)
+          VALUES (${randomUUID()}, ${workspaceId}, ${agentId}, 'make',
+            'make:Sum up', ${routineId}, ${topicId}, ${turnId}, '{}', '{}',
+            ${CHANNEL}, false, ${opened},
+            ${routineId === null ? null : randomUUID()},
+            ${routineId === null ? null : sql`now()`})`);
+      } else {
+        await tx.execute(sql`
+          INSERT INTO routine_proposals (id, workspace_id, agent_id,
+            conversation_id, topic_id, turn_id, installation_id, channel_id,
+            draft, state, opened_at, expires_at, started_by_user_id,
+            started_at, routine_id)
+          VALUES (${randomUUID()}, ${workspaceId}, ${agentId},
+            ${conversationId}, ${topicId}, ${turnId}, ${randomUUID()},
+            ${CHANNEL}, '{}', ${routineId === null ? "open" : "started"},
+            ${opened}, ${how.expired ? sql`now() - interval '1 minute'` : sql`now() + interval '1 day'`},
+            ${routineId === null ? null : randomUUID()},
+            ${routineId === null ? null : sql`now()`}, ${routineId})`);
+      }
+      if (how.hidden) {
+        await tx.execute(sql`
+          INSERT INTO hidden_conversations (id, workspace_id, topic_id,
+            slack_team_id, slack_channel_id, slack_thread_ts, state, reason,
+            hider_saw, hidden_at)
+          VALUES (${randomUUID()}, ${workspaceId}, ${topicId}, ${TEAM},
+            ${CHANNEL}, ${THREAD}, 'hidden', 'other', true, now())`);
+      }
+    });
+  }
+
+  const rows = async () =>
+    rowsOf(
+      await db.execute(sql`
+        SELECT (SELECT count(*)::int FROM routines) AS routines,
+          (SELECT count(*)::int FROM routine_proposals) AS drafts,
+          (SELECT count(*)::int FROM routine_cards) AS cards`),
+    )[0];
+
+  test.each([
+    ["on", "on"],
+    ["paused", "paused"],
+    ["ended", "ended"],
+    ["deleted", "deleted"],
+  ] as const)(
+    "one started and now %s is told so, by either card, and nothing is drafted for it",
+    async (state, told) => {
+      for (const card of [false, true]) {
+        const agentId = await inChannel();
+        await drafted(agentId, { routine: { state }, card });
+        const before = await rows();
+        expect(await at(agentId)).toBe(told);
+        expect(await rows()).toEqual(before);
+      }
+    },
+  );
+
+  test("one not started is a draft, until its time to start is over", async () => {
+    const waiting = await inChannel();
+    await drafted(waiting);
+    expect(await at(waiting)).toBe("draft");
+    const over = await inChannel();
+    await drafted(over, { expired: true });
+    expect(await at(over)).toBe("expired");
+  });
+
+  test("of one that posts elsewhere, only that it was started is told", async () => {
+    const agentId = await inChannel();
+    await drafted(agentId, {
+      routine: { state: "paused", channelId: OTHER_CHANNEL },
+    });
+    expect(await at(agentId)).toBe("unseen");
+  });
+
+  test("one no guest is to know of is not told, nor one in a hidden thread", async () => {
+    const closed = await inChannel();
+    await drafted(closed, { routine: { told: true } });
+    expect(await at(closed)).toBeNull();
+    const hidden = await inChannel();
+    await drafted(hidden, { routine: {}, hidden: true });
+    expect(await at(hidden)).toBeNull();
+  });
+
+  test("the last one drafted counts; another agent's and another thread's do not", async () => {
+    const agentId = await inChannel();
+    await drafted(agentId, { routine: { state: "on" }, age: 5 });
+    await drafted(agentId, { routine: { state: "paused" }, age: 2 });
+    expect(await at(agentId)).toBe("paused");
+    expect(await at(agentId, "1792800001.000100")).toBeNull();
+    expect(await at(await inChannel())).toBeNull();
+  });
+
+  test("in a DM's talk it is known by the message that asked for it", async () => {
+    const agentId = await inChannel();
+    await drafted(agentId, { routine: {}, talk: true });
+    expect(await at(agentId)).toBe("on");
   });
 });

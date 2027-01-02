@@ -9,6 +9,7 @@ import {
   SLACK_EMOJI_PICK_QUESTION,
   SLACK_EPHEMERAL_UNREACHABLE,
   SLACK_INTERACTION_ACTIONS,
+  type SlackAskRoutine,
   type SlackEmojiAsk,
   type SlackEmojiPickValue,
   slackEmojiMeaning,
@@ -89,6 +90,14 @@ export type SlackEmojiAsks = {
     ts: string;
     agentId: string;
   }): Promise<{ by: "self" | "other"; ts: string | null } | "sending" | null>;
+  /** The routine the agent last drafted in the thread; null for none. */
+  routineAt(input: {
+    workspaceId: string;
+    teamId: string;
+    channelId: string;
+    threadTs: string;
+    agentId: string;
+  }): Promise<SlackAskRoutine | null>;
 };
 
 /** How soon an ask looks again for an answer on its way to the thread. */
@@ -117,17 +126,23 @@ const CUT = "\n> …";
 /**
  * What an emoji on a message says to the agent: the person's request, then the
  * message apart from it, quoted line by line, as something to read, then
- * whose answer its thread holds. The quote is cut to what one turn takes.
+ * whose answer its thread holds and how the routine drafted there stands. The quote is cut to what one turn takes.
  */
 export function slackReactedMessage(
   request: string,
   reacted: Pick<
     SlackReacted,
-    "ask" | "user" | "text" | "answered_by" | "answer_url" | "locale"
+    | "ask"
+    | "user"
+    | "text"
+    | "answered_by"
+    | "answer_url"
+    | "routine"
+    | "locale"
   >,
 ): string {
   const notes = SLACK_EMOJI_ASK_NOTES[reacted.locale ?? DEFAULT_USER_LOCALE];
-  const tail =
+  const answered =
     reacted.answered_by === undefined
       ? ""
       : `\n\n${notes.answered[reacted.answered_by]} ${notes.unsettled} ${
@@ -135,6 +150,11 @@ export function slackReactedMessage(
             ? notes.settled
             : notes.settledAt.replace("{url}", reacted.answer_url)
         }`;
+  const routine =
+    reacted.routine === undefined
+      ? ""
+      : `\n\n${notes.routine.replace("{state}", notes.routineStates[reacted.routine])}`;
+  const tail = answered + routine;
   const head = `${request}\n\n${notes.about
     .replace("{sign}", SLACK_EMOJI_ASK_SIGNS[reacted.ask])
     .replace("{writer}", `<@${reacted.user}>`)}\n`;
@@ -462,6 +482,11 @@ export function createSlackReactionHandler(deps: {
             { channelId, ts: answer.ts },
             ids,
           );
+    const routine = await deps.asks.routineAt({
+      ...place,
+      threadTs: post.threadTs ?? postTs,
+      agentId,
+    });
     return mention({
       ...at,
       reacted: {
@@ -473,6 +498,7 @@ export function createSlackReactionHandler(deps: {
         locale: await localeOf(),
         ...(answer === null ? {} : { answered_by: answer.by }),
         ...(answerUrl === null ? {} : { answer_url: answerUrl }),
+        ...(routine === null ? {} : { routine }),
         ...(post.files === undefined ? {} : { files: post.files }),
       },
     });

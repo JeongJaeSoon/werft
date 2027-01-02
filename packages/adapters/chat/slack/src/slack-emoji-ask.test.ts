@@ -2,8 +2,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_TURN_TEXT_MAX,
+  SLACK_ASK_ROUTINE_VALUES,
+  SLACK_EMOJI_ASK_NOTES,
   SLACK_EMOJI_ASK_WORDS,
   SLACK_EMOJI_PICK_QUESTION,
+  type SlackAskRoutine,
   slackEmojiMeaning,
   USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
@@ -75,6 +78,7 @@ function worldOf() {
         Parameters<typeof createSlackReactionHandler>[0]["asks"]["answeredBy"]
       >
     >,
+    routine: null as SlackAskRoutine | null,
     linked: true,
     ephemeral: { ok: true } as Record<string, unknown>,
   };
@@ -110,6 +114,8 @@ function worldOf() {
       // As it stands once the ask is claimed: no answer goes after that.
       answeredBy: async ({ postTs }) =>
         state.claimed.has(`${postTs}:take`) ? state.answeredBy : null,
+      routineAt: async ({ threadTs }) =>
+        threadTs === (state.post?.threadTs ?? POST) ? state.routine : null,
     },
     audience: {
       authorUnheardReason: async () =>
@@ -258,6 +264,21 @@ describe("an emoji put on a message", () => {
     expect(event?.reacted).toMatchObject({ answered_by: "self" });
     expect(event?.reacted).not.toHaveProperty("answer_url");
   });
+
+  test.each([undefined, "1761200000.000100"])(
+    "on a message of a routine's thread (root %p), the menu asks with how the routine stands",
+    async (threadTs) => {
+      world.state.post = {
+        ts: POST,
+        user: WRITER,
+        text: "Every day",
+        threadTs,
+      };
+      world.state.routine = "on";
+      await world.put({ picked: true });
+      expect(world.events()).toMatchObject([{ reacted: { routine: "on" } }]);
+    },
+  );
 
   test("an answer on its way to the thread is waited for, then said", async () => {
     world.state.answeredBy = "sending";
@@ -567,6 +588,26 @@ describe("what the agent is told", () => {
       });
       expect(said.split(/\s/)).toContain(linkOf(ANSWER));
       expect(said).not.toMatch(/\{\w+\}/);
+    }
+  });
+
+  test("how the thread's routine stands is told after the message, each state by its own words", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      const notes = SLACK_EMOJI_ASK_NOTES[locale];
+      const tails = SLACK_ASK_ROUTINE_VALUES.map((routine) => {
+        const said = slackReactedMessage(SLACK_EMOJI_ASK_WORDS[locale].take, {
+          ...reacted,
+          locale,
+          text: "Every day at nine, please",
+          routine,
+        });
+        const tail = said.split("\n").at(-1);
+        expect(tail).toContain(notes.routineStates[routine]);
+        expect(textLanguage(said)).toBe(locale);
+        expect(said).not.toMatch(/\{\w+\}/);
+        return tail;
+      });
+      expect(new Set(tails).size).toBe(SLACK_ASK_ROUTINE_VALUES.length);
     }
   });
 

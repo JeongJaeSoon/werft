@@ -157,7 +157,7 @@ const timeInput = z
       .max(TASK_INTERPRETATION_TEXT_MAX)
       .optional()
       .describe(
-        "What the person asked you to do then, in your own words, and no more than they asked. You read it again then. Required unless `cancel` is true.",
+        "What the person asked you to do then, in your own words, in their language, and no more than they asked. You read it again then, and they see it in their list of what is set. Required unless `cancel` is true.",
       ),
     cancel: z
       .boolean()

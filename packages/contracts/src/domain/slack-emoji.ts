@@ -45,6 +45,21 @@ export const SLACK_EMOJI_ASK_WORDS: Readonly<
 };
 
 /**
+ * How the routine an agent last drafted in the message's thread stands.
+ * `unseen`: started, and told only where its results go.
+ */
+export const SLACK_ASK_ROUTINE_VALUES = [
+  "draft",
+  "expired",
+  "on",
+  "paused",
+  "ended",
+  "deleted",
+  "unseen",
+] as const;
+export type SlackAskRoutine = (typeof SLACK_ASK_ROUTINE_VALUES)[number];
+
+/**
  * What stands around the message an ask is about, to the agent. In the words
  * of who asked: what follows them says which language to answer in.
  */
@@ -62,6 +77,9 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
       settledAt: string;
       /** What to do when something is left, or changed since. */
       unsettled: string;
+      /** Its thread has a routine's draft, which stands as `{state}`. */
+      routine: string;
+      routineStates: Readonly<Record<SlackAskRoutine, string>>;
     }
   >
 > = {
@@ -78,6 +96,20 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
       "그 답으로 끝난 글이고 새로 할 일이 없으면, 새 작업을 열지 말고 답이 이미 있다고 한두 문장으로만 답하면서 그 답의 링크를 그대로 붙이세요: {url} 그 답의 내용은 요약도 하지 마세요.",
     unsettled:
       "글이 무엇의 지금 상태를 물으면 그 답은 그때의 것이라 아직 끝난 글이 아닙니다. 지금 상태를 다시 확인하세요. 그 답 뒤에 달라진 것이 있으면 달라진 것만 말하세요. 고치거나 만들어야 하는 글인데 그 답이 방법만 말했거나 끝내지 못했다고 했으면 일은 아직 남아 있으니, 위의 부탁이 말하는 만큼 그 일을 하세요.",
+    routine:
+      "이 스레드에서 당신은 루틴 초안을 올렸습니다. 지금 상태: {state} 부탁이 그 루틴에 대한 것이면 지금 상태를 그대로 말하세요. 이번에 초안을 만들지 않았다면 만들었다고 말하지 마세요.",
+    routineStates: {
+      draft:
+        "초안이 아직 시작을 기다리고 있고, 켜진 루틴은 없습니다. 초안을 다시 만들지 마세요.",
+      expired: "아무도 시작하지 않은 채 초안이 닫혀서 루틴은 없습니다.",
+      on: "사람이 이미 시작했고 루틴이 켜져 있습니다. 초안을 다시 만들지 마세요.",
+      paused:
+        "사람이 이미 시작했고 지금은 루틴이 멈춰 있습니다. 초안을 다시 만들지 마세요.",
+      ended: "사람이 이미 시작했고, 한 번만 도는 루틴이라 끝났습니다.",
+      deleted: "사람이 시작했지만 그 뒤에 루틴이 삭제되었습니다.",
+      unseen:
+        "사람이 이미 시작했고 결과는 다른 곳으로 갑니다. 루틴의 지금 상태는 여기에 없으니 scheduled_work로 확인한 뒤에 말하고, 확인할 수 없으면 모른다고 말하세요. 초안을 다시 만들지 마세요.",
+    },
   },
   ja: {
     about:
@@ -93,6 +125,20 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
       "その答えで済んでいて、新しくすることがないなら、新しいタスクは開かず、すでに答えがあると一、二文だけで答え、その答えのリンクをそのまま付けてください: {url} 答えの内容は要約もしないでください。",
     unsettled:
       "投稿が何かの今の状態を尋ねているなら、その答えはその時のものなので、まだ済んでいません。今の状態を確認し直してください。その答えの後に変わったことがあれば、変わったことだけを伝えてください。直すものや作るものがある投稿で、その答えがやり方を述べただけか、終えられなかったと言っているなら、仕事はまだ残っているので、上の依頼が言う範囲でその仕事をしてください。",
+    routine:
+      "このスレッドであなたはルーティンの下書きを出しています。今の状態: {state} 依頼がそのルーティンのことなら、今の状態をそのまま伝えてください。今回下書きを作っていないなら、作ったと言わないでください。",
+    routineStates: {
+      draft:
+        "下書きはまだ開始を待っていて、オンになったルーティンはありません。下書きを作り直さないでください。",
+      expired: "誰も開始しないまま下書きが閉じたので、ルーティンはありません。",
+      on: "人がすでに開始していて、ルーティンはオンです。下書きを作り直さないでください。",
+      paused:
+        "人がすでに開始していて、ルーティンは今、一時停止しています。下書きを作り直さないでください。",
+      ended: "人がすでに開始していて、一回だけのルーティンなので終わりました。",
+      deleted: "人が開始しましたが、その後ルーティンは削除されました。",
+      unseen:
+        "人がすでに開始していて、結果は別の場所に届きます。ルーティンの今の状態はここにはないので、scheduled_work で確かめてから伝え、確かめられなければ分からないと伝えてください。下書きを作り直さないでください。",
+    },
   },
   en: {
     about:
@@ -108,6 +154,21 @@ export const SLACK_EMOJI_ASK_NOTES: Readonly<
       "If that answer settles it and there is nothing new to do, open no new task: say in a sentence or two that it is answered already, with the link to that answer as it is here: {url} Do not write the answer again, not even summed up.",
     unsettled:
       "If the message asks how something stands now, that answer was of its time and settles nothing: look again at how it stands. If something has changed since that answer, tell only what changed. If the message needs something fixed or made, and that answer only said how or said it could not finish, the work is still to do: do as much of it as the request above asks for.",
+    routine:
+      "In this thread you put up a draft of a routine. How it stands now: {state} If the request is about that routine, say how it stands now. Unless you make a draft this time, never say that you made one.",
+    routineStates: {
+      draft:
+        "the draft still waits for someone to start it, and no routine is on. Do not draft it again.",
+      expired:
+        "the draft closed with no one starting it, so there is no routine.",
+      on: "a person has started it, and the routine is on. Do not draft it again.",
+      paused:
+        "a person has started it, and the routine is paused now. Do not draft it again.",
+      ended: "a person had started it, and its one run is over.",
+      deleted: "a person had started it, and the routine was deleted since.",
+      unseen:
+        "a person has started it, and its results go somewhere else. How the routine stands is not given here: look it up with scheduled_work before you say, and say that you do not know if you cannot. Do not draft it again.",
+    },
   },
 };
 

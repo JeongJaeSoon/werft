@@ -212,6 +212,40 @@ describe("the Home tab of a confirmed person", () => {
     });
   });
 
+  test.each([
+    ["ko", "리마인드"],
+    ["en", "Reminder"],
+    ["ja", "リマインド"],
+  ] as const)(
+    "a reminder the agent named goes by that name in %s too; one with no name to tell is called %s",
+    (locale, called) => {
+      const named = "One-time check requested: the deploy";
+      const reminder = (note: string | null) => ({
+        kind: "follow_up" as const,
+        id: T1,
+        note,
+        channelId: null,
+        dueAt: ASKED,
+      });
+      const shown = words(
+        view(
+          {
+            kind: "confirmed",
+            work: {
+              waiting: [],
+              running: [],
+              scheduled: [reminder(named), reminder(null)],
+              unread: false,
+            },
+            accounts: accountsOf("정서윤"),
+          },
+          { locale },
+        ),
+      ).map((text) => text.split("\n")[0]);
+      expect(shown.slice(1, 3)).toEqual([named, called]);
+    },
+  );
+
   // 09:00 of December 26 in Seoul.
   const at = "2026-12-27";
   test.each([

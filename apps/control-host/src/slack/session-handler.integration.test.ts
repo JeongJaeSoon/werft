@@ -16,6 +16,7 @@ import {
   conversationTopicIdSchema,
   DEFAULT_SURFACE_CEILING,
   SLACK_ASK_MENU_CALLBACKS,
+  SLACK_EMOJI_ASK_NOTES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -4528,6 +4529,57 @@ describe.each(ENGINES)("an emoji that asks on %s", (engine) => {
       expect(said[1]).toEndWith("\n> The tests fail too.");
     },
   );
+
+  test("from the menu on a message whose routine is on, the agent is told so, and nothing is drafted or made", async () => {
+    const fixture = await agentInSlack();
+    written(POST, "Every morning at nine, sum up the channel.");
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      const [topicId, turnId, routineId] = [
+        randomUUID(),
+        randomUUID(),
+        randomUUID(),
+      ];
+      const own = sql`${fixture.workspaceId}::uuid, ${fixture.agentId}::uuid`;
+      await tx.execute(sql`
+        INSERT INTO conversation_topics (id, workspace_id, agent_id,
+          conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+          slack_thread_ts)
+        VALUES (${topicId}::uuid, ${own}, gen_random_uuid(), 'channel',
+          ${TEAM}, ${CHANNEL}, ${POST})`);
+      await tx.execute(sql`
+        INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
+          schedule, time_zone, installation_id, channel_id, state)
+        VALUES (${routineId}::uuid, ${own}, 'Sum up', 'Sum up the channel',
+          '{"kind": "daily", "time": "09:00"}', 'Asia/Seoul',
+          gen_random_uuid(), ${CHANNEL}, 'on')`);
+      await tx.execute(sql`
+        INSERT INTO routine_proposals (id, workspace_id, agent_id,
+          conversation_id, topic_id, turn_id, installation_id, channel_id,
+          draft, state, expires_at, started_by_user_id, started_at, routine_id)
+        VALUES (gen_random_uuid(), ${own}, gen_random_uuid(),
+          ${topicId}::uuid, ${turnId}::uuid, gen_random_uuid(), ${CHANNEL},
+          '{}', 'started', now() + interval '1 day', gen_random_uuid(), now(),
+          ${routineId}::uuid)`);
+    });
+    const counts = async () =>
+      (
+        (await db.execute(sql`
+          SELECT (SELECT count(*) FROM routines) AS routines,
+            (SELECT count(*) FROM routine_proposals) AS drafts,
+            (SELECT count(*) FROM routine_cards) AS cards`)) as unknown as {
+          rows: unknown[];
+        }
+      ).rows;
+    const before = await counts();
+    await choose(fixture, POST);
+    await drain(handler().handle);
+    const [said] = await messagesOf(fixture);
+    expect(said?.split("\n").at(-1)).toContain(
+      SLACK_EMOJI_ASK_NOTES.en.routineStates.on,
+    );
+    expect(await counts()).toEqual(before);
+  });
 
   test("on a reply, it is asked in the reply's thread", async () => {
     const fixture = await agentInSlack();

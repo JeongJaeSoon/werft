@@ -27,7 +27,7 @@ export const FOLLOW_UP_TOOL_INPUT_SCHEMA = {
       minLength: 1,
       maxLength: TASK_INTERPRETATION_TEXT_MAX,
       description:
-        "Required to set: what to look at then, in your own words. You read it again then.",
+        "Required to set: what to look at then, in your own words, in the person's language. You read it again then, and they see it in their list of what is set.",
     },
   },
   required: ["action"],

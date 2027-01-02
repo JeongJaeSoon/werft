@@ -1,12 +1,17 @@
 import {
   formatSurfaceRef,
   SLACK_FEATURES,
+  type SlackAskRoutine,
   type SlackEmojiAsk,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { topicIdHidden } from "../conversations/index.ts";
+import { threadHidden, topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { ownTurn, sessionCleanedUp } from "../sessions/index.ts";
+import {
+  ownTurn,
+  sessionCleanedUp,
+  turnToldOfUpdate,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { replyKeyOf } from "./conversation-replies.ts";
 import { ASK_MINUTES } from "./handed-posts.ts";
@@ -244,6 +249,71 @@ export function createPostgresSlackEmojiStore(db: Database) {
       return last === undefined
         ? null
         : { by: last.self ? "self" : "other", ts: last.slack_ts };
+    },
+
+    /**
+     * How the routine the agent last drafted in the thread stands, by a card
+     * of a conversation's turn or of a session's. One no guest is to know of
+     * is left out, and of one that posts elsewhere only that it was started
+     * is told: who reads this thread may not see that place.
+     */
+    async routineAt(
+      input: Post & { threadTs: string; agentId: string },
+    ): Promise<SlackAskRoutine | null> {
+      const [row] = rowsOf<{ state: SlackAskRoutine }>(
+        await db.execute(sql`
+          WITH topics AS (
+            SELECT tp.id FROM conversation_topics tp
+            WHERE tp.workspace_id = ${input.workspaceId}::uuid
+              AND tp.agent_id = ${input.agentId}::uuid
+              AND tp.slack_team_id = ${input.teamId}
+              AND tp.slack_channel_id = ${input.channelId}
+              AND tp.slack_thread_ts = ${input.threadTs}
+          ), asked AS (
+            -- A message of a DM's talk has no thread of its own.
+            SELECT e.conversation_turn_id AS id FROM conversation_engagements e
+            JOIN conversation_turns t ON t.id = e.conversation_turn_id
+            WHERE e.agent_id = ${input.agentId}::uuid
+              AND e.team_id = ${input.teamId}
+              AND e.channel_id = ${input.channelId}
+              AND e.ts = ${input.threadTs}
+              AND NOT ${topicIdHidden(sql`t.topic_id`)}
+          ), drafted AS (
+            SELECT p.opened_at AS at, p.routine_id,
+              p.state = 'expired' OR p.expires_at <= now() AS over,
+              ${turnToldOfUpdate(sql`p.turn_id`)} AS kept
+            FROM routine_proposals p
+            WHERE p.topic_id IN (SELECT id FROM topics)
+              OR p.turn_id IN (SELECT id FROM asked)
+            UNION ALL
+            SELECT c.created_at, c.routine_id, false, c.closed_to_guests
+            FROM routine_cards c
+            WHERE c.act = 'make' AND c.agent_id = ${input.agentId}::uuid
+              AND (c.topic_id IN (SELECT id FROM topics)
+                OR c.turn_id IN (SELECT id FROM asked)
+                OR c.session_id IN (
+                  SELECT l.session_id FROM session_links l
+                  JOIN slack_installations i ON i.id = l.installation_id
+                  WHERE l.agent_id = ${input.agentId}::uuid
+                    AND l.role = 'primary' AND i.team_id = ${input.teamId}
+                    AND l.surface_ref = ${formatSurfaceRef(input.channelId, input.threadTs)}))
+          )
+          SELECT CASE
+              WHEN r.id IS NULL AND d.over THEN 'expired'
+              WHEN r.id IS NULL THEN 'draft'
+              WHEN r.channel_id <> ${input.channelId} THEN 'unseen'
+              ELSE r.state END AS state
+          FROM drafted d LEFT JOIN routines r ON r.id = d.routine_id
+          WHERE NOT d.kept AND r.told_updates IS NULL
+            AND NOT ${threadHidden({
+              workspaceId: sql`${input.workspaceId}::uuid`,
+              teamId: sql`${input.teamId}`,
+              channelId: sql`${input.channelId}`,
+              threadTs: sql`${input.threadTs}`,
+            })}
+          ORDER BY d.at DESC LIMIT 1`),
+      );
+      return row?.state ?? null;
     },
 
     /**

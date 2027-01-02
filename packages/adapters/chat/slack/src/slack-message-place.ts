@@ -1,4 +1,5 @@
 import {
+  SLACK_ASK_ROUTINE_VALUES,
   SLACK_EMOJI_ASK_VALUES,
   slackPermalinkSchema,
   slackScopeSegmentSchema,
@@ -25,6 +26,8 @@ export const slackReactedSchema = z.object({
   answered_by: z.enum(["self", "other"]).optional(),
   /** That answer's address; not in one taken in by a version before. */
   answer_url: slackPermalinkSchema.optional(),
+  /** The routine its thread drafted, as it stood when this was asked. */
+  routine: z.enum(SLACK_ASK_ROUTINE_VALUES).optional(),
   /** Of who asked; not in one taken in by a version before. */
   locale: userLocaleSchema.optional(),
   files: z
