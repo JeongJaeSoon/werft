@@ -80,6 +80,7 @@ import {
   announceInputWaitEnded,
   inputWaitBefore,
   recordEvent,
+  recordInputWaitStage,
   recordStatus,
   takeInputAgain,
 } from "./session-events.ts";
@@ -924,6 +925,21 @@ export function createPostgresWorkerPendingStore(
                   eq(receipts.status, "accepted"),
                 ),
               );
+          }
+          // What an MCP server asked: its call was told no and the turn goes
+          // on. Any other expiry ends the turn, which says so (endExpiredWait).
+          if (
+            settlement.outcome === "expired" &&
+            row.answeredAt === null &&
+            mcpConfirmOf(row.payload) !== undefined
+          ) {
+            await recordInputWaitStage(tx, {
+              sessionId: fence.sessionId,
+              stage: "expired",
+              requestIds: [row.requestId],
+              turnRowId: row.turnId,
+              now: at,
+            });
           }
         }
         // Their cards say an answer that nothing acted on.
