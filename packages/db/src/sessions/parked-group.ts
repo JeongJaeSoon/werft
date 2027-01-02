@@ -770,8 +770,50 @@ export function carriedAuth(stored: unknown, from: CarriedFrom): object {
  * already in the engine's transcript and need no repeating. A subagent's call
  * is in that subagent's transcript alone, so the model is told to wake it.
  */
-export function continuationMessage(rows: GroupRow[], cut = true): string {
-  const lines = rows.flatMap((row): AnswerLine | AnswerLine[] => {
+export function continuationMessage(rows: GroupRow[]): string {
+  return [HEAD, ...carriedLines(rows), ...tailOf(rows)].join("\n");
+}
+
+/**
+ * Whether the message tells every answer of the group whole: what it has no
+ * room for of the requests nobody answered is only counted.
+ */
+export function answersFit(rows: GroupRow[]): boolean {
+  const answers = linesOf(rows.filter(isAnswered)).map(told);
+  const rest = rows.length - rows.filter(isAnswered).length;
+  return (
+    bytes([...answers, ...(rest === 0 ? [] : [expiredCut(rest)])].join("\n")) <=
+    lineBudget(rows)
+  );
+}
+
+const isAnswered = (row: GroupRow): boolean => row.answer !== null;
+
+const expiredCut = (count: number) => `… ${count} more that nobody answered`;
+
+function carriedLines(rows: GroupRow[]): string[] {
+  const budget = lineBudget(rows);
+  const lines = linesOf(rows);
+  const whole = lines.map(told);
+  if (bytes(whole.join("\n")) <= budget) return whole;
+  if (!answersFit(rows)) return fitted(lines, budget);
+  const answers = linesOf(rows.filter(isAnswered)).map(told);
+  const expired = linesOf(rows.filter((row) => !isAnswered(row))).map(told);
+  const left = budget - bytes(answers.join("\n")) - 1;
+  return [...answers, ...dropped(expired, left, expiredCut)];
+}
+
+const HEAD =
+  "Your previous turn was stopped while it waited for a person. Their answers to what it asked:";
+
+const tailOf = (rows: GroupRow[]): string[] =>
+  rows.some((row) => subagentOf(row) !== undefined) ? [WAKE_SUBAGENTS] : [];
+
+const lineBudget = (rows: GroupRow[]): number =>
+  MESSAGE_MAX_BYTES - bytes(["", HEAD, ...tailOf(rows)].join("\n"));
+
+function linesOf(rows: GroupRow[]): AnswerLine[] {
+  return rows.flatMap((row): AnswerLine | AnswerLine[] => {
     const payload = row.payload as StoredPayload;
     const answer = row.answer as PostSessionAnswerRequest | null;
     const tool = payload.kind === "permission" ? payload.tool : row.tool;
@@ -827,18 +869,6 @@ export function continuationMessage(rows: GroupRow[], cut = true): string {
           };
     });
   });
-  const head =
-    "Your previous turn was stopped while it waited for a person. Their answers to what it asked:";
-  const tail = rows.some((row) => subagentOf(row) !== undefined)
-    ? [WAKE_SUBAGENTS]
-    : [];
-  return [
-    head,
-    ...(cut
-      ? fitted(lines, MESSAGE_MAX_BYTES - bytes(["", head, ...tail].join("\n")))
-      : lines.map(told)),
-    ...tail,
-  ].join("\n");
 }
 
 function subagentOf(row: GroupRow): string | undefined {
@@ -867,10 +897,10 @@ function bytes(text: string): number {
 // equal share, so the group still carries on, the long answers cut.
 function fitted(lines: AnswerLine[], budget: number): string[] {
   const whole = lines.map(told);
-  if (bytes(whole.join("\n")) <= budget) return whole;
   const mark = " [cut to fit]";
   const share = Math.floor((budget - (lines.length - 1)) / lines.length);
-  if (share <= bytes(mark)) return dropped(whole, budget);
+  if (share <= bytes(mark))
+    return dropped(whole, budget, (count) => `… ${count} more answers cut`);
   return lines.map((line, index) => {
     const text = whole[index] ?? "";
     if (bytes(text) <= share) return text;
@@ -898,8 +928,11 @@ function cutTo(text: string, room: number, size = bytes): string {
 // So many lines that an equal share leaves no room even for the mark: whole
 // lines are kept in order while they fit and the rest are counted on one
 // closing line. The closing line is sized for the most it could count.
-function dropped(lines: string[], budget: number): string[] {
-  const closing = (count: number) => `… ${count} more answers cut`;
+function dropped(
+  lines: string[],
+  budget: number,
+  closing: (count: number) => string,
+): string[] {
   let left = budget - bytes(closing(lines.length));
   const kept: string[] = [];
   for (const line of lines) {

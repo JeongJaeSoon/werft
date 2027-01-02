@@ -5,6 +5,7 @@ import {
   WRITES_TO_AGENT,
 } from "@werft-ai/contracts";
 import {
+  answersFit,
   asksOnlyToWrite,
   continuationMessage,
   type ParkExpiryFacts,
@@ -165,6 +166,62 @@ describe("continuationMessage, a person's own words", () => {
       expect(WORDS.repeat(100)).toStartWith(
         JSON.parse(line.match(words)?.[1] ?? '"no quotes"'),
       );
+    }
+  });
+});
+
+describe("a group with more requests than one message has lines for", () => {
+  type Rows = Parameters<typeof continuationMessage>[0];
+  const row = (answer: object | null) => ({
+    payload: { kind: "permission", tool: "Bash" },
+    answer,
+  });
+  const denied = (reason: string) =>
+    row({ kind: "permission", decision: "deny", reason });
+  const group = (answers: object[], expired: number) =>
+    [
+      ...Array.from({ length: expired }, () => row(null)),
+      ...answers,
+    ] as unknown as Rows;
+  const size = (text: string) => new TextEncoder().encode(text).length;
+
+  test("an answer is told whole, and what has no room of those nobody answered is counted", () => {
+    const words = "w".repeat(9_000);
+    for (const expired of [500, 5_000]) {
+      const rows = group([denied(words)], expired);
+      expect(answersFit(rows)).toBe(true);
+      const message = continuationMessage(rows);
+      expect(size(message)).toBeLessThanOrEqual(MESSAGE_MAX_BYTES);
+      const lines = message.split("\n");
+      expect(lines[1]).toBe(`- Your Bash call: denied. Reason: "${words}"`);
+      const told = lines.filter((line) =>
+        line.includes("nobody answered before"),
+      );
+      expect(told.length).toBeGreaterThan(100);
+      expect(lines.at(-1)).toBe(
+        `… ${expired - told.length} more that nobody answered`,
+      );
+    }
+  });
+
+  test("with room for all, every line keeps its place", () => {
+    const lines = continuationMessage(group([denied("no")], 2)).split("\n");
+    expect(lines.slice(1)).toEqual([
+      "- Your Bash call: nobody answered before it expired, so it is denied.",
+      "- Your Bash call: nobody answered before it expired, so it is denied.",
+      '- Your Bash call: denied. Reason: "no"',
+    ]);
+  });
+
+  test("answers that one message cannot hold do not fit, however few others there are", () => {
+    const words = "w".repeat(16_000);
+    for (const expired of [0, 1, 500]) {
+      expect(answersFit(group([denied(words)], expired))).toBe(true);
+      expect(
+        answersFit(
+          group([denied(words), denied(words), denied(words)], expired),
+        ),
+      ).toBe(false);
     }
   });
 });

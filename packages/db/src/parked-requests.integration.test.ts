@@ -2109,6 +2109,37 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(lines.at(-1)).toBe(`… ${3001 - shown} more answers cut`);
   });
 
+  test("a request among hundreds parked together is answered, however little room the others leave", async () => {
+    const { owner, sessionId, worker } = await runningSession();
+    const first = await register(worker);
+    await db.execute(sql`
+      INSERT INTO pending_requests (
+        request_id, session_id, turn_id, attempt_id, kind, payload,
+        input_hash, expires_at, tool
+      )
+      SELECT 'req_many_' || n, session_id, turn_id, attempt_id, kind, payload,
+        input_hash, expires_at, tool
+      FROM pending_requests, generate_series(1, 600) AS n
+      WHERE request_id = ${first}
+    `);
+    const all = (
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId))
+    ).map((row) => row.requestId);
+    await parkRows(worker, all);
+    await executionGone(worker);
+
+    expect(
+      await answerWith(owner, sessionId, {
+        request_id: first,
+        kind: "permission",
+        decision: "allow",
+      }),
+    ).toMatchObject({ waiting_for: 600 });
+  });
+
   test("an interrupt of a parked turn already carried on cancels nothing a worker may hold", async () => {
     const { owner, sessionId, requestId } = await parked();
     expect(await answer(owner, sessionId, requestId)).toMatchObject({
