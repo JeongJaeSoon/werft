@@ -406,6 +406,15 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
     expect(await runs().asking(build.trace, WORKER)).toBeNull();
   });
 
+  test("one begun by an earlier release is answered as that release would", async () => {
+    const build = await started(workspaceId);
+    const builds = schema.environmentBuilds;
+    await db
+      .update(builds)
+      .set({ baseHash: sql`substr(${builds.baseHash}, 3)` });
+    expect(await runs().asking(build.trace, WORKER)).toBeNull();
+  });
+
   test("nor where a proxy lost a part of its record", async () => {
     const build = await started(workspaceId);
     await runs().finish(build.token, MADE);
