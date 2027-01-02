@@ -611,14 +611,15 @@ export interface SurfaceBindingStore {
    * answer does not undo an invite recorded meanwhile. With `leaveNoted`
    * (`lastLeaveNoted` before Slack was asked), only while no newer leave was
    * noted: a leave can leave the membership as it was, and the value alone
-   * would not show it.
+   * would not show it. Hands back what the binding holds then, recorded here
+   * or not.
    */
   setMembership(
     bindingId: string,
     membership: SurfaceMembership,
     expected?: SurfaceMembership | null,
     leaveNoted?: number | null,
-  ): Promise<void>;
+  ): Promise<SurfaceMembership | null>;
 }
 
 export interface UnjoinedBindings {

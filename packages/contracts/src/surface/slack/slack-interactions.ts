@@ -329,6 +329,9 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     .optional(),
 });
 
+/** Where Werft signs a window's `private_metadata`; anything else is no seal. */
+const viewSeal = z.string().max(255).catch("");
+
 /** A press on the Home tab, or in a window opened from it. */
 export const slackHomeActionsPayloadSchema = z.looseObject({
   type: z.literal("block_actions"),
@@ -341,6 +344,7 @@ export const slackHomeActionsPayloadSchema = z.looseObject({
     type: z.enum(["home", "modal"]),
     callback_id: z.string().max(255).default(""),
     private_metadata: z.string().max(3000).default(""),
+    external_id: viewSeal,
   }),
   trigger_id: z.string().min(1).max(256),
   actions: slackBlockActionsPayloadSchema.shape.actions,
@@ -353,8 +357,10 @@ export const slackViewSubmissionPayloadSchema = z.looseObject({
   user: z.looseObject({ id: slackId }),
   trigger_id: z.string().max(256).default(""),
   view: z.looseObject({
+    id: z.string().min(1).max(64),
     callback_id: z.string().max(255),
     private_metadata: z.string().max(3000),
+    external_id: viewSeal,
     state: z.looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),
     }),
@@ -380,11 +386,17 @@ export const slackInteractionsParamsSchema = z
 /**
  * `ok`: a button press, whose answer Slack ignores. `clear`: the modal was
  * taken and closes. `errors`: the modal stays open with these messages
- * under the named blocks.
+ * under the named blocks. `update`: the modal stays open as this one.
  */
 export const slackInteractionResponseSchema = z.union([
   z.object({ ok: z.literal(true) }).strict(),
   z.object({ response_action: z.literal("clear") }).strict(),
+  z
+    .object({
+      response_action: z.literal("update"),
+      view: z.record(z.string(), z.unknown()),
+    })
+    .strict(),
   z
     .object({
       response_action: z.literal("errors"),

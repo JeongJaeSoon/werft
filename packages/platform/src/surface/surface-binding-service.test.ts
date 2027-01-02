@@ -142,7 +142,7 @@ function service(
     resolveSlackChannel: async () => null,
     ensureDmBinding: async () => null,
     ensureInvitedChannel: async () => null,
-    setMembership: async () => {},
+    setMembership: async (_id, membership) => membership,
   };
   const bindings = createSurfaceBindingService({
     authorization: {

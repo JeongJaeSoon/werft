@@ -42,6 +42,7 @@ import type {
   SurfacePostedCardKey,
   SurfaceProgressLink,
   ThreadPersonalSessionStore,
+  ViewNoteSeals,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -65,7 +66,6 @@ import { createCloseCard } from "./slack-close-card.ts";
 import { pressInCodeChannel } from "./slack-code-channel-events.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
-  agentForSlackEvent,
   approvalRefusedFor,
   authorizeSlackInput,
   continueRefusedFor,
@@ -101,7 +101,14 @@ import {
   permissionAnswerOf,
   type SlackPermissionAnswer,
 } from "./slack-permission-press.ts";
-import { cardGuard, type Pressed, type PressHost } from "./slack-press-host.ts";
+import { createChannelLeftFor, within } from "./slack-press-checks.ts";
+import {
+  cardGuard,
+  type OpenWindow,
+  type PressApp,
+  type Pressed,
+  type PressHost,
+} from "./slack-press-host.ts";
 import { slackAlreadySaid, slackUnavailableSaid } from "./slack-prompt-said.ts";
 import {
   CARD_ACTIONS,
@@ -141,6 +148,11 @@ import { type RunContinuer, runContinuePress } from "./slack-run-continue.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { noticeToReader, startFreshPressNotice } from "./slack-stopped-work.ts";
+import {
+  noteIsItsOwn,
+  SLACK_VIEW_UNREADABLE,
+  slackWithSignedNotes,
+} from "./slack-view-note.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
 
@@ -233,7 +245,12 @@ export type SlackInteractionDeps = WorkPressDeps & {
    * seconds, the card and the session may take longer.
    */
   defer?: (work: () => Promise<void>) => void;
-  /** How long a submitted form waits on its checks before asking again. */
+  /** Signs what a window notes; a window noted by anyone else is not read. */
+  viewSeals: ViewNoteSeals;
+  /**
+   * How long a submitted form waits on its checks before asking again, and a
+   * press on those before its window opens.
+   */
   submitDeadlineMs?: number;
 };
 
@@ -258,10 +275,17 @@ export type SlackInteractionService = ReturnType<
  * Signed like events; every press is judged as `session.approve` for the
  * person who pressed it, the same decision the web makes.
  */
-export function createSlackInteractionService(deps: SlackInteractionDeps) {
+export function createSlackInteractionService(given: SlackInteractionDeps) {
+  const deps = {
+    ...given,
+    slack: slackWithSignedNotes(given.slack, given.viewSeals),
+  };
   const now = deps.now ?? (() => new Date());
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const submitDeadlineMs = deps.submitDeadlineMs ?? 2500;
+  /** When each press reached us, by the app it is handed on with. */
+  const received = new WeakMap<PressApp, number>();
+  const channelLeftFor = createChannelLeftFor(deps);
   const defer =
     deps.defer ??
     ((work: () => Promise<void>) => {
@@ -344,11 +368,11 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ],
     [
       SLACK_INTERACTION_ACTIONS.handoffView,
-      createHandoffPress(pressHost, { ...deps, channelLeftFor }),
+      createHandoffPress(pressHost, { ...deps, openWindow }),
     ],
     [
       SLACK_INTERACTION_ACTIONS.routineProposalView,
-      createRoutineProposalViewPress(pressHost, { ...deps, channelLeftFor }),
+      createRoutineProposalViewPress(pressHost, { ...deps, openWindow }),
     ],
     [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
@@ -411,27 +435,41 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
   }
 
-  /**
-   * Whether the pressed card's channel is one the bot was removed from, or
-   * one Slack deleted.
-   */
-  async function channelLeftFor(
+  /** What a window becomes once its note is not one Werft signed for it. */
+  async function unreadableView(
     agentId: string,
-    app: { appId: string },
-    input: { teamId: string; channelId: string },
-  ): Promise<boolean> {
-    if (input.channelId.startsWith("D")) return false;
-    const agent = await agentForSlackEvent(deps.agents, {
-      appId: app.appId,
-      teamId: input.teamId,
-      agentId,
-    });
-    if (agent.status === "dropped") return false;
-    const live = await deps.bindings.findLiveSlackChannel(
-      agent.installationId,
-      input.channelId,
-    );
-    return live?.status === "left" || live?.status === "gone";
+    app: PressApp,
+    by: { team: { id: string }; user: { id: string } },
+  ) {
+    const at = { teamId: by.team.id, userId: by.user.id };
+    const locale = await localeOf(agentId, app, at);
+    return slackNoticeView(SLACK_VIEW_UNREADABLE[locale], locale);
+  }
+
+  /**
+   * A trigger opens a window for three seconds from its press. What is not
+   * known by then opens none, and one that comes to be known later is not
+   * looked at: the presser is told to press again.
+   */
+  async function openWindow(
+    ...[agentId, app, at, input]: Parameters<OpenWindow>
+  ): ReturnType<OpenWindow> {
+    const ready = async () => {
+      if (await channelLeftFor(agentId, app, at)) return "refused:channel_left";
+      const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
+      return botToken === null ? "refused:no_bot_token" : { botToken };
+    };
+    const now = performance.now();
+    const left = submitDeadlineMs - (now - (received.get(app) ?? now));
+    const found = await within(left, ready());
+    if (found === "late") {
+      defer(async () => {
+        const pressed = await pressedFor(agentId, app, at);
+        if (pressed !== null) await notice(pressed, "failed");
+      });
+    }
+    if (typeof found === "string") return found;
+    return { ...found, ...(await deps.slack.openView(found.botToken, input)) };
   }
 
   /** Who pressed and how to answer them; null when the app has no bot. */
@@ -733,7 +771,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     consoleOrigin: () =>
       deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
     buttonValue,
-    channelLeftFor,
+    openWindow,
     standing,
     // One its requester alone saw has no posted row to find it by.
     answer: async (pressed, metadata, actionId, value) => {
@@ -883,20 +921,16 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       });
       return ok("accepted");
     }
-    // Before the loading modal: a channel the bot left shows nothing.
-    if (await channelLeftFor(agentId, app, input)) {
-      return ok("refused:channel_left");
-    }
-    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return ok("refused:no_bot_token");
     // The trigger lasts three seconds: the loading modal waits only on the
-    // channel check above and the token, so it speaks the default language.
+    // channel check and the token, so it speaks the default language.
     const loading = DEFAULT_USER_LOCALE;
     const copy = SLACK_PROMPT_MESSAGES[loading];
-    const { viewId } = await deps.slack.openView(botToken, {
+    const opened = await openWindow(agentId, app, input, {
       triggerId: payload.trigger_id,
       view: slackNoticeView(copy.loading, loading),
     });
+    if (typeof opened === "string") return ok(opened);
+    const { viewId, botToken } = opened;
     defer(async () =>
       handled(
         agentId,
@@ -1347,13 +1381,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       };
     };
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const checked = await Promise.race([
-      check(),
-      new Promise<"late">((done) => {
-        timer = setTimeout(() => done("late"), submitDeadlineMs);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    const checked = await within(submitDeadlineMs, check());
     // A check that finishes later is dropped: nothing is answered for a
     // form Slack was told to keep open.
     if (checked === "late") {
@@ -1368,6 +1396,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     async receive(
       request: SlackSignedRequest,
     ): Promise<SlackInteractionOutcome> {
+      const receivedAt = performance.now();
       const lookup = admitSecretLookup(deps, request.agentId);
       if (!lookup.ok) {
         return { kind: "rate_limited", retryAfter: lookup.retryAfter };
@@ -1397,6 +1426,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         slackAppId: app.slackAppId,
         appId: app.appId,
       };
+      received.set(target, receivedAt);
       // First: a press on a message one person alone sees may carry no
       // `message`, and is never one of the cards below.
       const alone = slackEphemeralBlockActionsPayloadSchema.safeParse(
@@ -1409,8 +1439,24 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const home = slackHomeActionsPayloadSchema.safeParse(parsed.data);
       if (home.success) {
         if (home.data.api_app_id !== app.appId) return ok("app_mismatch");
+        const { view } = home.data;
+        if (!(await noteIsItsOwn(view, deps.viewSeals))) {
+          const { id: viewId } = view;
+          defer(async () => {
+            const botToken = await deps.botToken(
+              target.workspaceId,
+              target.slackAppId,
+            );
+            if (botToken === null) return;
+            await deps.slack.updateView(botToken, {
+              viewId,
+              view: await unreadableView(agentId, target, home.data),
+            });
+          });
+          return ok("refused:view_note");
+        }
         const over =
-          home.data.view.callback_id === SLACK_REQUEST_CALLBACK
+          view.callback_id === SLACK_REQUEST_CALLBACK
             ? requests.press
             : pressHome;
         return over(agentId, target, home.data);
@@ -1425,6 +1471,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (submit.success) {
         if (submit.data.api_app_id !== app.appId) {
           return ok("app_mismatch", CLEAR);
+        }
+        if (!(await noteIsItsOwn(submit.data.view, deps.viewSeals))) {
+          return ok("refused:view_note", {
+            response_action: "update",
+            view: await unreadableView(agentId, target, submit.data),
+          });
         }
         return onSubmit(agentId, target, submit.data);
       }

@@ -16,6 +16,7 @@ import type {
   OtlpLog,
   OtlpMetric,
   OtlpResource,
+  SpanContext,
   TraceId,
 } from "@werft-ai/observability";
 import type { ConversationRuntimeToken } from "@werft-ai/platform";
@@ -70,6 +71,8 @@ export type ConversationTurnHold =
       readonly workspaceId: string;
       readonly agentId: string;
       readonly conversationId: ConversationId;
+      /** The traceparent of the Slack event that asked for it; null for none. */
+      readonly traceContext: string | null;
     };
 
 export interface ConversationTurnHolders {
@@ -105,6 +108,8 @@ export interface SpanIdentity {
   readonly span: Readonly<Record<string, string | number | boolean>>;
   /** On the resource alone, after `span`. */
   readonly resource: Readonly<Record<string, string | number>>;
+  /** The span that caused the work: a link of each span with no parent. */
+  readonly cause?: SpanContext | undefined;
 }
 
 /** Where words were said: a session, or a turn of a conversation outside any. */

@@ -220,8 +220,8 @@ export type ReadChanges = {
   deleted: string[];
   /** Whether a context message the call read was deleted. */
   contextDeleted: boolean;
-  /** The ts edited since, with the buffer's new text; null when kept nowhere. */
-  edited: { ts: string; body: string | null }[];
+  /** The ts edited since, with the buffer's new text and that edit's time; null when kept nowhere. */
+  edited: { ts: string; body: string | null; editedAt: Date | null }[];
   /** Buffered messages read whose row went without a delete. */
   gone: string[];
   /** Each message's edit mark now, for one read again. */
@@ -427,17 +427,21 @@ export async function lockedReadChanges(
   const rowIds = live.flatMap((message) =>
     message.buffered?.inputId ? [message.buffered.inputId] : [],
   );
-  const bodies = new Map(
+  const held = new Map(
     rowIds.length === 0
       ? []
-      : rowsOf<{ id: string; body: string | null }>(
+      : rowsOf<{
+          id: string;
+          body: string | null;
+          body_edited_at: Date | string | null;
+        }>(
           await tx.execute(sql`
-            SELECT id, body FROM conversation_inputs
+            SELECT id, body, body_edited_at FROM conversation_inputs
             WHERE id IN (${sql.join(
               rowIds.map((id) => sql`${id}::uuid`),
               sql`, `,
             )}) AND buffer_expires_at IS NOT NULL`),
-        ).map((row) => [row.id, row.body] as const),
+        ).map((row) => [row.id, row] as const),
   );
   const marks =
     live.length === 0
@@ -461,10 +465,11 @@ export async function lockedReadChanges(
       changes.deleted.push(message.ts);
       continue;
     }
-    const now =
+    const row =
       message.buffered?.inputId == null
         ? undefined
-        : bodies.get(message.buffered.inputId);
+        : held.get(message.buffered.inputId);
+    const now = row?.body;
     if (message.buffered !== null && typeof now !== "string") {
       changes.gone.push(message.ts);
     }
@@ -472,13 +477,18 @@ export async function lockedReadChanges(
     changes.editMarks[message.ts] = mark;
     if (typeof now === "string" && now !== message.buffered?.body) {
       // The buffer holds the edit's text.
-      changes.edited.push({ ts: message.ts, body: now });
+      const at = row?.body_edited_at ?? null;
+      changes.edited.push({
+        ts: message.ts,
+        body: now,
+        editedAt: at === null ? null : new Date(at),
+      });
     } else if (
       message.buffered === null ? mark !== null : mark !== message.editMark
     ) {
       // Marked since the read with no new text held (an edit Slack gave
       // without one), or kept nowhere: what was read is out of date.
-      changes.edited.push({ ts: message.ts, body: null });
+      changes.edited.push({ ts: message.ts, body: null, editedAt: null });
     }
   }
   return changes;
