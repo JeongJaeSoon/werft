@@ -58,7 +58,7 @@ export const OLD_MENU_NAMES = {
     /Settings [>›→] (Organization|System|Runtime)\b/,
     /Organization admin keys/,
     /Personal settings/,
-    /\bWorking\b(?! (through earlier|tree|on it|in the background))/,
+    /\bWorking\b(?! (through earlier|tree|on it|on the rest|in the background))/,
   ],
   ja: [
     OLD_ISOLATION_NAMES.ja,

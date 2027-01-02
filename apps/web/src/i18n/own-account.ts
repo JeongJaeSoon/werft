@@ -17,22 +17,46 @@ export const ownAccountKo = {
   "ownAccount.connect": "계정 연결",
   "ownAccount.post": "세션에 올리기",
   "ownAccount.keep": "올리지 않기",
-  "ownAccount.working":
-    "내 {server} 계정을 씁니다. 답은 올리기 전에 먼저 보여 드립니다.",
-  "ownAccount.declined":
-    "이 세션에서는 내 {server} 계정을 쓰지 않습니다. 쓰려면 새 세션에서 부탁해 주세요.",
-  "ownAccount.unposted": "올리지 않았습니다.",
-  "ownAccount.unposted.notInChannel":
-    "이 세션을 보는 비공개 채널에 지금 없어서 올리지 않았습니다. 채널에 들어간 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
-  "ownAccount.unposted.unconfirmed":
-    "이 세션을 보는 비공개 채널에 있는지 확인하지 못해 올리지 않았습니다. 연동 계정에서 Slack 계정을 확인한 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
-  "ownAccount.stopped": "이 일은 여기서 멈췄습니다.",
   "ownAccount.state.confirm": "확인 필요",
   "ownAccount.state.connect": "연결 필요",
-  "ownAccount.state.waiting": "{name} 님의 확인을 기다립니다",
-  "ownAccount.state.waitingSomeone": "부탁한 사람의 확인을 기다립니다",
-  "ownAccount.waiting": "{name} 님의 확인을 기다립니다.",
-  "ownAccount.waitingSomeone": "부탁한 사람의 확인을 기다립니다.",
+  "ownAccount.state.waiting": "{name} 님의 확인을 기다리고 있습니다",
+  "ownAccount.state.waitingSomeone": "부탁한 사람의 확인을 기다리고 있습니다",
+  "ownAccount.waiting": "{name} 님의 확인을 기다리고 있습니다.",
+  "ownAccount.waitingSomeone": "부탁한 사람의 확인을 기다리고 있습니다.",
+  "ownAccount.working": "작업하고 있습니다.",
+  "ownAccount.workingRest": "나머지 작업을 하고 있습니다.",
+  "ownAccount.done": "작업을 완료했습니다.",
+  "ownAccount.doneRest": "나머지 작업을 완료했습니다.",
+  "ownAccount.onlyTo": "결과는 {name} 님에게만 보입니다.",
+  "ownAccount.onlyToSomeone": "결과는 부탁한 사람에게만 보입니다.",
+  "ownAccount.noReply": "따로 남긴 답변은 없습니다.",
+  "ownAccount.notPosted": "결과는 올리지 못했습니다.",
+  "ownAccount.slackError": "Slack 오류로 결과를 올리지 못했습니다.",
+  "ownAccount.notStarted": "작업을 시작하지 않았습니다.",
+  "ownAccount.notStartedRest": "나머지 작업을 시작하지 않았습니다.",
+  "ownAccount.failed": "작업을 완료하지 못했습니다.",
+  "ownAccount.failedRest": "나머지 작업을 완료하지 못했습니다.",
+  "ownAccount.stopped": "작업이 중단되었습니다.",
+  "ownAccount.stoppedRest": "나머지 작업이 중단되었습니다.",
+  "ownAccount.seeBelow": "아래에서 이유를 확인할 수 있습니다.",
+  "ownAccount.dropped":
+    "결과를 공유하지 않았습니다.\n아래 결과는 나에게만 보입니다.",
+  "ownAccount.unshown":
+    "먼저 보여 드리지 못해 결과를 공유하지 않았습니다.\n아래 결과는 나에게만 보입니다.",
+  "ownAccount.notInChannel":
+    "이 세션을 보는 비공개 채널에 지금 없어서 올리지 않았습니다.\n채널에 들어간 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
+  "ownAccount.notChecked":
+    "이 세션을 보는 비공개 채널에 있는지 확인하지 못해 올리지 않았습니다.\n연동 계정에서 Slack 계정을 확인한 뒤 내 작업에서 다시 올려 달라고 해 주세요.",
+  "ownAccount.declined":
+    "이 세션에서는 내 {server} 계정을 사용하지 않습니다.\n사용하려면 새 세션에서 요청해 주세요.",
+  "ownAccount.connectLapsed":
+    "24시간 안에 계정을 연결하지 않아 작업을 시작하지 않았습니다.\n필요하시면 다시 요청해 주세요.",
+  "ownAccount.startRefused":
+    "작업을 시작하지 못했습니다.\n에이전트 관리자에게 문의해 주세요.",
+  "ownAccount.startFailed":
+    "작업을 시작하지 못했습니다.\n잠시 뒤 다시 요청해 주세요.",
+  "ownAccount.disconnected":
+    "{server} 연결이 끊겨 작업을 완료하지 못했습니다.\n[계정을 다시 연결]한 뒤 다시 요청해 주세요.",
   "ownAccount.by": "{name} 님의 {server} 계정을 씀",
   "ownAccount.bySomeone": "부탁한 사람의 {server} 계정을 씀",
   "ownAccount.postedBy": "{name} 님이 올림",
@@ -60,16 +84,40 @@ export const ownAccountEn: Record<keyof typeof ownAccountKo, string> = {
   "ownAccount.connect": "Connect account",
   "ownAccount.post": "Post to session",
   "ownAccount.keep": "Don't post",
-  "ownAccount.working":
-    "Your {server} account is used. You see the answer before anyone else does.",
+  "ownAccount.working": "Working on it.",
+  "ownAccount.workingRest": "Working on the rest.",
+  "ownAccount.done": "Done.",
+  "ownAccount.doneRest": "Done with the rest.",
+  "ownAccount.onlyTo": "Only {name} can see the result here.",
+  "ownAccount.onlyToSomeone":
+    "Only the person who asked can see the result here.",
+  "ownAccount.noReply": "The agent didn't leave a reply.",
+  "ownAccount.notPosted": "The result couldn't be posted.",
+  "ownAccount.slackError": "Couldn't post the result due to a Slack error.",
+  "ownAccount.notStarted": "Task not started.",
+  "ownAccount.notStartedRest": "The rest wasn't started.",
+  "ownAccount.failed": "Couldn't finish the task.",
+  "ownAccount.failedRest": "Couldn't finish the rest.",
+  "ownAccount.stopped": "Task stopped.",
+  "ownAccount.stoppedRest": "The rest was stopped.",
+  "ownAccount.seeBelow": "See the reason below.",
+  "ownAccount.dropped": "The result wasn't shared.\nOnly you can see it below.",
+  "ownAccount.unshown":
+    "The result wasn't shared because it couldn't be shown to you first.\nOnly you can see it below.",
+  "ownAccount.notInChannel":
+    "Nothing was posted: you are not in the private channel whose people see this session.\nJoin the channel, then ask in your work to have it posted again.",
+  "ownAccount.notChecked":
+    "Nothing was posted: whether you are in the private channel whose people see this session could not be checked.\nCheck your Slack account under Linked accounts, then ask in your work to have it posted again.",
   "ownAccount.declined":
-    "Your {server} account is not used in this session. To use it, ask in a new session.",
-  "ownAccount.unposted": "Nothing was posted.",
-  "ownAccount.unposted.notInChannel":
-    "Nothing was posted: you are not in the private channel whose people see this session. Join the channel, then ask in your work to have it posted again.",
-  "ownAccount.unposted.unconfirmed":
-    "Nothing was posted: whether you are in the private channel whose people see this session could not be checked. Check your Slack account under Linked accounts, then ask in your work to have it posted again.",
-  "ownAccount.stopped": "This work stopped here.",
+    "Your {server} account won't be used in this session.\nTo use it, ask in a new session.",
+  "ownAccount.connectLapsed":
+    "Your account wasn't connected within 24 hours, so the task didn't start.\nAsk again if you still need it.",
+  "ownAccount.startRefused":
+    "Couldn't start the task.\nContact an agent manager.",
+  "ownAccount.startFailed":
+    "Couldn't start the task.\nAsk again in a little while.",
+  "ownAccount.disconnected":
+    "Couldn't finish the task because {server} was disconnected.\n[Reconnect your account], then ask again.",
   "ownAccount.state.confirm": "Needs your answer",
   "ownAccount.state.connect": "Needs your account",
   "ownAccount.state.waiting": "Waiting for {name} to confirm",
@@ -107,22 +155,46 @@ export const ownAccountJa: Record<keyof typeof ownAccountKo, string> = {
   "ownAccount.connect": "アカウントを接続",
   "ownAccount.post": "セッションに投稿",
   "ownAccount.keep": "投稿しない",
-  "ownAccount.working":
-    "自分の {server} アカウントを使います。回答は投稿する前に、先にお見せします。",
-  "ownAccount.declined":
-    "このセッションでは自分の {server} アカウントを使いません。使うには、新しいセッションで依頼してください。",
-  "ownAccount.unposted": "投稿しませんでした。",
-  "ownAccount.unposted.notInChannel":
-    "このセッションを見られる非公開チャンネルに今は参加していないため、投稿しませんでした。チャンネルに参加してから、自分の作業でもう一度投稿を依頼してください。",
-  "ownAccount.unposted.unconfirmed":
-    "このセッションを見られる非公開チャンネルに参加しているか確認できないため、投稿しませんでした。連携アカウントで Slack アカウントを確認してから、自分の作業でもう一度投稿を依頼してください。",
-  "ownAccount.stopped": "この作業はここで止まりました。",
   "ownAccount.state.confirm": "確認が必要",
   "ownAccount.state.connect": "接続が必要",
-  "ownAccount.state.waiting": "{name} さんの確認を待っています",
+  "ownAccount.state.waiting": "{name}さんの確認を待っています",
   "ownAccount.state.waitingSomeone": "依頼した人の確認を待っています",
-  "ownAccount.waiting": "{name} さんの確認を待っています。",
+  "ownAccount.waiting": "{name}さんの確認を待っています。",
   "ownAccount.waitingSomeone": "依頼した人の確認を待っています。",
+  "ownAccount.working": "作業しています。",
+  "ownAccount.workingRest": "残りの作業をしています。",
+  "ownAccount.done": "作業が完了しました。",
+  "ownAccount.doneRest": "残りの作業が完了しました。",
+  "ownAccount.onlyTo": "結果は{name}さんだけに表示されています。",
+  "ownAccount.onlyToSomeone": "結果は依頼した人だけに表示されています。",
+  "ownAccount.noReply": "エージェントからの回答はありません。",
+  "ownAccount.notPosted": "結果は投稿できませんでした。",
+  "ownAccount.slackError": "Slackのエラーにより、結果を投稿できませんでした。",
+  "ownAccount.notStarted": "作業は開始していません。",
+  "ownAccount.notStartedRest": "残りの作業は開始していません。",
+  "ownAccount.failed": "作業を完了できませんでした。",
+  "ownAccount.failedRest": "残りの作業を完了できませんでした。",
+  "ownAccount.stopped": "作業が中断されました。",
+  "ownAccount.stoppedRest": "残りの作業が中断されました。",
+  "ownAccount.seeBelow": "理由は下に表示されています。",
+  "ownAccount.dropped":
+    "結果は共有していません。\n下の結果は自分だけに表示されています。",
+  "ownAccount.unshown":
+    "結果を先にお見せできなかったため、共有していません。\n下の結果は自分だけに表示されています。",
+  "ownAccount.notInChannel":
+    "このセッションを見られる非公開チャンネルに今は参加していないため、投稿しませんでした。\nチャンネルに参加してから、自分の作業でもう一度投稿を依頼してください。",
+  "ownAccount.notChecked":
+    "このセッションを見られる非公開チャンネルに参加しているか確認できないため、投稿しませんでした。\n連携アカウントで Slack アカウントを確認してから、自分の作業でもう一度投稿を依頼してください。",
+  "ownAccount.declined":
+    "このセッションでは自分の{server}アカウントを使用しません。\n使用する場合は、新しいセッションでご依頼ください。",
+  "ownAccount.connectLapsed":
+    "24時間以内にアカウントが連携されなかったため、作業を開始しませんでした。\n必要な場合は、もう一度ご依頼ください。",
+  "ownAccount.startRefused":
+    "作業を開始できませんでした。\nエージェント管理者にお問い合わせください。",
+  "ownAccount.startFailed":
+    "作業を開始できませんでした。\nしばらくしてから、もう一度ご依頼ください。",
+  "ownAccount.disconnected":
+    "{server}との連携が切れたため、作業を完了できませんでした。\n[アカウントを再連携]してから、もう一度ご依頼ください。",
   "ownAccount.by": "{name} さんの {server} アカウントを使用",
   "ownAccount.bySomeone": "依頼した人の {server} アカウントを使用",
   "ownAccount.postedBy": "{name} さんが投稿",

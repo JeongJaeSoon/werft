@@ -13,7 +13,11 @@ import {
   usePendingRequests,
   useWerft,
 } from "@werft-ai/react";
-import { type SessionDetailProps, TurnToolCalls } from "@werft-ai/react/blocks";
+import {
+  type SessionDetailProps,
+  TurnFailure,
+  TurnToolCalls,
+} from "@werft-ai/react/blocks";
 import { Markdown } from "@werft-ai/react/components";
 import {
   Link,
@@ -24,7 +28,15 @@ import {
   RequestNotice,
   Text,
 } from "@werft-ai/ui";
-import { Ban, Check, Hourglass, Lock } from "lucide-react";
+import {
+  Ban,
+  Check,
+  CircleX,
+  Hourglass,
+  Lock,
+  Minus,
+  TriangleAlert,
+} from "lucide-react";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -66,10 +78,15 @@ function useOwnAccountWork(sessionId: string | undefined) {
     refetchInterval: ({ state }) => {
       const items = state.data?.items ?? [];
       const going = items.some(
-        ({ yours }) => yours?.step === "working" || yours?.step === "connect",
+        ({ yours }) =>
+          yours?.step === "asking" ||
+          yours?.step === "connect" ||
+          yours?.step === "working",
       );
       if (going) return GOING_REREAD_MS;
-      return items.some(({ status }) => status === "waiting")
+      return items.some(
+        ({ status }) => status === "asked" || status === "working",
+      )
         ? WAITING_REREAD_MS
         : CONSOLE_COVER_MS;
     },
@@ -118,8 +135,9 @@ export function useSessionOwnAccount(
   const underAnswers = useMemo(() => {
     const items = (data?.items ?? []).filter((item) =>
       item.yours === null
-        ? // Said as the session's state, it is not said twice.
-          item.status !== "posted" && item !== stated?.item
+        ? item.status !== "posted" &&
+          // Said as the session's state, it is not said twice.
+          !(stated?.is === "waiting" && item === stated.item)
         : shownAs(item.yours, pressed.get(item.yours.ask_id)) !== null,
     );
     const posts = data?.posts ?? [];
@@ -141,6 +159,7 @@ export function useSessionOwnAccount(
               ) : (
                 <AskerSees
                   key={item.yours.ask_id}
+                  item={item}
                   mine={item.yours}
                   pressed={pressed.get(item.yours.ask_id)}
                 />
@@ -228,7 +247,8 @@ type Stands = {
 
 /**
  * Where the work leaves a session that does nothing else: what the reader is
- * asked comes first, then their work going on, then whom it waits for.
+ * asked comes first, then their work going on, then whom it waits for, then
+ * another's work going on.
  */
 function standsAt(
   items: readonly Item[],
@@ -246,10 +266,12 @@ function standsAt(
   });
   const asked = mine.find(({ is }) => is !== "running") ?? mine[0];
   if (asked !== undefined) return asked;
-  const item = items.find(
-    ({ status, yours }) => yours === null && status === "waiting",
-  );
-  return item === undefined ? null : { item, is: "waiting" };
+  const theirs = (at: Item["status"]) =>
+    items.find(({ status, yours }) => yours === null && status === at);
+  const waits = theirs("asked");
+  if (waits !== undefined) return { item: waits, is: "waiting" };
+  const goes = theirs("working");
+  return goes === undefined ? null : { item: goes, is: "running" };
 }
 
 /** Whether to use the account, or that there is one to connect first. */
@@ -445,49 +467,116 @@ const Line = ({
     <span className="inline-flex h-[1lh] flex-none items-center">
       <Mark className="size-4" strokeWidth={1.5} aria-hidden="true" />
     </span>
-    <span className="min-w-0">{children}</span>
+    <span className="min-w-0 whitespace-pre-line">{children}</span>
   </Text>
 );
 
-/** To anybody else: whom it waits for, or that it stopped, and nothing more. */
-function OthersSee({ item: { status, requester } }: { readonly item: Item }) {
+/** To anybody else: whom it waits for and how it came out, and nothing more. */
+function OthersSee({
+  item: { status, rest, requester },
+}: {
+  readonly item: Item;
+}) {
   const { t } = useI18n();
-  return status === "waiting" ? (
-    <Line mark={Hourglass}>
-      {requester.name === null
-        ? t("ownAccount.waitingSomeone")
-        : t("ownAccount.waiting", { name: requester.name })}
-    </Line>
-  ) : (
-    <Line mark={Ban}>{t("ownAccount.stopped")}</Line>
-  );
+  const { name } = requester;
+  const done = t(rest ? "ownAccount.doneRest" : "ownAccount.done");
+  switch (status) {
+    case "asked":
+      return (
+        <Line mark={Hourglass}>
+          {name === null
+            ? t("ownAccount.waitingSomeone")
+            : t("ownAccount.waiting", { name })}
+        </Line>
+      );
+    case "working":
+      return (
+        <Line mark={Hourglass}>
+          {t(rest ? "ownAccount.workingRest" : "ownAccount.working")}
+        </Line>
+      );
+    case "kept_private":
+      return (
+        <Line mark={Check}>
+          {`${done}\n${
+            name === null
+              ? t("ownAccount.onlyToSomeone")
+              : t("ownAccount.onlyTo", { name })
+          }`}
+        </Line>
+      );
+    case "no_reply":
+      return <Line mark={Check}>{`${done}\n${t("ownAccount.noReply")}`}</Line>;
+    case "post_failed":
+      return (
+        <Line mark={TriangleAlert}>
+          {`${done}\n${t("ownAccount.slackError")}`}
+        </Line>
+      );
+    case "unposted":
+      return (
+        <Line mark={TriangleAlert}>
+          {`${done}\n${t("ownAccount.notPosted")}`}
+        </Line>
+      );
+    case "not_started":
+      return (
+        <Line mark={Minus}>
+          {t(rest ? "ownAccount.notStartedRest" : "ownAccount.notStarted")}
+        </Line>
+      );
+    case "failed":
+      return (
+        <Line mark={CircleX}>
+          {t(rest ? "ownAccount.failedRest" : "ownAccount.failed")}
+        </Line>
+      );
+    case "stopped":
+      return (
+        <Line mark={Ban}>
+          {t(rest ? "ownAccount.stoppedRest" : "ownAccount.stopped")}
+        </Line>
+      );
+    case "posted":
+      return null;
+  }
 }
+
+/** The ends the person who asked is told of in words of their own. */
+const TOLD = {
+  kept_private: { mark: Check, key: "ownAccount.dropped" },
+  unshown: { mark: TriangleAlert, key: "ownAccount.unshown" },
+  not_in_channel: { mark: TriangleAlert, key: "ownAccount.notInChannel" },
+  not_checked: { mark: TriangleAlert, key: "ownAccount.notChecked" },
+  declined: { mark: Minus, key: "ownAccount.declined" },
+  connect_lapsed: { mark: Minus, key: "ownAccount.connectLapsed" },
+  start_refused: { mark: Minus, key: "ownAccount.startRefused" },
+  start_failed: { mark: Minus, key: "ownAccount.startFailed" },
+} as const;
 
 /**
  * What the person who asked is shown under the answer. Null while the card
  * says it, and as the turn has just ended and the question is coming. What
- * was pressed stands until the server tells a later step: an answer already
- * gone over is not promised again while the work with it ends.
+ * was pressed stands until the server tells a later step.
  */
 function shownAs(
-  { step, session_id: own }: Mine,
+  { step }: Mine,
   pressed: Pressed | undefined,
-): "using" | Exclude<Mine["step"], "ask" | "connect" | "working"> | null {
-  if (step === "working" && own !== null) {
-    return pressed === "reviewed" ? "posted" : "using";
-  }
-  if (step === "ask" || step === "connect" || step === "working") {
+): Exclude<Mine["step"], "asking" | "ask" | "connect"> | null {
+  if (step === "ask" || step === "connect") {
     if (pressed === undefined) return null;
-    return pressed === "use" ? "using" : "declined";
+    return pressed === "use" ? "working" : "declined";
   }
-  return step;
+  return step === "asking" ? null : step;
 }
 
 /** What the person who asked sees, framed as theirs alone. */
 function AskerSees({
+  item,
   mine,
   pressed,
 }: {
+  readonly item: Item;
   readonly mine: Mine;
   readonly pressed: Pressed | undefined;
 }) {
@@ -496,7 +585,8 @@ function AskerSees({
     step,
     server_name: server,
     session_id: own,
-    held_back_for: held,
+    work_turn_id: turnId,
+    answer,
   } = mine;
   const review = usePostToReview(own, step === "review");
   const open =
@@ -507,12 +597,15 @@ function AskerSees({
         </RouterLink>
       </Link>
     );
-  switch (shownAs(mine, pressed)) {
-    case "using":
+  const shown = shownAs(mine, pressed);
+  switch (shown) {
+    case "working":
       return (
         <OnlyYou>
-          <Line mark={Check}>{t("ownAccount.working", { server })}</Line>
-          {own === null ? null : <Did sessionId={own} />}
+          <OthersSee item={{ ...item, status: "working" }} />
+          {own === null || turnId === null ? null : (
+            <Did sessionId={own} turnId={turnId} />
+          )}
           {open}
         </OnlyYou>
       );
@@ -529,34 +622,63 @@ function AskerSees({
         </OnlyYou>
       );
     case "posted":
+    case "unconfirmed":
       return open;
-    case "declined":
+    case "failed":
+    case "halted":
       return (
         <OnlyYou>
-          <Line mark={Ban}>{t("ownAccount.declined", { server })}</Line>
+          <Line mark={shown === "failed" ? CircleX : Ban}>
+            {`${t(
+              shown === "failed" ? "ownAccount.failed" : "ownAccount.stopped",
+            )}\n${t("ownAccount.seeBelow")}`}
+          </Line>
+          {own === null || turnId === null ? null : (
+            <TurnFailure sessionId={own} turnId={turnId} />
+          )}
+          {open}
         </OnlyYou>
       );
-    case "unposted":
+    case "disconnected": {
+      // The words in brackets lead to where it is connected again.
+      const [before, label, after] = t("ownAccount.disconnected", {
+        server,
+      }).split(/\[([^\]]+)\](?!.*\])/s);
       return (
         <OnlyYou>
-          <Line mark={Ban}>
-            {t(
-              held === undefined
-                ? "ownAccount.unposted"
-                : held === "not_in_channel"
-                  ? "ownAccount.unposted.notInChannel"
-                  : "ownAccount.unposted.unconfirmed",
-            )}
+          <Line mark={CircleX}>
+            {before}
+            <Link asChild>
+              <RouterLink
+                to="/account"
+                search={{ server }}
+                hash="linked-accounts"
+              >
+                {label}
+              </RouterLink>
+            </Link>
+            {after}
           </Line>
           {open}
         </OnlyYou>
       );
-    default:
+    }
+    case null:
+      return null;
+    default: {
+      const told = shown in TOLD ? TOLD[shown as keyof typeof TOLD] : null;
       return (
         <OnlyYou>
-          <Line mark={Ban}>{t("ownAccount.stopped")}</Line>
+          {told === null ? (
+            <OthersSee item={item} />
+          ) : (
+            <Line mark={told.mark}>{t(told.key, { server })}</Line>
+          )}
+          {answer === null ? null : <Words text={answer} />}
+          {open}
         </OnlyYou>
       );
+    }
   }
 }
 
@@ -569,7 +691,7 @@ const Did = ({
   turnId,
 }: {
   readonly sessionId: string;
-  readonly turnId?: string;
+  readonly turnId: string;
 }) => (
   <div
     data-slot="session-own-account-tools"
