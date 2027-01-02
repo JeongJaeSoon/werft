@@ -428,6 +428,21 @@ describe("slackOutboxText", () => {
     },
   );
 
+  test("one that leads on to its progress message links to the web only where it was cut", () => {
+    const url = "https://console.example/sessions/s1";
+    const post = (length: number) =>
+      slackOutboxText({
+        text: "a".repeat(length),
+        link_url: url,
+        link_when_cut: true,
+      });
+    expect(post(SLACK_TEXT_MAX)).toBe("a".repeat(SLACK_TEXT_MAX));
+    expect(post(SLACK_TEXT_MAX + 1)).toEndWith(
+      `${cut}\n\n<${url}|Open on the web>`,
+    );
+    expect(post(SLACK_TEXT_MAX + 1).length).toBe(SLACK_TEXT_MAX);
+  });
+
   test.each([
     ["ko", "글이 길어 앞부분만 올렸습니다."],
     ["en", "The message is long, so only its first part is posted here."],

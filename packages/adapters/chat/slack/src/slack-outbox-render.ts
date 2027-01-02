@@ -109,9 +109,15 @@ export function slackInstructionSender(
 }
 
 /** The links a body ends with, whole: the asks it names, then its own. */
-function outboxLink(body: SurfaceOutboxBody): string {
+function outboxLink(body: SurfaceOutboxBody, cut = false): string {
   const asks = slackNotStarted(body);
-  if (body.link_url === undefined || !isSafeLink(body.link_url)) return asks;
+  if (
+    body.link_url === undefined ||
+    (body.link_when_cut && !cut) ||
+    !isSafeLink(body.link_url)
+  ) {
+    return asks;
+  }
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
   return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
 }
@@ -194,7 +200,11 @@ export function slackOutboxText(
   // Room kept for what the caller adds after, so the cut never drops it.
   reserve = 0,
 ): string {
-  const link = outboxLink(body) === "" ? "" : `\n\n${outboxLink(body)}`;
+  const linked = (cut: boolean) => {
+    const link = outboxLink(body, cut);
+    return link === "" ? "" : `\n\n${link}`;
+  };
+  let link = linked(false);
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.
   let text = escaped(markdownToSlackMrkdwn(body.text));
@@ -202,8 +212,10 @@ export function slackOutboxText(
   if (text.length <= room + 1) return text + link;
   // Too long: the body is cut ahead of its last lines, which go whole.
   const said = `\n\n${slackCutLine(body)}`;
+  room += link.length;
+  link = linked(true);
   let after = link;
-  room -= said.length;
+  room -= said.length + link.length;
   if (body.tail !== undefined && body.text.endsWith(body.tail)) {
     const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
     text = escaped(

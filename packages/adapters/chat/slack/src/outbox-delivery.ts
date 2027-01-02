@@ -265,11 +265,13 @@ async function guardedRow(
   const kept = row.body.blocks === undefined ? guard(source) : null;
   // What is left may fit a post once rendered: nothing else would say then
   // that it is not all.
+  const trimmed = source !== text;
   const told = (kept: string) =>
-    source === text ? kept : withCutLine(kept, slackCutLine(row.body), tail);
+    trimmed ? withCutLine(kept, slackCutLine(row.body), tail) : kept;
   return {
     guard,
     dropped,
+    trimmed,
     body:
       kept === null
         ? row.body
@@ -326,9 +328,11 @@ export async function slackPostAgain(
   aiLabel: SurfaceAiLabel | undefined,
 ): Promise<{ text: string; blocks: unknown[]; guard: SlackTextGuard }> {
   const guarded = await guardedRow(row);
-  const { foot: _, link_url, ...said } = guarded.body;
+  const { foot: _, ...said } = guarded.body;
   const linked =
-    foot?.link || link_url === undefined ? said : { ...said, link_url };
+    foot?.link && !guarded.trimmed
+      ? { ...said, link_when_cut: true as const }
+      : said;
   const { shown, label, text } = guarded.words(
     row.kind,
     foot == null ? linked : { ...linked, foot },
@@ -643,7 +647,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    const { guard, dropped, body: said, words } = await guardedRow(row);
+    const {
+      guard,
+      dropped,
+      trimmed,
+      body: said,
+      words,
+    } = await guardedRow(row);
     let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;
@@ -749,8 +759,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       ...(link === undefined ? {} : { link_url: link }),
       ...(foot === null ? {} : { foot }),
     };
-    // The progress message leads on from there.
-    if (claim.kind === "reply" && foot?.link) delete body.link_url;
+    // The progress message leads on from there; all of a cut answer is there.
+    if (claim.kind === "reply" && foot?.link && !trimmed) {
+      body.link_when_cut = true;
+    }
     // The text: the notification, and the post when blocks cannot carry it.
     const instead =
       under?.instead === undefined ? null : slackReplyInstead(under.instead);
