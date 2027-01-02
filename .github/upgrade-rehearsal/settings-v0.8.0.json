@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "connections": {
+    "anthropic": {
+      "kind": "anthropic",
+      "endpoint": "https://api.anthropic.com",
+      "auth": { "kind": "api_key", "stored": true },
+      "models": ["claude-sonnet-5"]
+    }
+  },
+  "repositories": {
+    "sample-app": {
+      "url": "https://github.com/JeongJaeSoon/werft.git",
+      "branch": "main",
+      "auth": { "kind": "github_app" }
+    },
+    "fixture-app": {
+      "url": "http://fake-git:3000/agent/fixture-app.git",
+      "branch": "main",
+      "auth": {
+        "kind": "github_app",
+        "app_id": 1,
+        "installation_id": 1,
+        "api_base": "http://fake-git:3000",
+        "stored": true
+      }
+    },
+    "attached-app": {
+      "url": "http://fake-git:3000/agent/attached-app.git",
+      "branch": "main",
+      "auth": {
+        "kind": "github_app",
+        "app_id": 1,
+        "installation_id": 1,
+        "api_base": "http://fake-git:3000",
+        "stored": true
+      }
+    }
+  },
+  "mcp_servers": {}
+}

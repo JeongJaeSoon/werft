@@ -1,52 +1,11 @@
-# Installs a published release the way an outside operator does: no registry
-# login, no token, only what the release publishes (the single-server bundle,
-# the images by digest, the chart as an OCI package). /readyz answering 200
-# and a conversation runtime that came up unasked are the pass; on compose
-# also the first account, made and logged in with in a browser. A package that
-# cannot be pulled fails the job at the pull step.
-#
-#   release  read the release's manifest from GitHub, anonymously
-#   compose  the docs site's single-server install from the bundle, on a host
-#            with an xfs prjquota Docker root
-#   kind     helm pull of the published chart, installed on kind
-#
-# images.yml starts it for each release a merge makes, at the release's tag. It
-# builds nothing then; the browser scene and the deploy/kind harness are the
-# checkout's.
-#
-# A pull request that changes this file or its scripts, and a dispatch with
-# from_source, install a bundle and images built from the checkout instead,
-# on compose alone.
-#
-# The failure check: dispatch with control_host_digest set to a digest no
-# registry has. The compose job must fail at "Pull the release images".
-#
-# Not a required check.
+# Throwaway: tries an upgrade from v0.10.0. Never merged.
 name: Install rehearsal
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - .github/workflows/install-rehearsal.yml
-      - .github/scripts/rehearsal-release.sh
-      - .github/scripts/test-ops-bundle.sh
-      - tests/test-ops-runtime/bundle.sh
-      - tests/test-ops-runtime/first-owner.scene.ts
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: 'Release tag to install, v0.6.17 or later (empty: the latest release)'
-        type: string
-        required: false
-        default: ''
-      from_source:
-        description: 'Install a bundle built from the ref this runs on instead of a release'
-        type: boolean
-        required: false
-        default: false
-      control_host_digest:
-        description: 'Failure check: replace the control-host digest with this one (sha256:...), which must make the pull fail'
+      only:
+        description: 'JSON list of scenes (empty: all)'
         type: string
         required: false
         default: ''
@@ -54,295 +13,898 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: install-rehearsal-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 env:
-  HELM_VERSION: v4.3.0
-  HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
-  KIND_VERSION: v0.33.0
-  KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
-  KUBECTL_VERSION: v1.37.0
-  KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+  TARGET: bb92de78225f540efbc74cfbcdc4b969a411d124
+  BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
 jobs:
-  release:
-    if: github.event_name != 'pull_request' && github.event.inputs.from_source != 'true'
+  upgrade:
+    name: ${{ matrix.scene }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      tag: ${{ steps.read.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: read
-        env:
-          TAG: ${{ github.event.inputs.release_tag || 'latest' }}
-          OVERRIDE: ${{ github.event.inputs.control_host_digest }}
-          REHEARSAL_REPOSITORY: ${{ github.repository }}
-        run: |
-          .github/scripts/rehearsal-release.sh "$TAG" "$RUNNER_TEMP/manifest" "$OVERRIDE" | tee -a "$GITHUB_OUTPUT"
-          jq . "$RUNNER_TEMP/manifest/release-manifest.json"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: rehearsal-release-manifest
-          path: ${{ runner.temp }}/manifest/release-manifest.json
-          if-no-files-found: error
-
-  compose:
-    needs: release
-    # A skipped release job is a bundle of the checkout's.
-    if: ${{ !cancelled() && needs.release.result != 'failure' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        scene: ${{ fromJSON(inputs.only != '' && inputs.only || '["people","repos","repos-apart","restore","restore-elsewhere","stopped-upgrade","refuse-lock","shared-token","outputs","network","moved-kept","moved-restart","moved-reseed","moved-gone","from-v0800","fresh"]') }}
     env:
-      TAG: ${{ needs.release.outputs.tag || 'v0.0.0-source' }}
+      FROM: ${{ matrix.scene == 'from-v0800' && 'v0.8.0' || 'v0.10.0' }}
+      SCENE: ${{ matrix.scene }}
+      BASH_ENV: ${{ github.workspace }}/.github/upgrade-rehearsal/lib.sh
     steps:
-      # Outside the checkout and the bundle, as test-ops.sh requires, and
-      # spelled without `..`.
       - name: Where the settings live
         run: |
+          mkdir -p "$RUNNER_TEMP/rehearsal/state"
+          chmod 700 "$RUNNER_TEMP/rehearsal/state"
           echo "TEST_OPS_ENV_FILE=$RUNNER_TEMP/rehearsal/test-ops.env" >>"$GITHUB_ENV"
           echo "TEST_OPS_STATE_DIR=$RUNNER_TEMP/rehearsal/state" >>"$GITHUB_ENV"
-          echo "TEST_OPS_SCRIPT=$RUNNER_TEMP/bundle/werft-test-ops-$TAG/scripts/test-ops.sh" >>"$GITHUB_ENV"
-      # For the browser scene, and the source of a bundle built here. The
-      # installation runs from the bundle alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.TARGET }}
+          path: target
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - uses: ./.github/actions/headless-browser
-      # The scheduler's quota probe needs an xfs Docker root with prjquota,
-      # which a runner's ext4 does not have.
       - name: Docker root on xfs with prjquota
         run: |
           command -v mkfs.xfs >/dev/null || { sudo apt-get update && sudo apt-get install -y xfsprogs; }
           sudo systemctl stop docker docker.socket
           sudo mv /var/lib/docker /var/lib/docker.old
-          sudo truncate -s 24G /var/lib/docker.xfs.img
+          sudo truncate -s 40G /var/lib/docker.xfs.img
           sudo mkfs.xfs -q /var/lib/docker.xfs.img
           sudo mkdir -p /var/lib/docker
           sudo mount -o loop,prjquota /var/lib/docker.xfs.img /var/lib/docker
           mount | grep 'on /var/lib/docker .*prjquota'
           sudo systemctl start docker
-          docker version --format 'Docker Engine {{.Server.Version}}'
-          P="quota-probe-$(date +%s)"
-          docker volume create --driver local --opt size=64m "$P"
-          docker volume rm "$P"
-      - uses: ./.github/actions/registry-mirror
-      - if: needs.release.result == 'skipped'
-        name: Build the bundle and its images from the checkout
-        env:
-          BUNDLE_REGISTRY: rehearsal-registry
-        run: tests/test-ops-runtime/bundle.sh "$TAG" "$RUNNER_TEMP/bundle"
-      - if: needs.release.result == 'success'
-        name: Download the release's bundle without a login
+          df -h /var/lib/docker
+      - name: Follow PostgreSQL's logs, and the images workers start from
         run: |
-          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
-          mkdir -p "$RUNNER_TEMP/bundle"
-          cd "$RUNNER_TEMP/bundle"
-          curl -fsSLO "$base/werft-test-ops-$TAG.tar.gz"
-          curl -fsSLO "$base/werft-test-ops-$TAG.tar.gz.sha256"
-      - name: Unpack the bundle
+          mkdir -p "$R/pg" "$R/workers"
+          nohup setsid bash .github/upgrade-rehearsal/pg-watch.sh "$R/workers" name=ap-worker- >/dev/null 2>&1 &
+          nohup setsid bash .github/upgrade-rehearsal/pg-watch.sh "$R/pg" >/dev/null 2>&1 &
+          nohup setsid bash -c "while sleep 5; do docker ps -q --filter name=ap-worker- | xargs -r docker inspect --format '{{.Id}} {{.Image}}' >>'$R/workers-seen'; done" >/dev/null 2>&1 &
+      - name: Download the released bundle and check out its source commit
         run: |
-          cd "$RUNNER_TEMP/bundle"
-          sha256sum -c "werft-test-ops-$TAG.tar.gz.sha256"
-          tar -xzf "werft-test-ops-$TAG.tar.gz"
-          mkdir -p "$RUNNER_TEMP/manifest"
-          cp "werft-test-ops-$TAG/release-manifest.json" "$RUNNER_TEMP/manifest/"
-      # The one the release job read, whose digest the failure check replaces.
-      - if: needs.release.result == 'success'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: rehearsal-release-manifest
-          path: ${{ runner.temp }}/manifest
-      # An empty Docker config: whatever the runner holds cannot log in.
-      - name: Pull the release images without a login
-        env:
-          MANIFEST: ${{ runner.temp }}/manifest/release-manifest.json
+          dir="$R/bundle-$FROM"
+          mkdir -p "$dir"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$FROM"
+          (cd "$dir" &&
+            curl -fsSLO "$base/werft-test-ops-$FROM.tar.gz" &&
+            curl -fsSLO "$base/werft-test-ops-$FROM.tar.gz.sha256" &&
+            sha256sum -c "werft-test-ops-$FROM.tar.gz.sha256" &&
+            tar -xzf "werft-test-ops-$FROM.tar.gz")
+          commit="$(jq -r .commit "$dir/werft-test-ops-$FROM/release-manifest.json")"
+          git init -q "$W/src-$FROM"
+          git -C "$W/src-$FROM" fetch -q --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" "$commit"
+          git -C "$W/src-$FROM" checkout -q FETCH_HEAD
+          git -C "$W/src-$FROM" tag "$FROM"
+          echo "$FROM source_commit $commit"
+          (cd "$W/src-$FROM" && "$W/scripts/bun-install.sh" --frozen-lockfile)
+      - name: Install the released bundle
+        if: matrix.scene != 'fresh'
         run: |
-          export DOCKER_CONFIG="$RUNNER_TEMP/no-login"
-          mkdir -p "$DOCKER_CONFIG"
-          for app in control-host worker egress-proxy; do
-            # A missing image gives a null reference and fails the pull.
-            ref="$(jq -r --arg a "$app" '.images[$a] | "\(.image)@\(.digest)"' "$MANIFEST")"
-            echo "pull ${ref}"
-            docker pull "$ref"
+          TEST_OPS_SCRIPT="$R/bundle-$FROM/werft-test-ops-$FROM/scripts/test-ops.sh"
+          export TEST_OPS_SCRIPT
+          "$TEST_OPS_SCRIPT" init-config --console-origin http://127.0.0.1:3000 --settings-document "$R/settings.json"
+          keep_secrets
+          cp ".github/upgrade-rehearsal/settings-$FROM.json" "$R/settings.json"
+          chmod 644 "$R/settings.json"
+          release_file "$R/bundle-$FROM/werft-test-ops-$FROM/release-manifest.json" "$R/release-$FROM.json"
+          "$TEST_OPS_SCRIPT" preflight "$R/release-$FROM.json"
+          "$TEST_OPS_SCRIPT" deploy "$R/release-$FROM.json"
+          check "install $FROM: readyz" "$(readyz_code)" 200
+      - name: First account
+        if: matrix.scene != 'fresh'
+        run: |
+          export TEST_OPS_SCRIPT="$R/bundle-$FROM/werft-test-ops-$FROM/scripts/test-ops.sh"
+          first_owner "$W/src-$FROM"
+      # The candidate's images, by the digests its run published. Nothing is built.
+      - name: The target's release file
+        run: |
+          manifest="$W/.github/upgrade-rehearsal/release-manifest.json"
+          candidate="$W/.github/upgrade-rehearsal/candidate.json"
+          (cd target && scripts/bun-install.sh --frozen-lockfile && .github/scripts/test-ops-bundle.sh v0.11.0 "$manifest" "$R/next")
+          tar -xzf "$R/next/werft-test-ops-v0.11.0.tar.gz" -C "$R/next"
+          check "release manifest: control-host" "$(jq -r '.images["control-host"].digest' "$manifest")" "$(jq -r .control_host "$candidate")"
+          check "release manifest: worker" "$(jq -r '.images.worker.digest' "$manifest")" "$(jq -r .worker "$candidate")"
+          check "release manifest: egress-proxy" "$(jq -r '.images["egress-proxy"].digest' "$manifest")" "$(jq -r .egress_proxy "$candidate")"
+          check "release manifest: commit" "$(jq -r .commit "$manifest")" "$TARGET"
+          [ "$SCENE" != fresh ] || exit 0
+          TEST_OPS_SCRIPT="$W/target/scripts/test-ops.sh" release_file "$manifest" "$R/release-new.json"
+          TEST_OPS_SCRIPT="$W/src-$FROM/scripts/test-ops.sh" release_file \
+            "$R/bundle-$FROM/werft-test-ops-$FROM/release-manifest.json" "$R/release-$FROM.json"
+      # As the upgrade page says for a host installed from a bundle.
+      - name: bun on the host, as documented
+        run: |
+          mkdir -p ~/.local/bin
+          docker create --name bun-copy oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+          docker cp bun-copy:/usr/local/bin/bun ~/.local/bin/bun
+          docker rm bun-copy
+          ~/.local/bin/bun --version
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+
+      # ---- an empty host ----
+      - name: Install the target on an empty host
+        if: matrix.scene == 'fresh'
+        run: |
+          TEST_OPS_SCRIPT="$R/next/werft-test-ops-v0.11.0/scripts/test-ops.sh"
+          export TEST_OPS_SCRIPT
+          "$TEST_OPS_SCRIPT" init-config --console-origin http://127.0.0.1:3000 --settings-document "$R/settings.json"
+          keep_secrets
+          jq '.connections = {} | del(.mcp_servers)' .github/upgrade-rehearsal/settings-fresh.json >"$R/settings.json"
+          chmod 644 "$R/settings.json"
+          date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
+          release_file "$R/next/werft-test-ops-v0.11.0/release-manifest.json" "$R/release-new.json"
+          "$TEST_OPS_SCRIPT" preflight "$R/release-new.json"
+          "$TEST_OPS_SCRIPT" deploy "$R/release-new.json"
+          "$TEST_OPS_SCRIPT" status
+          healthy "after install"
+          candidate "after install"
+          restarts "after install"
+          check "applied migrations" "$(journal | wc -l | tr -d ' ')" "$(find target/packages/db/migrations -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
+      - name: First account, an agent and a session on the fresh installation
+        if: matrix.scene == 'fresh'
+        run: |
+          export TEST_OPS_SCRIPT="$R/next/werft-test-ops-v0.11.0/scripts/test-ops.sh"
+          first_owner "$W/target"
+          wrong_password
+          check "people who are owners" "$(psql_ -c "SELECT string_agg(role, ',') FROM memberships")" owner
+          check "the first person is the primary owner" "$(psql_ -c "SELECT count(*) FROM workspaces w JOIN users u ON u.id = w.primary_owner_user_id")" 1
+          export MODEL_SRC="$W/target"
+          fake_model
+          talks make
+          talks start "fresh" done
+          talks turns "fresh"
+          talks turns "fresh, again"
+          data seed
+          data verify "fresh"
+          healthy "after the first sessions"
+          restarts "after the first sessions"
+          errors "fresh" "$(cat "$R/since")"
+          no_password "fresh"
+
+      - name: Seed a workspace setting, agents, budgets and GitHub settings
+        if: matrix.scene != 'fresh'
+        run: |
+          data seed
+          data verify "installed"
+
+      # ---- people, shares, memory: up, back, up again ----
+      - name: People, teams and sessions on the release before
+        if: matrix.scene == 'people'
+        run: |
+          settle_in
+          talks start installed done paused kept keptpause hid dele unused told ask:mate:runner:private
+          talks pause installed paused
+          talks pause installed keptpause
+          talks wait installed waiting
+          talks wait installed keptwait
+          talks carry installed taken mate
+          hidden make installed
+          hidden verify installed
+          next config installed save
+          next unused installed make
+          next unused installed old
+          next packages installed make
+          next pushes installed make
+          shared_sessions installed
+          talks turns installed done teamrun
+          talks remember installed facts.md alpha
+          talks recall installed alpha
+          talks routine installed on
+          people state installed old
+          quiet
+      # A host installed from a bundle backs up with its own release's checkout.
+      - name: Back up as the guide says, with each release's script
+        if: matrix.scene == 'people'
+        run: |
+          old_backup "backup with the release that runs"
+          healthy "backup with the release that runs"
+          head_backup "backup" 0
+          data verify "after backup"
+      - name: The guide's queries
+        if: matrix.scene == 'people'
+        run: |
+          guide_queries "before the upgrade" 4 1
+          guide_shared "before the upgrade" 0
+      - name: Upgrade
+        if: matrix.scene == 'people'
+        run: |
+          quiet
+          upgraded "upgrade" up "$(new_migrations)"
+          check "upgrade: retired settings named" "$(docker logs "$(cid migrate)" 2>&1 | grep -oE '[a-z_]+ is no longer a setting' | sort -u | wc -l | tr -d ' ')" 5
+          data verify "after upgrade"
+          others_untouched "after upgrade"
+          people departed "after upgrade" up
+          people state "after upgrade" up
+          hidden verify "after upgrade"
+          next config "after upgrade" up
+          next unused "after upgrade" new
+          next packages "after upgrade" gone
+          next pushes "after upgrade" up
+      - name: On the target
+        if: matrix.scene == 'people'
+        run: |
+          talks routine "after upgrade" on
+          talks recall "after upgrade" alpha
+          SKIP="kept keptpause keptwait" talks turns "after upgrade"
+          talks start "after upgrade" newer newrun:lead:runner:workspace neworph:out:orphan:workspace tight:mate:runner:workspace
+          talks wait "after upgrade" newwait
+          talks remember "after upgrade" new.md beta
+          next views "on the target" make
+          people tighten "on the target"
+          people change "on the target"
+          people departed "on the target" changed
+          people state "on the target" changed
+          hidden settings "on the target" 1
+          hidden verify "on the target"
+          errors "after upgrade" "$(cat "$R/since")"
+          restarts "after upgrade"
+          quiet
+      - name: Back to the release before
+        if: matrix.scene == 'people'
+        run: |
+          head_backup "backup before going back" 0
+          before_back "before going back" 0
+          rolled_back "going back"
+          data verify "after going back"
+          people state "after going back" back
+          people departed "after going back" back
+          hidden verify "after going back"
+          next config "after going back" back
+          next unused "after going back" old
+          data write "after going back" 1
+          hidden settings "after going back" 2
+          talks routine "after going back" on
+          talks tried "after going back" goes kept keptpause keptwait
+          talks tried "after going back" stops done paused waiting teamrun taken newer newwait
+          next views "after going back" back
+          talks start "after going back" old oldorph:out:orphan:workspace
+          talks recall "after going back" alpha,beta
+          talks remember "after going back" old.md gamma
+          sleep 60
+          hidden verify "after going back, later"
+          errors "after going back" "$(cat "$R/since")"
+          restarts "after going back"
+          quiet
+          old_backup "the release before's own backup after going back"
+          healthy "after that backup"
+      - name: Upgrade again
+        if: matrix.scene == 'people'
+        run: |
+          upgraded "upgrade again" again 0
+          all_new "after the second upgrade"
+          data verify "after the second upgrade"
+          hidden verify "after the second upgrade"
+          hidden settings "after the second upgrade" 3
+          next config "after the second upgrade" again
+          next unused "after the second upgrade" new
+          next packages "after the second upgrade" gone
+          next views "after the second upgrade" again
+          people state "after the second upgrade" again
+          people departed "after the second upgrade" again
+          talks routine "after the second upgrade" on
+          talks stuck "after the second upgrade"
+          talks revive "after the second upgrade" done paused waiting teamrun taken newer newwait
+          talks turns "after the second upgrade"
+          talks recall "after the second upgrade" alpha,beta,gamma
+          talks start "after the second upgrade" last
+          errors "after the second upgrade" "$(cat "$R/since")"
+          restarts "after the second upgrade"
+          no_password "people"
+
+      # ---- sessions with a repository: up, back, up again ----
+      - name: Sessions with a repository on the release before
+        if: startsWith(matrix.scene, 'repos')
+        run: |
+          fake_model
+          fake_git
+          # The API judges a repository's network as it starts.
+          docker restart "$(cid api)" >/dev/null
+          healthy "the git host is known"
+          talks make
+          talks coder installed
+          talks start installed chosen::coder::chosen attached::coder::attached only::coder::only plain keptchosen::coder::chosen keptattached::coder::attached keptplain
+          talks turns installed
+          talks bases installed
+          guide_queries "before the upgrade" 0 0
+          guide_shared "before the upgrade" 0
+          quiet
+      - name: Upgrade with repositories
+        if: startsWith(matrix.scene, 'repos')
+        run: |
+          upgraded "upgrade" up "$(new_migrations)"
+          export SKIP="keptchosen keptattached keptplain"
+          talks turns "after upgrade"
+          talks start "after upgrade" chosennew::coder::chosen attachednew::coder::attached onlynew::coder::only
+          talks turns "after upgrade, again"
+          talks bases "after upgrade"
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+      - name: Back to the release before with repositories
+        if: startsWith(matrix.scene, 'repos')
+        run: |
+          if [ "$SCENE" = repos ]; then
+            # Work GitHub called for, which still runs.
+            talks running "before going back" busy
+            next called "before going back"
+            before_back "before going back" 1
+            quiet
+            # One checkout on the host, so LocalStack's definition stays the same.
+            git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
+            checkout_at "$FROM"
+            export BACK_DIR="$W/target"
+          fi
+          rolled_back "going back"
+          talks tried "after going back" goes keptchosen keptattached keptplain
+          talks tried "after going back" stops chosen attached only chosennew attachednew onlynew plain
+          talks start "after going back" chosenold::coder::chosen attachedold::coder::attached
+          talks bases "after going back"
+          errors "after going back" "$(cat "$R/since")"
+          quiet
+          old_backup "the release before's own backup after going back"
+          healthy "after that backup"
+      - name: Upgrade again with repositories
+        if: startsWith(matrix.scene, 'repos')
+        run: |
+          [ "$SCENE" != repos ] || checkout_at "$TARGET"
+          upgraded "upgrade again" again 0
+          all_new "after the second upgrade"
+          talks stuck "after the second upgrade"
+          talks revive "after the second upgrade" chosen attached only chosennew attachednew onlynew plain
+          talks turns "after the second upgrade"
+          talks bases "after the second upgrade"
+          errors "after the second upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "a backup after all of it" 0
+          no_password "repositories"
+
+      # ---- a migration that gets no lock ----
+      - name: Migrate waits for a lock and stops
+        if: matrix.scene == 'refuse-lock'
+        run: |
+          settle_light
+          talks start installed done
+          quiet
+          snapshot "refused-before"
+          columns >"$R/columns-before"
+          journal >"$R/journal-start"
+          date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
+          # Idle in its transaction, so only who wants the table waits for it.
+          (echo "BEGIN; LOCK TABLE turns IN ROW EXCLUSIVE MODE;"; sleep 1500) | psql_ >/dev/null 2>&1 &
+          sleep 3
+          check "the lock is held" "$(psql_ -c "SELECT count(*) FROM pg_locks WHERE relation = 'turns'::regclass AND mode = 'RowExclusiveLock' AND granted")" 1
+          stopped_at_migrate "the lock is held" "lock timeout"
+          psql_ -c "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%' AND query LIKE '%LOCK TABLE turns%'"
+      - name: The same upgrade, run again
+        if: matrix.scene == 'refuse-lock'
+        run: |
+          # Nothing reads these names any more, and it starts with them.
+          old_names
+          upgrade_once "run again"
+          journal >"$R/journal-after"
+          journal_moved "run again" "$R/journal-start" "$R/journal-after" 0 "$(new_migrations)"
+          snapshot "refused-after"
+          data compare "run again" "$R/snap/refused-before" "$R/snap/refused-after" up
+          what_went "run again"
+          docker exec "$(cid api)" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+          healthy "run again"
+          check "run again: pending.json" "$([ -e "$TEST_OPS_STATE_DIR/pending.json" ] && echo present || echo absent)" absent
+          data verify "run again"
+          date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
+          talks turns "run again"
+          errors "run again" "$(cat "$R/since")"
+          no_password "run again"
+
+      # ---- two agents with one bot token ----
+      - name: A bot token two agents share
+        if: matrix.scene == 'shared-token'
+        run: |
+          fake_model
+          talks make
+          talks start installed done
+          next shared installed make
+          quiet
+          guide_shared "with a shared token" 2
+          refused_shared
+      - name: The guide's way out of it
+        if: matrix.scene == 'shared-token'
+        run: |
+          old_again
+          healthy "the release before again"
+          next shared "the release before again" unlink
+          guide_shared "after unlinking" 0
+          quiet
+          upgraded "upgrade after unlinking" up "$(new_migrations)"
+          data verify "after upgrade"
+          talks turns "after upgrade"
+          errors "after upgrade" "$(cat "$R/since")"
+          no_password "shared token"
+
+      # ---- outputs that were deleted, and back ----
+      - name: Outputs deleted on the target
+        if: matrix.scene == 'outputs'
+        run: |
+          fake_model
+          talks make
+          talks start installed kept outsold
+          talks remember installed facts.md alpha
+          quiet
+          upgraded "upgrade" up "$(new_migrations)"
+          guide_outputs "nothing deleted yet" 0
+          next retention "after upgrade" 7
+          talks start "after upgrade" outsnew outsmore
+          talks turns "after upgrade" outsold outsnew outsmore
+          quiet
+          delete_outputs
+          guide_outputs "outputs deleted" "$(psql_ -c 'SELECT count(DISTINCT session_id) FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL')"
+          talks turns "outputs deleted" outsmore
+          quiet
+      - name: Backups of an installation with deleted outputs
+        if: matrix.scene == 'outputs'
+        run: |
+          head_backup "backup with deleted outputs" 0
+          rc=0
+          (cd target && served scripts/test-ops.sh restore-drill "$BACKUP_DIR") >"$R/drill.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/drill.log" | tail -15
+          check "restore-drill with deleted outputs: exit code" "$rc" 0
+      - name: Back with every agent stopped, and up again
+        if: matrix.scene == 'outputs'
+        run: |
+          next stop "before going back"
+          before_back "before going back" 0
+          quiet
+          was="$(pointers)"
+          rolled_back "going back"
+          next shut "after going back" outsnew
+          next shut "after going back" kept
+          sleep 180
+          check "after going back: every session's save is as it was" "$(pointers)" "$was"
+          check "after going back: workers" "$(workers)" 0
+          errors "after going back" "$(cat "$R/since")"
+          upgraded "upgrade again" again 0
+          check "after the second upgrade: every session's save is as it was" "$(pointers)" "$was"
+          next reenable "after the second upgrade"
+          talks mark - paused kept outsold outsnew outsmore
+          talks turns "after the second upgrade"
+          errors "after the second upgrade" "$(cat "$R/since")"
+          quiet
+      - name: A restore of it elsewhere
+        if: matrix.scene == 'outputs'
+        run: |
+          stopped_backup "backup with deleted outputs, stopped" outs
+          measure "stopped" >"$R/measure-outs"
+          remove_apps
+          MEASURE=outs restore_into "restored with deleted outputs" outs target "$R/release-new.json" werft-r3 27432
+          no_password "outputs"
+
+      # ---- the database's own network, and a turn that runs ----
+      - name: A turn that runs while the database moves
+        if: matrix.scene == 'network'
+        run: |
+          fake_model
+          talks make
+          talks start installed kept done
+          reader_on
+          db_place installed default yes
+          reader installed yes
+          talks running installed busy
+          probe_on
+          upgrade_once "upgrade"
+          docker exec "$(cid api)" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+          healthy "upgrade"
+          probe_off "upgrade"
+          check "upgrade: migrations" "$(journal | wc -l | tr -d ' ')" "$(find target/packages/db/migrations -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
+          db_place "after upgrade" postgres no
+          reader "after upgrade, as it was" no
+          docker network connect "${PROJECT}_postgres" rehearsal-reader
+          reader "after upgrade, attached" yes
+          talks cut "after upgrade"
+          data verify "after upgrade"
+          SKIP=kept talks turns "after upgrade"
+          restarts "after upgrade"
+          quiet
+      - name: And back, and up again
+        if: matrix.scene == 'network'
+        run: |
+          probe_on
+          rolled_back "going back"
+          probe_off "going back"
+          db_place "after going back" default yes
+          reader "after going back" yes
+          talks tried "after going back" goes kept
+          talks tried "after going back" stops done
+          quiet
+          probe_on
+          upgraded "upgrade again" again 0
+          probe_off "upgrade again"
+          db_place "after the second upgrade" postgres no
+          reader "after the second upgrade" yes
+          talks revive "after the second upgrade" done
+          talks turns "after the second upgrade"
+          errors "after the second upgrade" "$(cat "$R/since")"
+          no_password "network"
+
+      # ---- real restores into an installation that is not there yet ----
+      - name: A backup on each release
+        if: matrix.scene == 'restore-elsewhere'
+        run: |
+          settle_in
+          talks start installed done paused kept
+          talks pause installed paused
+          talks wait installed waiting
+          shared_sessions installed
+          talks remember installed facts.md alpha
+          people state installed old
+          quiet
+          stopped_backup "backup before the upgrade" old
+          measure "backup before the upgrade" >"$R/measure-old"
+          "$R/bundle-$FROM/werft-test-ops-$FROM/scripts/test-ops.sh" start >"$R/start.log" 2>&1
+          healthy "writers back"
+          upgrade_once "restore elsewhere"
+          healthy "after upgrade"
+          people departed "after upgrade" up
+          SKIP=kept talks turns "after upgrade"
+          talks start "after upgrade" newer newrun:lead:runner:workspace neworph:out:orphan:workspace tight:mate:runner:workspace
+          talks wait "after upgrade" newwait
+          talks recall "after upgrade" alpha
+          people tighten "on the target"
+          people change "on the target"
+          people state "on the target" changed
+          quiet
+          stopped_backup "backup after the upgrade" new
+          measure "backup after the upgrade" >"$R/measure-new"
+          remove_apps
+      - name: Restore the earlier backup with the release before
+        if: matrix.scene == 'restore-elsewhere'
+        run: |
+          MEASURE=old restore_into "restored before-upgrade backup" old "src-$FROM" "$R/release-$FROM.json" werft-r1 25432
+          people state "restored before-upgrade backup" old
+          PROJECT=werft-r1 remove_apps
+          docker rm -f fake-werft-r1 >/dev/null
+      - name: Restore the later backup with the target
+        if: matrix.scene == 'restore-elsewhere'
+        run: |
+          MEASURE=new restore_into "restored after-upgrade backup" new target "$R/release-new.json" werft-r2 26432
+          people state "restored after-upgrade backup" changed
+          no_password "restore elsewhere"
+
+      # ---- session records and model calls in files ----
+      - name: Two months old on the release before, and moved there
+        if: startsWith(matrix.scene, 'moved-')
+        run: |
+          settle_light
+          talks start installed done paused kept teamrun:mate:runner:workspace
+          talks turns installed done teamrun
+          talks remember installed facts.md alpha
+          talks old installed
+          quiet
+          two_months_ago
+          talks start installed today
+          moved settings "on the release before" move
+          quiet
+          moved read "before they moved" first
+          talks story "before they moved" first
+          old="$(psql_ -c "SELECT count(*) FROM model_calls WHERE ended_at < now() - interval '31 days'")"
+          rc=0
+          docker exec "$(cid maintenance)" bun run apps/control-host/src/cli/session-archive.ts >"$R/archive.log" 2>&1 || rc=$?
+          grep -iE 'model call|error|archive' "$R/archive.log" | cut -c1-400 | tail -10
+          check "archive job: exit code" "$rc" 0
+          check "calls left of those days" "$(psql_ -c "SELECT count(*) FROM model_calls WHERE ended_at < now() - interval '31 days'")" 0
+          check "calls in the moved files" "$(psql_ -c "SELECT coalesce(sum(call_count), 0) FROM model_call_archives")" "$old"
+          check "session records are in files" "$(psql_ -c "SELECT count(*) > 0 FROM session_event_archives")" t
+          moved_files "after they moved"
+          moved read "after they moved" same
+          talks story "after they moved" same
+          if [ "$SCENE" = moved-reseed ]; then
+            old_backup "backup right before LocalStack restarts" --stop
+          else
+            old_backup "backup after they moved"
+          fi
+          echo "$BACKUP_DIR" >"$R/moved-backup"
+
+      - name: Nothing lost, up and back and up
+        if: matrix.scene == 'moved-kept'
+        run: |
+          upgraded "upgrade" up "$(new_migrations)"
+          moved_files "after upgrade"
+          moved read "after upgrade" same
+          talks story "after upgrade" same
+          SKIP=kept talks turns "after upgrade"
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+          rolled_back "going back"
+          moved_files "after going back"
+          moved read "after going back" same
+          talks story "after going back" same
+          talks tried "after going back" goes kept
+          talks tried "after going back" stops done
+          errors "after going back" "$(cat "$R/since")"
+          quiet
+          upgraded "upgrade again" again 0
+          moved_files "after the second upgrade"
+          moved read "after the second upgrade" same
+          talks story "after the second upgrade" same
+          talks stuck "after the second upgrade"
+          talks revive "after the second upgrade" done
+          talks turns "after the second upgrade"
+          talks more "after the second upgrade"
+          quiet
+          head_backup "a backup after all of it" 0
+
+      - name: LocalStack restarted, put back from an earlier backup
+        if: matrix.scene == 'moved-restart'
+        run: |
+          docker restart "$(cid localstack)" >/dev/null
+          healthy "LocalStack restarted"
+          refused_lost "everything lost" yes
+          gave_up "stop and start"
+          repin "repin" "$(cat "$R/moved-backup")"
+          moved_files "after repin"
+          upgraded "upgrade after repin" up "$(new_migrations)"
+          moved_files "after upgrade"
+          moved read "after upgrade" same
+          talks story "after upgrade" given
+          talks waiting "after upgrade"
+          talks start "after upgrade" fresh
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "a backup after all of it" 0
+
+      - name: LocalStack restarted right after a backup with the servers down
+        if: matrix.scene == 'moved-reseed'
+        run: |
+          docker restart "$(cid localstack)" >/dev/null
+          sleep 20
+          rc=0
+          (cd target && served scripts/test-ops.sh upgrade "$R/release-new.json") >"$R/upgrade.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/upgrade.log" | tail -25
+          check "upgrade on an emptied LocalStack: exit code" "$rc" 1
+          rc=0
+          (cd "src-$FROM" && scripts/test-ops.sh reseed "$(cat "$R/moved-backup")") >"$R/reseed.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/reseed.log" | tail -15
+          check "reseed: exit code" "$rc" 0
+          healthy "after reseed"
+          moved_files "after reseed"
+          upgraded "upgrade after reseed" up "$(new_migrations)"
+          moved_files "after upgrade"
+          moved read "after upgrade" same
+          talks story "after upgrade" same
+          talks turns "after upgrade"
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "a backup after all of it" 0
+
+      - name: LocalStack gone and no backup, the list approved
+        if: matrix.scene == 'moved-gone'
+        run: |
+          days="$(psql_ -c "SELECT string_agg(DISTINCT at, ',') FROM $ARCHIVES WHERE kind = 'calls'")"
+          docker stop "$(cid localstack)" >/dev/null
+          rc=0
+          (cd target && served scripts/test-ops.sh upgrade "$R/release-new.json") >"$R/upgrade.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/upgrade.log" | tail -25
+          check "LocalStack does not run: exit code" "$rc" 1
+          check "LocalStack does not run: says so" "$(grep -c 'LocalStack does not run' "$R/upgrade.log" || true)" 1
+          gave_up "stop and start"
+          refused_lost "everything lost" no
+          upgraded "upgrade with the list approved" lost "$(new_migrations)" --approve-lost-files "$LIST"
+          moved read "after upgrade" lost "$days"
+          talks story "after upgrade" lost
+          talks waiting "after upgrade"
+          talks start "after upgrade" fresh
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "a backup after the approval" 0
+          upgraded "the same upgrade again" same 0
+          talks turns "after the same upgrade" fresh
+          quiet
+      - name: No secret in the logs of these scenes
+        if: startsWith(matrix.scene, 'moved-')
+        run: no_password "moved files"
+
+      # ---- straight from v0.8.0, and back to it ----
+      - name: People and repositories on v0.8.0
+        if: matrix.scene == 'from-v0800'
+        run: |
+          settle_in
+          fake_git
+          docker restart "$(cid api)" >/dev/null
+          healthy "the git host is known"
+          talks coder installed
+          talks start installed done paused kept chosen::coder::chosen attached::coder::attached held::coder::chosen hasty::coder::chosen
+          talks pause installed paused
+          talks pause installed held
+          talks wait installed waiting
+          shared_sessions installed
+          talks remember installed facts.md alpha
+          people state installed old
+          quiet
+          old_backup "backup"
+          healthy "backup"
+      - name: Straight to the target
+        if: matrix.scene == 'from-v0800'
+        run: |
+          upgraded "upgrade" up-v080 "$(new_migrations)"
+          data verify "after upgrade"
+          people departed "after upgrade" up
+          people state "after upgrade" up
+          SKIP=kept talks turns "after upgrade"
+          talks recall "after upgrade" alpha
+          talks start "after upgrade" newer newrun:lead:runner:workspace neworph:out:orphan:workspace
+          talks pause "after upgrade" held
+          talks wait "after upgrade" asked coder
+          people change "on the target"
+          people state "on the target" changed
+          errors "after upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "backup before going back" 0
+      - name: Back to v0.8.0
+        if: matrix.scene == 'from-v0800'
+        run: |
+          git -C target fetch -q --depth=1 "file://$W/src-$FROM" "refs/tags/$FROM:refs/tags/$FROM"
+          checkout_at "$FROM"
+          BACK_DIR="$W/target" rolled_back "going back"
+          data verify "after going back"
+          people state "after going back" back
+          data write "after going back" 1
+          hidden settings "after going back" 2
+          talks tried "after going back" goes kept
+          talks tried "after going back" stops done newer paused chosen attached held asked hasty
+          talks early "after going back" hasty
+          talks recall "after going back" alpha
+          errors "after going back" "$(cat "$R/since")"
+          restarts "after going back"
+          quiet
+      - name: The target again, after v0.8.0
+        if: matrix.scene == 'from-v0800'
+        run: |
+          checkout_at "$TARGET"
+          upgraded "upgrade again" again 0
+          all_new "after the second upgrade"
+          talks stuck "after the second upgrade"
+          talks late "after the second upgrade" hasty
+          talks revive "after the second upgrade" done newer paused chosen attached held asked
+          people state "after the second upgrade" again
+          talks turns "after the second upgrade"
+          errors "after the second upgrade" "$(cat "$R/since")"
+          quiet
+          head_backup "a backup after all of it" 0
+          no_password "from v0.8.0"
+
+      # ---- restore drill over checkpoints the product wrote ----
+      - name: Sessions with checkpoints, on the release before
+        if: matrix.scene == 'restore'
+        run: |
+          fake_model
+          talks make
+          talks start installed one two
+          psql_ -c "SELECT 'session ' || status || ' ' || admission_state || ' checkpoint_revision ' || coalesce(checkpoint_revision::text, 'none') FROM sessions"
+          check "sessions with a checkpoint" "$(psql_ -c 'SELECT count(DISTINCT session_id) FROM checkpoints WHERE collected_at IS NULL')" 2
+          check "session cleanups (rows the restore check could skip)" "$(psql_ -c 'SELECT count(*) FROM session_cleanups')" 0
+          quiet
+      # The backup an operator takes before the upgrade, with the target's script.
+      - name: Back up before the upgrade, restore with the release before
+        if: matrix.scene == 'restore'
+        run: |
+          head_backup "backup before the upgrade" 0
+          rc=0
+          (cd "src-$FROM" && scripts/test-ops.sh restore-drill "$BACKUP_DIR") >"$R/drill-before.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/drill-before.log" | tail -20
+          check "restore-drill of the pre-upgrade backup on the release before: exit code" "$rc" 0
+          check "restore-drill of the pre-upgrade backup: pointers passed" "$(grep -cE '^PASS [0-9a-f-]{36}@[0-9]+ plan: ready' "$R/drill-before.log" || true)" 2
+      - name: Upgrade, back up, restore drill
+        if: matrix.scene == 'restore'
+        run: |
+          upgrade_once "restore"
+          healthy "after upgrade"
+          data verify "after upgrade"
+          talks turns "after upgrade"
+          quiet
+          head_backup "backup with checkpoints" 0
+          echo "$BACKUP_DIR" >"$R/backup-dir"
+          source_count="$(uncollected)"
+          pointers="$(psql_ -c 'SELECT count(*) FROM sessions WHERE checkpoint_revision IS NOT NULL')"
+          echo "uncollected checkpoints: $source_count, session pointers: $pointers"
+          rc=0
+          (cd target && served scripts/test-ops.sh restore-drill "$BACKUP_DIR" --keep) >"$R/drill.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/drill.log" | tail -30
+          check "restore-drill: exit code" "$rc" 0
+          check "restore-drill: pointers passed" "$(grep -cE '^PASS [0-9a-f-]{36}@[0-9]+ plan: ready' "$R/drill.log" || true)" "$pointers"
+          drill="$(sed -nE 's/.* into project ([^ ]+) .*/\1/p' "$R/drill.log" | head -1)"
+          drill_count="$(PROJECT="$drill" uncollected)"
+          check "restore-drill: checkpoints in the drill" "$drill_count" "$source_count"
+          docker compose -p "$drill" -f target/infra/compose.yml down -v >/dev/null 2>&1
+      - name: One checkpoint object gone
+        if: matrix.scene == 'restore'
+        run: |
+          read -r ref version < <(psql_ -c "SELECT manifest_ref || ' ' || manifest_version FROM checkpoints WHERE collected_at IS NULL ORDER BY 1 LIMIT 1")
+          store="$(cid localstack)"
+          docker exec "$store" awslocal s3api put-object-legal-hold --bucket claude-sessions --key "$ref" --version-id "$version" --legal-hold Status=OFF
+          docker exec "$store" awslocal s3api delete-object --bucket claude-sessions --key "$ref" --version-id "$version" >/dev/null
+          check "object deleted from the store" "$(docker exec "$store" awslocal s3api head-object --bucket claude-sessions --key "$ref" --version-id "$version" >/dev/null 2>&1 && echo present || echo gone)" gone
+          head_backup "backup with an object gone" 1
+          # The same gap in an otherwise whole backup.
+          cp -a "$(cat "$R/backup-dir")" "$R/gap"
+          check "gap: object was in the backup" "$([ -f "$R/gap/objects/$ref" ] && echo yes || echo no)" yes
+          rm "$R/gap/objects/$ref"
+          (cd target && bash -c '. scripts/lib/backup-lib.sh; write_checksums "$1"' _ "$R/gap")
+          rc=0
+          (cd target && served scripts/test-ops.sh restore-drill "$R/gap") >"$R/drill-gap.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/drill-gap.log" | tail -20
+          check "restore-drill with an object gone: exit code" "$rc" 1
+          no_password "restore"
+
+      # ---- an upgrade that refuses after it stopped the writers ----
+      - name: A checkpoint appears while the writers stop
+        if: matrix.scene == 'stopped-upgrade'
+        run: |
+          prepare_checkpoint
+          journal >"$R/journal-before"
+          images_before="$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Image}}' | sort | sha256sum | cut -c1-16)"
+          running="$(running_names)"
+          migrate="$(migrate_stamp)"
+          date -u +%Y-%m-%dT%H:%M:%SZ >"$R/since"
+          (cd target && served scripts/test-ops.sh upgrade "$R/release-new.json") >"$R/upgrade.log" 2>&1 &
+          upgrade=$!
+          until grep -q 'stopping admissions and writers' "$R/upgrade.log" 2>/dev/null; do
+            kill -0 "$upgrade" 2>/dev/null || break
+            sleep 0.1
           done
-      - name: Settings for the installation
+          insert_checkpoint
+          rc=0
+          wait "$upgrade" || rc=$?
+          grep -vE '^ Container ' "$R/upgrade.log" | tail -30
+          check "stopped upgrade: exit code" "$rc" 3
+          check "stopped upgrade: had stopped the writers" "$(grep -c 'stopping admissions and writers' "$R/upgrade.log" || true)" 1
+          check "stopped upgrade: says it reopens" "$(grep -c 'reopening the current release' "$R/upgrade.log" || true)" 1
+          healthy "after the refusal"
+          check "stopped upgrade: running containers" "$(running_names)" "$running"
+          check "stopped upgrade: images" "$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}} {{.Image}}' | sort | sha256sum | cut -c1-16)" "$images_before"
+          check "stopped upgrade: migrate container (id, started, exit) untouched" "$(migrate_stamp)" "$migrate"
+          check "stopped upgrade: pending.json" "$([ -e "$TEST_OPS_STATE_DIR/pending.json" ] && echo present || echo absent)" absent
+          journal >"$R/journal-after"
+          check "stopped upgrade: applied migrations unchanged" "$(short "$R/journal-after")" "$(short "$R/journal-before")"
+          data verify "after the refusal"
+          errors "after the refusal" "$(cat "$R/since")"
+          no_password "stopped upgrade"
+
+      - name: PostgreSQL never went into recovery
+        if: '!cancelled()'
         run: |
-          settings="$RUNNER_TEMP/rehearsal/settings.json"
-          mkdir -p "$TEST_OPS_STATE_DIR"
-          chmod 700 "$TEST_OPS_STATE_DIR"
-          "$TEST_OPS_SCRIPT" init-config --console-origin http://127.0.0.1:3000 --settings-document "$settings"
-          # No model key goes in: the docs leave it to the console after the
-          # install, and readyz needs none.
-          cat >"$settings" <<'JSON'
-          {
-            "version": 1,
-            "connections": {
-              "anthropic": {
-                "kind": "anthropic",
-                "endpoint": "https://api.anthropic.com",
-                "auth": { "kind": "api_key", "stored": true },
-                "models": ["claude-sonnet-5"]
-              }
-            },
-            "repositories": {
-              "sample-app": {
-                "url": "https://github.com/JeongJaeSoon/werft.git",
-                "branch": "main",
-                "auth": { "kind": "github_app" }
-              }
-            },
-            "mcp_servers": {}
-          }
-          JSON
-          chmod 644 "$settings"
-          "$TEST_OPS_SCRIPT" manifest "$RUNNER_TEMP/bundle/werft-test-ops-$TAG/release-manifest.json" "$settings" | tee "$RUNNER_TEMP/release.json"
-      - name: Preflight and deploy
+          sleep 3
+          cat "$R"/pg/*.log >"$R/pg-all" 2>/dev/null || true
+          echo "PostgreSQL containers seen: $(find "$R/pg" -name '*.log' | wc -l | tr -d ' ')"
+          for text in 'was terminated by signal' 'all server processes terminated' 'recovery mode' 'deadlock detected' 'does not exist' \
+            'not properly shut down' 'automatic recovery in progress' 'was interrupted'; do
+            check "PostgreSQL lines '$text'" "$(grep -c "$text" "$R/pg-all" || true)" 0
+          done
+          echo "SEEN PostgreSQL ERROR lines: $(grep -c 'ERROR:' "$R/pg-all" || true)"
+          grep -oE '(ERROR|FATAL|PANIC): .*' "$R/pg-all" | cut -c1-160 | sort | uniq -c | sort -rn | head -10 || true
+          [ ! -s "$R/passwords" ] || check "PostgreSQL lines with a generated secret" "$(grep -cF -f "$R/passwords" "$R/pg-all" || true)" 0
+      - name: The images the workers ran
+        if: '!cancelled()'
         run: |
-          "$TEST_OPS_SCRIPT" preflight "$RUNNER_TEMP/release.json"
-          "$TEST_OPS_SCRIPT" deploy "$RUNNER_TEMP/release.json"
-      - name: readyz answers 200
+          sort -u "$R/workers-seen" 2>/dev/null | awk '{n[$2]++} END {for (i in n) print "SEEN workers from " i ": " n[i]}'
+          if [ "$SCENE" != stopped-upgrade ]; then
+            id="$(docker image inspect "$(jq -r .images.worker.image .github/upgrade-rehearsal/release-manifest.json)@$(jq -r .worker .github/upgrade-rehearsal/candidate.json)" --format '{{.Id}}')"
+            check "sessions ran in the candidate's worker" "$(grep -qF "$id" "$R/workers-seen" && echo yes || echo no)" yes
+          fi
+      - name: Every check held
+        if: '!cancelled()'
         run: |
-          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3000/readyz)"
-          echo "GET /readyz -> ${code}"
-          [ "$code" = 200 ]
-      - name: The first account is made in the browser and logs in, out and in again
-        env:
-          E2E_API_URL: http://127.0.0.1:3000
-        run: bun test ./tests/test-ops-runtime/first-owner.scene.ts
-      # The deploy above was given no option about it. Whether it answers is
-      # tests/test-ops-runtime's to show: this installation has no model key.
-      - name: One conversation runtime is healthy, and none is left once turned off
-        run: |
-          runtimes() {
-            docker ps -a --filter label=com.docker.compose.service=conversation-runtime --format '{{.Names}} {{.Status}}'
-          }
-          on="$(runtimes)"
-          echo "no option given: ${on:-none}"
-          [ "$(grep -c '(healthy)' <<<"$on")" = 1 ]
-          "$TEST_OPS_SCRIPT" start --no-conversation-runtime
-          off="$(runtimes)"
-          echo "--no-conversation-runtime: ${off:-none}"
-          [ -z "$off" ]
+          if [ -s "$R/failed" ]; then
+            echo "failed checks:"; cat "$R/failed"; exit 1
+          fi
+          echo "no failed check"
       - if: failure()
-        name: Why the install stopped
+        name: Why it stopped
         run: |
           docker ps -a || true
-          "$TEST_OPS_SCRIPT" status || true
-      # The runner's own Docker config may hold a Docker Hub login for the
-      # third-party images compose names (postgres, LocalStack). None of
-      # ours is read through it: ghcr.io must have no stored auth.
-      - if: '!cancelled()'
-        name: No ghcr.io login was used
-        run: |
-          if [ -s "$HOME/.docker/config.json" ]; then
-            echo "registries with stored auth: $(jq -c '.auths // {} | keys' "$HOME/.docker/config.json")"
-            jq -e '(.auths // {}) | keys | map(select(test("ghcr.io"))) | length == 0' "$HOME/.docker/config.json" >/dev/null
-          fi
-
-  kind:
-    needs: release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      # The deploy/kind harness and its dev stand-ins. The chart and the
-      # images are the published ones: nothing is built or packaged here.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/registry-mirror
-      - uses: ./.github/actions/bun-setup
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: rehearsal-release-manifest
-          path: ${{ runner.temp }}/manifest
-      - name: helm, kind and kubectl
-        run: |
-          mkdir -p "$RUNNER_TEMP/bin"
-          cd "$RUNNER_TEMP"
-          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
-          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
-          tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
-          curl -fsSLo bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
-          echo "${KIND_SHA256}  bin/kind" | sha256sum -c -
-          curl -fsSLo bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
-          echo "${KUBECTL_SHA256}  bin/kubectl" | sha256sum -c -
-          chmod +x bin/kind bin/kubectl
-          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
-      # Helm falls back to Docker's credentials, so both configs are empty.
-      - name: Pull the published chart without a login
-        env:
-          MANIFEST: ${{ runner.temp }}/manifest/release-manifest.json
-        run: |
-          export HELM_REGISTRY_CONFIG="$RUNNER_TEMP/no-login/helm.json" DOCKER_CONFIG="$RUNNER_TEMP/no-login"
-          mkdir -p "$DOCKER_CONFIG" "$RUNNER_TEMP/chart"
-          helm pull "$(jq -r .chart.ref "$MANIFEST")" --version "$(jq -r .chart.version "$MANIFEST")" --destination "$RUNNER_TEMP/chart"
-          ls -l "$RUNNER_TEMP/chart"
-      - name: Install the published chart on kind
-        env:
-          CLUSTER_NAME: rehearsal
-          STATE_DIR: ${{ runner.temp }}/kind
-          KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-        # up.sh ends with /readyz and /docs answering 200 through the api.
-        run: |
-          CHART_PACKAGE="$(ls "$RUNNER_TEMP"/chart/werft-*.tgz)" deploy/kind/up.sh
-      # up.sh does not wait for it.
-      - name: The conversation runtime is ready
-        env:
-          KUBECONFIG: ${{ runner.temp }}/kind/kubeconfig
-        run: kubectl -n werft rollout status deploy/werft-conversation-runtime --timeout=600s
-      - if: failure()
-        name: Why the install stopped
-        env:
-          KUBECONFIG: ${{ runner.temp }}/kind/kubeconfig
-        run: |
-          kubectl -n werft get jobs,deploy,pods -o wide || true
-          kubectl -n werft get events --sort-by=.lastTimestamp || true
-      - if: '!cancelled()'
-        name: Nothing pulled from Docker Hub
-        run: .github/scripts/assert-no-docker-hub-images.sh docker
-
-  # Nobody watches a run images.yml started. The failure check is meant to fail.
-  # A release that installs closes the issue.
-  report:
-    needs: [release, compose, kind]
-    if: >-
-      always() && github.event_name == 'workflow_dispatch'
-      && github.event.inputs.from_source != 'true' && github.event.inputs.control_host_digest == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # The job writes issues; nothing else in this workflow may.
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Bring the issue up to date
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-          COMPOSE_RESULT: ${{ needs.compose.result }}
-          KIND_RESULT: ${{ needs.kind.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          {
-            echo "<!-- ci-install-rehearsal-failure -->"
-            echo "Installing the published release ${TAG:-(not read)} ended \`${COMPOSE_RESULT}\` on compose and \`${KIND_RESULT}\` on kind ([run ${GITHUB_RUN_ID}](${RUN_URL}))."
-            echo
-            echo "Run it again with \`gh workflow run install-rehearsal.yml -f release_tag=<tag>\`."
-          } >body.md
-          # Sorted, `success` comes last: a pass does not close the issue the
-          # other's failure would reopen.
-          printf '%s\n' "$COMPOSE_RESULT compose" "$KIND_RESULT kind" | sort | while read -r result check; do
-            .github/scripts/upsert-ci-issue.sh "$result" ci-install-rehearsal-failure \
-              "CI: the published release did not install" body.md "$check"
+          why || true
+          for s in migrate api egress-proxy scheduler; do
+            c="$(cid "$s")"
+            [ -z "$c" ] || { echo "== $s"; docker logs --tail 30 "$c" 2>&1; } || true
           done

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "connections": {
+    "anthropic": {
+      "kind": "anthropic",
+      "endpoint": "https://api.anthropic.com",
+      "auth": { "kind": "api_key", "stored": true },
+      "models": ["claude-sonnet-5"]
+    }
+  },
+  "repositories": {
+    "sample-app": {
+      "url": "https://github.com/JeongJaeSoon/werft.git",
+      "branch": "main",
+      "auth": { "kind": "github_app" }
+    }
+  },
+  "mcp_servers": {}
+}

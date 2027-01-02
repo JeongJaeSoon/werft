@@ -1,0 +1,5 @@
+{
+  "control_host": "sha256:2756ddbd3abbe301d1782513bcead2b24a7ed14845a5e1c3dc14ecab33f9ae4b",
+  "worker": "sha256:05c4f80d79cdc4c28885d3bb62e212f57f20b771607f15566a6ac2d600d490db",
+  "egress_proxy": "sha256:178303c7c0d64f74aa85027577756f6fd8e6c01b24f2248b1b1e781940dab1ff"
+}
