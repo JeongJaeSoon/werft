@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
+import type { GitExtras } from "./git-environment.ts";
 import { messageOf } from "./message-of.ts";
 import {
   check,
@@ -33,6 +34,8 @@ export type RepositoryAccess = {
 export type RemoteBase = {
   access: RepositoryAccess;
   commits: readonly string[];
+  /** Of the files, only the contents that `commits` have are fetched. */
+  contentsOnDemand?: true | undefined;
 };
 
 /** The remote would not let this session read its repository. */
@@ -88,14 +91,18 @@ export function repositoryGit(
   );
   const git = (
     args: string[],
-    options: NonNullable<Parameters<Git>[1]> &
-      Pick<GitRunOptions, "deadlineMs" | "input" | "limits"> = {},
+    {
+      config = [],
+      ...options
+    }: NonNullable<Parameters<Git>[1]> &
+      Pick<GitRunOptions, "deadlineMs" | "input" | "limits"> &
+      Pick<GitExtras, "config"> = {},
   ) =>
     runPreparingGit(args, {
       ...options,
       cwd: options.cwd ?? into,
       egressTraceId: access.egressTraceId,
-      extra: { env: { GIT_DIR: into } },
+      extra: { config, env: { GIT_DIR: into } },
       network: options.network === true ? remote : null,
       overrides: [],
       redact: redactor(
@@ -170,15 +177,16 @@ async function fetchCommits(
 
 /**
  * Downloads the objects `ids` into `into`: contents of files that a workspace
- * was cloned without. All of them arrive within `deadlineMs`, in a pack of at
- * most `maxBytes` (Linux only), or it throws.
+ * was cloned without. All of them arrive, or it throws: within `deadlineMs`, in
+ * a pack of at most `maxBytes` (Linux only), where `bounds` are given, and as
+ * a clone is otherwise.
  */
 export async function fetchObjects(
   access: RepositoryAccess,
   into: string,
   ids: readonly string[],
   signal: AbortSignal,
-  { deadlineMs, maxBytes }: { deadlineMs: number; maxBytes: number },
+  bounds?: { deadlineMs: number; maxBytes: number },
 ): Promise<void> {
   const { git, url } = repositoryGit(access, into, signal);
   const fetched = await git(
@@ -191,25 +199,50 @@ export async function fetchObjects(
     {
       network: true,
       input: `${ids.join("\n")}\n`,
-      deadlineMs,
-      // As unlimited as the clone is, but for the disk.
-      limits: {
-        cpuSeconds: Math.ceil(deadlineMs / 1000),
-        fileSizeBytes: maxBytes,
-        memoryBytes: Number.MAX_SAFE_INTEGER,
-      },
+      ...(bounds && {
+        deadlineMs: bounds.deadlineMs,
+        // As unlimited as the clone is, but for the disk.
+        limits: {
+          cpuSeconds: Math.ceil(bounds.deadlineMs / 1000),
+          fileSizeBytes: bounds.maxBytes,
+          memoryBytes: Number.MAX_SAFE_INTEGER,
+        },
+      }),
     },
   ).catch((error: unknown) => {
     if (!(error instanceof GitResourceLimitError)) throw error;
     throw error.limit === "file_size"
       ? new GitResourceLimitError(
-          `file too large: ${ids.length} contents to download are over ${maxBytes} bytes`,
+          `file too large: ${ids.length} contents to download are over ${bounds?.maxBytes} bytes`,
         )
       : new RemoteBaseUnreachable(error.message);
   });
   if (fetched.code !== 0) {
     throw objectsFailure(fetched.stderr.trim(), access.attachedId);
   }
+}
+
+/**
+ * Downloads, in one request, what `into` lacks of the files as they are at
+ * each of `commits`, and nothing of their history.
+ */
+export async function fetchTreeContents(
+  access: RepositoryAccess,
+  into: string,
+  commits: readonly string[],
+  signal: AbortSignal,
+): Promise<void> {
+  const { git } = repositoryGit(access, into, signal);
+  const listed = await git([
+    ...["rev-list", "--objects", "--no-walk", "--missing=print"],
+    ...commits,
+  ]);
+  await check(Promise.resolve(listed), "rev-list");
+  const missing = listed.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("?"))
+    .map((line) => line.slice(1));
+  if (missing.length > 0) await fetchObjects(access, into, missing, signal);
 }
 
 /** What a failed `fetchObjects` failed for. */
@@ -316,10 +349,24 @@ export async function fetchRemoteBases(
   into: string,
   signal: AbortSignal,
 ): Promise<void> {
-  for (const base of bases) {
-    if ((await fetchCommits(base, into, signal)).length > 0) {
+  // One without old contents goes last: a repository asked after it would take
+  // the commits they share for whole, and leave those contents out too.
+  const whole = bases.filter((base) => !base.contentsOnDemand);
+  const light = bases.filter((base) => base.contentsOnDemand);
+  for (const base of [...whole, ...light]) {
+    const gone = await fetchCommits(
+      base,
+      into,
+      signal,
+      base.contentsOnDemand && { filter: "--filter=blob:none" },
+    );
+    if (gone.length > 0) {
       // It had them a moment ago; the next attempt's check decides.
       throw new RemoteBaseUnreachable("a base commit went away mid-restore");
     }
+  }
+  // A bundle carries every file its commits do not have.
+  for (const { access, commits } of light) {
+    await fetchTreeContents(access, into, commits, signal);
   }
 }

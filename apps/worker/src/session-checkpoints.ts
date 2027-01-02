@@ -99,6 +99,7 @@ import {
   LONGEST_RETRY_WAIT_MS,
   retryAfterMs,
 } from "./object-store.ts";
+import { mayLackContents } from "./promisor-remotes.ts";
 import {
   causeOfFailure,
   MirrorLost,
@@ -300,12 +301,15 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       // answer is held to the manifest as ever.
       for (let retries = 0; ; retries += 1) {
         try {
-          return await this.#restore(
+          const plan = await this.#restore(
             claim,
             pointer,
             { runtime, alternates, workspaceOnly },
             signal,
           );
+          if (!claim.workspace.repository?.contents_on_demand) return plan;
+          const at = join(this.#options.workspaceRoot, ".git");
+          return { ...plan, contentsOnDemand: await mayLackContents(at) };
         } catch (caught) {
           if (!signal.aborted && isRestoreOutage(caught)) {
             const retryInMs = Math.min(

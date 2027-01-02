@@ -777,7 +777,7 @@ export class WorkerStartup {
     this.unrestoredLine = firstInputLine(
       this.unrestoredLine,
       stash,
-      claim.workspace.repository?.contents_on_demand,
+      plan.contentsOnDemand ?? claim.workspace.repository?.contents_on_demand,
     );
     this.restoreNotices = restoreNotices({
       replaced,

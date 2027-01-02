@@ -127,6 +127,7 @@ export function remoteBases(
         {
           access: repositoryAccess(options, workspace.repository),
           commits: own,
+          contentsOnDemand: workspace.repository.contents_on_demand,
         },
         ...bases,
       ]

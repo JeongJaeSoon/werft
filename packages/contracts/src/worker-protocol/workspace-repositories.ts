@@ -38,10 +38,11 @@ export const workspaceDescriptorSchema = z
   .object({
     repository: workspaceRepositorySchema
       .extend({
-        // Set for a new session on a large repository, and only for a worker
-        // that announced `contents_on_demand`. The worker then clones without
-        // the contents of old files, and git downloads those when a command
-        // reads them.
+        // Set for a session on a large repository, and only for a worker that
+        // announced `contents_on_demand`. The worker then clones it, or
+        // fetches what a checkpoint left to it, without the contents of old
+        // files, and git downloads those when a command reads them. A worker
+        // may still fetch all of it for a checkpoint.
         contents_on_demand: z.literal(true).optional(),
       })
       .nullable(),
