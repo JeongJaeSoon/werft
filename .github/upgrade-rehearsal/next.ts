@@ -191,9 +191,9 @@ async function pushes() {
 
 /** Shared to look at only, on the target. */
 async function views() {
-  const out = people().out?.id;
+  const solo = people().solo?.id;
   const say = async (id: string) => {
-    await as("out");
+    await as("solo");
     const sent = await call("POST", `/v1/sessions/${id}/messages`, {
       message: "Write one more line about the harbour.",
     });
@@ -213,16 +213,19 @@ async function views() {
         if (now.checkpoint_revision !== null && now.durability?.last_checkpointed_turn_id) break;
         await Bun.sleep(3000);
       }
+      await must("POST", `/v1/sessions/${id}/share`, { scope: "people", user_ids: [solo] });
+      check(`${label}: solo writes in ${name} while it is shared to go on`, await say(id), [true, null]);
+      await as("mate");
       const put = await call("POST", `/v1/sessions/${id}/share`, {
         scope: "people",
-        user_ids: [out],
-        view_only_user_ids: [out],
+        user_ids: [solo],
+        view_only_user_ids: [solo],
       });
       check(`${label}: ${name} shared to look at`, put.status, 200);
       made[name] = id;
-      await as("out");
-      check(`${label}: out opens ${name}`, (await quiet("GET", `/v1/sessions/${id}`)).status, 200);
-      check(`${label}: out writes in ${name}`, await say(id), [false, "share_view_only"]);
+      await as("solo");
+      check(`${label}: solo opens ${name}`, (await quiet("GET", `/v1/sessions/${id}`)).status, 200);
+      check(`${label}: solo writes in ${name}`, await say(id), [false, "share_view_only"]);
     }
     keep("views.json", made);
     return;
@@ -230,16 +233,16 @@ async function views() {
   const made = read(`${root}/views.json`);
   if (how === "back") {
     // The guide: that release does not know the column.
-    check(`${label}: out writes in viewa`, await say(made.viewa), [true, null]);
+    check(`${label}: solo writes in viewa`, await say(made.viewa), [true, null]);
     await as("mate");
     const put = await call("POST", `/v1/sessions/${made.viewb}/share`, {
       scope: "people",
-      user_ids: [out, people().solo?.id],
+      user_ids: [solo, people().out?.id],
     });
     check(`${label}: viewb shared again`, put.status, 200);
     return;
   }
-  check(`${label}: out writes in viewa, as chosen before`, await say(made.viewa), [false, "share_view_only"]);
+  check(`${label}: solo writes in viewa, as chosen before`, await say(made.viewa), [false, "share_view_only"]);
   check(`${label}: viewb's people who only look`, await sql(`SELECT count(*) FROM session_share_targets WHERE session_id = '${made.viewb}' AND view_only`), "0");
 }
 
