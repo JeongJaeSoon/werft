@@ -67,6 +67,8 @@ export const repositoryEnvironmentsApi = defineApi({
           finished_at: "2027-01-02T00:10:41.000Z",
           stopped_at: null,
           hosts: [],
+          blocked: [],
+          again_at: "2027-01-09T00:10:00.000Z",
           log_end: null,
         },
         session: null,
