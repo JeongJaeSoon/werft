@@ -729,13 +729,11 @@ export function wiredProposalPresses(
     return handled().sort();
   }
 
+  let passing: Promise<void> | null = null;
   /** A pass of the `slack` role's outbox, unless one is under way. */
-  let passing = false;
   function sendPosts(): void {
-    if (passing) return;
-    passing = true;
-    void slackOutboxPass().finally(() => {
-      passing = false;
+    passing ??= slackOutboxPass().finally(() => {
+      passing = null;
     });
   }
   /** `work`, with the outbox's posts going out while it waits for them. */
@@ -911,6 +909,10 @@ export function wiredProposalPresses(
     },
     sharingAsks,
     sendPosts,
+    /** Once no pass is under way: the database may go. */
+    postsDone: async () => {
+      await passing;
+    },
     /** What Slack answers the next post with; the ones after go up again. */
     answerNextPost: (answer: Promise<object>) => {
       const later = postAnswer;
