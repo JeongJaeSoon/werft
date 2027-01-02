@@ -213,6 +213,7 @@ describe("the call that wakes a subagent", () => {
       back: async () => "carried",
       long: async () => "too_long",
       unread: () => Promise.reject(new Error("storage is away")),
+      unwritten: async () => "unwritten",
       none: async () => "unknown",
     };
     const { subagents } = new TurnLedger("s1");
@@ -235,14 +236,16 @@ describe("the call that wakes a subagent", () => {
       { projectKey: "p", sessionId: "s1", subpath: "subagents/agent-back" },
     ]);
     expect(await why("long")).toContain("too long to also hold");
-    expect(await why("unread")).toContain("could not be restored");
+    expect(await why("unread")).toContain("brought back from the storage");
+    expect(await why("unwritten")).toContain("written to this worker's disk");
     expect(await why("none")).toContain("reaches only a subagent");
     // The same of those this process started itself.
-    for (const id of ["long", "unread", "none"]) {
+    for (const id of ["long", "unread", "unwritten", "none"]) {
       subagents.observe(started(id, `call_${id}`) as never);
     }
     expect(await why("long")).toContain("too long to also hold");
-    expect(await why("unread")).toContain("could not be restored");
+    expect(await why("unread")).toContain("brought back from the storage");
+    expect(await why("unwritten")).toContain("written to this worker's disk");
     expect(await why("none")).toBe("let past");
     // Nothing is looked for by what is no id.
     const before = asked.length;

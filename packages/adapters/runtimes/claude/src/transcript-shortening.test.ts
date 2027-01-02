@@ -411,6 +411,51 @@ describe("a subagent's transcript in a shortened conversation", () => {
     expect(await idsOf(third)).toEqual(["call", "answer", "more"]);
   });
 
+  test("is archived once where it said so much since that its parts were merged", async () => {
+    const { transcripts } = await leftOut();
+    const next = open(2, transcripts, 60_000);
+    expect(await next.recallSubagent(subagent(DONE))).toBe("carried");
+    // Over the 512 parts a capture pins apart.
+    const since = Array.from({ length: 520 }, (_, index) => `s${index}`);
+    for (const uuid of since) {
+      await next.append(subagent(DONE), [{ type: "assistant", uuid }]);
+    }
+    const captured = await next.captureTranscripts(sessionId);
+    expect(captured?.subagents[DONE]?.parts).toHaveLength(2);
+    await next.append(subagent(DONE), [said("last")]);
+    expect(await idsOf(next)).toEqual(["call", "answer", ...since, "last"]);
+
+    const final = [summary("sum2"), ...range("final", 2)];
+    for (const entry of [...range("fill", 30), ...final]) {
+      await next.append(root, [entry]);
+    }
+    await engineHas(final);
+    await next.captureTranscripts(sessionId);
+    expect(await next.shortenTranscripts(sessionId)).not.toBeNull();
+    expect((await replayed(next)).subagents).toEqual([]);
+    expect((await archivedIds(DONE)).slice(1)).toEqual([
+      "call",
+      "answer",
+      ...since,
+      "last",
+    ]);
+  });
+
+  test("says where it went wrong: read, and not written for the engine", async () => {
+    const { transcripts } = await leftOut();
+    const next = open(2, transcripts);
+    // No folder can be made under a file.
+    const place = join(engineDirectory, projectKey, sessionId);
+    await rm(place, { force: true, recursive: true });
+    await writeFile(place, "");
+    expect(await next.recallSubagent(subagent(DONE))).toBe("unwritten");
+    expect((await replayed(next)).subagents).toEqual([]);
+
+    await rm(place);
+    expect(await next.recallSubagent(subagent(DONE))).toBe("carried");
+    expect(await idsOf(next)).toEqual(["call", "answer"]);
+  });
+
   test("is not pinned in part where there is no room for it, nor where the store fails", async () => {
     const { transcripts } = await leftOut(range("answer", 3));
     // Room for what is pinned now, and not for that beside it.

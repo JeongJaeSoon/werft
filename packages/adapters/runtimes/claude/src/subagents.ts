@@ -33,10 +33,18 @@ const TOO_LONG = agentErrorJson(
   }),
 );
 
-const NOT_RESTORED = agentErrorJson(
+const NOT_READ = agentErrorJson(
   agentError("CALL_NOT_STARTED", {
     fill: {
-      why: "That subagent's conversation could not be restored",
+      why: "That subagent's conversation could not be brought back from the storage it is kept in",
+    },
+  }),
+);
+
+const NOT_WRITTEN = agentErrorJson(
+  agentError("CALL_NOT_STARTED", {
+    fill: {
+      why: "That subagent's conversation was read from storage but could not be written to this worker's disk",
     },
   }),
 );
@@ -139,8 +147,9 @@ export class Subagents {
     try {
       recalled = await this.recall(subpath);
     } catch {
-      return NOT_RESTORED;
+      return NOT_READ;
     }
+    if (recalled === "unwritten") return NOT_WRITTEN;
     if (recalled === "too_long") return TOO_LONG;
     if (this.ids.has(to)) return undefined;
     if (recalled === "unknown") return NOT_A_SUBAGENT;

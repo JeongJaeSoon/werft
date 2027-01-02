@@ -8,6 +8,13 @@ export const unclaimedExit = (observed: {
   `${UNCLAIMED_EXIT}${observed.exitCode ?? "unknown"}${observed.terminationReason === undefined ? "" : `, ${observed.terminationReason}`})`;
 
 /**
+ * How many workers of a launch in a row end as `leftUnclaimed` says before its
+ * session is stopped over a connection no replica could read. One may have
+ * met a store or key service that was away for a moment.
+ */
+export const UNCLAIMED_EXITS_TO_STOP = 2;
+
+/**
  * Whether a launch last failed because its worker asked for the session until
  * it gave up asking, with no replica giving it: such a worker exits with 0.
  * Any other end of a launch says nothing of the session.

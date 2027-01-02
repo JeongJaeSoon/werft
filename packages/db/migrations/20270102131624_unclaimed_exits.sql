@@ -1,0 +1,1 @@
+ALTER TABLE "worker_launches" ADD COLUMN "unclaimed_exits" integer DEFAULT 0 NOT NULL;

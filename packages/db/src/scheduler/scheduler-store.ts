@@ -22,6 +22,7 @@ import {
   DEFAULT_NONCE_TTL_MS,
   hashWorkerToken,
   launchNonceFingerprint,
+  leftUnclaimed,
   parseExecutionResources,
   readSetting,
   WORKER_LEASE_LOST_END_REASON,
@@ -586,6 +587,9 @@ export function createPostgresSchedulerStore(
             launchFailureCount: sql`${workerLaunches.launchFailureCount} + 1`,
             launchAttempts: sql`${workerLaunches.launchAttempts} + 1`,
             lastLaunchError: error,
+            unclaimedExits: leftUnclaimed(error)
+              ? sql`${workerLaunches.unclaimedExits} + 1`
+              : 0,
             launchRetryAt: input.quarantine
               ? null
               : fromDbNow(input.retryDelayMs),

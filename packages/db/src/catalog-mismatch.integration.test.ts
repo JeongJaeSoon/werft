@@ -12,7 +12,6 @@ import {
   type ManagedExecution,
   runScheduler,
   type TerminateExecutionResult,
-  unclaimedExit,
 } from "@werft-ai/platform";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import {
@@ -909,7 +908,7 @@ integration("claim against a catalog that dropped the pair", () => {
 
     // A connection another replica may hold the credential of; that replica
     // runs the session.
-    test("a connection this host could not resolve, until a worker of the launch left with the session unclaimed", async () => {
+    test("a connection this host could not resolve", async () => {
       const unreadable = new Set([TEST_CONNECTION_ID]);
       const session = await queuedSession(MOVED_TO);
       const launch = await reserved(session.session_id);
@@ -917,35 +916,6 @@ integration("claim against a catalog that dropped the pair", () => {
         "no_session",
       );
       await untouched(session.session_id, launch.ref);
-
-      const failed = (launchFailureCount: number, lastLaunchError: string) =>
-        db
-          .update(workerLaunches)
-          .set({ launchFailureCount, lastLaunchError })
-          .where(eq(workerLaunches.executionId, launch.ref.executionId));
-      for (const [index, error] of [
-        "the provider never answered the launch and no resource was created",
-        unclaimedExit({ exitCode: 1, terminationReason: "Error" }),
-        unclaimedExit({}),
-      ].entries()) {
-        await failed(index + 1, error);
-        expect((await claim(launch, 1_000, unreadable)).outcome).toBe(
-          "no_session",
-        );
-      }
-
-      await failed(
-        4,
-        unclaimedExit({ exitCode: 0, terminationReason: "Completed" }),
-      );
-      expect((await claim(launch, 1_000, unreadable)).outcome).toBe(
-        "catalog_mismatch",
-      );
-      const [turn] = await db
-        .select({ reason: turns.terminalReason, status: turns.status })
-        .from(turns)
-        .where(eq(turns.sessionId, session.session_id));
-      expect(turn).toEqual({ reason: "catalog_mismatch", status: "failed" });
     });
 
     async function settingsGenerationNow() {

@@ -45,7 +45,6 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
-  leftUnclaimed,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -71,6 +70,7 @@ import {
   type SecretBox,
   type SessionBudget,
   sameCombination,
+  UNCLAIMED_EXITS_TO_STOP,
   type WorkerBinding,
   type WorkerFence,
   type WorkerUnitOfWork,
@@ -949,7 +949,8 @@ function versionUnknownHere(
  *
  * With several API replicas, the one that answers could fail a session another
  * would run. So only a host that has read the database's settings generation
- * gives up, and one that cannot read the credential only if `leftUnclaimed`.
+ * gives up, and one that cannot read the credential only once enough workers
+ * in a row left with no replica giving them the session.
  *
  * A model that left its connection's list is the one cause that keeps what
  * was queued: listing it again is all the session needs, and its next input
@@ -990,7 +991,7 @@ async function giveUpOnCatalogMismatch(
     // session during a rolling upgrade, not a catalog mismatch: it is left
     // for a replica that runs it.
     versionUnknownHere(session, runnable) ||
-    (!leftUnclaimed(launch.lastLaunchError) &&
+    (launch.unclaimedExits < UNCLAIMED_EXITS_TO_STOP &&
       input.unsettledConnectionIds.has(specConnectionId(session) ?? "")) ||
     (session.repositoryId !== null &&
       input.unsettledRepositoryIds.has(session.repositoryId))

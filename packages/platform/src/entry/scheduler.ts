@@ -11,7 +11,11 @@ export * from "../scheduler/ports/warm-launch-store.ts";
 export * from "../scheduler/repository-environment.ts";
 export * from "../scheduler/session-scheduler.ts";
 export * from "../scheduler/turn-end-return.ts";
-export { leftUnclaimed, unclaimedExit } from "../scheduler/unclaimed-exit.ts";
+export {
+  leftUnclaimed,
+  UNCLAIMED_EXITS_TO_STOP,
+  unclaimedExit,
+} from "../scheduler/unclaimed-exit.ts";
 export * from "../scheduler/upgrade-check.ts";
 export * from "../scheduler/worker-images.ts";
 export * from "../scheduler/yield.ts";

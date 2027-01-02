@@ -644,6 +644,9 @@ export const workerLaunches = pgTable(
     // or the launch was given up on.
     launchRetryAt: timestamp("launch_retry_at", { withTimezone: true }),
     lastLaunchError: text("last_launch_error"),
+    // How many of those failures, the last ones in a row, were a worker that
+    // ended by itself with no replica giving it the session.
+    unclaimedExits: integer("unclaimed_exits").notNull().default(0),
     // When a pass first found the launch's resource waiting for room no node
     // has (a Pod marked Unschedulable), on the database clock, and the
     // provider's latest words for it; both null while it is not waiting.

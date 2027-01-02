@@ -711,8 +711,10 @@ export interface TranscriptMirror {
 /**
  * `carried`: the subagent goes on from its whole conversation. `too_long`: no
  * checkpoint could carry it beside the rest. `unknown`: the session has none.
+ * `unwritten`: it was read, and the engine's disk did not take it. One that
+ * could not be read throws.
  */
-export type RecalledSubagent = "carried" | "too_long" | "unknown";
+export type RecalledSubagent = "carried" | "too_long" | "unknown" | "unwritten";
 
 /**
  * The running cost an engine saved in a transcript, and the session it
