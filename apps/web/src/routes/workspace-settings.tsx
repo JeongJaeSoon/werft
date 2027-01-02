@@ -22,7 +22,10 @@ import {
   useRole,
 } from "../auth/guard.tsx";
 import { AllowRules } from "../components/allow-rules.tsx";
-import { workspaceAllowRulesQuery } from "../components/allow-rules-data.ts";
+import {
+  allowRulesAbsent,
+  workspaceAllowRulesQuery,
+} from "../components/allow-rules-data.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
@@ -33,11 +36,7 @@ import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { InstallationRows } from "./limit-row.tsx";
 import { sectionTarget } from "./section-target.ts";
 import { WorkspaceDanger } from "./workspace-danger.tsx";
-import {
-  ceilingAbsent,
-  ceilingQuery,
-  MemoryCeilingSetting,
-} from "./workspace-memory-ceiling.tsx";
+import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
 import { WorkspaceNameRow } from "./workspace-name.tsx";
 
 // GitHub-style settings: one column of sections, each a title over a rule,
@@ -54,10 +53,6 @@ export function WorkspaceSettingsScreen() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const ceiling = useQuery({
-    ...ceilingQuery(client, workspaceId),
-    enabled: manages,
-  });
   const allowRules = useQuery({
     ...workspaceAllowRulesQuery(client, workspaceId),
     enabled: manages && workspaceId !== "",
@@ -76,10 +71,8 @@ export function WorkspaceSettingsScreen() {
           {
             items: [
               { id: "basics", label: t("workspace.basics") },
-              ...(ceilingAbsent(ceiling.error)
-                ? []
-                : [{ id: "memory", label: t("memoryAccess.ceiling.title") }]),
-              ...(ceilingAbsent(allowRules.error)
+              { id: "memory", label: t("memoryAccess.ceiling.title") },
+              ...(allowRulesAbsent(allowRules.error)
                 ? []
                 : [{ id: "allow-rules", label: t("allowRules.title") }]),
               { id: "danger", label: t("workspace.danger") },

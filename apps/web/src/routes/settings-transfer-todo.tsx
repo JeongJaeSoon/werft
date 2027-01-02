@@ -33,7 +33,6 @@ export const settingsTodoQuery = (client: ApiClient) =>
   queryOptions({
     queryKey: todoKey(client),
     queryFn: () => unwrap(client.GET("/v1/installation/settings/todo")),
-    retry: false,
     // A key entered on another screen is off the list on the way back.
     staleTime: 0,
   });

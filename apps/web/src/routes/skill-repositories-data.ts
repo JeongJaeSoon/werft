@@ -39,7 +39,6 @@ export function skillRepositoryQuery(client: ApiClient, id: SkillRepositoryId) {
           params: { path: { id } },
         }),
       ) as Promise<SkillRepositoryDetail>,
-    retry: false,
   });
 }
 
@@ -61,7 +60,6 @@ export function skillRepositoryUsageQuery(
           params: { path: { id } },
         }),
       ) as Promise<SkillRepositoryUsage>,
-    retry: false,
   });
 }
 

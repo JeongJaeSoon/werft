@@ -14,9 +14,7 @@ import {
 import { refusal } from "@werft-ai/platform/testing/refusal";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
-  carryOverSlackSettings,
   createSlackSettingsAdmin,
-  importSlackEventsPublicUrl,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
 
@@ -52,7 +50,6 @@ const apiKey = callerFor(
 function memoryStore(initial: { eventsPublicUrl: string | null } | null) {
   let row = initial;
   const saves: Array<{ value: string | null; userId: string }> = [];
-  const imports: string[] = [];
   const store: SlackSettingsStore = {
     read: async () => row,
     setEventsPublicUrl: async ({ value, audit }) => {
@@ -61,14 +58,8 @@ function memoryStore(initial: { eventsPublicUrl: string | null } | null) {
       row = { eventsPublicUrl: value };
       return { changed };
     },
-    importEventsPublicUrl: async (value) => {
-      imports.push(value);
-      if (row !== null) return false;
-      row = { eventsPublicUrl: value };
-      return true;
-    },
   };
-  return { store, saves, imports, row: () => row };
+  return { store, saves, row: () => row };
 }
 
 const UPDATED: SlackEventsUpdate = {
@@ -297,159 +288,5 @@ describe("the events base Slack is sent", () => {
       },
     });
     expect(await base()).toBe(CONSOLE);
-  });
-});
-
-describe("carrying SLACK_EVENTS_PUBLIC_URL in on upgrade", () => {
-  test("an unset or empty value does nothing", async () => {
-    for (const env of [{}, { SLACK_EVENTS_PUBLIC_URL: "" }]) {
-      const { store, imports } = memoryStore(null);
-      expect(await importSlackEventsPublicUrl(env, store)).toEqual([]);
-      expect(imports).toEqual([]);
-    }
-  });
-
-  test("a valid value is carried in while nothing is saved, and the warning holds no value", async () => {
-    const { store, row } = memoryStore(null);
-    const warnings = await importSlackEventsPublicUrl(
-      { SLACK_EVENTS_PUBLIC_URL: "https://events.example.test/in/" },
-      store,
-    );
-    expect(row()).toEqual({ eventsPublicUrl: EVENTS });
-    expect(warnings).toEqual([
-      "SLACK_EVENTS_PUBLIC_URL was carried into Workspace settings > Connections > Slack and is no longer read; remove it",
-    ]);
-  });
-
-  test("once settings exist, even cleared ones, the env is ignored", async () => {
-    for (const saved of [
-      { eventsPublicUrl: null },
-      { eventsPublicUrl: "https://other.example.test" },
-    ]) {
-      const { store, row, imports } = memoryStore(saved);
-      expect(
-        await importSlackEventsPublicUrl(
-          { SLACK_EVENTS_PUBLIC_URL: EVENTS },
-          store,
-        ),
-      ).toEqual(["Ignored removed settings: SLACK_EVENTS_PUBLIC_URL"]);
-      expect(row()).toEqual(saved);
-      expect(imports).toEqual([]);
-    }
-  });
-
-  test("another replica carrying it in first leaves only the ignored warning", async () => {
-    const { store } = memoryStore(null);
-    const racing: SlackSettingsStore = {
-      ...store,
-      importEventsPublicUrl: async () => false,
-    };
-    expect(
-      await importSlackEventsPublicUrl(
-        { SLACK_EVENTS_PUBLIC_URL: EVENTS },
-        racing,
-      ),
-    ).toEqual(["Ignored removed settings: SLACK_EVENTS_PUBLIC_URL"]);
-  });
-
-  test("an invalid value is not carried in and no longer stops the start", async () => {
-    const leak = "http://leak-canary.example.test/?token=canary";
-    const { store, imports } = memoryStore(null);
-    const warnings = await importSlackEventsPublicUrl(
-      { SLACK_EVENTS_PUBLIC_URL: leak },
-      store,
-    );
-    expect(imports).toEqual([]);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("was not carried in");
-    expect(warnings.join("\n")).not.toContain("canary");
-  });
-});
-
-describe("the carry-over at start", () => {
-  const CARRIED =
-    "SLACK_EVENTS_PUBLIC_URL was carried into Workspace settings > Connections > Slack and is no longer read; remove it";
-  const RETRYING = "Slack settings could not be read; retrying";
-
-  /** A memory store whose reads fail while `down` is set. */
-  function flakyStore() {
-    const memory = memoryStore(null);
-    const state = { down: true };
-    const store: SlackSettingsStore = {
-      ...memory.store,
-      read: async () => {
-        if (state.down) throw new Error("connect ECONNREFUSED");
-        return memory.store.read();
-      },
-    };
-    return { ...memory, store, state };
-  }
-
-  test("a database that does not answer yet is retried, not a stopped start", async () => {
-    const { store, row, state } = flakyStore();
-    const warned: string[] = [];
-    await carryOverSlackSettings({
-      env: { SLACK_EVENTS_PUBLIC_URL: `${EVENTS}/` },
-      store,
-      consoleOrigin: CONSOLE,
-      warn: (message) => warned.push(message),
-      retryMs: 5,
-    }).started;
-    expect(warned).toEqual([RETRYING]);
-    expect(row()).toBe(null);
-    state.down = false;
-    await Bun.sleep(50);
-    expect(row()).toEqual({ eventsPublicUrl: EVENTS });
-    expect(warned.slice(1)).toEqual([CARRIED]);
-  });
-
-  test("a request before the retry carries the env in first, never sending the computed address", async () => {
-    const { store, imports, state } = flakyStore();
-    const warned: string[] = [];
-    const carrying = carryOverSlackSettings({
-      env: { SLACK_EVENTS_PUBLIC_URL: EVENTS },
-      store,
-      consoleOrigin: CONSOLE,
-      warn: (message) => warned.push(message),
-      retryMs: 60_000,
-    });
-    await carrying.started;
-    state.down = false;
-    const base = slackEventsBaseOf(carrying.store, CONSOLE);
-    expect(await base()).toBe(EVENTS);
-    expect(await base()).toBe(EVENTS);
-    expect(imports).toEqual([EVENTS]);
-    expect(warned).toEqual([RETRYING, CARRIED]);
-  });
-
-  test("a read failing with nothing to carry still warns of no address once it answers", async () => {
-    const { store, state } = flakyStore();
-    const warned: string[] = [];
-    await carryOverSlackSettings({
-      env: {},
-      store,
-      consoleOrigin: null,
-      warn: (message) => warned.push(message),
-      retryMs: 5,
-    }).started;
-    expect(warned).toEqual([RETRYING]);
-    state.down = false;
-    await Bun.sleep(50);
-    expect(warned).toHaveLength(2);
-    expect(warned[1]).toStartWith("Slack apps get no event subscription");
-  });
-
-  test("says once that no events address is known", async () => {
-    const { store } = memoryStore(null);
-    const warned: string[] = [];
-    await carryOverSlackSettings({
-      env: {},
-      store,
-      consoleOrigin: null,
-      warn: (message) => warned.push(message),
-      retryMs: 5,
-    }).started;
-    expect(warned).toHaveLength(1);
-    expect(warned[0]).toStartWith("Slack apps get no event subscription");
   });
 });

@@ -192,7 +192,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
       await waitFor(() =>
         expect(api.calls.some((call) => call.path === BASE)).toBe(true),
       );
-      await screen.findByText("아직 이 기록을 볼 수 없습니다");
+      await screen.findByText("적지 않은 것이 없습니다");
       expect(screen.queryByText(PLACE)).toBeNull();
     });
   }

@@ -17,7 +17,7 @@ In a channel thread, say "check again Friday afternoon whether this question was
 
 One set in a channel thread ends without waking the agent if any of these is true when the time comes. The reason is under **Ended** in **Tracked work**.
 
-- The agent is under an emergency stop, or its budget is 0 or 80% spent.
+- The agent is under an emergency stop, or its budget is 0 or has too little left. If too little is left, [the thread is told](/usage-and-limits#budget-alerts).
 - The message that asked was deleted, or the person who asked can no longer use the agent.
 - The agent is not in the channel, or the channel is now shared with another organization.
 - The server was down and missed the time by more than 10 minutes. The thread is told that it was skipped.

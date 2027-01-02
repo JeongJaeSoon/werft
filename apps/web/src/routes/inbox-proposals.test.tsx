@@ -117,24 +117,6 @@ test("a proposal whose routine has no run links to no run history", async () => 
   ).toBeNull();
 });
 
-test("what an older server withholds is neither listed nor counted", async () => {
-  renderAt(
-    "/inbox",
-    routes(
-      () => [
-        proposal(FIRST, "", { title: null, withheld: true }),
-        proposal(SECOND, "용량 점검"),
-      ],
-      NO_AGENTS,
-    ),
-  );
-  await screen.findByRole("link", { name: /용량 점검/ });
-  expect(rows()).toHaveLength(1);
-  expect(
-    await screen.findByRole("link", { name: "수신함 할 일 1개" }),
-  ).toBeTruthy();
-});
-
 test("start opens the session and its result stays once the row is gone", async () => {
   let items = [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")];
   const { api } = renderAt(

@@ -966,27 +966,18 @@ describe("the account a running turn's calls are held on", () => {
     return outcomes;
   };
 
-  test("under 80% of the agent's budget every call runs, its own work too", async () => {
-    // 22 + 0.99804 is under the 24 its own work is held to.
-    expect(await callsAt(22)).toEqual({
-      person: "created",
-      personalKey: "created",
-      agentKey: "created",
-      slackBot: "created",
-      own: "created",
-    });
-  });
-
-  test("at 80% of the agent's budget only its own work is refused: what a person, a key or a Slack bot asked for runs", async () => {
-    // 23.5 + 0.99804 reaches 24 and stays under 30.
-    expect(await callsAt(23.5)).toEqual({
-      person: "created",
-      personalKey: "created",
-      agentKey: "created",
-      slackBot: "created",
-      own: "budget_exceeded",
-    });
-  });
+  test.each([22, 23.5, 29])(
+    "at $%d of the agent's $30 every call runs, its own work too",
+    async (spentUsd) => {
+      expect(await callsAt(spentUsd)).toEqual({
+        person: "created",
+        personalKey: "created",
+        agentKey: "created",
+        slackBot: "created",
+        own: "created",
+      });
+    },
+  );
 
   test("at 100% of the agent's budget every call is refused, a person's too", async () => {
     // 29.5 + 0.99804 reaches 30.
@@ -1003,12 +994,6 @@ describe("the account a running turn's calls are held on", () => {
     const who = await sessionOf();
     await spend(who.agentId, { costUsd: 80, tokens: 0 });
     await agentLimit(who.agentId, { costUsd: 100 });
-    await who.run(agentOwn(who.agentId));
-    expect((await open(who)).opened).toMatchObject({
-      outcome: "budget_exceeded",
-      by: "account",
-      owner: "agent",
-    });
     await who.run(web(crypto.randomUUID()));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
     await agentLimit(who.agentId, { costUsd: 80 });
@@ -1233,7 +1218,7 @@ describe("the account a running turn's calls are held on", () => {
     expect(await accountOf(person)).toBeUndefined();
   });
 
-  test("an allowed Slack bot's mention is held to the whole budget, where the agent's own work has already stopped", async () => {
+  test("an allowed Slack bot's mention is held to the whole budget", async () => {
     const who = await sessionOf();
     await spend(who.agentId, { costUsd: 25, tokens: 0 });
     await agentLimit(who.agentId, { costUsd: 30 });
@@ -1243,11 +1228,6 @@ describe("the account a running turn's calls are held on", () => {
     expect((await reservationOf(mention.exchangeId))?.rootKind).toBe(
       "slack_bot",
     );
-    await who.run(agentOwn(who.agentId));
-    expect((await open(who)).opened).toMatchObject({
-      outcome: "budget_exceeded",
-      by: "account",
-    });
     // 25 spent + 0.99804 held + 0.99804 reaches a budget of 26.5.
     await agentLimit(who.agentId, { costUsd: 26.5 });
     await who.run(slackBot(who.agentId));

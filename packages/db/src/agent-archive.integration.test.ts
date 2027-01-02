@@ -510,6 +510,7 @@ integration("deleting an agent on PostgreSQL", () => {
             signingSecret: "placeholder-not-a-secret",
           },
           tokenUserId: "U1",
+          tokenTeamId: null,
         })
         .then(
           () => "stored",

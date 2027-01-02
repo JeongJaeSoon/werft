@@ -526,7 +526,7 @@ describe("a conversation call's reservation", () => {
     ).toMatchObject({ outcome: "refused", by: "budget" });
   });
 
-  test("the agent's account at 80% of its budget refuses the agent's own call, not a person's, a key's or a Slack bot's; at 100% all of them", async () => {
+  test("the agent's account between 80% and 100% of its budget issues every call, whoever asked; at 100% it refuses them all", async () => {
     const { agentId } = await agentOf();
     await saveBudgetLimit(
       db,
@@ -539,7 +539,8 @@ describe("a conversation call's reservation", () => {
       keyKind: "agent",
       createdByUserId: null,
     };
-    const asked: BudgetRoot[] = [
+    const roots: BudgetRoot[] = [
+      { kind: "none" },
       person(crypto.randomUUID()),
       {
         kind: "key",
@@ -555,33 +556,18 @@ describe("a conversation call's reservation", () => {
         .update(budgetAccounts)
         .set({ spentCostUsd: RESERVE.costUsd * (percent - 1) })
         .where(eq(budgetAccounts.ownerId, agentId));
-    // Spent and held to just under 79% with the new reserve: issued.
-    await useAt(78);
-    expect((await issue(agentId, { kind: "none" })).outcome).toBe("issued");
-    await useAt(79);
-    expect(await issue(agentId, { kind: "none" })).toMatchObject({
-      outcome: "refused",
-      rootKind: "none",
-    });
-    const outcomes = async (roots: BudgetRoot[]) => {
-      const each: string[] = [];
-      for (const root of roots) each.push((await issue(agentId, root)).outcome);
-      return each;
-    };
-    expect(await outcomes(asked)).toEqual([
-      "issued",
-      "issued",
-      "issued",
-      "issued",
-    ]);
-    await useAt(100);
-    expect(await outcomes([{ kind: "none" }, ...asked])).toEqual([
-      "refused",
-      "refused",
-      "refused",
-      "refused",
-      "refused",
-    ]);
+    for (const [percent, outcome] of [
+      [80, "issued"],
+      [100, "refused"],
+    ] as const) {
+      await useAt(percent);
+      for (const root of roots)
+        expect([
+          percent,
+          root.kind,
+          (await issue(agentId, root)).outcome,
+        ]).toEqual([percent, root.kind, outcome]);
+    }
   });
 
   test("an agent whose team is archived: a key's call is counted on the agent's account", async () => {

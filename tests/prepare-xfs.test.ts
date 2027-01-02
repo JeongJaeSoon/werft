@@ -151,6 +151,20 @@ describe("prepare-xfs.sh", () => {
     );
   });
 
+  test.each([
+    ["accepted", {}, 0],
+    ["refused", { STUB_VERIFY_REFUSES_ENTRY: "1" }, 3],
+  ] as const)(
+    "findmnt's lines stay whole when the new fstab is %s",
+    (_, env, exitCode) => {
+      const result = run([], { STUB_VERIFY_WARNS: "1", ...env });
+      expect(result.exitCode).toBe(exitCode);
+      expect(result.stdout).toContain(
+        "\n/var/lib/docker\n   [W] a warning\n\n0 parse errors, 0 errors, 1 warning\n",
+      );
+    },
+  );
+
   test("docker calls go to the local daemon whatever DOCKER_HOST or the context says", () => {
     const result = run(["--dry-run"], {
       DOCKER_HOST: "tcp://remote.example:2375",

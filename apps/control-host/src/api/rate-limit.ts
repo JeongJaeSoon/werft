@@ -1,3 +1,8 @@
+import {
+  WORKER_CALL_WINDOW_MS,
+  WORKER_CALLS_PER_WINDOW,
+} from "@werft-ai/contracts";
+
 class WindowRateLimiter {
   readonly #windows = new Map<string, { startedAt: number; count: number }>();
 
@@ -113,6 +118,22 @@ export function slackEventsGateOf(
       global.add("global", at);
       return { ok: true };
     },
+  };
+}
+
+/** Counts each attempt's calls by its token, so none counts against another. */
+export function workerCallsOf(
+  now: () => number = Date.now,
+): (token: string) => Admission {
+  const calls = new WindowRateLimiter({
+    windowMs: WORKER_CALL_WINDOW_MS,
+    maxKeys: 4096,
+  });
+  return (token) => {
+    const at = now();
+    return calls.take(token, WORKER_CALLS_PER_WINDOW, at)
+      ? { ok: true }
+      : { ok: false, retryAfter: calls.retryAfterSeconds(token, at) };
   };
 }
 

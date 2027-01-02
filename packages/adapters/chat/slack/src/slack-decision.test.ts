@@ -257,7 +257,6 @@ function bind(channelId: string | null, binding: Binding) {
     reportMode: null,
     ceiling: everything,
     home: false,
-    memoryWritePolicy: "deny",
     agentAccount: false,
     agentAccountGuestPausedAt: null,
     status: "ready",

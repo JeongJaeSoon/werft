@@ -44,6 +44,7 @@ import {
 import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { responseServersQuery } from "../components/unanswered-agents.tsx";
 import { knownCodeLabel, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { budgetStateOf } from "./agent-detail/budget.tsx";
 import { expiryState } from "./api-keys.tsx";
 import {
   openEgressRequestsQuery,
@@ -151,7 +152,6 @@ export function useHomeTodos(now: number) {
   const servers = useQuery({
     ...responseServersQuery(client),
     enabled: installs,
-    retry: false,
   });
   const ownerless = useOwnerlessAttention().count;
   const ownerlessAgents = useQuery({
@@ -176,13 +176,12 @@ export function useHomeTodos(now: number) {
     ...agentSummariesQuery(client, named),
     enabled: managesAgents && named.length > 0,
   });
-  // Only this read tells of a call too large for what was left of a budget:
-  // the use alone still shows room. The server lists the reader's own.
+  // Whose budgets to read beside the agents shown: the reader's own, as the
+  // server lists them.
   const alerts = useQuery({
     queryKey: scopedKey(client, "agent-budget-alerts"),
     queryFn: async () =>
       (await unwrap(client.GET("/v1/agent-budget-alerts"))).items,
-    retry: false,
   });
   // The agents shown worked last; one past a line of its budget may not have.
   const shown = overview.data?.agents.map(({ agent }) => agent) ?? [];
@@ -303,17 +302,12 @@ export function useHomeTodos(now: number) {
   }
 
   for (const { id, name, limit, usage } of budgets.months) {
-    const used = usage.cost_usd;
-    const alert = alerts.data?.find((alert) => alert.agent_id === id);
-    const stopped = used.stopped || alert?.percent === 100;
-    // Refused for a call's size: the use, read since, may have reached the line.
-    const short =
-      alert?.short === true &&
-      !(alert.percent === 100 ? used.stopped : used.agent_stopped);
+    const state = budgetStateOf(limit, usage);
     // An agent with a budget of 0 waits for one; it has not used one up.
-    if (limit.cost_usd === 0 || !(stopped || short || used.agent_stopped))
-      continue;
-    const spent = used.spent + used.reserved;
+    if (state === "zero" || state === "ok") continue;
+    const { spent } = usage.cost_usd;
+    const stopped = state === "stop";
+    const short = stopped && spent < limit.cost_usd;
     const since = Date.parse(usage.period_start);
     // The month's pace so far, carried to what is left of the limit.
     const out = new Date(
@@ -327,16 +321,12 @@ export function useHomeTodos(now: number) {
           ? "home.todo.budgetShort"
           : stopped
             ? "home.todo.budgetOut"
-            : "home.todo.budgetStopped",
+            : "home.todo.budgetNear",
         { agent: name, percent: Math.floor((spent / limit.cost_usd) * 100) },
       ),
       note: short
-        ? t(
-            stopped
-              ? "home.todo.budgetShortNote"
-              : "home.todo.budgetStoppedShortNote",
-          )
-        : stopped || spent <= 0
+        ? t("home.todo.budgetShortNote")
+        : stopped
           ? t("home.todo.budgetOutNote")
           : t("home.todo.budgetPace", {
               date: new Intl.DateTimeFormat(locale, {

@@ -156,8 +156,8 @@ const connectionSummaryShape = {
   hosts: z.array(z.strictObject(listedAddressShape)),
   fields: z.array(
     z.strictObject({
-      /** What a key is saved under. An older API leaves it out. */
-      field_no: fieldNo.optional(),
+      /** What a key is saved under. */
+      field_no: fieldNo,
       env_name: z.string(),
       /**
        * False: the name is one a tool reads its own settings from, blocked
@@ -170,18 +170,15 @@ const connectionSummaryShape = {
   ),
   /** False: the addresses must be allowed apart before the key goes there. */
   opens_hosts: z.boolean(),
-  /**
-   * The methods the key goes with, null for every one. An older API leaves
-   * out this and the next two.
-   */
-  methods: egressEntryMethodsSchema.optional(),
+  /** The methods the key goes with, null for every one. */
+  methods: egressEntryMethodsSchema,
   /** Regular expressions a request's path must match one of; none: every path. */
-  path_patterns: z.array(z.string()).optional(),
+  path_patterns: z.array(z.string()),
   /**
    * True: no methods were named, so the key also goes with the other requests
    * opened at its `host:port`.
    */
-  follows_allowed: z.boolean().optional(),
+  follows_allowed: z.boolean(),
   /** False: no key is saved yet, so nothing is sent with it. */
   has_key: z.boolean(),
   /**

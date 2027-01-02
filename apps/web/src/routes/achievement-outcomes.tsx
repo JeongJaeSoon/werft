@@ -37,7 +37,6 @@ export function OutcomeCosts({
         client.GET("/v1/usage/outcomes", { params: { query } }),
       ) as Promise<UsageOutcomesResponse>,
     placeholderData: keepPreviousData,
-    retry: false,
   });
   if (hideWhenNone && !outcomes.isError && !outcomes.data?.merged_pr_count)
     return null;

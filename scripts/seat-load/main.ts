@@ -249,7 +249,6 @@ async function makeAgent(slug: string) {
         language: "en",
         model,
         capabilities: { mcp: null },
-        rules: [],
       },
     },
     201,

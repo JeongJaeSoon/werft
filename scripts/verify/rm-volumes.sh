@@ -28,6 +28,7 @@ if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
 
 # shellcheck disable=SC1091
 . "$(dirname "$0")/run.sh" "$1" || exit
+verify_note_no_keep_list
 run=$VERIFY_RUN_DIR
 # shellcheck disable=SC1091
 . "$run/state.env" || exit 1

@@ -108,7 +108,6 @@ export function loginProvidersQuery(client: ApiClient, enabled = true) {
         client.GET("/v1/login-providers"),
       ) as Promise<ListLoginProvidersResponse>,
     enabled,
-    retry: false,
   });
 }
 

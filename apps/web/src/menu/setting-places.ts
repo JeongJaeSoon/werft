@@ -231,7 +231,6 @@ export const OFF_SCREEN: Readonly<
   slack_events_agent_per_minute: "operator",
   slack_events_bot_per_minute: "operator",
   task_proposal_open_sec: "operator",
-  task_proposals_closed_per_pass: "operator",
   github_setup_skipped: "start_step",
 };
 

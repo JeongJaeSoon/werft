@@ -8,11 +8,11 @@ export const agentBudgetAlertSchema = z
     agent_name: z.string(),
     percent: z.literal(AGENT_BUDGET_ALERT_LINE_VALUES).meta({
       description:
-        "Whose work has stopped. At 80 the agent's own, at 100 every call.",
+        "At 80 nothing has stopped: it is told ahead of time. At 100 all the agent's work has.",
     }),
     short: z.literal(true).optional().meta({
       description:
-        "The agent has not reached that share: some of the budget is left, but too little for one call. Absent when it reached it.",
+        "The agent stopped with some of the budget left: it is too little for any call. Absent when the budget is spent.",
     }),
     period_start: z.iso.date(),
     reached_at: timestampSchema.meta({

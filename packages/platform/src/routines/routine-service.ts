@@ -850,10 +850,9 @@ export function createRoutineService(deps: {
   // An ended routine runs no more, whoever saves it; a paused one waits for a
   // person before it waits for a budget.
   const heldReasonIn = async (workspaceId: string, agentId: string) => {
-    const budget = await deps.budgets.get(workspaceId, agentId);
-    const short =
-      agentWorkBudget(budget) === "short" ||
-      (budget?.usage.shortOfPercent ?? null) !== null;
+    const budget = agentWorkBudget(
+      await deps.budgets.get(workspaceId, agentId),
+    );
     return async (
       routine: RoutineRecord,
       from: Pick<RoutineStore, "holdOf"> = store,
@@ -861,8 +860,8 @@ export function createRoutineService(deps: {
       if (routine.state === "ended") return null;
       const hold = await from.holdOf(routine.id);
       if (hold !== null || routine.state !== "on") return hold;
-      if (budget?.limit.costUsd === 0) return "budget_zero";
-      return short ? "budget_refused" : null;
+      if (budget === "none") return "budget_zero";
+      return budget === "stopped" ? "budget_refused" : null;
     };
   };
 

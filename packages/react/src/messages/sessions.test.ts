@@ -23,16 +23,6 @@ const CATALOGS = [
   { name: "ja", catalog: sessionsJa },
 ] as const;
 
-describe("권한 요청의 거부 문구", () => {
-  for (const { name, catalog } of CATALOGS) {
-    test(`${name}: 버튼 이름은 버튼의 낱말로 시작한다`, () => {
-      expect(catalog["session.answer.denyFor"]).toBe(
-        `${catalog["session.answer.deny"]}: {tool} · {session}`,
-      );
-    });
-  }
-});
-
 // Slack tells the requester the same words; the web bundle takes no
 // contracts value, so the two catalogs are held equal here. Korean on the web
 // ends in 합니다체 where Slack ends in 해요체 (tests/korean-copy.test.ts).

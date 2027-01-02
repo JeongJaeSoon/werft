@@ -36,7 +36,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
+describe.serial("Agent SDK 0.3.358 and Claude Code 2.1.358", () => {
   test("loads project instructions and the Claude Code system preset", async () => {
     context = await createProbeContext();
     server = startFakeAnthropicServer(() => textReply("contract passed"));
@@ -961,9 +961,9 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
         judged: [true],
         result: {
           isError: true,
-          text: `Failed to authenticate. API Error: 403 ${message}`,
+          text: `API Error: 403 ${message}`,
         },
-        thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${message}`,
+        thrown: `Claude Code returned an error result: API Error: 403 ${message}`,
       });
     }, 60_000);
 
@@ -974,9 +974,9 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
           judged: [true],
           result: {
             isError: true,
-            text: `Failed to authenticate. API Error: 403 ${stopped}`,
+            text: `API Error: 403 ${stopped}`,
           },
-          thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${stopped}`,
+          thrown: `Claude Code returned an error result: API Error: 403 ${stopped}`,
         },
       );
     }, 60_000);

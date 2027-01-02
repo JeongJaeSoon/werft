@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 // @ts-expect-error plain .mjs in scripts/verify
 import { parseRunState } from "../scripts/verify/run-state.mjs";
 
@@ -417,16 +419,22 @@ esac
   });
 });
 
-describe("verify scripts refuse the 4620 demo stack and werft-fresh", () => {
-  const demoId = "20261031-094644-90075";
+describe("verify scripts refuse what this machine's keep list names", () => {
+  const demoId = "20260101-000000-90";
   const demo = `verify-ap-${demoId}`;
   const otherId = "20261201-000000-1";
-  const refusal = "is the 4620 demo stack or werft-fresh";
+  const refusal = "is on this machine's keep list";
   let dir: string;
+  let keepList: string;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "verify-protected-"));
     await mkdir(join(dir, "bin"));
+    // exec() makes this directory the scripts' home.
+    await mkdir(join(dir, ".config", "werft-verify"), { recursive: true });
+    keepList = join(dir, ".config", "werft-verify", "keep");
+    // The last line has no newline: it counts all the same.
+    await writeFile(keepList, `# kept stacks\n\n  ${demoId}  \nkept-machine`);
     await writeFile(
       join(dir, "bin", "docker"),
       `#!/bin/sh
@@ -497,15 +505,15 @@ echo "$*" >> "${dir}/docker-calls"
       demo,
       demoId,
       join(dir, "no-state", demoId),
-      "werft-fresh",
+      "kept-machine",
       await runNaming(demoId, demo, demo),
       await runNaming("20261201-000000-2", demo, own),
       await runNaming("20261201-000000-3", own, demo),
-      await runNaming("20261201-000000-4", "werft-fresh", "werft-fresh"),
+      await runNaming("20261201-000000-4", "kept-machine", "kept-machine"),
       // Quoting the file's text does not hide what a shell reads from it.
       await runNaming(
         "20261201-000000-5",
-        "verify-ap-20261031-094644-'90075'",
+        "verify-ap-20260101-000000-'90'",
         own,
       ),
     ];
@@ -563,7 +571,7 @@ echo "$*" >> "${dir}/docker-calls"
     for (const [project, installation] of [
       [demo, demo],
       [`verify-ap-${otherId}`, demo],
-      ["werft-fresh", "werft-fresh"],
+      ["kept-machine", "kept-machine"],
     ] as const) {
       const run = await runNaming(otherId, project, installation);
       const { exitCode, stderr, calls } = await exec([
@@ -585,7 +593,7 @@ echo "$*" >> "${dir}/docker-calls"
   });
 
   test("up.sh takes neither name as an argument", async () => {
-    for (const arg of [demo, demoId, "werft-fresh"]) {
+    for (const arg of [demo, demoId, "kept-machine"]) {
       const { exitCode, stderr, calls } = await exec([
         "bash",
         join(scripts, "up.sh"),
@@ -613,7 +621,7 @@ echo "$*" >> "${dir}/docker-calls"
       expect(stderr).toContain(`VERIFY_STATE_VARS cannot set ${name}`);
       expect(calls).toEqual([]);
       expect(await Bun.file(join(dir, "runs")).exists()).toBe(false);
-      expect(await readdir(dir)).toEqual(["bin"]);
+      expect((await readdir(dir)).sort()).toEqual([".config", "bin"]);
     }
   });
 
@@ -632,10 +640,122 @@ echo "$*" >> "${dir}/docker-calls"
     expect((await guard(demoId)).exitCode).toBe(1);
   });
 
+  // Whether the shell scripts and the .mjs helpers each let a run through.
+  const passes = async (id: string) => {
+    const shells = ["bash", ...(Bun.which("zsh") ? ["zsh"] : [])];
+    const commands = [
+      ...shells.map((shell) => [
+        shell,
+        "-c",
+        '. "$1/protected.sh" && ! verify_protected "$2"',
+        shell,
+        scripts,
+        id,
+      ]),
+      [
+        "node",
+        "--input-type=module",
+        "-e",
+        "const [dir, id] = process.argv.slice(1); (await import(dir + '/run-state.mjs')).refuseProtected({ COMPOSE_PROJECT_NAME: id })",
+        scripts,
+        id,
+      ],
+    ];
+    const answers = await Promise.all(
+      commands.map(async (command) => (await exec(command)).exitCode === 0),
+    );
+    // They read one list and must agree.
+    expect(new Set(answers).size).toBe(1);
+    return answers[0];
+  };
+  const folder = () => dirname(keepList);
+
+  test.each([
+    ["no list", () => rm(keepList)],
+    ["no folder", () => rm(folder(), { recursive: true })],
+  ])("with %s nothing is protected", async (_, remove) => {
+    expect(await passes(otherId)).toBe(true);
+    expect(await passes(demoId)).toBe(false);
+    await remove();
+    expect(await passes(demoId)).toBe(true);
+  });
+
+  test.each([
+    [
+      "a folder in the list's place",
+      async () => {
+        await rm(keepList);
+        await mkdir(keepList);
+      },
+    ],
+    [
+      "a list linked to nothing",
+      async () => {
+        await rm(keepList);
+        await symlink(join(dir, "gone"), keepList);
+      },
+    ],
+    [
+      "a folder linked to nothing",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await symlink(join(dir, "gone"), folder());
+      },
+    ],
+    [
+      "a file in the folder's place",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await writeFile(folder(), "");
+      },
+    ],
+  ])("%s protects every run", async (_, breakIt) => {
+    await breakIt();
+    expect(await passes(otherId)).toBe(false);
+  });
+
+  // Root enters and reads anything.
+  test.skipIf(process.getuid?.() === 0)(
+    "a folder that cannot be entered, or a list that cannot be read, protects every run",
+    async () => {
+      for (const path of [keepList, folder(), dirname(folder())]) {
+        await chmod(path, 0o000);
+        try {
+          expect(await passes(otherId)).toBe(false);
+        } finally {
+          await chmod(path, 0o700);
+        }
+      }
+    },
+  );
+
+  test("a list with CRLF line ends names the same stacks", async () => {
+    await writeFile(
+      keepList,
+      `# kept stacks\r\n\r\n${demoId} \r\nkept-machine`,
+    );
+    expect(await passes(demo)).toBe(false);
+    expect(await passes("kept-machine")).toBe(false);
+    expect(await passes(otherId)).toBe(true);
+  });
+
+  test.each(["down.sh", "rm-volumes.sh"])(
+    "%s says when this machine has no keep list",
+    async (script) => {
+      const note = "this machine has no keep list";
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      const command = ["bash", join(scripts, script), run];
+      expect((await exec(command)).stderr).not.toContain(note);
+      await rm(keepList);
+      expect((await exec(command)).stderr).toContain(note);
+    },
+  );
+
   test("run-urls.mjs judges the state a shell reads, whatever its quoting", async () => {
     const run = await runNaming(
       otherId,
-      "verify-ap-20261031-094644-'90075'",
+      "verify-ap-20260101-000000-'90'",
       `verify-ap-${otherId}`,
     );
     const { exitCode, stderr, calls } = await exec([
@@ -663,7 +783,7 @@ echo "$*" >> "${dir}/docker-calls"
         ...args,
       ]);
 
-    for (const name of [demo, "werft-fresh"]) {
+    for (const name of [demo, "kept-machine"]) {
       const { exitCode, stderr, calls } = await compose(
         "-p",
         name,
@@ -707,7 +827,7 @@ echo "$*" >> "${dir}/docker-calls"
       for (const exported of [
         `COMPOSE_PROJECT_NAME=${demo}`,
         `EXECUTION_INSTALLATION_ID=${demo}`,
-        "DOCKER_CONTEXT=werft-fresh",
+        "DOCKER_CONTEXT=kept-machine",
       ]) {
         const { exitCode, stderr, calls } = await exec([
           "bash",
@@ -733,7 +853,7 @@ echo "$*" >> "${dir}/docker-calls"
       const run = await runNaming(otherId, own, own);
       await appendFile(
         join(run, "state.env"),
-        `export ${variable}=werft-fresh\n`,
+        `export ${variable}=kept-machine\n`,
       );
       for (const command of [
         ["bash", join(scripts, "down.sh"), run],
@@ -762,7 +882,7 @@ echo "$*" >> "${dir}/docker-calls"
         ["node", join(scripts, "run-urls.mjs"), run],
       ]) {
         const { exitCode, stderr, calls } = await exec(command, {
-          [variable]: "werft-fresh",
+          [variable]: "kept-machine",
         });
         expect(exitCode).not.toBe(0);
         expect(stderr).toContain(refusal);
@@ -801,7 +921,7 @@ echo "$*" >> "${dir}/docker-calls"
   });
 
   test("browser.mjs stop refuses a protected run whose state file is gone", async () => {
-    for (const name of [demoId, "werft-fresh"]) {
+    for (const name of [demoId, "kept-machine"]) {
       const run = join(dir, "runs", name);
       await mkdir(join(run, "browser", "profile"), { recursive: true });
       const { exitCode, stderr } = await exec([

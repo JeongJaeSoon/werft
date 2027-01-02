@@ -198,6 +198,52 @@ test("a session's place decides what its attempt fetches, but for the repositori
 });
 
 describe("the wired channel lookup", () => {
+  async function lookup(
+    ids: string[],
+    channelInfo: () => Promise<unknown>,
+    bindings: object,
+  ) {
+    const workspaceId = crypto.randomUUID();
+    const allow = async () => ({ outcome: "allow" });
+    // Only what the lookup reaches; the rest of the stage is never touched.
+    const stage = wireSlackServices({
+      access: {
+        authorization: { authorize: allow, decide: allow },
+        channelMembers: { isMember: async () => false },
+      },
+      appStore: {
+        findForAgent: async () => ({
+          id: crypto.randomUUID(),
+          workspaceId,
+          appId: "A0NOTES",
+          state: "created",
+        }),
+      },
+      secrets: () => ({ get: async () => "a bot's" }),
+      config: { tokens: {}, api: {} },
+      welcome: { finalize: async () => {} },
+      inbox: {},
+      botApi: { channelInfo },
+      bindings,
+    } as unknown as SlackServicesStageDeps);
+    const caller = callerFor(
+      {
+        kind: "user",
+        id: crypto.randomUUID(),
+        workspace_id: workspaceId,
+        role: "owner",
+        scopes: [],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+    return (
+      await stage.channels.lookupSlackChannels(caller, crypto.randomUUID(), {
+        ids,
+      })
+    ).items;
+  }
+
   test.each([
     // A public channel Slack does not find was deleted.
     ["gone", true],
@@ -208,63 +254,47 @@ describe("the wired channel lookup", () => {
   ] as const)(
     "a channel Slack does not find, whose binding is then %s: said to be deleted, %p",
     async (binding, deleted) => {
-      const workspaceId = crypto.randomUUID();
-      const agentId = crypto.randomUUID();
       const installationId = crypto.randomUUID();
       const asked: unknown[][] = [];
-      const allow = async () => ({ outcome: "allow" });
-      // Only what the lookup reaches; the rest of the stage is never touched.
-      const stage = wireSlackServices({
-        access: { authorization: { authorize: allow, decide: allow } },
-        appStore: {
-          findForAgent: async () => ({
-            id: crypto.randomUUID(),
-            workspaceId,
-            appId: "A0NOTES",
-            state: "created",
-          }),
+      const items = await lookup(
+        ["C0ONE"],
+        async () => {
+          throw new SlackApiError(
+            "conversations.info",
+            "channel_not_found",
+            true,
+          );
         },
-        secrets: () => ({ get: async () => "a bot's" }),
-        config: { tokens: {}, api: {} },
-        welcome: { finalize: async () => {} },
-        inbox: {},
-        botApi: {
-          channelInfo: async () => {
-            throw new SlackApiError(
-              "conversations.info",
-              "channel_not_found",
-              true,
-            );
-          },
-        },
-        bindings: {
+        {
           list: async () => [{ channelId: "C0ONE", installationId }],
           channelNotFound: async (...about: unknown[]) => {
             asked.push(about);
             return binding;
           },
         },
-      } as unknown as SlackServicesStageDeps);
-      const caller = callerFor(
-        {
-          kind: "user",
-          id: crypto.randomUUID(),
-          workspace_id: workspaceId,
-          role: "owner",
-          scopes: [],
-        },
-        { kind: "web" },
-        crypto.randomUUID(),
-      );
-      const { items } = await stage.channels.lookupSlackChannels(
-        caller,
-        agentId,
-        { ids: ["C0ONE"] },
       );
       expect(items.map((item) => item.deleted)).toEqual([deleted]);
       expect(asked).toEqual([[installationId, "C0ONE", expect.any(Number)]]);
     },
   );
+
+  test("of the archived channels whose names are withheld, the home binding's is said to be archived", async () => {
+    const items = await lookup(
+      ["C0HOME", "C0OTHER"],
+      async () => ({ name: "closed", is_private: true, is_archived: true }),
+      {
+        list: async () => [
+          { channelId: "C0OTHER", home: false },
+          { channelId: "C0HOME", home: true },
+        ],
+      },
+    );
+    const withheld = { name: "unknown", state: "unknown" } as const;
+    expect(items).toEqual([
+      { id: "C0HOME", ...withheld, archived: true },
+      { id: "C0OTHER", ...withheld },
+    ]);
+  });
 });
 
 describe("the wired events service", () => {

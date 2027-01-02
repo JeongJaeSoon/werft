@@ -629,7 +629,6 @@ export function createPostgresAgentStore(
         const defaults = await installDefaultsForNewAgent(tx, {
           workspaceId: input.workspaceId,
           agentId,
-          createdBy: input.createdBy,
         });
         await writeReceipt(tx, input.principal, {
           operation: "create_agent",
@@ -640,7 +639,6 @@ export function createPostgresAgentStore(
             monthly_budget_usd: budgetUsd,
             packages_enabled: packagesEnabled,
             memory_access: input.memoryAccess ?? "read_write",
-            default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },
         });

@@ -45,6 +45,8 @@ const catalogRow = (fields: Record<string, unknown>) => ({
   installed: true,
   updated_at: "2026-11-01T00:00:00.000Z",
   agent_count: 1,
+  agents: [],
+  last_used_at: null,
   pins: { author: AUTHOR_CONNECTION, reviewer: null },
   ...fields,
 });
@@ -183,14 +185,6 @@ describe("GitHub 연결 › 저장소", () => {
     // The line a phone shows instead of the hidden cells.
     expect(idle?.querySelector("[data-slot=table-summary]")?.textContent).toBe(
       "없음·마지막 사용 없음",
-    );
-  });
-
-  test("옛 서버가 보내지 않은 값은 없음이라고 하지 않는다", async () => {
-    renderAt(PATH, withCatalog([catalogRow({})]));
-    const [, row] = within(await usedTable()).getAllByRole("row");
-    expect(Array.from(row?.children ?? [], (cell) => cell.textContent)).toEqual(
-      ["acme/api", "", ""],
     );
   });
 

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  agentGitHubSettingsSchema,
   GITHUB_CEILING_DEFAULT,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   GITHUB_POLICY_CLOSED,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import type { PushTargets } from "@werft-ai/platform";
 import {
@@ -810,7 +810,7 @@ integration("the readers of an agent's GitHub settings", () => {
         revision: 3,
         settings: {
           repositories: ["sample-app", "docs"],
-          features: REVIEW_ON,
+          features: storedGitHubFeatures(REVIEW_ON),
           actions_allow: [],
         },
         // A row from before the column (null) starts the snapshot at allow.
@@ -870,7 +870,10 @@ integration("the readers of an agent's GitHub settings", () => {
       const closed = {
         enabled: false,
         revision: 0,
-        settings: GITHUB_POLICY_CLOSED,
+        settings: {
+          ...GITHUB_POLICY_CLOSED,
+          features: storedGitHubFeatures(GITHUB_POLICY_CLOSED.features),
+        },
       };
       const none = await fixture({ source: "agent" });
       expect(
@@ -1053,11 +1056,8 @@ integration("the readers of an agent's GitHub settings", () => {
       const taken = await db.transaction((tx) =>
         captureGitHubPolicyStart(tx, releaseId),
       );
-      expect(taken.settings.features).toEqual(KNOWN);
-      // The build before reads settings with the strict schema.
-      expect(agentGitHubSettingsSchema.safeParse(taken.settings).success).toBe(
-        true,
-      );
+      // v0.10.0 refuses a start without the retired switch.
+      expect(taken.settings.features).toEqual(storedGitHubFeatures(KNOWN));
       const { rows } = await pool.query<{ features: unknown }>(
         "SELECT features FROM agent_github_settings WHERE agent_id = $1",
         [agentId],
@@ -1083,7 +1083,7 @@ integration("the readers of an agent's GitHub settings", () => {
       const taken = await db.transaction((tx) =>
         captureGitHubPolicyStart(tx, releaseId),
       );
-      expect(taken.settings.features).toEqual(ON);
+      expect(taken.settings.features).toEqual(storedGitHubFeatures(ON));
 
       const earlier = await fixture({ source: "agent" });
       await settingsRow(earlier.workspaceId, earlier.agentId, {
@@ -1184,7 +1184,9 @@ integration("the readers of an agent's GitHub settings", () => {
         "SELECT ceiling FROM github_workspace_settings WHERE workspace_id = $1",
         [workspaceId],
       );
-      expect(rows[0]?.ceiling).toEqual(GITHUB_CEILING_DEFAULT);
+      expect(rows[0]?.ceiling).toEqual(
+        storedGitHubFeatures(GITHUB_CEILING_DEFAULT),
+      );
       const revision = await revisionOf(workspaceId);
       expect(await ensureInstalledRepositoryCeiling(db, workspaceId)).toEqual({
         changed: false,

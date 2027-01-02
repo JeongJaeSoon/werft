@@ -54,12 +54,10 @@ export function withoutReceiptBudget(receipt: ReceiptRead): ReceiptRead {
   };
 }
 
-// What a refusal says of an agent's budget: the cost, what was left, and of
-// which share of it.
+// What a refusal says of an agent's budget: the cost, and what was left.
 const EVENT_AMOUNTS: readonly string[] = [
   "reserve_cost_usd",
   "budget_left_usd",
-  "budget_line_percent",
 ];
 
 /** The payload of an event that says any of it, else null. */

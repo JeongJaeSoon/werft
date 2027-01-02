@@ -91,8 +91,7 @@ export const installationLimitsResponseSchema = z
     limits: z
       .object({
         execution_slot_limit: countSchema,
-        // Absent from an older server.
-        execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES).optional(),
+        execution_seats_basis: z.enum(EXECUTION_SEATS_BASIS_VALUES),
         storage_limit_bytes: countSchema,
         max_turn_seconds: countSchema,
         session_cost_limit_usd: costUsdSchema,
@@ -438,13 +437,12 @@ const usageToolFiguresShape = {
  * server older than `figures` sends none and names only tools it lists.
  * `per_day` sums every tool called, listed or not, per UTC date the period
  * touches, zeros included; it is left out when the period spans more than
- * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
+ * USAGE_PERIOD_MAX_DAYS days.
  * `per_hour` sums the same calls per UTC hour, for a period of a day at most.
  */
 export const usageToolsResponseSchema = z
   .object({
-    // Absent from a server older than the field.
-    refreshed_at: timestampSchema.optional(),
+    refreshed_at: timestampSchema,
     tools: z
       .array(
         z
@@ -712,8 +710,7 @@ export const usageAchievementsResponseSchema = z
     judge_calls: countSchema,
     judge_cost_usd: costUsdSchema,
     // Judge calls whose usage never came back, counted from an estimate.
-    // Absent from an older server.
-    judge_estimated_call_count: countSchema.optional(),
+    judge_estimated_call_count: countSchema,
     cost_per_achievement_usd: costUsdSchema.nullable(),
     // The sessions' calls `cost_usd` holds no part of.
     unknown_price: unknownPriceFiguresSchema.optional(),
@@ -935,6 +932,26 @@ export const usageConversationCostSchema = z
         agent_usd: costUsdSchema,
       })
       .strict(),
+    // The calls no price is known for, in all and split as the cost is: an
+    // amount of 0 with such calls is unknown, not free. Optional for readers
+    // of an API from before it.
+    unknown_price_calls: z
+      .object({
+        call_count: countSchema,
+        by_class: z
+          .object({
+            judgment: countSchema,
+            turn: countSchema,
+            summary: countSchema,
+            other: countSchema,
+          })
+          .strict(),
+        by_requester: z
+          .object({ person: countSchema, agent: countSchema })
+          .strict(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

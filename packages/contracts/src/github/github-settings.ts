@@ -8,8 +8,7 @@ import { githubRefMatches } from "./github-rules.ts";
 
 /**
  * `author` clones, pushes and opens pull requests; `reviewer` only reviews,
- * since GitHub refuses an approval from the pull request's own author. The
- * `/github-app` routes are the author's.
+ * since GitHub refuses an approval from the pull request's own author.
  */
 export const GITHUB_APP_ROLE_VALUES = ["author", "reviewer"] as const;
 export const githubAppRoleSchema = z.enum(GITHUB_APP_ROLE_VALUES);
@@ -26,7 +25,6 @@ const githubFeatureFields = {
   workflows: z.boolean(),
   actions: z.boolean(),
   checks: z.boolean(),
-  issues: z.boolean(),
   review: z.boolean(),
 };
 
@@ -40,6 +38,15 @@ export const githubFeaturesSchema = z.object(githubFeatureFields).strict();
  * refused.
  */
 export const storedGitHubFeaturesSchema = z.object(githubFeatureFields);
+
+/**
+ * Switches as a row, a pin or a start snapshot stores them: with the retired
+ * `issues`, which nothing ever read for work, off. An image before its removal
+ * refuses a stored set without the key (v0.10.0 does).
+ */
+export const storedGitHubFeatures = <Features extends object>(
+  features: Features,
+): Features & { issues: false } => ({ ...features, issues: false });
 
 /**
  * The agent's own switches, as a save sends them and a read answers them: a
@@ -86,11 +93,18 @@ export const githubCeilingInputSchema = z
   .strict();
 export type GitHubCeilingInput = z.infer<typeof githubCeilingInputSchema>;
 
+/**
+ * A ceiling as a row or a settings file written earlier holds it: the retired
+ * `issues` is left out, any other unknown key still refused.
+ */
+export const storedGitHubCeilingSchema = githubCeilingSchema
+  .extend({ issues: z.boolean().optional() })
+  .transform(({ issues: _retired, ...ceiling }): GitHubCeiling => ceiling);
+
 export const GITHUB_FEATURES_NONE: GitHubFeatures = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: false,
 };
 
@@ -329,7 +343,6 @@ export function githubEffectiveFeatures(
     workflows: features.workflows && ceiling.workflows,
     actions: features.actions && ceiling.actions,
     checks: features.checks && ceiling.checks,
-    issues: features.issues && ceiling.issues,
     review: features.review && ceiling.review,
   };
 }
@@ -531,7 +544,6 @@ export const githubSettingsResponseSchema = z.object({
     workflows: z.number().int().nonnegative(),
     actions: z.number().int().nonnegative(),
     checks: z.number().int().nonnegative(),
-    issues: z.number().int().nonnegative(),
     review: z.number().int().nonnegative(),
   }),
   oauth: githubOAuthSchema,

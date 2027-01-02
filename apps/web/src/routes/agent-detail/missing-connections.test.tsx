@@ -47,7 +47,6 @@ function githubTab(
         workflows: open,
         actions: open,
         checks: open,
-        issues: open,
         review: open,
         merge: open,
       },

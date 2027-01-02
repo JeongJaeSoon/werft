@@ -1,4 +1,4 @@
-/** Issue codes of the removed `forbidden` list; the console words the first. */
+/** Issue codes of the removed `forbidden` list, for a caller of the API. */
 export const CARD_FORBIDDEN_MCP_ISSUE = "card_forbidden_mcp";
 export const CARD_FORBIDDEN_SHAPE_ISSUE = "card_forbidden_shape";
 export const CARD_FORBIDDEN_REMOVED_MESSAGE =

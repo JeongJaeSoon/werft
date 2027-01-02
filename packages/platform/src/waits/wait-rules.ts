@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type {
   ConversationTurnEndReason,
   InboundKind,
-  InboundState,
   WaitEndReason,
   WaitHeldReason,
   WaitState,
@@ -226,7 +225,7 @@ export type WaitVerdict =
 
 /**
  * What to do with a waiting wait whose thing happened, judged in this order:
- * its end date, its place, the agent's budget for its own work, what else
+ * its end date, its place, the agent's budget, what else
  * would refuse the turn (`refusedBy`), then the same failure three times
  * (`failureShapes` already holds the one just seen) or `turnsFailed` woken
  * turns that did nothing. Only `wake` queues a turn.
@@ -235,7 +234,7 @@ export function wakeVerdict(facts: {
   now: Date;
   expiresAt: Date;
   place: WaitPlaceStands;
-  budgetTakesAgentWork: boolean;
+  budgetTakesWork: boolean;
   refusedBy: WaitRefusal | null;
   failureShapes: readonly string[];
   turnsFailed: number;
@@ -250,7 +249,7 @@ export function wakeVerdict(facts: {
   if (facts.place === "work_stopped") {
     return { outcome: "hold", reason: "work_stopped" };
   }
-  if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
+  if (!facts.budgetTakesWork) return { outcome: "hold", reason: "budget" };
   if (facts.refusedBy !== null) {
     return { outcome: "hold", reason: facts.refusedBy };
   }
@@ -309,13 +308,13 @@ export function budgetHeldNextCheckAt(input: {
 /**
  * A wait held for the budget, looked at again: past its end date it ends
  * however open the budget is, and queues no turn; with the budget still
- * closed to the agent's own work it stays held and tells no one again;
+ * used up it stays held and tells no one again;
  * otherwise it goes back to waiting and is judged as any waiting wait.
  */
 export function budgetHeldVerdict(facts: {
   now: Date;
   expiresAt: Date;
-  budgetTakesAgentWork: boolean;
+  budgetTakesWork: boolean;
 }):
   | { outcome: "end"; reason: "expired" }
   | { outcome: "stay_held" }
@@ -323,49 +322,9 @@ export function budgetHeldVerdict(facts: {
   if (waitExpired(facts.now, facts.expiresAt)) {
     return { outcome: "end", reason: "expired" };
   }
-  return facts.budgetTakesAgentWork
+  return facts.budgetTakesWork
     ? { outcome: "resume" }
     : { outcome: "stay_held" };
-}
-
-/** What a wait tells the thread it was armed in. */
-export const WAIT_NOTICE_VALUES = [
-  "armed",
-  // A woken turn's answer partway through, such as each fix of a failed check.
-  "woke",
-  // Back to waiting after the budget opened again.
-  "resumed",
-  "held",
-  "ended",
-] as const;
-export type WaitNotice = (typeof WAIT_NOTICE_VALUES)[number];
-
-/**
- * Whether a notice mentions the person who asked: only when the wait ends
- * or stops. What happens on the way is in the thread, unmentioned.
- */
-export function mentionsAskedBy(notice: WaitNotice): boolean {
-  return notice === "held" || notice === "ended";
-}
-
-/**
- * The moves an inbound event's state may make. Only `received` moves; an
- * event that reached its end stays there, and nothing sends it again.
- */
-export const INBOUND_TRANSITIONS: Readonly<
-  Record<InboundState, readonly InboundState[]>
-> = {
-  received: ["delivered", "dropped", "failed"],
-  delivered: [],
-  dropped: [],
-  failed: [],
-};
-
-export function inboundMoveAllowed(
-  from: InboundState,
-  to: InboundState,
-): boolean {
-  return INBOUND_TRANSITIONS[from].includes(to);
 }
 
 /** What was seen, with what tells one of its kind from another. */

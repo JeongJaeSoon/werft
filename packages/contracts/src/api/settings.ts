@@ -428,15 +428,6 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_call",
   },
   /**
-   * How many expired proposals one reconciler pass closes, one after
-   * another; the rest wait for the next pass.
-   */
-  task_proposals_closed_per_pass: {
-    schema: settingSchema("task_proposals_closed_per_pass"),
-    default: 50,
-    applies: "next_run",
-  },
-  /**
    * Where a package registry's redirect, or a repository's LFS object, may be
    * fetched from: the egress proxy follows one only to a host:port here, with
    * nothing the grant added. Sent on those grants to a proxy that reads it;

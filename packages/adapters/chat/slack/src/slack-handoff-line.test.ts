@@ -521,16 +521,16 @@ describe("a press of [View the exchange]", () => {
           },
         },
         slack: {
-          openView: async (_token, { view }) => {
-            views.push(JSON.stringify(view));
-            return { viewId: "V1" };
-          },
           updateView: async (_token, { view }) => {
             views.push(JSON.stringify(view));
           },
-        } as Parameters<typeof createHandoffPress>[1]["slack"],
+        },
         connectUrl: "https://werft.example/connect",
-        channelLeftFor: async () => left,
+        openWindow: async (_agentId, _app, _at, { view }) => {
+          if (left) return "refused:channel_left";
+          views.push(JSON.stringify(view));
+          return { viewId: "V1", botToken: crypto.randomUUID() };
+        },
       },
     );
     return {

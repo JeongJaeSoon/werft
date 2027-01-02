@@ -13,4 +13,7 @@ export const sessionRestoreColumns = {
   restoreRetryAt: timestamp("restore_retry_at", { withTimezone: true }),
   restoreFailureReason: text("restore_failure_reason"),
   restoreSuccessCount: integer("restore_success_count").notNull().default(0),
+  // Since when every worker that asked for the session was one that cannot
+  // carry what it holds. Null once one takes it.
+  workerWaitSince: timestamp("worker_wait_since", { withTimezone: true }),
 };

@@ -128,7 +128,6 @@ integration("achievement rules on PostgreSQL", () => {
       type_id: typeId,
       definition: DEFINITION,
       judge: "luna",
-      agent_ids: null,
       ...extra,
     };
   }
@@ -210,7 +209,6 @@ integration("achievement rules on PostgreSQL", () => {
     expect(created.rule).toMatchObject({
       version: 1,
       superseded_by: null,
-      agent_ids: null,
     });
     const editReceipt = randomUUID();
     const edited = await store().createRuleVersion({

@@ -42,7 +42,6 @@ const GITHUB = {
     workflows: false,
     actions: true,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [{ workflow: "ci.yml" }],
@@ -358,7 +357,6 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
           workflows: false,
           actions: true,
           checks: false,
-          issues: false,
           review: false,
         }),
       ],
@@ -450,7 +448,6 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       workflows: 1,
       actions: 0,
       checks: 1,
-      issues: 0,
       review: 0,
     });
     expect(await store.appPermissions(workspaceId)).toEqual({

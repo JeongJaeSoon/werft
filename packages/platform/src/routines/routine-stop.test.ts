@@ -16,7 +16,7 @@ function streakOf(results: readonly RoutineRunResult[], from = 0) {
 }
 
 describe("countsTowardStop", () => {
-  test("a server that was down, a Slack that could not say who is in the channel, an agent with no budget, a provider that refuses the connection, instructions that wait to be saved and a look-around run with nothing changed are not counted; every other reason is", () => {
+  test("a server that was down, a Slack that could not say who is in the channel, an agent whose budget is used up or never set, a provider that refuses the connection, instructions that wait to be saved and a look-around run with nothing changed are not counted; every other reason is", () => {
     const table: Record<RoutineRunReason, boolean> = {
       previous_run_open: true,
       failed: true,
@@ -25,7 +25,7 @@ describe("countsTowardStop", () => {
       no_agent_admin: true,
       place_unreachable: true,
       thread_work_stopped: true,
-      budget_refused: true,
+      budget_refused: false,
       budget_zero: false,
       provider_refused: false,
       membership_unconfirmed: false,
@@ -103,7 +103,7 @@ describe("nextFailStreak", () => {
       streak: 3,
       stop: false,
     });
-    expect(nextFailStreak(3, "budget_refused")).toEqual({
+    expect(nextFailStreak(3, "thread_work_stopped")).toEqual({
       streak: 4,
       stop: true,
     });
@@ -119,6 +119,12 @@ describe("nextFailStreak", () => {
   });
 
   test("the streak is the counted results since the last success", () => {
+    const notCounted: readonly (RoutineRunResult | undefined)[] = [
+      "succeeded",
+      "server_down",
+      "membership_unconfirmed",
+      "budget_refused",
+    ];
     const resultArb = fc.constantFrom<RoutineRunResult>(
       "succeeded",
       "previous_run_open",
@@ -136,20 +142,11 @@ describe("nextFailStreak", () => {
         const lastSuccess = results.lastIndexOf("succeeded");
         const counted = results
           .slice(lastSuccess + 1)
-          .filter(
-            (r) =>
-              r !== "succeeded" &&
-              r !== "server_down" &&
-              r !== "membership_unconfirmed",
-          ).length;
+          .filter((r) => !notCounted.includes(r)).length;
         const last = results.at(-1);
         const state = streakOf(results);
         expect(state.streak).toBe(counted);
-        expect(state.stop).toBe(
-          counted >= 3 &&
-            last !== "server_down" &&
-            last !== "membership_unconfirmed",
-        );
+        expect(state.stop).toBe(counted >= 3 && !notCounted.includes(last));
       }),
     );
   });

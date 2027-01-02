@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 
-import { githubCeilingSchema } from "../github/github-settings.ts";
+import {
+  githubCeilingSchema,
+  storedGitHubFeatures,
+} from "../github/github-settings.ts";
 import {
   type EffectiveGitHubPolicy,
   effectiveGitHubPolicy,
@@ -28,7 +31,6 @@ const PIN: AgentGitHub = {
     workflows: false,
     actions: true,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [],
@@ -83,14 +85,12 @@ const ALL_ON = {
   workflows: true,
   actions: true,
   checks: true,
-  issues: true,
   review: true,
 };
 const ALL_OFF = {
   workflows: false,
   actions: false,
   checks: false,
-  issues: false,
   review: false,
 };
 
@@ -224,7 +224,7 @@ describe("a release session and a row a person saved", () => {
     const read = effectiveGitHubPolicy({
       source: "release",
       releasePin: pin,
-      agentRow: { ...human, features: { ...ALL_ON, issues: false } },
+      agentRow: { ...human, features: ALL_ON },
     });
     expect(read).toEqual(
       policy({
@@ -232,7 +232,7 @@ describe("a release session and a row a person saved", () => {
         settings: {
           repositories: ["app"],
           // The pin runs nothing directly, whatever the row says.
-          features: { ...ALL_ON, issues: false, review: false, actions: false },
+          features: { ...ALL_ON, review: false, actions: false },
           actions_allow: [{ workflow: "ci.yml" }],
         },
         agentSettingsRevision: 4,
@@ -1069,9 +1069,9 @@ describe("an agent's merge switch (94S-2492)", () => {
   });
 
   // Rollback: #2373 reads `features` without the keys
-  // it does not know and checks `merge` as an optional boolean; the build
-  // before it reads the five known keys strictly.
-  test("the switches this build stores pass the #2373 switch schema, and the strict one before it only without the key (both shapes copied here)", () => {
+  // it does not know and checks `merge` as an optional boolean. v0.10.0 still
+  // reads them so, and refuses a set without the retired `issues`.
+  test("the switches this build stores pass the #2373 switch schema (copied here) only with the retired switch put back", () => {
     const five = {
       workflows: z.boolean(),
       actions: z.boolean(),
@@ -1080,7 +1080,6 @@ describe("an agent's merge switch (94S-2492)", () => {
       review: z.boolean(),
     };
     const at2373 = z.object({ ...five, merge: z.boolean().optional() });
-    const before2373 = z.object(five).strict();
     const written = (features: object) => {
       // A start snapshot, a first save and a GET response all carry this.
       const read = newSessionGitHubPolicy({ ...person, features }, null);
@@ -1097,10 +1096,13 @@ describe("an agent's merge switch (94S-2492)", () => {
         features: written(ON),
       }).success,
     ).toBe(true);
-    expect(at2373.safeParse(written(ON)).success).toBe(true);
-    expect(before2373.safeParse(written(ON)).success).toBe(false);
+    expect(at2373.safeParse(written(ON)).success).toBe(false);
+    expect(at2373.safeParse(storedGitHubFeatures(written(ON)))).toEqual({
+      success: true,
+      data: { ...ON, issues: false },
+    });
+    expect(written(storedGitHubFeatures(ON))).toEqual(ON);
     // A row nobody gave the key is written back without it.
     expect(Object.keys(written(KNOWN))).not.toContain("merge");
-    expect(before2373.safeParse(written(KNOWN)).success).toBe(true);
   });
 });

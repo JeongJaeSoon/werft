@@ -7,6 +7,7 @@ import {
   type GitHubAppUsage,
   githubAppPermissionsSchema,
   githubAppWarnings,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import {
   type GitHubAppCredential,
@@ -123,7 +124,7 @@ async function chooseUserLink(
     .insert(githubWorkspaceSettings)
     .values({
       workspaceId,
-      ceiling: GITHUB_CEILING_DEFAULT,
+      ceiling: storedGitHubFeatures(GITHUB_CEILING_DEFAULT),
       revision: 0,
       userLinkConnectionId: connectionId,
       updatedBy,
@@ -155,7 +156,7 @@ export async function writeOAuthSecret(
     .insert(githubWorkspaceSettings)
     .values({
       workspaceId: row.workspaceId,
-      ceiling: GITHUB_CEILING_DEFAULT,
+      ceiling: storedGitHubFeatures(GITHUB_CEILING_DEFAULT),
       oauthClientSecretSet: true,
       revision: 0,
       updatedBy,

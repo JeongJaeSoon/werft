@@ -557,7 +557,7 @@ case "$app" in
     # workspace mount point.
     version="$(docker run --rm "$image" claude --version)"
     echo "claude --version: $version"
-    grep -q '^2\.1\.334 ' <<<"$version" || { echo "expected 2.1.334"; exit 1; }
+    grep -q '^2\.1\.358 ' <<<"$version" || { echo "expected 2.1.358"; exit 1; }
     # No other engine's package is in the image.
     docker run --rm "$image" test ! -e node_modules/@openai
     # The engine's machine policy is the repository's file, and the session's

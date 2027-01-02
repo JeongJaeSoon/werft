@@ -297,7 +297,6 @@ export async function e2eStack({
         language: "en",
         model,
         capabilities: { mcp: null },
-        rules: [],
       },
     });
   };

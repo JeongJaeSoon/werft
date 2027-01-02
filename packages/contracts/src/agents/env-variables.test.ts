@@ -122,9 +122,10 @@ describe("a card's env declaration", () => {
     const parsed = agentCardSchema.parse({ ...card, language: "ko" });
     expect("env" in parsed.capabilities).toBe(false);
     // This card's hash on origin/main 7868c9e78, before `env` existed. Cards
-    // then still carried `forbidden: []`, removed since.
+    // then still carried `forbidden: []` and `rules: []`, removed since.
     const thenShaped = {
       ...parsed,
+      rules: [],
       capabilities: { ...parsed.capabilities, forbidden: [] },
     } as AgentCard;
     expect(cardHash(thenShaped)).toBe(

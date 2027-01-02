@@ -4,7 +4,6 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigValues,
-  installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -20,7 +19,6 @@ import {
   createInstallationConfigSource,
   INSTALLATION_CONFIG_TIMING,
   installationConfigOf,
-  removedSettingsIn,
 } from "./installation-config.ts";
 import {
   migrateStep,
@@ -60,32 +58,6 @@ function memoryStore(initial: Record<string, unknown> = {}) {
     },
   };
 }
-
-describe("removedSettingsIn", () => {
-  const REMOVED = INSTALLATION_CONFIG_KEYS.flatMap(
-    installationConfigRemovedEnvOf,
-  );
-
-  test("every old variable set is named as ignored in one line, whatever it holds, and its value is not", () => {
-    for (const raw of ["0", "metadata", "-1", "objects.example.com:443"]) {
-      const env = Object.fromEntries(REMOVED.map((name) => [name, raw]));
-      expect(removedSettingsIn({ ...env, QUEUED_INPUT_LIMIT: "5" })).toEqual([
-        `Ignored removed settings: ${REMOVED.join(", ")}`,
-      ]);
-    }
-  });
-
-  test("one unset or blank, as Compose hands an unset one on, is not named", () => {
-    expect(removedSettingsIn({})).toEqual([]);
-    for (const raw of ["", " ", "\t"]) {
-      expect(
-        removedSettingsIn(
-          Object.fromEntries(REMOVED.map((name) => [name, raw])),
-        ),
-      ).toEqual([]);
-    }
-  });
-});
 
 function sourceOver(
   memory: ReturnType<typeof memoryStore>,
@@ -633,8 +605,8 @@ describe("migrateStep", () => {
       const db = drizzle(client, {
         schema: tables,
       }) as unknown as schema.Database;
-      expect(await migrateStep(db, {}, true)).toEqual([]);
-      await expect(migrateStep(db, {}, false)).rejects.toThrow();
+      expect(await migrateStep(db, true)).toEqual([]);
+      await expect(migrateStep(db, false)).rejects.toThrow();
     } finally {
       await client.close();
     }
@@ -646,14 +618,11 @@ describe("migrateStep", () => {
       const db = drizzle(client, {
         schema: tables,
       }) as unknown as schema.Database;
-      // An old variable still set gets its key no row.
-      expect(
-        await migrateStep(db, { WORKSPACE_ENFORCE: "fail" }, false),
-      ).toEqual(["Ignored removed settings: WORKSPACE_ENFORCE"]);
+      expect(await migrateStep(db, false)).toEqual([]);
       const rows = await db.select().from(schema.installationConfig);
       expect(rows.map(({ key }) => key)).toEqual(["model_rates_carried"]);
       await db.insert(schema.providerConnections).values(litellm);
-      expect(await migrateStep(db, {}, true)).toEqual([]);
+      expect(await migrateStep(db, true)).toEqual([]);
     } finally {
       await client.close();
     }
@@ -675,7 +644,7 @@ describe("migrateStep", () => {
         await store.importValue(key, value);
       }
       const kept = await client.query("SELECT * FROM installation_config");
-      expect(await migrateStep(db, {}, true)).toEqual([
+      expect(await migrateStep(db, true)).toEqual([
         "trace_ingest_request_bytes is no longer a setting: an unreadable value becomes 4194304",
         "workspace_gc_min_age_sec is no longer a setting: 86400 becomes 3600",
         'session_archive_after_days is no longer a setting: 90 becomes {"session_archiving":{"mode":"count","after_days":90}}',
@@ -683,7 +652,7 @@ describe("migrateStep", () => {
       const unchanged = await client.query("SELECT * FROM installation_config");
       expect(unchanged.rows).toEqual(kept.rows);
 
-      expect(await migrateStep(db, {}, false)).toEqual([]);
+      expect(await migrateStep(db, false)).toEqual([]);
       const source = installationConfigOf(db, { warn: () => {} });
       expect(await source.get("session_archiving")).toEqual({
         mode: "count",
@@ -703,7 +672,7 @@ describe("migrateStep", () => {
       }) as unknown as schema.Database;
       await db.insert(schema.providerConnections).values(litellm);
       for (const beforeMigrate of [true, false]) {
-        await expect(migrateStep(db, {}, beforeMigrate)).rejects.toThrow(
+        await expect(migrateStep(db, beforeMigrate)).rejects.toThrow(
           /^Upgrade to v0\.6\.15 first: /,
         );
       }

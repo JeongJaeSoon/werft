@@ -4,7 +4,6 @@ import {
   type InstallationConfigEntries,
   type InstallationConfigKey,
   type InstallationConfigValues,
-  installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import {
   createPostgresInstallationConfigStore,
@@ -33,22 +32,6 @@ export const INSTALLATION_CONFIG_TIMING = {
   retryMs: 30_000,
   maxStaleMs: 60_000,
 };
-
-/**
- * Migrate's word on the old env variables still set: no role reads one, and
- * none is carried in. A blank one was set by nobody: Compose passes `${X:-}`
- * through. The warning never carries a value.
- */
-export function removedSettingsIn(
-  env: Record<string, string | undefined>,
-): string[] {
-  const ignored = INSTALLATION_CONFIG_KEYS.flatMap(
-    installationConfigRemovedEnvOf,
-  ).filter((name) => env[name]?.trim());
-  return ignored.length > 0
-    ? [`Ignored removed settings: ${ignored.join(", ")}`]
-    : [];
-}
 
 /** One read of every key; a decision takes all it needs from one. */
 export type InstallationConfigRead = {

@@ -159,14 +159,18 @@ test("no product code takes every column of a table that has retired ones", asyn
     if (/\.test\.tsx?$|\/testing\//.test(path)) continue;
     const text = await Bun.file(join(root, path)).text();
     if (!mentioned.test(text)) continue;
+    // Elsewhere the name is a variable's own, not the table's.
+    if (!path.startsWith("packages/db/") && !text.includes("@werft-ai/db"))
+      continue;
     read++;
     found.push(...wholeTableReads(path, text));
   }
   expect(read).toBeGreaterThan(20);
-  // The two sets reads select, and the names of the columns a decision has.
+  // The sets reads select, and the names of the columns a decision has.
   expect(found.sort()).toEqual([
     "packages/db/src/access-control/authz-decisions.ts: getTableColumns(authzDecisions)",
     "packages/db/src/access-control/live-columns.ts: getTableColumns(memberTeams)",
+    "packages/db/src/extensions/api-connections/live-columns.ts: getTableColumns(apiConnections)",
     "packages/db/src/github/live-columns.ts: getTableColumns(agentGitHubSettings)",
   ]);
 }, 60_000);

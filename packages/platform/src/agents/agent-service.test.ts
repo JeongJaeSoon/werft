@@ -6,6 +6,7 @@ import {
   type AgentRelease,
   RETIRED_CATALOG_MCP_MESSAGE,
   storedAgentCardSchema,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { SessionServiceError } from "../access-control/index.ts";
@@ -112,6 +113,7 @@ const detail: Omit<AgentDetail, "effective_behavior"> = {
     packages_enabled: false,
     security_level: "standard" as const,
     docker_policy: "repository" as const,
+    agent_account_public_channels: false,
     dm_enabled: true,
     without_manager: false,
     without_manager_since: null,
@@ -145,6 +147,7 @@ function memoryStore(
       draft: 0,
       inactive: 0,
       without_manager: 0,
+      slack_installed: 0,
     }),
     summaries: async () => new Map(),
     get: async () => detail,
@@ -313,6 +316,7 @@ describe("agent service", () => {
           draft: 0,
           inactive: 0,
           without_manager: 0,
+          slack_installed: 0,
         };
       },
     });
@@ -709,7 +713,6 @@ describe("agent service", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow: [],
@@ -724,6 +727,7 @@ describe("agent service", () => {
     expect(kept.policy_pins.github).toEqual({
       ...github,
       push_approval: false,
+      features: storedGitHubFeatures(github.features),
     });
     expect(kept.id).not.toBe(plain.id);
     const { id: _a, policy_pins: pinsKept, ...restKept } = kept;
@@ -1084,7 +1088,6 @@ describe("a release's GitHub settings", () => {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
   };
   const OFF = { ...FEATURES_OFF, merge: false };
@@ -1180,6 +1183,7 @@ describe("a release's GitHub settings", () => {
       expect(made.settings.policy_pins.github).toEqual({
         ...github,
         push_approval: false,
+        features: storedGitHubFeatures(github.features),
       });
     });
   });
@@ -1196,6 +1200,7 @@ describe("a release's GitHub settings", () => {
     expect(made.settings.policy_pins.github).toEqual({
       ...attaches,
       push_approval: false,
+      features: storedGitHubFeatures(attaches.features),
     });
   });
 
@@ -1273,6 +1278,7 @@ describe("a release's GitHub settings", () => {
       expect(again.policy_pins.github).toEqual({
         ...old,
         push_approval: false,
+        features: storedGitHubFeatures(old.features),
       });
     }
     // A feature it holds itself still answers to the ceiling.

@@ -9,11 +9,12 @@ import {
   type GitHubCeiling,
   type GitHubFeatures,
   type GitHubPolicyStart,
-  githubCeilingSchema,
   newSessionGitHubPolicy,
   parseRequestId,
   type RepositoryCeiling,
   repositoryCeilingOf,
+  storedGitHubCeilingSchema,
+  storedGitHubFeatures,
 } from "@werft-ai/contracts";
 import type {
   AgentPushedBranches,
@@ -52,7 +53,7 @@ import { sessionAskedBy, sessionNeverMerges } from "./routine-of-turn.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
-  const parsed = githubCeilingSchema.safeParse(stored);
+  const parsed = storedGitHubCeilingSchema.safeParse(stored);
   return parsed.success ? parsed.data : GITHUB_CEILING_NONE;
 }
 
@@ -192,7 +193,10 @@ export async function ensureInstalledRepositoryCeiling(
   return db.transaction(async (tx) => {
     await tx
       .insert(githubWorkspaceSettings)
-      .values({ workspaceId, ceiling: GITHUB_CEILING_DEFAULT })
+      .values({
+        workspaceId,
+        ceiling: storedGitHubFeatures(GITHUB_CEILING_DEFAULT),
+      })
       .onConflictDoNothing();
     const [held] = await tx
       .select({ repositoryCeiling: githubWorkspaceSettings.repositoryCeiling })
@@ -238,7 +242,10 @@ export async function ensureRepositoryCeilingWhenUnset(
   return db.transaction(async (tx) => {
     await tx
       .insert(githubWorkspaceSettings)
-      .values({ workspaceId, ceiling: GITHUB_CEILING_DEFAULT })
+      .values({
+        workspaceId,
+        ceiling: storedGitHubFeatures(GITHUB_CEILING_DEFAULT),
+      })
       .onConflictDoNothing();
     // Judged under the row lock, so a ceiling written meanwhile is kept.
     const [held] = await tx
@@ -281,7 +288,10 @@ export async function captureGitHubPolicyStart(
   const closed: GitHubPolicyStart = {
     enabled: false,
     revision: 0,
-    settings: GITHUB_POLICY_CLOSED,
+    settings: {
+      ...GITHUB_POLICY_CLOSED,
+      features: storedGitHubFeatures(GITHUB_POLICY_CLOSED.features),
+    },
   };
   // The agent row first, then its settings: the order lockAgentUsage already
   // takes, so a switch change waits for the session to exist, as a save does.
@@ -317,7 +327,10 @@ export async function captureGitHubPolicyStart(
   return {
     enabled: row.enabled,
     revision: read.agentSettingsRevision,
-    settings: read.settings,
+    settings: {
+      ...read.settings,
+      features: storedGitHubFeatures(read.settings.features),
+    },
     push_attached: read.pushAttached,
   };
 }
@@ -641,7 +654,6 @@ const FEATURES: readonly (keyof GitHubFeatures)[] = [
   "workflows",
   "actions",
   "checks",
-  "issues",
   "review",
 ];
 
@@ -743,7 +755,7 @@ export function createPostgresGitHubSettingsStore(
             .insert(githubWorkspaceSettings)
             .values({
               workspaceId: input.workspaceId,
-              ceiling,
+              ceiling: storedGitHubFeatures(ceiling),
               ...reaches,
               revision,
               updatedBy: input.updatedBy,
@@ -757,7 +769,7 @@ export function createPostgresGitHubSettingsStore(
           await tx
             .update(githubWorkspaceSettings)
             .set({
-              ceiling,
+              ceiling: storedGitHubFeatures(ceiling),
               ...reaches,
               revision,
               updatedBy: input.updatedBy,

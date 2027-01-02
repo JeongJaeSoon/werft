@@ -778,7 +778,6 @@ describe("a version a check writes", () => {
         name: "skills:pdf",
         path: "skills/pdf",
         syncEnabled: false,
-        autoApprove: "off",
         repositorySourceId: ws.id,
         createdBy: ws.owner.userId,
       },

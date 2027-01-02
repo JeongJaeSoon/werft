@@ -565,7 +565,6 @@ function useAuthorAppNames(): readonly string[] {
   const apps = useQuery({
     ...gitHubAppsQuery(client, workspaceId),
     enabled: admin && workspaceId !== "",
-    retry: false,
   });
   return (admin ? (apps.data?.github_apps ?? []) : [])
     .filter((app) => app.role !== "reviewer")

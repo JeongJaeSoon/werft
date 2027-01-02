@@ -45,7 +45,7 @@ const refusal = async (response: Response) => {
   return [response.status, error.code, error.message, error.details];
 };
 
-describe("a name from before the roles were renamed", () => {
+describe("a name the API no longer takes", () => {
   for (const [body, says] of [
     [{ role: "admin" }, "`owner`"],
     [{ role: "lead" }, "`manager`"],
@@ -53,6 +53,8 @@ describe("a name from before the roles were renamed", () => {
     [{ emergency_admin_user_id: null }, "only the primary owner"],
     [{ keep: { admin_user_ids: [] } }, "`keep.manager_user_ids`"],
     [{ keep: { admin_team_ids: [] } }, "`keep.additional_team_ids`"],
+    [{ session_archive_after_days: 180 }, "`session_archiving`"],
+    [{ session_archive_dry_run: true }, "`session_archiving`"],
   ] as const) {
     test(`a body with ${JSON.stringify(body)} is refused with the name it has now`, async () => {
       expect(await refusal(await send("POST", "/v1/sessions", body))).toEqual([

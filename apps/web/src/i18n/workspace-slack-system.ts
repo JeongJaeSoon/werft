@@ -99,6 +99,8 @@ export const workspaceSlackSystemKo = {
     "설치 링크가 만료됐거나 이미 사용됐습니다. Slack 설정에서 다시 설치하세요.",
   "slackSystem.error.rejected":
     "Slack이 준 앱이나 워크스페이스, 권한이 요청한 것과 달라 설치하지 못했습니다. Slack 설정에서 다시 설치하세요.",
+  "slackSystem.teamChanged":
+    "이 앱은 지금 그대로 일합니다. 다만 앱은 Slack 워크스페이스 {from}에서 만들었고 지금 App Configuration Token은 {to}의 것이라, {from}에 계정이 없는 사람은 Slack으로 로그인하거나 Slack 계정을 연결하지 못할 수 있습니다. 이 앱을 설치하거나 고치려면 {from}의 토큰을 다시 등록하세요.",
   "slackSystem.error.noAnswer":
     "Slack이 응답하지 않아 설치를 끝내지 못했습니다. Slack 설정에서 다시 설치하세요.",
   "slackSystem.error.gone": "Werft 알림 앱이 연결되어 있지 않습니다.",
@@ -215,6 +217,8 @@ export const workspaceSlackSystemEn: Record<
     "The installation link expired or was already used. Install again from Slack settings.",
   "slackSystem.error.rejected":
     "Slack answered with a different app, workspace or permissions than requested, so the app was not installed. Install again from Slack settings.",
+  "slackSystem.teamChanged":
+    "This app keeps working as it is. But it was made in Slack workspace {from}, and the App Configuration Token is now {to}'s, so people without an account in {from} may not be able to sign in with Slack or link a Slack account. To install or change this app, register a token of {from} again.",
   "slackSystem.error.noAnswer":
     "Slack did not answer, so the install could not finish. Install again from Slack settings.",
   "slackSystem.error.gone": "The Werft Notifications app is not connected.",
@@ -328,6 +332,8 @@ export const workspaceSlackSystemJa: Record<
     "インストールリンクは期限切れか使用済みです。Slack の設定からもう一度インストールしてください。",
   "slackSystem.error.rejected":
     "Slack から返されたアプリ、ワークスペース、または権限が依頼と異なるため、インストールできませんでした。Slack の設定からもう一度インストールしてください。",
+  "slackSystem.teamChanged":
+    "このアプリは今のまま動作します。ただし、アプリは Slack ワークスペース {from} で作成され、現在の App Configuration Token は {to} のものなので、{from} にアカウントがない人は Slack でのログインや Slack アカウントの連携ができない場合があります。このアプリをインストールまたは変更するには、{from} のトークンを登録し直してください。",
   "slackSystem.error.noAnswer":
     "Slack から応答がなく、インストールを完了できませんでした。Slack の設定からもう一度インストールしてください。",
   "slackSystem.error.gone": "Werft 通知アプリは接続されていません。",

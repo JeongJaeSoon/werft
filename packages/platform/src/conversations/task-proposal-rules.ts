@@ -1,9 +1,8 @@
-import {
-  type ConversationProposalEffect,
-  TASK_PROPOSAL_OPEN_FOR_MS,
-  type TaskClosedReason,
-  type TaskProposalState,
-  type TaskProposalView,
+import type {
+  ConversationProposalEffect,
+  TaskClosedReason,
+  TaskProposalState,
+  TaskProposalView,
 } from "@werft-ai/contracts";
 
 // When an agent may propose a task in a thread. Pure; times are epoch ms.
@@ -32,13 +31,6 @@ export type TaskSplitRequest = {
   postedAt: number;
   author: { kind: "person" | "bot" };
 };
-
-export function taskProposalExpiresAt(input: {
-  openedAt: number;
-  openForMs?: number;
-}): number {
-  return input.openedAt + (input.openForMs ?? TASK_PROPOSAL_OPEN_FOR_MS);
-}
 
 /** Expired from the instant it expires at on, not only after it. */
 export function taskProposalExpired(input: {

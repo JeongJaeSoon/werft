@@ -2,7 +2,7 @@ import type { ReceiptActor } from "@werft-ai/contracts";
 import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "./queries.ts";
-import { agents, idempotencyKeys, receipts } from "./schema.ts";
+import { idempotencyKeys, receipts } from "./schema.ts";
 
 export const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,24 +45,6 @@ export type IdempotencyScope = {
   actor: ReceiptActor | null;
   requestId: string | null;
 };
-
-/**
- * Whether the workspace has the agent, holding its row FOR KEY SHARE so it
- * cannot be removed under a write that refers to it.
- */
-export async function agentExists(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<boolean> {
-  const [agent] = await tx
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
-    .limit(1)
-    .for("key share");
-  return agent !== undefined;
-}
 
 // An advisory lock serializes same-key races; SELECT FOR UPDATE cannot lock a
 // row that does not exist yet. Always taken before any row lock so every

@@ -273,7 +273,6 @@ function turnQuery(client: ApiClient, agentId: string, turnId: string) {
           params: { path: { id: agentId, turn_id: turnId } },
         }),
       ) as Promise<ReadConversationTurnResponse>,
-    retry: false,
   });
 }
 

@@ -34,7 +34,7 @@ const SET: FollowUpToolArgs = {
 };
 const TAKES = {
   limit: { costUsd: 100 },
-  usage: { costUsd: { agentStopped: false } },
+  usage: { costUsd: { stopped: false } },
 };
 
 function turnOf(
@@ -406,13 +406,13 @@ describe("a turn that may not set one is refused, and nothing is written", () =>
     }
   });
 
-  test("an agent budget that does not take the agent's own work, or one of 0: budget_refused", async () => {
+  test("an agent budget that takes no more work, or one of 0: budget_refused", async () => {
     for (const options of [
       { budget: null },
       ...[0, 100].map((costUsd) => ({
         budget: {
           limit: { costUsd },
-          usage: { costUsd: { agentStopped: true } },
+          usage: { costUsd: { stopped: true } },
         },
       })),
     ] as Parameters<typeof rig>[1][]) {

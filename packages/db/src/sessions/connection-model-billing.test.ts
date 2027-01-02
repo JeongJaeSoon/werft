@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { CONNECTION_MODELS_MAX, scopesForRole } from "@werft-ai/contracts";
+import {
+  CONNECTION_MODELS_MAX,
+  MODEL_OF_FAMILY,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import {
   admitsReservations,
   type BudgetChoice,
@@ -334,8 +338,7 @@ describe("an operator sets one model of a connection to cost nothing (T5, T6b)",
     ]);
     expect(await called(who, "claude-sonnet-5")).toEqual(ZEROED);
 
-    // Back to per_token: the definition says so already, so the setting
-    // goes, and the price data decide again.
+    // Back to per_token, which is kept though the definition says it too.
     expect(
       await store().setConnectionModelBilling(
         "lite-internal",
@@ -347,7 +350,13 @@ describe("an operator sets one model of a connection to cost nothing (T5, T6b)",
       receiptId: expect.any(String),
       zeroedModels: [],
     });
-    expect(await overrides("lite-internal")).toEqual({});
+    expect(await overrides("lite-internal")).toEqual({
+      "claude-sonnet-5": {
+        billing: "per_token",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
     expect((await receiptsOf("set_connection_model_billing"))[1]).toEqual({
       result: {
         connection_id: "lite-internal",
@@ -509,6 +518,107 @@ describe("a connection made billing: none is read as the operator's own word", (
     // What the session shows and pauses on stays as it was accepted.
     expect(held?.unmetered).toBe(true);
   });
+});
+
+describe("a model is charged as it is set under the name its calls reach it by", () => {
+  const OPUS = MODEL_OF_FAMILY.opus as string;
+  const LONG = `${OPUS}[1m]`;
+  const PAID = {
+    costUsd: expect.any(Number),
+    pricedBy: "table",
+    adminZeroed: false,
+  };
+  const chargeOf = async (who: Who) => {
+    const charge = await called(who, OPUS);
+    expect((charge.costUsd ?? 0) > 0).toBe(!charge.adminZeroed);
+    return charge;
+  };
+
+  /** Keeps `names` as set to `billing` on the connection's row. */
+  const keptUnder = (
+    id: string,
+    names: readonly string[],
+    billing: "none" | "per_token",
+  ) =>
+    db
+      .update(providerConnections)
+      .set({
+        billingOverrides: Object.fromEntries(
+          names.map((name) => [
+            name,
+            {
+              billing,
+              changed_by: owner.userId,
+              changed_at: "2026-12-15T10:00:00Z",
+            },
+          ]),
+        ) as never,
+      })
+      .where(eq(providerConnections.id, id));
+
+  test.each([
+    ["per token", undefined, "none", PAID],
+    ["nothing", "none", "per_token", ZEROED],
+  ] as const)(
+    "on a connection charged %s, another value kept under a family's name or one ending in [1m] changes no call, and is in no export",
+    async (_, billing, kept, charge) => {
+      await made("lite", {
+        endpoint: RELAY,
+        network: "private",
+        ...(billing === undefined ? {} : { billing }),
+        models: ["opus", LONG, OPUS],
+      });
+      const who = await sessionOn("lite", false);
+      await keptUnder("lite", ["opus", LONG], kept);
+      expect(await chargeOf(who)).toEqual(charge);
+      expect((await exportedEntries(db)).entries).not.toHaveProperty(
+        "connection_model_billing",
+      );
+    },
+  );
+
+  test.each([
+    ["the family's name", ["opus"]],
+    ["the name ending in [1m]", [LONG]],
+    ["every name", ["opus", LONG, OPUS]],
+  ] as const)(
+    "with %s listed, each charge set for the model holds for its next call and through an export, one the connection says already too",
+    async (_, models) => {
+      for (const billing of [undefined, "none"] as const) {
+        const id = `lite-${billing ?? "charged"}`;
+        await made(id, {
+          endpoint: RELAY,
+          network: "private",
+          ...(billing === undefined ? {} : { billing }),
+          models: [...models],
+        });
+        const who = await sessionOn(id, false);
+        await keptUnder(id, ["opus", LONG], "none");
+        for (const set of ["per_token", "none", "none", "per_token"] as const) {
+          expect(
+            await store().setConnectionModelBilling(
+              id,
+              { model: OPUS, billing: set },
+              owner,
+            ),
+          ).toMatchObject({
+            outcome: "done",
+            zeroedModels: set === "none" ? [OPUS] : [],
+          });
+          expect((await readBilling(id, OPUS)).billing).toBe(set);
+          expect(await chargeOf(who)).toEqual(set === "none" ? ZEROED : PAID);
+          const { entries, last4 } = await exportedEntries(db);
+          expect(entries.connection_model_billing?.[id]).toEqual({
+            [OPUS]: set,
+          });
+          expect(
+            parseSettingsDocument(settingsDocumentOf(entries, last4))
+              .connection_model_billing?.[id],
+          ).toEqual({ [OPUS]: set });
+        }
+      }
+    },
+  );
 });
 
 describe("no write makes a priced model cost nothing without the warning and a receipt naming it", () => {
@@ -752,13 +862,18 @@ describe("an operator's own rates for a model no price table names", () => {
       [UNLISTED]: { rates: { input: "1.5", output: "6", cache_read: "0.15" } },
     });
 
-    // The definition says per_token already: with no rates the setting goes.
     await store().setConnectionModelBilling(
       "lite-internal",
       { model: UNLISTED, billing: "per_token" },
       owner,
     );
-    expect(await overrides("lite-internal")).toEqual({});
+    expect(await overrides("lite-internal")).toEqual({
+      [UNLISTED]: {
+        billing: "per_token",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
     expect(await receiptsOf("set_connection_model_billing")).toEqual([
       {
         result: {

@@ -61,15 +61,6 @@ export function leaseHeldUnder(
   return sql`(${column} IS NOT NULL AND ${column} = ${token.id}::uuid)`;
 }
 
-/** `succeedsHolder` over a lease's token column, never null. */
-export function leaseSucceededBy(
-  column: SQL,
-  token: ConversationRuntimeToken | undefined,
-): SQL {
-  if (token === undefined) return sql`${column} IS NULL`;
-  return sql`(${column} IS NOT NULL AND ${column} IN (SELECT ${tokens.id} FROM ${tokens} WHERE ${tokens.seat} = ${token.seat}))`;
-}
-
 export function createPostgresConversationRuntimeTokenStore(
   db: Database,
   options: {

@@ -16,18 +16,7 @@ import {
 const { render } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
-const { ApiErrorState } = await import("./feedback/api-error-state.tsx");
-const { ReceiptLink } = await import("./receipt/receipt-link.tsx");
-const { ReceiptSummary } = await import("./receipt/receipt-summary.tsx");
 const { StatusLabel } = await import("./status/status-label.tsx");
-
-const SESSION_ID = "01J8Z5T7Q0000000000000000A";
-const TURN_ID = "01J8Z5T7Q0000000000000000B";
-const REQUEST_ID = "01J8Z5T7Q0000000000000000C";
-const CREATED_AT = "2026-09-21T02:15:00.000Z";
-const UPDATED_AT = "2026-09-21T02:15:42.000Z";
-
-function noop(): void {}
 
 function AxisRow<A extends StatusAxis>({ axis }: { axis: A }): JSX.Element {
   const states = Object.keys(STATUS_VOCABULARY[axis]) as StatusStateOf<A>[];
@@ -71,46 +60,6 @@ function Gallery(): JSX.Element {
           detail={`exec_${"0".repeat(60)}`}
         />
       </div>
-
-      <h2>Receipt</h2>
-      <ReceiptSummary
-        operation="append_message"
-        status="accepted"
-        target={{
-          session_id: SESSION_ID,
-          turn_id: TURN_ID,
-          request_id: REQUEST_ID,
-        }}
-        timestamps={{ created_at: CREATED_AT, updated_at: CREATED_AT }}
-        action={
-          <ReceiptLink
-            receiptId="rcpt_01J8Z5"
-            status="accepted"
-            href="/receipts/rcpt_01J8Z5"
-          />
-        }
-      />
-      <ReceiptSummary
-        operation="terminate"
-        status="unknown"
-        target={{ session_id: SESSION_ID, turn_id: null, request_id: null }}
-        timestamps={{ created_at: CREATED_AT, updated_at: UPDATED_AT }}
-      />
-      <ReceiptSummary
-        operation="answer"
-        status="failed"
-        target={{ session_id: SESSION_ID, turn_id: TURN_ID, request_id: null }}
-        timestamps={{ created_at: CREATED_AT, updated_at: UPDATED_AT }}
-        error={{ code: "SESSION_PAUSED", message: "session is paused" }}
-      />
-
-      <h2>ApiErrorState</h2>
-      <ApiErrorState
-        message="session is closed"
-        code="SESSION_CLOSED"
-        retry={noop}
-        evidenceLink={{ href: "/sessions/01J8Z5/journal" }}
-      />
     </div>
   );
 }

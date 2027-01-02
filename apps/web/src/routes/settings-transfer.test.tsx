@@ -169,6 +169,7 @@ const answered = (of: SettingsPlan, outcome: "dry_run" | "applied") =>
       ? {
           warning: "paid_model_zeroed",
           zeroed_models: { gateway: ["claude-sonnet-5-5"] },
+          unused_model_costs: { gateway: { opus: "claude-opus-5-5" } },
         }
       : {}),
   });
@@ -396,6 +397,9 @@ describe("[보안] importing a settings file", () => {
     within(search).getByText("켬");
     within(search).getByText("기본값: 끔");
     screen.getByText(/gateway 연결의 claude-sonnet-5-5 사용은 비용이 \$0/);
+    screen.getByText(
+      "gateway 연결에서 opus 이름으로 정한 비용은 쓰이지 않아 가져오지 않습니다. 비용은 claude-opus-5-5 이름으로 정합니다.",
+    );
   });
 
   test("what conflicts is named with its reason and left out of the number", async () => {
@@ -766,6 +770,9 @@ describe("after an import", () => {
               ],
               fields: [field(1, "FX_KEY"), field(4, "FX_ACCOUNT")],
               opens_hosts: true,
+              methods: ["GET"],
+              path_patterns: [],
+              follows_allowed: false,
               has_key: true,
               updated_at: "2026-12-25T00:00:00.000Z",
               updated_by: null,

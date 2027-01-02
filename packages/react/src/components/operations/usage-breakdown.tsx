@@ -6,6 +6,7 @@ import { USAGE_BREAKDOWN_MESSAGES } from "./usage-breakdown-messages.ts";
 import {
   UsageCostTable,
   type UsageCostTableRest,
+  unknownTalkCalls,
 } from "./usage-cost-table.tsx";
 import type { UsageSplit } from "./usage-filters.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -44,6 +45,8 @@ export function foldBreakdown(
   const talk = (part: {
     readonly conversation?: { readonly cost_usd: string } | undefined;
   }) => (conversation ? Number(part.conversation?.cost_usd ?? 0) : 0);
+  const talkUnknown = (part: (typeof folded)[number]) =>
+    conversation ? unknownTalkCalls(part) : 0;
   return {
     rows: answer.rows.slice(0, USAGE_BREAKDOWN_TOP),
     rest: {
@@ -53,6 +56,7 @@ export function foldBreakdown(
       costUsd: sum((part) => Number(part.cost_usd ?? 0) + talk(part)),
       conversationUsd: sum(talk),
       unknownCalls: sum((part) => part.unknown_price?.call_count ?? 0),
+      unknownConversationCalls: sum(talkUnknown),
       totalUsd: Number(answer.totals.cost_usd) + talk(answer.totals),
     },
   };
@@ -116,9 +120,12 @@ export function UsageBreakdown({
     if (all && !opened.current && dropped) table.current?.focus();
     opened.current = all;
   }, [all]);
-  // A column of zeros says nothing.
+  // A column of zeros says nothing; one of unknown amounts does.
   const conversation =
-    by !== "model" && Number(answer?.totals.conversation?.cost_usd ?? 0) > 0;
+    by !== "model" &&
+    answer !== undefined &&
+    (Number(answer.totals.conversation?.cost_usd ?? 0) > 0 ||
+      unknownTalkCalls(answer.totals) > 0);
   const shown = answer
     ? foldBreakdown(answer, conversation, all || find !== undefined)
     : undefined;

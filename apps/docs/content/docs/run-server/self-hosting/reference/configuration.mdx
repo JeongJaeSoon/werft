@@ -28,7 +28,6 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 | `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error` | API·scheduler·reconciler·egress-proxy·worker 로그 수준([레벨의 뜻](/run-server/self-hosting/observability#구조화-로그-형식)) |
 | `LOG_FORMAT` | `json`(Compose·chart `config.logFormat`. 터미널에서 직접 실행하면 `text`) | `json`·`text` | 모든 역할과 worker의 로그 모양. `json`은 줄마다 JSON 하나, `text`는 같은 내용을 사람이 읽는 모양. 수집기로 보내는 설치는 `json`으로 둔다 |
 | `WEB_DIST_DIR` | 없음(이미지는 `/app/apps/web/dist`) | `index.html`이 있는 절대 경로 | 같은 origin 웹 콘솔 정적 파일 경로 |
-| `AUTH_MODE` | `api-key` | `api-key` | `/v1` 인증 방식(그 밖의 값은 `/readyz` `503`) |
 | `INSTALLATION_PROFILE` | `production` | `production`·`test` | 운영 설치에서는 시험 전용 변수(`MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`) 거절 |
 | `LOGIN_ACCOUNT_FAILURE_LIMIT` | `5` | `1`–`1000000`회 | 이메일 하나의 비밀번호 실패 수와 그 창 |
 | `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | `900` | `1`–`86400`초 | 이메일 실패 집계 창 |
@@ -40,46 +39,45 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 | `PACKAGE_ADVISORIES_URL` | Werft 저장소의 `package-security-data` 브랜치에 있는 파일 | `https` URL | 악성으로 알려진 패키지의 목록을 받을 주소. 그 파일을 그대로 두는 사내 주소로 바꿀 때 쓴다. 도구 버전 목록은 같은 폴더의 `tool-versions-v1.gz`에서 받으므로, `tool-version-data` 브랜치의 그 파일도 나란히 둔다. 비우면 기본값이고, 끄는 값은 없다([악성으로 알려진 버전](/agents/web-reading#malicious-packages)) |
 
 - **앞단 proxy가 있으면 `CLIENT_IP_HEADER`를 정한다**: 소켓의 상대가 사설 주소나 loopback이면 네트워크별 로그인 제한을 건너뛴다. 헤더에 값이 여럿이면 마지막 항목만 믿는다.
-- **수신 주소**: 오너가 콘솔의 **워크스페이스 설정 > 연결 > GitHub**에서 정한다. 옛 `GITHUB_WEBHOOK_BASE_URL`은 처음 뜰 때 한 번만 옮긴다. 옮긴 뒤 env에서 지운다.
+- **수신 주소**: 오너가 콘솔의 **워크스페이스 설정 > 연결 > GitHub**에서 정한다.
 - **DB 주소**: scheduler와 reconciler는 `DATABASE_URL`이 비면 `QUEUE_DATABASE_URL`을 쓴다.
 - **object store 주소**: `AWS_ENDPOINT_URL`이 비면 `AWS_ENDPOINT_URL_S3`를 쓴다.
 - **로컬 웹 개발**: `VITE_API_TARGET`(기본 `http://127.0.0.1:3000`)이 API 주소다.
 
 ## 웹에서 정하는 세션 규칙 [#웹에서-정하는-실행-한도]
 
-오너가 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 정한다. 다른 화면에서 정하는 것은 그 줄에 화면을 적었다. 설치 전체에 하나다. **미사용 세션 삭제**의 기간은 프라이머리 오너만 바꾼다. 저장하면 API는 바로, 다른 replica와 루프 역할은 `10`초 안에, 정리 작업은 다음 실행부터 따른다. 괄호 안의 대문자 이름은 이제 읽지 않는 옛 환경 변수다.
+오너가 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 정한다. 다른 화면에서 정하는 것은 그 줄에 화면을 적었다. 설치 전체에 하나다. **미사용 세션 삭제**의 기간은 프라이머리 오너만 바꾼다. 저장하면 API는 바로, 다른 replica와 루프 역할은 `10`초 안에, 정리 작업은 다음 실행부터 따른다.
 
-| 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
+| 설정 (키) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
-| 답변 대기 시간 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
+| 답변 대기 시간 (`pending_request_ttl_sec`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
 | 무응답 제한 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle#turn-states)) |
-| 모델 요청 재시도 횟수 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| 유휴 제한 시간 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
-| 세션당 최대 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
-| 세션당 최대 토큰 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
+| 모델 요청 재시도 횟수 (`provider_max_retries`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
+| 유휴 제한 시간 (`worker_idle_sec`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
+| 세션당 최대 비용 (`session_cost_limit_usd`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
+| 세션당 최대 토큰 (`session_token_limit`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
 | 사람·에이전트별 자리 비율 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
 | 예비 실행 자리 (`warm_seats`) | `0` | `0`–`100`개 | 세션 없이 미리 띄워 두는 worker Pod 수. Kubernetes 설치에서만 적용([예비 실행 자리](/run-server/self-hosting/capacity#데운-자리선택)) |
 | 긴 작업의 자리 양보 (`turn_yield_enabled`) | `true` | `true`·`false` | 슬롯 포화 시 긴 턴이 `interrupted(slot_yielded)` 후 양보 |
-| 메시지 저장 용량 (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`(`retryable:false`) |
-| 용량 초과 시 동작 (`WORKSPACE_ENFORCE`) | `warn` | `warn`·`fail`·`off` | `warn` 로그, `fail` 턴 중지, `off` 미측정 |
+| 메시지 저장 용량 (`storage_limit_bytes`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`(`retryable:false`) |
+| 용량 초과 시 동작 (`workspace_enforce`) | `warn` | `warn`·`fail`·`off` | `warn` 로그, `fail` 턴 중지, `off` 미측정 |
 | 저장본 최대 크기 (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | checkpoint 미저장 및 Slack 스레드 경고 |
-| 기록 옮기기 (`session_archiving` / `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`) | `{"mode":"count","after_days":180}` | `mode`: `off`·`count`·`move`, `after_days`: `30`–`3650`일(`off`에는 없음) | `off` 옮기지 않음, `count` 그만큼 쉰 세션 수만 기록, `move` 그 세션의 이벤트를 bucket으로 옮김([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
-| 저장본 정리: 건수만 확인 (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`·`false` | `true`면 삭제 없이 대상만 집계([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
-| 상태 복구: 기록만 남김 (`RECONCILER_DRY_RUN`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
-| 종료된 세션의 Slack 연결 해제 (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`·`false` | **연결 > Slack**에서 정함. `true`면 저절로 끝난 세션의 스레드 연결 해제. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊긴다 |
+| 기록 옮기기 (`session_archiving`) | `{"mode":"count","after_days":180}` | `mode`: `off`·`count`·`move`, `after_days`: `30`–`3650`일(`off`에는 없음) | `off` 옮기지 않음, `count` 그만큼 쉰 세션 수만 기록, `move` 그 세션의 이벤트를 bucket으로 옮기고 데이터베이스에서 지움([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
+| 저장본 정리: 건수만 확인 (`checkpoint_gc_dry_run`) | `false` | `true`·`false` | `true`면 삭제 없이 대상만 집계([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
+| 상태 복구: 기록만 남김 (`reconciler_dry_run`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
+| 종료된 세션의 Slack 연결 해제 (`slack_close_links`) | `true` | `true`·`false` | **연결 > Slack**에서 정함. `true`면 저절로 끝난 세션의 스레드 연결 해제. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊긴다 |
 | 감사 기록 사본 (`audit_export_enabled`) | `false` | `true`·`false` | 세션 규칙이 아니라 **감사 기록 > 기록 보관**에서 정함. `true`면 감사 행을 checkpoint bucket에 복사([감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)). object store를 끈 설치는 켤 수 없음 |
 | 미사용 세션 삭제 (`session_cleanup_after_days`, 프라이머리 오너만 바꾼다) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
-| 멈춘 세션의 작업 공간 보관 기간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
-| 일시 정지한 세션의 작업 공간 보관 기간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
-| 쉬는 세션의 작업 공간 보관 기간 (`workspace_detached_ttl_sec`, env 없음) | `86400` (`1`일) | `0`–`315360000`초 | worker가 떠난 열린 세션 중 마지막 턴까지 checkpoint가 덮은 세션의 workspace 회수 |
-| 새 패키지 버전 대기 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | **실행 환경 > 외부 사이트 접속**에서 정함. npm, PyPI, RubyGems, Go, crates.io, Maven Central에 적용. 미만 버전은 목록 제외 및 `403` 거절([기다리지 않는 버전](/agents/web-reading#package-wait)은 제외). `0`이어도 악성으로 알려진 버전은 거절하고 설치 기록을 남김. GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
+| 멈춘 세션의 작업 공간 보관 기간 (`workspace_stopped_ttl_sec`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
+| 일시 정지한 세션의 작업 공간 보관 기간 (`workspace_paused_ttl_sec`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
+| 쉬는 세션의 작업 공간 보관 기간 (`workspace_detached_ttl_sec`) | `86400` (`1`일) | `0`–`315360000`초 | worker가 떠난 열린 세션 중 마지막 턴까지 checkpoint가 덮은 세션의 workspace 회수 |
+| 새 패키지 버전 대기 기간 (`packages_min_release_age_days`) | `7` | `0`–`3650`일 | **실행 환경 > 외부 사이트 접속**에서 정함. npm, PyPI, RubyGems, Go, crates.io, Maven Central에 적용. 미만 버전은 목록 제외 및 `403` 거절([기다리지 않는 버전](/agents/web-reading#package-wait)은 제외). `0`이어도 악성으로 알려진 버전은 거절하고 설치 기록을 남김. GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
 | park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
 | park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
 | Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, API 전용) | `600` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
 | Slack 이벤트 봇 (`slack_events_bot_per_minute`, API 전용) | `120` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
 | 작업 제안이 열린 시간 (`task_proposal_open_sec`, API 전용) | `86400` (`1`일) | `60`–`2592000`초 | 만료 시 `expired` 처리 및 시작 버튼 제거 |
-| pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, API 전용) | `50` | `1`–`10000`건 | 잔여 제안은 다음 `10`초 pass에서 종료 |
 | 패키지 파일 추가 주소 (`packages_redirect_hosts`) | 빈 목록 | `host:port` `0`–`256`개 | **실행 환경 > 외부 사이트 접속**에서 정함. 목록 밖·사설 redirect와 Git LFS 요청 `502` |
 | 채널 공개 여부 확인 주기 (`slack_channel_kind_check_interval_hours`) | `1` | `1`–`168`시간 | **연결 > Slack**의 **고급**에서 정함. 이 간격마다(04:00 UTC부터 셈) 세션이 있는 채널이 공개인지 비공개인지 Slack에 다시 묻고 세션을 맞춘다. Slack이 답하지 않은 채널은 넓히지 않는다 |
 
@@ -147,7 +145,6 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 것을 API가 시작할 때 사설로 남긴다. 사설 주소의 연결·저장소를 쓰는 동안 둔다. `EGRESS_CREDENTIAL_ALLOWLIST`에도 있는 항목은 사설로 남기지 않는다. 두 변수 모두 주소를 열지는 않는다 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
-| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; **실행 환경 > 외부 사이트 접속**의 `packages_redirect_hosts` 사용) |
 | `INTERNAL_API_PORT` | `3200` | 없음 | worker·응답 서버용 `/internal` listener 포트 |
 | `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | 없음 | API authorizer listener 주소 |
 | `EGRESS_AUTHORIZER_PORT` | Compose·chart `3100` | 자동 생성 | API authorizer 포트(토큰과 짝으로 필수) |

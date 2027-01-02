@@ -15,8 +15,6 @@ import {
   renameWorkspaceResponseSchema,
   sharedChannelsRequestSchema,
   sharedChannelsResponseSchema,
-  slackGuestRequestSchema,
-  slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
   webSearchRequestSchema,
@@ -30,13 +28,11 @@ import {
   type ChannelReadingSettingStore,
   definedOnly,
   type GitHubSetupSkipSettingStore,
-  guestUse,
   type NewAgentPackagesSettingStore,
   NOT_FOUND,
   type PublicWebReadSettingStore,
   SessionServiceError,
   type SharedChannelsSettingStore,
-  type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
   type WorkspaceNameStore,
@@ -54,7 +50,6 @@ export interface WorkspaceRouteDeps {
   workspaceName: WorkspaceNameStore;
   retention: AuditRetentionStore;
   auditSlackText: AuditChatTextSettingStore;
-  slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
@@ -198,51 +193,6 @@ export function registerWorkspaceRoutes(
       audit_slack_text_hidden: body.audit_slack_text_hidden,
       receipt_id: receiptId,
     });
-  });
-  apiRoute(router, "setSlackGuest", async (context) => {
-    const caller = context.get("caller");
-    const principal = context.get("principal");
-    const params = requireParams(context, workspaceParamsSchema);
-    const workspaceId = params.id.toLowerCase();
-    // Asked before the body is read, as for audit retention.
-    const decision = await deps.authorization.authorize({
-      subject: caller.subject,
-      action: "workspace.manage",
-      resource: {
-        kind: "workspace",
-        id: workspaceId,
-        owner_scope: workspaceId,
-      },
-      request_id: caller.requestId,
-    });
-    if (decision.reason_code === "not_found") {
-      throw NOT_FOUND();
-    }
-    if (decision.outcome !== "allow" || principal.kind !== "user") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only an owner can change the Slack guest setting",
-        undefined,
-        { reason_code: decision.reason_code },
-      );
-    }
-    const body = await parseJsonBody(context, slackGuestRequestSchema);
-    if (body.slack_guest_enabled && !guestUse.open) {
-      throw new SessionServiceError(
-        "UNSUPPORTED_CAPABILITY",
-        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
-      );
-    }
-    if (
-      !(await deps.slackGuests.setSlackGuestEnabled({
-        workspaceId,
-        actorUserId: principal.id,
-        enabled: body.slack_guest_enabled,
-      }))
-    ) {
-      throw NOT_FOUND();
-    }
-    return jsonWithSchema(context, slackGuestResponseSchema, body);
   });
   apiRoute(router, "setWebFetchPreflight", async (context) => {
     const caller = context.get("caller");

@@ -315,7 +315,6 @@ describe("the agent GitHub API", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow: [],

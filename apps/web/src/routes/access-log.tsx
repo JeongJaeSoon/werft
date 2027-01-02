@@ -141,7 +141,6 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
     },
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    retry: false,
   });
   const listed = useCursorPage({
     list: lines,

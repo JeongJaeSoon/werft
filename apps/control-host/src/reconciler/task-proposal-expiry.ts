@@ -1,16 +1,17 @@
 import type { TaskProposalExpiry } from "@werft-ai/platform";
 import type { ReconcilerLogger } from "./reconcile.ts";
 
+/** They close one after another; the rest wait for the next pass. */
+export const PROPOSALS_CLOSED_PER_PASS = 50;
+
 /**
- * Expires the proposals past their time, as many a pass as the installation
- * says, and asks the Slack role to take the [Start] off each one's post. No
- * period of its own: it runs every reconciler pass, and finding none due is
- * one look at the open proposals' expiry index.
+ * Expires the proposals past their time and asks the Slack role to take the
+ * [Start] off each one's post. No period of its own: it runs every reconciler
+ * pass, and finding none due is one look at the open proposals' expiry index.
  */
 export async function runTaskProposalExpiry(input: {
   logger: ReconcilerLogger;
   dryRun: boolean;
-  closedPerPass: () => Promise<number>;
   expire: (options: {
     limit: number;
     dryRun: boolean;
@@ -19,7 +20,7 @@ export async function runTaskProposalExpiry(input: {
   stopIgnored: (runIds: string[]) => Promise<void>;
 }): Promise<TaskProposalExpiry> {
   const result = await input.expire({
-    limit: await input.closedPerPass(),
+    limit: PROPOSALS_CLOSED_PER_PASS,
     dryRun: input.dryRun,
   });
   const runIds = result.expired.flatMap((p) =>

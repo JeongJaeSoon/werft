@@ -219,7 +219,6 @@ export function SlackAppSection({
       </div>,
     );
   if (!record) {
-    // An older API sends no state; leave the create error to say why.
     const configToken = app.data?.config_token;
     const tokenBlock =
       configToken === "unset" || configToken === "needs_reentry"
@@ -272,7 +271,6 @@ export function SlackAppSection({
     });
   const appName = t("slack.appName", { name });
   const state = slackState(slack.readError, identity, record);
-  // An older API sends no check; say nothing rather than guess.
   const unsynced =
     record.state === "created" ? (app.data.manifest_sync?.error ?? null) : null;
   const updated = (

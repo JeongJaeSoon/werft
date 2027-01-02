@@ -72,7 +72,7 @@ import {
   type CatalogConnection,
   type ClaimedMcpServer,
   claimCatalogOf,
-  connectionModels,
+  connectionCalls,
   connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
@@ -1266,10 +1266,7 @@ export function createWorkerGateway(
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
         // The permit outlives its first call: the model may since be gone.
-        if (
-          !connection ||
-          !connectionModels(connection).includes(permit.model)
-        ) {
+        if (!connection || !connectionCalls(connection, permit.model)) {
           return null;
         }
         // An older replica's permit for a release a removed runtime made

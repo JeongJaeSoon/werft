@@ -133,7 +133,7 @@
 | `github_work` | `github` | 걸침. PR 하나를 맡은 세션 한 줄. 저장소는 GitHub의 번호로 적어 이름이 바뀌어도 그대로다. 열린 줄은 PR마다 하나이고, PR이 닫히거나 세션이 끝나거나 다른 세션이 넘겨받으면 끝난다. 기다리는 일은 `agent_waits`가 맡는다 |
 | `github_workflow_dispatches` | `github` | 걸침 |
 | `github_workspace_settings` | `github` | 걸침 |
-| `agent_budget_alerts` | `limits` | Kiel. 에이전트 계정의 달마다 80%·100% 선에 처음 닿거나 그 앞에서 한 번 부르기에 모자라 처음 막힐 때(`short`) 한 줄씩, 그 예약의 트랜잭션이 쓴다 |
+| `agent_budget_alerts` | `limits` | Kiel. 에이전트 계정의 달마다 80%에 처음 닿았다는 줄 하나와, 지금 멈췄다는 100% 줄 하나(남은 예산에 맞는 호출이 없어 그 앞에서 멈췄으면 `short`). 그 예약의 트랜잭션이 쓰고, 예약이 다시 되면 100% 줄을 삭제한다 |
 | `budget_accounts` | `limits` | Kiel |
 | `budget_adjustments` | `limits` | Kiel |
 | `budget_limits` | `limits` | Kiel |

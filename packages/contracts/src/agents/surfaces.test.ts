@@ -21,7 +21,6 @@ const BINDING = {
   report_mode: null,
   ceiling: { actions: ["session.read", "session.submit"], disclosure: "full" },
   home: false,
-  memory_write_policy: "deny",
   status: "ready",
   muted: false,
   revision: 0,
@@ -30,19 +29,6 @@ const BINDING = {
 };
 
 describe("surfaces", () => {
-  test("a binding decides whether an agent may write at all", () => {
-    const binding = BINDING;
-    expect(surfaceBindingSchema.parse(binding).memory_write_policy).toBe(
-      "deny",
-    );
-    expect(
-      surfaceBindingSchema.safeParse({
-        ...binding,
-        memory_write_policy: "allow_all",
-      }).success,
-    ).toBe(false);
-  });
-
   test("a ready slack binding cannot be missing what routing needs", () => {
     const binding = BINDING;
     for (const field of [

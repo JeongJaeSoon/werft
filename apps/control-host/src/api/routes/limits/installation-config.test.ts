@@ -67,7 +67,6 @@ const CONFIG: InstallationConfig = {
   warm_seats: unsaved(0),
   turn_yield_enabled: unsaved(true),
   task_proposal_open_sec: unsaved(86_400),
-  task_proposals_closed_per_pass: unsaved(50),
   packages_redirect_hosts: unsaved([] as string[]),
   packages_min_release_age_days: unsaved(7),
   budget_time_zone: unsaved("UTC"),
@@ -207,8 +206,6 @@ describe("installation config routes", () => {
     ...Object.entries(FIXED_SETTINGS).map(
       ([key, value]) => [{ [key]: value }, ""] as const,
     ),
-    [{ session_archive_after_days: 180 }, ""],
-    [{ session_archive_dry_run: true }, ""],
     // Light checkpoints are closed in this build; no setting opens them.
     [{ checkpoint_light_write_enabled: true }, ""],
     // The status is the deployment's, not a setting.

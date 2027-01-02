@@ -28,7 +28,7 @@ export function namedConnections(
 }
 
 /**
- * The ceiling features the console offers; issues has no work yet, and
+ * The ceiling features the console offers;
  * `checks` is saved with `workflows`, one switch for both. Only the
  * workspace console reads this, so `merge` never reaches an agent's GitHub
  * tab.

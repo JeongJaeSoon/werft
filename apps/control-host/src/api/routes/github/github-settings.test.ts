@@ -290,7 +290,6 @@ describe("the GitHub settings API", () => {
         workflows: 0,
         actions: 2,
         checks: 0,
-        issues: 0,
         review: 0,
       },
       oauth: {

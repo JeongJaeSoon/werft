@@ -66,14 +66,15 @@ export function SlackHeader({
     homeId ? [homeId] : [],
     connected,
   );
+  const homeInfo = useSlackHome(agentId, home, connected);
   const [homeLabel, homeText] = homeId
     ? homeChannelText(t, named.data?.items, {
         id: homeId,
         isPrivate: home.surface_kind === "private_channel",
+        archived: homeInfo?.archived === true,
       })
     : [t("slack.home"), t("slack.homeUnset")];
   const homePending = bindings.isPending || (homeId && named.isPending);
-  const homeInfo = useSlackHome(agentId, home, connected);
   // The home may be one of the private channels this reader is only counted.
   const homeUntold = !home && (bindings.data?.hidden_private_channels ?? 0) > 0;
   const bindingsLost = bindings.isError && !bindings.data;
@@ -93,8 +94,6 @@ export function SlackHeader({
     for (const read of failed) void read.refetch();
   };
   const state = slackState(error, identity, record);
-  // At most one reason sessions would fail, after any token issuer change.
-  const warnings = manages ? (app.data?.warnings ?? []) : [];
   // GitHub's summary line: "label value" pairs between middle dots.
   const item = (label: string, value: ReactNode, first = false) => (
     <span className="inline-flex items-center gap-2">
@@ -117,9 +116,7 @@ export function SlackHeader({
               ? placeholder(!app.isPending)
               : bindingsLost || homeUntold
                 ? "—"
-                : homeInfo?.archived && homeInfo.state === "known"
-                  ? t("slack.archivedChannel", { name: homeInfo.name })
-                  : homeText,
+                : homeText,
           )
         : null}
       {connected ? (
@@ -172,7 +169,7 @@ export function SlackHeader({
             onRetry={retry}
           />
         ) : null}
-        <SlackWarnings warnings={warnings} />
+        {manages ? <SlackWarnings slack={slack} /> : null}
         {manages && slack.missingFeatures.length > 0 ? (
           <SlackApprovalBanner
             status="wait"

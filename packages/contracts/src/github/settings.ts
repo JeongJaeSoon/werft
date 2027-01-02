@@ -10,7 +10,7 @@ import {
 import {
   GITHUB_CEILING_DEFAULT,
   type GitHubCeiling,
-  githubCeilingSchema,
+  storedGitHubCeilingSchema,
 } from "./github-settings.ts";
 
 const workspace = { scope: "workspace", change: "workspace.manage" } as const;
@@ -18,7 +18,7 @@ const workspace = { scope: "workspace", change: "workspace.manage" } as const;
 export const GITHUB_SETTINGS = defineSettings({
   github_ceiling: {
     ...workspace,
-    schema: githubCeilingSchema,
+    schema: storedGitHubCeilingSchema,
     default: GITHUB_CEILING_DEFAULT,
     applies: "next_call",
     receipt: "set_github_ceiling",

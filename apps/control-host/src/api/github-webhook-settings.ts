@@ -22,7 +22,7 @@ import {
 import { GITHUB_WEBHOOK_PATH } from "./routes/github/github-webhook.ts";
 import { parseEventsPublicUrl } from "./slack-config.ts";
 
-const SETTINGS = workspacePathOf("github").en;
+export const GITHUB_WEBHOOK_UNSET = `GitHub skills sync without push webhooks (no webhook address saved in ${workspacePathOf("github").en})`;
 
 export const githubWebhookUrlOf = (base: string): string =>
   `${base}${GITHUB_WEBHOOK_PATH}`;
@@ -220,81 +220,3 @@ export function createGitHubWebhookSettingsAdmin(deps: {
 export type GitHubWebhookSettingsAdmin = ReturnType<
   typeof createGitHubWebhookSettingsAdmin
 >;
-
-/**
- * GITHUB_WEBHOOK_BASE_URL is no longer read. The first start that finds it
- * and no saved settings carries a valid value in, once, and sets no App:
- * they were made with that address. The warnings never carry the value.
- */
-export async function importGitHubWebhookBaseUrl(
-  env: Record<string, string | undefined>,
-  store: GitHubWebhookSettingsStore,
-): Promise<string[]> {
-  const raw = env.GITHUB_WEBHOOK_BASE_URL;
-  if (!raw) return [];
-  if ((await store.read()) !== null) {
-    return ["Ignored removed settings: GITHUB_WEBHOOK_BASE_URL"];
-  }
-  const value = parseEventsPublicUrl(raw.trim());
-  if (value === null) {
-    return [
-      `GITHUB_WEBHOOK_BASE_URL was not carried in: it is not an https URL without a query. Set the webhook address in ${SETTINGS}, then remove it`,
-    ];
-  }
-  return (await store.importPublicUrl(value))
-    ? [
-        `GITHUB_WEBHOOK_BASE_URL was carried into ${SETTINGS} and is no longer read; remove it`,
-      ]
-    : ["Ignored removed settings: GITHUB_WEBHOOK_BASE_URL"];
-}
-
-const WEBHOOK_UNSET = `GitHub skills sync without push webhooks (no webhook address saved in ${SETTINGS})`;
-
-/**
- * The store every reader uses: a read first finishes the carry-over, so no
- * request reads the address while one is still due. The start does not wait
- * for the database; it tries at once and again on a timer.
- */
-export function carryOverGitHubWebhookSettings(deps: {
-  env: Record<string, string | undefined>;
-  store: GitHubWebhookSettingsStore;
-  warn: Warn;
-  info: Warn;
-  retryMs: number;
-}): { store: GitHubWebhookSettingsStore; started: Promise<void> } {
-  let carried: Promise<void> | null = null;
-  const carry = () => {
-    carried ??= importGitHubWebhookBaseUrl(deps.env, deps.store).then(
-      (warnings) => {
-        for (const warning of warnings) deps.warn(warning);
-      },
-      (error: unknown) => {
-        carried = null;
-        throw error;
-      },
-    );
-    return carried;
-  };
-  const store: GitHubWebhookSettingsStore = {
-    ...deps.store,
-    read: async () => {
-      await carry();
-      return deps.store.read();
-    },
-  };
-  const attempt = (): Promise<void> =>
-    store.read().then(
-      (row) => {
-        if ((row?.publicUrl ?? null) === null) deps.info(WEBHOOK_UNSET);
-      },
-      (error: unknown) => {
-        deps.warn("GitHub webhook settings could not be read; retrying", {
-          error_name: error instanceof Error ? error.name : typeof error,
-        });
-        setTimeout(() => {
-          void attempt();
-        }, deps.retryMs).unref();
-      },
-    );
-  return { store, started: attempt() };
-}

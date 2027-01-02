@@ -17,6 +17,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   CONNECTION_MODELS_MAX,
+  calledModel,
   connectionKindSchema,
   type SetConnectionModelsRequest,
 } from "@werft-ai/contracts";
@@ -144,7 +145,9 @@ function billingInputsOf(provider: Provider, row: SettingsRow) {
 
 /**
  * Each listed model's charge and why, with who set it and when; none for
- * the achievement judge's connection, whose judgments are always priced.
+ * the achievement judge's connection, whose judgments are always priced. A
+ * name that calls another model is charged as that one, and tells a value of
+ * its own it was given as unused.
  */
 function modelBillingView(
   provider: Provider,
@@ -153,10 +156,21 @@ function modelBillingView(
   if (provider.kind === "openai_decisions") return undefined;
   const inputs = billingInputsOf(provider, row);
   return (row.models ?? []).map((model) => {
-    const set = row.billingOverrides?.[model];
+    const called = calledModel(model);
+    const set = row.billingOverrides?.[called];
+    const unused = called === model ? undefined : row.billingOverrides?.[model];
     const charge = modelBillingOf(model, inputs);
     return {
       model,
+      ...(called === model ? {} : { called_model: called }),
+      ...(unused === undefined
+        ? {}
+        : {
+            unused: {
+              billing: unused.billing,
+              ...(unused.rates === undefined ? {} : { rates: unused.rates }),
+            },
+          }),
       ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
       priced: modelHasPrice(model, inputs.rates),
@@ -892,7 +906,8 @@ export function createSettingsConsoleService(deps: {
     },
 
     /**
-     * One listed model's charge. Making one the price data prices cost
+     * The charge of one model the connection's list calls, by that model's
+     * own name. Making one the price data prices cost
      * nothing is allowed only inside the operator's network, and the answer
      * warns of it; `per_token` only for a model with a list price, or with
      * the operator's own rates for a model no price table names. Rates on a
@@ -919,8 +934,14 @@ export function createSettingsConsoleService(deps: {
         if (provider.kind === "openai_decisions") {
           throw refuse("a judgment is always priced");
         }
-        if (!(row.models ?? []).includes(request.model)) {
+        const called = calledModel(request.model);
+        if (!(row.models ?? []).some((name) => calledModel(name) === called)) {
           throw refuse("not one of the connection's models");
+        }
+        if (called !== request.model) {
+          throw refuse(
+            `calls under this name reach ${called}, which is charged by its own name; set it for ${called}`,
+          );
         }
         const refused = modelBillingRefusal(
           request.model,

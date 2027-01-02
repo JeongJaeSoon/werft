@@ -21,10 +21,6 @@ import {
  */
 export type ApiSettings = {
   logLevel: LogLevel;
-  sse: {
-    /** Removed settings still set, named in a warning when streams start. */
-    noLongerRead?: readonly string[];
-  };
   webDistDir?: string;
   signIn: {
     /** Lower-cased; unset trusts no header. */
@@ -37,9 +33,6 @@ export type ApiSettings = {
 const MAX_AUTH_WINDOW_SEC = 86_400;
 const MAX_AUTH_LIMIT = 1_000_000;
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
-// No person's streams are refused any more; past eight awake ones the
-// idlest rests instead (routes/sessions/events.ts).
-const NO_LONGER_READ_SSE = ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"];
 
 export class ApiSettingsError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -112,12 +105,8 @@ export function apiSettingsFromEnv(
     ),
   );
   if (problems.length > 0) throw new ApiSettingsError(problems);
-  const noLongerRead = NO_LONGER_READ_SSE.filter(
-    (name) => environment[name] !== undefined,
-  );
   return {
     logLevel: logLevel as LogLevel,
-    sse: noLongerRead.length === 0 ? {} : { noLongerRead },
     ...(webDistDir === undefined ? {} : { webDistDir }),
     signIn: {
       ...(clientIpHeader === undefined
@@ -141,15 +130,8 @@ export function apiSettingsProblems(
   }
 }
 
-/**
- * What /readyz requires beyond the database. /v1 takes API keys whatever
- * AUTH_MODE says, so an install still set to the removed `none` mode must
- * learn it here rather than from every call turning 401.
- */
-export const API_READINESS_REQUIRED_ENV = [
-  "DATABASE_URL",
-  { name: "AUTH_MODE", allowed: ["api-key"] },
-] as const;
+/** What /readyz requires to be set at all. */
+export const API_READINESS_REQUIRED_ENV = ["DATABASE_URL"] as const;
 
 /**
  * The same parsers the process started with: an env that changed under a

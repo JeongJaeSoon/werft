@@ -16,6 +16,7 @@ const NOT_WORDS: ReadonlySet<string> = new Set([
   "block_id",
   "callback_id",
   "private_metadata",
+  "external_id",
 ]);
 
 /** The parts of a call to Slack that a person reads. */

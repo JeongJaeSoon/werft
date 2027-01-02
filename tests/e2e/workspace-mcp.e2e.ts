@@ -68,7 +68,6 @@ const card = {
   model: "claude-sonnet-5",
   // No catalog server: the workspace's servers are turned on per agent.
   capabilities: { mcp: null },
-  rules: [],
 };
 
 type Person = { user_id: string; display_name: string };

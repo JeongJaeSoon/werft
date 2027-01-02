@@ -163,11 +163,11 @@ const RULES: Record<Attached, Rules> = {
   },
   all: { methods: null, path_patterns: [], follows_allowed: false },
 };
-const rulesOf = (secret: Secret): Rules => ({
-  methods: secret.methods ?? null,
-  path_patterns: secret.path_patterns ?? [],
-  follows_allowed: secret.follows_allowed ?? false,
-});
+const rulesOf = ({
+  methods,
+  path_patterns,
+  follows_allowed,
+}: Secret): Rules => ({ methods, path_patterns, follows_allowed });
 const rulesText = (t: Translate, { methods, path_patterns }: Rules) => [
   ...(methods
     ? [t("secrets.requestsFor.methods", { methods: methods.join(", ") })]
@@ -570,12 +570,7 @@ function ChangeSecret({
   const { t, locale } = useI18n();
   const { problems, settle, clear } = useProblems();
   const name = secretName(secret);
-  // An older API tells no field number, and a value goes nowhere without one.
-  const numbered = secret.fields.flatMap(({ field_no, env_name }) =>
-    field_no === undefined ? [] : [{ field_no, env_name }],
-  );
-  // An older API tells no methods and takes no change of them.
-  const attachable = owner === null && secret.methods !== undefined;
+  const attachable = owner === null;
   // What the choice was begun on; the list may be read again meanwhile.
   const [seen, setSeen] = useState(rulesOf(secret));
   const saved = attachable ? attachedOf(seen) : null;
@@ -587,7 +582,7 @@ function ChangeSecret({
   const { client } = useWerft();
   const mayKeep = attachable && !withoutValue(secret);
   const typedIn = (form: FormData) =>
-    numbered.map(({ field_no }) => ({
+    secret.fields.map(({ field_no }) => ({
       field_no,
       value: String(form.get(`value-${field_no}`)),
     }));
@@ -655,11 +650,7 @@ function ChangeSecret({
         attachable ? "secrets.form.save" : "secrets.replace.submit",
       )}
       pendingLabel={t("secrets.form.saving")}
-      blocked={
-        conflict
-          ? t("agent.conflict.title")
-          : numbered.length < secret.fields.length
-      }
+      blocked={conflict && t("agent.conflict.title")}
       lead={
         <Button
           type="button"
@@ -710,12 +701,12 @@ function ChangeSecret({
         className="flex flex-col gap-4"
         onInput={(event) => clear((event.target as HTMLInputElement).name)}
       >
-        {numbered.map(({ field_no, env_name }) => (
+        {secret.fields.map(({ field_no, env_name }) => (
           <SecretValue
             key={field_no}
             name={`value-${field_no}`}
             label={
-              numbered.length === 1
+              secret.fields.length === 1
                 ? t("secrets.replace.value")
                 : t("secrets.replace.valueOf", { name: env_name })
             }

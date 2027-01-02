@@ -68,8 +68,8 @@ spec:
 ---
 # 3000 is public (through the Ingress) and has no /internal route; 3100, the
 # authorizer that hands out catalog credentials, and 3200, /internal, answer
-# the egress proxy alone (and workers, with allowDirectGateway). With
-# api.metrics on, its port admits networkPolicy.api.metrics.ingressFrom.
+# the egress proxy alone. With api.metrics on, its port admits
+# networkPolicy.api.metrics.ingressFrom.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -93,9 +93,6 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 14 }}
-        {{- if .Values.networkPolicy.worker.allowDirectGateway }}
-        {{- include "ap.workerPeers" (dict "workers" $workers "release" $release "installation" $installation) | trim | nindent 8 }}
-        {{- end }}
       ports:
         - {protocol: TCP, port: 3200}
     - from:

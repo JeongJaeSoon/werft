@@ -138,7 +138,6 @@ export function networkAccessQuery(client: ApiClient) {
   return queryOptions({
     queryKey: networkAccessKey(client),
     queryFn: () => unwrap(client.GET(LIST)),
-    retry: false,
   });
 }
 
@@ -685,7 +684,6 @@ function AddDestination({
         }),
       ),
     enabled: open && block && scope !== "",
-    retry: false,
   });
   // A workspace block reaches agents whose own switch this screen cannot
   // list, so only one agent's answer can say public web reading is off.

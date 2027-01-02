@@ -23,6 +23,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
@@ -864,6 +865,57 @@ describe("judgment batches", () => {
     await pass(judge.judge, 20 * SEC);
     expect(tsOf(judge.judged[0])).toEqual([edited, overdue, kept]);
     expect(judge.judged[0]?.inputs[0]?.body).toBe("new text");
+  });
+
+  test("a post edited while judged is handed back with the edit's time; that edit told again voids nothing more", async () => {
+    const ts = await post(0, "before");
+    const closed = await createPostgresJudgmentBatchStore(db).closeNext({
+      now: at(15 * SEC),
+    });
+    if (closed === null) throw new Error("no batch");
+    const { batch } = closed;
+    const marks = createPostgresSlackSourceMarkStore(db);
+    const edit = {
+      workspaceId: WORKSPACE,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      ts,
+      at: new Date(),
+    };
+    const store = createPostgresM1JudgmentStore(db);
+    const record = (key: string) => ({
+      verdict: {
+        outcome: "judged" as const,
+        decision: "quiet" as const,
+        reason: "human_conversation" as const,
+      },
+      refs: [ts],
+      sources: { keys: [], overflow: false },
+      releaseId: RELEASE,
+      callKey: conversationCallKeySchema.parse(`${key}:m1`),
+      attempts: 1,
+      summary: null,
+      target: null,
+    });
+    await marks.markEdited(edit, "after");
+    const first = await store.recordBatch(
+      batch,
+      record(batch.id),
+      batch.inputs,
+    );
+    if (first.outcome !== "voided") throw new Error(first.outcome);
+    expect(first.remaining).toMatchObject([
+      { ts, body: "after", editedAt: edit.at },
+    ]);
+    await marks.markEdited(edit, "after");
+    expect(
+      await store.recordBatch(
+        batch,
+        record(`${batch.id}-rejudge`),
+        first.remaining,
+        { final: true, readAt: first.readAt },
+      ),
+    ).toMatchObject({ outcome: "written" });
   });
 
   test("an overheard message no judgment took, and one its judgment holds, are both still held past 10 minutes and past an hour: the purge removes and counts none", async () => {

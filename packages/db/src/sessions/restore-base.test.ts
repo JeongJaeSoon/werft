@@ -327,6 +327,8 @@ describe("a session its repository refused", () => {
         restoreFailureCount: RESTORE_FAILURE_LIMIT,
         restoreFailureReason: reason,
         restoreRetryAt: null,
+        status: "failed",
+        workerWaitSince: null,
       }),
     ).toEqual({
       code: "RESTORE_FAILED",

@@ -616,6 +616,20 @@ describe("a setting made for a channel the bot could not join", () => {
     await drop({ ...invited, revision: invited.revision - 1 });
     expect((await live())?.id).toBe(invited.id);
   });
+
+  test("what Slack said is handed back as the binding holds it, recorded or overtaken", async () => {
+    const { id } = await make();
+    const { setMembership } = createPostgresSurfaceBindingStore(db);
+    const joined = { state: "joined", error: null } as const;
+    const late = { state: "awaiting_invite", error: null } as const;
+    expect(await setMembership(id, joined, null)).toEqual(joined);
+    // Asked while it held nothing yet: the invite since then stands.
+    expect(await setMembership(id, late, null)).toEqual(joined);
+    // Of a leave that is not the one noted before Slack was asked.
+    expect(await setMembership(id, late, joined, 7)).toEqual(joined);
+    expect((await live())?.membership).toEqual(joined);
+    expect(await setMembership(randomUUID(), late)).toBeNull();
+  });
 });
 
 describe("a change of some settings", () => {

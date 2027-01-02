@@ -54,7 +54,6 @@ function useTeamReview(agentId: string) {
           params: { path: { id: agentId } },
         }),
       ) as Promise<GetManagingTeamReviewResponse>,
-    retry: false,
   });
 }
 
@@ -108,12 +107,7 @@ export function TeamReview({
     },
   );
   if (read.error && !read.data) {
-    // Refused, or an API from before the change was recorded.
-    if (
-      isApiError(read.error, "FORBIDDEN") ||
-      isApiError(read.error, "NOT_FOUND")
-    )
-      return null;
+    if (isApiError(read.error, "FORBIDDEN")) return null;
     return (
       <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
     );

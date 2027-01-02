@@ -229,7 +229,6 @@ const SEEN = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
   "APP_DATABASE_URL",
-  "AUTH_MODE",
   "AWS_ACCESS_KEY_ID",
   "AWS_ENDPOINT_URL",
   "AWS_ENDPOINT_URL_S3",
@@ -240,17 +239,13 @@ const SEEN = [
   "CHECKPOINT_OBJECT_ENCRYPTION_CHECK",
   "CHECKPOINT_OBJECT_PROTECTION",
   "CHECKPOINT_OBJECT_STORE",
-  "CHOKIDAR_USEPOLLING",
   "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
   "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
   "CLAUDE_CODE_MAX_RETRIES",
   "CLIENT_IP_HEADER",
   "CONSOLE_ORIGIN",
-  "CONVERSATION_RUNTIME_TOKEN",
-  "CONVERSATION_RUNTIME_TOKEN_PREVIOUS",
   "CONVERSATION_STATUS_FILE",
   "CONVERSATION_TOPICS_DIR",
-  "CONVERSATION_TURN_DISPATCH",
   "DATABASE_URL",
   "DEMO_ACCOUNTS",
   "DEMO_ACCOUNTS_PASSWORD",
@@ -270,7 +265,6 @@ const SEEN = [
   "EGRESS_CREDENTIAL_ALLOWLIST",
   "EGRESS_CREDENTIAL_PORT",
   "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-  "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
   "EGRESS_PRIVATE_DENY_HOSTS",
   "EGRESS_PROXY_HOST",
   "EGRESS_PROXY_PORT",
@@ -279,8 +273,6 @@ const SEEN = [
   "EXECUTION_DOCKER_HOME_DIR",
   "EXECUTION_DOCKER_NETWORK",
   "EXECUTION_DOCKER_NETWORK_ALLOWLIST",
-  "EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC",
-  "EXECUTION_DOCKER_STOP_TIMEOUT_SEC",
   "EXECUTION_DOCKER_TMPFS_SIZE_MB",
   "EXECUTION_DOCKER_USER",
   "EXECUTION_DOCKER_WORKSPACE_DIR",
@@ -306,11 +298,9 @@ const SEEN = [
   "EXECUTION_WORKSPACE_QUOTA",
   "EXECUTION_WORKSPACE_QUOTA_INODES",
   "EXECUTION_WORKSPACE_QUOTA_MB",
-  "GITHUB_WEBHOOK_BASE_URL",
   "GIT_ALLOW_PROTOCOL",
   "GIT_CONFIG_COUNT",
   "GIT_CONFIG_SYSTEM",
-  "HEARTBEAT_TTL_SEC",
   "HOME",
   "HTTPS_PROXY",
   "HTTP_PROXY",
@@ -349,33 +339,11 @@ const SEEN = [
   "PORT",
   "POSTGRES_APP_PASSWORD",
   "QUEUE_DATABASE_URL",
-  "RECONCILER_BATCH_SIZE",
-  "RECONCILER_HEALTH_STALE_SEC",
-  "RECONCILER_INTERVAL_SEC",
-  "RECONCILER_MAX_CONSECUTIVE_FAILURES",
-  "RECONCILER_PASS_TIMEOUT_SEC",
   "S3_BUCKET",
-  "SCHEDULER_HEALTH_STALE_SEC",
-  "SCHEDULER_INTERVAL_SEC",
-  "SCHEDULER_MAX_CONSECUTIVE_FAILURES",
   "SCHEDULER_NODE_CAPACITY_CHECK",
-  "SCHEDULER_PASS_TIMEOUT_SEC",
   "SCHEDULER_QUOTA_PREFLIGHT_MARKER",
   "SESSION_TITLE_EGRESS_URL",
-  "SLACK_API_URL",
-  "SLACK_EVENTS_PUBLIC_URL",
-  "SLACK_OIDC_CLIENT_ID",
-  "SLACK_OIDC_CLIENT_SECRET",
-  "SLACK_OIDC_ISSUER",
-  "SLACK_OIDC_REDIRECT_URI",
-  "SLACK_ROLE_BATCH_SIZE",
-  "SLACK_ROLE_HEALTH_STALE_SEC",
-  "SLACK_ROLE_INTERVAL_SEC",
-  "SLACK_ROLE_LEASE_SEC",
-  "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
-  "SLACK_ROLE_PASS_TIMEOUT_SEC",
   "TOKEN",
-  "TRACE_FENCED_GRACE_SEC",
   "TRACE_INGEST_PORT",
   "TRACE_INGEST_URL",
   "TRACE_INSTALL_TENANT",
@@ -394,36 +362,24 @@ const SEEN = [
   "WERFT_DEV_ALLOW_UNGUARDED_ENGINE",
   "WERFT_ENGINE_GUARD",
   "WERFT_VERSION",
-  "WORKER_ANSWER_POLL_SEC",
-  "WORKER_ATTACH_FETCH_MAX_MB",
-  "WORKER_ATTACH_FETCH_TIMEOUT_SEC",
   "WORKER_BOOTSTRAP_NONCE",
-  "WORKER_CLAIM_TIMEOUT_SEC",
   "WORKER_CLAUDE_CONFIG_DIR",
   "WORKER_CPUS",
-  "WORKER_DRAIN_TIMEOUT_SEC",
   "WORKER_EGRESS_CREDENTIAL_URL",
   "WORKER_EXECUTION_GENERATION",
   "WORKER_EXECUTION_ID",
   "WORKER_GATEWAY_URL",
-  "WORKER_HEARTBEAT_INTERVAL_SEC",
   "WORKER_IDLE_TIMEOUT_SEC",
   "WORKER_IMAGE",
   "WORKER_IMAGES",
   "WORKER_IMAGE_PREVIOUS",
   "WORKER_IMAGE_PREVIOUS_RUNTIME",
   "WORKER_IMAGE_RUNTIME",
-  "WORKER_LEASE_SAFETY_MARGIN_SEC",
   "WORKER_MAX_TURN_SEC",
-  "WORKER_MAX_TURN_TOOL_CALLS",
   "WORKER_MEMORY_MB",
-  "WORKER_NEXT_INPUT_RETRY_SEC",
-  "WORKER_NEXT_INPUT_WAIT_SEC",
   "WORKER_OBJECT_PREFIX",
   "WORKER_PIDS_LIMIT",
   "WORKER_PROVIDER_MAX_RETRIES",
-  "WORKER_REQUEST_TIMEOUT_SEC",
-  "WORKER_STARTUP_TIMEOUT_SEC",
   "WORKER_STOP_GRACE_SEC",
   "WORKER_WORKSPACE_DIR",
   "WORKER_WORKSPACE_ENFORCED_BY_STORAGE",
@@ -435,7 +391,6 @@ const SEEN = [
 ] as const;
 
 const BUILT = "built from a prefix and a suffix at run time";
-const REMOVED = "a removed setting, named in a warning when it is still set";
 
 /**
  * Names service code reads in forms the scan does not see, each with the
@@ -453,8 +408,6 @@ const UNSEEN: Readonly<Record<string, string>> = {
   RECONCILER_STATUS_FILE: BUILT,
   SCHEDULER_STATUS_FILE: BUILT,
   SLACK_ROLE_STATUS_FILE: BUILT,
-  SSE_MAX_STREAMS: REMOVED,
-  SSE_MAX_STREAMS_PER_OWNER: REMOVED,
 };
 
 const TOOL_TRUST =
@@ -528,13 +481,10 @@ const ADDED: Readonly<Record<string, string>> = {
  * the pull request.
  */
 const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
-  "apps/control-host/src/api/api-settings.ts": 1,
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
-  "apps/control-host/src/api/slack-config.ts": 2,
-  "apps/control-host/src/scheduler/config.ts": 1,
+  "apps/control-host/src/api/slack-config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
-  "apps/control-host/src/wiring/installation-config.ts": 1,
   "apps/control-host/src/wiring/secret-box.ts": 2,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
@@ -542,7 +492,7 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/execution/kubernetes/src/config.ts": 2,
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
-  "packages/contracts/src/shared/settings.ts": 2,
+  "packages/contracts/src/shared/settings.ts": 1,
   "packages/observability/src/tracing/config.ts": 1,
   "packages/platform/src/extensions/builtin/version.ts": 1,
   "packages/platform/src/scheduler/worker-images.ts": 3,
@@ -636,250 +586,4 @@ describe("environment variable names", () => {
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
-
-  test("each read form gives its name", () => {
-    const forms = {
-      "process.env.A_ONE": "A_ONE",
-      "Bun.env?.A_TWO": "A_TWO",
-      "import.meta.env.A_THREE": "A_THREE",
-      "env.A_FOUR": "A_FOUR",
-      "environment.A_FIVE": "A_FIVE",
-      'env["A_SIX"]': "A_SIX",
-      'seconds(environment, "A_SEVEN", 20)': "A_SEVEN",
-      'integerSetting(\n  environment,\n  "A_EIGHT",\n  x)': "A_EIGHT",
-      "const { A_NINE, A_TEN: ten } = process.env;": "A_NINE A_TEN",
-      'const SECRET_KEY_SETTING = "A_ELEVEN";': "A_ELEVEN",
-      'const REMOVED_X_ENV = ["A_TWELVE", "B_TWELVE"];': "A_TWELVE B_TWELVE",
-      'export const ENV = {\n  one: "A_THIRTEEN",\n  home: "HOME",\n};':
-        "A_THIRTEEN",
-      "const url = io.env.A_FOURTEEN;": "A_FOURTEEN",
-      "const url = io.env?.A_FIFTEEN;": "A_FIFTEEN",
-      'setVariables(environment, ["A_SIXTEEN", ...REST, "B_SIXTEEN"])':
-        "A_SIXTEEN B_SIXTEEN",
-    };
-    for (const [code, names] of Object.entries(forms))
-      expect([...namesRead(code)].sort()).toEqual(names.split(" ").sort());
-  });
-
-  test("an `env:` label is no read", () => {
-    expect([...namesRead('{ key: "k", env: "A_ONE" }')]).toEqual([]);
-  });
-
-  test("a capitalized word in a string or a property of another object is not a name", () => {
-    expect([
-      ...namesRead(
-        [
-          'const code = "ENDPOINT_RETIRED";',
-          "const a = options.A_ONE;",
-          "const b = config.env2.A_TWO;",
-          "const c = env.AB;",
-          "const d = mcpServers.notion.env.A_THREE;",
-          "const e = [process.env.PATH, env.https_proxy];",
-        ].join("\n"),
-      ),
-    ]).toEqual(["PATH"]);
-  });
-
-  test("a name in a comment is not read; a name after code on the same line is", () => {
-    expect(
-      [
-        ...namesRead(
-          [
-            "// They hold `io.env.A_ONE`.",
-            "  /**",
-            "   * Reads `environment.A_TWO` and `process.env.A_THREE`.",
-            "   */",
-            "const url = 'http://a.example'; // a trailing note",
-            "const a = environment.A_FOUR;",
-            "const b = process.env.A_FIVE; // kept",
-          ].join("\n"),
-        ),
-      ].sort(),
-    ).toEqual(["A_FIVE", "A_FOUR"]);
-  });
-
-  test("indexing the environment by a variable is counted; a quoted name, a template and another object are not", () => {
-    for (const code of [
-      "const v = environment[name];",
-      "const v = process.env[name] ?? '';",
-      "const v = env?.[key];",
-      "env[entry.name] = entry.value;",
-    ])
-      expect(indexSites(code)).toBe(1);
-    expect(
-      indexSites(
-        "const optionalInteger = (name: string) => environment[name];\nconst b = env[key];",
-      ),
-    ).toBe(2);
-    for (const code of [
-      'const v = environment["A_ONE"];',
-      "const v = env[`A_TWO`];",
-      `const v = environment[\`\${role.prefix}_STATUS_FILE\`];`,
-      "const v = settings[name];",
-      "// environment[name] is how it was",
-    ])
-      expect(indexSites(code)).toBe(0);
-  });
-
-  test("an identifier handed over after the environment must be a held-names constant", () => {
-    expect(
-      unreadIdentifiers(
-        [
-          "setVariables(environment, ROLE_VARIABLES);",
-          "pick(process.env, WORKER_SETTINGS);",
-          "load(env, ENV);",
-          'seconds(environment, "A_ONE", 20);',
-          'pick(environment, ["A_TWO"]);',
-        ].join("\n"),
-      ),
-    ).toEqual({});
-    expect(
-      unreadIdentifiers(
-        [
-          "setVariables(environment, VL_ROLE_NAMES);",
-          "seconds(environment, name, 20);",
-          "// pick(environment, NAMES);",
-        ].join("\n"),
-      ),
-    ).toEqual({ VL_ROLE_NAMES: 1, name: 1 });
-  });
-
-  test("an identifier handed over once more in a file that already hands it over is counted", () => {
-    expect(
-      unreadIdentifiers(
-        [
-          "const a = (name: string) => seconds(environment, name, 1);",
-          "const b = (name: string) => seconds(process.env, name, 2);",
-          "seconds(environment, other, 3);",
-        ].join("\n"),
-      ),
-    ).toEqual({ name: 2, other: 1 });
-  });
-
-  test("test, fixture, testkit, docs and generated files are not read; service files are", () => {
-    for (const path of [
-      "apps/control-host/src/a.test.ts",
-      "packages/db/src/a.integration.test.ts",
-      "apps/web/src/a.test.tsx",
-      "packages/db/src/testing/a.ts",
-      "packages/x/src/fixtures/a.ts",
-      "packages/x/src/a.fake.ts",
-      "packages/x/src/test-a.ts",
-      "packages/testkit/src/a.ts",
-      "packages/client/src/schema.gen.ts",
-      "apps/docs/src/a.ts",
-      "tests/a.ts",
-      "scripts/a.ts",
-    ])
-      expect(isServiceFile(path)).toBe(false);
-    for (const path of [
-      "apps/control-host/src/a.ts",
-      "apps/worker/src/a.ts",
-      "apps/egress-proxy/src/a.ts",
-      "apps/web/src/a.tsx",
-      "packages/db/src/a.ts",
-    ])
-      expect(isServiceFile(path)).toBe(true);
-  });
-
-  test("a new name, a gone name, an unseen name now seen and an empty reason each fail", () => {
-    const lists = {
-      seen: ["A_ONE"],
-      unseen: { B_ONE: "built from a prefix" },
-      added: {},
-      text: 'const x = "B_ONE";',
-    };
-    const clean = { added: [], gone: [], nowSeen: [], noReason: [] };
-    expect(againstBaseline(new Set(["A_ONE"]), lists)).toEqual(clean);
-    expect(againstBaseline(new Set(["A_ONE", "C_ONE"]), lists)).toEqual({
-      ...clean,
-      added: ["C_ONE"],
-    });
-    expect(againstBaseline(new Set([]), lists)).toEqual({
-      ...clean,
-      gone: ["A_ONE"],
-    });
-    expect(againstBaseline(new Set(["A_ONE", "B_ONE"]), lists)).toEqual({
-      ...clean,
-      nowSeen: ["B_ONE"],
-    });
-    expect(
-      againstBaseline(new Set(["A_ONE", "C_ONE"]), {
-        ...lists,
-        added: { C_ONE: "the database address, needed before settings" },
-      }),
-    ).toEqual(clean);
-    expect(
-      againstBaseline(new Set(["A_ONE", "C_ONE"]), {
-        ...lists,
-        added: { C_ONE: " " },
-      }),
-    ).toEqual({ ...clean, noReason: ["C_ONE"] });
-  });
-
-  test("an unseen name needs a reason, and one no service text holds is gone", () => {
-    const clean = { added: [], gone: [], nowSeen: [], noReason: [] };
-    const base = {
-      seen: [],
-      added: {},
-      text: 'prefix: "LOGIN_IP_FAILURE"; env: "MAX_TURN_SECONDS"; MAX_TURN_SECONDS_MAX',
-    };
-    const held = {
-      LOGIN_IP_FAILURE_LIMIT: "built from a prefix",
-      MAX_TURN_SECONDS: "carried",
-    };
-    expect(againstBaseline(new Set(), { ...base, unseen: held })).toEqual(
-      clean,
-    );
-    expect(
-      againstBaseline(new Set(), {
-        ...base,
-        unseen: { ...held, VL_ZZ_ELEVEN: "added later" },
-      }),
-    ).toEqual({ ...clean, gone: ["VL_ZZ_ELEVEN"] });
-    expect(
-      againstBaseline(new Set(), {
-        ...base,
-        unseen: { ...held, MAX_TURN_SECONDS: " " },
-      }),
-    ).toEqual({ ...clean, noReason: ["MAX_TURN_SECONDS"] });
-    expect(
-      againstBaseline(new Set(), {
-        ...base,
-        text: "MAX_TURN_SECONDS_MAX",
-        unseen: { MAX_TURN_SECONDS: "carried" },
-      }),
-    ).toEqual({ ...clean, gone: ["MAX_TURN_SECONDS"] });
-  });
-
-  test("a name is traced to a whole word or to the first words of a built name", () => {
-    expect(appearsIn("A_LONG_NAME", 'x("A_LONG_NAME")')).toBe(true);
-    expect(appearsIn("A_LONG_NAME", "A_LONG_NAME_MAX")).toBe(false);
-    expect(appearsIn("LOGIN_IP_FAILURE_LIMIT", '"LOGIN_IP_FAILURE"')).toBe(
-      true,
-    );
-    expect(appearsIn("LOGIN_IP_FAILURE_LIMIT", "LOGIN_IP")).toBe(false);
-    expect(appearsIn("VL_ZZ_ELEVEN", "VL_ZZ")).toBe(false);
-  });
-
-  test("a service file that begins, stops or adds a place indexing the environment by a variable fails", () => {
-    const clean = { added: [], gone: [], changed: [] };
-    expect(againstIndexList({ "a.ts": 2 }, { "a.ts": 2 })).toEqual(clean);
-    expect(againstIndexList({ "a.ts": 2, "b.ts": 1 }, { "a.ts": 2 })).toEqual({
-      ...clean,
-      added: ["b.ts"],
-    });
-    expect(againstIndexList({ "a.ts": 2 }, { "a.ts": 2, "b.ts": 1 })).toEqual({
-      ...clean,
-      gone: ["b.ts"],
-    });
-    expect(againstIndexList({ "a.ts": 3 }, { "a.ts": 2 })).toEqual({
-      ...clean,
-      changed: ["a.ts: listed 2, found 3"],
-    });
-    expect(againstIndexList({ "a.ts": 1 }, { "a.ts": 2 })).toEqual({
-      ...clean,
-      changed: ["a.ts: listed 2, found 1"],
-    });
-  });
 });

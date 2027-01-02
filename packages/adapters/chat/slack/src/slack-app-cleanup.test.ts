@@ -82,6 +82,7 @@ async function setup() {
         slackAppId,
         created: await slack.api.createApp(token, {} as never),
         tokenUserId,
+        tokenTeamId: null,
       }),
     );
     await apps.store.storeBotToken({

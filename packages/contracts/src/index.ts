@@ -16,6 +16,7 @@ export * from "./shared/approval-fields.ts";
 export * from "./surface/index.ts";
 // Not through domain/index.ts: it loads shared/, which loads that.
 export * from "./domain/conversation-refusals.ts";
+export * from "./worker-protocol/call-pace.ts";
 export * from "./worker-protocol/conversation-runtime.ts";
 export * from "./worker-protocol/decision-words.ts";
 export * from "./worker-protocol/index.ts";

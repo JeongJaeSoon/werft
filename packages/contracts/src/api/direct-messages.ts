@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-  budgetLinePercentSchema,
-  CONVERSATION_CALL_REFUSED_BY_VALUES,
-} from "../domain/budget.ts";
+import { CONVERSATION_CALL_REFUSED_BY_VALUES } from "../domain/budget.ts";
 import { toldChannelsReadSchema } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
@@ -165,8 +162,6 @@ export const dmTurnSchema = z
      */
     refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     budget_left_usd: costUsdSchema.nullable().optional(),
-    /** Beside what was left: the share of the budget it was left of. */
-    budget_line_percent: budgetLinePercentSchema.nullable().optional(),
     /** A `reply` decision's text. */
     answer: z.string().nullable(),
     /**
@@ -279,9 +274,9 @@ const dmEnabledSchema = z.boolean();
 
 /**
  * The agent's conversation rollout is on: a new message's turn may start.
- * False reads as `not_started` `rollout_not_on`; an older server leaves it out.
+ * False reads as `not_started` `rollout_not_on`.
  */
-const rolloutOnSchema = z.boolean().optional();
+const rolloutOnSchema = z.boolean();
 
 export const listDmTopicsQuerySchema = paginationQuerySchema;
 export const listDmTopicsResponseSchema = pageSchema(dmTopicItemSchema)

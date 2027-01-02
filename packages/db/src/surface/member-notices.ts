@@ -517,6 +517,8 @@ export function createPostgresMemberNoticeStore(
           noticeReaches(db, workspaceId, userId),
         queue: (tx, notice) =>
           queueNotice(tx, { ...notice, kind: "memory_secrets_found" }),
+        list: (tx, { facts, ...to }) =>
+          keepMemorySecrets(tx, { ...to, ...facts }),
       });
     },
   };

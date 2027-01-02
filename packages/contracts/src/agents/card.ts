@@ -198,7 +198,11 @@ export const agentCardSchema = z
      */
     judgment_model: z.string().min(1).max(128).optional(),
     capabilities: agentCapabilitiesSchema,
-    rules: z.array(agentRuleSchema).default([]),
+    /** Retired: read from an older card that holds some, never written. */
+    rules: z.array(agentRuleSchema).optional().meta({
+      description:
+        "Retired: the rules an earlier version stored on the card, kept so the agent's managers can read them. Nothing acts on them and a save leaves them out; what still holds belongs in `agents_md`.",
+    }),
   })
   .strict();
 
@@ -253,27 +257,41 @@ function withoutRetiredPolicy(policy: unknown): { tool_policy?: unknown } {
 // refused, and never reaches a run.
 function withoutRetiredCardFields(card: unknown): unknown {
   if (!isRecord(card)) return card;
-  const { agent_instructions: _retired, ...rest } = card;
-  return { ...rest, capabilities: withoutRetiredToolFields(card.capabilities) };
+  const { agent_instructions: _retired, rules, ...rest } = card;
+  return {
+    ...rest,
+    // Every older card has the list, nearly always empty.
+    ...(rules === undefined || (Array.isArray(rules) && rules.length === 0)
+      ? {}
+      : { rules }),
+    capabilities: withoutRetiredToolFields(card.capabilities),
+  };
 }
 
 /**
  * The card a request may write: the shape it is read in, so an edit can send
  * back the stored card it started from. A request from before the card lost
  * its built-in tool fields is still accepted; see `withoutRetiredToolFields`.
- * Its documented shape is `agentCardSchema`.
+ * Its documented shape is `agentCardSchema` without the retired `rules`, which
+ * are dropped.
  */
-export const agentCardRequestSchema = z.preprocess((card, ctx) => {
-  const issue = forbiddenIssue(card, isMcpTool);
-  if (issue)
-    ctx.addIssue({
-      code: "custom",
-      path: ["capabilities", "forbidden"],
-      message: issue.message,
-      params: { code: issue.code },
-    });
-  return withoutRetiredCardFields(card);
-}, agentCardSchema);
+export const agentCardRequestSchema = z.preprocess(
+  (card, ctx) => {
+    const issue = forbiddenIssue(card, isMcpTool);
+    if (issue)
+      ctx.addIssue({
+        code: "custom",
+        path: ["capabilities", "forbidden"],
+        message: issue.message,
+        params: { code: issue.code },
+      });
+    const current = withoutRetiredCardFields(card);
+    if (!isRecord(current)) return current;
+    const { rules: _retired, ...rest } = current;
+    return rest;
+  },
+  agentCardSchema.omit({ rules: true }),
+);
 
 /**
  * A card as stored. Cards written before `tone` was dropped still

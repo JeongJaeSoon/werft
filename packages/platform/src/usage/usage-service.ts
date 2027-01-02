@@ -100,6 +100,11 @@ function conversationOf(
         person_usd: record.byRequester.personUsd,
         agent_usd: record.byRequester.agentUsd,
       },
+      unknown_price_calls: {
+        call_count: record.unknownPriceCalls.callCount,
+        by_class: record.unknownPriceCalls.byClass,
+        by_requester: record.unknownPriceCalls.byRequester,
+      },
     },
   };
 }
@@ -187,6 +192,11 @@ function breakdownRest(
   const calls = rows.flatMap((row) => row.conversation ?? []);
   const usd = (pick: (call: UsageConversationCostRecord) => string) =>
     sumUsd(calls.map(pick));
+  const callCount = (pick: (call: UsageConversationCostRecord) => number) =>
+    calls.reduce((sum, call) => sum + pick(call), 0);
+  const unpriced = (
+    pick: (calls: UsageConversationCostRecord["unknownPriceCalls"]) => number,
+  ) => callCount((call) => pick(call.unknownPriceCalls));
   return {
     sessionCount: count((row) => row.sessionCount),
     inputTokens: count((row) => row.inputTokens),
@@ -202,12 +212,9 @@ function breakdownRest(
     ...(talk
       ? {
           conversation: {
-            callCount: calls.reduce((sum, call) => sum + call.callCount, 0),
+            callCount: callCount((call) => call.callCount),
             costUsd: usd((call) => call.costUsd),
-            incompleteCallCount: calls.reduce(
-              (sum, call) => sum + call.incompleteCallCount,
-              0,
-            ),
+            incompleteCallCount: callCount((call) => call.incompleteCallCount),
             byClass: {
               judgmentUsd: usd((call) => call.byClass.judgmentUsd),
               turnUsd: usd((call) => call.byClass.turnUsd),
@@ -217,6 +224,19 @@ function breakdownRest(
             byRequester: {
               personUsd: usd((call) => call.byRequester.personUsd),
               agentUsd: usd((call) => call.byRequester.agentUsd),
+            },
+            unknownPriceCalls: {
+              callCount: unpriced((of) => of.callCount),
+              byClass: {
+                judgment: unpriced((of) => of.byClass.judgment),
+                turn: unpriced((of) => of.byClass.turn),
+                summary: unpriced((of) => of.byClass.summary),
+                other: unpriced((of) => of.byClass.other),
+              },
+              byRequester: {
+                person: unpriced((of) => of.byRequester.person),
+                agent: unpriced((of) => of.byRequester.agent),
+              },
             },
           },
         }

@@ -541,27 +541,6 @@ describe("[보안] the workspace's secrets", () => {
     ]);
   });
 
-  test("an API that tells no methods shows no column and no choice, and asks for a value", async () => {
-    renderAt(
-      PAGE,
-      routes([
-        shared("SENTRY_TOKEN", "sentry.example.com", {
-          methods: undefined,
-          path_patterns: undefined,
-          follows_allowed: undefined,
-        }),
-      ]),
-    );
-    await rows();
-    expect(screen.queryByText("사용되는 요청")).toBeNull();
-    const { user, dialog } = await openChange("SENTRY_TOKEN");
-    expect(within(dialog).queryByRole("radio")).toBeNull();
-    const save = within(dialog).getByRole("button", { name: "새 값 저장" });
-    expect(await whyNot(user, save)).toBe(
-      "필요한 항목을 먼저 채우거나 고르세요.",
-    );
-  });
-
   test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
     renderAt(
       PAGE,

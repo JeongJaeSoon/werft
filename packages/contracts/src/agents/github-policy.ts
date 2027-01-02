@@ -228,7 +228,6 @@ export function meetGitHubSettings(
       workflows: start.features.workflows && current.features.workflows,
       actions: start.features.actions && current.features.actions,
       checks: start.features.checks && current.features.checks,
-      issues: start.features.issues && current.features.issues,
       review: start.features.review && current.features.review,
       ...(start.features.merge && current.features.merge
         ? { merge: true }
@@ -269,7 +268,6 @@ export const GITHUB_POLICY_CLOSED: AgentGitHub = {
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
   },
   actions_allow: [],

@@ -16,11 +16,7 @@ import { z } from "zod";
 import { asFinishing } from "../line-ranks.ts";
 import { problemResponse } from "../listener-problem.ts";
 import { answerWithinDeadline } from "./answer.ts";
-import {
-  BILLING_REF,
-  GRANT_BILLING_REF,
-  withBillingRef,
-} from "./billing-ref.ts";
+import { BILLING_REF, withBillingRef } from "./billing-ref.ts";
 import { serveBuiltinMcp } from "./builtin-mcp.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import {
@@ -323,7 +319,6 @@ export function createEgressAuthorizer(
 ): (request: Request) => Promise<Response> {
   const expected = hashToken(`Bearer ${deps.token}`);
   const deadlineMs = deps.deadlineMs ?? AUTHORIZE_DEADLINE_MS;
-  const grantsRef = deps.grantBillingRef ?? GRANT_BILLING_REF;
   const lineFailed = lineFailedFor(deps.logger);
   const answerWithin = (
     work: () => Promise<unknown>,
@@ -632,9 +627,7 @@ export function createEgressAuthorizer(
             }
           : {}),
       },
-      grantsRef && proxyKeepsTo(request, BILLING_REF)
-        ? withBillingRef
-        : undefined,
+      proxyKeepsTo(request, BILLING_REF) ? withBillingRef : undefined,
     );
   };
   return asFinishing(authorize);

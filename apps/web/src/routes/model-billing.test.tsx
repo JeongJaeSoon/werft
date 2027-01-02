@@ -217,6 +217,56 @@ describe("모델별 비용", () => {
     ).toBe(false);
   });
 
+  test("다른 모델을 부르는 이름에는 부르는 모델을 보이고, 비용은 그 모델의 칸 하나에서 정하며, 쓰이지 않는 비용을 알린다", async () => {
+    const OPUS = "claude-opus-5-6";
+    const named = (
+      model: string,
+      unused?: SettingsModelBilling["unused"],
+    ): SettingsModelBilling => ({
+      ...charge(model, "per_token", "table"),
+      called_model: OPUS,
+      ...(unused === undefined ? {} : { unused }),
+    });
+    const entries = [
+      named("opus", { billing: "none" }),
+      named(`${OPUS}[1m]`),
+      charge("qwen3-coder", "none", "private_unlisted"),
+    ];
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal(entries),
+          models: entries.map(({ model }) => model),
+        }),
+      [`POST ${BILLING}`]: () =>
+        json(200, { id: "lite-internal", receipt_id: RECEIPT_ID }),
+    });
+    const { user, costs, dialog } = await openCharges();
+    const unused = `opus 이름으로 정해 둔 비용은 쓰이지 않습니다. 비용은 ${OPUS} 이름으로 정합니다.`;
+    // What the calls are charged, not what is kept under the name.
+    expect(costs).toEqual([
+      `opus지금 부르는 모델: ${OPUS}${unused}`,
+      "정가",
+      `${OPUS}[1m]지금 부르는 모델: ${OPUS}`,
+      "정가",
+      "qwen3-coder",
+      "단가 미확인 · 오너 입력",
+    ]);
+
+    expect(within(dialog).getAllByRole("combobox")).toHaveLength(2);
+    const field = select(dialog, OPUS);
+    expect(field.value).toBe("per_token");
+    const said = field.closest('[data-slot="field"]')?.textContent;
+    expect(said).toContain(`이 모델을 부르는 다른 이름: opus${unused}`);
+    expect(said).toContain(`이 모델을 부르는 다른 이름: ${OPUS}[1m]`);
+    await user.selectOptions(field, "none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await waitFor(() =>
+      expect(changesOf(api.calls)).toEqual([{ model: OPUS, billing: "none" }]),
+    );
+  });
+
   test("옛 정의의 billing: none은 오너가 0원으로 바꾼 값으로 보인다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),

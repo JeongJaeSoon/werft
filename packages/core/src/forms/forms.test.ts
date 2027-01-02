@@ -101,7 +101,8 @@ describe("steps validate trimmed values", () => {
 describe("the card step keeps what its base has", () => {
   test("a field the form has no input for survives an edit, earlier role and instructions included", () => {
     const card = agentCardStep(BASE).parse({ ...DRAFT, language: "ko" });
-    expect<unknown>(card).toEqual({ ...BASE, language: "ko" });
+    const { rules: _retired, ...kept } = BASE;
+    expect<unknown>(card).toStrictEqual({ ...kept, language: "ko" });
   });
 
   test("a judgment model picked is sent; cleared, the base's is dropped", () => {
@@ -121,7 +122,6 @@ describe("the card step keeps what its base has", () => {
     expect<unknown>(agentCardStep().parse(DRAFT)).toStrictEqual({
       ...DRAFT,
       capabilities: { mcp: null },
-      rules: [],
     });
   });
 

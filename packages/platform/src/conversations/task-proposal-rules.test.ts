@@ -7,7 +7,6 @@ import {
   type TaskProposalThread,
   type TaskSplitRequest,
   taskProposalExpired,
-  taskProposalExpiresAt,
   taskProposalResult,
   taskProposalSkip,
 } from "./task-proposal-rules.ts";
@@ -134,59 +133,12 @@ function skip(input: {
 }
 
 describe("task proposal expiry", () => {
-  test("by default a proposal opened at T0 expires at exactly T0 + 24 h", () => {
-    expect(taskProposalExpiresAt({ openedAt: T0 })).toBe(T0 + 86_400_000);
-    expect(taskProposalExpiresAt({ openedAt: T0, openForMs: 3_600_000 })).toBe(
-      T0 + 3_600_000,
-    );
-  });
-
-  test("at 24 h less 1 ms it is open; at exactly 24 h and 1 ms past it is expired", () => {
-    const expiresAt = taskProposalExpiresAt({ openedAt: T0 });
-    expect(taskProposalExpired({ expiresAt, now: T0 + 86_399_999 })).toBe(
-      false,
-    );
-    expect(taskProposalExpired({ expiresAt, now: T0 + 86_400_000 })).toBe(true);
-    expect(taskProposalExpired({ expiresAt, now: T0 + 86_400_001 })).toBe(true);
-  });
-
-  test("any time before the default 24 h is open, and any time from it on is expired", () => {
-    assertProperty(
-      fc.property(
-        timeArb,
-        fc.integer({ min: 0, max: 86_399_999 }),
-        (openedAt, age) => {
-          const expiresAt = taskProposalExpiresAt({ openedAt });
-          expect(taskProposalExpired({ expiresAt, now: openedAt + age })).toBe(
-            false,
-          );
-        },
-      ),
-      {
-        examples: [
-          [T0, 0],
-          [T0, 86_399_999],
-        ],
-      },
-    );
-    assertProperty(
-      fc.property(
-        timeArb,
-        fc.integer({ min: 86_400_000, max: 30 * 86_400_000 }),
-        (openedAt, age) => {
-          const expiresAt = taskProposalExpiresAt({ openedAt });
-          expect(taskProposalExpired({ expiresAt, now: openedAt + age })).toBe(
-            true,
-          );
-        },
-      ),
-      {
-        examples: [
-          [T0, 86_400_000],
-          [T0, 86_400_001],
-        ],
-      },
-    );
+  test("1 ms before the time it is open; at it and 1 ms past it is expired", () => {
+    const expired = (now: number) =>
+      taskProposalExpired({ expiresAt: T0, now });
+    expect(expired(T0 - 1)).toBe(false);
+    expect(expired(T0)).toBe(true);
+    expect(expired(T0 + 1)).toBe(true);
   });
 });
 
