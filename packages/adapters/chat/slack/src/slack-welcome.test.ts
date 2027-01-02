@@ -271,9 +271,28 @@ describe("deployment welcome", () => {
     });
     // The name goes out escaped: it notifies no one.
     expect(slackOutboxText(first?.body ?? { text: "" })).toBe(
-      slackWelcomeText("재무 분석가 &lt;!here&gt;", false),
+      slackWelcomeText("재무 분석가 &lt;!here&gt;", false, true),
     );
     expect(slackOutboxText(first?.body ?? { text: "" })).not.toContain("<!");
+  });
+
+  test("a home that listens to nothing is told so, not to mention the agent", async () => {
+    const home = binding(HOME, "C0HOME", {
+      home: true,
+      listen: "off",
+      membership: { state: "joined", error: null },
+    });
+    const w = world([home], {});
+    expect(await w.welcome.welcome(WORKSPACE, AGENT, { ask: false })).toEqual({
+      status: "enqueued",
+      channelId: "C0HOME",
+    });
+    const [first] = w.outbox.values();
+    const text = slackOutboxText(first?.body ?? { text: "" });
+    expect(text).toEndWith(
+      "이 채널에 연결되었습니다. 이 채널에서는 듣기가 꺼져 있어 멘션에 답하지 않습니다.",
+    );
+    expect(text).not.toContain("답하겠습니다");
   });
 
   test("a home not checked yet is asked after the activation returns: joined, then welcomed", async () => {

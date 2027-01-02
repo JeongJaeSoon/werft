@@ -1389,7 +1389,7 @@
     "agentId": "agent-1",
     "appId": "app-1",
     "body": {
-      "text": "안녕하세요, Werft <!channel>입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"
+      "text": "안녕하세요, Werft <!channel>입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다."
     },
     "channelId": "C0OPS",
     "dedupeKey": "deployment-welcome:agent-1:binding-1",

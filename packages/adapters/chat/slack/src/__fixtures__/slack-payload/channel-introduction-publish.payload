@@ -26,7 +26,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
+            "text": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.",
             "type": "plain_text"
           },
           "type": "section"
@@ -46,7 +46,7 @@
           "type": "section"
         }
       ],
-      "text": "A new agent is published: Deploy\n\nHi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer\n\n"
+      "text": "A new agent is published: Deploy\n\nHi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.\n\n"
     },
     "en-tasks": {
       "blocks": [
@@ -167,7 +167,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
+            "text": "こんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。",
             "type": "plain_text"
           },
           "type": "section"
@@ -187,7 +187,7 @@
           "type": "section"
         }
       ],
-      "text": "新しいエージェントを公開しました: Deploy\n\nこんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます\n\n"
+      "text": "新しいエージェントを公開しました: Deploy\n\nこんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。\n\n"
     },
     "ja-tasks": {
       "blocks": [
@@ -308,7 +308,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요",
+            "text": "안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다.",
             "type": "plain_text"
           },
           "type": "section"
@@ -328,7 +328,7 @@
           "type": "section"
         }
       ],
-      "text": "새 에이전트가 게시됐습니다: Deploy\n\n안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요\n\n"
+      "text": "새 에이전트가 게시됐습니다: Deploy\n\n안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다.\n\n"
     },
     "ko-tasks": {
       "blocks": [

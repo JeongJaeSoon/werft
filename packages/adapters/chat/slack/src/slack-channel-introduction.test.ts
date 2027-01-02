@@ -235,18 +235,18 @@ describe("the greeting a team with no budget gives", () => {
   test.each([
     [
       "ko",
-      "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요",
-      "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하거나 글에 🤖를 붙이면 답할게요",
+      "안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다.",
+      "안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하거나 글에 🤖를 붙이면 답하겠습니다.",
     ],
     [
       "en",
-      "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
-      "Hi, I'm Deploy. I'm connected to this channel. Mention me or put 🤖 on a message and I'll answer",
+      "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.",
+      "Hi, I'm Deploy. I'm connected to this channel. Mention me or put 🤖 on a message and I'll answer.",
     ],
     [
       "ja",
-      "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
-      "こんにちは、Deployです。このチャンネルに接続されました。メンションするか、投稿に🤖を付けてくれれば答えます",
+      "こんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。",
+      "こんにちは、Deployです。このチャンネルに接続されました。メンションするか、投稿に🤖を付けると回答します。",
     ],
   ] as const)(
     "in %s names the agent and how to call it",

@@ -1008,6 +1008,7 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         homeBindingId: "BINDING-1",
         channelId: "C0OPS",
         emoji: false,
+        listens: true,
       }),
     });
   });
@@ -1288,6 +1289,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             homeBindingId: "binding-1",
             channelId: "C0OPS",
             emoji: false,
+            listens: true,
           }).body,
         }),
         [],
