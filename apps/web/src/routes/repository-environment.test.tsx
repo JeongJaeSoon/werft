@@ -3,6 +3,7 @@ import {
   refusalNote,
   setupUser,
   setViewport,
+  whyNot,
 } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
@@ -516,6 +517,73 @@ describe("asking an agent", () => {
     expect(first).toBeString();
     expect(second).toBe(first as string);
     expect(third).not.toBe(first as string);
+  });
+
+  const BLOCKED = {
+    id: AGENT_ID,
+    name: "리뷰 도우미",
+    shell_blocked: true,
+  } as const;
+  test.each([
+    [
+      "ko",
+      NOTHING_YET,
+      "에이전트에게 맡기기",
+      "셸을 차단한 에이전트에는 맡길 수 없습니다.",
+    ],
+    ["en", {}, "Ask an agent", "Agents with the shell blocked can't be asked."],
+    [
+      "ja",
+      { state: "failed" },
+      "直してもらう",
+      "シェルをブロックしたエージェントには任せられません。",
+    ],
+  ] as const)(
+    "one whose shell is blocked cannot be, and the page says why (%s)",
+    async (locale, over, name, why) => {
+      renderAt(
+        OF_AGENT,
+        routes(environment({ ...over, agents: [BLOCKED] })),
+        locale,
+      );
+      await head();
+      expect(await whyNot(await setupUser(), button(name) as HTMLElement)).toBe(
+        why,
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+    },
+  );
+
+  test("from the workspace's list one whose shell is blocked is not to be picked, and one blocked since says so", async () => {
+    let agents: RepositoryEnvironment["agents"] = [
+      BLOCKED,
+      { id: OTHER_AGENT, name: "배포 도우미" },
+    ];
+    const { api } = renderAt(
+      OF_WORKSPACE,
+      routes(() => json(200, environment({ ...NOTHING_YET, agents })), {
+        [`POST ${SESSIONS}`]: () => {
+          agents = agents.map((agent) => ({ ...agent, shell_blocked: true }));
+          return apiError(409, "AGENT_NOT_RUNNABLE", "refused", false, {
+            reason_code: "shell_blocked",
+          });
+        },
+      }),
+    );
+    await head();
+    const user = await setupUser();
+    await user.click(button("에이전트에게 맡기기") as HTMLElement);
+    const window = await screen.findByRole("dialog");
+    const option = (name: string) =>
+      within(window).getByRole("option", { name }) as HTMLOptionElement;
+    expect(option("리뷰 도우미").disabled).toBe(true);
+    expect(option("배포 도우미").selected).toBe(true);
+    const why = "셸을 차단한 에이전트에는 맡길 수 없습니다.";
+    expect(within(window).getByText(why)).toBeDefined();
+    await user.click(within(window).getByRole("button", { name: "맡기기" }));
+    expect((await refusalNote()).textContent).toBe(why);
+    expect(asked(api)[0]?.body).toMatchObject({ agent_id: OTHER_AGENT });
+    await waitFor(() => expect(option("배포 도우미").disabled).toBe(true));
   });
 
   test("from the workspace's list the agent is picked among those the reader may ask", async () => {

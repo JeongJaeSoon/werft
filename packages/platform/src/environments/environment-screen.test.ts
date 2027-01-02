@@ -122,6 +122,7 @@ function screen(
     /** What it is by the time it is held. */
     onceHeld?: EnvironmentScreenRow;
     relation?: "manager" | "team_member" | null;
+    shellBlocked?: string[];
   } = {},
 ) {
   let held = of.row === undefined ? row() : of.row;
@@ -152,6 +153,8 @@ function screen(
       // Of an agent's list, only its own.
       list: async ({ agentId }) =>
         held === null || agentId === OTHER.id ? [] : [held],
+      shellBlocked: async (ids) =>
+        ids.filter((id) => of.shellBlocked?.includes(id)),
       log: async () => "one\ntwo\nthree\nfour\nfive\n",
       again: async () => void calls.push("again"),
       asked: async () => false,
@@ -463,6 +466,23 @@ describe("asking an agent", () => {
       },
     ]);
     expect(at.calls).toEqual([`release ${SESSION}`]);
+  });
+
+  test("whose shell is blocked is told as such, and refused", async () => {
+    const at = screen({ shellBlocked: [AGENT.id] });
+    const view = await at.get(person("owner"), "web", undefined);
+    expect(view.agents).toEqual([{ ...AGENT, shell_blocked: true }, SECOND]);
+    expect(
+      await ask(at).catch(({ code, details }) => ({ code, details })),
+    ).toEqual({
+      code: "AGENT_NOT_RUNNABLE",
+      details: { reason_code: "shell_blocked", agent_id: AGENT.id },
+    });
+    expect([at.started, at.calls]).toEqual([[], []]);
+    const body = { agent_id: SECOND.id, locale: "en" } as const;
+    expect(
+      await at.ask(person("owner"), "k", "web", body, undefined),
+    ).toMatchObject({ started: true });
   });
 
   test("starts none where another's start let go as it was asked", async () => {

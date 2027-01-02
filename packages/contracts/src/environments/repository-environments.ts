@@ -117,8 +117,15 @@ export const repositoryEnvironmentSchema = z.object({
       commands: z.array(z.string()).nullable(),
     })
     .nullable(),
-  /** Those the caller may ask. */
-  agents: z.array(z.object({ id: agentIdSchema, name: z.string() })),
+  /** Those the caller may ask, but for one whose shell is blocked. */
+  agents: z.array(
+    z.object({
+      id: agentIdSchema,
+      name: z.string(),
+      /** It cannot run the commands. An API from before this leaves it out. */
+      shell_blocked: z.literal(true).optional(),
+    }),
+  ),
   /** Whether anything is prepared: not while no agent of it takes packages. */
   can_prepare: z.boolean(),
   /** Whether the caller may prepare it again and read the log. */

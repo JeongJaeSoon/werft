@@ -73,6 +73,19 @@ test("an agent's list has its own repositories alone", async () => {
   expect(await theirs(randomUUID())).toEqual([]);
 });
 
+test("an agent's shell is blocked only where its settings say so", async () => {
+  const blocked = async (builtinTools: Record<string, string>) => {
+    await db
+      .update(schema.agents)
+      .set({ builtinTools })
+      .where(eq(schema.agents.id, world.agentId));
+    return store.shellBlocked([world.agentId, randomUUID()]);
+  };
+  expect(await blocked({})).toEqual([]);
+  expect(await blocked({ shell: "ask", web: "block" })).toEqual([]);
+  expect(await blocked({ shell: "block" })).toEqual([world.agentId]);
+});
+
 test("one whose registered branch was just changed stays in the list, with nothing known of it yet", async () => {
   const plans = createPostgresEnvironmentPlanStore(db);
   await plans.savePlan(key(), {

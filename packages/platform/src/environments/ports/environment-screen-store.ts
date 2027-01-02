@@ -63,6 +63,8 @@ export type EnvironmentScreenStore = {
   }): Promise<EnvironmentScreenRow[]>;
   /** Whether the session was asked for the repository's commands. */
   asked(of: { sessionId: string; repositoryId: string }): Promise<boolean>;
+  /** Those of the agents whose settings block the shell. */
+  shellBlocked(agentIds: readonly string[]): Promise<readonly string[]>;
   log(buildId: string): Promise<string>;
   /** Has it prepared again, once there is room. */
   again(key: EnvironmentKey): Promise<void>;

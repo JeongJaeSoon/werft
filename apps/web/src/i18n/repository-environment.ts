@@ -47,6 +47,7 @@ export const repositoryEnvironmentKo = {
   "repoEnv.fix.body":
     "멈춘 이유를 찾아 명령을 다시 돌려 본 뒤, 고친 내용을 담은 PR을 엽니다. 병합하면 적용됩니다. 비용은 이 에이전트의 예산에서 나갑니다.",
   "repoEnv.ask.agent": "맡길 에이전트",
+  "repoEnv.ask.shellBlocked": "셸을 차단한 에이전트에는 맡길 수 없습니다.",
   "repoEnv.ask.confirm": "맡기기",
   "repoEnv.state.none": "환경 준비 안 됨",
   "repoEnv.state.finding": "준비 방법 찾는 중",
@@ -110,6 +111,7 @@ export const repositoryEnvironmentEn: Record<Key, string> = {
   "repoEnv.fix.body":
     "It finds why it stopped, runs the commands again and opens a PR with the fix. Merging it applies it. The cost comes from this agent's budget.",
   "repoEnv.ask.agent": "Agent",
+  "repoEnv.ask.shellBlocked": "Agents with the shell blocked can't be asked.",
   "repoEnv.ask.confirm": "Ask",
   "repoEnv.state.none": "Environment not set up",
   "repoEnv.state.finding": "Looking for a setup",
@@ -172,6 +174,8 @@ export const repositoryEnvironmentJa: Record<Key, string> = {
   "repoEnv.fix.body":
     "止まった理由を調べ、コマンドをもう一度試してから、直した内容の PR を開きます。マージすると適用されます。費用はこのエージェントの予算から出ます。",
   "repoEnv.ask.agent": "任せるエージェント",
+  "repoEnv.ask.shellBlocked":
+    "シェルをブロックしたエージェントには任せられません。",
   "repoEnv.ask.confirm": "任せる",
   "repoEnv.state.none": "環境は未準備",
   "repoEnv.state.finding": "準備の方法を調査中",
