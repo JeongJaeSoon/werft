@@ -30,7 +30,7 @@ const root = join(import.meta.dir, "../..");
 const PER_SHARD = 20;
 const MAX_SHARDS = 3;
 /** Test files that came to a condition and passed without it: it is untested. */
-const ENOUGH_TRIES = 8;
+const ENOUGH_TRIES = 5;
 /** Test files looked at for one condition, nearest first. */
 const ENOUGH_LOOKS = 30;
 /** Of those, the ones whose skipped or failing tests leave it undecided. */
@@ -80,24 +80,29 @@ const plain = (text: string) =>
       ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name] ?? "",
   );
 
-/**
- * What a run wrote into GUARD_SEEN: the conditions, and which tests came to
- * each. guard-marks.ts marks the tests in the order the report lists them.
- */
-export function readSeen(text: string, junit: string) {
-  const names = [
+/** The tests of a report that ran, as --test-name-pattern sees them. */
+const testsOf = (junit: string) =>
+  [
     ...junit.matchAll(
       /<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g,
     ),
   ]
     .filter(([, , , inside = ""]) => !inside.includes("<skipped"))
-    .map(([, name = "", groups = ""]) =>
+    .map(([, name = "", groups = "", inside = ""]) => ({
       // The innermost `describe` comes first.
-      [...groups.split(" &gt; ").reverse(), name]
+      name: [...groups.split(" &gt; ").reverse(), name]
         .filter(Boolean)
         .map(plain)
         .join(" "),
-    );
+      failed: inside.includes("<failure"),
+    }));
+
+/**
+ * What a run wrote into GUARD_SEEN: the conditions, and which tests came to
+ * each. guard-marks.ts marks the tests in the order the report lists them.
+ */
+export function readSeen(text: string, junit: string) {
+  const names = testsOf(junit).map(({ name }) => name);
   const seen = new Set<string>();
   const came = new Map<string, Set<number>>();
   let count = 0;
@@ -145,6 +150,9 @@ export function judge(run: Run, id: string): Try {
     : "caught";
 }
 
+const failedIn = ({ junit }: Run) =>
+  testsOf(junit).find(({ failed }) => failed)?.name;
+
 /**
  * The conditions of `after` that `before` does not have: one that only moved,
  * between lines or files, keeps its function and its text.
@@ -178,8 +186,8 @@ type State = {
  * place, which says which conditions each comes to, and those again without
  * them until one fails. Most files pass without most conditions, so a file
  * first runs without all it comes to: if it passes, it passed without each.
- * If not, half of them are tried at a time, and only a run without a single
- * condition says that it was caught.
+ * If not, the test that failed runs alone with half of them at a time, and only
+ * a run without a single condition says that it was caught.
  */
 export async function tryAll(
   conditions: { id: string; tests: string[] }[],
@@ -198,24 +206,24 @@ export async function tryAll(
     };
   };
   /**
-   * Only the tests that came to the condition run without it. Alone they may
-   * miss what an earlier test left, so a failure counts only when the same
-   * tests pass with the condition in place; otherwise the whole file runs.
+   * What the run of some of a file's tests without condition `id` says. Alone
+   * they may miss what an earlier test left, so a failure counts only when the
+   * test that failed passes alone with the condition in place; otherwise the
+   * whole file runs.
    */
-  const tryWithout = async (test: string, id: string): Promise<Try> => {
+  const decide = async (test: string, id: string, run: Run): Promise<Try> => {
+    const result = judge(run, id);
     const { limit, only } = howToRun(test, [id]);
-    const off = [id];
-    if (only) {
-      const result = judge(await runTest(test, { off, only, limit }), id);
-      if (result === "passed" || result === "timeout") return result;
-      if (result === "caught") {
-        const key = JSON.stringify([test, only]);
-        const same = inPlace.get(key) ?? runTest(test, { only, limit });
-        inPlace.set(key, same);
-        if (judge(await same, id) === "passed") return result;
-      }
+    if (!only || result === "passed" || result === "timeout") return result;
+    const failed = failedIn(run);
+    if (result === "caught" && failed) {
+      const key = JSON.stringify([test, failed]);
+      const alone =
+        inPlace.get(key) ?? runTest(test, { only: [failed], limit });
+      inPlace.set(key, alone);
+      if (judge(await alone, id) === "passed") return result;
     }
-    return judge(await runTest(test, { off, limit }), id);
+    return judge(await runTest(test, { off: [id], limit }), id);
   };
   const states = conditions.map(
     ({ id, tests }): State => ({
@@ -237,35 +245,72 @@ export async function tryAll(
         look?.exit === 0 && look.seen.has(state.id) && !state.tries.has(test)
       );
     });
-  const toLook = (state: State) => state.tests.find((test) => !looks.has(test));
+  const toLook = (state: State) =>
+    state.tests.filter((test) => looks.get(test)?.seen.has(state.id)).length <
+    ENOUGH_TRIES
+      ? state.tests.find((test) => !looks.has(test))
+      : undefined;
 
-  /** Conditions to try again in fewer at once. */
-  const smaller: { test: string; group: State[] }[] = [];
-  const tryGroup = async (test: string, group: State[]) => {
-    const [only] = group;
-    if (only && group.length === 1) {
-      only.tries.set(test, await tryWithout(test, only.id));
-      return;
-    }
+  /** What is left to try of a file; `failed` is the one test to run of it. */
+  type Group = { test: string; group: State[]; failed?: string | undefined };
+  const narrowed: Group[] = [];
+  const rest: Group[] = [];
+  /** Tests that passed alone without a condition, as `<id> <file> <test>`. */
+  const cleared = new Set<string>();
+  const tryGroup = async ({ test, group, failed }: Group) => {
     const off = group.map(({ id }) => id);
-    const run = await runTest(test, { off, ...howToRun(test, off) });
-    if (run.exit !== 0) {
-      const half = Math.ceil(group.length / 2);
-      smaller.push({ test, group: group.slice(0, half) });
-      smaller.push({ test, group: group.slice(half) });
-      return;
+    const how = howToRun(test, off);
+    const run = await runTest(test, {
+      off,
+      ...how,
+      ...(failed ? { only: [failed] } : {}),
+    });
+    const [single] = group;
+    const again = (group: State[]) => {
+      const waiting = rest.find((one) => one.test === test);
+      if (waiting) waiting.group.push(...group);
+      else if (group.length > 0) rest.push({ test, group });
+    };
+    if (run.exit === 0) {
+      // None of these fails that test: on to the others that come to them.
+      if (failed) {
+        for (const { id } of group) cleared.add(`${id} ${test} ${failed}`);
+        again(group);
+      } else
+        for (const state of group)
+          if (judge(run, state.id) === "passed" || group.length === 1)
+            state.tries.set(test, judge(run, state.id));
+          // The others kept the tests from coming to this one.
+          else narrowed.push({ test, group: [state] });
+    } else if (single && group.length === 1)
+      single.tries.set(test, await decide(test, single.id, run));
+    else {
+      const first = failed ?? (how.only && failedIn(run)) ?? "";
+      const suspects = group.filter(
+        ({ id }) =>
+          looks.get(test)?.tests.get(id)?.includes(first) &&
+          !cleared.has(`${id} ${test} ${first}`),
+      );
+      // With none, the failure needs more than that test, or has no name.
+      const split = suspects.length > 0 ? suspects : group;
+      const half = Math.ceil(split.length / 2);
+      for (const group of [split.slice(0, half), split.slice(half)])
+        if (group.length > 0)
+          narrowed.push({
+            test,
+            group,
+            failed: suspects.length > 0 ? first : undefined,
+          });
+      again(group.filter((state) => !split.includes(state)));
     }
-    // One that the others kept the tests from coming to is tried alone.
-    for (const state of group)
-      if (judge(run, state.id) === "passed") state.tries.set(test, "passed");
-      else smaller.push({ test, group: [state] });
   };
 
   const next = (): (() => Promise<void>) | undefined => {
-    for (let at = smaller.shift(); at; at = smaller.shift()) {
-      const { test, group } = at;
-      const left = group.filter((state) => !settled(state));
-      if (left.length > 0) return () => tryGroup(test, left);
+    for (;;) {
+      const at = narrowed.shift() ?? rest.shift();
+      if (!at) break;
+      const group = at.group.filter((state) => !settled(state));
+      if (group.length > 0) return () => tryGroup({ ...at, group });
     }
     const open = states
       .filter((state) => !settled(state) && state.tries.size < ENOUGH_TRIES)
@@ -279,7 +324,7 @@ export async function tryAll(
           !tries.has(test),
       );
       for (const { tries } of group) tries.set(test, undefined);
-      return () => tryGroup(test, group);
+      return () => tryGroup({ test, group });
     }
     const look = open
       .map((state) => ({

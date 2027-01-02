@@ -287,7 +287,7 @@ const ran = (over: Partial<Run> = {}): Run => ({
 const failed = (type: string, message = "") =>
   ran({
     exit: 1,
-    junit: `<testcase name="a"><failure type="${type}" message="${message}" /></testcase>`,
+    junit: `<testcase name="one" classname=""><failure type="${type}" message="${message}" /></testcase>`,
   });
 
 describe("judge", () => {
@@ -410,6 +410,58 @@ describe("tryAll", () => {
     );
     expect(verdicts).toEqual(["untested", "untested", "caught", "untested"]);
     expect(asked).toEqual(["", "1,2,3,4", "1,2", "3,4", "2", "3", "4"]);
+  });
+
+  test("looks for the condition with the one test that failed", async () => {
+    const attempt = async (aloneFails: boolean) => {
+      const ids = ["1", "2", "3"];
+      const look = ran({
+        seen: new Set(ids),
+        tests: new Map([
+          ["1", ["zero", "one"]],
+          ["2", ["zero", "one"]],
+          ["3", ["zero"]],
+        ]),
+      });
+      const asked: string[] = [];
+      const verdicts = await tryAll(
+        ids.map((id) => ({ id, tests: ["a"] })),
+        async (_, { off = [], only = [] } = {}) => {
+          asked.push(`${off}: ${only}`);
+          const fails = off.includes("2") && only.includes("one");
+          return fails && (aloneFails || only.length > 1)
+            ? failed("AssertionError")
+            : look;
+        },
+        { ends: Date.now() + 10_000, workers: 1 },
+      );
+      return { verdicts, asked };
+    };
+    expect(await attempt(true)).toEqual({
+      verdicts: ["untested", "caught", "untested"],
+      asked: [
+        ": ",
+        "1,2,3: zero,one",
+        "1: one",
+        "2: one",
+        ": one",
+        "3,1: zero,one",
+      ],
+    });
+    // It fails only after another test: halves of all of them then.
+    expect(await attempt(false)).toEqual({
+      verdicts: ["untested", "caught", "untested"],
+      asked: [
+        ": ",
+        "1,2,3: zero,one",
+        "1: one",
+        "2: one",
+        "3,1,2: zero,one",
+        "3,1: zero,one",
+        "2: zero,one",
+        ": one",
+      ],
+    });
   });
 
   test("tells the rest apart from a test that caught it", async () => {
