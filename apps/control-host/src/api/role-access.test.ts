@@ -3,13 +3,8 @@
 // one.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import {
-  ROLES,
-  type Role,
-  TABLE,
-  tableRows,
-} from "../test-support/role-calls.ts";
-import { OPERATIONS } from "../test-support/sample-request.ts";
+import { ROLES, type Role, TABLE, tableRows } from "../testing/role-calls.ts";
+import { OPERATIONS } from "../testing/sample-request.ts";
 
 const ROWS = tableRows();
 const COLUMNS = Object.values(ROLES);

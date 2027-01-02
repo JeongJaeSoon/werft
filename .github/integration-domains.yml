@@ -289,12 +289,11 @@ domains:
       apps/control-host/src/wiring/background-news.test.ts: 162
       apps/control-host/src/main.test.ts: 131
       apps/control-host/src/wiring/told-sessions.test.ts: 124
+      apps/control-host/src/api/role-access.part-1.test.ts: 85
+      apps/control-host/src/api/role-access.part-2.test.ts: 85
+      apps/control-host/src/api/role-access.part-3.test.ts: 85
       apps/control-host/src/api/routes/usage/model-calls.test.ts: 85
       apps/control-host/src/api/egress/git-push.test.ts: 75
-      apps/control-host/src/api/role-access.part-1.test.ts: 60
-      apps/control-host/src/api/role-access.part-2.test.ts: 60
-      apps/control-host/src/api/role-access.part-3.test.ts: 60
-      apps/control-host/src/api/role-access.part-4.test.ts: 50
       apps/control-host/src/api/server.integration.test.ts: 57
       apps/control-host/src/wiring/after-turn-replies.test.ts: 56
       apps/control-host/src/wiring/slack-home.test.ts: 54

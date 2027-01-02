@@ -1,3 +1,10 @@
-import { testRoles } from "../test-support/role-answers.ts";
+import { servePGlite } from "@werft-ai/testkit/pglite-wire";
+import { testRoles } from "../testing/role-answers.ts";
 
-testRoles("primary", "anonymous", "personalKey");
+testRoles(
+  servePGlite,
+  ["read", "write", "approve", "recover", "control", "anonymous"],
+  ["agentKey"],
+  ["personalKey"],
+  ["primary"],
+);

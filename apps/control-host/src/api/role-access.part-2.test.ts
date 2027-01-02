@@ -1,3 +1,4 @@
-import { testRoles } from "../test-support/role-answers.ts";
+import { servePGlite } from "@werft-ai/testkit/pglite-wire";
+import { testRoles } from "../testing/role-answers.ts";
 
-testRoles("owner", "read", "write", "control", "approve", "recover");
+testRoles(servePGlite, ["owner"], ["manager"]);

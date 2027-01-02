@@ -3,7 +3,11 @@
 // the answer is another.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type ApiServer, startApiServer } from "./api-server.ts";
+import {
+  type ApiServer,
+  type ServedDatabase,
+  startApiServer,
+} from "./api-server.ts";
 import {
   personOf,
   type Role,
@@ -11,7 +15,7 @@ import {
   requestOf,
   tableRows,
 } from "./role-calls.ts";
-import { PEOPLE, roleWorld } from "./role-world.ts";
+import { PEOPLE, type RoleWorld, roleWorld } from "./role-world.ts";
 import { OPERATIONS, type Operation } from "./sample-request.ts";
 
 /** Who neither owns the workspace nor is in the unseen agent's team. */
@@ -76,7 +80,7 @@ const refuses = ({ status, text }: Answer) =>
 const said = ({ status, text }: Answer) =>
   `${status} ${text.replace(UUID, "-")}`;
 
-async function differencesOf(server: ApiServer, role: Role) {
+async function differencesOf(server: ApiServer, role: Role, world: RoleWorld) {
   const ask = async ({
     path,
     init,
@@ -102,7 +106,6 @@ async function differencesOf(server: ApiServer, role: Role) {
       }),
     );
 
-  const world = await roleWorld(server.db, personOf(role), server.url);
   const { unseen } = world;
   const differences: string[] = [];
 
@@ -162,14 +165,17 @@ async function differencesOf(server: ApiServer, role: Role) {
         return operation && row.cells[role] ? [{ row, operation }] : [];
       }),
     )
-    // The refused ones first, as they change nothing.
-    .sort(
-      (a, b) =>
-        Number(a.row.cells[role] === "예") -
-          Number(b.row.cells[role] === "예") ||
-        orderOf(a.operation) - orderOf(b.operation),
-    );
-  for (const { row, operation } of calls) await check(row, operation);
+    .sort((a, b) => orderOf(a.operation) - orderOf(b.operation));
+  // The refused ones first and side by side, as they change nothing.
+  const refusals = calls.filter(({ row }) => row.cells[role] === "—").values();
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (const { row, operation } of refusals) await check(row, operation);
+    }),
+  );
+  for (const { row, operation } of calls) {
+    if (row.cells[role] === "예") await check(row, operation);
+  }
 
   if (!UNSEEING.includes(role)) return differences;
   for (const operation of OPERATIONS.values()) {
@@ -189,18 +195,26 @@ async function differencesOf(server: ApiServer, role: Role) {
 }
 
 /**
- * One test for each role. They share an API, and each has a workspace of its
- * own. The files that call this deal the roles out so that they take as long.
+ * One test for each role. They share an API, and the roles named together a
+ * workspace: those none of whose calls ends what another's is about. The files
+ * that call this deal the roles out so that they take as long.
  */
-export function testRoles(...roles: Role[]) {
+export function testRoles(
+  serve: () => Promise<ServedDatabase>,
+  ...groups: Role[][]
+) {
   let server: ApiServer;
   beforeAll(async () => {
-    server = await startApiServer();
+    server = await startApiServer(await serve());
   }, 60_000);
   afterAll(() => server.close());
-  for (const role of roles) {
-    test(`the API answers ${role} as docs/architecture/role-access.md says`, async () => {
-      expect(await differencesOf(server, role)).toEqual([]);
-    }, 180_000);
+  for (const roles of groups) {
+    let world: RoleWorld | undefined;
+    for (const role of roles) {
+      test(`the API answers ${role} as docs/architecture/role-access.md says`, async () => {
+        world ??= await roleWorld(server.db, personOf(role), server.url);
+        expect(await differencesOf(server, role, world)).toEqual([]);
+      }, 180_000);
+    }
   }
 }

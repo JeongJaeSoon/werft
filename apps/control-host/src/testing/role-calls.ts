@@ -2,6 +2,7 @@
 // request each of their cells makes.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { RUNTIME_KIND_VALUES } from "@werft-ai/contracts";
 import { idOf } from "@werft-ai/db/testing/people";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { PASSWORD, PEOPLE, type Person, type RoleWorld } from "./role-world.ts";
@@ -130,7 +131,9 @@ const myRoutine: Shape = ({ ids }) => ({
   body: { revision: 1 },
 });
 const turn: Shape = () => ({ body: { target_turn_id: "1" } });
-const engine: Shape = () => ({ ids: { "engines/engine": "claude_agent_sdk" } });
+const engine: Shape = () => ({
+  ids: { "engines/engine": RUNTIME_KIND_VALUES[0] },
+});
 const skillName: Shape = ({ ids }) => ({
   ids: { "skills/name": "a-skill" },
   body: { version_id: ids["versions/id"], mode: "required" },

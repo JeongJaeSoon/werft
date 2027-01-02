@@ -3,11 +3,9 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { servePGlite } from "@werft-ai/testkit/pglite-wire";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { bucketServer } from "../testing/bucket-server.ts";
+import { bucketServer } from "./bucket-server.ts";
 
 const LISTENING = /"API listening".*?"port":(\d+)/;
 
@@ -21,9 +19,9 @@ function unusedPort(): number {
 
 export type ApiServer = Awaited<ReturnType<typeof startApiServer>>;
 
-export async function startApiServer() {
-  const client = await migratedPGlite();
-  const database = await servePGlite(client);
+export type ServedDatabase = { url: string; close(): Promise<void> };
+
+export async function startApiServer(database: ServedDatabase) {
   const bucket = bucketServer(true);
   const server = Bun.spawn([process.execPath, "run", "src/main.ts", "api"], {
     cwd: join(import.meta.dir, "..", ".."),
@@ -72,9 +70,8 @@ export async function startApiServer() {
       server.kill();
       await server.exited;
       await pool.end();
-      database.close();
+      await database.close();
       await bucket.stop();
-      await client.close();
     },
   };
 }

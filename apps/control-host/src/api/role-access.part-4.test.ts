@@ -1,3 +1,0 @@
-import { testRoles } from "../test-support/role-answers.ts";
-
-testRoles("teamMember", "member");

@@ -1,5 +1,5 @@
 import { createServer, type Socket } from "node:net";
-import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "./pglite.ts";
 
 const int32 = (value: number) => {
   const bytes = Buffer.alloc(4);
@@ -27,12 +27,13 @@ const WELCOME = Buffer.concat([
 ]);
 
 /**
- * PostgreSQL's wire protocol in front of one PGlite, for a process that only
- * takes a database URL. PGlite is a single session, so connections take turns:
- * one holds it until its transaction ends. Session state (SET, LISTEN,
+ * PostgreSQL's wire protocol in front of a migrated PGlite, for a process that
+ * only takes a database URL. PGlite is a single session, so connections take
+ * turns: one holds it until its transaction ends. Session state (SET, LISTEN,
  * session advisory locks) is therefore shared by every connection.
  */
-export async function servePGlite(client: PGlite) {
+export async function servePGlite() {
+  const client = await migratedPGlite();
   let last: Promise<void> = Promise.resolve();
   const turn = async () => {
     const before = last;
@@ -104,6 +105,9 @@ export async function servePGlite(client: PGlite) {
   const { port } = server.address() as { port: number };
   return {
     url: `postgres://postgres@127.0.0.1:${port}/postgres`,
-    close: () => server.close(),
+    async close() {
+      server.close();
+      await client.close();
+    },
   };
 }

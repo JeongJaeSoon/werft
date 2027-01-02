@@ -20,6 +20,7 @@ import {
   sessionShares,
   slackApps,
   slackPeopleKinds,
+  turns,
   users,
   webSessions,
   workspaces,
@@ -336,9 +337,14 @@ export async function roleWorld(db: Database, own: Person, api: string) {
     team: await openedSession(db, world, people.starter, null),
     alone: (await hidingDm(db, world)).sessionId,
   };
-  await db.execute(sql`
-    UPDATE turns SET status = 'failed', terminal_reason = 'worker_gone'
-    WHERE session_id IN (${cutOff.team}::uuid, ${cutOff.alone}::uuid)`);
+  await db
+    .update(turns)
+    .set({
+      status: "failed",
+      terminalReason: "worker_gone",
+      endedAt: new Date(),
+    })
+    .where(inArray(turns.sessionId, [cutOff.team, cutOff.alone]));
   const byKey = await send<{ session_id: string }>(
     bearer(agentKey),
     "/sessions",
