@@ -149,6 +149,59 @@ export function repositoryNetworkOf(row: { network: string | null }): {
     : {};
 }
 
+const nameKey = ({ owner, name }: { owner: string; name: string }) =>
+  `${owner}/${name}`.toLowerCase();
+
+/**
+ * By id, the number of each repository with a credential of its own that has
+ * none yet: the one the console App's first repository of its name has, of
+ * those not removed before it was registered. Once any such repository of that
+ * name is numbered, the others ask GitHub: one was registered again, for what
+ * has the name now.
+ */
+export async function numbersByName(
+  tx: Database,
+): Promise<Map<string, number>> {
+  const rows = await tx
+    .select({
+      id: catalogRepositories.id,
+      url: catalogRepositories.url,
+      owner: catalogRepositories.owner,
+      name: catalogRepositories.name,
+      authKind: catalogRepositories.authKind,
+      githubId: catalogRepositories.githubRepositoryId,
+      createdAt: catalogRepositories.createdAt,
+      removedAt: catalogRepositories.removedAt,
+    })
+    .from(catalogRepositories)
+    .orderBy(asc(catalogRepositories.createdAt));
+  const own = rows.filter(
+    (row) =>
+      row.authKind !== "github_app" &&
+      URL.parse(row.url)?.host === "github.com",
+  );
+  const numbered = new Set(
+    own.filter((row) => row.githubId !== null).map(nameKey),
+  );
+  return new Map(
+    own.flatMap((row) => {
+      const githubId = rows.find(
+        (one) =>
+          one.authKind === "github_app" &&
+          one.githubId !== null &&
+          nameKey(one) === nameKey(row) &&
+          (one.removedAt === null || one.removedAt > row.createdAt),
+      )?.githubId;
+      return githubId == null ||
+        row.githubId !== null ||
+        row.removedAt !== null ||
+        numbered.has(nameKey(row))
+        ? []
+        : [[row.id, githubId] as const];
+    }),
+  );
+}
+
 export function createPostgresInstallationSettingsStore(
   db: Database,
   /** Null when the secret store is off: no stored value is read or set. */
@@ -214,7 +267,9 @@ export function createPostgresInstallationSettingsStore(
             id: string;
             repository: CatalogRepositoryConfig;
             network?: "public" | "private";
+            githubId?: number;
           }> = [];
+          const byName = await numbersByName(tx);
           for (const row of await tx
             .select()
             .from(catalogRepositories)
@@ -241,10 +296,12 @@ export function createPostgresInstallationSettingsStore(
               continue;
             }
             if (ref !== null) refs.push(ref);
+            const githubId = row.githubRepositoryId ?? byName.get(row.id);
             repositories.push({
               id: row.id,
               repository: parsed.data,
               ...repositoryNetworkOf(row),
+              ...(githubId === undefined ? {} : { githubId }),
             });
           }
           // `mcp_servers` is not read: the installation catalog MCP is

@@ -55,6 +55,14 @@ export const sessionShareSchema = z
     scope: sessionShareScopeSchema,
     user_ids: z.array(userIdSchema),
     team_ids: z.array(teamIdSchema),
+    view_only_user_ids: z.array(userIdSchema).optional().meta({
+      description:
+        "Those of `user_ids` chosen to only view the session. Someone not here may still only view it, for the memory it has read: `GET /v1/sessions/{id}/share/access` says so. Absent from a server older than the field, where everyone named goes on with it.",
+    }),
+    view_only_team_ids: z.array(teamIdSchema).optional().meta({
+      description:
+        "Those of `team_ids` whose people were chosen to only view the session, as `view_only_user_ids`. Someone also in a named team that is not here may go on with it.",
+    }),
     /** 0 while the scope was never changed from the workspace default. */
     revision: revisionSchema,
     updated_by: userIdSchema.nullable(),

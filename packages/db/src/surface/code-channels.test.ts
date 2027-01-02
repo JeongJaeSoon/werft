@@ -1598,7 +1598,11 @@ describe("the end", () => {
             channelId,
             installationIds: [INSTALLATION],
           },
-          { now: new Date(), attempt: 0 },
+          {
+            now: new Date(),
+            attempt: 0,
+            principal: { ownerId: WORKSPACE },
+          },
         ),
       );
       expect(counts.sessions).toBe(1);

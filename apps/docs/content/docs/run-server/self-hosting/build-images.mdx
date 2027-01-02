@@ -85,14 +85,6 @@ worker에는 Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`
 
 단일 서버의 worker는 `/tmp`에서 프로그램을 실행하지 못한다. `go test`나 `pip`의 빌드는 `TMPDIR`을 따르므로 된다. 명령에 `/tmp`를 직접 적었을 때만 막힌다.
 
-### 사설 패키지 registry 허용
-
-GitHub Packages의 사설 npm이나 RubyGems를 쓸 때만 한다.
-
-1. **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**의 "패키지 파일 추가 주소"에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 넣는다.
-2. GitHub Enterprise Server면 `GITHUB_PACKAGES_*_URL`도 정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
-3. 저장소의 `.npmrc`에 `@<owner>:registry`를 `https://npm.pkg.github.com`으로 정한 줄이 있으면 지운다. `Gemfile`의 `source`에는 owner를 소문자로 적는다.
-
 ## 확인
 
 - `release.json`이나 `helm template`의 출력에 자기 레지스트리의 digest가 들어 있다.

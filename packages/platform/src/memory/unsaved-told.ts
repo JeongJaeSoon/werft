@@ -74,9 +74,9 @@ function whyOf({ reason, way, lines }: UnsavedMemoryFile): string {
 }
 
 /**
- * What goes ahead of a turn's input when files its session wrote earlier were
- * not saved: nothing else tells the engine, whose transcript says it wrote
- * them. Null for none.
+ * What goes beside a turn's input, as the engine's context, when files its
+ * session wrote earlier were not saved: nothing else tells the engine, whose
+ * transcript says it wrote them. Null for none.
  */
 export function unsavedMemoryTold(
   files: readonly UnsavedMemoryFile[],

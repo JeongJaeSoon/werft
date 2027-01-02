@@ -167,7 +167,7 @@ describe("a channel that is told of moved memory", () => {
               channelId: FIRST,
               installationIds: [installationId],
             } as never,
-            { now: new Date(), attempt: 0 },
+            { now: new Date(), attempt: 0, principal: s.admin },
           ),
         );
       },

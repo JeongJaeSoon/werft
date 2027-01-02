@@ -758,7 +758,7 @@ retireColumns(
   "teamSnapshot",
 );
 
-// How often an ordinary allow of a read came within one hour, beside the one
+// How often an allow or a refusal of a read came within one hour, beside the one
 // authz_decisions row that hour keeps of it (a row no write may change). No
 // foreign key, as on that table. A row only counts up: its migration's
 // trigger refuses every other update, and the apps' role may not delete one.
@@ -1163,6 +1163,8 @@ export const sessionShareTargets = pgTable(
     sessionId: uuid("session_id").notNull(),
     userId: uuid("user_id"),
     teamId: uuid("team_id"),
+    // Chosen by whoever shared it: they read the session and do nothing in it.
+    viewOnly: boolean("view_only").notNull().default(false),
     addedBy: uuid("added_by").references(() => users.id),
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()

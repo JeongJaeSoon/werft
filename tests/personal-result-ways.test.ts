@@ -170,6 +170,8 @@ const READER_WAYS: Record<string, string> = {
   "scheduler/launch-plans.ts": ITSELF,
   // The words go to the judge; the achievement kept holds its rule's title.
   "sessions/achievement-judgments.ts": SEEN,
+  // What a cut turn answered, given to the session's next turn.
+  "sessions/answered-cut-turn.ts": ITSELF,
   "sessions/attempt-stream.ts": ITSELF,
   "sessions/audit-reads.ts":
     "the primary owner's audit read, which is recorded",

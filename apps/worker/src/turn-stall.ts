@@ -156,3 +156,19 @@ export function isActivity(
   const neutral = codec.withNeutralFields(event.event);
   return eventEngineEvent(neutral.data)?.name !== "tool_progress";
 }
+
+/**
+ * What shows that the engine is answering the turn's input, as the log names
+ * it; undefined for an event that does not. A system event comes before the
+ * model is asked, and a warning says that it did not answer.
+ */
+export function answerKind(event: RuntimeEvent): string | undefined {
+  if (event.type === "public") {
+    return event.event.event === "system" ? undefined : event.event.event;
+  }
+  return event.type === "model.activity" ||
+    event.type === "tool.called" ||
+    event.type === "turn.ended"
+    ? event.type
+    : undefined;
+}

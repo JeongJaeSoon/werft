@@ -336,10 +336,11 @@ export async function prepareTurnHandoff(
       },
       neverGiven,
     );
-    if (notSaved !== null) {
-      delivered.message = `${notSaved}\n\n${delivered.message}`;
-    }
-    return { delivered, memory: handed, preface };
+    const told = {
+      ...(preface === undefined ? {} : { preface }),
+      ...(notSaved === null ? {} : { memoryUnsaved: notSaved }),
+    };
+    return { delivered, memory: handed, told };
   }
   // One queued before deletions ended what waits lost no permission.
   await cancelQueuedInput(

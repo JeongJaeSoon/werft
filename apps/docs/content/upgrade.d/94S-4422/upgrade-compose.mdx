@@ -1,0 +1,7 @@
+#### DB를 따로 둔 네트워크로 옮기는 릴리스
+
+`postgres` 컨테이너가 `default` 네트워크에서 나와 `postgres` 네트워크로 옮겨 간다. 그 네트워크에는 DB를 읽는 Werft 서비스만 함께 있고, `egress-proxy`는 없다. 데이터와 `127.0.0.1`에 연 포트는 그대로다. `vPREVIOUS`로 되돌릴 수 있고, 되돌리면 네트워크도 전처럼 돌아간다.
+
+- **도는 턴이 없거나 적을 때 올린다.** 이번에는 `postgres`가 한 번 다시 만들어진다. 그때부터 새 api가 준비될 때까지 DB를 쓸 수 없어 턴이 끊길 수 있다. 끊긴 턴은 세션에서 이어서 할 수 있다.
+- **`default` 네트워크에 직접 붙인 컨테이너가 DB를 읽으면** 올린 뒤 `postgres` 네트워크에도 붙인다. 붙이지 않으면 `postgres`라는 이름을 찾지 못한다. `infra/compose.datadog.yml`의 Agent는 할 일이 없다.
+- **직접 고친 compose 파일을 쓰면** 새 `infra/compose.core.yml`의 `networks`를 옮긴다. DB를 읽는 서비스는 `[default, postgres]`, `postgres`는 `[postgres]`다. `default`의 주소 대역을 정해 두었으면 `postgres` 네트워크의 대역도 정한다.

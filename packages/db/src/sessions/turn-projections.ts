@@ -932,7 +932,7 @@ export async function finalAnswers(
 const AFTER_TURN_EVENTS_READ = 500;
 
 // What String.prototype.trim removes, as finalReplyText trims.
-const JS_WHITESPACE = String.fromCharCode(
+export const JS_WHITESPACE = String.fromCharCode(
   9,
   10,
   11,

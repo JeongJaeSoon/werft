@@ -388,6 +388,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      */
     lastRun?: true;
     /**
+     * Of a turn cut off once its last answer was given and before its work was
+     * saved: `events` hold that answer, unless the thread is muted.
+     */
+    answeredUnsaved?: true;
+    /**
      * The routine a cut-off turn ran for, when it is not known to be a
      * member's: its notice says so to whoever may go on from it. `name` is as
      * a person wrote it, null when the routine is not found.

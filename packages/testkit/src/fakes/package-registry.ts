@@ -2,6 +2,7 @@ export type FakePackageFile = {
   body: string | Uint8Array<ArrayBuffer>;
   type?: string;
   headers?: Record<string, string>;
+  status?: number;
 };
 
 /**
@@ -32,7 +33,7 @@ export function startFakePackageRegistry(
       const etag = file.headers?.etag;
       return etag !== undefined && request.headers.get("if-none-match") === etag
         ? new Response(null, { status: 304, headers })
-        : new Response(file.body, { headers });
+        : new Response(file.body, { status: file.status ?? 200, headers });
     },
   });
   return {

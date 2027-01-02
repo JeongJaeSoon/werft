@@ -103,7 +103,7 @@ export const githubRepositoriesApi = defineApi({
     tag: "Workspace settings",
     summary: "Change a repository's default branch (owner)",
     description:
-      "Sets the branch sessions start from. `version` is the one last read; another is 409 `REVISION_CONFLICT`. A session already running on the repository is refused its next repository request (`CATALOG_MISMATCH`). Writes a `set_repository_branch` receipt with the branch before and after. API keys are refused.",
+      "Sets the branch sessions start from. `version` is the one last read; another is 409 `REVISION_CONFLICT`. GitHub is asked for the branch first: one the repository does not have is 400 `branch_not_found`, a repository no installation of an author App covers is 400 `not_installed`, and GitHub not answering is 502 `GITHUB_UNAVAILABLE`; nothing is stored then. A session already running on the repository is refused its next repository request (`CATALOG_MISMATCH`). Writes a `set_repository_branch` receipt with the branch before and after. API keys are refused.",
     auth: "session",
     body: patchGitHubRepositoryRequestSchema,
     requestExample: { branch: "develop", version: 1 },
@@ -129,8 +129,8 @@ export const githubRepositoriesApi = defineApi({
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 409, 413],
-    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errors: [400, 401, 403, 404, 409, 413, 502],
+    errorCodes: { 409: ["REVISION_CONFLICT"], 502: ["GITHUB_UNAVAILABLE"] },
     idempotent: false,
   },
   getGitHubRepositoryAppPins: {
@@ -247,7 +247,7 @@ export const githubRepositoriesApi = defineApi({
     tag: "Agents",
     summary: "Resolve an App repository to the catalog id the settings name",
     description:
-      "Takes a repository from `GET …/github/repositories` and returns the catalog id to put in `settings.repositories` of the next `PUT /v1/agents/{id}/github/settings`; nothing about the agent's settings changes. The server reads the repository by its GitHub id and checks that the named installation covers it, then takes its URL and default branch from GitHub. The same repository always resolves to the same id, by its GitHub id: the first pick writes a `resolve_repository` receipt (`receipt_id`), and so does a pick after a rename on GitHub, which moves the row to the new name and URL; other picks return null. A repository with no author pin yet is pinned to the connection whose App holds the installation (a `set_repository_github_app` receipt), and `connection_id` names the author connection it is pinned to; a pin made before stays. 400 `details.reason_code`: `repository_not_allowed` (the workspace's ceiling does not run on App repositories), `no_author_app`, `not_installed` (the author App has no such installation, or it does not cover the repository), or `name_held` (another row has that name: another GitHub repository's, whose pick after its rename frees the name, or one not yet tied to a GitHub id). GitHub not answering is 502 `GITHUB_UNAVAILABLE`, and an installation GitHub dropped while it was read is 404 `installation_not_found`; nothing stored changed. A signed-in manager of the agent; API keys are refused.",
+      "Takes a repository from `GET …/github/repositories` and returns the catalog id to put in `settings.repositories` of the next `PUT /v1/agents/{id}/github/settings`; nothing about the agent's settings changes. The server reads the repository by its GitHub id and checks that the named installation covers it, then takes its URL and default branch from GitHub. The same repository always resolves to the same id, by its GitHub id: the first pick writes a `resolve_repository` receipt (`receipt_id`), and so does a pick after a rename on GitHub, which moves the row to the new name and URL; other picks return null. A repository with no author pin yet is pinned to the connection whose App holds the installation (a `set_repository_github_app` receipt), and `connection_id` names the author connection it is pinned to; a pin made before stays. 400 `details.reason_code`: `repository_not_allowed` (the workspace's ceiling does not run on App repositories), `no_author_app`, `not_installed` (the author App has no such installation, or it does not cover the repository), `name_held` (another row has that name: another GitHub repository's, or one not yet tied to a GitHub id), or `invalid_ref` (`replaces` names no catalog repository). The page says which row it is in `name_held_by`; named in `replaces`, the picked repository takes its name: the other row takes the name GitHub has for its own repository now, and is removed when GitHub answers that the installation sees none. Two rows whose repositories swapped names take each other's, and a third row in the way is followed the same way but never removed. GitHub not answering is 502 `GITHUB_UNAVAILABLE`, and an installation GitHub dropped while it was read is 404 `installation_not_found`; nothing stored changed. A signed-in manager of the agent; API keys are refused.",
     auth: "session",
     body: pickAgentGitHubRepositoryRequestSchema,
     requestExample: { installation_id: 4242, github_repository_id: 123456789 },

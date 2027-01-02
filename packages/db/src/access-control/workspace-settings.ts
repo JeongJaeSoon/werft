@@ -133,6 +133,22 @@ export function createPostgresAuditSlackTextSetting(
   };
 }
 
+/**
+ * Writes the days outputs are kept, null for no end. Who may, and which ends
+ * it takes off, is settled where the outputs are (createPostgresOutputRetentionSetting).
+ */
+export const writeOutputRetentionDays = (
+  tx: Database,
+  workspaceId: string,
+  days: number | null,
+) =>
+  tx
+    .update(workspaces)
+    .set({
+      settings: sql`jsonb_set(${workspaces.settings}, '{output_retention_days}', ${JSON.stringify(days)}::jsonb)`,
+    })
+    .where(eq(workspaces.id, workspaceId));
+
 export function createPostgresWebFetchPreflightSetting(
   db: Database,
 ): WebFetchPreflightSettingStore {

@@ -546,6 +546,11 @@ test("the budget page's link is in the line of a workspace owner who reads it al
 test.each([
   ["larger than all its provider gives", "too_large", "mentionTooLarge"],
   ["its provider refused", "provider_refused", "mentionExpiredShort"],
+  [
+    "its provider's content filter stopped",
+    "output_blocked",
+    "mentionOutputBlocked",
+  ],
 ] as const)(
   "a try that ended on a call %s is told so as the turn's own last line, though its mention was already told it is tried again",
   async (_, why, notice) => {

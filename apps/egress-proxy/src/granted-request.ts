@@ -1,4 +1,5 @@
 /** The one request a grant covers, when it says, and whether one is inside it. */
+import { requestFacts } from "./request-facts.ts";
 
 export const PROVIDER_PATHS = new Set([
   "/v1/messages",
@@ -71,23 +72,10 @@ export function outsideLimits(
   ) {
     return `this grant allows a request body up to ${limits.maxRequestBytes} bytes`;
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(body ?? undefined));
-  } catch {
-    return "this grant needs a JSON body";
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return "this grant needs a JSON body";
-  }
-  const { model, max_tokens } = parsed as Record<string, unknown>;
+  const { isObject, model, maxTokens } = requestFacts(body);
+  if (!isObject) return "this grant needs a JSON body";
   if (model !== limits.model) return "this grant covers one model";
-  if (
-    typeof max_tokens !== "number" ||
-    !Number.isSafeInteger(max_tokens) ||
-    max_tokens < 1 ||
-    max_tokens > limits.maxTokens
-  ) {
+  if (!positiveInteger(maxTokens) || maxTokens > limits.maxTokens) {
     return `this grant allows max_tokens up to ${limits.maxTokens}`;
   }
   return null;

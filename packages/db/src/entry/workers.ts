@@ -21,6 +21,8 @@ export * from "../scheduler/scheduler-store.ts";
 export * from "../sessions/ended-attempt-exchanges.ts";
 export * from "../sessions/execution-seats.ts";
 export { heartbeatLane } from "../sessions/heartbeat-batch.ts";
+export { recordHistoryFetch } from "../sessions/history-fetch.ts";
+export { launchNonceHashOf } from "../sessions/launch-identity.ts";
 export { createPostgresLaunchRecordRead } from "../sessions/launch-record-reads.ts";
 export * from "../sessions/lease-reconcile.ts";
 export { lockedNotRunnable } from "../sessions/runnable-gates.ts";

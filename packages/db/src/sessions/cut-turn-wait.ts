@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SessionDetail } from "@werft-ai/contracts";
 import type { EndingWork } from "@werft-ai/platform";
-import { and, eq, gt, isNotNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -10,6 +10,7 @@ import {
   turns,
   unassignedSessions,
 } from "../schema.ts";
+import { answeredUnsaved, turnAnsweredUnsaved } from "./answered-cut-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { namedWork } from "./ending-rows.ts";
 import type { SessionRow } from "./fence.ts";
@@ -39,7 +40,9 @@ const leftOpen = ({ outcome }: EndingWork) =>
  * ended, for anything not confirmed; where its worker went and the turn
  * failed, for a push or a call that changes something. A request of the
  * agent's own to an allowed address leaves no name to look for, so that
- * alone holds up nothing but the first.
+ * alone holds up nothing but the first. Nor does a turn that had given its last
+ * answer wait: every call of it had come back to the agent, whose answer says
+ * what came of them.
  */
 async function judgeCutTurn(
   tx: Database,
@@ -48,12 +51,13 @@ async function judgeCutTurn(
 ): Promise<{ work: EndingWork[]; pushIds: string[]; waits: boolean }> {
   const { work, pushIds } = await goneTurnWork(tx, session, turn);
   const unknown = turn.status === "outcome_unknown";
+  const waits = work.some(
+    (item) => leftOpen(item) && (unknown || item.kind !== "other"),
+  );
   return {
     work,
     pushIds,
-    waits: work.some(
-      (item) => leftOpen(item) && (unknown || item.kind !== "other"),
-    ),
+    waits: waits && !(await turnAnsweredUnsaved(tx, turn)),
   };
 }
 
@@ -189,6 +193,7 @@ export const turnGoesOnColumns = () => ({
   startedOver: startedOverOfTurn,
   wentOn: wentOnOfTurn,
   lastRun: turnIsRetry('"turns"'),
+  answeredUnsaved: answeredUnsaved(sql.raw('"turns"')),
 });
 
 /** A row of `turnGoesOnColumns` with what it says, and nothing for the rest. */
@@ -196,11 +201,13 @@ export function withHowItGoesOn<Rest>({
   startedOver,
   wentOn,
   lastRun,
+  answeredUnsaved: answered,
   ...rest
 }: Rest & {
   startedOver: boolean | null;
   wentOn: WentOnSaid | null;
   lastRun: boolean;
+  answeredUnsaved: boolean;
 }) {
   const savedAt =
     wentOn === null || wentOn.savedMs === null
@@ -215,6 +222,7 @@ export function withHowItGoesOn<Rest>({
       ? { stoppedUnsaved: { savedAt } }
       : savedAt !== null && { wentOnFrom: savedAt }),
     ...(lastRun && { lastRun }),
+    ...(answered && { answeredUnsaved: true as const }),
   };
 }
 

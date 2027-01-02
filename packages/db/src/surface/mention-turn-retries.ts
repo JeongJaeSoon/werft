@@ -82,6 +82,7 @@ const SAID = {
   late: "mentionLate",
   failed: "mentionFailed",
   too_large: "mentionTooLarge",
+  output_blocked: "mentionOutputBlocked",
   unfinished: "mentionUnfinished",
   author_unconfirmed: "authorUnconfirmed",
   agent_inactive: "agentInactive",

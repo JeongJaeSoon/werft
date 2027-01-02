@@ -350,7 +350,7 @@ export function FormDialog({
     >
       {/* A form with many fields scrolls on a short screen, as teams.tsx's. */}
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto md:scroll-pb-20"
         onCloseAutoFocus={focusBack(opener)}
       >
         <DialogForm
@@ -439,7 +439,8 @@ function DialogForm({
       </DialogHeader>
       {children}
       <RefusalNote>{error}</RefusalNote>
-      <DialogFooter>
+      {/* Stays at the foot while the form scrolls, as it does on a phone. */}
+      <DialogFooter className="md:sticky md:-bottom-4 md:z-10 md:-mx-4 md:-mt-3 md:-mb-4 md:bg-popover md:px-4 md:pt-3 md:pb-4">
         {lead ? <div className="grid sm:me-auto">{lead}</div> : null}
         <DialogClose asChild>
           <Button

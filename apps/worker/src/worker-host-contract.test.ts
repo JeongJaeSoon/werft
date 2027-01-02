@@ -262,6 +262,116 @@ test("every line after a claim names its session, attempt and workspace, and the
   }
 });
 
+describe("the log of how far a turn's input got", () => {
+  const STAGES = [
+    "worker.turn.started",
+    "worker.turn.input_written",
+    "worker.turn.engine_answered",
+  ];
+
+  /** One turn's stages as logged, and the whole log as text. */
+  async function logged(
+    run: ScriptedRun,
+    how: { restored?: true; until?: string } = {},
+  ) {
+    const lines: Record<string, unknown>[] = [];
+    const ids = {
+      session_id: crypto.randomUUID(),
+      attempt_id: `att_${crypto.randomUUID()}`,
+    };
+    const gateway = new FakeWorkerGateway({
+      sessionId: ids.session_id,
+      attemptId: ids.attempt_id,
+    });
+    gateway.enqueue("MARKED INPUT");
+    const worker = new WorkerHost({
+      checkpoints: how.restored
+        ? {
+            ...unwiredCheckpoints,
+            restorePlan: async () => ({ mode: "resume", resume: "s-1" }),
+          }
+        : unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway,
+      logger: createConsoleLogger({
+        level: "info",
+        write: (line) => lines.push(JSON.parse(line)),
+      }),
+      runtimes: { launcherFor: () => ({ start: () => run }) },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    const loop = worker.runLoop();
+    const named = () =>
+      lines.filter(({ event }) => STAGES.includes(event as string));
+    const { until } = how;
+    let stuckAt: ReturnType<typeof named> | undefined;
+    if (until !== undefined) {
+      await waitFor(() => lines.some(({ event }) => event === until), until);
+      await Bun.sleep(20);
+      stuckAt = named();
+      const [input] = run.inputs;
+      if (input !== undefined) finish(run, input);
+    }
+    await loop;
+    const stages = stuckAt ?? named();
+    for (const stage of stages) {
+      expect(stage).toMatchObject({ ...ids, turn_id: "1" });
+      expect(Date.parse(stage.timestamp as string)).toBeGreaterThan(0);
+    }
+    return {
+      stages: stages.map(({ event }) => event),
+      text: JSON.stringify(lines),
+    };
+  }
+
+  test.each([{}, { restored: true }] as const)(
+    "names when the input was written and when the engine first answered, once each, and none of their words (%p)",
+    async (how) => {
+      const run = new ScriptedRun();
+      run.onSend = (input) => {
+        run.push(
+          publicEvent("init", "system", { type: "system", subtype: "init" }, [
+            input.uuid,
+          ]),
+          ...["one", "two"].map((id) =>
+            publicEvent(
+              id,
+              "assistant",
+              { type: "assistant", message: { content: "MARKED ANSWER" } },
+              [input.uuid],
+            ),
+          ),
+        );
+        finish(run, input);
+      };
+      const { stages, text } = await logged(run, how);
+      expect(stages).toEqual(STAGES);
+      expect(text).not.toContain("MARKED");
+    },
+  );
+
+  test("stops at the start for an engine that takes no input, and at the input for one that says nothing back", async () => {
+    const deaf = new ScriptedRun();
+    deaf.written = new Promise(() => {});
+    const mute = new ScriptedRun();
+    mute.onSend = (input) =>
+      mute.push(
+        publicEvent("init", "system", { type: "system", subtype: "init" }, [
+          input.uuid,
+        ]),
+      );
+    const reached = [];
+    for (const [run, until] of [
+      [deaf, "worker.turn.started"],
+      [mute, "worker.turn.input_written"],
+    ] as const) {
+      reached.push((await logged(run, { until })).stages);
+    }
+    expect(reached).toEqual([STAGES.slice(0, 1), STAGES.slice(0, 2)]);
+  });
+});
+
 /** A tool call in the run's own words: no Claude message shape anywhere. */
 function call(
   run: ScriptedRun,
@@ -593,60 +703,68 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values, the private repositories and the owners' allow rules under the turn it runs", async () => {
-    const run = new ScriptedRun();
-    const gateway = new FakeWorkerGateway();
-    const asked: unknown[] = [];
-    let launched: RuntimeLaunch | undefined;
-    let answer: unknown;
-    run.onSend = async (sent) => {
-      answer = [
-        await launched?.repositoryEnvironments?.(),
-        await launched?.privateRepositories?.(),
-        await launched?.allowRules?.(),
-      ];
-      finish(run, sent);
-    };
-    const worker = new WorkerHost({
-      checkpoints: unwiredCheckpoints,
-      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
-      gateway: Object.assign(gateway, {
-        attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
-          asked.push(request);
-          return {
-            repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
-          };
-        },
-        privateRepositories: async (request: PrivateRepositoriesRequest) => {
-          asked.push(request);
-          return { repositories: ["github.com/acme/api"] };
-        },
-        allowRules: async (request: AllowRulesRequest) => {
-          asked.push(request);
-          return { rules: [" Deploys to staging are allowed. "] };
-        },
-      }),
-      runtimes: {
-        launcherFor: () => ({
-          start: (launch) => {
-            launched = launch;
-            return run;
+  test.each([true, false, undefined])(
+    "the engine asks for an attached repository's values, the private repositories (every one: %p) and the owners' allow rules under the turn it runs",
+    async (every) => {
+      const run = new ScriptedRun();
+      const gateway = new FakeWorkerGateway();
+      const asked: unknown[] = [];
+      let launched: RuntimeLaunch | undefined;
+      let answer: unknown;
+      run.onSend = async (sent) => {
+        answer = [
+          await launched?.repositoryEnvironments?.(),
+          await launched?.privateRepositories?.(),
+          await launched?.allowRules?.(),
+        ];
+        finish(run, sent);
+      };
+      const worker = new WorkerHost({
+        checkpoints: unwiredCheckpoints,
+        execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+        gateway: Object.assign(gateway, {
+          attachedEnvironment: async (request: AttachedEnvironmentRequest) => {
+            asked.push(request);
+            return {
+              repositories: [{ repository_id: "api", env: { STAGE: "test" } }],
+            };
+          },
+          privateRepositories: async (request: PrivateRepositoriesRequest) => {
+            asked.push(request);
+            return { repositories: ["github.com/acme/api"], every };
+          },
+          allowRules: async (request: AllowRulesRequest) => {
+            asked.push(request);
+            return { rules: [" Deploys to staging are allowed. "] };
           },
         }),
-      },
-      timeouts,
-      workspace: noWorkspace,
-    });
-    const turnId = gateway.enqueue("hello");
-    await worker.runLoop();
-    expect(answer).toEqual([
-      [{ repositoryId: "api", values: { STAGE: "test" } }],
-      ["github.com/acme/api"],
-      [" Deploys to staging are allowed. "],
-    ]);
-    const underTurn = expect.objectContaining({ turn_id: turnId });
-    expect(asked).toEqual([underTurn, underTurn, underTurn]);
-  });
+        runtimes: {
+          launcherFor: () => ({
+            start: (launch) => {
+              launched = launch;
+              return run;
+            },
+          }),
+        },
+        timeouts,
+        workspace: noWorkspace,
+      });
+      const turnId = gateway.enqueue("hello");
+      await worker.runLoop();
+      expect(answer).toEqual([
+        [{ repositoryId: "api", values: { STAGE: "test" } }],
+        // A control host from before `every` says nothing of it.
+        { names: ["github.com/acme/api"], every: every === true },
+        [" Deploys to staging are allowed. "],
+      ]);
+      const underTurn = expect.objectContaining({ turn_id: turnId });
+      expect(asked).toEqual([
+        underTurn,
+        expect.objectContaining({ turn_id: turnId, every: true }),
+        underTurn,
+      ]);
+    },
+  );
 
   test("the owners' allow rules and the private repositories that had no room are a line of the log each, which has their number and none of their words", async () => {
     const run = new ScriptedRun();
@@ -734,6 +852,11 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         workspace,
         session_environment: [
           { name: "STAGE", value: "test", source: "api_connection" },
+          {
+            name: "NODE_AUTH_TOKEN",
+            value: "stand-in",
+            source: outcome === "none" ? "repository_file" : "api_connection",
+          },
           // The platform's own value stands over any that comes in.
           { name: "GRADLE_USER_HOME", value: "/w", source: "api_connection" },
         ],
@@ -744,8 +867,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         checkpoints: unwiredCheckpoints,
         execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
         gateway,
-        packageManagers: async (_token, _github, modules) => {
-          handed.push(modules);
+        packageManagers: async (_token, modules, githubNpm) => {
+          handed.push([modules, githubNpm]);
           return { GRADLE_USER_HOME: "/home/worker/.gradle" };
         },
         repositoryRoutes: async (given) => {
@@ -774,8 +897,18 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       // Without the routes, GOPRIVATE would send Go straight to github.com.
       expect(handed).toEqual([
         workspace,
-        outcome === "written" ? ["github.com/o/app", "github.com/o/docs"] : [],
-        { STAGE: "test", GRADLE_USER_HOME: "/home/worker/.gradle" },
+        [
+          outcome === "written"
+            ? ["github.com/o/app", "github.com/o/docs"]
+            : [],
+          // Only a secret's stand-in, not a repository's own value.
+          outcome !== "none",
+        ],
+        {
+          STAGE: "test",
+          GRADLE_USER_HOME: "/home/worker/.gradle",
+          ...(outcome === "none" ? {} : { NODE_AUTH_TOKEN: "stand-in" }),
+        },
       ]);
       expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
       expect(warnings.includes("worker.repository_routes.not_written")).toBe(
@@ -816,7 +949,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       checkpoints: unwiredCheckpoints,
       execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
       gateway,
-      packageManagers: async (_token, _github, given) => {
+      packageManagers: async (_token, given) => {
         modules.push(given);
         return {};
       },

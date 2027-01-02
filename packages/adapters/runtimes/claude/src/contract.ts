@@ -679,6 +679,10 @@ class ClaudeContractRun implements AgentRun {
     this.driver.finishInput();
   }
 
+  inputWritten(): Promise<boolean> {
+    return this.driver.inputWritten?.() ?? Promise.resolve(false);
+  }
+
   holdsInput(uuid: string): Promise<boolean> {
     return this.driver.holdsInput(uuid);
   }
@@ -839,6 +843,9 @@ class ClaudeContractRun implements AgentRun {
       ...view,
       ...(view.kind === "permission" && request.folder !== undefined
         ? shownFolder(request.folder)
+        : {}),
+      ...(view.kind === "permission" && request.subagent !== undefined
+        ? { subagent: request.subagent }
         : {}),
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }

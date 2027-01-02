@@ -303,8 +303,15 @@ export function createConnectionRequests(options: {
       ...keys.map(([name, value]) => `${name}: ${value}`),
     ];
     const secrets = keys.flatMap(([, value]) => {
-      const bare = value.replace(/^Bearer /, "");
-      return [bare, encodeURIComponent(bare)];
+      const [, scheme, bare = value] =
+        /^(Bearer|Basic) (.+)$/.exec(value) ?? [];
+      const held = [bare];
+      if (scheme === "Basic") {
+        // An answer may echo the key itself, not only the pair as encoded.
+        const pair = Buffer.from(bare, "base64").toString();
+        held.push(pair.slice(pair.indexOf(":") + 1));
+      }
+      return held.flatMap((text) => [text, encodeURIComponent(text)]);
     });
     return {
       kind: "send",

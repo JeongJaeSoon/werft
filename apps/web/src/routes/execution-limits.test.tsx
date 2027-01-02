@@ -204,7 +204,9 @@ describe("the page", () => {
     ).toEqual(["시간과 비용", "보관과 삭제", "설치된 프로그램", "고급"]);
     for (const { id, rows } of LIMITS) {
       const section = document.getElementById(id) as HTMLElement;
-      const limits = rows.filter(isLimit);
+      const limits = rows.filter(
+        (row) => isLimit(row) || row === "output_retention_days",
+      );
       const controls = [
         ...within(section).queryAllByRole("button", { name: / 변경$/ }),
         ...within(section).queryAllByRole("switch"),
@@ -904,17 +906,24 @@ describe("deleting unused sessions", () => {
     },
   );
 
-  test("a longer period asks nothing", async () => {
-    const { patches } = open(running, primary(false));
+  test("a longer period asks nothing, and says which sessions it keeps", async () => {
+    const { patches } = open(running, {
+      ...primary(false),
+      ...counted({ booked: 3 }),
+    });
     const user = await setupUser();
     const dialog = await openDialog(user, ID);
-    await type(user, input(dialog, ID), "90");
+    const box = input(dialog, ID);
+    await type(user, box, "90");
+    expect(described(box)).toContain(
+      "새 기간으로는 삭제할 때가 아닌 것의 예정이 한 시간 안에 풀립니다.",
+    );
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 90 }]);
   });
 
-  test("turning it off says how many are still deleted on their day", async () => {
+  test("turning it off says how many are kept after all", async () => {
     const { patches } = open(running, {
       ...primary(true),
       ...counted({ booked: 3 }),
@@ -924,9 +933,9 @@ describe("deleting unused sessions", () => {
     const box = input(dialog, ID);
     await type(user, box, "0");
     await within(dialog).findByText(
-      "이미 삭제 예정인 세션 3개는 취소하지 않으면 정해진 날에 삭제됩니다.",
+      "저장하면 삭제 예정인 세션 3개의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
     );
-    expect(described(box)).toContain("삭제 예정인 세션 3개는");
+    expect(described(box)).toContain("삭제 예정인 세션 3개의");
     within(dialog).getByRole("link", { name: "삭제 예정인 세션 보기" });
     await save(user, dialog);
     await closed();
@@ -935,7 +944,7 @@ describe("deleting unused sessions", () => {
 
   test("without a count it is said all the same, and with none nothing is", async () => {
     const warning =
-      "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.";
+      "저장하면 삭제 예정인 세션의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.";
     open(running, {
       ...primary(false),
       [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down"),
@@ -1371,6 +1380,152 @@ describe("what a field takes is what the server takes", () => {
     );
     for (const text of ["", "-1", "1e3", "0x10", "1,000"])
       expect(savedValue(seconds, { text, unit: "sec" })).toBe(null);
+  });
+});
+
+describe("how long output files are kept", () => {
+  const TITLE = "결과물 보존 기간";
+  const LOST = "기간이 지나 삭제된 파일은 되살릴 수 없습니다.";
+  const NEW =
+    "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.";
+  const SAVE = `/v1/workspaces/${me().workspace?.id}/output-retention`;
+  const button = () =>
+    screen.findByRole("button", {
+      name: `${TITLE} 변경`,
+    }) as Promise<HTMLButtonElement>;
+
+  /** A server that keeps the period, as the primary owner sees it. */
+  function kept(start: number | null | undefined) {
+    let days = start;
+    const sent: unknown[] = [];
+    open(DEFAULTS, {
+      "GET /v1/auth/me": () => {
+        const self = me();
+        if (!self.workspace) throw new Error("no workspace");
+        return json(200, {
+          ...self,
+          workspace: {
+            ...self.workspace,
+            settings: {
+              ...self.workspace.settings,
+              output_retention_days: days,
+            },
+          },
+        });
+      },
+      [`POST ${SAVE}`]: async (request) => {
+        const body = (await request.json()) as {
+          output_retention_days: number | null;
+        };
+        sent.push(body);
+        days = body.output_retention_days;
+        return json(200, { ...body, receipt_id: RECEIPT });
+      },
+    });
+    return sent;
+  }
+  const openPeriods = async (user: User) => {
+    await user.click(await button());
+    const dialog = await screen.findByRole("dialog", { name: TITLE });
+    return {
+      dialog,
+      choice: within(dialog).getByLabelText(TITLE) as HTMLSelectElement,
+    };
+  };
+
+  test("the primary owner reads what a period does before saving it", async () => {
+    const sent = kept(null);
+    const user = await setupUser();
+    expect(
+      (await button()).closest("li")?.previousElementSibling?.id ?? null,
+    ).toBe("session_cleanup_after_days");
+    const { dialog, choice } = await openPeriods(user);
+    expect([...choice.options].map(({ text }) => text)).toEqual([
+      "삭제하지 않음",
+      "7일",
+      "30일",
+      "90일",
+    ]);
+    await user.selectOptions(choice, "30");
+    expect(described(choice)).toContain(LOST);
+    expect(described(choice)).toContain(NEW);
+    expect(sent).toEqual([]);
+    await save(user, dialog);
+    await closed();
+    expect(sent).toEqual([{ output_retention_days: 30 }]);
+    await waitFor(() =>
+      expect(
+        document.getElementById("output_retention_days")?.textContent,
+      ).toContain("30일"),
+    );
+  });
+
+  test("the row and its window say it is for this workspace, beside a page that is for them all", async () => {
+    kept(null);
+    const user = await setupUser();
+    const row = (await button()).closest("li");
+    expect(row?.textContent).toContain("이 워크스페이스에만 적용됩니다.");
+    const { dialog } = await openPeriods(user);
+    expect(described(dialog)).toContain("이 워크스페이스에만 적용됩니다.");
+    for (const [page, rows] of [
+      [executionLimitsKo, settingRowsKo],
+      [executionLimitsEn, settingRowsEn],
+      [executionLimitsJa, settingRowsJa],
+    ] as const) {
+      expect(page["limits.description"]).toMatch(
+        /따로 적힌 설정이 아니면|unless a setting says otherwise|個別に記載のある設定を除き/,
+      );
+      expect(rows["setting.output_retention_days.hint"]).toMatch(
+        /^(이 워크스페이스에만|Applies to this workspace only\.|このワークスペースにのみ)/,
+      );
+    }
+  });
+
+  test("going back to keeping them says every scheduled deletion is canceled", async () => {
+    const sent = kept(7);
+    const user = await setupUser();
+    const { dialog, choice } = await openPeriods(user);
+    expect(described(choice)).not.toContain("취소");
+    await user.selectOptions(choice, "never");
+    expect(described(choice)).toContain(
+      "이미 정해진 삭제 예정도 모두 취소됩니다.",
+    );
+    await save(user, dialog);
+    await closed();
+    expect(sent).toEqual([{ output_retention_days: null }]);
+  });
+
+  test("the focus is back on the row once its window closes, saved or not", async () => {
+    kept(null);
+    const user = await setupUser();
+    await openPeriods(user);
+    await user.keyboard("{Escape}");
+    await closed();
+    await waitFor(async () =>
+      expect(document.activeElement === (await button())).toBe(true),
+    );
+    const { dialog, choice } = await openPeriods(user);
+    await user.selectOptions(choice, "30");
+    await save(user, dialog);
+    await closed();
+    await waitFor(async () =>
+      expect(document.activeElement === (await button())).toBe(true),
+    );
+  });
+
+  test("[보안] another owner finds it locked, with who may change it", async () => {
+    open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
+    const change = await button();
+    expect(change.disabled).toBe(true);
+    expect(described(change)).toContain("프라이머리 오너만 바꿀 수 있습니다");
+  });
+
+  test("an API older than the setting gets no row for it", async () => {
+    kept(undefined);
+    await changeButton("session_cleanup_after_days");
+    expect(document.getElementById("output_retention_days") === null).toBe(
+      true,
+    );
   });
 });
 

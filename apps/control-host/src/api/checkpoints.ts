@@ -36,6 +36,7 @@ import {
   describeBucketProtection,
   type ObjectRouteSigner,
   objectRouteHost,
+  objectStoreEndpoint,
   S3_METADATA_REQUEST_TIMEOUT_MS,
   S3_REQUEST_BOUNDS,
   type S3ClientLike,
@@ -156,12 +157,13 @@ export const API_CHECKPOINT_CODECS: CheckpointServiceDependencies["codecs"] =
 /**
  * Read: `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID` and
  * `AWS_SECRET_ACCESS_KEY` (optional together; see `storageS3Credentials`),
- * `AWS_ENDPOINT_URL` (optional), `CHECKPOINT_OBJECT_STORE` and
- * `CHECKPOINT_OBJECT_PROTECTION`. `CHECKPOINT_OBJECT_STORE=disabled` runs the
- * API with no object store: every checkpoint is refused and the worker
- * checkpoint protocol answers CHECKPOINT_UNAVAILABLE. It has to be said out
- * loud — a missing bucket is a misconfiguration, and one that would otherwise
- * hide behind turns that keep finalizing without a checkpoint.
+ * the store's address (optional; see `objectStoreEndpoint`),
+ * `CHECKPOINT_OBJECT_STORE` and `CHECKPOINT_OBJECT_PROTECTION`.
+ * `CHECKPOINT_OBJECT_STORE=disabled` runs the API with no object store: every
+ * checkpoint is refused and the worker checkpoint protocol answers
+ * CHECKPOINT_UNAVAILABLE. It has to be said out loud — a missing bucket is a
+ * misconfiguration, and one that would otherwise hide behind turns that keep
+ * finalizing without a checkpoint.
  *
  * `CHECKPOINT_OBJECT_PROTECTION` is `locked` (default) or `unversioned`, the
  * CheckpointService `objectProtection`. Degrading to `unversioned` has to be
@@ -201,12 +203,12 @@ export function checkpointStorageConfigFromEnv(
       `CHECKPOINT_OBJECT_STORE must be "s3" (default) or "disabled", not ${mode}`,
     );
   }
-  const endpoint = environment.AWS_ENDPOINT_URL?.trim();
+  const endpoint = objectStoreEndpoint(environment);
   let endpointHost: string | undefined;
   if (endpoint) {
     let parsed: URL | undefined;
     try {
-      parsed = new URL(endpoint);
+      parsed = new URL(endpoint.url);
     } catch {
       parsed = undefined;
     }
@@ -215,10 +217,10 @@ export function checkpointStorageConfigFromEnv(
     // The value is not echoed: an endpoint pasted with userinfo would put
     // a credential into the startup log.
     if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
-      throw new Error("AWS_ENDPOINT_URL is not an http(s) URL");
+      throw new Error(`${endpoint.variable} is not an http(s) URL`);
     }
     if (parsed.username !== "" || parsed.password !== "") {
-      throw new Error("AWS_ENDPOINT_URL must not carry userinfo");
+      throw new Error(`${endpoint.variable} must not carry userinfo`);
     }
     endpointHost = parsed.hostname;
   }
@@ -291,7 +293,7 @@ export function checkpointStorageConfigFromEnv(
     ...(accessKeyId !== undefined && secretAccessKey !== undefined
       ? { credentials: { accessKeyId, secretAccessKey } }
       : {}),
-    ...(endpoint ? { endpoint } : {}),
+    ...(endpoint ? { endpoint: endpoint.url } : {}),
     ...(encryptionCheck === "warn" ? { encryptionCheck } : {}),
     ...(objectsLost === "forget" ? { objectsLost } : {}),
     protection: protection === "unversioned" ? "unversioned" : "locked",
@@ -684,26 +686,36 @@ export async function giveUpLostCheckpointsAtStart(
  * A bucket with any version left did not lose everything, so nothing is
  * given up there; a missing object or two is the backup's per-version
  * check to find.
+ *
+ * An empty bucket that is not the installation's looks the same, and only the
+ * operator can tell: without `bucket`, the name they give, it says what it
+ * would give up and changes nothing, and another name is refused.
  */
 export async function forgetLostCheckpointObjects(
   config: CheckpointStorageConfig,
   options: {
-    readonly hasUncollectedCheckpoint: () => Promise<boolean>;
+    readonly bucket: string | undefined;
+    readonly countSessions: () => Promise<number>;
     readonly forget: () => Promise<LostCheckpoints>;
     /** Tests substitute a fake; the product path never passes this. */
     readonly client?: S3ClientLike;
   },
-): Promise<LostCheckpoints> {
-  if (!(await options.hasUncollectedCheckpoint())) {
-    return { held: [], unchanged: [] };
-  }
+): Promise<{ readonly sessions: number; readonly lost?: LostCheckpoints }> {
+  const sessions = await options.countSessions();
+  if (sessions === 0) return { sessions };
   const check = async (client: S3ClientLike) => {
     if (await bucketHoldsObjectVersion(client, config.bucket)) {
       throw new Error(
         `Checkpoint bucket ${config.bucket} still holds object versions, so it did not lose its checkpoints; nothing was changed`,
       );
     }
-    return options.forget();
+    if (options.bucket === undefined) return { sessions };
+    if (options.bucket !== config.bucket) {
+      throw new Error(
+        `The checkpoint bucket is ${config.bucket}, not ${options.bucket}; the checkpoints of ${sessions} session(s) would be given up, and nothing was changed`,
+      );
+    }
+    return { sessions, lost: await options.forget() };
   };
   if (options.client !== undefined) return check(options.client);
   const client = checkpointS3Client(config);

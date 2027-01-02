@@ -67,7 +67,8 @@ function memoryStore() {
       createdAt: at,
       updatedAt: at,
       privateKey: { updatedAt: at, updatedBy: null },
-      webhookSecretSet: false,
+      webhookSecretAt: null,
+      shared: false,
     };
   };
   const authors = () =>

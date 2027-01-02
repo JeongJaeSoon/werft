@@ -11,6 +11,7 @@ import {
   type SlackNoticeSign,
   type Until,
 } from "./line.ts";
+import { ANSWER_LINES } from "./lines/answers.ts";
 import { CALL_LINES } from "./lines/calls.ts";
 import { CHANNEL_LINES } from "./lines/channels.ts";
 import { ENDING_LINES } from "./lines/endings.ts";
@@ -29,6 +30,7 @@ import { RETIRED_LINES } from "./retired.ts";
 export const SLACK_LINES = {
   ...CALL_LINES,
   ...WORK_LINES,
+  ...ANSWER_LINES,
   ...ENDING_LINES,
   ...REQUEST_LINES,
   ...PRESS_LINES,

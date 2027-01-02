@@ -5,7 +5,12 @@ import type { DeliveredInput } from "./ports/worker-unit-of-work.ts";
 
 type TurnTold = Pick<
   NonNullable<NextInputResponse["input"]>,
-  "files" | "erased_files" | "clock_note" | "memory_access" | "memory_folder"
+  | "files"
+  | "erased_files"
+  | "clock_note"
+  | "memory_access"
+  | "memory_folder"
+  | "memory_unsaved"
 >;
 
 /** What is settled before a turn is handed out: a failure leaves it in line. */
@@ -39,6 +44,9 @@ export async function turnTold(
   ]);
   return {
     ...memoryOnWire(input),
+    ...(input.memoryUnsaved === undefined
+      ? {}
+      : { memory_unsaved: input.memoryUnsaved }),
     ...(files?.length ? { files } : {}),
     ...(erased?.length ? { erased_files: erased } : {}),
     ...(clock === undefined ? {} : { clock_note: clock }),

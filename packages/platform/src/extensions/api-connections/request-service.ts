@@ -261,11 +261,84 @@ export const apiConnectionHeaderOf = (field: {
   placement: ApiConnectionRequestField["placement"];
   paramName: string | null;
 }): string | null =>
-  field.placement === "bearer"
+  field.placement === "bearer" || field.placement === "basic_password"
     ? "authorization"
     : field.placement === "header"
       ? field.paramName
       : null;
+
+/**
+ * Writes the header as sent with a key in the stand-in's place; null when the
+ * stand-in is not in its place there. Basic credentials keep the user name
+ * they came with. A stand-in with a colon is a whole `user:password`.
+ */
+function keyWriter(
+  placement: ApiConnectionRequestField["placement"],
+  sent: string,
+  standIn: string,
+): ((key: string) => string) | null {
+  if (placement === "bearer") {
+    return BEARER.test(sent) && sent.replace(BEARER, "") === standIn
+      ? (key) => `Bearer ${key}`
+      : null;
+  }
+  if (placement === "basic_password") {
+    const [, encoded = ""] = /^Basic +([A-Za-z0-9+/]+=*)$/i.exec(sent) ?? [];
+    const pair = Buffer.from(encoded, "base64").toString();
+    const colon = pair.indexOf(":");
+    return colon >= 0 &&
+      pair.slice(colon + 1) === standIn.slice(standIn.indexOf(":") + 1)
+      ? (key) =>
+          `Basic ${Buffer.from(pair.slice(0, colon + 1) + key).toString("base64")}`
+      : null;
+  }
+  return sent === standIn ? (key) => key : null;
+}
+
+type KeyPlaces = {
+  store: Pick<ApiConnectionRequestStore, "caller">;
+  tools: SessionToolsGate;
+};
+
+/**
+ * Whether a request may carry a key: not where a guest takes part, or where
+ * the session's channel keeps it from connected tools. In a channel another
+ * organization shares, only the workspace's own key goes.
+ */
+const keyPlaces =
+  ({ store, tools: toolsOf }: KeyPlaces) =>
+  async (
+    tokenHash: Uint8Array,
+    { sessionId }: ApiConnectionCaller,
+    level: ApiConnectionKeyLevel,
+  ): Promise<boolean> => {
+    const tools = await toolsOf({ sessionId });
+    if (tools.refused !== null || (tools.shared && level === "agent")) {
+      return false;
+    }
+    // Read again: a guest's turn may have started while Slack was asked.
+    const now = await store.caller(tokenHash);
+    return (
+      now !== null &&
+      attemptRequesterRefusal(now, { connecting: false }) === null
+    );
+  };
+
+/** Whether a request of the token's session may carry a key of any of the levels. */
+export function createSecretPlaces(deps: KeyPlaces) {
+  const takesKey = keyPlaces(deps);
+  return async (
+    tokenHash: Uint8Array,
+    levels: readonly ApiConnectionKeyLevel[],
+  ): Promise<boolean> => {
+    const caller = await deps.store.caller(tokenHash);
+    if (caller === null || caller.readOnly) return false;
+    for (const level of levels) {
+      if (await takesKey(tokenHash, caller, level)) return true;
+    }
+    return false;
+  };
+}
 
 export function createApiConnectionRequestService(deps: {
   store: ApiConnectionRequestStore;
@@ -288,28 +361,7 @@ export function createApiConnectionRequestService(deps: {
     decision: "deny",
     reason,
   });
-
-  /**
-   * Whether a request may carry a key: not where a guest takes part, or where
-   * the session's channel keeps it from connected tools. In a channel another
-   * organization shares, only the workspace's own key goes.
-   */
-  const takesKey = async (
-    tokenHash: Uint8Array,
-    { sessionId }: ApiConnectionCaller,
-    level: ApiConnectionKeyLevel,
-  ): Promise<boolean> => {
-    const tools = await deps.tools({ sessionId });
-    if (tools.refused !== null || (tools.shared && level === "agent")) {
-      return false;
-    }
-    // Read again: a guest's turn may have started while Slack was asked.
-    const now = await deps.store.caller(tokenHash);
-    return (
-      now !== null &&
-      attemptRequesterRefusal(now, { connecting: false }) === null
-    );
-  };
+  const takesKey = keyPlaces(deps);
 
   /**
    * A request to GitHub's API that names no connection. Its stand-in becomes
@@ -439,7 +491,10 @@ export function createApiConnectionRequestService(deps: {
 
     const standInKey = await apiConnectionStandInKey(deps.secretKey());
     let recordedPath = question.recordedPath;
-    const matched = new Map<string, ApiConnectionRequestField>();
+    const matched = new Map<
+      string,
+      ApiConnectionRequestField & { write: (key: string) => string }
+    >();
     const slots = new Map<string, ApiConnectionRequestField[]>();
     for (const field of fields) {
       const header = apiConnectionHeaderOf(field);
@@ -452,14 +507,9 @@ export function createApiConnectionRequestService(deps: {
       );
       recordedPath = recordedPath.replaceAll(standIn, "***");
       const sent = question.headers[header];
-      if (
-        sent !== undefined &&
-        (field.placement === "bearer" ? sent.replace(BEARER, "") : sent) ===
-          standIn &&
-        (field.placement !== "bearer" || BEARER.test(sent))
-      ) {
-        matched.set(header, field);
-      }
+      const write =
+        sent === undefined ? null : keyWriter(field.placement, sent, standIn);
+      if (write !== null) matched.set(header, { ...field, write });
     }
     const judge = (rules: readonly EntryRule[]) =>
       judgeEntryRequest(rules, { methods, path, rawPath });
@@ -549,8 +599,7 @@ export function createApiConnectionRequestService(deps: {
       for (const [header, field] of matched) {
         const value = found.values.get(field.fieldNo);
         if (value === undefined) return refuse("key_unusable");
-        headers[header] =
-          field.placement === "bearer" ? `Bearer ${value}` : value;
+        headers[header] = field.write(value);
       }
       key = { level, version: found.version };
     }

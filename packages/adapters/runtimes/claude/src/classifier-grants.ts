@@ -64,7 +64,8 @@ export const ELSEWHERE = "elsewhere";
  * Calls a person let through after auto mode refused them. Each allow is
  * good for one later call of the same tool with the same arguments from the
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
- * and checked again in canUseTool. What a turn did not spend ends with it.
+ * and checked again in canUseTool. One carried from a parked turn is good for
+ * the same call of any agent. What a turn did not spend ends with it.
  * Where the call depends on its folder the allow is for that folder: the same
  * call made in another is a person's to allow again.
  *
@@ -108,7 +109,7 @@ export class ClassifierGrants {
   }
 
   /**
-   * What people answered before this input; an allow is for the main thread.
+   * What people answered before this input.
    * An input that brings no refusal ends those that stand; `midAnswer`, only
    * once the answer the engine gives on its own is over. One that people
    * give after the input is not of those, for the same call either.
@@ -171,7 +172,7 @@ export class ClassifierGrants {
 
   private unreserved(key: string): Grant[] {
     return this.grants.filter(
-      (grant) => grant.key === key && grant.reservedFor === undefined,
+      (grant) => isFor(grant, key) && grant.reservedFor === undefined,
     );
   }
 
@@ -217,7 +218,9 @@ export class ClassifierGrants {
     if (this.elsewhere.delete(toolUseId)) return ELSEWHERE;
     const grant = this.grants.find((held) => held.reservedFor === toolUseId);
     this.dropReserved(toolUseId);
-    return grant?.key === key ? (grant?.approval ?? CARRIED) : undefined;
+    return grant !== undefined && key !== null && isFor(grant, key)
+      ? (grant.approval ?? CARRIED)
+      : undefined;
   }
 
   /** The call a grant went to was refused anyway: the grant is spent. */
@@ -255,6 +258,16 @@ function keyOfHash(inputHash: string, agentId: string | undefined): string {
 /** The same tool and arguments. */
 function sameCall(a: string, b: string): boolean {
   return a.slice(0, a.indexOf(" ")) === b.slice(0, b.indexOf(" "));
+}
+
+/**
+ * A carried allow is for the call, whichever agent makes it: the turn it was
+ * given in is over, and its subagent may not be the one that goes on.
+ */
+function isFor(grant: Grant, key: string): boolean {
+  return grant.approval === undefined
+    ? sameCall(grant.key, key)
+    : grant.key === key;
 }
 
 /** What the card says of a call people allowed before, in another folder. */

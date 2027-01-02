@@ -11,6 +11,7 @@ import type {
   CheckpointPoint,
   CheckpointPreparation,
   CommandEnded,
+  KnownPrivateRepositories,
   ParkReadiness,
   RepositoryEnvironment,
   RepositoryGuide,
@@ -69,6 +70,8 @@ export type PermissionRequest = {
   toolUseId: string;
   /** Where the call was made (`workingFolder`); absent when it is unknown. */
   folder?: string | null;
+  /** The subagent that made the call; absent for the main thread. */
+  subagent?: string;
   /**
    * The allow rules the engine proposed that the run may offer to keep for
    * the session, already filtered; empty when there are none.
@@ -134,8 +137,15 @@ export type RuntimeHooks = {
   /** What auto mode judges by (`RuntimeStart`). */
   allowRules?: () => Promise<readonly string[]>;
   allowRulesLeftOut?: (count: number) => void;
-  privateRepositories?: () => Promise<readonly string[]>;
+  privateRepositories?: () => Promise<KnownPrivateRepositories>;
   privateRepositoriesLeftOut?: (count: number) => void;
+  /** Set by the run itself, whose rules for auto mode change as it goes. */
+  liveRules?: {
+    /** As `precheckTool`, of a call judged by what holds no longer. */
+    sentBack(tool: string, agentId: string | undefined): Promise<string | null>;
+    /** Whether a tool let past by rule as the run began is judged by now. */
+    judges(tool: string): boolean;
+  };
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;
   /** What goes under a shell command's result (`RuntimeHostDeps`). */
@@ -171,6 +181,8 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
   close(): void;
   events(): AsyncIterable<AgentFrame>;
   finishInput(): void;
+  /** As the run's (`AgentRun.inputWritten`). */
+  inputWritten?(): Promise<boolean>;
   holdsInput(uuid: string): Promise<boolean>;
   ready(): Promise<void>;
   interrupt(): Promise<{ stillQueued: string[] }>;

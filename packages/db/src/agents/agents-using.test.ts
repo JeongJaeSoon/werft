@@ -154,6 +154,9 @@ afterAll(async () => {
   await client.close();
 });
 
+/** Every one here follows `triage`, so names no version. */
+const following = (...using: UsingAgent[]) =>
+  using.map((agent) => ({ ...agent, pinnedVersionId: null }));
 const skillsFor = (userId: string) =>
   createPostgresExtensionBundleStore(db).agentsUsing(workspaceId, userId);
 const serversFor = (userId: string) =>
@@ -164,7 +167,7 @@ const repositoriesFor = (userId: string) =>
 test("names the agents that use each skill", async () => {
   // A forbidden attachment keeps a skill out: no one uses `release-notes`.
   expect(await skillsFor(manager)).toEqual(
-    new Map<string, UsingAgent[]>([["triage", [ALPHA, BETA]]]),
+    new Map([["triage", following(ALPHA, BETA)]]),
   );
 });
 
@@ -294,11 +297,15 @@ test("an owner is told of their own workspace's agents alone", async () => {
   const theirs = [elsewhere.workspaceId, elsewhere.manager] as const;
   const skills = createPostgresExtensionBundleStore(db);
   const repositories = createPostgresCatalogRepositoryStore(db);
-  expect((await skills.agentsUsing(...theirs)).get("triage")).toEqual([FAR]);
+  expect((await skills.agentsUsing(...theirs)).get("triage")).toEqual(
+    following(FAR),
+  );
   expect(
     (await repositories.agentsUsing(...theirs)).get("app")?.author,
   ).toEqual([FAR]);
-  expect((await skillsFor(manager)).get("triage")).toEqual([ALPHA, BETA]);
+  expect((await skillsFor(manager)).get("triage")).toEqual(
+    following(ALPHA, BETA),
+  );
   expect((await repositoriesFor(manager)).get("app")?.author).toEqual([
     ALPHA,
     BETA,
@@ -307,12 +314,16 @@ test("an owner is told of their own workspace's agents alone", async () => {
 
 test("withholds an agent name the reader is not told of", async () => {
   // Open to the workspace, an agent is named to its members.
-  expect((await skillsFor(member)).get("triage")).toEqual([ALPHA, BETA]);
+  expect((await skillsFor(member)).get("triage")).toEqual(
+    following(ALPHA, BETA),
+  );
   await db
     .insert(agentUsage)
     .values({ agentId: ids.alpha, workspaceId, scope: "private" });
-  expect((await skillsFor(manager)).get("triage")).toEqual([ALPHA, BETA]);
-  expect((await skillsFor(member)).get("triage")).toEqual([BETA]);
+  expect((await skillsFor(manager)).get("triage")).toEqual(
+    following(ALPHA, BETA),
+  );
+  expect((await skillsFor(member)).get("triage")).toEqual(following(BETA));
   expect((await serversFor(member)).get(server)).toEqual([BETA]);
   expect((await repositoriesFor(member)).get("app")).toEqual({
     author: [BETA],

@@ -22,7 +22,7 @@
 | `agent_usage` | `access-control` | Musterrolle |
 | `api_keys` | `access-control` | Musterrolle |
 | `auth_attempt_windows` | `access-control` | Musterrolle |
-| `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
+| `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기의 허용과 거절의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
 | `credential_bindings` | `access-control` | Musterrolle. 앞 판만 읽고 쓴다. 봇 토큰의 이름은 `agent_identities`에 있고, 거기서 잇거나 끊은 것을 trigger가 여기에도 적는다 |
 | `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
@@ -126,7 +126,7 @@
 | `github_installation_states` | `github` | 걸침 |
 | `github_mention_reads` | `github` | 걸침. 앱을 부른 글을 찾아 읽는 저장소와 어디까지 읽었는지. 쓰는 에이전트가 없어진 저장소의 줄은 지우고, 다시 쓰면 그때부터 읽는다 |
 | `github_mentions` | `github` | 걸침. GitHub에서 앱을 부른 글 하나에 한 줄. 글의 내용은 적지 않고 번호와 쓴 사람의 GitHub 번호, 결과만 적는다. 같은 글이 다시 와도 같은 줄이라 일은 하나이며, 지우지 않는다. 같은 PR이나 issue의 줄은 글이 적힌 차례대로 다룬다. `waits/`가 세션에 턴으로 넣으며 함께 고친다 |
-| `github_packages_settings` | `github` | 걸침 |
+| `github_packages_settings` | `github` | 걸침. 이제 읽거나 쓰지 않는다. GitHub Packages의 토큰은 비밀 값으로 등록한다. v0.10.0이 마지막으로 읽었고, 두 릴리스 뒤의 migration이 지운다 |
 | `github_webhook_deliveries` | `github` | 걸침. 서명이 맞은 전달. 정리 회차가 7일과 워크스페이스마다 1,000줄로 줄인다 |
 | `github_webhook_mismatches` | `github` | 걸침. 서명이 틀린 요청의 수. 연결마다 한 줄 |
 | `github_webhook_settings` | `github` | 걸침 |
@@ -205,6 +205,7 @@
 | `audit_export_start` | `sessions` | Kiel. 설치에 한 줄. 내보내기를 처음 켠 때. 이 줄이 없으면 trigger가 아무것도 쓰지 않는다. 함수 `audit_export_start`만 쓰고, 꺼도 지우지 않는다. 앱 role은 읽기만 한다 |
 | `audit_export_status` | `sessions` | Kiel. 설치에 한 줄. 내보내기의 마지막 pass가 어떻게 끝났는지(상태와 그 상태가 시작된 때, 마지막으로 올린 때). reconciler가 쓰고 화면의 상태 줄이 읽는다(`sessions/audit-export-status.ts`). 묶음을 확인하는 데 쓰는 값은 여기가 아니라 앱 role이 볼 수 없는 schema `werft_private`의 `audit_export_key`에 있고, migrate 단계만 쓴다(`sessions/audit-export-key.ts`) |
 | `checkpoint_file_changes` | `sessions` | Kiel |
+| `checkpoint_output_expiries` | `sessions` | Kiel. 결과물 보존 기간을 고른 뒤에 모은 결과물이 언제 만료되는지. 줄이 없는 결과물은 기간 때문에 삭제하지 않는다(`sessions/output-expiry.ts`) |
 | `checkpoint_output_objects` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |

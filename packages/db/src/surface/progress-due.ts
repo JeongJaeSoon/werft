@@ -21,6 +21,7 @@ import {
   closedReasonMark,
   type Expression,
   expression,
+  fetchesHistory,
   firstAnswerableTurn,
   firstTurnStartedAt,
   joinSession,
@@ -249,6 +250,7 @@ export async function progressDue(
               ${firstAnswerableTurn(db, session)}
             ) || coalesce(':' || (${answererOf(db, link, session)}), '') END,
             CASE WHEN ${providerThrottledNow(sessionCallTarget(row))} THEN 'provider_wait:' || substring(${unfinishedTurnMark(session)} FROM '^running:(.*)$') END, -- a running turn while the provider's 429 still says to wait
+            CASE WHEN ${fetchesHistory(session)} THEN 'history_fetch:' || split_part(${unfinishedTurnMark(session)}, ':', 2) END,
             ${pickedUpMark(row, session)},
             (SELECT 'start_late:' || ls.turn FROM (${lateStarts(START_LATE_MS)}) ls
              WHERE ls.session_id = ${session}),

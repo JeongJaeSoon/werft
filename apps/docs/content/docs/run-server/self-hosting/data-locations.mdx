@@ -23,9 +23,9 @@ outcome: "남는 것마다 저장 위치, 가림, 삭제 시점, 읽을 수 있�
 | D6 | 변경 요청과 결과(receipt), 권한 판정 | PostgreSQL | 비밀 값을 담지 않음 | 삭제하지 않음. 화면에는 설정한 기간 안의 것만 보임 |
 | D7 | 막힌 주소(host, port) | PostgreSQL | 경로와 본문을 담지 않음 | 삭제하지 않음 |
 | D8 | 허용한 연결의 접속 기록(host, port, 연결 수, 바이트) | PostgreSQL | 경로와 본문을 담지 않음 | 삭제하지 않음 |
-| D9 | 엔진 대화 원문(transcript) | bucket `sessions/<id>/` | 없음 | 옛 판은 checkpoint GC. 최신 것과 앞의 `3`개는 안 쓰는 세션 삭제. 객체 보호를 쓰지 않는 bucket에는 삭제해도 남음 |
+| D9 | 엔진 대화 원문(transcript) | bucket `sessions/<id>/` | 없음 | 옛 판은 checkpoint GC. 최신 것과 앞의 `3`개, 요약해서 뺀 앞부분(`transcript-archive/`)은 안 쓰는 세션 삭제. 객체 보호를 쓰지 않는 bucket에는 삭제해도 남음 |
 | D10 | checkpoint(git bundle, ignore되지 않은 untracked 파일) | bucket `sessions/<id>/` | 없음 | D9와 같음 |
-| D11 | 성과물(`out/` 파일) | bucket `sessions/<id>/` | 없음 | D9와 같음 |
+| D11 | 성과물(`out/` 파일) | bucket `sessions/<id>/` | 없음 | D9와 같음. [결과물 보존 기간](/run-server/self-hosting/reference/storage#결과물-보존-기간)을 고르면 그 기간이 지난 것 |
 | D12 | 작업 공간(ignore 대상을 포함한 모든 파일) | Docker volume / PVC | 없음 | 멈춘 세션은 기본 `24`시간 뒤(일시 정지한 세션은 복원 지점이 있을 때만). 결정 없이 닫힌 세션은 `14`일 뒤. `recovery_required` 세션은 기한 없음 |
 | D13 | 메모리 | PostgreSQL | 읽을 때 가림. 키 꼴이 있는 내용은 기억하지 않음 | 화면에서 삭제할 때, 에이전트를 삭제할 때. 한 사람만을 위한 것은 그 멤버를 비활성화하고 90일 뒤 |
 | D14 | 채널·DM 대화 턴, 판단 기록, 요약, 읽은 Slack 글의 글쓴이 ID | PostgreSQL | 없음 | 오너가 대화를 삭제할 때. 옛 요약과 쓰지 않는 글쓴이 ID는 자동 |

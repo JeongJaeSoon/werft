@@ -6,6 +6,7 @@ import {
   CHECKPOINT_OBJECTS_LOST_REASON,
   checkpoints,
   closeLostCheckpointNotices,
+  countUncollectedSessions,
   events,
   forgetLostCheckpoints,
   forgetLostCheckpointsAtStart,
@@ -26,6 +27,7 @@ import {
 } from "@werft-ai/platform";
 import { nothingWithheld } from "@werft-ai/platform/testing/checkpoints";
 import {
+  createStorageS3Client,
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   isObjectStoreUnreachable,
   S3_METADATA_REQUEST_TIMEOUT_MS,
@@ -44,6 +46,7 @@ import {
   assertCheckpointBucketProtection,
   type CheckpointStorageConfig,
   checkpointGitMemoryBytesFromEnv,
+  checkpointObjectStoreHost,
   checkpointObjectsAtStart,
   checkpointStorageConfigFromEnv,
   createApiCheckpointService,
@@ -51,6 +54,7 @@ import {
   forgetLostCheckpointObjects,
   MIN_CHECKPOINT_GIT_MEMORY_MB,
 } from "./checkpoints.ts";
+import { installationHostNames } from "./installation/installation-hosts.ts";
 
 /**
  * The assembly, not the service: what matters here is which verifier the API
@@ -500,6 +504,40 @@ describe("API checkpoint composition", () => {
     ).toThrow(/CHECKPOINT_OBJECT_STORE/);
   });
 
+  test("the client, the signer of the worker's route and the hosts held off name one store, whichever variable gives its address", async () => {
+    const aws = {
+      AWS_ACCESS_KEY_ID: "id",
+      AWS_REGION: "ap-northeast-1",
+      AWS_SECRET_ACCESS_KEY: "s",
+      S3_BUCKET: "claude-sessions",
+    };
+    const general = { AWS_ENDPOINT_URL: "http://store.internal:8333" };
+    const forS3 = { AWS_ENDPOINT_URL_S3: "https://s3.corp.internal" };
+    for (const [given, host] of [
+      [general, "store.internal"],
+      [forS3, "s3.corp.internal"],
+      [{ ...general, ...forS3 }, "store.internal"],
+      [{ AWS_ENDPOINT_URL: " ", ...forS3 }, "s3.corp.internal"],
+    ] as const) {
+      const config = checkpointStorageConfigFromEnv({ ...aws, ...given });
+      if (config === "disabled") throw new Error("the store is on");
+      const client = createStorageS3Client({ s3: config });
+      try {
+        const reached = await client.config.endpoint?.();
+        expect([
+          reached?.hostname,
+          checkpointObjectStoreHost(config),
+          ...installationHostNames(given),
+        ]).toEqual([host, host, host]);
+      } finally {
+        client.destroy();
+      }
+    }
+    expect(() =>
+      checkpointStorageConfigFromEnv({ ...aws, AWS_ENDPOINT_URL_S3: "s3:80" }),
+    ).toThrow(/^AWS_ENDPOINT_URL_S3 is not an http\(s\) URL$/);
+  });
+
   test("without static keys leaves the credentials to the default chain, and refuses one key alone", () => {
     const keyless = {
       AWS_REGION: "ap-northeast-1",
@@ -760,17 +798,31 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
   const closed = crypto.randomUUID();
   const pauseReceipt = crypto.randomUUID();
   let listed = 0;
-  const forget = (page: Record<string, unknown>) =>
+  const forget = (
+    page: Record<string, unknown>,
+    bucket: string | undefined = config.bucket,
+  ) =>
     forgetLostCheckpointObjects(config, {
+      bucket,
       client: {
         async send() {
           listed += 1;
           return page;
         },
       },
-      hasUncollectedCheckpoint: () => hasUncollectedCheckpoint(db),
+      countSessions: () => countUncollectedSessions(db),
       forget: () => forgetLostCheckpoints(db, new Date()),
     });
+  // Every row the command may write to.
+  const stored = async () => ({
+    sessions: await db.select().from(sessions).orderBy(asc(sessions.id)),
+    checkpoints: await db
+      .select()
+      .from(checkpoints)
+      .orderBy(asc(checkpoints.sessionId)),
+    receipts: await db.select().from(receipts),
+    events: await db.select().from(events),
+  });
   const sessionRow = async (id: string) => {
     const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
     return row;
@@ -827,9 +879,35 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
     expect((await sessionRow(restorable))?.admissionState).toBe("stopped");
   });
 
-  test("on an empty bucket, collects every checkpoint and holds every open session that would restore one", async () => {
+  test("without the bucket's name, says how many sessions would be given up and changes nothing", async () => {
+    const before = await stored();
+    expect(
+      await forgetLostCheckpointObjects(config, {
+        bucket: undefined,
+        client: { send: async () => ({}) },
+        countSessions: () => countUncollectedSessions(db),
+        forget: () => forgetLostCheckpoints(db, new Date()),
+      }),
+    ).toEqual({ sessions: 4 });
+    expect(await stored()).toEqual(before);
+  });
+
+  test.each(["claude-sessions-old", "CLAUDE-SESSIONS", ""])(
+    "given another bucket's name (%p), names the one it looks at and changes nothing",
+    async (named) => {
+      const before = await stored();
+      await expect(forget({}, named)).rejects.toThrow(
+        `The checkpoint bucket is claude-sessions, not ${named}; the checkpoints of 4 session(s) would be given up, and nothing was changed`,
+      );
+      expect(await stored()).toEqual(before);
+    },
+  );
+
+  test("given the empty bucket's name, collects every checkpoint and holds every open session that would restore one", async () => {
     const before = await sessionRow(restorable);
-    const lost = await forget({});
+    const { sessions: counted, lost = { held: [], unchanged: [] } } =
+      await forget({});
+    expect(counted).toBe(4);
     expect([...lost.held].sort()).toEqual(
       [restorable, pausing, restoresFailed].sort(),
     );
@@ -907,7 +985,7 @@ describe("forgetting the checkpoints an emptied bucket lost", () => {
 
   test("a second run finds nothing lost and reads no bucket", async () => {
     listed = 0;
-    expect(await forget({})).toEqual({ held: [], unchanged: [] });
+    expect(await forget({})).toEqual({ sessions: 0 });
     expect(listed).toBe(0);
   });
 });

@@ -385,7 +385,7 @@ const kept = (why: NoticeText) => ({
   ),
 });
 
-/** Work in a session: that it stands still or could not be kept, and its answer. */
+/** Work in a session: that it stands still or could not be kept. */
 export const WORK_LINES = {
   "turn.cut": ask({
     on: "turn.cut",
@@ -448,6 +448,20 @@ export const WORK_LINES = {
           "[이어서 하기]를 누르면 이 요청부터 다시 합니다.",
           "Press [Continue] to pick it up again from this request.",
           "[続きから進める]を押すと、この依頼からやり直します。",
+        ),
+      },
+      // The turn gave its answer, posted right above, before its work was saved.
+      answeredUnsaved: {
+        emptied: "notDone",
+        decide: say(
+          "답은 나왔지만 작업 기록을 저장하지 못해, 이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.",
+          "The answer came, but the work behind it wasn't saved, so files it names or changed may not have been kept.",
+          "回答は出ましたが、作業の記録を保存できなかったため、この回答で触れたファイルや変更したファイルは残っていない場合があります。",
+        ),
+        effect: say(
+          "[처음부터 다시 하기]를 누르면 이 요청을 처음부터 다시 합니다.",
+          "Press [Run again] to start this request from the beginning.",
+          "[最初からやり直す]を押すと、この依頼を最初から実行します。",
         ),
       },
       cutRoutineOfGuest: {
@@ -1053,9 +1067,9 @@ export const WORK_LINES = {
           "会話の記録が入る大きさの80%を超えました。",
         ),
         next: say(
-          "다음 일은 새 세션에서 맡겨 주세요.",
-          "Please ask for the next task in a new session.",
-          "次の作業は新しいセッションで依頼してください。",
+          "대화가 요약되어 줄기 전에 그 크기를 넘으면 이 세션을 이어 갈 수 없으니, 지금 일을 마무리하고 새 세션으로 옮겨 주세요.",
+          "If it passes that size before the conversation is summarized and shrinks, this session can't go on, so wrap up the work in hand and move to a new session.",
+          "会話が要約されて小さくなる前にその大きさを超えると、このセッションは続けられないため、いまの作業を仕上げて新しいセッションに移ってください。",
         ),
       },
     },
@@ -1350,138 +1364,6 @@ export const WORK_LINES = {
           "{time} 전에 여기에 글을 쓰거나 콘솔에서 대화를 숨기면 지우지 않습니다.",
           "They stay if you write here before {time} or hide this conversation in the console.",
           "{time}までにここに書き込むか、コンソールで会話を非表示にすると削除しません。",
-        ),
-      },
-    },
-  }),
-
-  "answer.withheld": result({
-    on: "turn.withheld",
-    sign: "not_done",
-    to: "thread",
-    emptied: "notPosted",
-    says: {
-      "answer.withheld": {
-        reason: say(
-          "다른 대화에서 읽은 내용을 여기에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다.",
-          "I couldn't confirm that what I read in another conversation may be shown here, so I didn't post the answer.",
-          "別の会話で読んだ内容をここに表示してよいか確認できなかったため、回答を投稿しませんでした。",
-        ),
-        next: say(
-          "다시 물어봐 주세요.",
-          "Please ask me again.",
-          "もう一度聞いてください。",
-        ),
-      },
-    },
-  }),
-  "answer.unconfirmed": result({
-    on: "turn.unconfirmed",
-    sign: "note",
-    to: "thread",
-    emptied: "gone",
-    says: {
-      "answer.unconfirmed": {
-        reason: unknown(
-          say(
-            "답을 보냈는지 확인하지 못했습니다.",
-            "I couldn't confirm whether the answer was sent.",
-            "回答を送信できたか確認できませんでした。",
-          ),
-          "Slack gave no answer to the post.",
-        ),
-        next: say(
-          "웹에서 확인해 주세요.",
-          "Please check it on the web.",
-          "Webで確認してください。",
-        ),
-      },
-      "answer.notSent": {
-        reason: unknown(
-          say(
-            "답을 Slack에 올리지 못했습니다.",
-            "I couldn't post the answer to Slack.",
-            "返答をSlackに投稿できませんでした。",
-          ),
-          "It never left Werft, for an error of Werft's own.",
-        ),
-        next: say(
-          "웹에서 확인해 주세요.",
-          "Read it on the web.",
-          "Webで確認してください。",
-        ),
-      },
-    },
-  }),
-  "answer.empty": result({
-    on: "turn.unposted",
-    sign: "done",
-    to: "thread",
-    emptied: "done",
-    says: {
-      "answer.empty": {
-        done: say(
-          "답변을 마쳤습니다.",
-          "I finished answering.",
-          "回答を終えました。",
-        ),
-        next: say(
-          "내용은 웹에서 확인해 주세요.",
-          "See it on the web.",
-          "内容はWebで確認してください。",
-        ),
-      },
-    },
-  }),
-  "answer.files": result({
-    on: "turn.answered",
-    sign: "not_done",
-    to: "answer",
-    emptied: "filesNotPosted",
-    says: {
-      "answer.files_left_out": {
-        of: {
-          unsent: {
-            reason: say(
-              "파일 {count}개는 Slack에 올리지 못했습니다.",
-              "Files that couldn't be posted to Slack: {count}.",
-              "ファイル{count}件はSlackに投稿できませんでした。",
-            ),
-            next: say(
-              "이유와 파일은 세션에서 볼 수 있습니다.",
-              "The session shows why, and has what was kept.",
-              "理由とファイルはセッションで確認できます。",
-            ),
-          },
-          unsure: {
-            reason: unknown(
-              say(
-                "파일 {count}개가 Slack에 올라갔는지 확인하지 못했습니다.",
-                "Files I couldn't confirm as posted to Slack: {count}.",
-                "ファイル{count}件がSlackに投稿されたか確認できませんでした。",
-              ),
-              "Slack gave no answer to the post.",
-            ),
-            next: say(
-              "세션에서 받아 주세요.",
-              "Get them in the session.",
-              "セッションで受け取ってください。",
-            ),
-          },
-        },
-      },
-      "answer.files_on_web": {
-        sign: "note",
-        emptied: "gone",
-        done: say(
-          "만든 파일이 {count}개 있습니다.",
-          "Files made: {count}.",
-          "作成したファイルが{count}件あります。",
-        ),
-        next: say(
-          "세션에서 받아 주세요.",
-          "Get them in the session.",
-          "セッションで受け取ってください。",
         ),
       },
     },

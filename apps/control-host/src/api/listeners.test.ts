@@ -11,6 +11,7 @@ import {
   serveApiApp,
 } from "./listeners.ts";
 import { createShutdown } from "./shutdown.ts";
+import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
 const servers: { stop(close?: boolean): unknown }[] = [];
 afterEach(() => {
@@ -98,6 +99,51 @@ describe("the public listener has no /internal route", () => {
     expect((await sendRaw(publicPort, "/healthz")).status).toBe(200);
   });
 });
+
+test("a body sent in chunks without end is read no further than its limit, answered 413 and hung up on", async () => {
+  const app = createApiApp({
+    keyStore: testKeyStore,
+    registerRoutes: (router) =>
+      router.post("/take", (context) => context.text("taken")),
+  });
+  const server = serveApiApp(app, {
+    listener: "api",
+    port: 0,
+    hostname: "127.0.0.1",
+    guard: ambiguousPathGuard({ info: () => undefined }),
+    shutdown: createShutdown({
+      logger: { info() {}, warn() {}, error() {} },
+    }),
+  });
+  servers.push(server);
+  const chunk = "x".repeat(16 * 1024);
+  const framed = `${chunk.length.toString(16)}\r\n${chunk}\r\n`;
+  let text = "";
+  let answeredAfter = 0;
+  let sent = 0;
+  const closed = Promise.withResolvers<void>();
+  const socket = connect(server.port ?? 0, "127.0.0.1", async () => {
+    socket.write(
+      `POST /v1/take HTTP/1.1\r\nHost: api.test\r\nAuthorization: ${bearerFor("local-owner")}\r\nTransfer-Encoding: chunked\r\n\r\n`,
+    );
+    while (!socket.destroyed && sent < 64 * 1024 * 1024) {
+      socket.write(framed);
+      sent += chunk.length;
+      await Bun.sleep(5);
+    }
+  });
+  socket.on("data", (data) => {
+    answeredAfter ||= sent;
+    text += data;
+  });
+  socket.on("error", () => undefined);
+  socket.on("close", () => closed.resolve());
+  await closed.promise;
+  expect(text).toStartWith("HTTP/1.1 413");
+  expect(text.toLowerCase()).toContain("connection: close");
+  expect(text).toContain("PAYLOAD_TOO_LARGE");
+  expect(answeredAfter).toBeLessThan(1024 * 1024);
+}, 20_000);
 
 describe("the internal listener serves /internal alone", () => {
   test.each([

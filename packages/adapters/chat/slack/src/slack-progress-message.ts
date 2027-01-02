@@ -112,6 +112,7 @@ const STOPPABLE = new Set([
   "fresh",
   "capacity_wait",
   "start_late",
+  "history_fetch",
   "provider_wait",
   "needs_input",
   "waiting",
@@ -184,6 +185,8 @@ function progressLine(
       return { text: say("capacityWait") };
     case "start_late":
       return { text: say("startLate") };
+    case "history_fetch":
+      return { text: say("historyFetch") };
     case "provider_wait":
       return { text: say("providerWait") };
     case "reconnecting":
@@ -346,6 +349,7 @@ const AT_WORK = new Set([
   "provider_wait",
   "capacity_wait",
   "start_late",
+  "history_fetch",
   "reconnecting",
   "fresh",
 ]);

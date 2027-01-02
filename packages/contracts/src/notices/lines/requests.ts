@@ -188,6 +188,27 @@ export const REQUEST_LINES = {
     },
   }),
 
+  "allow.unused": result({
+    on: "request.unused",
+    sign: "not_done",
+    to: "thread",
+    emptied: "notDone",
+    says: {
+      "allow.unused": {
+        reason: say(
+          "허용한 일이 실행되지 않은 채 작업이 끝났습니다.",
+          "The work ended without running what was allowed.",
+          "許可された操作が実行されないまま作業が終わりました。",
+        ),
+        next: say(
+          "아직 필요하면 다시 요청해 주세요.",
+          "If you still need it, please ask again.",
+          "まだ必要な場合は、もう一度依頼してください。",
+        ),
+      },
+    },
+  }),
+
   noApprover: result({
     on: "request.no_one",
     sign: "not_done",

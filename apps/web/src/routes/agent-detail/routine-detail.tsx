@@ -1376,6 +1376,11 @@ function RunTable({
                         })}
                       </Text>
                     ) : null}
+                    {run.answer_not_saved === true ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.routines.run.answerNotSaved")}
+                      </Text>
+                    ) : null}
                     {run.paused_for_tokens === true ? (
                       <Text variant="meta" className="whitespace-normal">
                         {t("agent.routines.run.pausedForTokens")}

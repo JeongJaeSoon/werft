@@ -183,6 +183,7 @@ export const NOTICE_EVENTS = {
   // The request ended, and its session waits for a person's words.
   "request.expired": { into: ["session", "stopped"] },
   "request.no_one": { into: ["request", "cancelled"] },
+  "request.unused": { into: ["turn", "completed"] },
   "account.asked": { into: ["request", "waiting"] },
   "account.waits": { into: ["turn", "completed"] },
   "account.answer_held": { into: ["request", "waiting"] },

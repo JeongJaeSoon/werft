@@ -56,7 +56,10 @@ test("a reason stands beside three states alone, and only where the word leaves 
       { merged: true },
     ),
   ).toBe("unfinished");
-  expect(
-    sessionStateReasonOf("queued", { wait_reason: "waiting_for_isolation" }),
-  ).toBeNull();
+  for (const wait_reason of [
+    "waiting_for_isolation",
+    "fetching_history",
+  ] as const) {
+    expect(sessionStateReasonOf("queued", { wait_reason })).toBeNull();
+  }
 });

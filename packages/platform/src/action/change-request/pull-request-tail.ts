@@ -1,5 +1,6 @@
 import { coAuthorOf, coAuthorOfLink } from "../../sessions/index.ts";
 import type { SessionAttributionRecord } from "../ports/session-attribution.ts";
+import { type MarkdownLine, markdownLines } from "./markdown-lines.ts";
 
 export type TailRequester =
   | { kind: "none" }
@@ -263,16 +264,24 @@ function scanLine(
  * replaced. Markers a person quotes are text. A body without such a pair
  * (from before the end marker, or one a person cut or edited) keeps all it
  * has and gets the tail added, after closing any block it leaves open. Text
- * around the tail is kept as written.
+ * around the tail is kept as written, but for what `change` makes of the text
+ * above it.
  */
-export function withPullRequestTail(body: string, tail: string): string {
+export function withPullRequestTail(
+  body: string,
+  tail: string,
+  change: (above: string) => string = (above) => above,
+): string {
   const split = splitTail(body);
-  if (!split.found) {
-    return split.head === "" ? tail : `${split.head}\n\n${tail}`;
-  }
-  return [split.head, tail, split.rest]
+  return [change(split.head), tail, split.found ? split.rest : ""]
     .filter((part) => part !== "")
     .join("\n\n");
+}
+
+/** What `withPullRequestTail` gives `change`, before it closes anything. */
+export function textAboveTail(body: string): string {
+  const split = splitTail(body);
+  return split.found ? split.head : body;
 }
 
 /**
@@ -286,6 +295,26 @@ export function withoutPullRequestTail(body: string): string {
 }
 
 /**
+ * Whether the lines hold both ends of every comment and quoting element in
+ * them: taking such lines out leaves what is around them as it was.
+ */
+export function holdsWholeElements(lines: readonly MarkdownLine[]): boolean {
+  const open: string[] = [];
+  let inComment = false;
+  for (const { text, code } of lines) {
+    if (code && !inComment) continue;
+    const scanned = scanLine(text, inComment);
+    inComment = scanned.inComment;
+    for (const [, close, name] of scanned.outside.matchAll(QUOTING_ELEMENT)) {
+      const tag = (name ?? "").toLowerCase();
+      if (close === "") open.push(tag);
+      else if (open.pop() !== tag) return false;
+    }
+  }
+  return !inComment && open.length === 0;
+}
+
+/**
  * The text before and after the tail. Without one, `head` is the body with
  * trailing blank lines dropped and every block it leaves open closed.
  */
@@ -296,12 +325,10 @@ function splitTail(
   | { found: true; head: string; rest: string } {
   // GitHub's editor saves CRLF. The result is cut from `body` at these
   // offsets, so the person's text keeps its own line endings.
-  const lines = body.split(/\r?\n/);
-  const starts = [0];
-  for (const newline of body.matchAll(/\r?\n/g)) {
-    starts.push(newline.index + newline[0].length);
-  }
-  const endOf = (at: number) => (starts[at] ?? 0) + (lines[at] ?? "").length;
+  const { lines: read, unclosed } = markdownLines(body);
+  const lines = read.map(({ text }) => text);
+  const endOf = (at: number) =>
+    (read[at]?.from ?? 0) + (lines[at]?.length ?? 0);
   const blank = (at: number) => lines[at]?.trim() === "";
   // `body` up to the end of the last line before `at` that has text.
   const headBefore = (at: number) => {
@@ -309,9 +336,7 @@ function splitTail(
     while (last >= 0 && blank(last)) last -= 1;
     return last < 0 ? "" : body.slice(0, endOf(last));
   };
-  // The opening fence's run (CommonMark): only the same character, at least
-  // as long, with nothing after it closes the block.
-  let fence: string | null = null;
+  const fence = unclosed?.fence ?? null;
   // HTML elements a person opened around Markdown (`<details>` around a
   // pasted example): markers inside them are quoted.
   const open: string[] = [];
@@ -321,9 +346,10 @@ function splitTail(
   let pair: [number, number] | null = null;
   for (let at = 0; at < lines.length; at += 1) {
     const line = lines[at] ?? "";
+    // A line that starts in a comment opens no fence.
+    if (!inComment && read[at]?.code) continue;
     if (
       !inComment &&
-      fence === null &&
       open.length === 0 &&
       line.trimEnd() === PULL_REQUEST_TAIL_MARKER
     ) {
@@ -341,27 +367,6 @@ function splitTail(
       if (end < lines.length && isTailContent(lines.slice(at + 1, end))) {
         pair = [at, end];
         at = end;
-        continue;
-      }
-    }
-    // A line that starts in a comment opens no fence.
-    if (!inComment) {
-      const run = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-      const marks = run?.[1] ?? "";
-      const after = run?.[2] ?? "";
-      if (fence !== null) {
-        if (
-          marks[0] === fence[0] &&
-          marks.length >= fence.length &&
-          /^[ \t]*$/.test(after)
-        ) {
-          fence = null;
-        }
-        continue;
-      }
-      // A backtick fence's info string has no backtick; that line is inline code.
-      if (run && !(marks[0] === "`" && after.includes("`"))) {
-        fence = marks;
         continue;
       }
     }
@@ -396,7 +401,7 @@ function splitTail(
   const head = headBefore(top);
   let next = to + 1;
   while (next < lines.length && blank(next)) next += 1;
-  const rest = next < lines.length ? body.slice(starts[next]) : "";
+  const rest = next < lines.length ? body.slice(read[next]?.from) : "";
   return { found: true, head, rest };
 }
 

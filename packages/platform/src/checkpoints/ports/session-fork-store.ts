@@ -53,7 +53,8 @@ export type ForkedCheckpoint = {
   manifestVersion: string;
   /** The source checkpoint's, which no manifest records. */
   model: string | null;
-  outputs: { bytes: number; key: string }[];
+  /** `paths` is absent in a copy settled before it was read, or opened. */
+  outputs: { bytes: number; key: string; paths?: readonly string[] }[];
   outputsDigest: string | null;
   /** Every out/ file it takes; absent in a copy settled before it was read. */
   takenOutputs?: ChangedOutput[];
@@ -86,6 +87,8 @@ export type SessionForkCopyOutcome =
 export interface SessionForkCopyStore {
   /** The parts of a manifest the new session starts without. */
   readonly leavesOut: readonly (keyof CheckpointManifest)[];
+  /** See CheckpointStore.endedOutputs: none of these is copied. */
+  endedOutputs(sessionId: string): Promise<ReadonlyMap<string, boolean>>;
   /** The oldest fork not copied yet; null when none waits. */
   nextToCopy(): Promise<SessionForkCopy | null>;
   /**

@@ -50,6 +50,14 @@ export function apiInstallationProfile(
       "EGRESS_AUTHORIZER_TOKEN is the compose file's public default: set a random value of your own (openssl rand -hex 24) for api and egress-proxy",
     );
   }
+  if (
+    environment.EGRESS_AUTHORIZER_TOKEN_PREVIOUS ===
+    COMPOSE_DEFAULT_SECRETS.egressAuthorizerToken
+  ) {
+    problems.push(
+      "EGRESS_AUTHORIZER_TOKEN_PREVIOUS is the compose file's public default: remove it, and restart api and egress-proxy together",
+    );
+  }
   const url = environment.DATABASE_URL;
   if (
     [

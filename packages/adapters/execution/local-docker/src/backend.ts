@@ -47,6 +47,7 @@ import {
   DockerApiError,
   DockerClient,
   type ImageInspect,
+  MIN_DOCKER_API,
   type NetworkInspect,
   type VolumeInspect,
 } from "./docker-client.ts";
@@ -54,7 +55,6 @@ import {
   apiAtLeast,
   assertOnlyOn,
   GATEWAY_MODE,
-  GATEWAY_MODE_MIN_API,
   GATEWAY_MODE_OPTION,
   GatewayModeUnsupportedError,
   membersFrom,
@@ -65,6 +65,7 @@ import {
   workerNetworkProblem,
 } from "./network-checks.ts";
 import { addressPoolRoomError, NetworkRoom } from "./network-room.ts";
+import { workerLimits } from "./worker-limits.ts";
 import {
   applyInodeLimit,
   removeStrayInodeHelpers,
@@ -463,7 +464,7 @@ export class LocalDockerBackend implements ExecutionBackend {
   async verifyNetworkIsolation(): Promise<void> {
     await this.egressProxy();
     const { ApiVersion } = await this.client.version();
-    if (!apiAtLeast(ApiVersion, GATEWAY_MODE_MIN_API)) {
+    if (!apiAtLeast(ApiVersion, MIN_DOCKER_API)) {
       throw new GatewayModeUnsupportedError(ApiVersion);
     }
   }
@@ -1749,18 +1750,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: string,
   ): Promise<ContainerCreateBody> {
     const { config } = this;
-    // Docker reads 0 (pids: -1) as unbounded; every worker must stay bounded.
-    const { cpus, memoryBytes, pidsLimit } = intent.resources;
-    const nanoCpus = Math.round(cpus * 1_000_000_000);
-    if (!Number.isFinite(cpus) || nanoCpus < 1) {
-      throw new Error(`cpus ${cpus} rounds to no CPU limit`);
-    }
-    if (!Number.isInteger(memoryBytes) || memoryBytes < 1) {
-      throw new Error(`memoryBytes ${memoryBytes} is not a positive limit`);
-    }
-    if (!Number.isInteger(pidsLimit) || pidsLimit < 1) {
-      throw new Error(`pidsLimit ${pidsLimit} is not a positive limit`);
-    }
+    const limits = workerLimits(intent.resources);
     // tmpfs mounts are root-owned unless told otherwise; the worker is not
     // root, so hand both of its writable dirs to its uid/gid.
     const [uid, gid = uid] = config.user.split(":");
@@ -1771,11 +1761,11 @@ export class LocalDockerBackend implements ExecutionBackend {
       ...(config.command ? { Cmd: config.command } : {}),
       Env: workerEnvironmentFor(config, intent, bootstrapNonce),
       HostConfig: {
+        ...limits,
         CapDrop: ["ALL"],
         // No ExtraHosts: `host.docker.internal` would be a route to the
         // daemon host that bypasses the proxy, and on an internal network it
         // would not work anyway. The gateway is reached through the proxy.
-        Memory: intent.resources.memoryBytes,
         Mounts: [
           {
             Source: workspace,
@@ -1783,9 +1773,7 @@ export class LocalDockerBackend implements ExecutionBackend {
             Type: "volume",
           },
         ],
-        NanoCpus: nanoCpus,
         NetworkMode: network,
-        PidsLimit: intent.resources.pidsLimit,
         ReadonlyRootfs: true,
         RestartPolicy: { Name: "no" },
         SecurityOpt: ["no-new-privileges"],

@@ -1,10 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
+import type { KnownPrivateRepositories } from "@werft-ai/runtime-core";
 import {
   type FakeAnthropicServer,
+  type FakeReply,
   startFakeAnthropicServer,
   textReply,
   toolReply,
+  toolsReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import {
   type FakePlatformMcp,
@@ -35,14 +38,20 @@ afterEach(async () => {
   platform = undefined;
 });
 
+const answered = (messages: string, id: string) =>
+  messages.includes(`"tool_use_id":"${id}"`);
+
 /**
  * One turn for each message, each of which makes one call and ends: a shell
- * command, or the attach call.
+ * command, or the attach call. `script` answers the requests instead.
  */
 async function turnsOf(
   turns: { message: string; command: string }[],
-  privateRepositories: (turn: number) => Promise<readonly string[]>,
+  privateRepositories: (
+    turn: number,
+  ) => Promise<readonly string[] | KnownPrivateRepositories>,
   permissionMode: PermissionMode = "auto",
+  script?: (messages: string) => FakeReply,
 ) {
   // A path as short as a session's: what is counted for a long one has slack.
   isolated = await createIsolatedWorkspace({ parent: "/tmp", prefix: "p" });
@@ -53,12 +62,10 @@ async function turnsOf(
   const bearer = crypto.randomUUID();
   platform = startFakePlatformMcp({ bearer, tool: "attach_repository" });
   const fake = startFakeAnthropicServer((request) => {
+    const messages = JSON.stringify(request.body.messages);
+    if (script !== undefined) return script(messages);
     const id = `toolu_${turn}`;
-    if (
-      JSON.stringify(request.body.messages).includes(`"tool_use_id":"${id}"`)
-    ) {
-      return textReply("done");
-    }
+    if (answered(messages, id)) return textReply("done");
     const command = turns[turn]?.command;
     return command === ATTACH_TOOL
       ? toolReply(ATTACH_TOOL, {}, id)
@@ -97,12 +104,17 @@ async function turnsOf(
       servedTools: [ATTACH_TOOL],
       readableDirectories: [attachments],
       settingSources: [],
-      tools: ["Bash"],
+      tools: ["Bash", "Agent"],
       trustedTools: [ATTACH_TOOL],
     },
     {
       onPermission: async () => ({ behavior: "deny", message: "none" }),
-      privateRepositories: () => privateRepositories(turn),
+      privateRepositories: async () => {
+        const known = await privateRepositories(turn);
+        return "names" in known
+          ? known
+          : { names: known, every: known.length > 0 };
+      },
     },
   );
   const send = () =>
@@ -191,13 +203,152 @@ test("private repositories are named to the judge within the set size, and one p
 }, 60_000);
 
 test("a repository attached within a turn is private to the judge of the turn's next call", async () => {
-  const answers = [[APP], [APP, DOCS]];
   const [judged] = await turnsOf(
     [{ message: "attach docs", command: ATTACH_TOOL }],
-    async () => answers.shift() ?? [],
+    async () => (platform?.calls() === 0 ? [APP] : [APP, DOCS]),
   );
   expect(says(judged?.rules ?? "", DOCS)).toBe(true);
 }, 60_000);
+
+describe("[보안] a repository that is not private any more, or not for certain, is public to the next call that may write to it", () => {
+  const ALL: KnownPrivateRepositories = { names: [APP, DOCS], every: true };
+  const SENT_BACK = "Make the same call again";
+  const JUDGED = "denied by the Claude Code auto mode classifier";
+
+  /** What each call was answered, by its id. */
+  const results = () => {
+    const told = new Map<string, string>();
+    for (const { body } of server?.requests ?? []) {
+      for (const message of body.messages ?? []) {
+        const { content } = message as { content: unknown };
+        if (!Array.isArray(content)) continue;
+        for (const block of content as Record<string, unknown>[]) {
+          if (block.type !== "tool_result") continue;
+          told.set(String(block.tool_use_id), JSON.stringify(block.content));
+        }
+      }
+    }
+    return told;
+  };
+  /** The judge's rules in the request that made a call. */
+  const rulesOf = (before: string, id: string) =>
+    JSON.stringify(
+      server?.requests.find(({ body }) => {
+        const messages = JSON.stringify(body.messages);
+        return answered(messages, before) && !answered(messages, id);
+      })?.body.safeguards,
+    );
+  const bash = (id: string) => ({
+    id,
+    name: "Bash",
+    input: { command: `echo ran-${id}` },
+  });
+  const turn = [{ message: "go", command: "" }];
+
+  test.each([
+    [
+      "one was made public",
+      async () => ({ names: [APP], every: false }),
+      [true, false],
+    ],
+    [
+      "it cannot be asked",
+      () => Promise.reject(new Error("no answer")),
+      [false, false],
+    ],
+  ] as const)(
+    "a shell command, where %s: the calls already judged are sent back once",
+    async (_why, after, named) => {
+      let known: () => Promise<KnownPrivateRepositories> = async () => ALL;
+      await turnsOf(
+        turn,
+        () => known(),
+        "auto",
+        (messages) => {
+          if (!answered(messages, "before"))
+            return toolsReply([bash("before")]);
+          if (!answered(messages, "one")) {
+            known = after;
+            return toolsReply([bash("one"), bash("two")]);
+          }
+          if (!answered(messages, "again")) return toolsReply([bash("again")]);
+          return textReply("done");
+        },
+      );
+      const told = results();
+      expect(told.get("before")).toContain("ran-before");
+      expect(told.get("one")).toContain(SENT_BACK);
+      expect(told.get("two")).toContain(SENT_BACK);
+      expect(told.get("again")).toContain("ran-again");
+      const rules = rulesOf("one", "again");
+      expect([rules.includes(APP), rules.includes(DOCS)]).toEqual([...named]);
+    },
+    60_000,
+  );
+
+  test("a subagent's shell command", async () => {
+    let known = ALL;
+    await turnsOf(
+      turn,
+      async () => known,
+      "auto",
+      (messages) => {
+        const [first] = JSON.parse(messages) as unknown[];
+        if (!JSON.stringify(first).includes("SUBAGENT")) {
+          if (answered(messages, "spawn")) return textReply("done");
+          const input = {
+            description: "echo",
+            prompt: "SUBAGENT",
+            subagent_type: "general-purpose",
+            run_in_background: false,
+          };
+          return toolReply("Agent", input, "spawn");
+        }
+        const id = ["before", "stale", "again"].find(
+          (id) => !answered(messages, id),
+        );
+        if (id === "stale") known = { names: [APP], every: false };
+        return id === undefined ? textReply("done") : toolsReply([bash(id)]);
+      },
+    );
+    const told = results();
+    expect(told.get("before")).toContain("ran-before");
+    expect(told.get("stale")).toContain(SENT_BACK);
+    expect(told.get("again")).toContain("ran-again");
+    expect(rulesOf("stale", "again")).not.toContain(DOCS);
+  }, 60_000);
+
+  test("a GitHub tool that passes by rule, which is judged until every one is private again", async () => {
+    let known = ALL;
+    await turnsOf(
+      turn,
+      async () => known,
+      "auto",
+      (messages) => {
+        const id = ["by-rule", "stale", "judged", "private-again"].find(
+          (id) => !answered(messages, id),
+        );
+        if (id === undefined) return textReply("done");
+        known =
+          id === "stale" || id === "judged"
+            ? { names: [APP], every: false }
+            : ALL;
+        return { ...toolReply(ATTACH_TOOL, {}, id), flagged: true };
+      },
+    );
+    const told = results();
+    const toldOfIt = [
+      rulesOf("by-rule", "stale"),
+      rulesOf("stale", "judged"),
+    ].map((rules) => rules.includes(ATTACH_TOOL));
+    expect(toldOfIt).toEqual([true, false]);
+    expect(told.get("by-rule")).not.toContain(JUDGED);
+    expect(told.get("stale")).toContain(SENT_BACK);
+    expect(told.get("judged")).toContain(JUDGED);
+    expect(told.get("private-again")).not.toContain(JUDGED);
+    expect(platform?.calls()).toBe(2);
+  }, 60_000);
+});
 
 test("no mode but auto asks which repositories are private", async () => {
   let asked = 0;

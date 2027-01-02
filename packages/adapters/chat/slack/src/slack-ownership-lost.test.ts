@@ -217,6 +217,86 @@ test("the last run of it says the retries ended, beside the same button, and cal
   expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
 });
 
+const SAID = [
+  {
+    type: "assistant",
+    payload: { type: "assistant", text: "It is 1,204." },
+  },
+] as unknown as SurfaceUnansweredTurn["events"];
+
+const ANSWERED = {
+  terminalReason: "worker_gone",
+  lastRun: true,
+  answeredUnsaved: true,
+  events: SAID,
+} as const satisfies Partial<SurfaceUnansweredTurn>;
+
+test.each([
+  ["ko", "처음부터 다시 하기"],
+  ["en", "Run again"],
+  ["ja", "最初からやり直す"],
+] as const)(
+  "a turn cut off once it had answered is answered first, and then told that its work was not saved, with a plain button that runs it again (%s)",
+  async (locale, again) => {
+    const said = SLACK_NOTICE_MESSAGES[locale].answeredUnsaved;
+    expect(said).toContain(`[${again}]`);
+    const [reply, notice, ...rest] = await rowsFor([
+      turn(3, { ...ANSWERED, locale }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(reply?.kind).toBe("reply");
+    expect(reply?.body.text).toBe("It is 1,204.");
+    expect(notice?.kind).toBe("failure_notice");
+    expect(notice?.dedupeKey).toBe("failure:link-1:3");
+    expect(notice?.body.text).toBe(said);
+    expect(texts(notice?.body.blocks)).toEqual([
+      `section: 🛑 ${said}`,
+      "actions",
+    ]);
+    const [press] = buttons(notice?.body.blocks);
+    expect(press).toMatchObject({
+      action_id: SLACK_INTERACTION_ACTIONS.turnContinue,
+      text: { text: again },
+    });
+    expect(press).not.toHaveProperty("style");
+    // Whoever asked is called once, by the answer.
+    expect(reply?.body.mention_user_ids).toEqual(["U0ASKER"]);
+    expect(notice?.body.mention_user_ids).toBeUndefined();
+  },
+);
+
+test("the answer of such a turn is the very post a turn that ended well has, so each check of one is a check of the other, and it goes once", async () => {
+  const notes = {
+    workspaceToolsSkipped: "requester",
+    sources: { messages: [] },
+  } as unknown as Partial<SurfaceUnansweredTurn>;
+  const [late] = await rowsFor([turn(3, { ...ANSWERED, ...notes })]);
+  const [done] = await rowsFor([
+    turn(3, { state: "completed", events: SAID, ...notes }),
+  ]);
+  expect(done?.dedupeKey).toBe("reply:link-1:3");
+  expect(done?.body.text).not.toBe("It is 1,204.");
+  expect(late).toEqual(done as SurfaceOutboxEntry);
+});
+
+test.each(["ko", "en", "ja"] as const)(
+  "where its answer is not to be told, the notice alone is, says where the answer is, and calls whoever asked (%s)",
+  async (locale) => {
+    const copy = SLACK_NOTICE_MESSAGES[locale];
+    const [row, ...rest] = await rowsFor([
+      turn(3, { ...ANSWERED, events: [], locale }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(row?.body.text).toBe(
+      `${copy.answeredUnsaved} ${copy.answeredOnWeb}`,
+    );
+    expect(buttons(row?.body.blocks)[1]?.url).toBe(
+      `https://console.example/sessions/${SESSION}`,
+    );
+    expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
+  },
+);
+
 test.each(["ko", "en", "ja"] as const)(
   "a routine's cut-off run names the routine and whose it is in place of what happened (%s)",
   async (locale) => {
@@ -245,20 +325,25 @@ test.each(["ko", "en", "ja"] as const)(
   },
 );
 
-test("a routine's run whose files were not saved says so above whose it is", async () => {
-  const [row] = await rowsFor([
-    turn(3, {
-      terminalReason: "storage_unavailable",
-      outsideRoutine: { name: "아침 정리", by: "guest" },
-    }),
-  ]);
-  const copy = SLACK_NOTICE_MESSAGES.ko;
-  expect(texts(row?.body.blocks)).toEqual([
-    `section: 🛑 ${copy.storageUnavailable}`,
-    `section: 🛑 '아침 정리' · ${copy.cutRoutineOfGuest}`,
-    "actions",
-  ]);
-});
+test.each([
+  ["storageUnavailable", { terminalReason: "storage_unavailable" }],
+  ["answeredUnsaved", ANSWERED],
+] as const)(
+  "a routine's run whose files were not saved says so above whose it is (%s)",
+  async (unsaved, cut) => {
+    const row = (
+      await rowsFor([
+        turn(3, { ...cut, outsideRoutine: { name: "아침 정리", by: "guest" } }),
+      ])
+    ).at(-1);
+    const copy = SLACK_NOTICE_MESSAGES.ko;
+    expect(texts(row?.body.blocks)).toEqual([
+      `section: 🛑 ${copy[unsaved]}`,
+      `section: 🛑 '아침 정리' · ${copy.cutRoutineOfGuest}`,
+      "actions",
+    ]);
+  },
+);
 
 test("a routine's name is shown as written: it calls no one and links nowhere", async () => {
   const name = "<!channel> <@U0OTHER> <https://evil.example|여기> & <#C0OPS>";

@@ -20,6 +20,11 @@ import {
 
 const LOOKUP_TIMEOUT_MS = 10_000;
 
+type NetworkJudge = (
+  endpoint: string,
+  against?: (hosts: readonly string[]) => void,
+) => Promise<EndpointNetwork>;
+
 /**
  * Resolves a new model connection's endpoint and judges every address with
  * `registeredNetwork`. `own` is the installation's hosts as keys; when
@@ -35,14 +40,15 @@ const LOOKUP_TIMEOUT_MS = 10_000;
  * `installation_hosts_unavailable`, for the operator to tell the two
  * apart. What `own` could not ask for this call it tells `failed`, and
  * `causeOf` words that as the refusal's cause where it can; a failure of
- * another call is none of this one's.
+ * another call is none of this one's. `against` is told the list an endpoint
+ * that passed was weighed against.
  */
 export function connectionNetworkCheck(
   own: (watch?: InstallationHostsWatch) => Promise<readonly string[] | null>,
   lookup: Lookup = freshLookup,
   causeOf: (error: unknown) => InstallationHostsCause | null = () => null,
-): (endpoint: string) => Promise<EndpointNetwork> {
-  return async (endpoint) => {
+): NetworkJudge {
+  return async (endpoint, against) => {
     const host = new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
     // What either ask of the hosts could not ask, for this endpoint alone.
     const thrown: unknown[] = [];
@@ -99,6 +105,7 @@ export function connectionNetworkCheck(
       }
       return { problem };
     }
+    against?.(hosts);
     return { network };
   };
 }
@@ -109,12 +116,9 @@ export function connectionNetworkCheck(
  * egress proxy) has not said its addresses, not that the endpoint is private.
  */
 export const sayingHeld =
-  (
-    judge: (endpoint: string) => Promise<EndpointNetwork>,
-    logger: Pick<CarryLogger, "warn">,
-  ) =>
-  async (endpoint: string): Promise<EndpointNetwork> => {
-    const judged = await judge(endpoint);
+  (judge: NetworkJudge, logger: Pick<CarryLogger, "warn">): NetworkJudge =>
+  async (endpoint, against) => {
+    const judged = await judge(endpoint, against);
     if (
       "problem" in judged &&
       (judged.problem === "installation_hosts_unavailable" ||

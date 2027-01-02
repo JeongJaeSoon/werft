@@ -1021,6 +1021,9 @@ case "$*" in
   *" exec -T postgres pg_dump "*) cat "${dir}/dump" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints"*) echo 0 ;;
+  *"SELECT to_regclass('checkpoint_output_expiries')"*) [ -e "${dir}/ended" ] && echo t || echo f ;;
+  *"FROM checkpoint_output_expiries WHERE deleted_at > timestamptz '2026-01-01 00:00:00+00' - interval '1 minute'"*) cat "${dir}/ended" ;;
+  *"checkpoint_output_expiries"*) echo "no such table" >&2; exit 1 ;;
   *" exec -T postgres psql "*) echo "2026-01-01 00:00:00+00" ;;
   *" exec -T postgres postgres --version") echo "postgres (PostgreSQL) 16" ;;
 esac
@@ -1059,6 +1062,27 @@ esac
       expect(result.exitCode).toBe(0);
       expect(result.names).toHaveLength(1);
       expect(result.names[0]).toMatch(/^backup-\d{8}T\d{6}Z$/);
+    },
+    30_000,
+  );
+
+  test.each([
+    ["2", 1],
+    ["0", 0],
+  ])(
+    "a backup during which %s output files were deleted for their age exits %i",
+    async (ended, code) => {
+      await writeFile(join(dir, "ended"), ended);
+      const result = await backupOf(`SELECT 1;\n--\n${END}\n--\n\n`);
+      expect(result.exitCode).toBe(code);
+      expect(result.names).toHaveLength(1);
+      if (code === 0) expect(result.stderr).toContain("backup: done");
+      else {
+        expect(result.stderr).toContain(
+          "checkpoint GC deleted 2 output file(s) whose retention period was over while this backup ran",
+        );
+        expect(result.names[0]).toMatch(/\.failed$/);
+      }
     },
     30_000,
   );

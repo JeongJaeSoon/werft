@@ -138,9 +138,9 @@ describe("WorkerHost against the actual Claude SDK", () => {
     const engines = new EngineProcesses();
     const registry = (): RuntimeRegistry =>
       sdkRuntimes(server?.url ?? "", home, workspace, {
-        onSpawn: (pid) => {
+        onSpawn: (pid, kill) => {
           spawned.push(pid);
-          engines.onSpawn(pid);
+          engines.onSpawn(pid, kill);
         },
         onExit: (pid) => {
           exited.push(pid);
@@ -328,9 +328,9 @@ describe("WorkerHost against the actual Claude SDK", () => {
     const engines = new EngineProcesses();
     const registry = (): RuntimeRegistry =>
       sdkRuntimes(endpoint, home, workspace, {
-        onSpawn: (pid) => {
+        onSpawn: (pid, kill) => {
           spawned.push(pid);
-          engines.onSpawn(pid);
+          engines.onSpawn(pid, kill);
         },
         onExit: (pid) => engines.onExit(pid),
       });
@@ -669,6 +669,8 @@ describe("WorkerHost stop signal against the actual Claude SDK", () => {
       "worker.claimed",
       "worker.workspace.prepared",
       "worker.turn.started",
+      "worker.turn.input_written",
+      "worker.turn.engine_answered",
       "worker.stopping",
       // Asked to stop before the next tool; the command never gets there.
       "worker.boundary_stop.asked",
@@ -740,7 +742,7 @@ describe("WorkerHost resuming after the repository's instructions changed, again
     const engines = new EngineProcesses();
     const registry = (): RuntimeRegistry =>
       sdkRuntimes(endpoint, home, workspace, {
-        onSpawn: (pid) => engines.onSpawn(pid),
+        onSpawn: (pid, kill) => engines.onSpawn(pid, kill),
         onExit: (pid) => engines.onExit(pid),
       });
     const runtimeConfig: RuntimeConfig = {

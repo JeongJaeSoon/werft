@@ -24,7 +24,7 @@ const gateway = new Proxy(
   {},
   {
     get: (_target, name) =>
-      name === "authenticate"
+      name === "authenticate" || name === "authenticateClaim"
         ? async (token: string | null) => {
             if (token === null) {
               throw new WorkerGatewayError(401, "UNAUTHORIZED", "No bearer");

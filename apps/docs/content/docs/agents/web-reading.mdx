@@ -89,9 +89,9 @@ description: "에이전트가 웹 페이지를 읽고, 웹을 검색하고, 공�
 
 해시를 견주는 파일은 `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1의 `yarn.lock`, `CHECKSUMS`가 있는 `Gemfile.lock`, `go.sum`, `Cargo.lock`, `uv.lock`, `--hash`를 적은 `requirements*.txt`다. yarn 2 이상의 `yarn.lock`에 적힌 새 버전은 늘 기다린다.
 
-Go 모듈은 공개 미러(`proxy.golang.org`)가 그 버전을 처음 받은 때부터 센다. 그때를 확인하지 못하면 기다리는 버전으로 다루고, 에이전트에게 그 까닭을 알린다.
+Go 모듈은 공개 미러(`proxy.golang.org`)가 그 버전을 처음 받은 때부터 센다. Maven은 Google의 Maven Central 사본(`maven-central.storage-download.googleapis.com`)에 그 버전이 들어온 때부터 센다. 공개된 지 오래됐지만 사본에 최근에 다시 들어온 버전도 그때부터 기다린다. 그때를 확인하지 못하면 기다리는 버전으로 다루고, 에이전트에게 그 까닭을 알린다.
 
-GitHub Packages와, 레지스트리가 아닌 곳에서 받는 것에는 이 기간이 없다.
+[GitHub Packages](/agents/secrets#github-packages)와, 레지스트리가 아닌 곳에서 받는 것에는 이 기간이 없다.
 
 ### 악성으로 알려진 버전 [#malicious-packages]
 

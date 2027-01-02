@@ -273,6 +273,53 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Bot token of a Slack app Werft made | Install the app again from the agent's Slack screen |
 | Signing secret or client secret of a Slack app Werft made | Delete the app in the console, create it again, and install it. If the bot token is broken too, revoke that token yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps) |
 
+### Change the token between the api and the egress proxy [#proxy-token]
+
+`EGRESS_AUTHORIZER_TOKEN` is how the api and the egress proxy know each other. While you change it, give the api the previous value too (`EGRESS_AUTHORIZER_TOKEN_PREVIOUS`), so that requests from a proxy still on that value are not refused. Unlike the master key, this does not stop the api.
+
+<Callout type="warn" title="Do not do this during an upgrade or a rollback">
+  An api of a version that does not know the previous value refuses the requests of one side's proxies. Finish every step below before you change versions.
+</Callout>
+
+On Kubernetes, follow this order. If you use External Secrets, change the values of steps 1 and 4 at their source, and go on once the Secret has them.
+
+1. Put in a new value and move the current one to the previous value. No value is shown. If a previous value is already there, it stops without changing anything.
+
+```bash
+kubectl -n werft get secret werft -o json \
+  | jq --rawfile new <(openssl rand -hex 24) 'if .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS then error("a change is under way") else
+      .data.EGRESS_AUTHORIZER_TOKEN_PREVIOUS = .data.EGRESS_AUTHORIZER_TOKEN
+      | .data.EGRESS_AUTHORIZER_TOKEN = ($new | rtrimstr("\n") | @base64) end' \
+  | kubectl replace -f -
+```
+
+2. Restart the api right away and wait until every Pod is new.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+3. Restart the egress proxy and wait until every Pod is new.
+
+```bash
+kubectl -n werft rollout restart deploy/werft-egress-proxy
+kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
+```
+
+4. Remove the previous value and restart the api. **Until then the previous value still works, so do not skip this step.**
+
+```bash
+kubectl -n werft patch secret werft --type=json \
+  -p '[{"op":"remove","path":"/data/EGRESS_AUTHORIZER_TOKEN_PREVIOUS"}]'
+kubectl -n werft rollout restart deploy/werft-api
+kubectl -n werft rollout status deploy/werft-api --timeout=600s
+```
+
+On a single server, move the current value in the env file to `EGRESS_AUTHORIZER_TOKEN_PREVIOUS`, set `EGRESS_AUTHORIZER_TOKEN` to a value made with `openssl rand -hex 24`, and run `scripts/test-ops.sh start`. When it finishes, delete the `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` line and run it once more. There is one api and one egress proxy, so requests pause briefly while they restart. Do it when no session is working.
+
+If an egress proxy logs `Egress authorizer refused this proxy's bearer` afterwards, its value is not the api's. Restart that proxy.
+
 ## 4. Find what slows the database [#slow-database]
 
 Check in order whether connections are full, whether statements are slow, and whether they wait for locks.

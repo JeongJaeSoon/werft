@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { enqueueSlackTurnAnswers } from "@werft-ai/chat-slack";
 import {
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTurnId,
@@ -449,6 +450,64 @@ test("a web input left unanswered when its turn was asked once more is not tried
   ]);
   expect(slack).toEqual([]);
 });
+
+test.each([
+  ["that stayed quiet", { decision: "no_reply" }],
+  ["asked once more that stayed quiet again", { unanswered: true }],
+] as const)(
+  "the words a turn %s wrote beside its decision are no answer: the pass that posts an answer whose save was lost posts none of them",
+  async (_, ended) => {
+    const asked = await world();
+    const clock = new Date(Date.now() + 24 * 60 * 60_000);
+    const { queue, webTurns, pass } = harness(() => clock);
+    await webTurns.start(asked);
+    const leased = await queue.lease({
+      runtimeId,
+      now: clock,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+    });
+    if (leased === null) throw new Error("not leased");
+    if ("decision" in ended) {
+      await client.query(
+        `UPDATE conversation_turns SET state = 'decided',
+         decision = $2, ended_at = now() WHERE id = $1`,
+        [leased.turn_id, ended.decision],
+      );
+    }
+    await queue.report({
+      turnId: leased.turn_id,
+      leaseId: leased.lease_id,
+      runtimeId,
+      result: {
+        outcome: "completed",
+        text: "a draft nobody was sent",
+        ...("unanswered" in ended ? ended : {}),
+      },
+      now: clock,
+    });
+    await pass();
+
+    const outbox = schema.createPostgresSlackOutboxStore(db);
+    const posted: unknown[] = [];
+    const written = await enqueueSlackTurnAnswers({
+      outbox: {
+        unansweredTurns: (limit) => outbox.unansweredTurns(limit),
+        enqueue: async (entry) => {
+          posted.push(entry);
+          return "enqueued";
+        },
+      },
+      consoleOrigin: null,
+      limit: 50,
+    });
+    expect({ written, posted }).toEqual({ written: 0, posted: [] });
+    const { rows } = await client.query(
+      "SELECT body FROM slack_outbox WHERE agent_id = $1",
+      [asked.agentId],
+    );
+    expect(JSON.stringify(rows)).not.toContain("a draft nobody was sent");
+  },
+);
 
 test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min after each ended, past three tries, and the try whose next would come past 30 min from the first is given up as gave_up_after_retries, nothing said in Slack", async () => {
   const asked = await world();

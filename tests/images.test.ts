@@ -4311,6 +4311,7 @@ type ComposeService = {
   environment?: Record<string, string>;
   healthcheck?: { test?: string[] };
   labels?: Record<string, string>;
+  networks?: string[];
   pid?: string;
   ports?: (string | { host_ip?: string })[];
   restart?: string;
@@ -4501,6 +4502,33 @@ describe("the conversation runtime in compose", () => {
       "default",
       "conversation-runtime",
     ]);
+  });
+});
+
+describe("the database's network in compose", () => {
+  test("holds postgres, the services given its address and the Datadog Agent, and is postgres's only one", () => {
+    const declared = (
+      Bun.YAML.parse(read(CORE)) as { networks: Record<string, unknown> }
+    ).networks;
+    // Internal, it would take postgres's loopback port away.
+    expect(declared.postgres).toBeNull();
+    const services = layeredServices<ComposeService>([
+      ...LOCAL_LAYERS,
+      CONVERSATION_RUNTIME,
+      DATADOG_OVERLAY,
+    ]);
+    expect(services.postgres?.networks).toEqual(["postgres"]);
+    const members = Object.entries(services)
+      .filter(([, service]) => service.networks?.includes("postgres"))
+      .map(([name]) => name);
+    const readers = Object.entries(services)
+      .filter(([, service]) => service.environment?.DATABASE_URL !== undefined)
+      .map(([name]) => name);
+    expect(readers).toContain("api");
+    expect(members.sort()).toEqual(
+      [...readers, "postgres", "datadog-agent"].sort(),
+    );
+    expect(members).not.toContain("egress-proxy");
   });
 });
 

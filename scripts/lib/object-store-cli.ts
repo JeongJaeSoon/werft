@@ -41,6 +41,7 @@ import {
   createStorageS3Client,
   describeBucketEncryption,
   describeBucketProtection,
+  objectStoreEndpoint,
   type S3ClientLike,
   type StorageS3Settings,
 } from "@werft-ai/storage";
@@ -51,7 +52,7 @@ const EXIT_TARGET_REFUSED = 4;
 class TargetRefusedError extends Error {}
 
 export function s3SettingsFromEnv(): StorageS3Settings {
-  const endpoint = process.env.AWS_ENDPOINT_URL?.trim();
+  const endpoint = objectStoreEndpoint(process.env)?.url;
   return {
     credentials: {
       accessKeyId: required("AWS_ACCESS_KEY_ID"),

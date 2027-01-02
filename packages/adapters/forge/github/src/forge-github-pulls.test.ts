@@ -8,7 +8,8 @@ import {
   MERGE_RESULT_READ,
 } from "@werft-ai/platform";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
-import { createGitHubConnection, RATE_LIMIT_RETRIES } from "./forge-github.ts";
+import { RATE_LIMIT_RETRIES } from "./client.ts";
+import { createGitHubConnection } from "./forge-github.ts";
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = keys.privateKey

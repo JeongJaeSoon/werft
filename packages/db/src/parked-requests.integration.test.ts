@@ -626,7 +626,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await request(unanswered)).deliveredAt).toBeNull();
   });
 
-  test("a revocation before the park's execution is gone still reports the wait", async () => {
+  test("a revocation before the park's execution is gone ends the wait", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const requestId = await register(worker);
     await parkRows(worker, [requestId]);
@@ -650,7 +650,7 @@ integration("parked pending requests on PostgreSQL", () => {
 
     expect(await sessionRow(sessionId)).toMatchObject({
       admissionState: "stopping",
-      inputAnnounced: true,
+      inputAnnounced: false,
     });
     const [last] = await db
       .select({ payload: events.payload })
@@ -659,17 +659,22 @@ integration("parked pending requests on PostgreSQL", () => {
       .orderBy(desc(events.id))
       .limit(1);
     expect(last?.payload).toMatchObject({
-      phase: "needs_input",
+      phase: "idle",
       admission_state: "stopping",
     });
     expect(await reads(owner, sessionId)).toMatchObject({
-      status: "needs_input",
-      count: 1,
+      status: "idle",
+      count: 0,
     });
   });
 
-  test("an execution revocation keeps a parked request; a terminate cancels it", async () => {
+  test("an execution revocation cancels a parked request and its answer, and so does a terminate", async () => {
     const revoked = await parked();
+    const given = await answer(
+      revoked.owner,
+      revoked.sessionId,
+      revoked.requestId,
+    );
     expect(
       (
         await revokeExecutionAtomic(db, {
@@ -680,9 +685,9 @@ integration("parked pending requests on PostgreSQL", () => {
       ).outcome,
     ).toBe("revoked");
     expect(await request(revoked.requestId)).toMatchObject({
-      resolvedAt: null,
-      settledAt: null,
+      settledOutcome: "cancelled",
     });
+    expect((await receipt(given.receipt_id))?.status).toBe("failed");
 
     const terminated = await parked();
     const accepted = await answer(
@@ -711,7 +716,7 @@ integration("parked pending requests on PostgreSQL", () => {
     });
   });
 
-  test("a revoked and restored session carries its parked turn on when resumed from stopped", async () => {
+  test("a revoked and restored session does not carry its parked turn on when resumed from stopped", async () => {
     const stop = async (sessionId: string) => {
       const now = new Date();
       await revokeExecutionAtomic(db, {
@@ -727,28 +732,24 @@ integration("parked pending requests on PostgreSQL", () => {
       expect((await sessionRow(sessionId)).admissionState).toBe("stopped");
     };
 
-    // Answered first: the revocation cancels the queued turn carrying it,
-    // which leaves the group open again.
-    const before = await parked();
-    await answer(before.owner, before.sessionId, before.requestId);
-    await stop(before.sessionId);
-    expect(await continuations(before.turnRowId)).toEqual([]);
-    // Answered while stopped: kept until the resume.
-    const after = await parked();
-    await stop(after.sessionId);
-    await answer(after.owner, after.sessionId, after.requestId);
+    const answered = await parked();
+    await answer(answered.owner, answered.sessionId, answered.requestId);
+    await stop(answered.sessionId);
+    const open = await parked();
+    await stop(open.sessionId);
+    expect(
+      await failure(answer(open.owner, open.sessionId, open.requestId)),
+    ).toBe("REQUEST_EXPIRED");
 
-    for (const { owner, sessionId, requestId, turnRowId } of [before, after]) {
+    for (const { owner, sessionId, requestId, turnRowId } of [answered, open]) {
       expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
-      const queued = (await continuations(turnRowId)).filter(
-        (turn) => turn.status === "queued",
-      );
-      expect(queued).toHaveLength(1);
-      const [grant] = await db
-        .select()
-        .from(permissionGrants)
-        .where(eq(permissionGrants.requestId, requestId));
-      expect(grant?.turnId).toBe(queued[0]?.id);
+      expect(await continuations(turnRowId)).toEqual([]);
+      expect(
+        await db
+          .select()
+          .from(permissionGrants)
+          .where(eq(permissionGrants.requestId, requestId)),
+      ).toEqual([]);
     }
   });
 
@@ -785,6 +786,11 @@ integration("parked pending requests on PostgreSQL", () => {
       now,
     });
     expect((await sessionRow(sessionId)).admissionState).toBe("stopped");
+    // Left open, as an earlier release's stop did.
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: null, settledAt: null, settledOutcome: null })
+      .where(eq(pendingRequests.requestId, requestId));
 
     expect(await failure(answer(owner, sessionId, requestId))).toBe(
       "CHECKPOINT_UNAVAILABLE",
@@ -1366,7 +1372,10 @@ integration("parked pending requests on PostgreSQL", () => {
       park_at: a.parkAt?.toISOString() ?? null,
       expires_at: (a.expiresAt < b.expiresAt ? a : b).expiresAt.toISOString(),
     });
-    expect(await listed(owner)).toEqual({ state: "waiting" });
+    expect(await listed(owner)).toEqual({
+      state: "waiting",
+      since: a.createdAt.toISOString(),
+    });
     const items = (await service.listPendingRequests(owner.admin, sessionId))
       .items;
     expect(
@@ -1415,7 +1424,10 @@ integration("parked pending requests on PostgreSQL", () => {
       pause_reason: "awaiting_input",
       input_wait: { state: "expired", request_ids: [p.requestId] },
     });
-    expect(await listed(p.owner)).toEqual({ state: "expired" });
+    expect(await listed(p.owner)).toEqual({
+      state: "expired",
+      since: (await request(p.requestId)).createdAt.toISOString(),
+    });
 
     // An answered group is not expired, whatever the session still says.
     const answered = await parked();
@@ -2109,30 +2121,35 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(lines.at(-1)).toBe(`… ${3001 - shown} more answers cut`);
   });
 
-  test("an interrupt of a parked turn already carried on cancels nothing a worker may hold", async () => {
-    const { owner, sessionId, requestId } = await parked();
-    expect(await answer(owner, sessionId, requestId)).toMatchObject({
-      resumed: true,
-    });
-    // The claim carries the grant before the interrupt arrives.
-    const early = await claimOnly(sessionId);
-    expect(early.claimed.grants).toEqual([
-      expect.objectContaining({ request_id: requestId }),
-    ]);
-    const interrupt = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: owner,
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      targetTurnId: "1",
-    });
-    expect(interrupt.outcome).toBe("accepted");
-    const row = await request(requestId);
-    expect(row.settledOutcome).toBeNull();
-    expect((await receipt(row.answerReceiptId ?? ""))?.status).toBe("accepted");
+  test("a request among hundreds parked together is answered, however little room the others leave", async () => {
+    const { owner, sessionId, worker } = await runningSession();
+    const first = await register(worker);
+    await db.execute(sql`
+      INSERT INTO pending_requests (
+        request_id, session_id, turn_id, attempt_id, kind, payload,
+        input_hash, expires_at, tool
+      )
+      SELECT 'req_many_' || n, session_id, turn_id, attempt_id, kind, payload,
+        input_hash, expires_at, tool
+      FROM pending_requests, generate_series(1, 600) AS n
+      WHERE request_id = ${first}
+    `);
+    const all = (
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId))
+    ).map((row) => row.requestId);
+    await parkRows(worker, all);
+    await executionGone(worker);
 
-    const next = await gateway.nextInput(early.principal, early.scope);
-    expect(next.input?.turn_id).toBe("2");
+    expect(
+      await answerWith(owner, sessionId, {
+        request_id: first,
+        kind: "permission",
+        decision: "allow",
+      }),
+    ).toMatchObject({ waiting_for: 600 });
   });
 
   test("after a drain park the turn that carries it on runs after input already queued", async () => {

@@ -8,7 +8,7 @@ import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.t
  * `capacity_wait:<execution>:<generation>`, or a mark with its turn:
  * `needs_input:<turn>:<question|permission>[:<Slack user>]` while the session
  * waits on a person (its public status; the lowest turn with a request still
- * answerable, parked or not, its kind, and the one person who answers it), `queued`, `start_late`, `running`, `provider_wait`,
+ * answerable, parked or not, its kind, and the one person who answers it), `queued`, `start_late`, `history_fetch`, `running`, `provider_wait`,
  * `reconnecting` or `fresh` for the first unfinished turn, `stopped:<turn>:<at>`
  * for work a person stopped, `denied:<turn>:<at>` for work that stopped at a
  * call they denied, `source_deleted`, `recovery`, `paused` or

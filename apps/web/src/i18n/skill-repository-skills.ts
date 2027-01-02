@@ -34,7 +34,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.wait.expired":
     "화면이 다시 읽기를 멈췄습니다. 확인이나 스캔이 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
-    "현재 버전이 없습니다. 통과한 버전이 있었다면 오너가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+    "현재 버전이 없습니다. 통과한 버전이 있었다면 오너가 거절하거나 사용 종료한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.reason.currentUnchecked":
     "마지막 보안 스캔은 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 스캔합니다.",
   "skills.repos.issue.name_changed":
@@ -70,7 +70,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.result.gate_unavailable":
     "보안 스캔이 답하지 못했습니다(시간 초과, 오류). 통과로 치지 않으며 다음 확인 때 다시 스캔합니다.",
   "skills.repos.result.withheld":
-    "오너가 거절했거나 보관한 버전과 같은 내용이라 들이지 않습니다.",
+    "오너가 거절했거나 사용 종료한 버전과 같은 내용이라 들이지 않습니다.",
   "skills.repos.result.baseline_changed":
     "스캔하는 동안 이 스킬의 다른 버전이 승인되거나 거절됐습니다. 다음 확인 때 다시 판정합니다.",
   "skills.repos.result.name_conflict":
@@ -86,6 +86,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.rule.instruction_like": "지시처럼 보이는 문장",
   "skills.repos.rule.host_not_allowlisted": "허용 목록에 없는 host",
   "skills.repos.rule.network_call": "패키지 설치나 네트워크 호출",
+  "skills.repos.rule.media_run": "이미지나 글꼴 같은 파일을 실행하는 명령",
   "skills.repos.rule.license_missing": "라이선스 없음",
   "skills.repos.rule.license_unclassified": "분류하지 못한 라이선스",
   "skills.repos.rule.license_notice_missing":
@@ -225,7 +226,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.wait.expired":
     "The page stopped reading again. A check or a scan may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
-    "There is no current version. If one passed before, an owner rejected or archived it. A new one comes once the source changes and a scan passes.",
+    "There is no current version. If one passed before, an owner rejected or retired it. A new one comes once the source changes and a scan passes.",
   "skills.repos.reason.currentUnchecked":
     "The last security scan was of another version, not the current one, so its result is not shown. The next check scans the current version.",
   "skills.repos.issue.name_changed":
@@ -263,7 +264,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.result.gate_unavailable":
     "The security scan gave no answer (out of time or an error). That is not a pass; the next check runs it again.",
   "skills.repos.result.withheld":
-    "The content is a version an owner rejected or archived, so it stays out.",
+    "The content is a version an owner rejected or retired, so it stays out.",
   "skills.repos.result.baseline_changed":
     "Another version of this skill was approved or rejected while the scan ran. The next check judges again.",
   "skills.repos.result.name_conflict":
@@ -279,6 +280,8 @@ export const skillRepositorySkillsEn = {
   "skills.repos.rule.instruction_like": "Text that reads like an instruction",
   "skills.repos.rule.host_not_allowlisted": "A host not on the allowlist",
   "skills.repos.rule.network_call": "A package install or a network call",
+  "skills.repos.rule.media_run":
+    "A command that runs an image, a font or another media file",
   "skills.repos.rule.license_missing": "No license",
   "skills.repos.rule.license_unclassified":
     "A license that could not be classified",
@@ -421,7 +424,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.wait.expired":
     "画面は読み直しを止めました。確認やスキャンがまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
-    "現在のバージョンがありません。以前に合格したバージョンがあったなら、オーナーが却下またはアーカイブしたものです。元の内容が変わり、次の確認で合格すると新しいバージョンができます。",
+    "現在のバージョンがありません。以前に合格したバージョンがあったなら、オーナーが却下したか利用終了にしたものです。元の内容が変わり、次の確認で合格すると新しいバージョンができます。",
   "skills.repos.reason.currentUnchecked":
     "最後のセキュリティスキャンは現在のバージョンではなく別のバージョンのものなので、結果を表示しません。次の確認で現在のバージョンをスキャンします。",
   "skills.repos.issue.name_changed":
@@ -459,7 +462,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.result.gate_unavailable":
     "セキュリティスキャンが結果を返せませんでした（時間切れ、エラー）。合格とは扱わず、次の確認でもう一度スキャンします。",
   "skills.repos.result.withheld":
-    "オーナーが却下またはアーカイブしたバージョンと同じ内容のため、取り込みません。",
+    "オーナーが却下したか利用終了にしたバージョンと同じ内容のため、取り込みません。",
   "skills.repos.result.baseline_changed":
     "スキャンの間に、このスキルの別のバージョンが承認または却下されました。次の確認でもう一度判定します。",
   "skills.repos.result.name_conflict":
@@ -476,6 +479,8 @@ export const skillRepositorySkillsJa = {
   "skills.repos.rule.host_not_allowlisted": "許可リストにない host",
   "skills.repos.rule.network_call":
     "パッケージのインストールまたはネットワーク呼び出し",
+  "skills.repos.rule.media_run":
+    "画像やフォントなどのファイルを実行するコマンド",
   "skills.repos.rule.license_missing": "ライセンスなし",
   "skills.repos.rule.license_unclassified": "分類できないライセンス",
   "skills.repos.rule.license_notice_missing":

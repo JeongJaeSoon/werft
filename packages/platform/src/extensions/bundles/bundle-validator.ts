@@ -736,7 +736,12 @@ function parseSkillFile(
     );
     ok = false;
   }
-  if (typeof description !== "string" || description === "") {
+  // One refused for its length or characters is not there either, and is told
+  // already.
+  if (
+    (typeof description !== "string" || description === "") &&
+    !read.problems.some((problem) => problem.startsWith('"description" '))
+  ) {
     report(
       path,
       "bad_frontmatter",

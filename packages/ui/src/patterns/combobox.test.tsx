@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { useState } from "react";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
@@ -468,6 +469,70 @@ describe("Combobox", () => {
     fireEvent.click(getByText("Park Sora"));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(onQueryChange.mock.calls).toEqual([[""]]);
+  });
+
+  const FreeText = ({
+    onSubmit = () => {},
+    keep,
+  }: {
+    onSubmit?: () => void;
+    keep?: (text: string) => string;
+  }) => {
+    const [text, setText] = useState("");
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <Combobox
+          aria-label="주소"
+          freeText
+          keep={keep}
+          options={MEMBERS}
+          emptyMessage={null}
+          inputValue={text}
+          onInputValueChange={setText}
+        />
+        <button type="submit">저장</button>
+      </form>
+    );
+  };
+
+  test("freeText는 맞는 것이 없으면 목록을 닫고, 고른 것이 없는 Enter를 폼에 넘기고, Esc로 비우지 않는다", async () => {
+    const user = await setupUser();
+    const onSubmit = mock();
+    const { getByRole, queryByRole } = render(<FreeText onSubmit={onSubmit} />);
+    const box = input(getByRole);
+    await user.type(box, "sora");
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(box.value).toBe("Park Sora");
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.clear(box);
+    await user.type(box, "nobody");
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    expect(queryByRole("listbox")).toBeNull();
+    await user.keyboard("{Escape}{Escape}");
+    expect(box.value).toBe("nobody");
+    await user.keyboard("{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  test("keep은 붙여 넣은 글과 칸을 떠날 때의 글에서 남길 것만 남긴다", async () => {
+    const user = await setupUser();
+    const { getByRole } = render(
+      <FreeText keep={(text) => text.replace(/\/.*$/, "")} />,
+    );
+    const box = input(getByRole);
+    await user.click(box);
+    await user.paste("one/two");
+    expect(box.value).toBe("one");
+    await user.type(box, "/three");
+    expect(box.value).toBe("one/three");
+    await user.tab();
+    expect(box.value).toBe("one");
   });
 
   test("Field 안에서는 FieldLabel이 입력과 목록의 이름이 된다", async () => {

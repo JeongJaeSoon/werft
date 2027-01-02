@@ -1,4 +1,5 @@
 import { canonicalJson } from "@werft-ai/contracts";
+import { SessionServiceError } from "../access-control/index.ts";
 import type {
   CatalogRepository,
   CatalogRepositoryView,
@@ -14,6 +15,9 @@ import type { SettingsSnapshot } from "../settings/index.ts";
 
 /** How often a process reads the installation's settings again. */
 export const CATALOG_REFRESH_MS = 10_000;
+
+/** How long a request waits for a process's first read. */
+const FIRST_READ_WAIT_MS = 5_000;
 
 /**
  * The newest read wins and a refresh joins one begun within `maxAgeMs`;
@@ -80,6 +84,8 @@ export interface CatalogRegistry {
    * registry given no generation.
    */
   caughtUp(): Promise<void>;
+  /** `CatalogReady.ready`. */
+  ready(): Promise<void>;
 }
 
 /** The settings' repositories, then each console App repository they lack. */
@@ -95,6 +101,9 @@ export function withConsoleRepositories(
       branch: row.branch,
       auth: { kind: "github_app", registered: true },
       ...(row.network === undefined ? {} : { network: row.network }),
+      ...(row.github_repository_id === null
+        ? {}
+        : { githubId: row.github_repository_id }),
     };
   }
   return merged;
@@ -130,9 +139,11 @@ export function createCatalogRegistry(deps: {
   /** `settings_generation` as stored now. */
   generation?: { read(): Promise<number> };
   now?: () => number;
+  firstReadWaitMs?: number;
 }): CatalogRegistry {
   let repositoryRows: readonly CatalogRepositoryRow[] | null = null;
   let settings: SettingsSnapshot | null = null;
+  let wasRead = false;
   let readsBegun = 0;
   // Reads begun up to here were under way when `settings` was applied.
   let underWayAtApply = 0;
@@ -168,6 +179,7 @@ export function createCatalogRegistry(deps: {
       ) {
         repositoryRows = rows;
       }
+      wasRead = true;
     },
     deps.now ?? Date.now,
   );
@@ -212,6 +224,26 @@ export function createCatalogRegistry(deps: {
           "The installation settings read is older than their generation",
         );
       }
+    },
+    async ready() {
+      if (wasRead) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        refresh(CATALOG_REFRESH_MS).catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(
+            resolve,
+            deps.firstReadWaitMs ?? FIRST_READ_WAIT_MS,
+          );
+        }),
+      ]);
+      clearTimeout(timer);
+      if (wasRead) return;
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        "This server has just started and has not read the installation's connections and repositories yet; retry shortly",
+        { afterSeconds: 5 },
+      );
     },
   };
 }
@@ -287,5 +319,6 @@ export function registryCatalog<R extends CatalogRepositoryView>(
       ? {}
       : { tool_catalogs: base.tool_catalogs }),
     refresh: (maxAgeMs) => registry.refresh(maxAgeMs),
+    ready: () => registry.ready(),
   };
 }

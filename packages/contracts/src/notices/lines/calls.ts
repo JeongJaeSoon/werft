@@ -108,6 +108,18 @@ export const CALL_LINES = {
           "分けてから、もう一度メンションしてください。",
         ),
       },
+      mentionOutputBlocked: {
+        reason: say(
+          "모델 제공자의 내용 필터가 이 요청의 답을 막았습니다.",
+          "The model provider's content filter stopped the answer to this request.",
+          "モデル提供元のコンテンツフィルターが、この依頼への回答を止めました。",
+        ),
+        next: say(
+          "요청을 바꿔 다시 멘션해 주세요.",
+          "Please change the request and mention me again.",
+          "内容を変えて、もう一度メンションしてください。",
+        ),
+      },
       mentionProviderRefused: {
         reason: say(
           "모델 연결에 문제가 있어 답하지 못했습니다.",

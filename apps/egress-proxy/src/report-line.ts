@@ -30,8 +30,12 @@ export function createReportLine<T>(options: {
   /** Ends a pause after `ms`; tests hand in their own so no other timer mixes in. */
   wait?: ((end: () => void, ms: number) => void) | undefined;
 }): ((report: T) => void) & {
-  /** Resolves once nothing is being sent, whether all went or the line pauses. */
-  settled(): Promise<void>;
+  /**
+   * Resolves once nothing is being sent, whether all went or the line pauses,
+   * and at the latest after `withinMs`.
+   */
+  settled(withinMs?: number): Promise<void>;
+  /** Sends no more of the line, and logs how many it drops. */
   stop(): void;
 } {
   const refusedForGood = new Set([
@@ -45,6 +49,7 @@ export function createReportLine<T>(options: {
   let nextSeq = 0;
   let sending = 0;
   let paused = false;
+  let stopped = false;
   let failedInARow = 0;
   let removed = 0;
 
@@ -116,17 +121,22 @@ export function createReportLine<T>(options: {
   };
 
   const pump = (): void => {
-    while (!paused && sending < sentAtOnce) {
+    while (!paused && !stopped && sending < sentAtOnce) {
       const entry = waiting.shift();
       if (entry === undefined) return;
       sendOne(entry);
     }
   };
 
-  const settled = (): Promise<void> =>
-    sending === 0
-      ? Promise.resolve()
-      : new Promise((resolve) => settling.push(resolve));
+  const settled = async (withinMs?: number): Promise<void> => {
+    if (sending === 0) return;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    settling.push(resolve);
+    const late =
+      withinMs === undefined ? undefined : setTimeout(resolve, withinMs);
+    await promise;
+    clearTimeout(late);
+  };
 
   const add = (report: T): void => {
     if (waiting.length >= (options.maxWaiting ?? Number.POSITIVE_INFINITY)) {
@@ -139,11 +149,13 @@ export function createReportLine<T>(options: {
   // The line lives in memory: what is still in it when the proxy exits is
   // lost, so the count is said once.
   const stop = (): void => {
+    stopped = true;
     if (waiting.length === 0 && sending === 0) return;
     options.logger.warn("Reports left in line at shutdown", {
       kind: options.kind,
       waiting: waiting.length,
       sending,
+      dropped: waiting.length + sending,
     });
   };
   return Object.assign(add, { settled, stop });

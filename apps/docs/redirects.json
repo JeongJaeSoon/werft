@@ -10,6 +10,15 @@
       ]
     }
   },
+  "/run-server/self-hosting/build-images": {
+    "anchors": {
+      "/agents/secrets#github-packages": [
+        "사설-패키지-registry-허용",
+        "allow-private-package-registries",
+        "プライベートパッケージ-registry-の許可"
+      ]
+    }
+  },
   "/integrations/slack-console": "/integrations/slack",
   "/approvals/receipt": "/integrations/github-work#receipts",
   "/getting-started/client": {
@@ -251,7 +260,7 @@
         "reconcilerschedulerとworkerの隔離",
         "reconcilerscheduler와-worker-격리"
       ],
-      "/agents/web-reading#package-tools": [
+      "/agents/secrets#github-packages": [
         "github-packages-private-npm-and-gem",
         "github-packagesプライベートnpmgem",
         "github-packages사설-npmgem"

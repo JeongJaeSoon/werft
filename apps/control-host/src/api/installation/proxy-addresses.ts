@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { MAX_REPORTED_ADDRESSES } from "@werft-ai/db/component-addresses";
 import { z } from "zod";
+import { type ProxyToken, proxyTokensOf } from "../egress/proxy-bearer.ts";
 import { addressKey } from "../oidc/registered-network.ts";
 
 /** Where an egress proxy says its own addresses, on its credential listener. */
@@ -94,7 +95,7 @@ export function proxyAddressesDirect(proxies: {
  */
 export function createProxyAddressReader(deps: {
   port: number;
-  token: string;
+  token: ProxyToken;
   fetch?: typeof fetch;
   timeoutMs?: number;
   /** Told once each time the proxies stop saying, with why. */
@@ -104,20 +105,26 @@ export function createProxyAddressReader(deps: {
   heard?: (said: readonly string[]) => void,
 ) => Promise<readonly string[] | null> {
   const fetcher = deps.fetch ?? fetch;
+  const [token, previous] = proxyTokensOf(deps.token);
   let told = false;
 
   /** What the proxy at `address` said, or why it did not, as text. */
   async function one(address: string): Promise<readonly string[] | string> {
     const host = isIP(address) === 6 ? `[${address}]` : address;
+    const signal = AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS);
+    const ask = (bearer: string | undefined) =>
+      fetcher(`http://${host}:${deps.port}${PROXY_ADDRESSES_PATH}`, {
+        headers: { authorization: `Bearer ${bearer}` },
+        redirect: "error",
+        signal,
+      });
     try {
-      const response = await fetcher(
-        `http://${host}:${deps.port}${PROXY_ADDRESSES_PATH}`,
-        {
-          headers: { authorization: `Bearer ${deps.token}` },
-          redirect: "error",
-          signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS),
-        },
-      );
+      let response = await ask(token);
+      // Not restarted yet since the token was changed.
+      if (response.status === 401 && previous !== undefined) {
+        await response.body?.cancel();
+        response = await ask(previous);
+      }
       if (response.status !== 200) {
         await response.body?.cancel();
         return `status ${response.status}`;

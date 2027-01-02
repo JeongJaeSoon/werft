@@ -912,6 +912,29 @@ describe("description as a block scalar", () => {
     });
   });
 
+  test("a description refused for its length or a character is told once; a missing one is told as missing", () => {
+    const long = "d".repeat(1025);
+    const told = (head: string, mode: "upload" | "stored") =>
+      issuesOf(tree(head), mode).map((issue) => issue.message);
+    for (const head of [
+      `description: ${long}\n`,
+      `description: |-\n  ${long}\n`,
+    ]) {
+      expect(told(head, "upload")).toEqual(['"description" is too long.']);
+    }
+    expect(told(`description: ${long}\n`, "stored")).toEqual([
+      '"description" is too long.',
+    ]);
+    expect(
+      told(`description: |-\n  a${String.fromCharCode(1)}b\n`, "upload"),
+    ).toEqual(['"description" holds a character YAML does not allow.']);
+    for (const head of ["", 'description: ""\n']) {
+      expect(told(head, "upload")).toEqual([
+        "Frontmatter needs a non-empty description.",
+      ]);
+    }
+  });
+
   test("what widens or hides something is refused however it is written", () => {
     expect(
       issuesOf(

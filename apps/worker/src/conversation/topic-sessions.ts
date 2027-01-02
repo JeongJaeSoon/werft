@@ -246,8 +246,7 @@ export class TopicSessions {
   /**
    * Returns once the exit of the topic's ending engines, if it has any, was
    * seen, and throws when it was not. `kill` when they have just been put
-   * there: they are signalled once, since a later signal could reach a
-   * process given their pid since, and waited for once.
+   * there: they are signalled once and waited for once.
    */
   private async gone(
     topicId: ConversationTopicId,
@@ -255,7 +254,7 @@ export class TopicSessions {
   ): Promise<void> {
     const engines = this.ending.get(topicId);
     if (engines === undefined) return;
-    if (kill) engines.kill();
+    if (kill) await engines.kill();
     if (!(await engines.exited(kill ? ENGINE_EXIT_WAIT_MS : 0))) {
       throw new Error("A topic's engine did not exit after it was killed");
     }

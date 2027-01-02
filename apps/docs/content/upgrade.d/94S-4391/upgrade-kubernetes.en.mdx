@@ -1,0 +1,5 @@
+### Release that looks up when a Maven version was published [#maven-버전이-공개된-때를-사본에서-확인하는-릴리스]
+
+The egress proxy now asks `maven-central.storage-download.googleapis.com:443`. If a network policy or a firewall narrows where your installation may connect, add this address before you upgrade. For what happens without it, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#maven-버전이-공개된-때를-사본에서-확인하는-릴리스).
+
+The egress proxy is upgraded first. Until the api is replaced too, agents with a wait for new package versions cannot download Maven and Gradle packages, and the error says that the address above could not be read. Downloads work again once the api is replaced, so there is nothing to do.

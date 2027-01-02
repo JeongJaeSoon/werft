@@ -433,6 +433,8 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * the first line says.
  * `reachedOutside`: the turn may have done something outside, which whoever
  * goes on from it is told is looked for first.
+ * `answered`: the turn had given its answer, and only its save was lost; the
+ * thread has the answer above the notice, or it is on the web alone.
  * `outsideRoutine`: whose routine the turn was of takes the place of what
  * happened, but for files that were not saved.
  */
@@ -444,31 +446,46 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   gaveUp?: boolean;
   reachedOutside?: boolean;
+  answered?: "above" | "on_web";
   outsideRoutine?: SurfaceUnansweredTurn["outsideRoutine"];
 }): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
+  const web = consoleLink(
+    SLACK_PROMPT_MESSAGES[input.locale].link,
+    input.linkUrl,
+  );
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
   };
   const elements = [
     button(
-      copy.ownershipLostContinue,
+      input.answered ? copy.answeredUnsavedAgain : copy.ownershipLostContinue,
       SLACK_INTERACTION_ACTIONS.turnContinue,
       JSON.stringify(value),
-      "primary",
+      input.answered ? undefined : "primary",
     ),
-    ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
+    ...web,
   ];
-  const cut = input.gaveUp
-    ? "cutTurnGaveUp"
-    : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-      ? "storageUnavailable"
-      : input.reason === TURN_WORKER_GONE_REASON
-        ? "workerGone"
-        : "ownershipLost";
+  const cut = input.answered
+    ? "answeredUnsaved"
+    : input.gaveUp
+      ? "cutTurnGaveUp"
+      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+        ? "storageUnavailable"
+        : input.reason === TURN_WORKER_GONE_REASON
+          ? "workerGone"
+          : "ownershipLost";
   const routine = input.outsideRoutine;
-  const note = input.reachedOutside ? copy.cutTurnOutside : null;
+  const notes = [
+    ...(input.answered === "on_web" && web.length > 0
+      ? [copy.answeredOnWeb]
+      : []),
+    ...(!input.reachedOutside
+      ? []
+      : [input.answered ? copy.answeredUnsavedOutside : copy.cutTurnOutside]),
+  ];
+  const note = notes.length === 0 ? null : notes.join(" ");
   const actions = { type: "actions", elements };
   const beside =
     note === null ? [] : [{ type: "context", elements: [plain(note)] }];
@@ -484,7 +501,7 @@ export function slackOwnershipLostNotice(input: {
     routine.by === "guest" ? "cutRoutineOfGuest" : "cutRoutineUnconfirmed";
   const line =
     routine.name === null ? copy[tells] : `'${routine.name}' · ${copy[tells]}`;
-  const unsaved = cut === "storageUnavailable";
+  const unsaved = cut === "storageUnavailable" || cut === "answeredUnsaved";
   return {
     tells,
     // Read as mrkdwn, unlike the plain block: a routine's name is a person's.

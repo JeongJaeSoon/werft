@@ -39,7 +39,7 @@ The primary owner is one of the owners, and only they can do the following. Othe
 | Find what Audit view can open | Yes | — |
 | Hide Slack text in Audit view | Yes | — |
 | Sign-in methods | Yes | — |
-| Deletion of unused sessions | Yes | — |
+| Deletion of unused sessions and output files | Yes | — |
 | Primary owner transfer | Yes | — |
 | Reading the audit log after being denied it | Yes | — |
 
@@ -83,6 +83,8 @@ Owners change permissions in **Workspace settings > Manage > Roles and permissio
 ## When a change takes effect [#timing]
 
 A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Background work they asked for stops right away too. Turns other people asked for continue.
+
+For a mention or a direct message to an agent, the person who asked, the agent and the channel are checked again right before it is answered. If they can no longer be used by then, it ends without calling the model, and the reason is kept under **Reason** of the conversation turn. If the check cannot be made, the message is not answered yet and is checked again shortly after.
 
 When someone only leaves a private channel, background work they already asked for runs to its end, and its result is posted in that channel only. They cannot ask for new work there.
 
@@ -130,7 +132,7 @@ The columns for the person who started it and those it is shared with assume the
 | Change sharing | Yes | — | Conditional | Conditional | Conditional | — |
 | Recover | — | — | — | — | Yes | — |
 
-- **View only** is someone the session is shared with who cannot see [the memory it has read](/agents/memory#folders).
+- **View only** is someone the session is [shared with as view only](/sessions/start#공유-범위), or shared with who cannot see [the memory it has read](/agents/memory#folders). That holds for agent managers and workspace owners too. Sharing never makes the person who started it view only.
 - **Send messages** requires the right to use the session's agent.
 - Anyone who sees a session, view only included, can [continue in a new session](/sessions/start#carry-on). They cannot change the original session, and need the right to use the agent.
 - Someone who sees a public channel's session because they can use the agent can send messages and interrupt the running turn. They cannot pause, resume, end, close, restart or decide a recovery, and the buttons on the screen say why.
@@ -172,7 +174,7 @@ Action names match **See all permissions** in the console. Each column shows wha
 | Audit log shown period | Primary owner only | — | — | — | — | |
 | Find what Audit view can open | Primary owner only | — | — | — | — | |
 | Hide Slack text in Audit view | Primary owner only | — | — | — | — | |
-| Deletion of unused sessions | Primary owner only | — | — | — | — | |
+| Deletion of unused sessions and output files | Primary owner only | — | — | — | — | |
 | Sign-in methods | Primary owner only | — | — | — | — | |
 | Primary owner transfer | Primary owner only | — | — | — | — | |
 | Installation settings | Yes | — | — | — | — | |
@@ -248,8 +250,8 @@ The team manager and team member columns apply only to the teams they are on.
 | View usage by person | Yes | — | — | — | — | |
 | View judgments | Yes | Yes | Yes | — | — | Only the records and counts of conversations you can view. |
 | View how conversations were handled | Yes | Yes | Yes | — | — | Only the turns of conversations you can view. |
-| View blocked connections | Yes | Yes | Yes | — | — | After the responsible team changes, agent managers and team members see only what came after. |
-| View outbound connections | Yes | Yes | Yes | — | — | After the responsible team changes, agent managers and team members see only what came after. Turns and sessions are only of the sessions you can view. |
+| View blocked connections | Yes | Yes | Yes | — | — | Slack guests and people from another organization cannot, unless they are an owner. After the responsible team changes, agent managers and team members see only what came after. |
+| View outbound connections | Yes | Yes | Yes | — | — | Slack guests and people from another organization cannot, unless they are an owner. After the responsible team changes, agent managers and team members see only what came after. Turns and sessions are only of the sessions you can view. |
 | View launch records | Yes | Yes | Yes | — | — | |
 
 ## Read next [#다음에-읽을-곳]

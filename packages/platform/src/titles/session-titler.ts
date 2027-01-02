@@ -49,6 +49,8 @@ export function createSessionTitler(deps: {
   egressUrl: string;
   /** Held to the egress proxy's host alone. */
   http: OutboundHttp;
+  /** Whether the installation has a model name its sessions. */
+  enabled: () => Promise<boolean>;
   now?: () => Date;
   onError?: (error: unknown, context: { sessionId: string }) => void;
 }) {
@@ -86,6 +88,7 @@ export function createSessionTitler(deps: {
       const tokenHash = hashTitleToken(token);
       let issued: Awaited<ReturnType<SessionTitleStore["issueAtomic"]>>;
       try {
+        if (!(await deps.enabled())) return "skipped";
         issued = await deps.store.issueAtomic({
           ...input,
           tokenHash,

@@ -33,6 +33,21 @@ export const LINE_PARTS = {
     "If you continue, I'll first check for anything I already did outside, such as a push or a comment.",
     "続ける場合は、pushやコメントなど、外部ですでに行ったことがないか先に確認します。",
   ),
+  answeredUnsavedOutside: say(
+    "다시 할 때 push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인합니다.",
+    "When I run it again, I'll first check for anything I already did outside, such as a push or a comment.",
+    "やり直す際は、pushやコメントなど、外部ですでに行ったことがないか先に確認します。",
+  ),
+  answeredOnWeb: say(
+    "답은 웹에서 볼 수 있습니다.",
+    "You can read the answer on the web.",
+    "回答はWebで確認できます。",
+  ),
+  answeredUnsavedAgain: say(
+    "처음부터 다시 하기",
+    "Run again",
+    "最初からやり直す",
+  ),
   ownershipLostContinue: say("이어서 하기", "Continue", "続きから進める"),
   startedFresh: say(
     "앞의 시도는 답하기 전에 끊겨, 이 스레드를 읽고 새로 시작했습니다.",

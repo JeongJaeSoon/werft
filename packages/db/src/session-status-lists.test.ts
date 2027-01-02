@@ -247,15 +247,27 @@ describe("status-filtered session lists (94S-2279)", () => {
       .from(pendingRequests)
       .where(eq(pendingRequests.sessionId, both));
     if (!question) throw new Error("request missing");
-    const permission = { ...question, requestId: `perm-${both}` };
+    const permission = {
+      ...question,
+      requestId: `perm-${both}`,
+      createdAt: new Date(question.createdAt.getTime() - 60_000),
+    };
     await db
       .insert(pendingRequests)
       .values({ ...permission, kind: "permission" });
 
-    const awaiting = async () => {
-      const page = await service().listSessions(OWNER, { limit: 50 });
-      return new Map(page.items.map((item) => [item.id, item.awaiting]));
-    };
+    const page = async () =>
+      (await service().listSessions(OWNER, { limit: 50 })).items;
+    const awaiting = async () =>
+      new Map((await page()).map((item) => [item.id, item.awaiting]));
+    // Since the oldest request was raised, and nothing of what it asks.
+    const waits = async () =>
+      new Map((await page()).map((item) => [item.id, item.input_wait]));
+    expect((await waits()).get(both)).toEqual({
+      state: "parked",
+      since: permission.createdAt.toISOString(),
+    });
+    expect((await waits()).get(plain)).toBeNull();
     const listed = await awaiting();
     expect(new Set(listed.get(both))).toEqual(
       new Set(["permission", "question"]),
@@ -271,6 +283,9 @@ describe("status-filtered session lists (94S-2279)", () => {
       .set({ resolvedAt: new Date() })
       .where(eq(pendingRequests.requestId, permission.requestId));
     expect((await awaiting()).get(both)).toEqual(["question"]);
+    expect((await waits()).get(both)?.since).toBe(
+      question.createdAt.toISOString(),
+    );
     const detail = await service().getSession(OWNER, both);
     expect(detail.awaiting).toEqual(["question"]);
     expect(detail.status).toBe("needs_input");

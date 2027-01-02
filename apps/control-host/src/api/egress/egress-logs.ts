@@ -1,12 +1,11 @@
-import { timingSafeEqual } from "node:crypto";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import { logLinesOf } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
 import { LOG_LINES_BYTES } from "@werft-ai/system/log-forward";
 import { ownProcessGrant } from "../../ingest/own-process-lane.ts";
 import type { LineSink } from "../../ingest/ports.ts";
 import { type ListenerLogger, listenerProblem } from "../listener-problem.ts";
 import { readAtMost } from "./http.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 
 /**
  * Where the egress proxy hands its log lines, to go on to a monitoring tool:
@@ -23,22 +22,16 @@ export function createEgressLogHandler(deps: {
   lines: LineSink;
   /** Writes to stdout alone: what is said of a request here is not sent on. */
   logger: ListenerLogger;
-  token: string;
+  token: ProxyToken;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const problem = (status: number, code: ApiErrorCode, message: string) =>
     listenerProblem(deps.logger, status, code, message);
   return async (request) => {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     if (!deps.lines.wanted()) {

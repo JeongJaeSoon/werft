@@ -109,7 +109,18 @@ test("the conversation turns are given the read-tool store's earlier reads", () 
   ]);
 });
 
-test("a turn's calls are bound to end when its lease does, and its talk is summed up", async () => {
+// Optional as well: a server.ts without it hands out every turn leased.
+test("the conversation turns are checked as a runtime picks them up", () => {
+  expect(
+    given("createConversationRuntimeTurns", "pickUpCheck").map((made) =>
+      made?.replace(/\s+/g, " "),
+    ),
+  ).toEqual([
+    "turnPickUpCheck({ ...slackReads, slack: slackBotApi, consoleOrigin, authorization, })",
+  ]);
+});
+
+test("a turn's calls are bound to end when its lease does,and its talk is summed up", async () => {
   expect(spreadInto("createConversationRuntimeTurns")).toContain(
     "turnHandOut(conversationCallStore, fold)",
   );

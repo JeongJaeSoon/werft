@@ -343,11 +343,11 @@ const apiConnections: TransferList<ApiConnectionFile> = {
           const named =
             field.placement === "header"
               ? apiConnectionHeaderSchema.safeParse(field.param_name).success
-              : field.placement === "bearer" && field.param_name === null;
+              : field.placement !== "query" && field.param_name === null;
           if (!named)
             throw invalid(
               `${path}.fields`,
-              "a key goes as `bearer`, with no param_name, or in the `header` that param_name names",
+              "a key goes as `bearer` or `basic_password`, with no param_name, or in the `header` that param_name names",
             );
           if (
             field.fake_length !== null &&

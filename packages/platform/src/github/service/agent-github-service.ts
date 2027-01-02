@@ -624,6 +624,7 @@ export function createAgentGitHubService(deps: {
             url: selected.url,
             branch: repository.defaultBranch,
             receiptId: selected.newId(),
+            replaces: selected.replaces,
           },
           pin: selected.pinning
             ? {

@@ -190,7 +190,9 @@ function harness(
           publicUpstream: {
             judge: async (url: string) => {
               judged.push(url);
-              return options.publicJudge?.(url) ?? "public";
+              const answer = options.publicJudge?.(url) ?? "public";
+              if (answer !== "public") return answer;
+              return { deny: options.deny === undefined ? OWN : [] };
             },
             stuck: () => options.stuck ?? null,
           },
@@ -518,7 +520,7 @@ describe("a connection that is not private, judged again at every grant", () => 
 describe("a connection judged public, for a proxy that reads a deny list on it", () => {
   const every = [session, title, judgment, call, turnCall];
 
-  test("every grant carries the installation's hosts, unmarked, collected for each", async () => {
+  test("every grant carries the hosts its judgment went by, unmarked, and they are not asked again", async () => {
     for (const network of ["public", undefined] as const) {
       const { gateway, denyAsked } = harness({
         ...(network === undefined ? {} : { network, judgeNetwork: network }),
@@ -542,22 +544,8 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
           deny: OWN,
         });
       }
-      expect(denyAsked).toHaveLength(5);
+      expect(denyAsked).toEqual([]);
     }
-  });
-
-  test("the hosts are asked beside the judgment, not after it", async () => {
-    const before: number[] = [];
-    const made = harness({
-      network: "public",
-      judgeNetwork: "public",
-      publicJudge: () => {
-        before.push(made.denyAsked.length);
-        return "public";
-      },
-    });
-    for (const ask of every) await ask(made.gateway, "public-deny");
-    expect(before).toEqual([1, 2, 3, 4, 5]);
   });
 
   test("a proxy that does not read it is granted as before, and the hosts are not collected", async () => {
@@ -573,7 +561,7 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
     expect(denyAsked).toEqual([]);
   });
 
-  test("hosts untold after the judgment passed leave no grant: the public wait, told on the session past the window", async () => {
+  test("a judgment that went by no hosts leaves no grant: the public wait, told on the session past the window", async () => {
     for (const deny of [null, []]) {
       const { gateway, held } = harness({
         network: "public",
@@ -721,7 +709,7 @@ describe("a judgment that refuses leaves the token as it was", () => {
     });
     for (const ask of consuming) await ask(gateway, "public-deny");
     expect(judged).toEqual([INSIDE, INSIDE, INSIDE]);
-    expect(denyAsked).toHaveLength(3);
+    expect(denyAsked).toEqual([]);
     expect(consumed).toHaveLength(3);
   });
 

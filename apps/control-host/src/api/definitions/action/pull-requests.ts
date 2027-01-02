@@ -204,7 +204,7 @@ export const pullRequestsApi = defineApi({
     tag: "Pushes & pull requests",
     summary: "Change, close or reopen a pull request of the session",
     description:
-      'Changes the title or the body of a pull request the session opened or took over, and closes it without merging (`state: "closed"`) or opens it again (`"open"`). `repository_id` (default: the session\'s own) names the repository. Structured fields replace the whole body, a field left out is empty, and the text is cleaned and laid out as when a pull request is opened; the body keeps its last line naming the session and the commit. `changed` says whether this call closed or reopened it. A merged pull request is neither closed nor reopened: `PULL_REQUEST_MERGED`. One the session took over is not closed: `GITHUB_REFUSED` with `details.reason_code` `not_own_pull_request`.\n\nEvery attempt, refused ones included, leaves an `update_pull_request` receipt. The same credentials as opening the pull request are needed.',
+      'Changes the title or the body of a pull request the session opened or took over, and closes it without merging (`state: "closed"`) or opens it again (`"open"`). `repository_id` (default: the session\'s own) names the repository. Each structured field given replaces its own part of the body, an empty one takes the part out, and a field left out stays as it is; `body` replaces the whole. The text is cleaned and laid out as when a pull request is opened; the body keeps its last line naming the session and the commit. `changed` says whether this call closed or reopened it. A merged pull request is neither closed nor reopened: `PULL_REQUEST_MERGED`. One the session took over is not closed: `GITHUB_REFUSED` with `details.reason_code` `not_own_pull_request`.\n\nEvery attempt, refused ones included, leaves an `update_pull_request` receipt. The same credentials as opening the pull request are needed.',
     scope: "approve",
     scopeCheckedBy: "service",
     idempotent: false,
@@ -228,6 +228,7 @@ export const pullRequestsApi = defineApi({
       409: [
         "PULL_REQUEST_MISSING",
         "PULL_REQUEST_MERGED",
+        "REVISION_CONFLICT",
         "CATALOG_MISMATCH",
         "GITHUB_REFUSED",
         "SESSION_STOPPED",
@@ -238,6 +239,8 @@ export const pullRequestsApi = defineApi({
         "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential.",
       PULL_REQUEST_MISSING:
         "Here: the session has no pull request of that number in the repository.",
+      REVISION_CONFLICT:
+        "Here: where a part given ends in the body on GitHub cannot be told (`refusal: body_part_unclear`), or the body has no room for it (`body_full`). Nothing was changed.",
       CATALOG_MISMATCH: "Here: the repository is no longer registered.",
       ...WRITTEN_TO_GITHUB_NOTES,
     },
