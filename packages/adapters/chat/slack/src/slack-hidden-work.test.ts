@@ -7,7 +7,10 @@ import {
   hiddenWorkLineKey,
   tellHiddenThread,
 } from "./slack-hidden-work.ts";
-import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
+import type {
+  SlackNoticeRecord,
+  SlackThreadNoticeRecord,
+} from "./slack-notice-sink.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
 
 describe("a post in a thread an owner hid", () => {
@@ -23,6 +26,7 @@ describe("a post in a thread an owner hid", () => {
     inCodeChannel = false,
   ) {
     const lines: SlackThreadNoticeRecord[] = [];
+    const alone: SlackNoticeRecord[] = [];
     const asked: unknown[] = [];
     const handler = createSlackSessionHandler({
       agents: {
@@ -57,6 +61,9 @@ describe("a post in a thread an owner hid", () => {
         },
       },
       notices: {
+        record: async (line: SlackNoticeRecord) => {
+          alone.push(line);
+        },
         recordInThread: async (line: SlackThreadNoticeRecord) => {
           lines.push(line);
         },
@@ -82,11 +89,11 @@ describe("a post in a thread an owner hid", () => {
         },
       },
     } as unknown as SurfaceInboundClaim);
-    return { receipt, lines, asked };
+    return { receipt, lines, alone, asked };
   }
 
-  test("a person who calls the agent there is asked for a new thread, by one line a hiding, and no turn is made", async () => {
-    const { receipt, lines, asked } = await receive({
+  test("a person who calls the agent there is asked alone for a new thread, by one line a hiding, and no turn is made", async () => {
+    const { receipt, lines, alone, asked } = await receive({
       type: "app_mention",
       text: `<@${BOT}> go on`,
     });
@@ -94,12 +101,15 @@ describe("a post in a thread an owner hid", () => {
     expect(asked).toEqual([
       { installationId: "inst", channelId: "C1", threadTs: "1.0" },
     ]);
-    expect(lines).toMatchObject([
+    expect(lines).toEqual([]);
+    expect(alone).toMatchObject([
       {
         threadTs: "1.0",
-        sessionId: null,
+        slackUserId: "U1",
         notice: { message: "writeInNewThread" },
-        onceKey: adminHiddenLineKey(hiding),
+        onceKey: adminHiddenLineKey(hiding, "U1"),
+        // The one key the outbox lets go to a hidden thread.
+        unlessThreadLine: true,
       },
     ]);
   });
@@ -119,8 +129,6 @@ describe("a post in a thread an owner hid", () => {
     ]);
     const keys = new Set(lines.map((line) => line.onceKey));
     expect([...keys]).toEqual([adminHiddenLineKey(hiding, "C1")]);
-    // The thread it came from is still told its own.
-    expect(keys.has(adminHiddenLineKey(hiding))).toBe(false);
     for (const locale of ["ko", "en", "ja"] as const) {
       expect(SLACK_NOTICE_MESSAGES[locale].codeChannelHidden).not.toMatch(
         /[#<]|https?:|\{/,
@@ -129,14 +137,18 @@ describe("a post in a thread an owner hid", () => {
   });
 
   test("a bot is told nothing", async () => {
-    const { receipt, lines, asked } = await receive({
+    const { receipt, lines, alone, asked } = await receive({
       type: "app_mention",
       text: `<@${BOT}> go on`,
       user: "U0OTHERBOT",
       bot_id: "B0OTHER",
     });
     expect(asked).toHaveLength(1);
-    expect({ receipt, lines }).toEqual({ receipt: undefined, lines: [] });
+    expect({ receipt, lines, alone }).toEqual({
+      receipt: undefined,
+      lines: [],
+      alone: [],
+    });
   });
 });
 
@@ -156,10 +168,8 @@ describe("a post in the thread of a session whose deletion is booked as unused",
   };
   const hidden: HiddenWork = {
     sessionId: randomUUID(),
-    sessionLinkId: randomUUID(),
     noticeId: randomUUID(),
     returnable: true,
-    language: "ja",
   };
 
   /** What came of a post there: whether it ends here, its lines, its use. */
@@ -173,7 +183,7 @@ describe("a post in the thread of a session whose deletion is booked as unused",
       late?: boolean;
     } = {},
   ) {
-    const lines: SlackThreadNoticeRecord[] = [];
+    const lines: SlackNoticeRecord[] = [];
     const used: unknown[] = [];
     const ended = await tellHiddenThread(
       {
@@ -196,8 +206,11 @@ describe("a post in the thread of a session whose deletion is booked as unused",
         },
         botToken: async () => null,
         notices: {
-          recordInThread: async (line) => {
+          record: async (line) => {
             lines.push(line);
+          },
+          recordInThread: async () => {
+            throw new Error("told the thread");
           },
         },
         logger: { info: () => {} },
@@ -226,22 +239,20 @@ describe("a post in the thread of a session whose deletion is booked as unused",
     ["once its days are over", { returnable: false }, 0],
     ["as its days run out", { late: true }, 1],
   ] as const)(
-    "%s is asked for a new thread, by one line a deletion",
+    "%s is asked alone for a new thread, by one line a deletion",
     async (_when, options, uses) => {
       const { ended, lines, used } = await told(options);
       expect([ended, used.length]).toEqual([true, uses]);
       expect(lines).toMatchObject([
         {
           threadTs: post.threadTs,
-          sessionId: hidden.sessionId,
-          sessionLinkId: hidden.sessionLinkId,
+          slackUserId: "U0ALICE",
           notice: { message: "writeInNewThread" },
-          locale: "ja",
           onceKey: hiddenWorkLineKey(
             { ...post, sessionId: hidden.sessionId },
             hidden.noticeId,
           ),
-          readerSlackUserId: "U0ALICE",
+          unlessThreadLine: true,
         },
       ]);
     },
@@ -249,7 +260,7 @@ describe("a post in the thread of a session whose deletion is booked as unused",
 
   test("the line's key starts as the cleanup's do, so a muted thread is told it", () => {
     expect(hiddenWorkLineKey({ ...post, sessionId: "s" }, "n")).toBe(
-      `session_cleanup_notice:${post.installationId}:${post.surfaceRef}:session_hidden:s:n`,
+      `session_cleanup_notice:${post.installationId}:${post.surfaceRef}:session_hidden:s:n:U0ALICE`,
     );
   });
 });

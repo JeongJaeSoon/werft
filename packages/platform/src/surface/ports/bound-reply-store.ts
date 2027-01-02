@@ -114,14 +114,10 @@ export type StoppedWork = {
  */
 export type HiddenWork = {
   sessionId: string;
-  /** The thread's link to it; null when that link is closed. */
-  sessionLinkId: string | null;
   /** The notice its deletion was told by: one booked again has another. */
   noticeId: string;
   /** A person's post there calls the deletion off (`useAgain`). */
   returnable: boolean;
-  /** The language its release fixes for its answers; null when it fixes none. */
-  language: UserLocale | null;
 };
 
 /** The receive path's reads and holds of a bound thread's replies. */

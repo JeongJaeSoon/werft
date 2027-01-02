@@ -4328,9 +4328,9 @@ describe.each(ENGINES)(
     });
 
     // A session whose deletion is booked as unused, or being carried out: a
-    // person's post calls off the first, and the thread of the other is told
-    // once to go to a new one.
-    const line = inThread(LINES.writeInNewThread);
+    // person's post calls off the first, and who writes in the thread of the
+    // other is told once, alone, to go to a new one.
+    const line = alone(LINES.writeInNewThread);
     const book = async (
       sessionId: string,
       how: "booked" | "over" | "purging" = "booked",
@@ -4440,7 +4440,7 @@ describe.each(ENGINES)(
         const claimed = await schema
           .createPostgresSlackOutboxStore(db)
           .claim({ limit: 10, leaseMs: 60_000 });
-        expect(claimed.map((row) => row.kind)).toEqual(["failure_notice"]);
+        expect(claimed.map((row) => row.kind)).toEqual(["notice"]);
       },
     );
 

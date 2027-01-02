@@ -54,15 +54,14 @@ describe("the work a thread's last link hides", () => {
   test.each(["deleted", "purging"] as const)(
     "a session %s by the cleanup is the thread's hidden work",
     async (state) => {
-      const { sessionId, linkId, installationId, surfaceRef } =
-        await threaded();
+      const { sessionId, installationId, surfaceRef } = await threaded();
       await hide(sessionId, state);
       expect(
         await createPostgresBoundReplyStore(db).hiddenWork(
           installationId,
           surfaceRef,
         ),
-      ).toMatchObject({ sessionId, sessionLinkId: linkId });
+      ).toMatchObject({ sessionId });
     },
   );
 
@@ -102,7 +101,7 @@ describe("the work a thread's last link hides", () => {
         open.installationId,
         open.surfaceRef,
       ),
-    ).toMatchObject({ sessionId: open.sessionId, sessionLinkId: open.linkId });
+    ).toMatchObject({ sessionId: open.sessionId });
   });
 });
 

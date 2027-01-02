@@ -285,15 +285,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       const link = await lastLinkOf(db, installationId, surfaceRef);
       if (link === null) return null;
       const hidden = await hiddenSession(db, link.sessionId);
-      return (
-        hidden && {
-          ...hidden,
-          sessionId: link.sessionId,
-          // A closed link takes no new outbox row: the line goes to the
-          // session's thread by the session alone.
-          sessionLinkId: link.closedAt === null ? link.id : null,
-        }
-      );
+      return hidden && { ...hidden, sessionId: link.sessionId };
     },
 
     async useAgain(sessionId, { workspaceId, teamId, slackUserId }) {

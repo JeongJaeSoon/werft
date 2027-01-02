@@ -6,29 +6,31 @@ import { SESSION_CLEANUP_NOTICE_KEY_PREFIX } from "./slack-outbox-enqueue.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 /**
- * The once-key of the line in the thread of work being deleted: one a deletion
- * (`noticeId`). It starts as the cleanup's keys do, so a muted thread, and one
- * told of no turns, hears it as well.
+ * The once-key of the line to who writes in the thread of work being deleted:
+ * one each, a deletion (`noticeId`). It starts as the cleanup's keys do, so a
+ * muted thread, and one told of no turns, hears it as well.
  */
 export function hiddenWorkLineKey(
-  place: { installationId: string; surfaceRef: string; sessionId: string },
+  place: {
+    installationId: string;
+    surfaceRef: string;
+    sessionId: string;
+    slackUserId: string;
+  },
   noticeId: string,
 ): string {
-  return `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}`;
+  return `${SESSION_CLEANUP_NOTICE_KEY_PREFIX}${place.installationId}:${place.surfaceRef}:session_hidden:${place.sessionId}:${noticeId}:${place.slackUserId}`;
 }
 
 /**
- * The once-key of the line a thread an owner hid is told: once a hiding, by
- * whichever of its agents hears a post first, and once in each code channel
- * its work was moved to, whatever thread there it is asked in. The outbox lets
- * a row of this key alone go to a hidden thread (packages/db
- * hidden-threads.ts).
+ * The once-key of the line said where an owner hid a thread, by whichever of
+ * its agents hears a post first: once a hiding to each who writes there
+ * (`to`, them), and once in each code channel its work was moved to (`to`, the
+ * channel), whatever thread there it is asked in. The outbox lets a row of this
+ * key alone go to a hidden thread (packages/db hidden-threads.ts).
  */
-export const adminHiddenLineKey = (
-  hiddenId: string,
-  codeChannelId?: string,
-): string =>
-  `hidden_thread:${hiddenId}${codeChannelId === undefined ? "" : `:${codeChannelId}`}`;
+export const adminHiddenLineKey = (hiddenId: string, to: string): string =>
+  `hidden_thread:${hiddenId}:${to}`;
 
 type ThreadPost = {
   workspaceId: string;
@@ -46,8 +48,8 @@ type ThreadPost = {
 
 /**
  * A post in a hidden thread: true when nothing more comes of it. Where a person
- * hid it or its deletion is under way, a person is asked to write in a new
- * thread, without why, and a bot hears nothing. Where its deletion is booked
+ * hid it or its deletion is under way, who wrote is asked, alone, to write in a
+ * new thread, without why, and a bot hears nothing. Where its deletion is booked
  * for being unused, a person the agent hears calls that off, and their post
  * goes on as any other.
  */
@@ -59,13 +61,28 @@ export async function tellHiddenThread(
     >;
     audience: Pick<SlackAudience, "unheardReason">;
     botToken: SlackSessionHandlerDeps["botToken"];
-    notices: Pick<SlackNoticeSink, "recordInThread">;
+    notices: Pick<SlackNoticeSink, "record" | "recordInThread">;
     logger: Pick<SlackInboxLogger, "info">;
   },
   ids: Record<string, string>,
   post: ThreadPost,
 ): Promise<boolean> {
   const { installationId, channelId, threadTs } = post;
+  const tellAlone = (onceKey: string) =>
+    deps.notices.record({
+      workspaceId: post.workspaceId,
+      agentId: post.agentId,
+      installationId,
+      slackAppId: post.slackAppId,
+      teamId: post.teamId,
+      channelId,
+      threadTs,
+      slackUserId: post.slackUserId,
+      reason: "thread_hidden",
+      notice: { message: "writeInNewThread" },
+      onceKey,
+      unlessThreadLine: true,
+    });
   const hiding = await deps.boundReplies.hiddenByAdmin({
     installationId,
     channelId,
@@ -74,6 +91,12 @@ export async function tellHiddenThread(
   if (hiding !== null) {
     deps.logger.info("Slack input to a hidden thread", ids);
     if (post.fromBot) return true;
+    if (!hiding.inCodeChannel) {
+      await tellAlone(adminHiddenLineKey(hiding.id, post.slackUserId));
+      return true;
+    }
+    // Names no other channel: who reads it may not be in the one the work
+    // came from.
     await deps.notices.recordInThread({
       workspaceId: post.workspaceId,
       agentId: post.agentId,
@@ -84,17 +107,8 @@ export async function tellHiddenThread(
       threadTs,
       sessionId: null,
       sessionLinkId: null,
-      // A code channel's names no other channel: who reads it may not be in
-      // the one the work came from.
-      ...(hiding.inCodeChannel
-        ? {
-            notice: { message: "codeChannelHidden" },
-            onceKey: adminHiddenLineKey(hiding.id, channelId),
-          }
-        : {
-            notice: { message: "writeInNewThread" },
-            onceKey: adminHiddenLineKey(hiding.id),
-          }),
+      notice: { message: "codeChannelHidden" },
+      onceKey: adminHiddenLineKey(hiding.id, channelId),
       readerSlackUserId: post.slackUserId,
     });
     return true;
@@ -125,27 +139,11 @@ export async function tellHiddenThread(
     }
   }
   deps.logger.info("Slack input to hidden work", ids);
-  await deps.notices.recordInThread({
-    workspaceId: post.workspaceId,
-    agentId: post.agentId,
-    installationId,
-    slackAppId: post.slackAppId,
-    teamId: post.teamId,
-    channelId,
-    threadTs,
-    sessionId: hidden.sessionId,
-    sessionLinkId: hidden.sessionLinkId,
-    notice: { message: "writeInNewThread" },
-    ...(hidden.language === null ? {} : { locale: hidden.language }),
-    onceKey: hiddenWorkLineKey(
-      {
-        installationId,
-        surfaceRef: post.surfaceRef,
-        sessionId: hidden.sessionId,
-      },
+  await tellAlone(
+    hiddenWorkLineKey(
+      { ...post, sessionId: hidden.sessionId },
       hidden.noticeId,
     ),
-    readerSlackUserId: post.slackUserId,
-  });
+  );
   return true;
 }
