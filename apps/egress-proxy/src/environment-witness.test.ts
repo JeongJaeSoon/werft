@@ -60,15 +60,24 @@ describe("the journal", () => {
     refusals.note("10.0.0.9", { kind: "address", host: "b.example" });
     refusals.note("10.0.0.8", { kind: "address", host: "c.example" });
     refusals.note("10.0.0.8", { kind: "other" });
-    expect(refusals.of("10.0.0.9", 500)).toEqual({
+    expect(refusals.of("10.0.0.9", 500, 0)).toEqual({
       complete: true,
       hosts: ["b.example"],
       refused: false,
     });
   });
 
+  test("leaves out what another worker was refused at the address since", () => {
+    const refusals = journal();
+    at = 1_400;
+    refusals.note("10.0.0.9", { kind: "address", host: "later.example" });
+    at = 1_500;
+    expect(refusals.of("10.0.0.9", 600, 200).hosts).toEqual([]);
+    expect(refusals.of("10.0.0.9", 600, 50).hosts).toEqual(["later.example"]);
+  });
+
   test("is not complete for a time before this proxy started", () => {
-    expect(journal().of("10.0.0.9", 1_000).complete).toBe(false);
+    expect(journal().of("10.0.0.9", 1_000, 0).complete).toBe(false);
   });
 
   test("is not complete once it had to let go of some of that time", () => {
@@ -77,14 +86,14 @@ describe("the journal", () => {
       refusals.note("10.0.0.8", { kind: "other" });
     }
     at = 1_500;
-    expect(refusals.of("10.0.0.9", 600).complete).toBe(false);
-    expect(refusals.of("10.0.0.9", 400).complete).toBe(true);
+    expect(refusals.of("10.0.0.9", 600, 0).complete).toBe(false);
+    expect(refusals.of("10.0.0.9", 400, 0).complete).toBe(true);
   });
 
   test("is not complete where a request could not be judged", () => {
     const refusals = journal();
     refusals.note("10.0.0.9", { kind: "unanswered" });
-    expect(refusals.of("10.0.0.9", 500).complete).toBe(false);
+    expect(refusals.of("10.0.0.9", 500, 0).complete).toBe(false);
   });
 });
 
@@ -113,7 +122,7 @@ test("the forward port notes an address off the lists, with or without a trace i
     proxy: `http://127.0.0.1:${proxy.port}`,
   });
   expect(answer.status).toBe(403);
-  expect(refusals.of("127.0.0.1", 10)).toMatchObject({
+  expect(refusals.of("127.0.0.1", 10, 0)).toMatchObject({
     hosts: ["files.example"],
   });
 });
@@ -137,13 +146,18 @@ test("a credential route notes what it refuses", async () => {
     { headers: { authorization: `Bearer ${TOKEN}` } },
   );
   expect(answer.status).toBe(403);
-  expect(refusals.of("127.0.0.1", 10_000).refused).toBe(true);
+  expect(refusals.of("127.0.0.1", 10_000, 0).refused).toBe(true);
 });
 
 describe("the answer to the API's question", () => {
   const asked = (installsTold: () => Promise<boolean>) => {
     const question = {
-      environment: { id: "build", client: "10.0.0.9", for_ms: 500 },
+      environment: {
+        id: "build",
+        client: "10.0.0.9",
+        for_ms: 500,
+        ended_ms: 0,
+      },
     };
     const api = authorizer({
       "/component-addresses": () => Response.json(question),

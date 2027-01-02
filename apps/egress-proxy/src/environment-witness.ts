@@ -11,8 +11,8 @@ import { unawaited } from "./unawaited.ts";
  */
 export type RefusalJournal = {
   note(client: string, refusal: Refusal): void;
-  /** What `client` was refused in the last `forMs`. */
-  of(client: string, forMs: number): Witness;
+  /** What `client` was refused from `forMs` ago until `endedMs` ago. */
+  of(client: string, forMs: number, endedMs: number): Witness;
 };
 
 /**
@@ -47,11 +47,14 @@ export function createRefusalJournal(
       kept.push({ at: now(), client: keyOf(client), refusal });
       if (kept.length > KEPT) wholeSince = kept.shift()?.at ?? now();
     },
-    of(client, forMs) {
+    of(client, forMs, endedMs) {
       const since = now() - forMs;
+      const until = now() - endedMs;
       const key = keyOf(client);
       const theirs = kept
-        .filter((one) => one.client === key && one.at >= since)
+        .filter(
+          (one) => one.client === key && one.at >= since && one.at <= until,
+        )
         .map(({ refusal }) => refusal);
       const hosts = theirs.flatMap((one) =>
         one.kind === "address" ? [one.host] : [],
@@ -97,14 +100,15 @@ export function createEnvironmentWitness(options: {
   const url = new URL(ENVIRONMENT_WITNESSES_PATH, options.authorizerUrl);
   let answering = false;
   return (body, instance) => {
-    const { id, client, for_ms } =
+    const { id, client, for_ms, ended_ms } =
       (body as { environment?: Record<string, unknown> } | null)?.environment ??
       {};
     if (
       answering ||
       typeof id !== "string" ||
       typeof client !== "string" ||
-      typeof for_ms !== "number"
+      typeof for_ms !== "number" ||
+      typeof ended_ms !== "number"
     ) {
       return;
     }
@@ -112,7 +116,11 @@ export function createEnvironmentWitness(options: {
     unawaited(options.logger, "environment witness", async () => {
       try {
         const told = await options.installsTold(for_ms);
-        const { complete, ...said } = options.journal.of(client, for_ms);
+        const { complete, ...said } = options.journal.of(
+          client,
+          for_ms,
+          ended_ms,
+        );
         const response = await fetch(url, {
           method: "POST",
           headers: {

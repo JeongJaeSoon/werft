@@ -213,7 +213,7 @@ async function moveUnlessThere(from: string, to: string): Promise<void> {
   if (closed) await chmod(to, moved.mode);
 }
 
-/** Everything of `from` that `to` has nothing in the place of. */
+/** Moves into `to` what it has nothing in the place of. */
 async function merge(from: string, to: string): Promise<void> {
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const [source, target] = [join(from, entry.name), join(to, entry.name)];

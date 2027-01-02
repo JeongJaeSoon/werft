@@ -227,10 +227,19 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
     await proxyRuns(other);
     const build = await started(workspaceId);
     await runs().finish(build.token, MADE);
-    expect(await runs().asked(PROXY)).toMatchObject({
-      id: build.id,
-      client: WORKER,
+    // One that started just before has said by then that it runs.
+    expect(await runs().asked(PROXY)).toBeNull();
+    await db.update(schema.environmentBuilds).set({
+      claimedAt: new Date(Date.now() - 90_000),
+      reportedAt: new Date(Date.now() - 20_000),
     });
+    const question = await runs().asked(PROXY);
+    expect(question).toMatchObject({ id: build.id, client: WORKER });
+    // Until its worker told, and not what came to that address since.
+    expect((question?.forMs ?? 0) - (question?.endedMs ?? 0)).toBeCloseTo(
+      70_000,
+      -3,
+    );
     await runs().witnessed(PROXY, witness(build.id));
     expect((await build.state()).state).toBe("running");
     expect(await runs().asked(PROXY)).toBeNull();
@@ -249,6 +258,28 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
       state: "outside",
       hosts: ["a.example", "b.example"],
     });
+  });
+
+  test("nor where only the other proxy refused it", async () => {
+    const other = randomUUID();
+    await proxyRuns(other);
+    const build = await started(workspaceId);
+    await runs().finish(build.token, MADE);
+    await runs().witnessed(other, witness(build.id, { hosts: ["a.example"] }));
+    expect((await build.state()).state).toBe("running");
+    await runs().witnessed(PROXY, witness(build.id));
+    expect((await build.state()).state).toBe("outside");
+  });
+
+  test("nor where a proxy came meanwhile and does not know all of it", async () => {
+    const build = await started(workspaceId);
+    const added = randomUUID();
+    await proxyRuns(added);
+    await runs().finish(build.token, MADE);
+    await runs().witnessed(PROXY, witness(build.id));
+    expect((await build.state()).state).toBe("running");
+    await runs().witnessed(added, witness(build.id, { complete: false }));
+    expect(await build.state()).toMatchObject({ state: "stopped", stops: 1 });
   });
 
   test("nor where a package was", async () => {

@@ -70,7 +70,11 @@ export async function prepareRepository(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(config.timeouts.requestTimeoutMs),
     });
-    if (!answer.ok) throw new Refused(path, answer.status);
+    if (!answer.ok) {
+      throw new Error(`POST ${path} was answered ${answer.status}`, {
+        cause: answer.status,
+      });
+    }
     return ENVIRONMENT_BUILD_ROUTES[path].response.parse(
       await answer.json(),
     ) as ReturnType<Routes[Path]["response"]["parse"]>;
@@ -189,15 +193,6 @@ export async function prepareRepository(
   logger.info("worker.preparation.kept", { bytes: file.bytes, size });
 }
 
-class Refused extends Error {
-  constructor(
-    path: string,
-    readonly status: number,
-  ) {
-    super(`POST ${path} was answered ${status}`);
-  }
-}
-
 /** Repeated while nobody answers. A refusal says it landed, or is over. */
 async function toldOnce(tell: () => Promise<unknown>): Promise<void> {
   const until = performance.now() + TOLD_WITHIN_MS;
@@ -206,7 +201,8 @@ async function toldOnce(tell: () => Promise<unknown>): Promise<void> {
       await tell();
       return;
     } catch (error) {
-      if (error instanceof Refused && error.status < 500) return;
+      const status = error instanceof Error ? error.cause : null;
+      if (typeof status === "number" && status < 500) return;
       if (performance.now() > until) throw error;
       await Bun.sleep(5_000);
     }

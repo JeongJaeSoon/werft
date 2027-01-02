@@ -27,8 +27,16 @@ export type EnvironmentOutcome = {
   | { kind: "failed"; at: number | null; exitCode: number | null }
 );
 
-/** What a proxy refused this address in the last `forMs`. */
-export type EnvironmentQuestion = { id: string; client: string; forMs: number };
+/**
+ * What a proxy refused this address from `forMs` ago until `endedMs` ago: the
+ * address may be another worker's since.
+ */
+export type EnvironmentQuestion = {
+  id: string;
+  client: string;
+  forMs: number;
+  endedMs: number;
+};
 
 export type EnvironmentWitness = {
   id: string;

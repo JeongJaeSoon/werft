@@ -138,6 +138,7 @@ export function createComponentAddressHandler(deps: {
             id: question.id,
             client: question.client,
             for_ms: question.forMs,
+            ended_ms: question.endedMs,
           },
         });
   };

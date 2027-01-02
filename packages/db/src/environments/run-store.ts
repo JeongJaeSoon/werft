@@ -4,7 +4,15 @@ import {
   type PreparationRun,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
-import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { egressProxiesSince } from "../sessions/index.ts";
@@ -14,6 +22,11 @@ import { environmentBuildPackages, environmentBuilds } from "./schema.ts";
 /** Enough to say where a preparation reached for; a loop makes no row longer. */
 const HOSTS_KEPT = 20;
 const ROWS_AT_ONCE = 2_000;
+/**
+ * Nobody is asked sooner after the worker told: a proxy says it runs every ten
+ * seconds, so one that started just before is among those waited for.
+ */
+const ASKED_AFTER = sql`interval '15 seconds'`;
 
 const RUN = {
   id: environmentBuilds.id,
@@ -134,16 +147,22 @@ export const createPostgresEnvironmentRunStore = (
   },
 
   async asked(proxy) {
+    const { claimedAt, reportedAt, witnesses } = environmentBuilds;
+    const ago = (at: SQLWrapper) =>
+      sql<number>`extract(epoch FROM clock_timestamp() - ${at}) * 1000`.mapWith(
+        Number,
+      );
     const [build] = await db
       .select({
         id: environmentBuilds.id,
         client: sql<string>`${environmentBuilds.client}`,
-        forMs: sql<number>`ceil(extract(epoch FROM clock_timestamp() - ${environmentBuilds.claimedAt}) * 1000)::float8`,
+        forMs: ago(claimedAt),
+        endedMs: ago(reportedAt),
       })
       .from(environmentBuilds)
       .where(
         running(
-          sql`${environmentBuilds.reportedAt} IS NOT NULL AND NOT ${proxy}::uuid = ANY(${environmentBuilds.witnesses})`,
+          sql`${reportedAt} <= now() - ${ASKED_AFTER} AND NOT ${proxy}::uuid = ANY(${witnesses})`,
         ),
       );
     return build ?? null;
