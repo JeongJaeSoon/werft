@@ -126,6 +126,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev}
     ports:
       - "127.0.0.1:${TEST_OPS_POSTGRES_PORT:-5432}:5432"
+    networks: [postgres]
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -179,6 +180,7 @@ services:
       # POSTGRES_PASSWORD; scripts/local.sh passes test.
       INSTALLATION_PROFILE: ${INSTALLATION_PROFILE:-}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
+    networks: [default, postgres]
     volumes:
       # From the checkout, over the image's own copies: an upgrade applies this
       # file first and the images role by role, so the role and export key
@@ -363,6 +365,7 @@ services:
       # Loopback only; a local development listener has no business on
       # other hosts' interfaces even in api-key mode.
       - "127.0.0.1:${TEST_OPS_API_PORT:-3000}:3000"
+    networks: [default, postgres]
     environment:
       # Always the compose postgres, never an ambient DATABASE_URL: `up`
       # runs migrate, and a production DSN sitting in someone's shell or
@@ -395,9 +398,7 @@ services:
       # Hosts a model connection registered as on the internal network is
       # never sent to, beside the ones the API finds by itself (its own
       # addresses, postgres, its gateway and object store): names or IPs, no
-      # port. The proxy shares a network with postgres here, so this list and
-      # the database's own login are what keep such a connection off it.
-      # `api` is this service's own name: it answers with every replica.
+      # port. `api` is this service's own name: it answers with every replica.
       EGRESS_PRIVATE_DENY_HOSTS: api,${EGRESS_PRIVATE_DENY_HOSTS:-}
       # Every Werft service of this file by name, held off such a connection
       # and a private workspace MCP server whatever the list above says: the
@@ -677,6 +678,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
       TRACE_INGEST_URL: *telemetry-ingest-url
+    networks: [default, postgres]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
@@ -754,6 +756,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
       TRACE_INGEST_URL: *telemetry-ingest-url
+    networks: [default, postgres]
     volumes:
       # The audit export's key, read at each pass. No other app is given it.
       - audit-export-key:/run/werft/audit-export:ro
@@ -799,6 +802,7 @@ services:
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+    networks: [default, postgres]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -837,6 +841,7 @@ services:
       TRACE_INGEST_URL: *telemetry-ingest-url
       OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+    networks: [default, postgres]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -853,6 +858,12 @@ networks:
   # Worker networks are not declared here: the scheduler creates one per
   # worker (internal, IPv6 off) and removes it with the worker.
   default:
+  # The database's, with the services that read it and no other: the egress
+  # proxy, which carries what a worker asks for, has no route to it. Not
+  # internal, as postgres publishes a loopback port for this host. Its name
+  # sorts after `default`, the order Docker takes a container's gateway in, so
+  # what the members send outside still leaves through `default`.
+  postgres:
   # The conversation runtime's, with the egress proxy as its one other member
   # (compose.conversation-runtime.yml): no route off it but through the proxy.
   conversation-runtime:
