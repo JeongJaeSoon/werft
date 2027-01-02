@@ -294,7 +294,10 @@ describe("publicUpstreamJudge", () => {
     const known = publicUpstreamJudge(
       connectionNetworkCheck(own(["egress-proxy", "93.184.215.22"]), lookup),
     );
-    expect(await known("https://mcp.example.com/mcp")).toBe("public");
+    // With the list it was weighed against, for its grant.
+    expect(await known("https://mcp.example.com/mcp")).toEqual({
+      deny: ["egress-proxy", "93.184.215.22"],
+    });
     expect(await known("https://nic.example.com/mcp")).toBe(
       "address_not_allowed",
     );

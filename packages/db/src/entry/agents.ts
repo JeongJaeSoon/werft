@@ -39,6 +39,7 @@ import { continuationSources } from "./parts.ts";
 
 export * from "../agents/agent-budget.ts";
 export * from "../agents/agent-emergency-stop.ts";
+export { createPostgresAgentHistory } from "../agents/agent-history.ts";
 export * from "../agents/agents.ts";
 export { createPostgresAutoModeAllowRuleStore } from "../agents/auto-mode-allow-rules.ts";
 export * from "../agents/builtin-tools.ts";

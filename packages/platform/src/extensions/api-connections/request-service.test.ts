@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { EntryRule } from "@werft-ai/system/entry-rules";
-import type { SessionToolsGate } from "../../access-control/index.ts";
+import {
+  createSecretPlaces,
+  type SessionToolsGate,
+} from "../../access-control/index.ts";
 import { ForgeCredentialError } from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import { SecretKey } from "../../secrets/secret-cipher.ts";
@@ -300,6 +303,86 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   );
 });
 
+test("[보안] Basic credentials keep their user name and get the key as the password, only where the stand-in was the password", async () => {
+  const basic = (pair: string) =>
+    `Basic ${Buffer.from(pair).toString("base64")}`;
+  const value = realValue();
+  const keys = { workspace: new Map([[1, value]]) };
+  const alone = field({ placement: "basic_password" });
+  // What Bundler reads from its variable is the whole pair.
+  const pair = field({
+    placement: "basic_password",
+    fakePrefix: "werft:werft_fake_",
+  });
+  const standIn = standInOf(alone);
+  for (const [of, sent, user] of [
+    [alone, basic(`reader:${standIn}`), "reader"],
+    [alone, basic(`:${standIn}`).replace("Basic", "basic"), ""],
+    [pair, basic(standInOf(pair)), "werft"],
+  ] as const) {
+    const { ask, rows } = setUp({ fields: [of], keys });
+    expect(await ask({ authorization: sent })).toEqual({
+      decision: "allow",
+      headers: { authorization: basic(`${user}:${value}`) },
+      request_id: "row-1",
+    });
+    expect(rows.map(({ key }) => key?.version)).toEqual([5]);
+  }
+  for (const sent of [
+    basic(standIn),
+    basic(`${standIn}:`),
+    basic(`reader:${standIn}x`),
+    basic(`reader:other:${standIn}`),
+    basic("reader:mine"),
+    `Basic reader:${standIn}`,
+    `Bearer ${standIn}`,
+    standIn,
+  ]) {
+    const { ask, read } = setUp({ fields: [alone], keys });
+    expect(await ask({ authorization: sent })).toEqual({
+      decision: "deny",
+      reason: "foreign_key",
+    });
+    expect(read).toEqual([]);
+  }
+  const bearer = setUp({ fields: [field()], keys });
+  expect(
+    await bearer.ask({ authorization: basic(`reader:${standIn}`) }),
+  ).toEqual({ decision: "deny", reason: "foreign_key" });
+});
+
+test("[보안] a package registry's token left at reading only neither publishes nor deletes, and goes to no other address", async () => {
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const npm = field({ ...READS, followsAllowed: true });
+  const gems = field({
+    ...READS,
+    followsAllowed: true,
+    placement: "basic_password",
+    fakePrefix: "werft:werft_fake_",
+  });
+  for (const [of, authorization] of [
+    [npm, `Bearer ${standInOf(npm)}`],
+    [gems, `Basic ${Buffer.from(standInOf(gems)).toString("base64")}`],
+  ] as const) {
+    const { ask, read } = setUp({ fields: [of], keys });
+    for (const methods of [["PUT"], ["POST"], ["DELETE"]]) {
+      expect(await ask({ authorization }, { methods })).toEqual({
+        decision: "deny",
+        reason: "method",
+      });
+    }
+    // Where a download is sent on to, no secret is registered.
+    const elsewhere = setUp({ fields: [], keys });
+    expect(
+      await elsewhere.ask({ authorization }, { methods: ["GET"] }),
+    ).toEqual({ decision: "deny", reason: "not_connected" });
+    expect([...read, ...elsewhere.read]).toEqual([]);
+    expect(await ask({ authorization }, { methods: ["GET"] })).toMatchObject({
+      decision: "allow",
+    });
+  }
+});
+
 test("a named header is swapped, and its stand-in is masked out of the recorded path", async () => {
   const header = field({ placement: "header", paramName: "x-api-key" });
   const value = realValue();
@@ -545,6 +628,30 @@ test("who asked is judged after Slack is asked about the channel", async () => {
     );
     expect(read).toEqual([]);
   }
+});
+
+test("[보안] a session may use a secret of a level only where one of its requests would carry it", async () => {
+  const takes = (
+    found: Partial<ApiConnectionCaller> | null,
+    levels: ("agent" | "workspace")[],
+    shared = false,
+  ) =>
+    createSecretPlaces({
+      caller: async () => (found === null ? null : { ...caller, ...found }),
+      tools: async () => ({ refused: null, shared }),
+    })(randomBytes(32), levels);
+  expect(await takes({}, ["agent"])).toBe(true);
+  expect(await takes({}, [])).toBe(false);
+  expect(await takes(null, ["workspace"])).toBe(false);
+  expect(await takes({ readOnly: true }, ["workspace"])).toBe(false);
+  expect(await takes({ requesterSlackKind: "guest" }, ["workspace"])).toBe(
+    false,
+  );
+  expect(await takes({ attemptRequesters: "outside" }, ["workspace"])).toBe(
+    false,
+  );
+  expect(await takes({}, ["agent"], true)).toBe(false);
+  expect(await takes({}, ["agent", "workspace"], true)).toBe(true);
 });
 
 test("no key is answered when its row cannot be written", async () => {

@@ -90,6 +90,7 @@ import {
 import { RepositoryList } from "./github-repositories.tsx";
 import { inTurn, useRepositoryToggles } from "./github-repository-toggles.ts";
 import { PushBlockNotice } from "./push-block-notice.tsx";
+import { useWholeHistory } from "./whole-history.ts";
 
 type GitHubTabData = components["schemas"]["AgentGitHubResponse"];
 type Settings = NonNullable<GitHubTabData["github"]>;
@@ -213,6 +214,16 @@ function foldRepeats(
   return rows;
 }
 
+/** The settings the receipt's session ran on. */
+function settingsIdOf(receipt: Receipt): string | undefined {
+  const result = (receipt.result ?? {}) as {
+    settings_id?: string;
+    /** `settings_id` on receipts from before the rename. */
+    release_id?: string;
+  };
+  return result.settings_id ?? result.release_id;
+}
+
 function ReceiptRow({
   receipt,
   count,
@@ -228,16 +239,13 @@ function ReceiptRow({
   const admin = useHasPermission("workspace.manage");
   const result = (receipt.result ?? {}) as {
     session_id?: string;
-    settings_id?: string;
-    /** `settings_id` on receipts from before the rename. */
-    release_id?: string;
     purpose?: string;
     workflow?: string;
     ref?: string;
     reason_code?: string;
   };
   const settings = detail.settings_history.find(
-    (saved) => saved.id === (result.settings_id ?? result.release_id),
+    (saved) => saved.id === settingsIdOf(receipt),
   );
   const parts = [
     result.workflow
@@ -357,6 +365,12 @@ function Activity({
   const rows = all
     ? receipts.map((receipt) => ({ receipt, count: 1 }))
     : latest;
+  const held = new Set(detail.settings_history.map(({ id }) => id));
+  const older = rows.some(({ receipt }) => {
+    const id = settingsIdOf(receipt);
+    return id !== undefined && !held.has(id);
+  });
+  const whole = useWholeHistory(detail, older).detail;
   return (
     <ConnectionSection
       description={t("agentGitHub.activityHint")}
@@ -408,7 +422,7 @@ function Activity({
                   key={receipt.id}
                   receipt={receipt}
                   count={count}
-                  detail={detail}
+                  detail={whole}
                   repository={repositories.get(receipt.id)}
                 />
               ))}

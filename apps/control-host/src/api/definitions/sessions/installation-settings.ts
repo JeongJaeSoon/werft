@@ -6,6 +6,7 @@ import {
   importSettingsResponseSchema,
   listSettingsConnectionsResponseSchema,
   listSettingsModelPricesResponseSchema,
+  listSettingsRepositoriesResponseSchema,
   setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setSettingsCredentialRequestSchema,
@@ -482,6 +483,33 @@ export const installationSettingsApi = defineApi({
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
     idempotent: false,
+  },
+  listSettingsRepositories: {
+    method: "get",
+    path: "/v1/installation/settings/repositories",
+    tag: "Installation settings",
+    summary: "The repositories that name their own GitHub App",
+    description: `${SETTINGS_MANAGERS} Each repository in use that names its own GitHub App and installation, by id; one on the App registered in the console is in \`GET /v1/workspaces/{id}/github-repositories\`. The App's private key is shown as its \`last4\` (null until it is set), never the value. \`state\`: \`needs_value\` (no key yet), \`unresolved\` (the key did not resolve on the replica that answered), else \`active\`. Changes nothing.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: listSettingsRepositoriesResponseSchema,
+      description: "Every such repository.",
+      example: {
+        items: [
+          {
+            id: "platform-app",
+            url: "https://github.example.com/acme/platform-app.git",
+            app_id: 4242,
+            installation_id: 77,
+            state: "active",
+            credential: { source: "stored", last4: "x9Qa" },
+            created_at: "2026-11-04T03:00:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
   },
   setSettingsRepositoryCredential: {
     method: "post",

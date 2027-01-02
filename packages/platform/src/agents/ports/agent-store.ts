@@ -198,6 +198,10 @@ export interface AgentStore {
     workspaceId: string,
     reader: AgentReader,
   ): Promise<CountAgentsResponse["counts"]>;
+  /**
+   * With the newest page of its versions and settings, and the older ones its
+   * active settings and its draft are on.
+   */
   get(workspaceId: string, agentId: string): Promise<AgentRecord | null>;
   repositoryConfigs?(
     workspaceId: string,
@@ -366,8 +370,9 @@ export interface AgentStore {
     workspaceId: string;
     release: NewAgentRelease;
     /**
-     * The request carried `github`: `github_settings_exist` instead of a
-     * release when the agent has a settings row, judged under the lock.
+     * What the release keeps was read while the agent had no GitHub settings
+     * row: `github_settings_exist` instead of a release when it has one now,
+     * judged under the lock.
      */
     refuseGitHubWhenSettings?: boolean;
     reason?: ReleaseReason;

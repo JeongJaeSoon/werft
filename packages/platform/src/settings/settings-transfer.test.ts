@@ -44,14 +44,6 @@ const SETTINGS = defineSettings({
     schema: z.number(),
     default: 1,
   },
-  partly: {
-    ...setting,
-    change: "workspace.manage",
-    schema: z.array(z.string()),
-    default: [] as string[],
-    inFile: (names: readonly string[]) =>
-      names.filter((name) => !name.startsWith("agent:")),
-  },
 });
 const DEFINITIONS: TransferDefinitions = {
   lists: new Map(
@@ -256,6 +248,7 @@ describe("a settings file's plan", () => {
       });
     for (const [placement, name] of [
       ["bearer", null],
+      ["basic_password", null],
       ["header", "x-pay-key"],
     ] as const) {
       expect(planWith(placement, name).plan.add).toHaveLength(1);
@@ -265,7 +258,7 @@ describe("a settings file's plan", () => {
       ["header", null],
       ["header", "host"],
       ["query", "key"],
-      ["basic_password", null],
+      ["basic_password", "x-pay-key"],
     ] as const) {
       expect(() => planWith(placement, name)).toThrow(
         "api_connections.Pay.fields",
@@ -475,26 +468,6 @@ describe("a settings file's plan", () => {
     expect(unread.add).toEqual([]);
     expect(unread.leave).toHaveLength(2);
     for (const line of unread.leave) expect(line).not.toHaveProperty("now");
-  });
-
-  test("the part that names agents is neither written to a file nor read from one", () => {
-    const here = now({ values: new Map([["partly", ["ui", "agent:7"]]]) });
-    expect(settingsFileOf(here, DEFINITIONS, () => true).settings).toEqual({
-      partly: ["ui"],
-    });
-    expect(planned({ settings: { partly: ["ui"] } }, here).plan.keep).toEqual([
-      expect.objectContaining({ id: "partly" }),
-    ]);
-    expect(
-      planned({ settings: { partly: ["ui", "agent:7"] } }).writes.values,
-    ).toEqual(new Map([["partly", ["ui"]]]));
-    // One that holds only agents' entries is not empty: it is not replaced.
-    expect(
-      planned(
-        { settings: { partly: ["ui"] } },
-        now({ values: new Map([["partly", ["agent:7"]]]) }),
-      ).plan.leave,
-    ).toEqual([expect.objectContaining({ reason: "different" })]);
   });
 
   test("a stored value this version cannot read is not exported, nor replaced", () => {

@@ -105,10 +105,6 @@ const PLACES: Readonly<Record<string, Place>> = {
     2,
     "the client secret GitHub accounts are linked with",
   ),
-  "packages/db/src/github/github-packages.ts": at(
-    4,
-    "the GitHub Packages token",
-  ),
   "packages/db/src/monitoring/store.ts": at(
     6,
     "what the server's monitoring data is sent with",

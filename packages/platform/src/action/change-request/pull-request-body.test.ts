@@ -7,16 +7,17 @@ import {
 import {
   PULL_REQUEST_TAIL_END_MARKER,
   PULL_REQUEST_TAIL_MARKER,
+  pullRequestTail,
 } from "./pull-request-tail.ts";
 import { prepareTemplate } from "./pull-request-template.ts";
 
 const ZWSP = "​";
-const TAIL = [
-  "---",
-  PULL_REQUEST_TAIL_MARKER,
-  "Opened in a Werft session · commit `aaaaaaa`",
-  PULL_REQUEST_TAIL_END_MARKER,
-].join("\n");
+const TAIL = pullRequestTail({
+  sessionId: "session-1",
+  sessionUrl: null,
+  commit: "a".repeat(40),
+  record: null,
+});
 const repository = {
   id: "app",
   repositories: {
@@ -39,6 +40,247 @@ function render(
     repository,
   });
 }
+
+describe("a body changed in the fields given", () => {
+  const all: PullRequestFields = {
+    summary: "Adds the login form.\n\n### Testing the form\n\nBy hand.",
+    changes: ["Form component", "Route"],
+    rationale: "Users could not sign in.",
+    testing: "```sh\n## Notes\nbun test\n```",
+    notes: "Check the focus order.",
+    related: [{ number: 12, closes: true }],
+  };
+  const change = (...of: Parameters<typeof edit>) => edit(...of).body;
+  const edit = (
+    onto: string,
+    fields: PullRequestFields,
+    options: { maxLength?: number; template?: string } = {},
+  ) =>
+    renderPullRequestBody({
+      fields,
+      locale: "ko",
+      tail: TAIL,
+      maxLength: options.maxLength ?? 65_536,
+      redact: (line) => line,
+      repository,
+      onto,
+      template:
+        options.template === undefined
+          ? null
+          : prepareTemplate(options.template),
+    });
+
+  test("one field alone is written anew, and every other character stays", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const held = render(all, { locale }).body;
+      for (const field of [
+        "summary",
+        "changes",
+        "rationale",
+        "testing",
+        "notes",
+        "related",
+      ] as const) {
+        // The same text again is the same body: nothing else was touched.
+        expect(change(held, { [field]: all[field] })).toBe(held);
+      }
+      const added = change(held, { rationale: "Why.\nOne more line." });
+      const [before = "", after = ""] = held.split("Users could not sign in.");
+      expect(added).toBe(`${before}Why.\nOne more line.${after}`);
+    }
+  });
+
+  test("what a person wrote around the fields stays, with its line endings", () => {
+    const own = [
+      "Read this first.",
+      "",
+      "## Rollout",
+      "1. staging",
+      "",
+      "## Summary",
+      "Old.",
+      "",
+      "## Screenshots",
+      "  none  ",
+    ].join("\r\n");
+    expect(change(`${own}\r\n\r\n${TAIL}`, { summary: "New." })).toBe(
+      `${own.replace("Old.\r\n", "New.\n")}\n\n${TAIL}`,
+    );
+  });
+
+  test("a field the body does not have goes in its place in the order; an empty one is taken out", () => {
+    const held = render({ summary: "S", testing: "T" }).body;
+    expect(change(held, { rationale: "R" })).toBe(
+      render({ summary: "S", rationale: "R", testing: "T" }).body,
+    );
+    expect(change(held, { notes: "N" })).toBe(
+      render({ summary: "S", testing: "T", notes: "N" }).body,
+    );
+    expect(change(held, { summary: "" })).toBe(render({ testing: "T" }).body);
+    expect(change(`Free text.\n\n${TAIL}`, { summary: "S" })).toBe(
+      `Free text.\n\n## 요약\nS\n\n${TAIL}`,
+    );
+  });
+
+  test("a template's comments and checklist stay under their heading", () => {
+    const template = [
+      "## Description",
+      "<!-- What and why -->",
+      "",
+      "## Testing",
+      "- [ ] ran it",
+      "- [ ] wrote a test",
+    ].join("\n");
+    const lay = (fields: PullRequestFields) =>
+      renderPullRequestBody({
+        fields,
+        locale: "ko",
+        tail: TAIL,
+        maxLength: 65_536,
+        redact: (line) => line,
+        repository,
+        template: prepareTemplate(template),
+      }).body;
+    const held = lay({ summary: "S", testing: "T" }).replace(
+      "- [ ] ran it",
+      "- [x] ran it",
+    );
+    expect(change(held, { summary: "S2" }, { template })).toBe(
+      held.replace("\nS\n", "\nS2\n"),
+    );
+    const plain = lay({ summary: "S", testing: "T" });
+    expect(change(plain, { testing: "T2" }, { template })).toBe(
+      plain.replace("\nT\n", "\nT2\n"),
+    );
+  });
+
+  test.each([
+    ["a fence on a list item's line", "- ```sh\n  npm i\n  ```"],
+    ["a fence on a numbered item's line", "1. ```sh\n   npm i\n   ```"],
+    ["three backticks inside a line", "```npm test``` passes"],
+    ["a heading inside a code block", "```md\n## 테스트\nT0\n```"],
+    ["a quoted fence", "> ```\n> npm i"],
+    ["a whole folded block", "<details>\n\n## 테스트\n\n</details>"],
+  ])("a section ends where Markdown ends it: %s", (_what, old) => {
+    const rest = "## 테스트\nT\n\n## 참고\nN";
+    // A heading of a folded block is one of the document's own.
+    const surely = !old.startsWith("<details>");
+    const held = `## 배경\n${old}\n\n${rest}\n\n${TAIL}`;
+    expect(change(held, { rationale: "New." })).toBe(
+      surely ? `## 배경\nNew.\n\n${rest}\n\n${TAIL}` : held,
+    );
+  });
+
+  test("an underlined heading ends a section, and is one", () => {
+    const own = "Rollout\n-------\nStaging first.";
+    expect(
+      change(`## 배경\nOld.\n\n${own}\n\n${TAIL}`, { rationale: "New." }),
+    ).toBe(`## 배경\nNew.\n\n${own}\n\n${TAIL}`);
+    expect(
+      change(`테스트\n---\nOld.\n\n${own}\n\n${TAIL}`, { testing: "New." }),
+    ).toBe(`테스트\n---\nNew.\n\n${own}\n\n${TAIL}`);
+  });
+
+  test.each([
+    "## Testing environment outage",
+    "## Known issues",
+    "### Testing",
+    "## Migration notes",
+  ])("a heading a person wrote is not one of the sections: %s", (heading) => {
+    const held = `## 요약\nS\n\n${heading}\nTheirs.\n\n${TAIL}`;
+    const body = change(held, {
+      testing: "New.",
+      notes: "New.",
+      related: [{ number: 3, closes: true }],
+    });
+    expect(body).toContain(`${heading}\nTheirs.\n`);
+    expect(body).toContain("## 테스트\nNew.");
+    expect(body).toContain("## 참고\nNew.");
+  });
+
+  test("the repository's template names sections by its own headings alone, and each ends the one before it", () => {
+    const template = "## What changed\n\n### How to test\n\n- [ ] ran it";
+    const held = [
+      "## What changed",
+      "Old.",
+      "",
+      "### How to test",
+      "By hand.",
+      "- [ ] ran it",
+      "",
+      "## What to test next",
+      "Theirs.",
+    ].join("\n");
+    const body = change(
+      `${held}\n\n${TAIL}`,
+      { changes: ["New"] },
+      { template },
+    );
+    expect(body).toBe(`${held.replace("Old.", `- ${ZWSP}New`)}\n\n${TAIL}`);
+    expect(
+      change(`${held}\n\n${TAIL}`, { testing: "In CI." }, { template }),
+    ).toBe(`${held.replace("By hand.", "In CI.")}\n\n${TAIL}`);
+  });
+
+  test.each([
+    ["a fence nothing closes", "```sh\nnpm i\n\n## 테스트\nT"],
+    ["a fence the next one closes", "```sh\nnpm i\n\n## 테스트\n```sh\nT\n```"],
+    ["a comment nothing closes", "<!-- draft\n\n## 테스트\nT"],
+    [
+      "a folded block that ends past it",
+      "<details>\n\n## 테스트\nT\n\n</details>",
+    ],
+  ])("a section whose end is a guess is not touched: %s", (_what, old) => {
+    for (const end of ["", `\n\n${TAIL}`]) {
+      const held = `## 요약\nS\n\n## 배경\n${old}${end}`;
+      for (const rationale of ["New.", ""]) {
+        expect(edit(held, { rationale })).toMatchObject({
+          body: held,
+          refusal: "body_part_unclear",
+        });
+      }
+      // The section before it is as sure as ever.
+      expect(change(held, { summary: "S2" })).toContain("## 요약\nS2\n");
+    }
+  });
+
+  test("a folded block around sections keeps both its ends, and a new section stays out of it", () => {
+    const held = (inside: string) =>
+      `<details>\n\n${inside}\n\n</details>\n\n${TAIL}`;
+    const around = held("## 배경\nOld.\n\n## 참고\nN");
+    expect(edit(around, { notes: "New." }).refusal).toBe("body_part_unclear");
+    expect(change(around, { rationale: "New." })).toBe(
+      held("## 배경\nNew.\n\n## 참고\nN"),
+    );
+    expect(change(around, { testing: "T" })).toBe(
+      around.replace("</details>\n", "</details>\n\n## 테스트\nT\n"),
+    );
+  });
+
+  test("a part the body has no room for leaves it as it is, and says so", () => {
+    const held = render({ summary: "S", notes: "n".repeat(300) }).body;
+    for (const fields of [
+      { rationale: "Why." },
+      { changes: ["One", "Two"] },
+      { related: [{ number: 3, closes: true }] },
+    ] as PullRequestFields[]) {
+      expect(edit(held, fields, { maxLength: held.length + 5 })).toMatchObject({
+        body: held,
+        refusal: "body_full",
+      });
+    }
+    expect(edit(held, { rationale: "Why." }).refusal).toBeUndefined();
+  });
+
+  test("a body too long is cut in the field given, not in the rest", () => {
+    const held = render({ summary: "S", notes: "n".repeat(300) }).body;
+    const maxLength = held.length + 100;
+    const body = change(held, { summary: "s".repeat(400) }, { maxLength });
+    expect(body.length).toBeLessThanOrEqual(maxLength);
+    expect(body).toContain("n".repeat(300));
+    expect(body).toContain("…(생략)");
+  });
+});
 
 describe("the default template", () => {
   const all: PullRequestFields = {
@@ -161,7 +403,7 @@ describe("the default template", () => {
       const html = Bun.markdown.html(body);
       // The one rule is the tail's own; no nested list, heading or quote.
       expect(html.match(/<hr/g)?.length).toBe(1);
-      expect(html.match(/<li>/g)?.length).toBe(2);
+      expect(html.split("<hr")[0]?.match(/<li>/g)?.length).toBe(2);
       expect(html).not.toMatch(/<(ol|blockquote|h1|pre|table|input)/);
       expect(html).toContain("SECOND");
       expect(body.endsWith(PULL_REQUEST_TAIL_END_MARKER)).toBe(true);

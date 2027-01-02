@@ -184,7 +184,7 @@ AID=$(printf '%s\n' "$AGENT" | head -1 | jq -r .agent.id)
 printf 'AID=%s\n' "$AID"
 VID=$(printf '%s\n' "$AGENT" | head -1 | jq -r '.versions[0].id')
 printf 'VID=%s\n' "$VID"
-SAVED=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" '{version_id:$v,connection_id:"fake-messages",repository_id:"sample-app"}')")
+SAVED=$(ap_web POST "/v1/agents/$AID/settings" "$(jq -nc --arg v "$VID" '{version_id:$v,connection_id:"fake-messages"}')")   # a session names its repository itself
 printf '%s\n' "$SAVED"
 SETTINGS=$(printf '%s\n' "$SAVED" | head -1 | jq -r .settings.id)
 printf 'SETTINGS=%s\n' "$SETTINGS"

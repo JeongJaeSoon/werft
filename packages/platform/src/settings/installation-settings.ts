@@ -102,7 +102,7 @@ export function settingsSnapshot(
     }
   }
   const repositories: Record<string, CatalogRepository> = {};
-  for (const { id, repository, network } of settings.repositories) {
+  for (const { id, repository, network, githubId } of settings.repositories) {
     try {
       const resolved = resolveSessionCatalog(
         { repositories: { [id]: repository } },
@@ -112,6 +112,7 @@ export function settingsSnapshot(
         repositories[id] = {
           ...resolved,
           ...(network === undefined ? {} : { network }),
+          ...(githubId === undefined ? {} : { githubId }),
         };
       }
     } catch (error) {
@@ -144,13 +145,14 @@ export function settingsView(
   credential: () => string,
 ): SettingsSnapshot {
   const repositories: Record<string, CatalogRepository> = {};
-  for (const { id, repository, network } of settings.repositories) {
+  for (const { id, repository, network, githubId } of settings.repositories) {
     const { auth, ...rest } = repository;
     const ref = credentialRefOf(auth);
     const value = credential();
     repositories[id] = {
       ...rest,
       ...(network === undefined ? {} : { network }),
+      ...(githubId === undefined ? {} : { githubId }),
       auth: {
         kind: "github_app",
         app_id: auth.app_id as number,

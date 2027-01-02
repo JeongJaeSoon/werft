@@ -8,6 +8,10 @@ export class RequestDeadline {
   private live = true;
   private expired = false;
   private readonly held = new Set<() => void>();
+  private readonly passed = new AbortController();
+
+  // Aborted once the deadline passes, for what the handler has sent outside.
+  readonly signal = this.passed.signal;
 
   // `at` is a performance.now() instant.
   constructor(readonly at: number) {}
@@ -40,6 +44,7 @@ export class RequestDeadline {
       evict();
     }
     this.held.clear();
+    this.passed.abort();
   }
 
   // The request answered in time: work that outlives the handler on purpose

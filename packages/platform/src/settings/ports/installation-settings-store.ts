@@ -31,6 +31,8 @@ export interface InstallationSettings {
     id: string;
     repository: CatalogRepositoryConfig;
     network?: ConnectionNetwork | undefined;
+    /** GitHub's own number of it; absent until GitHub was asked. */
+    githubId?: number | undefined;
   }>;
   /**
    * Stored values by their reference (`connection:<id>`, …): only when the

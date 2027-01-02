@@ -161,7 +161,8 @@ function memoryStore() {
             updatedAt: at,
             updatedBy: { userId: by, displayName: "owner" },
           },
-          webhookSecretSet: false,
+          webhookSecretAt: null,
+          shared: false,
         },
       };
       if (before === null) held.push(row);
@@ -224,7 +225,7 @@ function memoryStore() {
           each.record.workspaceId === workspaceId,
       );
       if (!row) return { outcome: "not_found" };
-      row.record = { ...row.record, webhookSecretSet: true };
+      row.record = { ...row.record, webhookSecretAt: new Date() };
       receipts.push({ operation: "set_github_app", app_id: row.record.appId });
       return { outcome: "stored", receiptId: audit.receiptId };
     },
@@ -316,7 +317,18 @@ const responses: string[] = [];
 const memory = memoryStore();
 let changes = 0;
 
-function appWith(options: { enabled?: boolean; apiBase?: string } = {}) {
+function appWith(
+  options: {
+    enabled?: boolean;
+    apiBase?: string;
+    hook?: Required<
+      Pick<
+        Parameters<typeof createGitHubAppService>[0],
+        "webhookUrl" | "setHook"
+      >
+    >;
+  } = {},
+) {
   const app = createApiApp({
     identity,
     keyStore,
@@ -329,6 +341,7 @@ function appWith(options: { enabled?: boolean; apiBase?: string } = {}) {
           store: options.enabled === false ? null : memory.store,
           directory: createGitHubAppDirectory({ retryAfterBaseMs: 1 }),
           apiBase: options.apiBase ?? github.origin,
+          ...options.hook,
           repositories: () => [
             { id: "app", url: "https://github.com/acme/app.git" },
             { id: "absent", url: "https://github.com/acme/absent.git" },
@@ -948,7 +961,7 @@ describe("the GitHub App API by role", () => {
       putGitHubAppWebhookSecretResponseSchema.parse(stored.json).secret_set,
     ).toBe(true);
     expect(responses.at(-1)).not.toContain(secret);
-    expect(memory.held()?.record.webhookSecretSet).toBe(true);
+    expect(memory.held()?.record.webhookSecretAt).toBeInstanceOf(Date);
 
     for (const refused of ["short", "has a space in it, twenty plus"]) {
       expect(
@@ -979,6 +992,49 @@ describe("the GitHub App API by role", () => {
         })
       ).status,
     ).toBe(404);
+    memory.clear();
+  });
+
+  test("a manager has a webhook secret made and set on GitHub; it is never answered back", async () => {
+    memory.clear();
+    const owner = cookieFor("owner");
+    const path = "github-apps/author/webhook-secret";
+    const made: string[] = [];
+    let outcome: "updated" | "github_rejected" = "updated";
+    const hooked = appWith({
+      hook: {
+        webhookUrl: async () => "https://hooks.example.test/v1/github/webhook",
+        setHook: async (_app, _url, value) => {
+          made.push(value);
+          return outcome;
+        },
+      },
+    });
+    expect((await hooked("POST", { cookie: owner, path })).status).toBe(404);
+    await call("PUT", {
+      cookie: owner,
+      path: "github-apps/author",
+      body: author,
+    });
+    const set = await hooked("POST", { cookie: owner, path });
+    expect([set.status, Object.keys(set.json)]).toEqual([
+      200,
+      ["secret_set", "receipt_id"],
+    ]);
+    expect(made).toHaveLength(1);
+    expect(responses.join("\n").includes(made[0] ?? "")).toBe(false);
+    expect(JSON.stringify(logs).includes(made[0] ?? "")).toBe(false);
+    outcome = "github_rejected";
+    expect((await hooked("POST", { cookie: owner, path })).status).toBe(400);
+    // No address is saved on this server.
+    const unset = await call("POST", { cookie: owner, path });
+    expect([unset.status, code(unset.json).details]).toEqual([
+      409,
+      { reason_code: "webhook_url_unset" },
+    ]);
+    expect(
+      (await hooked("POST", { cookie: cookieFor("member"), path })).status,
+    ).toBe(403);
     memory.clear();
   });
 

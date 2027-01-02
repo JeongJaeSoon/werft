@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  CreateApiConnectionRequest,
-  EgressEntryMethod,
-  UpdateApiConnectionRequest,
+import {
+  type CreateApiConnectionRequest,
+  type EgressEntryMethod,
+  PACKAGE_FILE_HOSTS,
+  type UpdateApiConnectionRequest,
 } from "@werft-ai/contracts";
 import type * as schema from "@werft-ai/db";
 import {
@@ -20,7 +21,11 @@ import {
 } from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
-import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import {
+  fixtureTeam,
+  joinFixtureTeam,
+} from "@werft-ai/db/testing/fixture-team";
 import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import {
@@ -56,6 +61,7 @@ import { routeEgressReports } from "./egress-forward.ts";
 const SERVICE = "api.service.invalid";
 /** Where `allow`, `save` and `send` go; a test may set another. */
 let HOST = SERVICE;
+let PORT = 443;
 const CLIENT = "10.0.3.2";
 const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
 const listenerToken = randomBytes(24).toString("hex");
@@ -64,11 +70,15 @@ const workerToken = randomBytes(24).toString("hex");
 let client: PGlite;
 let db: schema.Database;
 let world: Awaited<ReturnType<typeof running>>;
+/** What the session's channels let it use; a test may set another. */
+let tools = openTools;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   HOST = SERVICE;
+  PORT = 443;
+  tools = openTools;
   world = await running();
 });
 
@@ -130,7 +140,7 @@ async function save(
   const value = `not-a-real-key-${randomUUID()}`;
   const { id } = await service().create(by, agentId, {
     name,
-    hosts: [{ host, port: 443 }],
+    hosts: [{ host, port: PORT }],
     fields: [{ field_no: 1, env_name: name, placement: "bearer", value }],
     ...more,
   });
@@ -187,7 +197,7 @@ async function send(
     {
       db,
       logger: recordingLogger().logger,
-      tools: openTools,
+      tools,
       github: {},
       secretKey,
       token: listenerToken,
@@ -204,7 +214,7 @@ async function send(
         body: JSON.stringify({
           token: workerToken,
           host: HOST,
-          port: 443,
+          port: PORT,
           client: CLIENT,
           ...body,
         }),
@@ -433,4 +443,170 @@ test("[보안] at a model's endpoint a key goes with what the entry naming it al
   });
   expect(await send(key, "GET")).toBe("sent");
   expect(await send(key, "POST")).toBe("method");
+});
+
+describe("[보안] the host a registry's downloads come from", () => {
+  const NPM = "npm.pkg.github.com";
+  const NPM_FILES = PACKAGE_FILE_HOSTS[NPM] ?? "";
+  const GEMS = "rubygems.pkg.github.com";
+  const GEM_FILES = PACKAGE_FILE_HOSTS[GEMS] ?? "";
+  const npm = (by = world.admin, agentId: string | null = null, name = "NPM") =>
+    save(by, agentId, {}, { name, host: NPM });
+  /** A request to the host that carries a stand-in, or none. */
+  const at = (host: string, method = "GET", key: Saved | null = null) => {
+    HOST = host;
+    return send(key, method);
+  };
+  // No request is asked about there, so no value is ever put in one.
+  const OPEN = "without asking";
+
+  test.each([
+    [NPM, NPM_FILES, GEM_FILES],
+    [GEMS, GEM_FILES, NPM_FILES],
+  ])(
+    "%s: a secret opens it to GET and HEAD alone, with no value, and opens no other registry's",
+    async (host, files, others) => {
+      expect(await at(files)).toBe("not_listed");
+      const key = await save(world.admin, null, { methods: ALL }, { host });
+      expect(await at(files)).toBe(OPEN);
+      expect(await at(files, "HEAD")).toBe(OPEN);
+      expect(await at(files, "GET", key)).toBe(OPEN);
+      for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+        expect([method, await at(files, method)]).toEqual([
+          method,
+          "rules: method",
+        ]);
+      expect(await at(others)).toBe("not_listed");
+      expect(await at(host, "GET", key)).toBe("sent");
+      const [line] = await db
+        .select({ allowedBy: tables.egressAccesses.allowedBy })
+        .from(tables.egressAccesses)
+        .where(eq(tables.egressAccesses.host, files));
+      expect(line).toEqual({ allowedBy: host });
+    },
+  );
+
+  test("a session that runs is shut out of it once the secret is deleted, and not before the last one for the registry", async () => {
+    const one = await npm();
+    const two = await npm(world.admin, world.agentId, "NPM_OF_AGENT");
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    await service().remove(world.admin, null, one.id);
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    await service().remove(world.admin, world.agentId, two.id);
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
+  test("a session that runs is shut out of it once its agent uses another secret in the secret's place", async () => {
+    await npm();
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    await save(world.agentAdmin, world.agentId, {}, { name: "NPM" });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
+  test("an agent manager's secret opens it only where it replaces an owner's", async () => {
+    await npm(world.agentAdmin, world.agentId);
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await npm();
+    expect(await at(NPM_FILES)).toBe(OPEN);
+  });
+
+  test("a saved secret no session is given, or that is put nowhere Werft fills in now, does not open it", async () => {
+    const fields = tables.apiConnectionFields;
+    const { id } = await npm();
+    for (const unusable of [
+      { envName: "EDITOR" },
+      { placement: "query", paramName: "key" },
+    ] as const) {
+      const [saved] = await db
+        .select()
+        .from(fields)
+        .where(eq(fields.connectionId, id));
+      expect(await at(NPM_FILES)).toBe(OPEN);
+      const put = (row: Partial<typeof fields.$inferInsert>) =>
+        db.update(fields).set(row).where(eq(fields.connectionId, id));
+      await put(unusable);
+      expect(await at(NPM_FILES)).toBe("not_listed");
+      await put(saved ?? {});
+    }
+  });
+
+  test("a secret for another port of the registry opens it at no port", async () => {
+    PORT = 8443;
+    await npm();
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    PORT = 443;
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
+  test("a secret that goes with writes alone does not open it, nor does one in its place", async () => {
+    await save(world.admin, null, { methods: ["PUT"] }, { host: NPM });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await save(world.agentAdmin, world.agentId, {}, { host: NPM });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await npm(world.admin, null, "NPM_READ");
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    const { agentAdmin, agentId } = world;
+    const writes = { name: "NPM_READ", host: NPM };
+    await save(agentAdmin, agentId, { methods: ["PUT"] }, writes);
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
+  test("another agent's secret opens nothing", async () => {
+    const other = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      managingTeamId: await fixtureTeam(db, world.workspaceId),
+      slug: "other",
+      name: "other",
+    });
+    await npm(world.admin, other);
+    expect(await at(NPM_FILES)).toBe("not_listed");
+  });
+
+  test("what an owner allowed there stays once the secret is deleted", async () => {
+    HOST = NPM_FILES;
+    const posts = await allow(["POST"], ["^/v1/"]);
+    const key = await npm();
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    expect(await at(NPM_FILES, "POST")).toBe(OPEN);
+    expect(await at(NPM_FILES, "PUT")).toBe("rules: method");
+    await service().remove(world.admin, null, key.id);
+    expect(await at(NPM_FILES)).toBe("rules: method");
+    expect(await at(NPM_FILES, "POST")).toBe(OPEN);
+    await close(posts);
+
+    await allow();
+    const again = await npm();
+    expect(await at(NPM_FILES, "PUT")).toBe(OPEN);
+    await service().remove(world.admin, null, again.id);
+    expect(await at(NPM_FILES, "PUT")).toBe(OPEN);
+  });
+
+  test("a block of it, or of the registry, holds", async () => {
+    await npm();
+    for (const host of [NPM_FILES, NPM]) {
+      const row = await fixtureEgressEntry(db, {
+        workspaceId: world.workspaceId,
+        host,
+        kind: "block",
+      });
+      expect([host, await at(NPM_FILES)]).toEqual([host, "not_listed"]);
+      await close(row);
+      expect(await at(NPM_FILES)).toBe(OPEN);
+    }
+  });
+
+  test("a session whose channel keeps the secret from it does not reach it", async () => {
+    const shared = async () => ({ refused: null, shared: true }) as const;
+    const mine = await npm(world.admin, world.agentId);
+    tools = shared;
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    await npm(world.admin, null, "NPM_OF_ALL");
+    expect(await at(NPM_FILES)).toBe(OPEN);
+    tools = async () => ({ refused: "shared_tools_channel_off" });
+    expect(await at(NPM_FILES)).toBe("not_listed");
+    tools = openTools;
+    await service().remove(world.admin, world.agentId, mine.id);
+    expect(await at(NPM_FILES)).toBe(OPEN);
+  });
 });

@@ -3,6 +3,7 @@ export * from "../agents/agent-budget-alerts.ts";
 export * from "../agents/agent-builtin-tools.ts";
 export * from "../agents/agent-channel-search.ts";
 export * from "../agents/agent-emergency-stop.ts";
+export * from "../agents/agent-history-service.ts";
 export * from "../agents/agent-name.ts";
 export * from "../agents/agent-public-web-read.ts";
 export * from "../agents/agent-service.ts";

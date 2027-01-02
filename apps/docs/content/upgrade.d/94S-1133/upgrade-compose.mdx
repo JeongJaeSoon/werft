@@ -1,0 +1,24 @@
+#### GitHub Packages 토큰을 비밀 값으로 옮긴 릴리스
+
+GitHub Packages의 토큰과 허용 목록을 넣던 전용 기능이 없어졌다. 이제 토큰은 다른 키처럼 [비밀 값](/agents/secrets#github-packages)으로 등록한다. **올리면 저장한 토큰이 삭제되고 옮겨지지 않는다.** 다시 등록할 때까지 사설 npm 패키지와 gem을 받지 못한다.
+
+**올리기 전에** 해당하는 설치인지 본다. 0이면 할 일이 없다.
+
+```sql
+SELECT count(*) FROM secret_values WHERE purpose = 'github_packages_token';
+```
+
+**올린 뒤에** 아래를 차례로 한다.
+
+1. **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**의 "패키지 파일 추가 주소"에서 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 뺀다. 이제 쓰지 않는다.
+2. [GitHub Packages 쓰기](/agents/secrets#github-packages)를 따라 토큰을 비밀 값으로 등록한다. 파일을 내려받는 두 주소는 그때 함께 열리므로 허용 주소에 넣지 않는다. npm과 RubyGems를 모두 쓰면 토큰을 한 번씩 등록한다.
+3. 전에는 저장소의 `.npmrc`에서 `@<owner>:registry` 줄을 지우라고 안내했다. 같은 글에 나온 `.npmrc`, `.yarnrc.yml`, `Gemfile`의 줄을 저장소에 다시 넣는다.
+
+달라지는 것이 더 있다.
+
+- 패키지마다 허용하던 목록이 없다. 토큰이 읽을 수 있는 패키지는 모두 받는다. 좁히려면 읽을 패키지만 볼 수 있는 계정의 토큰을 쓴다.
+- Werft가 토큰의 권한과 만료일을 확인하지 않는다. GitHub에서 `read:packages`만 주었는지 직접 본다.
+- `GITHUB_PACKAGES_API_URL`, `GITHUB_PACKAGES_NPM_URL`, `GITHUB_PACKAGES_RUBYGEMS_URL`은 더 읽지 않는다. 적혀 있어도 그대로 올라가니 지운다. GitHub Enterprise Server를 쓰면 비밀 값의 주소에 그 서버의 패키지 주소를 적는다. `https`만 된다.
+- `/v1/workspaces/{id}/github-packages`와 그 아래의 `token`, `allowlist` API가 없어졌다.
+
+**`vPREVIOUS`로 되돌리면** 허용 목록은 남아 있고 토큰은 없다. 토큰을 다시 넣어야 전처럼 받는다. 되돌린 동안 넣은 토큰은 다시 올릴 때 삭제되지 않으니, 올리기 전에 그 화면에서 직접 삭제한다.

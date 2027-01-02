@@ -16,6 +16,7 @@ import {
   canonicalJsonOfJson,
   INT4_MAX,
   namedPeopleSchema,
+  opaqueCursorSchema,
   PAGE_LIMIT_MAX,
   pageSchema,
   paginationQuerySchema,
@@ -36,7 +37,6 @@ import {
   withToolPolicy,
 } from "./card.ts";
 import { agentCharacterSchema } from "./character.ts";
-import { agentGitHubInputSchema } from "./github-policy.ts";
 import {
   dockerPolicySchema,
   securityLevelSchema,
@@ -313,6 +313,29 @@ export type RepositoryConfigStatus = z.infer<
 /** What the caller may do to the thing answered, judged as the act itself is. */
 export const heldActionsSchema = z.array(authorizationActionSchema);
 
+const olderCursorSchema = (route: string) =>
+  opaqueCursorSchema
+    .nullable()
+    .optional()
+    .meta({
+      description: `Where ${route} goes on with the older ones; null when there are none. Absent from a server older than the field, which answers them all.`,
+    });
+
+/** GET /v1/agents/{id}/versions: newest first. */
+export const listAgentVersionsResponseSchema = pageSchema(agentVersionSchema);
+
+/** GET /v1/agents/{id}/settings-history: newest first. */
+export const listAgentSettingsHistoryResponseSchema = pageSchema(
+  agentReleaseSchema,
+).extend({
+  /** The card versions `items` are on. */
+  versions: z.array(agentVersionSchema),
+  /** Those of the page this build cannot read, left out of `items`. */
+  unreadable_settings: z.array(unreadableReleaseSchema),
+  /** Those who made `items`. */
+  people: namedPeopleSchema,
+});
+
 export const agentDetailSchema = z
   .object({
     agent: agentSchema,
@@ -336,12 +359,21 @@ export const agentDetailSchema = z
      * server older than the field.
      */
     standard_runtime_available: z.boolean().optional(),
-    versions: z.array(agentVersionSchema),
     /**
-     * Every settings saved for the agent, newest first: the rows this build
-     * reads, with the rest in `unreadable_settings`.
+     * Oldest first: the newest page of card versions, with those the active
+     * settings and the draft are on when they are older.
+     */
+    versions: z.array(agentVersionSchema),
+    versions_next_cursor: olderCursorSchema("GET /v1/agents/{id}/versions"),
+    /**
+     * Oldest first: the newest page of the settings saved for the agent, with
+     * the active ones when they are older. The rows this build reads; the rest
+     * are in `unreadable_settings`.
      */
     settings_history: z.array(agentReleaseSchema),
+    settings_history_next_cursor: olderCursorSchema(
+      "GET /v1/agents/{id}/settings-history",
+    ),
     /** Null also while the active settings are among `unreadable_settings`. */
     active_settings: agentReleaseSchema.nullable(),
     unreadable_settings: z.array(unreadableReleaseSchema),
@@ -769,9 +801,6 @@ export const createAgentReleaseRequestSchema = z
   .object({
     version_id: agentVersionIdSchema,
     connection_id: z.string().min(1).max(128),
-    repository_id: z.string().min(1).max(128).optional(),
-    /** Absent: the active settings', unless these have no repository. */
-    github: agentGitHubInputSchema.optional(),
   })
   .strict();
 /** `created: false` when the same content was saved before. */
@@ -830,6 +859,12 @@ export {
 export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;
+export type ListAgentVersionsResponse = z.infer<
+  typeof listAgentVersionsResponseSchema
+>;
+export type ListAgentSettingsHistoryResponse = z.infer<
+  typeof listAgentSettingsHistoryResponseSchema
+>;
 export type BehaviorValues = z.infer<typeof behaviorValuesSchema>;
 export type SettingsSave = z.infer<typeof settingsSaveSchema>;
 export type SaveAgentResponse = z.infer<typeof saveAgentResponseSchema>;

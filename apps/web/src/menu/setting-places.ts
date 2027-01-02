@@ -118,6 +118,7 @@ const PLACES = {
           "pending_request_ttl_sec",
           "session_cost_limit_usd",
           "session_token_limit",
+          "session_title_by_model",
         ]),
         section("keep", "limits.section.keep", [
           "session_cleanup_after_days",
@@ -227,8 +228,6 @@ export const OFF_SCREEN: Readonly<
   daily_cost_limit_usd: "unused",
   idle_pause_minutes: "unused",
   github_repository_ceiling: "operator",
-  github_packages_allowlist: "operator",
-  github_packages_token: "operator",
   pending_request_park_after_sec: "operator",
   parked_request_ttl_sec: "operator",
   slack_events_global_per_minute: "operator",

@@ -6,7 +6,15 @@ import { OutsideError } from "@werft-ai/runtime-core";
 // Repositories authenticate through a GitHub App installation.
 
 /** A repository on its forge: the `<owner>/<name>` of the catalog URL. */
-export type RepoRef = { owner: string; name: string };
+export type RepoRef = {
+  owner: string;
+  name: string;
+  /**
+   * GitHub's own number of it, where the catalog holds one: a name can pass
+   * to another repository, and a credential is for this one only.
+   */
+  githubId?: number;
+};
 
 /** A Basic login for git over HTTP, scoped to one repository and access. */
 export type GitCredential = {
@@ -92,6 +100,28 @@ export class ForgeCredentialError extends OutsideError {
   }
 }
 
+/** GitHub holds another repository under the name than the one registered. */
+export class RepositoryReplacedError extends ForgeCredentialError {
+  constructor(
+    /** `repoKeyOf` of each. */
+    readonly repositories: readonly string[],
+    receiptId: string | null = null,
+    /** Registered with a GitHub App of its own, which no agent's settings replace. */
+    readonly ownApp = false,
+  ) {
+    super(
+      `${repositories.join(", ")} on GitHub is not the repository that was registered: it was deleted, renamed or moved, and the name now belongs to another one. ${
+        ownApp
+          ? "It is registered with a GitHub App of its own: to use the new one, a workspace owner registers it again as a new entry with a settings file, and a person who manages the agent turns that one on in the agent's GitHub settings"
+          : "A person who manages the agent opens the agent's GitHub settings, which say what has the name now, to use that one or to take the name this one has now"
+      }`,
+      receiptId,
+      false,
+      true,
+    );
+  }
+}
+
 /** Whether a failed write's status leaves open that the forge did it: none
  * came, it was only accepted, or the forge failed after it took it. */
 export const unansweredStatus = (status: number | null | undefined): boolean =>
@@ -128,4 +158,15 @@ export function repoRefOf(url: string): RepoRef | null {
     return null;
   }
   return { owner: match[1], name: match[2] };
+}
+
+/** `repoRefOf` a catalog repository, with GitHub's number of it. */
+export function catalogRepoRef(entry: {
+  url: string;
+  githubId?: number | undefined;
+}): RepoRef | null {
+  const repo = repoRefOf(entry.url);
+  return repo === null || entry.githubId === undefined
+    ? repo
+    : { ...repo, githubId: entry.githubId };
 }

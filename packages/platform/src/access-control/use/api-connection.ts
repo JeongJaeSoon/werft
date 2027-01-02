@@ -43,23 +43,19 @@ export type ApiConnectionKeyOf = {
 
 export type ApiConnectionKey = { version: number; values: Map<number, string> };
 
-/**
- * The one way from a session's own request to a key: says whether the request
- * may carry one now, and opens that one alone. Nothing is kept between
- * requests.
- */
-export function createApiConnections<Caller extends KeyCaller>(deps: {
+type KeyPlaces<Caller> = {
   tools: SessionToolsGate;
   /** Null when the attempt no longer holds its session or has no agent. */
   caller(tokenHash: Uint8Array): Promise<Caller | null>;
-  /** One level's key; null when that level has none. */
-  keyFor(of: ApiConnectionKeyOf): Promise<ApiConnectionKey | null>;
-}) {
-  /**
-   * Whether a request may carry a key: not where a guest takes part, or where
-   * the session's channel keeps it from connected tools.
-   */
-  const takesKey = async (
+};
+
+/**
+ * Whether a request may carry a key: not where a guest takes part, or where
+ * the session's channel keeps it from connected tools.
+ */
+const keyPlaces =
+  <Caller extends KeyCaller>(deps: KeyPlaces<Caller>) =>
+  async (
     tokenHash: Uint8Array,
     { sessionId }: Caller,
     level: ApiConnectionKeyLevel,
@@ -78,6 +74,37 @@ export function createApiConnections<Caller extends KeyCaller>(deps: {
       attemptRequesterRefusal(now, { connecting: false }) === null
     );
   };
+
+/** Whether a request of the token's session may carry a key of any of the levels. */
+export function createSecretPlaces<Caller extends KeyCaller>(
+  deps: KeyPlaces<Caller>,
+) {
+  const takesKey = keyPlaces(deps);
+  return async (
+    tokenHash: Uint8Array,
+    levels: readonly ApiConnectionKeyLevel[],
+  ): Promise<boolean> => {
+    const caller = await deps.caller(tokenHash);
+    if (caller === null || caller.readOnly) return false;
+    for (const level of levels) {
+      if (await takesKey(tokenHash, caller, level)) return true;
+    }
+    return false;
+  };
+}
+
+/**
+ * The one way from a session's own request to a key: says whether the request
+ * may carry one now, and opens that one alone. Nothing is kept between
+ * requests.
+ */
+export function createApiConnections<Caller extends KeyCaller>(
+  deps: KeyPlaces<Caller> & {
+    /** One level's key; null when that level has none. */
+    keyFor(of: ApiConnectionKeyOf): Promise<ApiConnectionKey | null>;
+  },
+) {
+  const takesKey = keyPlaces(deps);
 
   return {
     /** The key of the agent's or the workspace's connection, by its `level`. */

@@ -4,6 +4,7 @@ import {
   githubWorkflowRunSchema,
   listSessionGitHubRefusalsResponseSchema,
   listSessionOutcomesResponseSchema,
+  paginationQuerySchema,
   pullRequestReviewParamsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
@@ -17,7 +18,6 @@ import { defineApi, named } from "../define.ts";
 import {
   CONFLICTS,
   EXAMPLE_RECEIPT_ID,
-  EXAMPLE_SESSION_ID,
   STOPPED_WRITES_NOTE,
 } from "../shared.ts";
 
@@ -188,14 +188,16 @@ export const githubWorkApi = defineApi({
     summary:
       "What the session made: the pull requests it opened and the reviews it submitted",
     description:
-      "The session's outcomes, oldest first. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again after a later push of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.",
+      "The session's outcomes, oldest first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. Each pull request the platform's pull request opening recorded is one `github_pull_request` outcome, written in the same transaction as its `open_pull_request` receipt (`receipt_id`); opening it again after a later push of the session answers the same pull request and adds none. Each review the session submitted is one `github_review` outcome, written in the same transaction as its `review_pull_request` receipt: `url` is the review's, `external_id` the review id, `state` always `submitted`, and `metadata` the pull request `number`, the `event`, the `commit_id` reviewed and `opened_by_session_id` (null for a pull request the platform did not open); never the review's body. Only the server writes outcomes.\n\nA pull request's `state` is `open`, `merged` or `closed` as GitHub last answered, at `state_checked_at` (null until the first answer): GitHub tells the platform nothing, so the platform reads each pull request again on an interval (every 5 minutes in its first day, hourly to 30 days, then daily; a closed one daily for 30 days; a merged one never). A failed read keeps the state and sets `check_error` (`not_found`, `forge_failed`, `github_refused`). `metadata.adopted` is true when the platform answered a pull request it did not create, already open for the session's branch, and null when unknown. `metadata.title` is the pull request's title cut to 200 characters, as the platform sent it or GitHub last answered; null until the first read of one the platform did not create, and on a row written before titles were kept until its next read, so a pull request already merged then keeps null. `metadata.file_changes` counts the files the merge `added` (GitHub's `added` and `copied`), `modified` (`modified`, `renamed` and `changed`) and `removed`, read once when the platform first saw the merge; it is null before the merge, and for one merged before they were recorded or whose files GitHub could not list whole (over 3,000 files, or a failed read). It is absent from a server older than the field. A review is never read again. Reading changes nothing.",
     scope: "read",
     auth: "session",
+    query: paginationQuerySchema,
     success: {
       status: 200,
       schema: listSessionOutcomesResponseSchema,
-      description: "The outcomes, oldest first.",
+      description: "A page of the outcomes, oldest first.",
       example: {
+        next_cursor: null,
         items: [
           {
             id: "6c1f5b0e-2d7a-4e8b-9f3c-1a2b3c4d5e6f",
@@ -211,7 +213,7 @@ export const githubWorkApi = defineApi({
             check_error: null,
             metadata: {
               title: "Retry failed payment webhooks",
-              head: `agent/${EXAMPLE_SESSION_ID}`,
+              head: "retry-failed-webhooks",
               base: "main",
               adopted: false,
               merge_commit_sha: "9f2c1e0b7a6d5c4b3a2918f7e6d5c4b3a2918f7e",
@@ -246,7 +248,7 @@ export const githubWorkApi = defineApi({
         ],
       },
     },
-    errors: [401, 404, 503],
+    errors: [400, 401, 404, 503],
   },
   submitPullRequestReview: {
     method: "post",

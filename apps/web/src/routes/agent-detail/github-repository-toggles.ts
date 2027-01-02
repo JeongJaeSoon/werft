@@ -13,6 +13,8 @@ export type RepositoryTarget =
   | {
       readonly installation_id: number;
       readonly github_repository_id: number;
+      /** The catalog's repository that had the name: asked about first. */
+      readonly replaces?: string;
     };
 
 const REFUSALS: Partial<Record<string, MessageKey>> = {

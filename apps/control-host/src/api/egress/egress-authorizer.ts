@@ -236,8 +236,7 @@ const authorizeRequestSchema = z.union([
       token: tokenSchema,
       purpose: z.literal("packages"),
       registry: z.enum(PACKAGE_REGISTRY_NAMES),
-      // Path and query below the registry; a GitHub Packages registry is
-      // judged on it, and a proxy from before them sends none.
+      // Path and query below the registry; nothing is judged on it.
       path: z.string().startsWith("/").max(4096).optional(),
       regrant: z.literal(true).optional(),
     })
@@ -288,8 +287,9 @@ const authorizeRequestSchema = z.union([
 
 /**
  * The egress proxy's credential listener, where the API sends a session's
- * title call so the proxy meters it like the engine's own. Unset, every
- * session keeps the title cut from its first message.
+ * title call so the proxy meters it like the engine's own. Unset, no
+ * achievement is judged, and no model names a session until an owner turns
+ * that on.
  */
 export function sessionTitleEgressUrlFromEnv(
   env: Record<string, string | undefined>,
@@ -301,6 +301,26 @@ export function sessionTitleEgressUrlFromEnv(
     throw new Error(`SESSION_TITLE_EGRESS_URL ${value} is not an http(s) URL`);
   }
   return url.href;
+}
+
+/**
+ * What applies while no owner saved whether a model names sessions: an
+ * installation that left the address out had none, and still has none.
+ */
+export const sessionTitleDefaults = (
+  env: Record<string, string | undefined>,
+) => ({ session_title_by_model: sessionTitleEgressUrlFromEnv(env) !== null });
+
+/**
+ * Where a title call goes once an owner turned it on. Both name the same
+ * listener, and the chart sets only where the proxies tell their addresses.
+ */
+export function sessionTitleUrl(
+  egressUrl: string | null,
+  proxyAddresses: { host: string; port: number } | null,
+): string | null {
+  if (egressUrl !== null || proxyAddresses === null) return egressUrl;
+  return `http://${proxyAddresses.host}:${proxyAddresses.port}/`;
 }
 
 export function createEgressAuthorizer(
@@ -545,7 +565,6 @@ export function createEgressAuthorizer(
             return deps.gateway
               .authorizePackagesEgress({
                 ...body,
-                exchangeId: exchangeIdOf(request),
                 toolFiles: proxyKeepsTo(request, TOOL_FILES),
                 registeredPublicDeny: proxyKeepsTo(
                   request,

@@ -20,7 +20,6 @@ import {
   type Database,
   egressSection,
   githubCeilingSection,
-  githubPackagesSection,
   installationConfigSection,
   mcpServersSection,
   memoryCeilingSection,
@@ -79,7 +78,6 @@ export const SETTING_SECTIONS: readonly SettingSection<Database>[] = [
   achievementJudgeSection,
   memoryCeilingSection,
   githubCeilingSection,
-  githubPackagesSection,
   credentialLifetimesSection,
   installationConfigSection,
 ];

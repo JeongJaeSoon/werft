@@ -502,13 +502,12 @@ export function registeredPrivate(grant: EgressGrant): boolean {
 
 /**
  * Whether the grant's upstream, if it is dialled under the public rules, is
- * held off the installation's own hosts its grant names: an API judged the name
- * before it granted, and the name may answer this proxy with another address.
+ * held off the installation's own hosts its grant, or a regrant since, names:
+ * an API judged the name before it granted, and the name may answer this proxy
+ * with another address.
  */
 export function registeredPublicDeny(grant: EgressGrant): boolean {
-  return (
-    grant.allow !== "private" && grant.deny !== undefined && !grant.builtin
-  );
+  return grant.allow !== "private" && !grant.builtin;
 }
 
 /**

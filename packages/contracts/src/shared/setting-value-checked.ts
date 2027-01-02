@@ -74,6 +74,7 @@ export const CHECKED_VALUES = {
   session_token_limit: number("tokens", 1, Number.MAX_SAFE_INTEGER, {
     zero: true,
   }),
+  session_title_by_model: flag(),
   workspace_enforce: choice("warn", "fail", "off"),
   // Past this the engine clamps it anyway, and each retry backs off longer.
   provider_max_retries: number("times", 0, 10),

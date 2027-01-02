@@ -99,6 +99,7 @@ export {
   type ApiConnectionKeyOf,
   type ApiConnections,
   createApiConnections,
+  createSecretPlaces,
   type GitHubIdentityLender,
 } from "./use/api-connection.ts";
 export {

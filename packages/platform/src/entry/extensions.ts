@@ -46,6 +46,7 @@ export {
   checkBaseline,
   checkSkillVersion,
   type HostExtractor,
+  parsedHost,
   plainTextHostExtractor,
   plainTextHosts,
   UNREADABLE,

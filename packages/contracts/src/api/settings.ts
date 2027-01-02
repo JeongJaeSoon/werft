@@ -187,6 +187,16 @@ export const INSTALLATION_CONFIG = installationSettings({
     default: 0,
     applies: "now",
   },
+  /**
+   * Whether a model names a session after its first turn, one more call billed
+   * to the session; off, the title cut from the first message stays. Off by
+   * default on an API with no `SESSION_TITLE_EGRESS_URL`.
+   */
+  session_title_by_model: {
+    schema: settingSchema("session_title_by_model"),
+    default: true,
+    applies: "now",
+  },
   /** What a worker does when its workspace outgrows its quota. */
   workspace_enforce: {
     schema: settingSchema("workspace_enforce"),

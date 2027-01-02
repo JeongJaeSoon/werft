@@ -98,16 +98,6 @@ worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh
 
 単一サーバーの worker は `/tmp` でプログラムを実行できません。`go test` や `pip` のビルドは `TMPDIR` に従うので動きます。コマンドに `/tmp` を直接書いたときだけ止まります。
 
-<a id="사설-패키지-registry-허용" />
-
-### プライベートパッケージ registry の許可
-
-GitHub Packages のプライベートな npm か RubyGems を使うときだけ行います。
-
-1. **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の「パッケージファイルの追加アドレス」に、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を一行に一つずつ入れます。
-2. GitHub Enterprise Server なら `GITHUB_PACKAGES_*_URL` も決めます（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
-3. リポジトリの `.npmrc` に `@<owner>:registry` を `https://npm.pkg.github.com` に決めた行があれば削除します。`Gemfile` の `source` には owner を小文字で書きます。
-
 <a id="확인" />
 
 ## 確認

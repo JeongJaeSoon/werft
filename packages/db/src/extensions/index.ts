@@ -13,9 +13,9 @@ export {
 export { installDefaultsForNewAgent } from "./bundles/default-installs.ts";
 export {
   createPostgresExtensionBundleStore,
-  pinnedPluginSourcesOf,
   repositorySkills,
 } from "./bundles/extension-bundles.ts";
+export { pinnedPluginSourcesOf } from "./bundles/pinned-plugins.ts";
 export {
   type AccountNeedOf,
   accountAskCarriedOut,

@@ -17,6 +17,7 @@ import {
   agentCardSchema,
   agentDetailSchema,
   agentGitHubSchema,
+  agentGitHubSettingsInputSchema,
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
@@ -753,7 +754,24 @@ describe("agent, version and release", () => {
     expect(request({ note: null })).toBe(false);
   });
 
-  test("a sent pin may not allow a workflow on an agent/ branch or twice; a stored one still reads", () => {
+  test("a release request carrying a repository or GitHub settings is refused", () => {
+    const request = {
+      version_id: VERSION_ID,
+      connection_id: "fake-messages",
+    };
+    for (const extra of [
+      { repository_id: "sample-app" },
+      { repository_id: null },
+      { github: { repositories: [] } },
+    ]) {
+      expect(
+        createAgentReleaseRequestSchema.safeParse({ ...request, ...extra })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  test("saved settings may not allow a workflow on an agent/ branch or twice; a stored pin still reads", () => {
     const github = (actions_allow: unknown[]) => ({
       repositories: ["sample-app"],
       features: {
@@ -765,19 +783,14 @@ describe("agent, version and release", () => {
       actions_allow,
     });
     const request = (actions_allow: unknown[]) =>
-      createAgentReleaseRequestSchema.safeParse({
-        version_id: VERSION_ID,
-        connection_id: "fake-messages",
-        github: github(actions_allow),
-      }).success;
+      agentGitHubSettingsInputSchema.safeParse(github(actions_allow)).success;
     expect(request([{ workflow: "ci.yml", ref: "release/*" }])).toBe(true);
     // The retired approval switch is no longer a field a client sends.
     for (const push_approval of [true, false]) {
       expect(
-        createAgentReleaseRequestSchema.safeParse({
-          version_id: VERSION_ID,
-          connection_id: "fake-messages",
-          github: { ...github([]), push_approval },
+        agentGitHubSettingsInputSchema.safeParse({
+          ...github([]),
+          push_approval,
         }).success,
       ).toBe(false);
     }

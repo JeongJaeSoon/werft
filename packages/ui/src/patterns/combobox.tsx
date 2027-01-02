@@ -74,6 +74,20 @@ export interface ComboboxProps {
   readonly onLoadMore?: (() => void) | undefined;
   readonly loadMoreLabel?: ReactNode;
   readonly emptyMessage: ReactNode;
+  /**
+   * The text typed is the value and the options only suggest: the list shows
+   * nothing where none fits, Enter with none picked is the form's, and Escape
+   * never empties the input. Give `inputValue`.
+   */
+  readonly freeText?: boolean | undefined;
+  /**
+   * What is kept of a text that was pasted or dropped in, or that is left in
+   * the input, such as the host of a whole address.
+   */
+  readonly keep?: ((text: string) => string) | undefined;
+  readonly name?: string | undefined;
+  readonly inputMode?: "text" | "url" | "email" | undefined;
+  readonly "aria-required"?: boolean | undefined;
   /** Read out in a polite status region when the open list's size changes. */
   readonly resultCountMessage?: ((count: number) => string) | undefined;
   readonly "aria-label"?: string | undefined;
@@ -127,6 +141,11 @@ export function Combobox({
   onLoadMore,
   loadMoreLabel,
   emptyMessage,
+  freeText = false,
+  keep = (text) => text,
+  name,
+  inputMode,
+  "aria-required": ariaRequired,
   resultCountMessage,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
@@ -214,7 +233,7 @@ export function Combobox({
       : activeIndex >= 0
         ? optionId(activeIndex)
         : undefined;
-  const isOpen = open && !disabled;
+  const isOpen = open && !disabled && !(freeText && visible.length === 0);
 
   useEffect(() => {
     if (!isOpen || !activeId) return;
@@ -261,8 +280,19 @@ export function Combobox({
   }
 
   function onChange(event: ChangeEvent<HTMLInputElement>) {
-    type(event.target.value);
+    const { inputType = "" } = event.nativeEvent as InputEvent;
+    const byKey = /^(?:insertText|insertCompositionText|delete)/.test(
+      inputType,
+    );
+    const text = event.target.value;
+    type(byKey ? text : keep(text));
     setOpen(true);
+  }
+
+  function leave() {
+    close();
+    const kept = keep(inputValue);
+    if (kept !== inputValue) changeInput(kept);
   }
 
   function move(to: ActiveKey) {
@@ -292,7 +322,7 @@ export function Combobox({
         move((event.key === "Home" ? keys[0] : keys.at(-1)) ?? null);
         return;
       case "Enter": {
-        if (!isOpen) return;
+        if (!isOpen || (freeText && activeKey === null)) return;
         event.preventDefault();
         if (activeKey === LOAD_MORE) onLoadMore?.();
         else {
@@ -305,7 +335,7 @@ export function Combobox({
         if (isOpen) {
           event.preventDefault();
           close();
-        } else if (inputValue) {
+        } else if (inputValue && !freeText) {
           event.preventDefault();
           type("");
         }
@@ -337,14 +367,20 @@ export function Combobox({
           data-slot="combobox"
           className={cn("relative w-full", className)}
         >
-          <Search
-            aria-hidden="true"
-            strokeWidth={1.5}
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle-foreground"
-          />
+          {freeText ? null : (
+            <Search
+              aria-hidden="true"
+              strokeWidth={1.5}
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-subtle-foreground"
+            />
+          )}
           <Input
             ref={inputRef}
             id={id}
+            name={name}
+            inputMode={inputMode}
+            aria-required={ariaRequired}
+            spellCheck={freeText ? false : undefined}
             type="text"
             role="combobox"
             autoComplete="off"
@@ -361,8 +397,8 @@ export function Combobox({
             onChange={onChange}
             onKeyDown={onKeyDown}
             onClick={() => setOpen(true)}
-            onBlur={close}
-            className="pl-8"
+            onBlur={leave}
+            className={freeText ? undefined : "pl-8"}
           />
           {/* biome-ignore lint/a11y/useSemanticElements: <output> is not announced as a live region by every screen reader. */}
           <div role="status" className="sr-only">
@@ -411,6 +447,7 @@ export function Combobox({
                 data-active={option.value === activeKey || undefined}
                 className={cn(
                   ROW,
+                  freeText && "max-lg:min-h-11",
                   option.description !== undefined && "py-1.5",
                   // MenuItem's inset outline: the input keeps the focus, so
                   // the option it points at shows the keyboard's place.
@@ -440,11 +477,16 @@ export function Combobox({
                     {option.end}
                   </span>
                 )}
-                <Check
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  className={cn("size-4 shrink-0", !isSelected && "invisible")}
-                />
+                {freeText ? null : (
+                  <Check
+                    aria-hidden="true"
+                    strokeWidth={1.5}
+                    className={cn(
+                      "size-4 shrink-0",
+                      !isSelected && "invisible",
+                    )}
+                  />
+                )}
               </div>
             );
           })}

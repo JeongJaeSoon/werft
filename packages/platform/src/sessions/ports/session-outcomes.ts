@@ -1,5 +1,6 @@
 import type {
   GitHubPullRequestOutcomeState,
+  PaginationQuery,
   SessionGitHubRefusal,
   SessionOutcome,
   SessionOutcomeCheckError,
@@ -84,8 +85,12 @@ export interface SessionOutcomeStore {
     quotaKey: string,
     input: { limit: number | null; pausedUntil: Date | null },
   ): Promise<void>;
-  /** The session's outcomes, oldest first; null when the owner has no such session. */
-  list(ownerId: string, sessionId: string): Promise<SessionOutcome[] | null>;
+  /** A page of the session's outcomes, oldest first; null when the owner has no such session. */
+  list(
+    ownerId: string,
+    sessionId: string,
+    page: PaginationQuery,
+  ): Promise<{ items: SessionOutcome[]; next_cursor: string | null } | null>;
   /** The session's latest GitHub gate refusals, newest first; null as for list. */
   refusals(
     ownerId: string,

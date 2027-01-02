@@ -23,6 +23,8 @@ export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
  * retractions in it: past this the list is answered without them.
  */
 export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/** Asking the copy of Maven Central since when it has a version. */
+export const DEFAULT_MAVEN_COPY_TIMEOUT_MS = 10_000;
 /** How often a drain looks whether the last call ended. */
 export const DRAIN_LOOK_MS = 50;
 /**

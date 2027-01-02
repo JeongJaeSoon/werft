@@ -1422,6 +1422,7 @@ export function startCredentialProxy(
         const encoding = request.headers.get("content-encoding");
         const heldTo = (grant: EgressGrant) =>
           heldToTheGrant(grant, exchangeId, route, came, token, encoding);
+        watchGrant(authorized.grant); // before the wait for the whole body
         const held = await heldTo(authorized.grant);
         if (held instanceof Response) {
           release();
@@ -1456,7 +1457,6 @@ export function startCredentialProxy(
         // Authorized: from here the exchange deadline bounds it, not the
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);
-        watchGrant(authorized.grant);
         // A session's billed provider call (the engine's or its title) and a
         // judgment's call are opened in the ledger; count_tokens is not.
         const ledger = ledgered(authorized.grant, route)

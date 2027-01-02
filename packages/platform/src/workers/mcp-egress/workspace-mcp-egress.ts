@@ -380,14 +380,9 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         (state.network === null && at.protocol === "https:"));
     // Under the public rules the installation's own hosts go along, for a
     // proxy that reads them: its lookup of the name may answer otherwise
-    // than the judgment's. Asked beside the judgment, told before the
-    // credential is read.
-    const asked = publicHttps
-      ? publicDenyAsked(
-          request.registeredPublicDeny === true,
-          deps.privateUpstream,
-        )
-      : undefined;
+    // than the judgment's. Told before the credential is read.
+    const readsDeny = request.registeredPublicDeny === true;
+    let weighed: readonly string[] | undefined;
     if (state.network === "public" && deps.publicUpstream !== undefined) {
       // Registered public is no verdict for good: the name may since answer
       // with one of the installation's own addresses, which the proxy's
@@ -395,17 +390,23 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       // (a refresh would send to it) or a call recorded.
       const judged = await deps.publicUpstream.judge(url);
       if (judged === "address_not_allowed") return refuse(judged);
-      if (judged !== "public") {
+      if (typeof judged === "string") {
         return {
           kind: "unavailable",
           reasonCode: judged,
           message: PUBLIC_UPSTREAM_UNDECIDED[judged],
         };
       }
+      weighed = judged.deny;
     }
     let deny: readonly string[] | undefined;
     if (publicHttps) {
-      const fenced = await publicDenied({ url, headers: [] }, asked);
+      const fenced = await publicDenied(
+        { url, headers: [] },
+        readsDeny && weighed !== undefined
+          ? weighed
+          : publicDenyAsked(readsDeny, deps.privateUpstream),
+      );
       if (fenced === "installation_hosts_pending") {
         return {
           kind: "unavailable",

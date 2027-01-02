@@ -59,11 +59,17 @@ function route(
     days?: number;
     defaultBranch?: unknown[] | null;
     allowances?: PackageAllowance[];
+    /** What the authorizer does not grant. */
+    refused?: string;
   } = {},
 ) {
   const registry = startFakePackageRegistry(files);
+  const logged: Array<Record<string, unknown>> = [];
   const authorizer = startFakeEgressAuthorizer(({ body }) => {
     const asked = JSON.parse(body) as { registry: string };
+    if (asked.registry === options.refused) {
+      return new Response(null, { status: 403 });
+    }
     return Response.json({
       session_id: "sess",
       attempt_id: "att",
@@ -89,7 +95,7 @@ function route(
     authorizer: { url: authorizer.url, token: randomBytes(24).toString("hex") },
     hostname: "127.0.0.1",
     port: 0,
-    logger: createProxyLogger("error", () => {}),
+    logger: createProxyLogger("warn", (line) => logged.push(JSON.parse(line))),
     policy: {
       allow: [],
       allowPrivate: [{ host: "registry.test", port: registry.port }],
@@ -110,6 +116,7 @@ function route(
     origin,
     held,
     installed,
+    logged,
     branchAsked: () => branchAsked,
     seen: () => registry.requests.map(({ path }) => path),
     async get(path: string, headers: Record<string, string> = {}) {
@@ -589,18 +596,6 @@ describe("a version known to be malicious, with no wait set", () => {
     expect(text).not.toContain("1.1.0");
   });
 
-  test("a package of the same name on a private registry is not it", async () => {
-    const { get, held, installed } = route(
-      { "/github-npm/evil/-/evil-1.0.0.tgz": FILE },
-      { advisories: [malicious("npm", "evil", "*")] },
-    );
-    expect(await get("/github-npm/evil/-/evil-1.0.0.tgz")).toEqual({
-      status: 200,
-      text: "file",
-    });
-    expect([...held, ...installed]).toEqual([]);
-  });
-
   test("a listing the list names nothing of is relayed as the registry sent it", async () => {
     const { get } = route({
       "/npm/other": { body: "not even a document" },
@@ -920,27 +915,100 @@ describe("Maven Central", () => {
   const at = (version: string, file = "jar") =>
     `/maven/org/example/demo/${version}/demo-${version}.${file}`;
 
-  test("a file is judged by when it was stored, and refused when that is not told", async () => {
-    const { get, held } = route(
+  const COPY_HOST = "maven-central.storage-download.googleapis.com";
+  /** The pom as Google's copy has it, by when it came there. */
+  const copied = (version: string, when?: Date, status = 200) => ({
+    [at(version, "pom").replace("/maven/", "/maven-copy/")]: {
+      body: "",
+      status,
+      headers:
+        when === undefined
+          ? {}
+          : { "x-goog-generation": `${when.getTime() * 1000}` },
+    },
+  });
+
+  test("a version's wait is counted from the later of its file's date and the copy's", async () => {
+    const { get, held, seen, installed } = route(
       {
         [at("1.0")]: storedAt(MONTH),
-        [at("1.1")]: storedAt(TWO_DAYS),
-        [at("1.1", "pom")]: storedAt(TWO_DAYS),
-        [at("1.2")]: FILE,
+        [at("1.0", "pom")]: storedAt(MONTH),
+        ...copied("1.0", MONTH),
+        [at("1.1")]: storedAt(MONTH),
+        ...copied("1.1", TWO_DAYS),
+        [at("1.2")]: storedAt(TWO_DAYS),
+        ...copied("1.2", MONTH),
+        [at("1.3")]: FILE,
+        ...copied("1.3", MONTH),
       },
       { days: 7 },
     );
+    expect((await get(at("1.0", "pom"))).status).toBe(200);
     expect((await get(at("1.0"))).status).toBe(200);
-    expect(await get(at("1.1"))).toMatchObject({
+    // The copy is asked once for a version, not for each of its files.
+    expect(seen().filter((path) => path.startsWith("/maven-copy/"))).toEqual([
+      at("1.0", "pom").replace("/maven/", "/maven-copy/"),
+    ]);
+    for (const version of ["1.1", "1.2"]) {
+      expect(await get(at(version))).toMatchObject({
+        status: 403,
+        text: expect.stringContaining(
+          `org.example:demo ${version} out: it was published on ${TWO_DAYS?.toISOString().slice(0, 10)}`,
+        ),
+      });
+    }
+    expect((await get(at("1.3"))).status).toBe(200);
+    expect(held.map(({ version }) => version)).toEqual(["1.1", "1.2"]);
+    expect(installed.map(({ version }) => version)).toEqual(["1.0", "1.3"]);
+  });
+
+  test("a version the copy does not have waits, and is told why", async () => {
+    const { get, held } = route({ [at("1.0")]: storedAt(MONTH) }, { days: 7 });
+    expect(await get(at("1.0"))).toMatchObject({
       status: 403,
       text: expect.stringContaining(
-        "org.example:demo 1.1 out: it was published",
+        `${COPY_HOST}, where Werft looks it up, does not have it yet`,
       ),
     });
-    expect((await get(at("1.1", "pom"))).status).toBe(403);
-    expect((await get(at("1.2"))).status).toBe(502);
-    expect(held).toHaveLength(3);
-    expect(held[2]).toMatchObject({ version: "1.2", publishedAt: null });
+    expect(held).toMatchObject([{ version: "1.0", publishedAt: null }]);
+  });
+
+  test.each([
+    ["is not granted", { refused: "maven-copy" }, null, copied("1.0")],
+    ["tells no time", {}, 200, copied("1.0")],
+    ["answers with an error", {}, 500, copied("1.0", MONTH, 500)],
+  ])(
+    "when the copy %s, the version is refused with the address, and the log has it",
+    async (_, options, status, copy) => {
+      const { get, held, logged } = route(
+        { [at("1.0")]: storedAt(MONTH), ...copy },
+        { days: 7, ...options },
+      );
+      expect(await get(at("1.0"))).toMatchObject({
+        status: 502,
+        text: expect.stringContaining(
+          `${COPY_HOST}, where Werft looks it up, could not be read`,
+        ),
+      });
+      // Nobody can let in what was never judged to be new.
+      expect(held).toEqual([]);
+      expect(
+        logged.find(({ message }) => message === "Maven Central copy unread"),
+      ).toMatchObject({
+        fields: {
+          host: COPY_HOST,
+          package: "org.example:demo",
+          version: "1.0",
+          status,
+        },
+      });
+    },
+  );
+
+  test("with no wait the copy is not asked", async () => {
+    const { get, seen } = route({ [at("1.0")]: storedAt(MONTH) });
+    expect((await get(at("1.0"))).status).toBe(200);
+    expect(seen()).toEqual([at("1.0")]);
   });
 
   test("its metadata is relayed as it is", async () => {

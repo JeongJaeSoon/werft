@@ -40,7 +40,7 @@ New sessions use the new instructions at once, and open sessions from their next
 
 ## Write a repository's rules [#repository-rules]
 
-Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file.
+Put what differs by repository, such as build, test and coding rules, in `AGENTS.md` (or `CLAUDE.md` if there is none) at the root of the repository, and commit it. Every agent that works in the repository reads the same file. To have new branches share a prefix, write that here too.
 
 Commit how to do recurring work as a skill in `.claude/skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` at the root. Say in the `description` of its header when to use it, and the agent reads and follows the skill on its own when the work fits. A skill with `disable-model-invocation: true` is used only when a person names it.
 

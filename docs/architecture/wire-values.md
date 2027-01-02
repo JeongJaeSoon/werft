@@ -64,6 +64,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 로그인 서비스의 SCIM token | `directoryToken` | `wdt_<43자>` | api → 로그인 서비스의 SCIM 앱 | `Authorization: Bearer`. `/v1/scim/v2/<로그인 서비스>` 아래에서만 받음 | 해시만. 만료 없음. 새로 만들거나 자동 비활성화를 끄거나 서비스를 삭제하면 바로 못 씀 | 가림. 만들 때 한 번 보임 |
 | 로그인 확인값 셋 (OIDC state, nonce, verifier) | `oidcCheck` | `<43자>` | api → 로그인 서비스 → api | state와 nonce는 로그인 주소, verifier는 코드를 바꿀 때. 셋 다 암호화한 쿠키 | DB에 저장하지 않음. 10분 | 가림. state와 nonce는 주소창에 잠깐 |
 | 앱 연결 확인값 (Slack, GitHub, MCP의 state와 verifier) | `connectCheck` | `<43자>` | api → 각 서비스 → api | 돌아오는 주소 | state는 해시, verifier는 암호화. 10분, GitHub 앱은 60분 | 가림. 주소창에 잠깐 |
+| GitHub App의 webhook 비밀 값 (오너가 새로 만들 때) | `githubWebhookSecret` | `<43자>` | api → GitHub | 보내지 않음. GitHub가 이 값으로 webhook에 서명하고 api가 확인 | 암호화. 바꿀 때까지 | 가림 |
 
 ## 이용 token: Werft의 부분끼리 씀
 

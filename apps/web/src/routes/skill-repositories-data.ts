@@ -229,6 +229,7 @@ const GATE_RULE_LABEL = {
   instruction_like: "skills.repos.rule.instruction_like",
   host_not_allowlisted: "skills.repos.rule.host_not_allowlisted",
   network_call: "skills.repos.rule.network_call",
+  media_run: "skills.repos.rule.media_run",
   license_missing: "skills.repos.rule.license_missing",
   license_unclassified: "skills.repos.rule.license_unclassified",
   license_notice_missing: "skills.repos.rule.license_notice_missing",

@@ -2,8 +2,9 @@ import { z } from "zod";
 import { secretValueSchema } from "../access-control/slack-secrets.ts";
 import { ENV_VARIABLE_NAME_PATTERN } from "../agents/env-variables.ts";
 import {
-  API_CONNECTION_HOST,
+  keptAddress,
   photoUrlSchema,
+  readAddress,
   timestampSchema,
 } from "../shared/index.ts";
 import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
@@ -36,6 +37,11 @@ export const apiConnectionHeaderSchema = z
 
 const fieldSchema = z.discriminatedUnion("placement", [
   z.strictObject({ ...fieldShape, placement: z.literal("bearer") }),
+  /**
+   * The password of Basic credentials, whose user name the session picks. A
+   * `fake_prefix` with a colon makes the variable a whole `user:password`.
+   */
+  z.strictObject({ ...fieldShape, placement: z.literal("basic_password") }),
   z.strictObject({
     ...fieldShape,
     placement: z.literal("header"),
@@ -47,10 +53,35 @@ export const createApiConnectionRequestSchema = z.strictObject({
   name: z.string().trim().min(1).max(64).refine(isStorableIdentifier),
   hosts: z
     .array(
-      z.strictObject({
-        host: z.string().min(1).max(253).regex(API_CONNECTION_HOST),
-        port: z.number().int().min(1).max(65535).optional(),
-      }),
+      z
+        .strictObject({
+          host: z.string().min(1).max(8192).meta({
+            description:
+              "A full host name. Of an address given whole, only its host and port are kept.",
+          }),
+          port: z.number().int().min(1).max(65535).optional(),
+        })
+        .transform(({ host, port }, context) => {
+          const kept = readAddress(keptAddress(host));
+          if (
+            kept === null ||
+            (kept.port !== undefined &&
+              port !== undefined &&
+              kept.port !== port)
+          ) {
+            // What was given may hold a secret, so the refusal never repeats it.
+            context.addIssue({
+              code: "custom",
+              path: ["host"],
+              message: "Give a full host name, such as api.example.com",
+            });
+            return z.NEVER;
+          }
+          const at = port ?? kept.port;
+          return at === undefined
+            ? { host: kept.host }
+            : { host: kept.host, port: at };
+        }),
     )
     .min(1),
   fields: z.array(fieldSchema).min(1),

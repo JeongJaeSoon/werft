@@ -16,7 +16,6 @@ process.env.E2E_API_URL = apiUrl;
 const stack = await e2eStack({
   needsMessages: false,
   connectionId: "gate-messages",
-  repositoryId: "gate-app",
 });
 console.log(`D2_GATE_AGENT_ID=${stack.agentId}`);
 console.log(`D2_GATE_API_KEY=${stack.apiKey}`);
