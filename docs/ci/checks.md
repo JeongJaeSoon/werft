@@ -178,6 +178,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `migration-recheck.yml` | main에 들어온 migration과 함께 시험되지 않은 PR이 병합되지 않는다. migration을 더하는 열린 PR의 `migration-order`를 다시 돌린다([DB를 바꾸는 PR](#db를-바꾸는-pr)). PR의 코드는 받지도 돌리지도 않는다 | - | `packages/db/migrations/`를 바꾼 main push. 수동(PR 번호) | 빨간 run뿐 |
 | `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다. 둘째 job `install`은 전체 설치 장면을 돈다(`deploy/kata-check/install.sh`) | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico, `install`을 끄면 둘째 job을 건너뛴다) | 빨간 run뿐 |
 | `gvisor-check.yml` | gVisor를 켠 kind에서 세션이 저장소를 받고, 명령을 실행하고, 저장한 뒤, Pod와 볼륨을 지워도 새 Pod에서 이어진다. 같은 세션을 노드의 기본 runtime에서도 돌려 걸린 시간과 메모리를 summary의 표로 낸다. 느려진 것은 실패가 아니다. `podDisruptionBudget`을 켜면 `kubectl drain`이 api와 egress proxy를 하나씩만 내보내는 것도 본다 | workflow 자신, `deploy/gvisor-check/` | 없음. 수동(`sessions`는 runtime마다 돌릴 세션 수) | 빨간 run뿐 |
+| `guard-check.yml` | PR이 새로 쓰거나 바꾼 보호 조건마다 시험이 있다. 없는 자리를 알려 주기만 한다([자세히](#보호-조건의-테스트-guard-checkyml)) | 전체 | 없음. 수동(PR 번호) | 도구가 실패한 run만 빨갛다 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-advisories.yml` | 악성으로 알려진 패키지의 목록을 만들어 `package-security-data` 브랜치에 올린다. 이 브랜치는 늘 그 파일 하나만 든 부모 없는 commit 하나이고, 릴리스와 태그는 건드리지 않는다. 앞 목록의 절반보다 많이 줄었으면 올리지 않는다(정말 준 것이면 `take_smaller`로 수동 실행) | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 41분 | 이슈 `package-advisories` |
 | `tool-versions.yml` | 세션이 저장소에 적힌 버전대로 깔 수 있는 도구의 버전, 파일, sha256, 공개된 때의 목록을 만들어 `tool-version-data` 브랜치에 올린다. 만든 쪽이 공개한 체크섬이 있거나 GitHub 증명을 확인한 파일만 sha256을 싣는다. 새것이 있을 때만 앞 commit 위에 보통 commit을 더한다. 공개된 때는 만든 쪽이 말하는 때와 파일이 올라온 때 가운데 늦은 것이고, 알 수 없으면 그 버전을 싣지 않는다. 이미 올린 버전의 sha256이 달라졌거나, 브랜치가 있는데 앞 목록을 받지 못했거나, 브랜치가 그 앞 목록에 있지 않으면 올리지 않고 실패한다 | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 11분 | 이슈 `tool-versions`(한 도구의 출처만 못 읽어도 목록은 올리고 이슈에 적는다) |
@@ -195,6 +196,24 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 - 문장이 둘을 모두 이름 대면 앞의 것을 먼저 올린다. 문장이 없거나 둘 가운데 하나만 이름 대면 proxy를 먼저 올린다. 어느 쪽인지는 `== upgrade order: …` 줄로 로그에 남는다.
 - 옛 판에 없는 migration 가운데 `-- upgrade: stop api, slack and scheduler first`라는 줄이 든 것이 있으면, 옛 `api`·`slack`·`scheduler`를 내린 뒤에 migrate를 돌리고 이어 간다. 옛 서버의 턴 2와 일시 정지는 내리기 전에 보고, 새 proxy의 턴은 새 `api`가 뜬 뒤에 본다. 그 migration이 릴리스에 실리면 다음 판부터는 옛 판에도 있으므로, 새 스키마 위의 옛 서버를 저절로 다시 시험한다. 그 줄은 지우지 않아도 된다.
 - run이 끝나면 실제로 올린 순서(`$COMPAT_OUT/applied`)를 그 문장과 대조한다. 문장이 이름 댄 control-host나 proxy를 run이 올리지 않았으면 실패다.
+
+### 보호 조건의 테스트 (`guard-check.yml`)
+
+PR이 새로 쓰거나 바꾼 보호 조건마다, 그 조건이 없으면 실패하는 시험이 있는지 본다. 결과는 run의 summary와 그 줄의 notice로 남고, 병합을 막지 않는다. 조건이 바뀌지 않은 PR은 `plan` job 하나로 끝나고, 바뀐 PR은 조건 15개마다 러너 하나, 많아도 넷을 쓴다.
+
+- **보는 것.** 서버의 제품 코드(`apps/control-host`, `apps/egress-proxy`, `apps/worker`, 화면이 아닌 `packages`)에서 거절하거나 거르는 조건, 확인 함수의 호출, 요청 schema의 검증, `sql` 조회의 `WHERE`·`HAVING`·`ON`에 `AND`로 이은 조건이다. CI 파일, 스크립트, 시험, 화면, `schema*.ts`는 보지 않는다. 옮기기만 한 조건도 빼고 센다.
+- **하는 일.** 가까운 시험 파일부터 조건을 둔 채 돌려 어느 조건을 지나가는지 적고, 지나간 시험만 조건을 끈 채 다시 돌린다. 한 파일이 지나간 조건은 먼저 모두 함께 끈다. 그래도 통과하면 그 파일은 어느 조건도 지키지 않는 것이고, 실패하면 실패한 시험만 두고 조건을 반씩 나눠 좁힌다. 조건 하나만 끈 실행이 실패하고 같은 시험이 그 조건을 둔 채로는 통과할 때만 시험이 잡았다고 센다. 실제 PostgreSQL은 띄우고 LocalStack과 Docker가 필요한 시험은 건너뛴다.
+- **조건을 끄는 곳.** GitHub이 빌려 준 러너의 checkout뿐이다. 다른 곳에서 `guard-check.ts run`을 부르면 아무것도 바꾸지 않고 끝난다. workflow에는 `contents: read`만 있고 비밀 값이 없다.
+- **손으로.** 병합된 PR에도 `gh workflow run guard-check.yml -f pull_request=<번호>`로 돌린다.
+
+| 결과 | 뜻 |
+| --- | --- |
+| 테스트가 지키고 있습니다 | 조건을 끄면 시험 하나가 스스로 실패한다 |
+| 이 조건에 테스트가 없습니다 | 조건을 지나간 시험이 모두, 많으면 파일 네 개까지, 그래도 통과했다 |
+| 이 조건을 지나가는 테스트를 찾지 못했습니다 | 가까운 시험 파일 서른 개 안에 지나가는 것이 없다 |
+| 확인하지 못했습니다 | 시간 초과, 시험이나 조회를 실행하지 못함, 관련 시험이 건너뛰었거나 원래 실패함, 정한 시간을 넘김, 도구의 실패. 시험이 지킨다는 뜻이 아니다 |
+
+찾지 못하는 것: migration의 제약, 화면의 조건, `CASE WHEN` 안의 조건, 지워진 조건, 낱말로 보호 조건인지 알 수 없는 조건. 조건을 지나간 시험이 다른 까닭으로 가끔 실패하면 지킨다고 잘못 셀 수 있다. 함께 끈 조건 하나가 다른 하나의 실패를 가리면 시험이 있는데도 없다고 말할 수 있다.
 
 ### filter 밖 경로는 PR에서 보지 않는다
 
