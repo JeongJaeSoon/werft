@@ -224,9 +224,11 @@ export function sessionStateReasonOf(
     case "needs_look":
       return told.unopened ? "workspace_unopened" : "turn_failed";
     case "queued":
-      // Isolation the installation lacks is no slot that comes free.
+      // Isolation the installation lacks is no slot that comes free, and a
+      // worker that fetches history holds one.
       return session.wait_reason &&
-        session.wait_reason !== "waiting_for_isolation"
+        session.wait_reason !== "waiting_for_isolation" &&
+        session.wait_reason !== "fetching_history"
         ? "waiting_for_slot"
         : null;
     default:

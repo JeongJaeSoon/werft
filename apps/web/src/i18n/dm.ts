@@ -92,6 +92,8 @@ export const dmKo = {
   "dm.ended.leaseExpired": "답하던 실행기가 응답하지 않아 멈췄습니다.",
   "dm.ended.stopped": "에이전트 관리자나 오너가 멈춰 답하지 않았습니다.",
   "dm.ended.dmTurnedOff": "개인 대화가 꺼져 답하지 못했습니다.",
+  "dm.ended.outputBlocked":
+    "모델 제공자의 내용 필터가 이 요청의 답을 막았습니다. 요청을 바꿔 다시 보내 주세요.",
   "dm.ended.failed": "답하지 못했습니다.",
   "dm.notStarted.agentDeleted": "에이전트가 삭제되어 처리되지 않았습니다.",
   "dm.notStarted.agentArchived": "에이전트가 보관되어 처리되지 않았습니다.",
@@ -216,6 +218,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.stopped": "Not answered: an agent manager or an owner stopped it.",
   "dm.ended.dmTurnedOff":
     "Not answered: one-to-one conversations were turned off.",
+  "dm.ended.outputBlocked":
+    "The model provider's content filter stopped the answer to this request. Change the request and send it again.",
   "dm.ended.failed": "Could not answer.",
   "dm.notStarted.agentDeleted": "Not handled: the agent was deleted.",
   "dm.notStarted.agentArchived": "Not handled: the agent is archived.",
@@ -343,6 +347,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
     "エージェント管理者かオーナーが止めたため、返答しませんでした。",
   "dm.ended.dmTurnedOff":
     "1対1の会話がオフになったため、返答できませんでした。",
+  "dm.ended.outputBlocked":
+    "モデル提供元のコンテンツフィルターが、この依頼への返答を止めました。内容を変えてもう一度送ってください。",
   "dm.ended.failed": "返答できませんでした。",
   "dm.notStarted.agentDeleted":
     "エージェントが削除されたため、処理されませんでした。",

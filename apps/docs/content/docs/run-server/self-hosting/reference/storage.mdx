@@ -58,9 +58,14 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나는 `16` MiB까지다.
 
+절반(`256` MiB)을 넘은 대화는 에이전트가 앞부분을 요약했을 때 저절로 준다. 다음 checkpoint부터 요약한 앞부분과 끝난 하위 에이전트의 기록을 빼고, 뺀 것은 bucket의 `sessions/<id>/transcript-archive/`에 그대로 보관한다. 대화는 그대로 이어지고 웹에서 보이는 내용도 같다. 보관한 것은 세션을 삭제하거나 정리할 때 함께 지워진다.
+
+- 뺀 하위 에이전트에게 에이전트가 일을 더 시키면 보관한 기록을 되찾아 처음부터의 대화를 가지고 이어 간다. 본 대화와 함께 저장할 자리가 없을 만큼 길면 이어 가지 않고, 에이전트에게 까닭을 알린다.
+- [새 세션에서 이어 하기](/sessions/start#carry-on)로 만든 세션은 뺀 앞부분을 갖지 않는다. 앞부분은 원래 세션에만 남는다.
+
 | 때 | 일어나는 일 | 할 일 |
 | --- | --- | --- |
-| `80`%(`409.6` MiB)에 닿음 | 세션 `attention`이 `TRANSCRIPT_LIMIT`가 되고 스레드에 한 번 알린다. 일은 계속된다. | 새 세션을 준비한다 |
+| `80`%(`409.6` MiB)에 닿음 | 세션 `attention`이 `TRANSCRIPT_LIMIT`가 되고 스레드에 한 번 알린다. 일은 계속되고, 대화가 요약되면 저절로 준다. | 요약되기 전에 한도를 넘을 수 있으니 새 세션을 준비한다 |
 | 한도를 넘음 | 그 턴의 checkpoint를 저장하지 못한다. 새 메시지는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다. | 새 세션을 열거나 웹의 "새로 시작"을 쓴다 |
 | 중단한 턴에서 한도를 넘음 | 세션이 `recovery_required`가 된다 | 마지막 checkpoint로 되살린다. 그 뒤의 일은 사라진다. |
 
@@ -133,7 +138,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | 숨긴 대화(`hidden_conversations`·`hidden_sessions`)와 앞선 릴리스에서 받은 숨기기 부탁(`conversation_hide_requests`), 내용 없음 | PostgreSQL | 무기한(다시 보이게 하면 숨긴 줄은 삭제) | 다시 보이기 | 없음 |
 | 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
-| transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
+| transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개. `transcript-archive/`는 purge까지 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
 | 결과물(`out/` 파일) | bucket `sessions/<id>/` | 세션 규칙의 [결과물 보존 기간](#결과물-보존-기간). 처음에는 checkpoint와 같다 | checkpoint GC·purge job | 세션 규칙 "결과물 보존 기간" |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |

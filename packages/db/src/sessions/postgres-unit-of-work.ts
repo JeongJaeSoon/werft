@@ -1164,9 +1164,9 @@ export function createPostgresSessionReader(
         eq(workerLaunches.executionId, attempts.executionId),
       );
 
-  // A list row says only which stage; the detail says what it waits on.
+  // A list row says which stage and since when; the detail what it waits on.
   function summaryWait(wait: InputWait | null) {
-    return wait === null ? null : { state: wait.state };
+    return wait === null ? null : { state: wait.state, since: wait.since };
   }
 
   async function summarize(

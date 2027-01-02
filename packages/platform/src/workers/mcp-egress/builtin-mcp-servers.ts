@@ -205,7 +205,8 @@ export async function claimAttachmentsOf(
   capabilities: WorkerCapabilities | undefined,
 ): Promise<SessionAttachment[]> {
   const trust = capabilities?.platform_tool_trust === true;
-  // The marks last until the next claim, whatever is attached before it.
+  // A mark left off stays off until the next claim; the worker itself withdraws
+  // one it was given while what it goes by does not hold.
   const auto = session.mode === "auto";
   const publicInAuto =
     trust &&

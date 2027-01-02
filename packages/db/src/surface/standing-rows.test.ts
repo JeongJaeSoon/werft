@@ -1001,6 +1001,7 @@ test.each([
   "workerGone",
   "storageUnavailable",
   "cutTurnGaveUp",
+  "answeredUnsaved",
 ] as const)(
   "%s: a next turn cancelled before it began brings the notice back, and one that completes ends it for good",
   async (tells) => {

@@ -74,6 +74,7 @@ import {
   channelOf,
   clearOtherHomes,
   bindingColumns as columns,
+  endRefusal,
   isLiveConflict,
   type LockedBinding,
   recordOf,
@@ -204,9 +205,8 @@ async function save(
       // Turned on again after an emergency stop: the stop ends here, and why
       // it does is said, as why it began was.
       const endsStop = stop !== undefined && input.mode === "on";
-      if (endsStop && input.reason === undefined) {
-        return { outcome: "reason_required" };
-      }
+      const refused = endsStop ? endRefusal(input, stop) : null;
+      if (refused !== null) return refused;
       if (home) await clearOtherHomes(tx, agentId, current?.id);
       const values = {
         surfaceKind: input.channelKind,
@@ -416,6 +416,7 @@ async function emergencyStop(
     const stopped = await stopChannelWork(tx, place, {
       now: await dbNow(tx),
       attempt,
+      principal: input.principal,
     });
     await tx
       .update(surfaceBindings)

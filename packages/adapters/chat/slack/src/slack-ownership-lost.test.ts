@@ -345,6 +345,110 @@ test.each([
   },
 );
 
+const SAID = [
+  {
+    type: "assistant",
+    payload: { type: "assistant", text: "It is 1,204." },
+  },
+] as unknown as SurfaceUnansweredTurn["events"];
+
+const ANSWERED = {
+  terminalReason: "worker_gone",
+  cutTurnRetry: "gave_up",
+  answeredUnsaved: true,
+  events: SAID,
+} as const satisfies Partial<SurfaceUnansweredTurn>;
+
+test.each([
+  [
+    "ko",
+    "답은 나왔지만 작업 기록을 저장하지 못했습니다.",
+    "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다. 다시 하면 이 요청을 처음부터 다시 합니다.",
+    "처음부터 다시 하기",
+  ],
+  [
+    "en",
+    "The answer came, but the work behind it wasn't saved.",
+    "Files it names or changed may not have been kept. Running it again starts this request from the beginning.",
+    "Run again",
+  ],
+  [
+    "ja",
+    "回答は出ましたが、作業の記録を保存できませんでした。",
+    "この回答で触れたファイルや変更したファイルは残っていない場合があります。やり直すと、この依頼を最初から実行します。",
+    "最初からやり直す",
+  ],
+] as const)(
+  "a turn cut off once it had answered is answered first, and then told that its work was not saved, with a plain button that runs it again (%s)",
+  async (locale, said, beside, again) => {
+    const [reply, notice, ...rest] = await rowsFor([
+      turn(3, { ...ANSWERED, locale }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(reply?.kind).toBe("reply");
+    expect(reply?.body.text).toBe("It is 1,204.");
+    expect(notice?.kind).toBe("failure_notice");
+    expect(notice?.dedupeKey).toBe("failure:link-1:3");
+    expect(notice?.body.text).toBe(`${said} ${beside}`);
+    expect(texts(notice?.body.blocks)).toEqual([
+      `section: 🛑 ${said}`,
+      `context: ${beside}`,
+      "actions",
+    ]);
+    const [press] = buttons(notice?.body.blocks);
+    expect(press).toMatchObject({
+      action_id: SLACK_INTERACTION_ACTIONS.turnContinue,
+      text: { text: again },
+    });
+    expect(press).not.toHaveProperty("style");
+    // Whoever asked is called once, by the answer.
+    expect(reply?.body.mention_user_ids).toEqual(["U0ASKER"]);
+    expect(notice?.body.mention_user_ids).toBeUndefined();
+  },
+);
+
+test("the answer of such a turn is the very post a turn that ended well has, so each check of one is a check of the other, and it goes once", async () => {
+  const notes = {
+    workspaceToolsSkipped: "requester",
+    sources: { messages: [] },
+  } as unknown as Partial<SurfaceUnansweredTurn>;
+  const [late] = await rowsFor([turn(3, { ...ANSWERED, ...notes })]);
+  const [done] = await rowsFor([
+    turn(3, { state: "completed", events: SAID, ...notes }),
+  ]);
+  expect(done?.dedupeKey).toBe("reply:link-1:3");
+  expect(done?.body.text).not.toBe("It is 1,204.");
+  expect(late).toEqual(done as SurfaceOutboxEntry);
+});
+
+test.each([
+  [
+    "ko",
+    "답은 나왔지만 작업 기록을 저장하지 못했습니다. 답은 웹에서 볼 수 있습니다. 이 답에서",
+  ],
+  [
+    "en",
+    "The answer came, but the work behind it wasn't saved. You can read the answer on the web. Files it",
+  ],
+  [
+    "ja",
+    "回答は出ましたが、作業の記録を保存できませんでした。 回答はウェブで確認できます。この回答で",
+  ],
+] as const)(
+  "where its answer is not to be told, the notice alone is, says where the answer is, and calls whoever asked (%s)",
+  async (locale, says) => {
+    const [row, ...rest] = await rowsFor([
+      turn(3, { ...ANSWERED, events: [], locale }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(row?.body.text).toStartWith(says);
+    expect(buttons(row?.body.blocks)[1]?.url).toBe(
+      `https://console.example/sessions/${SESSION}`,
+    );
+    expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
+  },
+);
+
 test.each([
   [
     "ko",

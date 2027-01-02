@@ -125,6 +125,9 @@ export const sessionListKo = {
   "session.shareChange.remove": "{name} 빼기",
   "session.shareChange.continue": "이어서 대화",
   "session.shareChange.view": "보기만",
+  "session.shareChange.access": "{name} 할 수 있는 일",
+  "session.shareChange.noteSeveral":
+    "고른 팀 여러 곳에 있는 사람은 한 팀이라도 이어서 대화이면 이어서 대화할 수 있습니다.",
   "session.shareChange.noteWhy":
     "{team}의 기억을 읽은 세션이라, 다른 팀 사람은 읽기만 하고 이어서 부탁하려면 새 세션을 엽니다.",
   "session.shareChange.noteWhyUnnamed":
@@ -285,6 +288,9 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.remove": "Remove {name}",
   "session.shareChange.continue": "Can continue",
   "session.shareChange.view": "View only",
+  "session.shareChange.access": "What {name} can do",
+  "session.shareChange.noteSeveral":
+    "Someone in several of the chosen teams can continue if any one of them can.",
   "session.shareChange.noteWhy":
     "This session has read the memory of {team}, so people outside it can only read it and open a new session to go on.",
   "session.shareChange.noteWhyUnnamed":
@@ -447,6 +453,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.remove": "{name} を外す",
   "session.shareChange.continue": "会話を続けられる",
   "session.shareChange.view": "閲覧のみ",
+  "session.shareChange.access": "{name} ができること",
+  "session.shareChange.noteSeveral":
+    "選んだチームのうち複数にいる人は、1 つでも「会話を続けられる」なら会話を続けられます。",
   "session.shareChange.noteWhy":
     "{team} のメモリを読んだセッションなので、ほかのチームの人は閲覧のみで、続けて頼むには新しいセッションを開きます。",
   "session.shareChange.noteWhyUnnamed":

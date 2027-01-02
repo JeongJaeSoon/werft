@@ -33,6 +33,11 @@ export type TranscriptStoreOptions = {
    */
   readonly engineDirectory?: string;
   /**
+   * The session's `TRANSCRIPT_ARCHIVE_DIRECTORY`, where `shortenTranscripts`
+   * keeps what it takes out. Absent, a store never shortens a conversation.
+   */
+  readonly archivePrefix?: string;
+  /**
    * Runs one mirror append's write, and may run it again when it failed: the
    * append fails, and its batch is lost, only once this rejects. Absent, the
    * write runs once.
@@ -79,6 +84,18 @@ export interface TranscriptCapture {
    * engine resumes them from, in the layout the engine reads.
    */
   materialize(engineDirectory: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Past `transcriptShortenBytes`, archives what the engine no longer needs to
+   * go on from its latest summary and leaves it out of every capture after
+   * this. Only once a turn has ended: the engine knows an input it was given
+   * by its id, and the one of an unfinished turn must not go. null when this
+   * capture pins the conversation as it is. Absent for an engine whose
+   * transcript cannot be shortened.
+   */
+  shortenTranscripts?(sessionId: string): Promise<{
+    readonly bytesAfter: number;
+    readonly bytesBefore: number;
+  } | null>;
   /** Pins the session's transcripts; throws `TranscriptTooLargeError` past the limits. */
   captureTranscripts(sessionId: string): Promise<CheckpointTranscripts | null>;
   /** The size of every part a capture of `sessionId` would pin; null without a root transcript. */

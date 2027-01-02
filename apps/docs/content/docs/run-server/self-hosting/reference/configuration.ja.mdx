@@ -102,7 +102,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 | `EXECUTION_NETWORK_LIMIT` | なし | Docker daemon 一つに同時に置く worker ネットワークの数 |
 | `EXECUTION_DOCKER_COMMAND` | なし | テスト用の entrypoint 上書きコマンド |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon アドレス |
-| `DOCKER_API_VERSION` | `v1.44` | Docker Engine API バージョン |
+| `DOCKER_API_VERSION` | `v1.48` | Docker Engine API バージョン |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | proxy credential ポート（`EGRESS_CREDENTIAL_PORT` と一致） |
 | `API_MEMORY_MB` | `8192` | Compose `api` コンテナ `mem_limit`（MiB） |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | bundle 検証 git プロセス一つのアドレス空間 MiB（最小 `512`） |
@@ -204,7 +204,8 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用。scheduler と API に同じ値を入れます |
+| `EXECUTION_K8S_WORKER_NAMESPACES` | 自動生成 | worker Pod が起動する namespace の名前（空白区切り）。API は worker の ServiceAccount token をこの namespace のものだけ受け取ります。手で変えないでください |
 | `EXECUTION_WORKSPACE_QUOTA_MB`・`ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`・`enforcedByStorage` | PVC 容量・強制宣言 |
 | `WORKER_CPUS`・`WORKER_MEMORY_MB` | `worker.cpus`・`worker.memoryMb` | worker CPU・メモリ |
 | `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | 空なら設定しない（request = `worker.memoryMb`）。1 以上 `worker.memoryMb` 以下（[メモリ request の引き下げと優先度](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)） |

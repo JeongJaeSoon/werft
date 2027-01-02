@@ -13,6 +13,7 @@ import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
 import {
+  answeredUnsaved,
   type BudgetEnd,
   budgetEndOfTurn,
   cancelQueuedInput,
@@ -35,6 +36,7 @@ import {
   lockHandoff,
   moveHandoff,
   readInSession,
+  resultKey,
   writeMessage,
 } from "./handoff-rows.ts";
 
@@ -43,7 +45,8 @@ export type SessionGoesOn = (session: "s") => SQL<boolean>;
 
 /** The turn the session `s` ran last. */
 const lastTurn = () => sql`LEFT JOIN LATERAL (
-  SELECT t.id, t.sequence, t.status, t.terminal_reason
+  SELECT t.id, t.sequence, t.status, t.terminal_reason,
+    ${answeredUnsaved(sql.raw("t"))} AS unsaved
   FROM turns t WHERE t.session_id = s.id AND ${ownTurn(sql.raw("t"))}
   ORDER BY t.sequence DESC LIMIT 1) last ON true`;
 
@@ -97,6 +100,8 @@ type EndedWork = {
   sequence: number;
   status: TurnStatus;
   terminal_reason: string | null;
+  /** That turn gave its last answer, and only its work was lost. */
+  unsaved: boolean;
   budget_end: BudgetEnd | null;
 };
 
@@ -124,7 +129,7 @@ export async function checkedAnswer(
       FROM agent_handoffs u JOIN sessions s ON s.id = u.receiver_session_id
         ${lastTurn()}
       WHERE u.id = ${id}::uuid AND u.state = 'working'
-        AND last.status = 'completed'`),
+        AND (last.status = 'completed' OR last.unsaved)`),
   );
   if (last === undefined) return null;
   const answer = await answerOf(db, last.turn_id);
@@ -150,7 +155,7 @@ function endOf(work: EndedWork, answer: string): HandoffEndReason {
   if (work.waits_on_person && work.unfinished && work.budget_end === null) {
     return "failed";
   }
-  switch (work.status) {
+  switch (work.unsaved ? "completed" : work.status) {
     case "completed":
       return answer === "" ? "failed" : "done";
     case "interrupted":
@@ -335,10 +340,10 @@ async function settleWork(
       SELECT s.source_deleted_at IS NOT NULL AS source_deleted,
         ${waitsOnPerson("s")} AS waits_on_person,
         ${waitsAtSave(sessionAlias("s"))} OR ${goesOn("s")}
-          OR last.status <> 'completed' AS unfinished,
+          OR NOT (last.status = 'completed' OR last.unsaved) AS unfinished,
         ${parkStanding("s")} IS NOT DISTINCT FROM 'lapsed' AS not_answered,
         last.id::int AS turn_id, last.sequence, last.status,
-        last.terminal_reason,
+        last.terminal_reason, last.unsaved,
         ${budgetEndOfTurn(sql`s.id`, sql`last.id`)} AS budget_end
       FROM sessions s ${lastTurn()}
       WHERE s.id = ${receiverSessionId}::uuid AND ${workOver(goesOn)}`),
@@ -346,7 +351,9 @@ async function settleWork(
   // One cut off since its session was looked at is ended at the next look.
   if (work === undefined || work.waits_on_person !== cutOff) return false;
   const answer =
-    work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
+    work.status === "completed" || work.unsaved
+      ? await answerOf(tx, work.turn_id)
+      : "";
   let reason = endOf(work, answer);
   if (reason === "done") {
     if (checked?.answer !== answer) return "unchecked";
@@ -354,7 +361,7 @@ async function settleWork(
     else
       await writeMessage(tx, id, {
         kind: "result",
-        writtenKey: `turn:${work.sequence}`,
+        writtenKey: resultKey(work),
         text: checked.masked,
         read: await readInSession(tx, receiverSessionId, work.sequence),
       });

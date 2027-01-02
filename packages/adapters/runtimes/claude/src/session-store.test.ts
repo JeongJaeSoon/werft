@@ -26,10 +26,10 @@ import {
   type MemoryCheckpointObjectStore,
 } from "@werft-ai/testkit/checkpoint-objects";
 import {
-  ClaudeSessionStore,
   PublishRollbackFailed,
   publishRestoredSession,
-} from "./session-store.ts";
+} from "./restored-transcripts.ts";
+import { ClaudeSessionStore } from "./session-store.ts";
 
 const projectKey = "-workspace";
 const sessionId = "session-1";

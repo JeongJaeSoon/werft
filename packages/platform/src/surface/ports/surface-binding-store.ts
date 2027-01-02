@@ -227,6 +227,8 @@ export type ChangeSurfaceBindingInput = {
   sharedFiles?: boolean;
   home?: boolean;
   reason?: string;
+  /** When the stop the caller ends began: another one held is a `conflict`. */
+  emergencyStoppedAt?: Date;
 };
 
 export type EndEmergencyStopResult =

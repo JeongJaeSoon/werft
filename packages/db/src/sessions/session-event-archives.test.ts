@@ -408,6 +408,29 @@ describe("session event archiving", () => {
     }
   });
 
+  test("leaves a session with a worker up as it is, and archives it once the worker is gone", async () => {
+    await projectionsCaughtUp();
+    const id = await session();
+    await seedEvents(id, 20);
+    await projectionsCaughtUp();
+    await client.query(
+      `INSERT INTO worker_launches (execution_id, generation, session_id, backend)
+       VALUES ('exec-idle', 1, $1, 'local_docker')`,
+      [id],
+    );
+    expect(await archive(memoryBucket())).toMatchObject({ sessions: 0 });
+    expect(await eventRows(id)).toHaveLength(20);
+
+    await client.query(
+      `UPDATE worker_launches SET slot_released_at = now() WHERE execution_id = 'exec-idle'`,
+    );
+    expect(await archive(memoryBucket())).toMatchObject({
+      sessions: 1,
+      events: 20,
+    });
+    expect(await eventRows(id)).toEqual([]);
+  });
+
   test("leaves a session deleted as long unused, or being purged, as it is, and archives one restored", async () => {
     await projectionsCaughtUp();
     const deleted = await session();

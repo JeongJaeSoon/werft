@@ -14,6 +14,7 @@ import { useBlockText } from "./text.ts";
 export function ContinueTurn({
   sessionId,
   turnId,
+  again = false,
   label,
   answers = false,
   unavailable,
@@ -21,6 +22,8 @@ export function ContinueTurn({
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly turnId: string;
+  /** The turn had answered: a press asks the same again, which few need. */
+  readonly again?: boolean;
   /** Another name where a second button stands for the same turn. */
   readonly label?: string;
   /** Stands as the answer of a card over the message box. */
@@ -38,6 +41,7 @@ export function ContinueTurn({
       <Press
         ref={ref}
         type="button"
+        variant={again ? "outline" : undefined}
         size={answers ? undefined : "sm"}
         disabled={resume.isPending}
         onClick={() => {
@@ -55,7 +59,7 @@ export function ContinueTurn({
           );
         }}
       >
-        {label ?? t("session.chat.continue")}
+        {label ?? t(again ? "session.chat.runAgain" : "session.chat.continue")}
       </Press>
       {resume.error ? <RefusalNote>{refused(resume.error)}</RefusalNote> : null}
     </div>

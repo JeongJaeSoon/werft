@@ -4206,8 +4206,8 @@ describe("a turn its worker's lost lease cut off", () => {
   };
 
   /** The card over the message box, whose one answer goes on with the work. */
-  const card = async () =>
-    (await screen.findByRole("button", CONTINUE)).closest(
+  const card = async (name = CONTINUE.name) =>
+    (await screen.findByRole("button", { name })).closest(
       "[data-slot='request-notice']",
     ) as HTMLElement;
 
@@ -4250,6 +4250,38 @@ describe("a turn its worker's lost lease cut off", () => {
     await waitFor(async () =>
       expect((await head()).textContent).toContain("상태: 끊김"),
     );
+  });
+
+  test("a turn cut off once it had answered says that its work was not saved, and what its button does, while it has one", async () => {
+    const said = "답은 나왔지만 작업 기록을 저장하지 못했습니다.";
+    const files =
+      "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다.";
+    const again = "다시 하면 이 요청을 처음부터 다시 합니다.";
+    for (const terminal_reason of ["worker_gone", "storage_unavailable"]) {
+      const cut = { ...lost, terminal_reason, answer_not_saved: true };
+      render(() => [cut], undefined, cutSession);
+      const asks = await card("처음부터 다시 하기");
+      expect(screen.queryByRole("button", CONTINUE)).toBeNull();
+      screen.getByText("이 단계 처음부터 다시 하기");
+      expect(within(asks).getByText(said)).toBeTruthy();
+      expect(within(asks).getByText(`${files} ${again}`)).toBeTruthy();
+      expect(asks.textContent).not.toContain(GONE);
+      expect(asks.textContent?.split(said)).toHaveLength(2);
+      // The step's line says the same by its own button.
+      expect(screen.queryAllByText(`${files} ${again}`)).toHaveLength(2);
+      await waitFor(async () =>
+        expect((await head()).textContent).toContain("상태: 끊김"),
+      );
+      cleanup();
+
+      render(() => [
+        cut,
+        { ...lost, turn_id: "2", status: "completed", terminal_reason: null },
+      ]);
+      expect((await screen.findAllByText(files)).length).toBeGreaterThan(0);
+      expect(document.body.textContent).not.toContain(again);
+      cleanup();
+    }
   });
 
   test("a turn that may have done something outside says beside its button that this is checked first, and no more once there is no button", async () => {
@@ -6173,6 +6205,32 @@ describe("session runtime", () => {
     expect(box?.textContent).toContain(
       "지금 볼 수 없는 기억 폴더를 읽은 세션이라 읽기만 할 수 있습니다.",
     );
+  });
+
+  test("one it is shared with to view has nothing on the screen to send, stop or end it with, and is told so", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: false, view_only: true }),
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-slot=carry-on]")?.textContent,
+      ).toContain("공유받은 세션이라 읽기만 할 수 있습니다."),
+    );
+    expect(document.querySelectorAll("[data-slot=composer]")).toHaveLength(0);
+    expect(screen.queryAllByRole("button", STOP)).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "일시 정지" })).toHaveLength(
+      0,
+    );
+    const menu = screen.queryByRole("button", { name: "세션 메뉴" });
+    if (menu) await (await setupUser()).click(menu);
+    expect(
+      screen
+        .queryAllByRole("menuitem")
+        .map((item) => item.textContent)
+        .filter((text) => /종료|새로 시작|제목/.test(text ?? "")),
+    ).toEqual([]);
   });
 
   test("a running command keeps its button focused and takes no second press", async () => {

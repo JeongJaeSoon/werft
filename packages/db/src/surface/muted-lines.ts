@@ -13,6 +13,7 @@ import {
   type StoredSourceSet,
   type SurfaceOutboxBody,
   UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
+  UNUSED_ALLOW_NOTICE_KEY_PREFIX,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -37,14 +38,16 @@ const CLOSED_LINE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}closed:`;
  * Whether a muted thread, and one told of no turns, takes row `row` whatever
  * else it keeps back: the cleanup's line, the one for a turn a shutdown could
  * not save, the one for a session held for a person (unsaved-drain-notice.ts),
- * or the ones telling that a wait goes no further (wait-notices.ts).
+ * the one that what people allowed never ran (unused-allow-notice.ts), or the
+ * ones telling that a wait goes no further (wait-notices.ts).
  */
 export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
   ${row}.kind = 'failure_notice'
   AND starts_with(${row}.dedupe_key, ${sqlLiterals([WAIT_TOLD_KEY_PREFIX])})) OR (
   ${row}.kind = 'model_notice'
   AND (starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})
-    OR starts_with(${row}.dedupe_key, ${sqlLiterals([DRAIN_HELD_NOTICE_KEY_PREFIX])}))))`;
+    OR starts_with(${row}.dedupe_key, ${sqlLiterals([DRAIN_HELD_NOTICE_KEY_PREFIX])})
+    OR starts_with(${row}.dedupe_key, ${sqlLiterals([UNUSED_ALLOW_NOTICE_KEY_PREFIX])}))))`;
 
 /**
  * The other rows of a task's thread that a mute does not keep back: a turn

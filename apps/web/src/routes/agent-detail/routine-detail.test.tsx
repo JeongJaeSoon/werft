@@ -332,6 +332,34 @@ describe("루틴 한 줄의 쪽", () => {
     ]);
   });
 
+  test("a run that answered and was not saved says so, and is over like any other; one that was, or from a server without the field, does not", async () => {
+    const line = routine();
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ answer_not_saved: true }),
+        run({ answer_not_saved: false }),
+        run({}),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const said =
+      "답은 나왔지만 작업 기록을 저장하지 못했습니다. 바뀐 파일은 남지 않았을 수 있습니다.";
+    expect(rows.map((row) => row.textContent?.includes(said))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(rows.map((row) => row.textContent?.includes("완료"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
   test("a run says how many calls it did not make as no one was there to answer, and is over like any other; one with none, or from a server without the field, says nothing", async () => {
     const line = routine();
     renderAt(

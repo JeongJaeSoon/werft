@@ -7,6 +7,9 @@ const ko = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // Its provider's content filter stopped the answer: no try again follows.
+  mentionOutputBlocked:
+    "모델 제공자의 내용 필터가 이 요청의 답을 막았습니다. 요청을 바꿔 다시 불러 주세요.",
   // Its provider refused the connection's key, or its model to it. Neither
   // that nor the connection is named: those are for the owners to read.
   // Where not only members are known to read it, the short line below.
@@ -42,6 +45,8 @@ export const SLACK_MENTION_NOTICES: Record<
       "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionOutputBlocked:
+      "モデル提供元のコンテンツフィルターが、この依頼への回答を止めました。内容を変えてもう一度呼んでください。",
     mentionProviderRefused:
       "モデル接続に問題があるため、お答えできません。ワークスペースオーナーに知らせてください",
     mentionExpired:
@@ -61,6 +66,8 @@ export const SLACK_MENTION_NOTICES: Record<
       "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
+    mentionOutputBlocked:
+      "The model provider's content filter stopped the answer to this request. Please change the request and call me again.",
     mentionProviderRefused:
       "There's a problem with the model connection, so I can't answer. Please let a workspace owner know.",
     mentionExpired:

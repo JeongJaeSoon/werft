@@ -99,6 +99,13 @@ import {
   personInsideTeamAt,
   sessionMadeAt,
 } from "./session-team.ts";
+import {
+  namedAnew,
+  namedBy,
+  sameNamed,
+  targetsOf,
+  viewOnlyKept,
+} from "./share-view-only.ts";
 import { type DoorViewerOf, viewersTogether } from "./viewers-together.ts";
 
 /**
@@ -644,9 +651,6 @@ export async function sessionAudienceCount(
   return rowsOf<{ count: number | null }>(result)[0]?.count ?? null;
 }
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((value) => b.includes(value));
-
 async function readShare(
   db: Database,
   ownerId: string,
@@ -677,6 +681,7 @@ async function readShare(
     .select({
       userId: sessionShareTargets.userId,
       teamId: sessionShareTargets.teamId,
+      viewOnly: sessionShareTargets.viewOnly,
     })
     .from(sessionShareTargets)
     .where(eq(sessionShareTargets.sessionId, sessionId))
@@ -698,8 +703,7 @@ async function readShare(
   return {
     sessionId: row.sessionId,
     scope,
-    userIds: targets.flatMap((t) => (t.userId === null ? [] : [t.userId])),
-    teamIds: targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId])),
+    ...namedBy(targets),
     revision: changed ? (row.revision ?? 0) : 0,
     updatedBy: changed ? row.updatedBy : null,
     updatedAt: changed ? row.updatedAt : null,
@@ -858,11 +862,8 @@ async function setShare(
         currentRevision: current.revision,
       };
     }
-    if (
-      current.scope === input.scope &&
-      sameSet(current.userIds, userIds) &&
-      sameSet(current.teamIds, teamIds)
-    ) {
+    const named = namedAnew({ userIds, teamIds }, input, current);
+    if (current.scope === input.scope && sameNamed(current, named)) {
       return { outcome: "unchanged", share: current };
     }
     const now = new Date();
@@ -885,10 +886,7 @@ async function setShare(
     await tx
       .delete(sessionShareTargets)
       .where(eq(sessionShareTargets.sessionId, sessionId));
-    const targets = [
-      ...userIds.map((userId) => ({ userId, teamId: null })),
-      ...teamIds.map((teamId) => ({ userId: null, teamId })),
-    ];
+    const targets = targetsOf(named);
     if (targets.length > 0) {
       await tx.insert(sessionShareTargets).values(
         targets.map((target) => ({
@@ -908,7 +906,7 @@ async function setShare(
       operation: "share_session",
       targetRef: { session_id: sessionId, turn_id: null, request_id: null },
       status: "succeeded",
-      result: { scope: input.scope },
+      result: { scope: input.scope, ...viewOnlyKept(named) },
     });
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.

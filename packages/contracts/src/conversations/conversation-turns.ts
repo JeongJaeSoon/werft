@@ -116,10 +116,14 @@ export const conversationTurnItemSchema = z
      */
     end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
     /**
-     * The engine's own word for an `end_reason`, or the server's for why no
-     * next try was made: `provider_refused` when the model connection was
-     * refused, `requester_not_allowed` when who asked could not use the agent
-     * by then, `requester_unconfirmed` when that could not be told; never a
+     * The engine's own word for an `end_reason`, or the server's for why the
+     * message was not answered, or not tried again: `output_blocked` when the
+     * model provider's content filter stopped the answer, `provider_refused` when the
+     * model connection was refused, `requester_not_allowed` when who asked
+     * could not use the agent by then, `requester_unconfirmed` when that could
+     * not be told, `agent_inactive`, `channel_stopped` or `rollout_off` when
+     * the agent, its channel or its conversations were off by then, and
+     * `turn_unread` when no server running knew all its fields; never a
      * message body.
      */
     end_detail: z

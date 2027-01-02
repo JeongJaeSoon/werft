@@ -37,6 +37,7 @@ import * as schema from "@werft-ai/db/schema";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
+import { saidInTurn } from "@werft-ai/db/testing/turn-events";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import { RETURNS_LATE_MS, SessionServiceError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -588,6 +589,59 @@ describe("what the receiver's turn came to", () => {
       sessionId: world.giverSessionId,
     });
     expect(given?.unchecked).toBeUndefined();
+  });
+
+  /** The receiver's turn answered, and its worker went before it was saved. */
+  const answeredUnsaved = async (result: string) => {
+    const id = await handIn(db, world);
+    await pass();
+    const sessionId = await receiverSessionOf(db, id);
+    await endLastTurn(db, sessionId, "failed", {
+      result,
+      reason: "worker_gone",
+    });
+    await saidInTurn(db, { sessionId, sequence: 1 }, [{ ends: "success" }]);
+    await pass();
+    return id;
+  };
+
+  test("an answer whose work could not be saved ends it as done, and the giver is told both", async () => {
+    const id = await answeredUnsaved("It is 1,204.");
+    expect(await stands(id)).toBe("ended: done");
+    expect((await talkOf(db, id)).at(-1)?.body).toBe("It is 1,204.");
+    const [given] = await storeOf(db).givenBy({
+      sessionId: world.giverSessionId,
+    });
+    expect(given?.unsaved).toBe(true);
+    await endLastTurn(db, world.giverSessionId, "completed", {
+      result: "I handed it on.",
+    });
+    await pass();
+    const told = (await turnsIn(world.giverSessionId)).at(-1)?.message;
+    expect(told).toContain("its work could not be saved");
+    expect(told).toContain("It is 1,204.");
+  });
+
+  test("[보안] a secret in such an answer does not reach the giver either", async () => {
+    const secret = fakeSecret("github-pat");
+    const id = await answeredUnsaved(`I signed in with ${secret}.`);
+    const body = (await talkOf(db, id)).at(-1)?.body;
+    expect(body).toStartWith("I signed in with ");
+    expect(body).not.toContain(secret);
+  });
+
+  test("an answer of work that was saved says nothing of the kind", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    await endLastTurn(db, await receiverSessionOf(db, id), "completed", {
+      result: "It is 1,204.",
+    });
+    await pass();
+    const [given] = await storeOf(db).givenBy({
+      sessionId: world.giverSessionId,
+    });
+    expect(given).toMatchObject({ endReason: "done" });
+    expect(given?.unsaved).toBeUndefined();
   });
 
   test("a turn under way, in line or waiting on a person is not its end", async () => {

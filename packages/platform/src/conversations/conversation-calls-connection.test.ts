@@ -76,6 +76,20 @@ describe("a conversation call runs only on a connection the installation holds",
     }
   });
 
+  test("a call asked for before the process has read the list waits for it", async () => {
+    const connections: SessionCatalog["connections"] = {};
+    const late = {
+      connections,
+      ready: async () => {
+        Object.assign(connections, catalog.connections);
+      },
+    };
+    expect(await issueWith("conn-anthropic", MODEL, late)).toEqual({
+      outcome: "issued",
+      reached: ["conn-anthropic"],
+    });
+  });
+
   test("a connection not in the list is unavailable before anything is reserved", async () => {
     // Inherited names too: a lookup must not reach the object's prototype.
     for (const id of [

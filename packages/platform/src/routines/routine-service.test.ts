@@ -3006,6 +3006,7 @@ describe("a routine's runs", () => {
     pausedForTokens: false,
     pausedForInput: false,
     unansweredCalls: 0,
+    answerNotSaved: false,
     proposals: {
       open: 0,
       started: 0,
@@ -3339,7 +3340,7 @@ describe("a routine's runs", () => {
     ]);
   });
 
-  test("a run paused for an unanswered request, and a run skipped behind one, say so; no run is blocked for GitHub", async () => {
+  test("a run paused for an unanswered request, a run skipped behind one, and one whose answer was not saved say so; no run is blocked for GitHub", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
     runs.push(
@@ -3349,7 +3350,7 @@ describe("a routine's runs", () => {
         reason: "previous_run_open",
         pausedForInput: true,
       }),
-      run({}),
+      run({ answerNotSaved: true }),
     );
     const detail = await service.get(person(READER), made.id, { limit: 50 });
     expect(
@@ -3358,6 +3359,11 @@ describe("a routine's runs", () => {
       ["open", null, true],
       ["skipped", "previous_run_open", true],
       ["ended", null, false],
+    ]);
+    expect(detail.runs.map((r) => r.answer_not_saved)).toEqual([
+      false,
+      false,
+      true,
     ]);
     expect(detail.runs.map((r) => r.github_write_blocked_at)).toEqual([
       null,

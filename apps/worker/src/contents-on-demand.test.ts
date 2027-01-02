@@ -34,6 +34,8 @@ import {
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
+import type { RuntimeResumePlan } from "./checkpoint.ts";
+import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { DOWNLOAD_OLD_CONTENTS } from "./unrestored-input.ts";
@@ -69,6 +71,8 @@ let origin: string;
 let other: string;
 /** How the served repository answers, when not as it should. */
 let status: number | undefined;
+/** An object it gives to no one. */
+let refused: string | undefined;
 const git = isolatedGit(() => scratch);
 const inWorkspace = (...args: string[]) => git(workspace, ...args);
 
@@ -77,9 +81,16 @@ beforeEach(async () => {
   workspace = join(scratch, "workspace");
   await mkdir(workspace);
   status = undefined;
+  refused = undefined;
   server = await startGitHttpServer({
-    intercept: () =>
-      status === undefined ? undefined : new Response("no", { status }),
+    intercept: async (request) => {
+      if (status !== undefined) return new Response("no", { status });
+      if (refused === undefined || request.method !== "POST") return undefined;
+      const wanted = await request.clone().text();
+      return wanted.includes(`want ${refused}`)
+        ? new Response("no", { status: 403 })
+        : undefined;
+    },
   });
   origin = join(server.root, "origin.git");
   other = join(scratch, "other");
@@ -152,10 +163,14 @@ class Worker {
   readonly #objects: MemoryCheckpointObjectStore;
   #claim!: BootstrapClaimResponse;
   #logged = "";
+  plan!: RuntimeResumePlan;
 
   constructor(
     private readonly from?: Saved,
-    maxBundleBytes = DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes,
+    {
+      maxBundleBytes = DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes,
+      contentsOnDemand = true,
+    }: { maxBundleBytes?: number | undefined; contentsOnDemand?: boolean } = {},
   ) {
     this.#objects = from?.objects ?? createMemoryCheckpointObjectStore();
     this.#gateway = new (class extends FakeWorkerGateway {
@@ -191,8 +206,7 @@ class Worker {
         };
       }
     })({
-      // The server does not ask for it once there is something to restore.
-      workspace: descriptor(from === undefined),
+      workspace: descriptor(contentsOnDemand),
       ...(from === undefined ? {} : { restore: from.ref }),
     });
     if (from) this.#gateway.checkpointRevision = from.ref.revision;
@@ -206,14 +220,14 @@ class Worker {
       objectPrefix: () => "sessions/11111111-1111-4111-8111-111111111111/",
       objects: this.#objects,
       workspaceRoot: workspace,
-      instructionFiles: [],
+      instructionFiles: ["CLAUDE.md"],
       limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes },
       instructionsCommit: () => this.#preparer.instructionsCommit(),
       clonedCommit: () => this.#preparer.clonedCommit(),
       refreshInstructions: (input) =>
         fetchBranchInstructions({
           ...input,
-          instructionFiles: [],
+          instructionFiles: ["CLAUDE.md"],
           repositoryTransport: null,
         }),
       remoteBase: {
@@ -239,9 +253,9 @@ class Worker {
       credential: { kind: "launch_nonce", nonce: "nonce" },
     });
     if (this.from === undefined) await prepare(true, this.#preparer);
-    const plan = await this.#port.restorePlan(this.#claim, signal());
+    this.plan = await this.#port.restorePlan(this.#claim, signal());
     if (this.from === undefined) {
-      await (plan.sessionStore as TranscriptMirror).append(
+      await (this.plan.sessionStore as TranscriptMirror).append(
         { projectKey: "-workspace", sessionId: resume },
         [{ type: "user", uuid: "u1", message: "hi" }],
       );
@@ -319,10 +333,10 @@ const prepare = (
   });
 
 /** A new worker on an empty volume that goes on from `saved`. */
-async function next(saved: Saved) {
+async function next(saved: Saved, contentsOnDemand = true) {
   await rm(workspace, { force: true, recursive: true });
   await mkdir(workspace);
-  return new Worker(saved).start();
+  return new Worker(saved, { contentsOnDemand }).start();
 }
 
 const state = async () => ({
@@ -331,6 +345,8 @@ const state = async () => ({
   diff: await inWorkspace("diff", "HEAD"),
   status: await inWorkspace("status", "--porcelain"),
   stash: await inWorkspace("stash", "list", "--format=%H %gs"),
+  files: await inWorkspace("ls-files", "--stage"),
+  branches: await inWorkspace("branch", "--format=%(objectname) %(refname)"),
   history: await inWorkspace("log", "-p", "--all", "--format=%H %s"),
 });
 
@@ -340,6 +356,14 @@ async function pushTwoVersions(to = origin, branch = "main") {
     await commit(other, { "changed.txt": `${version} version\n` });
   }
   await git(other, "push", "--quiet", to, `main:${branch}`);
+}
+
+/** Someone else pushes a submodule that is at `commit`. */
+async function pushSubmodule(at: string) {
+  const entry = `160000,${at},library`;
+  await git(other, "update-index", "--add", "--cacheinfo", entry);
+  await git(other, "commit", "--quiet", "-m", "add a submodule");
+  await git(other, "push", "--quiet", origin, "main");
 }
 
 /** The session merges them, and asks not to download what it does not read. */
@@ -377,9 +401,12 @@ async function savedAndOpened(first: Worker) {
   });
   const before = await kept();
   await next(saved);
+  status = 503;
   expect(await kept()).toEqual(before);
-  expect(await missing()).toEqual([]);
+  status = undefined;
   await inWorkspace("fsck", "--full");
+  // Whatever it lacks, the repository of the claim has.
+  await inWorkspace("log", "-p", "--all");
   return saved;
 }
 
@@ -474,8 +501,10 @@ describe("a repository cloned without old contents", () => {
 });
 
 describe("a session in a repository cloned without old contents", () => {
-  test("is saved with every kind of change and goes on in a new worker", async () => {
+  test("is saved with every kind of change and goes on in a new worker, without old contents again", async () => {
+    await pushSubmodule("1".repeat(40));
     const first = await new Worker().start();
+    await inWorkspace("branch", "aside", "HEAD~1");
     await writeFile(join(workspace, "edited.txt"), "put aside\n");
     await inWorkspace("stash", "push", "--quiet");
     await commit(workspace, { "local.txt": "committed, not pushed\n" });
@@ -488,10 +517,113 @@ describe("a session in a repository cloned without old contents", () => {
     expect(saved.manifest.version).toBe(3);
     const before = await state();
 
-    await next(saved);
+    const second = await next(saved);
+    expect(second.plan.contentsOnDemand).toBe(true);
+    expect(await missing()).toHaveLength(4);
     expect(await state()).toEqual(before);
+    expect(before.files).toContain(`160000 ${"1".repeat(40)} 0\tlibrary`);
+    expect(before.branches).toContain("aside");
+  });
+
+  test("is saved again once it goes on, and goes on from that", async () => {
+    const first = await new Worker().start();
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+    const second = await next(await first.save());
+    await pullTwoVersions();
+    await commit(workspace, { "local.txt": "committed again\n" });
+    await writeFile(join(workspace, "edited.txt"), "not staged\n");
+    // The four old ones, and the version between that it merged.
+    expect(await missing()).toHaveLength(5);
+
+    const third = await next(await savedAndOpened(second));
+    await commit(workspace, { "local.txt": "and once more\n" });
+    await savedAndOpened(third);
+  });
+
+  test("is brought back whole where the claim does not ask", async () => {
+    const first = await new Worker().start();
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+    const saved = await first.save();
+
+    const second = await next(saved, false);
+    expect(second.plan.contentsOnDemand).toBeUndefined();
     expect(await missing()).toEqual([]);
   });
+
+  test("is told the branch's instructions where they are an old version again", async () => {
+    for (const text of ["old rules\n", "new rules\n"]) {
+      await commit(other, { "CLAUDE.md": text });
+    }
+    await git(other, "push", "--quiet", origin, "main");
+    const saved = await (await new Worker().start()).save();
+    await commit(other, { "CLAUDE.md": "old rules\n" });
+    await git(other, "push", "--quiet", origin, "main");
+
+    const { plan } = await next(saved);
+    expect(plan.committedInstructions?.()).toBe("old rules\n");
+    expect(plan).toMatchObject({ instructionsChanged: true });
+    // The address it was fetched from is the worker's own way there.
+    const kept = join(workspace, ".git", RESTORED_CHECKPOINT_DIRECTORY);
+    expect(
+      await readFile(join(kept, "checkpoint.git", "config"), "utf8"),
+    ).not.toContain(server.origin);
+  });
+
+  test("is told the branch's instructions where a merged branch changed a version it lacks", async () => {
+    // Long enough that the repository sends the change and not the file.
+    const rules = Array.from({ length: 200 }, () => crypto.randomUUID());
+    const textOf = (...added: string[]) => [...rules, ...added, ""].join("\n");
+    await commit(other, { "CLAUDE.md": textOf() });
+    await git(other, "branch", "side");
+    await commit(other, { "CLAUDE.md": textOf("one more") });
+    await git(other, "push", "--quiet", origin, "main");
+    const saved = await (await new Worker().start()).save();
+    await git(other, "checkout", "--quiet", "side");
+    await commit(other, { "CLAUDE.md": textOf("another") });
+    await git(other, "checkout", "--quiet", "main");
+    const merge = ["merge", "--quiet", "--no-edit", "-X", "theirs", "side"];
+    await git(other, ...merge);
+    await git(other, "push", "--quiet", origin, "main");
+
+    const { plan } = await next(saved);
+    expect(plan.committedInstructions?.()).toBe(textOf("another"));
+  });
+
+  test("leaves what is on the volume where the repository refuses the contents", async () => {
+    const first = await new Worker().start();
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+    const saved = await first.save();
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+    await writeFile(join(workspace, "left.txt"), "here before\n");
+    refused = (await git(other, "rev-parse", "main:changed.txt")).trim();
+
+    const restored = new Worker(saved).start();
+    await expect(restored).rejects.toThrow("returned error: 403");
+    expect(await readFile(join(workspace, "left.txt"), "utf8")).toBe(
+      "here before\n",
+    );
+  });
+
+  test.each([
+    ["the connection is lost", 503],
+    ["the session's access is taken away", 403],
+  ])(
+    "fails a command that needs old contents while %s after it went on, and says why",
+    async (_name, answer) => {
+      const first = await new Worker().start();
+      await commit(workspace, { "local.txt": "committed, not pushed\n" });
+      await next(await first.save());
+      status = answer;
+
+      const said = await failureOf("show", "HEAD~3:changed.txt");
+      expect(said).toContain(`returned error: ${answer}`);
+      expect(said).toContain("from promisor remote");
+      expect(await readFile(join(workspace, "changed.txt"), "utf8")).toBe(
+        "third version\n",
+      );
+    },
+  );
 
   test("is saved with contents it never read, and the next save builds on that", async () => {
     const first = await new Worker().start();
@@ -523,6 +655,17 @@ describe("a session in a repository cloned without old contents", () => {
 
     await next(saved);
     expect(await state()).toEqual(before);
+  });
+
+  test("goes on from an older commit, with the files as they were at it", async () => {
+    const first = await new Worker().start();
+    await inWorkspace("checkout", "--quiet", "-b", "older", "HEAD~2");
+    await commit(workspace, { "local.txt": "committed, not pushed\n" });
+
+    await savedAndOpened(first);
+    expect(await readFile(join(workspace, "changed.txt"), "utf8")).toBe(
+      "first version\n",
+    );
   });
 
   test("is saved with its branch moved back to a commit whose files it never read", async () => {
@@ -654,7 +797,7 @@ describe("a session in a repository cloned without old contents", () => {
         await git(origin, "symbolic-ref", "HEAD", "refs/heads/release");
         await git(origin, "branch", "-D", "main");
       }
-      return await new Worker(undefined, maxBundleBytes).start();
+      return await new Worker(undefined, { maxBundleBytes }).start();
     }
 
     test("is saved whole once the branch is gone, with what it lacks", async () => {
@@ -759,7 +902,10 @@ describe("a session in a repository cloned without old contents", () => {
 
     await startRemoteOver();
 
-    await next(saved);
+    const { plan } = await next(saved);
+    // Its work is merged onto a clone, which is whole.
+    expect(plan.contentsOnDemand).toBe(false);
+    expect(await missing()).toEqual([]);
     for (const [path, text] of [
       ["local.txt", "committed, not pushed\n"],
       ["changed.txt", "not staged\n"],
@@ -770,7 +916,7 @@ describe("a session in a repository cloned without old contents", () => {
   });
 
   test("is told it is too large to save, as any other session is", async () => {
-    const first = await new Worker(undefined, 100).start();
+    const first = await new Worker(undefined, { maxBundleBytes: 100 }).start();
     await commit(workspace, { "local.txt": "committed, not pushed\n" });
     const before = server.requests.length;
 

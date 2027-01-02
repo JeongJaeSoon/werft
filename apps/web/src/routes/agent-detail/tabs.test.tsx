@@ -1298,28 +1298,16 @@ describe("에이전트 상세 탭", () => {
   test("답변 대기는 이 에이전트의 세션에서 가장 오래 기다린 시간만 적고, 다른 에이전트의 것은 넣지 않는다", async () => {
     const ago = (hours: number) =>
       new Date(Date.now() - hours * 3_600_000).toISOString();
-    const others = workSession("다른 에이전트의 일", "needs_input");
+    const others = {
+      ...workSession("다른 에이전트의 일", "needs_input"),
+      input_wait: { state: "waiting", since: ago(9.5) },
+    };
     const own = workSession("이 에이전트의 일", "needs_input");
     const mine = {
       ...own,
       agent: own.agent && { ...own.agent, id: AGENT_ID },
+      input_wait: { state: "waiting", since: ago(3.5) },
     };
-    const requests = (hours: number) => () =>
-      json(200, {
-        answerable: true,
-        items: [
-          {
-            kind: "permission",
-            request_id: `req-${hours}`,
-            turn_id: "turn-1",
-            attempt_id: "attempt-1",
-            created_at: ago(hours),
-            expires_at: ago(-1),
-            tool: "Bash",
-            input: { command: "ls" },
-          },
-        ],
-      });
     renderAt(DETAIL, {
       ...meOk,
       ...agentServer().routes,
@@ -1328,8 +1316,6 @@ describe("에이전트 상세 탭", () => {
           items: [mine, others],
           next_cursor: null,
         }),
-      [`GET /v1/sessions/${mine.id}/pending-requests`]: requests(3.5),
-      [`GET /v1/sessions/${others.id}/pending-requests`]: requests(9.5),
       "GET /v1/sessions/counts": () => json(200, sessionCounts(0, 1)),
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });

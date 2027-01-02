@@ -13,8 +13,12 @@ export interface TurnEnded {
    */
   abortedByStop: boolean;
   budgetExceeded: boolean;
-  /** Why the turn did not succeed; set whenever it was an error or aborted. */
-  failure?: { reason: string; httpStatus?: number };
+  /**
+   * Why the turn did not succeed; set whenever it was an error or aborted.
+   * `outputBlocked`: the provider's content filter stopped the answer, as it
+   * would the same request's again.
+   */
+  failure?: { reason: string; httpStatus?: number; outputBlocked?: true };
   /** Fills the public result's keys; the host carries it without reading it. */
   engineResult: Readonly<Record<string, unknown>>;
   /**

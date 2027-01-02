@@ -375,6 +375,7 @@ const SEEN = [
   "WORKER_IMAGE_PREVIOUS",
   "WORKER_IMAGE_PREVIOUS_RUNTIME",
   "WORKER_IMAGE_RUNTIME",
+  "WORKER_LAUNCH_FINGERPRINT",
   "WORKER_MAX_TURN_SEC",
   "WORKER_MEMORY_MB",
   "WORKER_OBJECT_PREFIX",
@@ -428,6 +429,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "a fact of the deployment, not a behavior switch: the most apis there may be, which the chart fills in from `api.replicas` or the autoscaler's `maxReplicas` and Compose writes as 1. The api sizes its database pool by it before it can read a setting, and one api cannot count the others that may yet start. No operator sets it",
   CLAUDE_CODE_TMPDIR:
     "a fact of the host, not a behavior switch: the engine's own variable for the folder it keeps its files in, handed on to the engine when it is set. The tests set it, so that an engine they start leaves nothing in /tmp. No operator sets it",
+  CLAUDE_CODE_TRANSCRIPT_LOCAL_GC:
+    "the engine's own variable, written into a work session's engine environment and never read: it makes the engine drop from its file what a summary replaced. Its value is a code constant, and no operator sets it",
   CURL_CA_BUNDLE: TOOL_TRUST,
   EGRESS_AUTHORIZER_TOKEN_PREVIOUS:
     "a secret the api needs before it can read settings, beside EGRESS_AUTHORIZER_TOKEN and kept where that is: the value before it, set by the operator only while the token is being changed and removed after",
@@ -446,6 +449,8 @@ const ADDED: Readonly<Record<string, string>> = {
   EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER_SESSIONS,
   EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB:
     "an installation setting, not a behavior switch: the chart's `worker.memoryRequestMb` value reaches the scheduler Pod through it, by the path WORKER_MEMORY_MB takes, because how much of a node a worker Pod reserves is the cluster operator's install-time sizing and is read before any setting is. Only the chart sets it",
+  EXECUTION_K8S_WORKER_NAMESPACES:
+    "a fact of the deployment, not a behavior switch: the namespaces the chart's worker Pods run in, which the api holds a worker's own token to before it can read a setting. No operator sets it",
   EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND:
     "an installation setting, not a behavior switch: the name of the PriorityClass the chart's `worker.priorityClasses` creates reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because a cluster-scoped object is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
   EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON:
@@ -491,6 +496,7 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/git-environment.ts": 5,
+  "apps/worker/src/launch-proof.ts": 1,
   "packages/adapters/execution/kubernetes/src/config.ts": 2,
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
@@ -540,7 +546,11 @@ const NOT_NAMES_PASSED: Readonly<
   "apps/control-host/src/slack/pass/start.ts": { telemetry: 1 },
   "apps/control-host/src/slack/traced-calls.ts": { telemetry: 1 },
   "apps/control-host/src/wiring/role-telemetry.ts": { service: 1 },
-  "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },
+  "apps/worker/src/config.ts": {
+    egressCredentialUrl: 1,
+    launchTokenPath: 1,
+    name: 1,
+  },
   "apps/worker/src/conversation/config.ts": { name: 1 },
   "apps/worker/src/workspace.ts": { extra: 1, transport: 1 },
   "packages/adapters/runtimes/claude/src/profile.ts": {

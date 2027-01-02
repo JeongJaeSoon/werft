@@ -15,6 +15,7 @@ export type SlackWerftWord =
   | "updated"
   | "capacityWait"
   | "startLate"
+  | "historyFetch"
   | "providerWait"
   | "answerWait"
   | "answerWaitOf"
@@ -75,6 +76,8 @@ const ko = {
   updated: "{at} 업데이트",
   capacityWait: "서버의 빈 곳을 기다리는 중",
   startLate: "시작이 늦어지는 중",
+  // As the web says it (`sessions.historyFetch`).
+  historyFetch: "저장소에서 이력을 다시 받는 중",
   providerWait: "모델 회사 한도로 잠시 기다리는 중",
   answerWait: "답 기다림",
   answerWaitOf: "{name} 님 답 기다림",
@@ -144,6 +147,7 @@ export const SLACK_WERFT_LINE: Readonly<
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
     startLate: "開始が遅れています",
+    historyFetch: "リポジトリから履歴を取得し直しています",
     providerWait: "モデル提供元の上限により少し待っています",
     answerWait: "回答待ち",
     answerWaitOf: "{name} さんの回答待ち",
@@ -203,6 +207,7 @@ export const SLACK_WERFT_LINE: Readonly<
     updated: "Updated {at}",
     capacityWait: "Waiting for room on the server",
     startLate: "Taking a while to start",
+    historyFetch: "Fetching the repository's history again",
     providerWait: "Waiting a moment on the model provider's limit",
     answerWait: "Waiting for an answer",
     answerWaitOf: "Waiting for {name}'s answer",

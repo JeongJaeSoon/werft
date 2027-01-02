@@ -86,6 +86,8 @@ function shareView(share: SessionShare): SessionShareView {
     scope: share.scope,
     user_ids: share.userIds,
     team_ids: share.teamIds,
+    view_only_user_ids: share.viewOnlyUserIds,
+    view_only_team_ids: share.viewOnlyTeamIds,
     revision: share.revision,
     updated_by: share.updatedBy,
     updated_at: share.updatedAt?.toISOString() ?? null,
@@ -166,6 +168,12 @@ export function createSessionShareService(deps: {
         scope: body.scope,
         userIds: body.user_ids ?? [],
         teamIds: body.team_ids ?? [],
+        ...(body.view_only_user_ids && {
+          viewOnlyUserIds: body.view_only_user_ids,
+        }),
+        ...(body.view_only_team_ids && {
+          viewOnlyTeamIds: body.view_only_team_ids,
+        }),
         ...(body.expected_revision === undefined
           ? {}
           : { expectedRevision: body.expected_revision }),

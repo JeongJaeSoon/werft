@@ -39,6 +39,7 @@ import { AdminStopNotice } from "./session-admin-stop.tsx";
 import {
   useAgentStopOnSession,
   useControlReason,
+  viewOnlyReason,
 } from "./session-agent-stop.tsx";
 import { CarryFoot, carryOnItem } from "./session-carry.tsx";
 import { useSessionEmergencyStop } from "./session-emergency-stop.tsx";
@@ -62,7 +63,7 @@ const SESSION_REFUSALS = {
   terminated: "session.adminStop.refused",
   agent_deleted: "session.agentDeleted",
   restricted_by_policy: "guard.restricted",
-  share_view_only: "session.viewOnly.send",
+  share_view_only: "session.viewOnly.refused",
 } as const;
 
 /** Why the server refused what the reader did in a session, in their words. */
@@ -110,8 +111,7 @@ export function useSessionChatProps(id: string): {
       ),
     [cards, refused],
   );
-  const viewOnly =
-    session?.view_only === true ? t("session.viewOnly.control") : undefined;
+  const viewOnly = viewOnlyReason(t, session);
   const why = viewOnly ?? control;
   const withheld: SessionActionProps["unavailable"] = {
     ...(session?.controllable === false && why
@@ -119,7 +119,8 @@ export function useSessionChatProps(id: string): {
       : {}),
     // Whoever started it still stops it, and does nothing more.
     ...(viewOnly && {
-      send: t("session.viewOnly.send"),
+      send:
+        session?.controllable === false ? viewOnly : t("session.viewOnly.send"),
       resume: viewOnly,
       restart: viewOnly,
       recover: viewOnly,

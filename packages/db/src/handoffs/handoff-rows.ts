@@ -85,6 +85,18 @@ export const uncheckedAnswerOf = ({
     ? { sessionId: receiverSessionId }
     : undefined;
 
+const UNSAVED = ":unsaved";
+
+/** What a result is kept by: the turn that gave it, and that its work was not saved. */
+export const resultKey = (turn: { sequence: number; unsaved: boolean }) =>
+  `turn:${turn.sequence}${turn.unsaved ? UNSAVED : ""}`;
+
+/** Whether the work that result came of was not saved. */
+export const unsavedResult = (
+  word: Pick<HandoffMessageRow, "kind" | "writtenKey"> | undefined,
+): true | undefined =>
+  (word?.kind === "result" && word.writtenKey.endsWith(UNSAVED)) || undefined;
+
 /**
  * Moves a held handoff; a move the rules do not allow is a mistake. A giver
  * that was stopped is told of no end, so `end_told_at` waits there for the

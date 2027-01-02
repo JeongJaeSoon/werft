@@ -26,6 +26,7 @@ import {
   type ToolRan,
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
+import { diskFree } from "@werft-ai/system";
 import type { LogForwarder } from "@werft-ai/system/log-forward";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
@@ -55,6 +56,7 @@ import {
 } from "./git-trailers.ts";
 import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
+import { launchBearer } from "./launch-proof.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
@@ -163,7 +165,7 @@ export function createWorkerHost(
     overrides.gateway ??
     new HttpWorkerGatewayClient({
       baseUrl: config.gatewayUrl,
-      credential: config.bootstrapNonce,
+      credential: launchBearer(config),
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
       egressBind: egressBind.bind,
       warn,
@@ -302,12 +304,15 @@ export function createWorkerHost(
     engines,
     sealRoot: config.runtime.cwd,
     execution: {
-      bootstrapNonce: config.bootstrapNonce,
+      ...(config.pod === undefined
+        ? { bootstrapNonce: config.bootstrapNonce }
+        : { pod: config.pod }),
       generation: config.executionGeneration,
       id: config.executionId,
     },
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
+    homeRoom: () => diskFree(config.runtime.home),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
     egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>

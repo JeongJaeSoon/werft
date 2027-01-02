@@ -381,9 +381,12 @@ scripts/local.sh down
 bucket이 비어 있는데 PostgreSQL에 기존 checkpoint가 남아 있으면 API는 복구 결정을 할 때까지 기동을 거부한다. 보존한 백업이 있으면 [백업 절차](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/backup-and-restore/)대로 이전에 사용하지 않은 새 compose project에 복원한다. 복구할 백업이 없어 그 checkpoint를 포기하기로 했다면, 계정·워크스페이스·API key는 남기고 아래 명령으로 유실 참조만 해제한다.
 
 ```bash
-scripts/local.sh forget-lost-checkpoints   # 잃은 checkpoint를 포기하고 그 세션을 출력한다
-scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 없이
+scripts/local.sh forget-lost-checkpoints                            # 빈 bucket의 이름과 포기할 세션의 수를 보인다
+scripts/local.sh forget-lost-checkpoints --bucket claude-sessions   # 그 이름을 적으면 포기하고 그 세션을 출력한다
+scripts/local.sh up --fake-model                                    # 실제 Claude 스택이면 옵션 없이
 ```
+
+`S3_BUCKET`을 바꿨으면 그 이름을 적는다. `--bucket`이 없으면 보이기만 하고, 다른 이름이면 거절한다. 둘 다 아무것도 바꾸지 않는다.
 
 `forget-lost-checkpoints`는 API가 거부하는 그 상태, 즉 bucket에 object version이 하나도 없는데 DB에 미회수 checkpoint가 남은 경우에만 동작한다. bucket에 버전이 하나라도 있으면 아무것도 바꾸지 않고 실패한다. 동작하면 남은 checkpoint를 모두 회수된 것(`collected_at`)으로 표시하고 잃은 세션 수와 ID를 출력한다.
 

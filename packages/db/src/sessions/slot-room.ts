@@ -28,6 +28,7 @@ import {
 import {
   and,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -421,20 +422,49 @@ export function seatHandoverStore(
 /**
  * The slots a seat handover gave back within `SEAT_RULES.yieldEntrustMs`:
  * launches told of the ask that left while it stood. A worker that stayed
- * and went later had its ask taken back, and is none of them.
+ * and went later had its ask taken back, and is none of them. `handedOverLeft`
+ * are those no session took since: each launch reserved after one, a warm
+ * worker given to a session too, takes the oldest.
  */
-export async function seatsHandedOver(db: Database): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
+export async function seatsHandedOver(
+  db: Database,
+): Promise<{ handedOver: number; handedOverLeft: number }> {
+  const back = (
+    await db
+      .select({ at: workerLaunches.slotReleasedAt })
+      .from(workerLaunches)
+      .where(
+        and(
+          isNotNull(workerLaunches.handoverToldAt),
+          seatHandoverTold(),
+          sql`${workerLaunches.slotReleasedAt} > ${fromDbNow(-SEAT_RULES.yieldEntrustMs)}`,
+        ),
+      )
+      .orderBy(workerLaunches.slotReleasedAt)
+  ).flatMap(({ at }) => at ?? []);
+  const [first] = back;
+  if (first === undefined) return { handedOver: 0, handedOverLeft: 0 };
+  const taken = await db
+    .select({ at: workerLaunches.createdAt })
     .from(workerLaunches)
     .where(
       and(
-        isNotNull(workerLaunches.handoverToldAt),
-        seatHandoverTold(),
-        sql`${workerLaunches.slotReleasedAt} > ${fromDbNow(-SEAT_RULES.yieldEntrustMs)}`,
+        gt(workerLaunches.createdAt, first),
+        isNotNull(workerLaunches.sessionId),
+        // True of each of them, and what the table has indexes for.
+        or(
+          isNull(workerLaunches.slotReleasedAt),
+          gt(workerLaunches.slotReleasedAt, first),
+        ),
       ),
-    );
-  return row?.count ?? 0;
+    )
+    .orderBy(workerLaunches.createdAt);
+  const open = [...back];
+  for (const { at } of taken) {
+    const [oldest] = open;
+    if (oldest !== undefined && oldest < at) open.shift();
+  }
+  return { handedOver: back.length, handedOverLeft: open.length };
 }
 
 /** What a next-input answer carries when its poll tells of a handover. */

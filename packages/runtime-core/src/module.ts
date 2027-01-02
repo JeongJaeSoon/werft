@@ -40,7 +40,11 @@ export type RuntimeProcessObserver = {
     code: number | null,
     signal: NodeJS.Signals | number | null,
   ): void;
-  onSpawn(pid: number): void;
+  /**
+   * `kill` sends SIGKILL to this very process, and nothing once it has
+   * exited: a signal sent to `pid` could then reach whoever has the number.
+   */
+  onSpawn(pid: number, kill: () => void): void;
   /** The engine is being stopped, as it could not be kept from being read. */
   onUnprotected?(error: Error): void;
 };

@@ -21,9 +21,9 @@ import type { AssistantStore } from "../agents/ports/assistant-store.ts";
 import { payloadHash } from "../payload-hash.ts";
 import type {
   PersonRoutineChange,
+  PersonRoutineRead,
   PersonRoutineRecord,
   PersonRoutineRefusal,
-  PersonRoutineRunRecord,
   PersonRoutineStore,
   RoutinePerson,
 } from "./ports/person-routine-store.ts";
@@ -38,7 +38,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const viewOf = (
   routine: PersonRoutineRecord,
-  lastRun: PersonRoutineRunRecord | null,
+  lastRun: PersonRoutineRead["lastRun"],
 ): PersonRoutine => ({
   id: routine.id,
   name: routine.name,
@@ -61,6 +61,7 @@ const viewOf = (
     reason: lastRun.reason,
     missed_count: lastRun.missedCount,
     session_id: lastRun.sessionId,
+    answer_not_saved: lastRun.answerNotSaved,
   },
 });
 
