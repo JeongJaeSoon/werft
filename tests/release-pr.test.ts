@@ -48,6 +48,7 @@ const ciStep = (name: string) =>
 const DECIDING = [
   ".github/scripts/release-auto.sh",
   ".github/scripts/release-pr.ts",
+  ".github/scripts/main-rehearsal.sh",
   ".github/scripts/changelog-release.ts",
   "apps/docs/src/lib/upgrade-notes.ts",
   "scripts/lib/newest-release.ts",
@@ -87,6 +88,12 @@ case "$args" in
     id="\${args#*/git/tags/}"
     git -C "$FAKE/origin.git" for-each-ref --points-at "\${id%% *}" --format='%(*objectname) %(contents)' ;;
   *"/releases?"*) jq -r "\${!#}" <<<"[$(cat "$FAKE/releases")]" ;;
+  *"/releases/tags/"*) cat "$FAKE/published_at" 2>/dev/null || echo 2000-01-01T00:00:00Z ;;
+  *"/main-rehearsal.yml/runs?branch=main&per_page=100 "*) cat "$FAKE/rehearsing" 2>/dev/null || true ;;
+  *"/main-rehearsal.yml/runs?branch=main&status=success&"*)
+    cat "$FAKE/passed" 2>/dev/null || git -C "$FAKE/origin.git" rev-list main ;;
+  *"/main-rehearsal.yml/runs?branch=main&head_sha="*) echo 5 ;;
+  *"/actions/runs/5/jobs?"*) echo success ;;
   *"/actions/workflows/images.yml/runs?branch=main&per_page=100&"*)
     query="\${2##*&}"
     [ -f "$FAKE/runs" ] || { echo '[]' >"$FAKE/runs"; }
@@ -94,7 +101,8 @@ case "$args" in
       '{workflow_runs: ([.[] | select(.[$name] == $value)] | .[:100])}' "$FAKE/runs" | jq -r "\${!#}" ;;
   *"/pulls?state=closed"*"&base=main&head=o:release/next") cat "$FAKE/closed.json" ;;
   *"/pulls?state=open&base=main&head=o:release/next"*)
-    if [ -f "$FAKE/pull.json" ]; then jq -s . "$FAKE/pull.json"; else echo '[]'; fi ;;
+    head="$(git -C "$FAKE/origin.git" rev-parse --verify --quiet release/next)" || head=""
+    if [ -f "$FAKE/pull.json" ]; then jq -s --arg sha "$head" 'map(.head = {$sha})' "$FAKE/pull.json"; else echo '[]'; fi ;;
   *"-X POST repos/o/r/pulls "*)
     if [ -f "$FAKE/denied" ]; then
       echo "gh: GitHub Actions is not permitted to create or approve pull requests. (HTTP 403)" >&2
@@ -300,23 +308,51 @@ function scene() {
     /** The steps on another pull request, which changes these files. */
     other: (files: Record<string, string>) => {
       const merge = clone();
-      git(merge, "commit", "-q", "--allow-empty", "-m", "head");
-      git(merge, "reset", "-q", "--soft", "HEAD^");
+      git(merge, "switch", "-q", "-c", "feature");
       for (const [path, text] of Object.entries(files)) {
         writeFileSync(join(merge, path), text);
       }
       git(merge, "add", "-A");
-      git(merge, "commit", "-qm", "merge");
+      git(merge, "commit", "-qm", "head");
+      git(merge, "push", "-q", "--force", "origin", "feature");
+      git(merge, "switch", "-q", "main");
+      git(merge, "merge", "-q", "--no-ff", "-m", "merge", "feature");
       return step(merge, "feature");
     },
-    /** The squash merge of the pull request. */
+    /** The squash merge of the pull request: its commit, which gets the tag. */
     merge: () => {
       git(main, "fetch", "-q", "origin", "release/next");
+      const sha = git(main, "rev-parse", "FETCH_HEAD");
+      const title = pull()?.title ?? "";
       git(main, "merge", "-q", "--squash", "FETCH_HEAD");
-      git(main, "commit", "-qm", pull()?.title ?? "");
+      git(main, "commit", "-qm", title);
       git(main, "push", "-q", "origin", "HEAD:main");
       git(main, "push", "-q", "origin", "--delete", "release/next");
       rmSync(join(dir, "pull.json"));
+      const list = join(dir, "closed.json");
+      const closed = existsSync(list)
+        ? JSON.parse(readFileSync(list, "utf8"))
+        : [];
+      const number = closed.length + 1;
+      closed.push({
+        ...{ number, title, head: { sha }, body: "" },
+        merged_at: `2026-01-0${number}T00:00:00Z`,
+      });
+      writeFileSync(list, JSON.stringify(closed));
+      return sha;
+    },
+    /** Only these commits of main have passed. */
+    passed: (...commits: string[]) =>
+      writeFileSync(join(dir, "passed"), commits.join("\n")),
+    /** release-pr.ts on a checkout of main, and what it puts out. */
+    script: (...args: string[]) => {
+      const output = join(dir, "script-output");
+      rmSync(output, { force: true });
+      const result = run(clone(), [process.execPath, script, ...args], {
+        GITHUB_OUTPUT: output,
+      });
+      const put = existsSync(output) ? readFileSync(output, "utf8") : "";
+      return { ...result, put };
     },
   };
 }
@@ -695,16 +731,88 @@ describe("the release pull request", () => {
     expect(s.check()).toMatchObject({ code: 0, out: passes("v1.2.6").out });
   });
 
-  test("the same content is not pushed again, so its checks stay", () => {
+  const headOf = (at: string, ref = "HEAD") => s.git(at, "rev-parse", ref);
+
+  test("it stands on the newest commit that passed, and is not pushed again until another one does", () => {
+    expect(refreshed()).toContain("nothing to release");
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    const passed = headOf(s.main);
+    s.land({ "src.ts": "2\n" });
+    s.passed();
+    expect(refreshed()).toContain("has passed the rehearsal since v1.2.3");
+    expect(s.pull()).toBeUndefined();
+    s.passed(passed);
+    refreshed();
+    const head = s.head();
+    expect(headOf(s.clone("release/next"), "HEAD^")).toBe(passed);
+    expect(s.pull()?.body).toContain(passed);
+    s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
+    refreshed();
+    expect(s.head()).toBe(head);
+    s.passed(passed, headOf(s.main));
+    refreshed();
+    expect(s.head()).not.toBe(head);
+    expect(s.file("CHANGELOG.md")).toContain("- 셋\n- 둘\n");
+  });
+
+  test("once a person turned on auto-merge it stays where it is, unless main cannot take it any more", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     const head = s.head();
-    s.land({ "src.ts": "2\n" });
-    refreshed();
-    expect(s.head()).toBe(head);
+    const auto = () =>
+      writeFileSync(
+        join(s.dir, "pull.json"),
+        JSON.stringify({ ...s.pull(), auto_merge: {} }),
+      );
+    auto();
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     refreshed();
+    expect(s.head()).toBe(head);
+    // A fragment the pull request collects is corrected: a conflict.
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "고친 둘") });
+    auto();
+    expect(s.refresh().out).toContain("the pull request moves on");
     expect(s.head()).not.toBe(head);
+    expect(s.file("CHANGELOG.md")).toContain("- 셋\n- 고친 둘\n");
+    s.edit(tick);
+    expect(s.check()).toEqual(passes("v1.2.4"));
+  });
+
+  test("the commits a release may need keep a branch while main goes on, and lose it once a newer one passed", () => {
+    s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+    const first = headOf(s.main);
+    writeFileSync(join(s.dir, "rehearsing"), `${first} https://x.invalid/1\n`);
+    s.passed();
+    refreshed();
+    expect(s.candidates()).toStartWith(first);
+    s.land({ "src.ts": "2\n" });
+    const second = headOf(s.main);
+    writeFileSync(join(s.dir, "rehearsing"), `${second} https://x.invalid/2\n`);
+    s.passed(first);
+    refreshed();
+    expect(s.candidates().split("\n")).toHaveLength(2);
+    writeFileSync(join(s.dir, "rehearsing"), "");
+    s.passed(first, second);
+    refreshed();
+    expect(s.candidates()).toStartWith(second);
+    expect(s.candidates().split("\n")).toHaveLength(1);
+  });
+
+  test("upgrade notes wait for a commit built after the release before was out", () => {
+    s.land(
+      Object.fromEntries(
+        ["", ".en", ".ja"].map((language) => [
+          `${NOTE}/94S-3/upgrade-compose${language}.mdx`,
+          "#### 할 일\n\n`vPREVIOUS`에서 올린다.\n",
+        ]),
+      ),
+    );
+    writeFileSync(join(s.dir, "published_at"), "2999-01-01T00:00:00Z\n");
+    expect(refreshed()).toContain("older than the Release of v1.2.3");
+    expect(s.pull()).toBeUndefined();
+    rmSync(join(s.dir, "published_at"));
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.2.4");
   });
 
   test("an edit made meanwhile is not written over", () => {
@@ -723,7 +831,7 @@ describe("the release pull request", () => {
     const missing = {
       code: 1,
       out: "release tag: v1.2.4",
-      err: "::error::사람의 확인이 남았습니다: 이 판에 함께 나가야 할 것이 모두 main에 있다",
+      err: "::error::사람의 확인이 남았습니다: 이 판에 함께 나가야 할 것이 모두 들어 있다",
     };
     expect(s.check()).toEqual(missing);
     s.edit((body) => body.replace("- [ ] 이 판에", "- [x] 이 판에"));
@@ -752,16 +860,99 @@ describe("the release pull request", () => {
     expect(more.err).toContain("(src.ts)");
   });
 
-  test("a fragment merged after the last refresh stops the merge, then goes in", () => {
+  test("what main got after the commit that passed is not in the release, and its fragment goes into the next one once", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
     s.edit(tick);
-    s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
-    const late = s.check();
-    expect(late.code).toBe(1);
-    expect(late.err).toContain("changelog.d/94S-3.md");
-    refreshed();
+    const later = {
+      "changelog.d/94S-3.md": fragment("그 밖", "셋"),
+      "packages/db/drizzle/20270101000000_x.sql": "SELECT 1;\n",
+      ".github/workflows/x.yml": "name: x\n",
+      "src.ts": "2\n",
+    };
+    s.land(later);
     expect(s.check()).toEqual(passes("v1.2.4"));
+    const released = s.merge();
+    const source = s.script("source", "v1.2.4");
+    expect(source).toMatchObject({ code: 0, err: "" });
+    const base = headOf(s.main, `${released}^`);
+    expect(source.put).toBe(`commit=${released}\nbase=${base}\n`);
+    const files = s.git(s.main, ...["ls-tree", "-r", "--name-only", released]);
+    for (const path of Object.keys(later).slice(0, 3)) {
+      expect(files).not.toContain(path);
+    }
+    expect(s.git(s.main, "show", `${released}:src.ts`)).toBe("1");
+
+    s.tag("v1.2.4", released);
+    s.publish("v1.2.4");
+    refreshed();
+    expect(s.pull()?.title).toBe("chore(release): v1.2.5");
+    const changelog = s.file("CHANGELOG.md");
+    expect(changelog.match(/- 셋/g)).toHaveLength(1);
+    expect(changelog).toContain(
+      "## v1.2.5\n\n### 그 밖\n\n- 셋\n\n## v1.2.4\n",
+    );
+    s.edit(tick);
+    expect(s.check()).toEqual(passes("v1.2.5"));
+  });
+
+  describe("only what main makes is released", () => {
+    /** The merged pull request's commit is this one instead. */
+    const swap = (hand: (at: string) => void) => {
+      s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+      refreshed();
+      const at = s.clone("release/next");
+      hand(at);
+      s.git(at, "push", "-q", "--force", "origin", "HEAD:release/next");
+      s.merge();
+      return s.script("source", "v1.2.4");
+    };
+    const amend = (at: string) => {
+      s.git(at, "add", "-A");
+      s.git(at, "commit", "-q", "--amend", "--no-edit");
+    };
+    test.each<[string, (at: string) => void, string]>([
+      [
+        "one character of the changelog",
+        (at) => {
+          const path = join(at, "CHANGELOG.md");
+          const text = readFileSync(path, "utf8");
+          writeFileSync(path, text.replace("- 둘", "- 둘."));
+          amend(at);
+        },
+        "(CHANGELOG.md)",
+      ],
+      [
+        "a file of the product",
+        (at) => {
+          writeFileSync(join(at, "src.ts"), "9\n");
+          amend(at);
+        },
+        "(src.ts)",
+      ],
+      [
+        "a second commit",
+        (at) => {
+          s.git(at, "commit", "-q", "--allow-empty", "-m", "x");
+        },
+        "is not one commit on one of main",
+      ],
+    ])("%s more stops it", (_name, hand, why) => {
+      const { code, err, put } = swap(hand);
+      expect([code, put]).toEqual([1, ""]);
+      expect(err).toContain(why);
+    });
+
+    test("a section that main changed since stops it", () => {
+      s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
+      refreshed();
+      s.merge();
+      const text = readFileSync(join(s.main, "CHANGELOG.md"), "utf8");
+      s.land({ "CHANGELOG.md": text.replace("- 둘", "- 둘.") });
+      const { code, err } = s.script("source", "v1.2.4");
+      expect(code).toBe(1);
+      expect(err).toContain("is not the one #1 merged");
+    });
   });
 
   test("a setting that keeps Actions from opening it says what to do, and goes on by hand", () => {
@@ -786,12 +977,11 @@ describe("the release pull request", () => {
   test("a merged release is left alone while it runs, and its refusal is made good by the next one", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
-    s.merge();
+    const candidate = s.merge();
     expect(refreshed()).toContain("nothing to collect");
     // Waiting for its approval, however much main ran meanwhile and whatever
     // else of CHANGELOG.md was corrected.
     s.runs("waiting", "push", 150);
-    const candidate = s.git(s.main, "rev-parse", "HEAD");
     const held = `${candidate}\trefs/heads/release/candidate-${candidate.slice(0, 12)}`;
     s.land({
       "changelog.d/94S-3.md": fragment("그 밖", "셋"),
@@ -824,8 +1014,7 @@ describe("the release pull request", () => {
   test("a version with a tag and no published Release keeps its section, and the next one has its entries, its kinds and its name", () => {
     s.land({ "changelog.d/94S-2.md": fragment("맞지 않는 변경", "둘") });
     refreshed();
-    s.merge();
-    s.tag("v1.3.0");
+    s.tag("v1.3.0", s.merge());
     s.runs("in_progress");
     s.land({
       "changelog.d/94S-3.md": fragment("그 밖", "셋"),
@@ -871,16 +1060,19 @@ describe("the release pull request", () => {
   test("once published, the next one starts from that release and has what main got while it waited", () => {
     s.land({ "changelog.d/94S-2.md": fragment("그 밖", "둘") });
     refreshed();
-    s.merge();
-    const candidate = s.git(s.main, "rev-parse", "HEAD");
+    const candidate = s.merge();
     s.runs("in_progress");
     refreshed();
     expect(s.candidates()).toContain(candidate);
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     s.tag("v1.2.4", candidate);
     s.publish("v1.2.4");
-    refreshed();
+    // Its branch does not wait for the next commit to pass.
+    s.passed();
+    expect(refreshed()).toContain("has passed the rehearsal since v1.2.4");
     expect(s.candidates()).toBe("");
+    s.passed(s.git(s.main, "rev-parse", "HEAD"));
+    refreshed();
     expect(s.pull()?.title).toBe("chore(release): v1.2.5");
     expect(s.file("CHANGELOG.md")).toContain(
       "## v1.2.5\n\n### 그 밖\n\n- 셋\n\n## v1.2.4\n\n### 그 밖\n\n- 둘\n",
@@ -1071,7 +1263,6 @@ describe("the confirmation before the tag", () => {
               PATH: `${join(dir, "bin")}:${process.env.PATH}`,
               FAKE: dir,
               GH_REPO: "o/r",
-              GITHUB_SHA: commit,
               GITHUB_OUTPUT: output,
             },
           },
@@ -1086,7 +1277,7 @@ describe("the confirmation before the tag", () => {
       return run;
     };
     const confirmed = (pulls?: object[]) =>
-      confirmedRun(pulls)("confirmed", version, "published", "chart");
+      confirmedRun(pulls)("confirmed", version, commit, "published", "chart");
     const merged = (day: number, body: string | null, of = title) => ({
       number: day,
       title: of,
@@ -1132,7 +1323,9 @@ describe("the confirmation before the tag", () => {
     });
 
     test("the run's summary gives the commit and the lines to copy", () => {
-      const { code, out } = confirmedRun()("candidate", "published", "chart");
+      const { code, out } = confirmedRun()(
+        ...["candidate", commit, "published", "chart"],
+      );
       expect(code).toBe(0);
       expect(out).toContain(commit);
       expect(problems(confirm(commit, out.split("\n")))).toEqual([]);

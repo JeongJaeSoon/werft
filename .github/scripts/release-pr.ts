@@ -1,33 +1,47 @@
 /**
- * The release pull request: one commit on main that collects the changelog
- * fragments and the upgrade notes into the next version. release-pr.yml keeps
- * it, and its merge starts the release (images.yml release-detect), which goes
- * out once a person has written in its text what they confirmed.
+ * The release pull request: one commit that collects the changelog fragments
+ * and the upgrade notes into the next version. It stands on the newest commit
+ * of main whose rehearsal passed, its base, and is itself what gets the tag:
+ * what main got after the base stays out of the release. Merging the pull
+ * request only brings the collected text to main and starts the release
+ * (images.yml release-detect), which goes out once a person has written in the
+ * text what they confirmed. release-pr.yml keeps the pull request.
  *
  *   bun .github/scripts/release-pr.ts refresh [<sizes dir>]
- *       makes the commit on this checkout of main, pushes it to release/next
- *       and opens or updates its pull request. env: GH_REPO, GH_TOKEN.
- *       <sizes dir> holds what bundle-size.ts printed for the release before
- *       (previous.txt) and for main (main.txt).
- *   bun .github/scripts/release-pr.ts prepare
- *       only changes this checkout's files, to look at
+ *       makes the commit, pushes it to release/next and opens or updates its
+ *       pull request, on a full checkout of main. <sizes dir> holds what
+ *       bundle-size.ts printed for the release before (previous.txt) and for
+ *       main (main.txt).
+ *   bun .github/scripts/release-pr.ts prepare [vX.Y.Z <previous> <published>]
+ *       only changes this checkout's files. With arguments it is that number,
+ *       after that newest release and that newest published one.
  *   bun .github/scripts/release-pr.ts check <merge commit>
  *       for the pull request's CI, on the merge's first parent and with its
- *       scripts: the merge holds exactly what `prepare` makes here, and
- *       PR_BODY's number and ticks allow the merge
- *   bun .github/scripts/release-pr.ts candidate <published dir> <chart dir>
- *       prints, for the run's summary, what GITHUB_SHA would release and what
- *       to write in the merged pull request once it is confirmed
- *   bun .github/scripts/release-pr.ts confirmed vX.Y.Z <published dir> <chart dir>
+ *       scripts: the head is what its base makes, the merge is no more than
+ *       both, and PR_BODY's number and ticks allow it
+ *   bun .github/scripts/release-pr.ts made <commit>
+ *       fails unless the release commit is, to the byte, what its one parent,
+ *       a commit of main, makes there; prints that parent
+ *   bun .github/scripts/release-pr.ts source vX.Y.Z
+ *       finds the release commit of that version by its merged pull request,
+ *       holds it to `made` and its text to this checkout's, and writes
+ *       `commit=` and `base=` to GITHUB_OUTPUT
+ *   bun .github/scripts/release-pr.ts candidate <commit> <published dir> <chart dir>
+ *       prints, for the run's summary, what the release would be and what to
+ *       write in the merged pull request once it is confirmed
+ *   bun .github/scripts/release-pr.ts confirmed vX.Y.Z <commit> <published dir> <chart dir>
  *       fails unless the merged pull request of that version says that this
- *       GITHUB_SHA and exactly these images and this chart were confirmed.
+ *       commit and exactly these images and this chart were confirmed.
  *       Writes them to GITHUB_OUTPUT as `candidate`.
+ *   bun .github/scripts/release-pr.ts docs
+ *       for the control-host image: puts the upgrade notes into the pages of
+ *       this checkout, as the release commit has them
  *   bun .github/scripts/release-pr.ts previous
  *       prints the newest release
  *   bun .github/scripts/release-pr.ts notes vX.Y.Z
  *       prints that version's text for its GitHub Release
  *
- * `refresh`, `prepare`, `check` and `confirmed` ask GitHub (GH_REPO, GH_TOKEN).
+ * All but `candidate`, `previous` and `notes` ask GitHub (GH_REPO, GH_TOKEN).
  * It imports no package, so the job that may push installs none.
  */
 import { createHash } from "node:crypto";
@@ -125,7 +139,7 @@ const BEFORE_TAG = [
   "<!-- 태그 전 확인 끝 -->",
 ] as const;
 const AUTOMATIC = "자동";
-const COMPLETE = "이 판에 함께 나가야 할 것이 모두 main에 있다";
+const COMPLETE = "이 판에 함께 나가야 할 것이 모두 들어 있다";
 const TESTED = "태그 전 확인 묶음을 통과했다";
 const DEMO = "데모에서 확인했다";
 /** Ticked instead of `DEMO`, with every field under it filled. */
@@ -228,9 +242,14 @@ export type Plan = {
 /**
  * Changes the files of `root`, a checkout of main, into the release's. Every
  * input is read before anything is written. `previous` is the newest release,
- * published or not.
+ * published or not. `given` makes a number again that was decided before.
  */
-export function prepare(root: string, previous: string, body: string): Plan {
+export function prepare(
+  root: string,
+  previous: string,
+  body: string,
+  given?: { version: string; published: string },
+): Plan {
   const path = join(root, "CHANGELOG.md");
   const changelog = readFileSync(path, "utf8");
   const listed = [...changelog.matchAll(/^## (v\S+)$/gm)].map(([, v]) => v);
@@ -241,7 +260,7 @@ export function prepare(root: string, previous: string, body: string): Plan {
     );
   }
   const [unreleased] = pending;
-  const published = newestPublished(root);
+  const published = given?.published ?? newestPublished(root);
   const unpublished = listed
     .slice(listed.indexOf(previous), listed.indexOf(published))
     .map((name = "") => ({
@@ -262,7 +281,7 @@ export function prepare(root: string, previous: string, body: string): Plan {
       : [versionSection(changelog, unreleased).sections()]),
     ...unpublished.map((version) => version.sections),
   ]);
-  const others = otherTags(root);
+  const others = given === undefined ? otherTags(root) : [];
   let computed = nextVersion(
     previous,
     TO_DO.some((kind) => sections.has(kind)),
@@ -271,12 +290,17 @@ export function prepare(root: string, previous: string, body: string): Plan {
   // Main already lists this number, so keeping it could leave no pull request
   // to choose another one in.
   const lost =
-    computed === unreleased && isTagged(root, computed) ? computed : undefined;
+    given === undefined && computed === unreleased && isTagged(root, computed)
+      ? computed
+      : undefined;
   while (lost !== undefined && isTagged(root, computed)) {
     computed = nextVersion(computed, false);
   }
-  const decided = decide(computed, readChoice(body));
-  const taken = isTagged(root, decided.version);
+  const decided: ReturnType<typeof decide> =
+    given === undefined
+      ? decide(computed, readChoice(body))
+      : { version: given.version };
+  const taken = given === undefined && isTagged(root, decided.version);
   const notes = readNotes(root);
   const pages = pagesWithNotes(root, notes, published);
   const released = releasedDifferences(root, previous);
@@ -382,12 +406,12 @@ export function renderBody(
           `**릴리스로 세지 않은 \`v*\` 태그가 있습니다.** 다음 번호와 호환 기준에 쓰지 않았습니다: ${plan.others.map((line) => `\`${line.split(":")[0]}\``).join(", ")}`,
         ]),
   ];
-  return `이 PR을 병합한 commit이 \`${plan.version}\`의 후보입니다. 후보를 확인하고 승인하면 확인한 그대로 나갑니다. main이 바뀔 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
+  return `이 PR의 head commit이 \`${plan.version}\`의 후보입니다. main의 예행을 통과한 commit ${main} 위에 모은 글만 더한 것이고, 태그도 여기에 답니다. 그 뒤에 main에 들어온 것은 이 판에 없고 다음 판으로 갑니다. 새 commit이 예행을 통과할 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
 
 ## 내는 법
 
 1. 아래 "번호"와 "병합 전 확인"을 채웁니다.
-2. **Enable auto-merge**를 누릅니다. 그때 검사가 시작되고, 모두 초록이면 병합됩니다. 검사가 시작되지 않으면 **Approve workflows to run**을 누릅니다. 누른 뒤 main에 새 조각이 들어와 PR이 바뀌었을 때도 같습니다.
+2. **Enable auto-merge**를 누릅니다. 그때 검사가 시작되고, 모두 초록이면 병합됩니다. 검사가 시작되지 않으면 **Approve workflows to run**을 누릅니다. 누른 뒤에는 PR이 새 commit으로 옮겨 가지 않습니다.
 3. 병합한 push의 Images run 요약에 후보의 이미지와 chart가 나옵니다. 그것으로 확인합니다. 그동안 main에는 계속 병합해도 됩니다.
 4. 확인이 끝나면 병합된 이 PR의 "태그 전 확인"을 채우고, 그 run에서 \`release\`를 승인합니다. 고칠 것이 나오면 거절합니다.
 
@@ -407,12 +431,12 @@ ${CHOICE[1]}
 표시해야 검사가 통과합니다.
 
 ${BEFORE_MERGE[0]}
-${between(old, BEFORE_MERGE) || `- [ ] ${COMPLETE}:`}
+${[between(old, BEFORE_MERGE) ?? ""].find((text) => text.includes(COMPLETE)) ?? `- [ ] ${COMPLETE}:`}
 ${BEFORE_MERGE[1]}
 
 ## 태그 전 확인
 
-병합한 뒤에 채웁니다. 데모 줄 둘은 하나만 표시합니다. 표시한 줄의 끝에는 확인한 commit을, 맨 아래에는 확인한 이미지와 chart를 Images run의 요약에서 옮겨 적습니다. 그 run의 것과 다르면 승인해도 나가지 않습니다.
+병합한 뒤에 채웁니다. 데모 줄 둘은 하나만 표시합니다. 표시한 줄의 끝에는 후보의 commit을, 맨 아래에는 확인한 이미지와 chart를 Images run의 요약에서 옮겨 적습니다. 그 run의 것과 다르면 승인해도 나가지 않습니다.
 
 데모를 볼 수 없을 때만 "${NO_DEMO}"를 표시하고, 그 아래 세 칸을 같은 줄에 채웁니다.
 
@@ -547,21 +571,112 @@ export function releaseNotes(
 
 const git = (...args: string[]) => must("git", args, process.cwd()).trim();
 
+const changelogOf = (commit: string) => git("show", `${commit}:CHANGELOG.md`);
+const versionsOf = (changelog: string): string[] =>
+  [...changelog.matchAll(/^## (v\S+)$/gm)].map(([, version = ""]) => version);
+const sectionOf = (changelog: string, version: string): string => {
+  const { start, end } = versionSection(changelog, version);
+  return changelog.split("\n").slice(start, end).join("\n").trim();
+};
+/** The paths two trees or commits differ in, "" for none. */
+const differing = (a: string, b: string) =>
+  git("diff-tree", "-r", "--name-only", "--no-renames", a, b).replaceAll(
+    "\n",
+    ", ",
+  );
+
+/** The commit of main a release commit stands on. */
+function baseOf(commit: string): string {
+  const refs = ["+refs/heads/main:refs/remotes/origin/main", commit];
+  git("fetch", "--quiet", "--no-tags", "origin", ...refs);
+  const [, base = "", ...more] = git(
+    ...["rev-list", "--parents", "-n", "1", commit],
+  ).split(" ");
+  const onMain =
+    base !== "" &&
+    more.length === 0 &&
+    git("rev-list", "-n", "1", base, "^origin/main") === "";
+  if (!onMain) throw new Error(`${commit} is not one commit on one of main`);
+  return base;
+}
+
+/**
+ * What release-pr.ts of `base` makes there, as a tree: the number its text in
+ * `body` gives, or that `version` again.
+ */
+function makeOn(
+  root: string,
+  base: string,
+  what: { body: string } | { version: string },
+): { plan: Plan; tree: string } {
+  const at = join(mkdtempSync(join(tmpdir(), "release-base-")), "main");
+  must("git", ["worktree", "add", "--quiet", "--detach", at, base], root);
+  try {
+    const script = join(at, ".github/scripts/release-pr.ts");
+    const [given, body] =
+      "body" in what
+        ? [[], what.body]
+        : [[what.version, newestRelease(at), newestPublished(at)], ""];
+    const plan = must(process.execPath, [script, "prepare", ...given], at, {
+      PR_BODY: body,
+    });
+    must("git", ["add", "--all", "--", "."], at);
+    const tree = must("git", ["write-tree"], at).trim();
+    return { plan: JSON.parse(plan), tree };
+  } finally {
+    must("git", ["worktree", "remove", "--force", at], root);
+  }
+}
+
+/** Fails unless `commit` is what its base makes. */
+function made(root: string, commit: string): { base: string; version: string } {
+  const base = baseOf(commit);
+  const [version = ""] = versionsOf(changelogOf(commit));
+  const wrong = differing(makeOn(root, base, { version }).tree, commit);
+  if (wrong !== "") {
+    throw new Error(`${commit} is not what ${base} makes of it (${wrong})`);
+  }
+  return { base, version };
+}
+
+const AGAIN =
+  "release-pr.yml을 main에서 손으로 돌리면 다시 맞춰집니다. 그 뒤 검사를 다시 시작합니다.";
+
 function check(root: string, merge: string, body: string): string[] {
-  if (git("rev-parse", `${merge}^1`) !== git("rev-parse", "HEAD")) {
+  const main = git("rev-parse", "HEAD");
+  const [, onto, commit = "", ...more] = git(
+    ...["rev-list", "--parents", "-n", "1", merge],
+  ).split(" ");
+  if (onto !== main) {
     throw new Error(`this checkout is not the main ${merge} was merged onto`);
   }
-  const plan = prepare(root, newestRelease(root), body);
-  releaseNotes(readFileSync(join(root, "CHANGELOG.md"), "utf8"), plan.version);
-  git("add", "--all", "--", ".");
-  const wrong = git("diff", "--cached", "--name-only", "--no-renames", merge);
+  if (commit === "" || more.length > 0) {
+    throw new Error(`${merge} merges no pull request`);
+  }
+  const base = baseOf(commit);
+  const { plan, tree } = makeOn(root, base, { body });
+  const text = changelogOf(tree);
+  releaseNotes(text, plan.version);
+  const wrong = differing(tree, commit);
+  // The base has to hold the release pull request merged before this one.
+  const later = versionsOf(changelogOf(main)).filter(
+    (version) => !versionsOf(changelogOf(base)).includes(version),
+  );
+  const both = git("merge-tree", "--write-tree", main, commit).split("\n")[0];
+  const added = differing(both ?? "", merge);
   return [
     ...bodyProblems(plan, body),
     ...(wrong === ""
       ? []
+      : [`릴리스 PR이 main에서 만든 것과 다릅니다(${wrong}). ${AGAIN}`]),
+    ...(later.length === 0
+      ? []
       : [
-          `릴리스 PR이 main에서 만든 것과 다릅니다(${wrong.replaceAll("\n", ", ")}). release-pr.yml을 main에서 손으로 돌리면 다시 맞춰집니다. 그 뒤 검사를 다시 시작합니다.`,
+          `릴리스 PR이 선 commit ${base}에 먼저 병합한 ${later.join(", ")}의 글이 없습니다. ${AGAIN}`,
         ]),
+    ...(added === ""
+      ? []
+      : [`병합이 PR과 main에 없는 것을 더합니다(${added}).`]),
   ];
 }
 
@@ -570,6 +685,8 @@ type PullRequest = {
   title: string;
   body: string | null;
   merged_at: string | null;
+  auto_merge: object | null;
+  head: { sha: string };
 };
 const titleOf = (version: string) => `chore(release): ${version}`;
 
@@ -579,19 +696,48 @@ function pulls(root: string, query: string): PullRequest[] {
   return JSON.parse(must("gh", ["api", path], root));
 }
 
-/** Fails unless a person confirmed the candidate this commit would release. */
-function confirmed(root: string, version: string, candidate: string[]): void {
-  // A version refused before its tag has a merged pull request for each try.
-  const pull = pulls(
-    root,
-    "state=closed&sort=updated&direction=desc&per_page=100",
-  )
+const output = (text: string) =>
+  appendFileSync(process.env.GITHUB_OUTPUT || "/dev/null", `${text}\n`);
+
+/** A version refused before its tag has a merged pull request for each try. */
+const mergedPull = (root: string, version: string): PullRequest | undefined =>
+  pulls(root, "state=closed&sort=updated&direction=desc&per_page=100")
     .filter((one) => one.merged_at !== null && one.title === titleOf(version))
     .sort((a, b) => String(b.merged_at).localeCompare(String(a.merged_at)))[0];
+function pullOf(root: string, version: string): PullRequest {
+  const pull = mergedPull(root, version);
   if (pull === undefined) {
     throw new Error(`no merged release pull request of ${version}`);
   }
-  const commit = process.env.GITHUB_SHA ?? "";
+  return pull;
+}
+
+/** Finds and proves the commit a version is released from. */
+function source(root: string, version: string): void {
+  const { number, head } = pullOf(root, version);
+  const commit = head.sha;
+  const { base, version: own } = made(root, commit);
+  const here = readFileSync(join(root, "CHANGELOG.md"), "utf8");
+  if (
+    own !== version ||
+    sectionOf(here, version) !== sectionOf(changelogOf(commit), version)
+  ) {
+    throw new Error(
+      `the section of ${version} in main's CHANGELOG.md is not the one #${number} merged`,
+    );
+  }
+  output(`commit=${commit}\nbase=${base}`);
+  console.log(`${version} is ${commit} of #${number}, made on ${base}`);
+}
+
+/** Fails unless a person confirmed the candidate. */
+function confirmed(
+  root: string,
+  version: string,
+  commit: string,
+  candidate: string[],
+): void {
+  const pull = pullOf(root, version);
   const problems = tagProblems(pull.body ?? "", commit, candidate);
   if (problems.length > 0) {
     throw new Error(
@@ -601,17 +747,14 @@ function confirmed(root: string, version: string, candidate: string[]): void {
       ].join("\n::error::"),
     );
   }
-  appendFileSync(
-    process.env.GITHUB_OUTPUT ?? "/dev/null",
-    `candidate<<END\n${candidate.join("\n")}\nEND\n`,
-  );
+  output(`candidate<<END\n${candidate.join("\n")}\nEND`);
   console.log(`#${pull.number} confirms ${version} of ${commit}`);
 }
 
-const candidateSummary = (candidate: string[]): string =>
+const candidateSummary = (commit: string, candidate: string[]): string =>
   `## 확인할 후보
 
-commit \`${process.env.GITHUB_SHA}\`의 이미지와 chart입니다. 아직 태그는 없고, 승인하면 이것이 그대로 나갑니다. chart는 \`gh run download ${process.env.GITHUB_RUN_ID} -n chart-release\`로 받습니다.
+commit \`${commit}\`의 이미지와 chart입니다. main의 예행을 통과한 것 그대로이고, chart는 판 이름만 바꿨습니다. 아직 태그는 없고, 승인하면 이것이 그대로 나갑니다. chart는 \`gh run download ${process.env.GITHUB_RUN_ID} -n chart-release\`로 받습니다.
 
 확인이 끝나면 병합된 릴리스 PR의 "태그 전 확인"에 위 commit과 아래 줄을 적은 뒤 이 run을 승인합니다.
 
@@ -619,28 +762,52 @@ commit \`${process.env.GITHUB_SHA}\`의 이미지와 chart입니다. 아직 태�
 ${candidate.join("\n")}
 \`\`\``;
 
+/** Whether the history of `commit` has `older`. */
+const holds = (commit: string, older: string) =>
+  git("rev-list", "-n", "1", older, `^${commit}`) === "";
+
+/** The base of the pull request's commit, unless main cannot take it any more. */
+function baseToKeep(commit: string): string | undefined {
+  try {
+    const base = baseOf(commit);
+    git("merge-tree", "--write-tree", "HEAD", commit);
+    const changed = git("log", "-1", "--format=%H", "--", "CHANGELOG.md");
+    return holds(base, changed) ? base : undefined;
+  } catch (error) {
+    console.log(`::warning::the pull request moves on: ${error}`);
+    return undefined;
+  }
+}
+
 function refresh(root: string, sizesDir: string | undefined): void {
   const repo = process.env.GH_REPO;
   if (!repo) throw new Error("GH_REPO is not set");
   const api = (...args: string[]) => must("gh", ["api", ...args], root);
-  const main = git("rev-parse", "HEAD");
+  const lines = (text: string) => text.split("\n").filter(Boolean);
+  const unfinished = (workflow: string, query: string) =>
+    lines(
+      api(
+        `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&per_page=100${query}`,
+        "--jq",
+        `.workflow_runs[] | select(.status != "completed") | "\\(.head_sha) \\(.html_url)"`,
+      ),
+    );
+  const hold = (commit: string) => {
+    git("fetch", "--quiet", "--no-tags", "origin", commit);
+    const branch = `${CANDIDATE}${commit.slice(0, 12)}`;
+    git("push", "--quiet", "origin", `${commit}:refs/heads/${branch}`);
+  };
+  for (const run of unfinished("main-rehearsal.yml", "")) {
+    hold(run.slice(0, 40));
+  }
+
+  const [top = ""] = versionsOf(
+    readFileSync(join(root, "CHANGELOG.md"), "utf8"),
+  );
+  const published = newestPublished(root);
+  const previous = newestRelease(root);
   // A version CHANGELOG.md lists and nobody can install is one whose release
   // still runs, or stopped. Only then may its entries go into the next one.
-  const top = /^## (v\S+)$/m.exec(
-    readFileSync(join(root, "CHANGELOG.md"), "utf8"),
-  )?.[1];
-  const published = newestPublished(root);
-  if (top === published) {
-    const left = git("ls-remote", "origin", `refs/heads/${CANDIDATE}*`);
-    for (const [ref] of left.matchAll(/refs\S+/g)) {
-      git("push", "--quiet", "origin", "--delete", ref);
-    }
-  }
-  const previous = newestRelease(root);
-  if (git("rev-parse", `${previous}^{commit}`) === main) {
-    console.log(`main is ${previous}; nothing to release`);
-    return;
-  }
   if (top !== published) {
     // Asked by commit: a run may wait days for its approval, longer than a
     // list of the newest runs holds it. By each commit, since the last one may
@@ -648,72 +815,101 @@ function refresh(root: string, sizesDir: string | undefined): void {
     const range = `${published}..HEAD`;
     const commits = git("log", "--format=%H", range, "--", "CHANGELOG.md");
     const running = [
-      ...commits.split("\n").map((commit) => `head_sha=${commit}`),
-      "event=workflow_dispatch",
-    ].flatMap((query) =>
-      api(
-        `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100&${query}`,
-        "--jq",
-        `.workflow_runs[] | select(.status != "completed") | "\\(.head_sha) \\(.html_url)"`,
-      )
-        .split("\n")
-        .filter(Boolean),
-    );
+      ...commits.split("\n").map((commit) => `&head_sha=${commit}`),
+      "&event=workflow_dispatch",
+    ].flatMap((query) => unfinished("images.yml", query));
     if (running.length > 0) {
       console.log(`the release of ${top} still runs: ${running.join(", ")}`);
-      for (const commit of running.map((run) => run.slice(0, 40))) {
-        const branch = `${CANDIDATE}${commit.slice(0, 12)}`;
-        git("push", "--quiet", "origin", `${commit}:refs/heads/${branch}`);
-      }
+      const pull = mergedPull(root, top);
+      if (pull !== undefined) hold(pull.head.sha);
       return;
     }
   }
 
   const [open] = pulls(root, "state=open");
   const body = open?.body ?? "";
-  const plan = prepare(root, previous, body);
+  const passed = must(
+    "bash",
+    [join(import.meta.dirname, "main-rehearsal.sh"), "find"],
+    root,
+  ).slice(0, 40);
+  // With auto-merge on, a person has decided for the commit there is.
+  const base = (open?.auto_merge && baseToKeep(open.head.sha)) || passed;
+  if (top === published) {
+    const released = git("rev-parse", `${published}^{commit}`);
+    const held = git("ls-remote", "origin", `refs/heads/${CANDIDATE}*`);
+    for (const line of lines(held)) {
+      const [commit = "", ref = ""] = line.split("\t");
+      git("fetch", "--quiet", "--no-tags", "origin", commit);
+      // The published one goes at once: whatever still follows it shows. One
+      // newer than the base may still pass.
+      const passedOver = base !== "" && commit !== base && !holds(commit, base);
+      if (commit === released || passedOver) {
+        git("push", "--quiet", "origin", "--delete", ref);
+      }
+    }
+  }
+  if (base === "") {
+    console.log(`no commit of main has passed the rehearsal since ${top}`);
+    return;
+  }
+  if (differing(previous, base) === "") {
+    console.log(`${base} is ${previous}; nothing to release`);
+    return;
+  }
+  // The docs in an image name the release published when it was built, and the
+  // release commit the one published now.
+  if (git("ls-tree", base, `${NOTES_DIR}/`) !== "") {
+    const out = api(
+      `repos/${repo}/releases/tags/${published}`,
+      "--jq",
+      ".published_at",
+    ).trim();
+    const built = git("log", "-1", "--format=%cI", base);
+    if (!(Date.parse(built) > Date.parse(out))) {
+      console.log(
+        `${base} is older than the Release of ${published}, so the docs in its images say how to upgrade from the one before. Waiting for a newer commit to pass`,
+      );
+      return;
+    }
+  }
+
+  const { plan, tree } = makeOn(root, base, { body });
   for (const line of plan.others) {
     console.log(`::warning::not counted as a release: ${line}`);
   }
-  git("add", "--all", "--", ".");
-  if (git("diff", "--cached", "--name-only") === "") {
+  if (differing(base, tree) === "") {
     console.log(
-      `nothing to collect for ${plan.version}; a manual Images run on main retries it`,
+      `nothing to collect for ${plan.version}; a manual Images run on main retries it as it was merged. To release a fix in it, add a changelog fragment for the fix`,
     );
     return;
   }
   const title = titleOf(plan.version);
-  git(
-    ...["-c", "user.name=github-actions[bot]"],
-    ...[
-      "-c",
-      "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-    ],
-    ...["commit", "--quiet", "-m", title],
-  );
-  // A push drops the checks of the head before it, so only for new content, or
-  // for a branch that is not one commit on a commit of main.
-  const files = git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD");
+  // A push drops the checks of the head before it, so only for another commit.
   const pushed = git("ls-remote", "origin", `refs/heads/${BRANCH}`);
   let same = false;
   if (pushed !== "") {
     git("fetch", "--quiet", "--no-tags", "origin", BRANCH);
-    // Each commit main lacks, with its parents: one line of two ids.
-    const own = git("rev-list", "--parents", "FETCH_HEAD", `^${main}`);
     same =
-      own.split(/\s+/).length === 2 &&
-      git("log", "-1", "--format=%B", "FETCH_HEAD") === title &&
-      git(
-        "diff",
-        "--name-only",
-        "--no-renames",
-        "FETCH_HEAD^",
-        "FETCH_HEAD",
-      ) === files &&
-      git("diff", "HEAD", "FETCH_HEAD", "--", ...files.split("\n")) === "";
+      git("log", "-1", "--format=%P %T %B", "FETCH_HEAD") ===
+      `${base} ${tree} ${title}`;
   }
   if (!same) {
-    git("push", "--quiet", "--force", "origin", `HEAD:refs/heads/${BRANCH}`);
+    const name = "github-actions[bot]";
+    const email = `41898282+${name}@users.noreply.github.com`;
+    const commit = must(
+      "git",
+      ["commit-tree", tree, "-p", base, "-m", title],
+      root,
+      {
+        GIT_AUTHOR_NAME: name,
+        GIT_AUTHOR_EMAIL: email,
+        GIT_COMMITTER_NAME: name,
+        GIT_COMMITTER_EMAIL: email,
+      },
+    ).trim();
+    const to = `${commit}:refs/heads/${BRANCH}`;
+    git("push", "--quiet", "--force", "origin", to);
   }
 
   const sizes = (name: string) =>
@@ -722,7 +918,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
         ? readFileSync(join(sizesDir, name), "utf8")
         : "",
     );
-  const text = renderBody(plan, main, body, {
+  const text = renderBody(plan, base, body, {
     before: sizes("previous.txt"),
     now: sizes("main.txt"),
   });
@@ -739,7 +935,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
       return;
     }
     api("-X", "PATCH", path, ...fields);
-    console.log(`#${open.number} is ${plan.version} of ${main}`);
+    console.log(`#${open.number} is ${plan.version} on ${base}`);
     return;
   }
   try {
@@ -766,8 +962,29 @@ if (import.meta.main) {
         refresh(root, argument);
         break;
       case "prepare": {
-        const plan = prepare(root, newestRelease(root), body);
+        const [previous, published = ""] = dirs;
+        const plan =
+          argument === undefined || previous === undefined
+            ? prepare(root, newestRelease(root), body)
+            : prepare(root, previous, "", { version: argument, published });
         console.log(JSON.stringify(plan, null, 2));
+        break;
+      }
+      case "made":
+        console.log(made(root, argument ?? "").base);
+        break;
+      case "source":
+        source(root, argument ?? "");
+        break;
+      case "docs": {
+        const pages = pagesWithNotes(
+          root,
+          readNotes(root),
+          newestPublished(root),
+        );
+        for (const [page, text] of pages) writeFileSync(join(root, page), text);
+        rmSync(join(root, NOTES_DIR), { recursive: true, force: true });
+        console.log(`put the upgrade notes into ${pages.size} page(s)`);
         break;
       }
       case "check": {
@@ -778,14 +995,18 @@ if (import.meta.main) {
       }
       case "candidate":
         console.log(
-          candidateSummary(candidateOf(argument ?? "", dirs[0] ?? "")),
+          candidateSummary(
+            argument ?? "",
+            candidateOf(dirs[0] ?? "", dirs[1] ?? ""),
+          ),
         );
         break;
       case "confirmed":
         confirmed(
           root,
           argument ?? "",
-          candidateOf(dirs[0] ?? "", dirs[1] ?? ""),
+          dirs[0] ?? "",
+          candidateOf(dirs[1] ?? "", dirs[2] ?? ""),
         );
         break;
       case "previous":
@@ -801,7 +1022,7 @@ if (import.meta.main) {
         break;
       default:
         console.error(
-          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check <merge commit> | candidate <published dir> <chart dir> | confirmed vX.Y.Z <published dir> <chart dir> | previous | notes vX.Y.Z",
+          "usage: release-pr.ts refresh [<sizes dir>] | prepare [vX.Y.Z <previous> <published>] | check <merge commit> | made <commit> | source vX.Y.Z | candidate <commit> <published dir> <chart dir> | confirmed vX.Y.Z <commit> <published dir> <chart dir> | docs | previous | notes vX.Y.Z",
         );
         process.exit(2);
     }

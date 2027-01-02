@@ -21,8 +21,10 @@
 # A release's tag is on the commit of main that released its version: that
 # commit's CHANGELOG.md lists the version first, and either it is the commit
 # that added the heading, or a release run made the tag (a retry releases a
-# later commit). A question that cannot be answered fails, and so does every
-# one while CHANGELOG.md hides a release: its heading `## vX.Y.Z` gone or
+# later commit). Or, made by a release run, it is on the one commit that run put
+# on a commit of main, holding nothing but the collected text: main's version
+# heading comes with that release's pull request, merged before the tag.
+# A question that cannot be answered fails, and so does every one while CHANGELOG.md hides a release: its heading `## vX.Y.Z` gone or
 # changed, or the versions out of order. An older release would answer. The
 # checkout that puts main's right again is answered.
 set -euo pipefail
@@ -71,6 +73,26 @@ read_listed() {
   headings="$(sed -n '/^## v/p' <<<"$text")"
 }
 
+# Whether commit $1 is one commit on one of the commits $2 lists, and changes
+# only what release-pr.ts collects the release's text from and into.
+collected_on() {
+  local parent more line path changed
+  read -r _ parent more <<<"$(git -C "$from" rev-list --parents -n 1 "$1")"
+  [ -n "$parent" ] && [ -z "$more" ] && grep -qxF "$parent" <<<"$2" || return 1
+  changed="$(git -C "$from" diff-tree -r --no-renames --name-status "$parent" "$1")" || die "could not read what ${1} changes"
+  while IFS= read -r line; do
+    path="${line#?$'\t'}"
+    case "$line" in
+      M$'\t'CHANGELOG.md) ;;
+      D$'\t'changelog.d/* | D$'\t'apps/docs/content/upgrade.d/* | D$'\t'scripts/lib/worker-protocol-accepted/*) ;;
+      M$'\t'apps/docs/content/docs/run-server/self-hosting/upgrade-*)
+        [[ "${path##*/self-hosting/}" =~ ^upgrade-(compose|kubernetes)(\.en|\.ja)?\.mdx$ ]] || return 1
+        ;;
+      *) return 1 ;;
+    esac
+  done <<<"$changed"
+}
+
 # Sets `state` to what `is` prints of tag $1, `commit` to its commit, and
 # `by_run` for a release whose tag a release run made.
 classify() {
@@ -96,9 +118,13 @@ classify() {
     return 0
   fi
   found="$(git -C "$from" rev-list "$main")" || die "could not read main's history"
+  made="$(git for-each-ref --format='%(objecttype) %(contents)' "$ref")"
+  if [[ "$made" == "tag "* ]] && grep -q '^Created by the Images run [0-9][0-9]* ' <<<"$made"; then by_run=1; fi
   if ! grep -qxF "$commit" <<<"$found"; then
     state="other: ${commit} is not on main"
-    return 0
+    [ -n "$by_run" ] || return 0
+    [ "$from" = . ] || git -C "$from" fetch --quiet --no-tags origin "$ref:$ref" || die "could not fetch ${tag}"
+    collected_on "$commit" "$found" || { by_run=""; return 0; }
   fi
   read_listed "$main"
   ! grep -qxF "## $tag" <<<"$headings" || on_main=1
@@ -106,12 +132,11 @@ classify() {
   if [ "$(sed -n 1p <<<"$listed")" != "$tag" ]; then
     state="other: ${commit} is not the commit that released it"
     [ -n "$on_main" ] || state="other: main's CHANGELOG.md does not list it"
+    by_run=""
     return 0
   fi
   state=release
-  made="$(git for-each-ref --format='%(objecttype) %(contents)' "$ref")"
-  if [[ "$made" == "tag "* ]] && grep -q '^Created by the Images run [0-9][0-9]* ' <<<"$made"; then
-    by_run=1
+  if [ -n "$by_run" ]; then
     [ -n "$on_main" ] || grep -qxF "## $tag" CHANGELOG.md || die "a release run made ${tag}, and main's CHANGELOG.md has no heading that is exactly \"## ${tag}\". Put its section back under that heading, in the order of the versions, with a pull request; then run this again"
     return 0
   fi

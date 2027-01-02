@@ -54,15 +54,16 @@ concurrency:
   # main's last passed push run (ci-plan.sh), and
   # check-agent-sdk-compat-job.sh reads a run cancelled while a newer push run
   # was created as superseded.
-  # release-auto.sh ci waits for the push run of a release commit itself, so a
-  # push that may be one keeps a group of its own and is never replaced: one
+  # main-rehearsal.yml runs check and integration itself for a commit whose run
+  # was replaced so. A push that may be a release keeps a group of its own, as
+  # in images.yml, where its run is the release, and is never replaced: one
   # that carries more than one commit, or whose head commit message names
   # "release" or "changelog" (contains() ignores case; every release commit so
   # far is titled chore(release) or docs(changelog)). The push payload of a
   # run carries no changed-file lists, so the message is what can tell.
   # A release commit titled otherwise shares the group here and in images.yml;
   # if a newer push replaces its waiting run, a manual images.yml run on main
-  # releases the version from main's head.
+  # releases the version.
   # Manual runs are deduplicated by ref, SHA and job selection. A called run is
   # as safe from others as its caller's.
   group: >-
@@ -145,9 +146,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
           PLAN_EVENT: ${{ inputs.only && 'workflow_dispatch' || github.event_name }}
-          # A main push asks whether a release needs its commit, and plans the
-          # jobs it selects by path for the changes since main's last passed
-          # push run too (this workflow's main group cancels earlier runs).
+          # A main push plans the jobs it selects by path for the changes since
+          # main's last passed push run too (this workflow's main group cancels
+          # earlier runs).
           PLAN_DROPPED: ci.yml
           # A pull request runs only the integration domains its changes reach.
           PLAN_DOMAINS: "true"
@@ -221,10 +222,9 @@ jobs:
           fi
           matrix=$(bun .github/scripts/unit-part.ts matrix "${args[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
-      # A release needs the results of its own commit.
       - id: reuse
         name: Reuse the PR run that tested this tree
-        if: github.event_name == 'push' && !inputs.only && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'
+        if: github.event_name == 'push' && !inputs.only && github.ref == 'refs/heads/main'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -247,15 +247,6 @@ jobs:
       - if: steps.reuse.outputs.reused != ''
         name: Reused ${{ steps.reuse.outputs.reused }}
         run: "true"
-      # A release reads this step's conclusion (release-auto.sh k8s-smoke):
-      # this push skips k8s-smoke only because the PR run of its tree passed it,
-      # k8s-smoke-levels too. A push that needed no levels gives no such proof.
-      - id: reused-k8s
-        name: k8s-smoke passed in the reused PR run
-        if: steps.reuse.outputs.k8s == 'true' && steps.plan.outputs.k8s_levels == 'true'
-        env:
-          REUSED: ${{ steps.reuse.outputs.reused }}
-        run: echo "k8s-smoke passed in ${REUSED:-the reused PR run (the rest of the plan runs here)}"
 
   # A main push that reuses the PR run of its tree skips this and `typecheck`:
   # ci-reuse.sh counts that run's own jobs among its proofs, and `check` accepts
@@ -373,6 +364,9 @@ jobs:
           if [ "$found" != "release tag: none" ] || [ "$HEAD_REF" = release/next ]; then
             PR_BODY=$(gh api "repos/${GH_REPO}/pulls/${PR_NUMBER}" --jq .body)
             export PR_BODY
+            # It makes the commit again on its base, and reads which releases
+            # that one comes after: the whole history (this depth is git's all).
+            git fetch --quiet --depth=2147483647 origin "+refs/heads/main:refs/remotes/origin/main"
             bun .github/scripts/release-pr.ts check "$MERGE"
           fi
       - if: '!cancelled()'
@@ -1516,7 +1510,7 @@ jobs:
   # Check installation, worker lifecycle, NetworkPolicy and backend contracts
   # against kind using images from the CI mirror. Two jobs, each with a cluster
   # of its own and half of smoke.sh's steps (SMOKE_PART): `k8s-smoke` and
-  # `k8s-smoke-levels`. A release, a reused PR run and the time budget read both
+  # `k8s-smoke-levels`. The rehearsal, a reused PR run and the time budget read both
   # by name; `needs: k8s-smoke` waits for both.
   k8s-smoke:
     name: ${{ matrix.part == 'core' && 'k8s-smoke' || 'k8s-smoke-levels' }}

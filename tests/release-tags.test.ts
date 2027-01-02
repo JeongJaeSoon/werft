@@ -7,13 +7,14 @@ import {
 } from "bun:test";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // Every scene is a chain of git processes.
 setDefaultTimeout(30_000);
@@ -51,11 +52,12 @@ const commit = (message: string, ...versions: string[]) => {
   git(origin, "add", ".");
   git(origin, "commit", "-q", "--allow-empty", "-m", message);
 };
-const byRun = (version: string) =>
+const byRun = (version: string, at = "HEAD") =>
   git(
     origin,
     ...["tag", "-a", version, "-m"],
     `${version}\n\nCreated by the Images run 1 after the release approval`,
+    at,
   );
 
 beforeEach(() => {
@@ -92,6 +94,131 @@ test("a release run's tag counts, on the commit that added the version or on a l
   expect(ask("others")).toBe("");
 });
 
+/**
+ * v0.3.0 as a release makes it: main passes at `passed` and goes on, one commit
+ * on `passed` collects the text, and a pull request brings that text to main.
+ */
+const released = (extra: (collected: string) => void = () => {}) => {
+  git(origin, "reset", "-q", "--hard", "HEAD^");
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(origin, path)), { recursive: true });
+    writeFileSync(join(origin, path), text);
+  };
+  write("changelog.d/one.md", "one");
+  write("apps/docs/content/upgrade.d/one/upgrade-compose.mdx", "note");
+  write(PAGE, "page");
+  write("src.ts", "1");
+  commit("passed");
+  const passed = git(origin, "rev-parse", "HEAD");
+  write("changelog.d/two.md", "two");
+  commit("main goes on");
+  const between = git(origin, "rev-parse", "HEAD");
+  git(origin, "switch", "-q", "--detach", passed);
+  git(origin, "rm", "-rq", "changelog.d", "apps/docs/content/upgrade.d");
+  write(PAGE, "page and note");
+  extra(passed);
+  commit("collected", "v0.3.0", "v0.2.0", "v0.1.0");
+  const collected = git(origin, "rev-parse", "HEAD");
+  git(origin, "switch", "-q", "main");
+  git(origin, "cherry-pick", "--no-commit", collected);
+  commit("merged");
+  return {
+    passed,
+    between,
+    collected,
+    merged: git(origin, "rev-parse", "HEAD"),
+  };
+};
+const PAGE =
+  "apps/docs/content/docs/run-server/self-hosting/upgrade-compose.en.mdx";
+
+test("a release run's tag counts on the one commit that collects a commit of main", () => {
+  const { passed, between, collected, merged } = released();
+  byRun("v0.3.0", collected);
+  commit("after");
+  expect(ask("is", "v0.3.0")).toBe("release");
+  expect(ask("others")).toBe("");
+  // Which release comes before each commit, with and without its history.
+  const releases = withReleases({
+    "v0.1.0": "published",
+    "v0.2.0": "published",
+    "v0.3.0": "published",
+  });
+  for (const [at, newest, before] of [
+    [passed, "v0.2.0", "v0.2.0"],
+    [between, "v0.2.0", "v0.2.0"],
+    [collected, "v0.3.0", "v0.2.0"],
+    [merged, "v0.3.0", "v0.3.0"],
+    ["main", "v0.3.0", "v0.3.0"],
+  ] as const) {
+    for (const depth of [[], ["--depth=1"]]) {
+      const clone = directory();
+      git(clone, "init", "-q", "-b", "main");
+      git(clone, "remote", "add", "origin", `file://${origin}`);
+      git(clone, "fetch", "-q", "--no-tags", ...depth, "origin", at);
+      git(clone, "checkout", "-q", "--detach", "FETCH_HEAD");
+      if (depth.length === 0)
+        git(
+          clone,
+          "fetch",
+          "-q",
+          "--no-tags",
+          "origin",
+          "+main:refs/remotes/origin/main",
+        );
+      expect(run(clone, script, "newest").out).toBe(newest);
+      expect(run(clone, ...releases, script, "before-head").out).toBe(before);
+    }
+  }
+});
+
+test.each<[string, () => void]>([
+  ["made by hand", () => git(origin, "tag", "v0.3.0", released().collected)],
+  [
+    "that changes another file too",
+    () =>
+      byRun(
+        "v0.3.0",
+        released(() => writeFileSync(join(origin, "src.ts"), "2")).collected,
+      ),
+  ],
+  [
+    "that adds a page",
+    () =>
+      byRun(
+        "v0.3.0",
+        released(() =>
+          writeFileSync(join(origin, dirname(PAGE), "upgrade-other.mdx"), "x"),
+        ).collected,
+      ),
+  ],
+  [
+    "that changes a fragment without collecting it",
+    () =>
+      byRun(
+        "v0.3.0",
+        released(() => {
+          mkdirSync(join(origin, "changelog.d"));
+          writeFileSync(join(origin, "changelog.d/one.md"), "other");
+        }).collected,
+      ),
+  ],
+  [
+    "two commits from main",
+    () => {
+      const { collected } = released();
+      git(origin, "switch", "-q", "--detach", collected);
+      commit("one more", "v0.3.0", "v0.2.0", "v0.1.0");
+      byRun("v0.3.0");
+      git(origin, "switch", "-q", "main");
+    },
+  ],
+])("a tag off main %s is no release", (_name, make) => {
+  make();
+  expect(ask("is", "v0.3.0")).toMatch(/^other: .* is not on main$/);
+  expect(ask("newest")).toBe("v0.2.0");
+});
+
 test("a tag made by hand counts on the commit that added the version", () => {
   git(origin, "tag", "v0.3.0");
   expect(ask("is", "v0.3.0")).toBe("release");
@@ -110,6 +237,7 @@ test.each<[string, string, () => void, string]>([
     "v0.3.0",
     () => {
       git(origin, "switch", "-q", "--detach", "HEAD^");
+      writeFileSync(join(origin, "src.ts"), "1");
       commit("side", "v0.3.0", "v0.2.0", "v0.1.0");
       byRun("v0.3.0");
       git(origin, "switch", "-q", "main");

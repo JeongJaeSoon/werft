@@ -421,7 +421,7 @@ if [ -n "$base" ]; then
       # The kind jobs run only for what the kind install builds, deploys or
       # runs. Over 2026-10-20..11-11 no app regression failed k8s-smoke alone
       # on a PR: quickstart, e2e, integration or check failed in the same run.
-      # A commit a release needs runs them whatever it touches (below).
+      # main-rehearsal.yml runs them on main.
       [ "$k8s_path" = true ] || k8s=false
       k8s_levels=$levels_path
       # A pull request runs the docs site, the chart checks and the packed UI

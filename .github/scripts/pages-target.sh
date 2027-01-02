@@ -11,7 +11,10 @@
 #     and whose GitHub Release is published (scripts/lib/release-tags.sh;
 #     images.yml starts pages.yml after it publishes), or
 #   - the commit of the latest manual run on main, an urgent docs fix, while
-#     that commit is newer on main than the release.
+#     that commit is newer on main than the release. A release's own commit is
+#     not on main (release-pr.ts): it stands on an older one, and its text comes
+#     to main later, by its pull request. A fix between the two has not got that
+#     text, nor the release the fix, so the site is then of that merge.
 # Every run reads both from what exists (the tags, and the run list, which
 # still holds a run that was dropped or cancelled), so whichever run survives
 # ends in the same place: redeploying an old tag ends on the newest release, a
@@ -84,6 +87,14 @@ source=""
 if [ -n "$release" ]; then
   target="$(git rev-parse --verify "refs/tags/${release}^{commit}")"
   source="$release"
+  # Where main has the release's code, and where its text too.
+  base="$target"
+  merged="$target"
+  if ! is_ancestor "$target" origin/main; then
+    base="$(git rev-parse --verify "${target}^")"
+    merged="$(git log --first-parent --format=%H -G"^## ${release//./\\.}( |\$)" "${base}..origin/main" -- CHANGELOG.md | tail -n 1)"
+    [ -n "$merged" ] || fail "main's CHANGELOG.md does not list ${release}"
+  fi
 fi
 
 if [ -n "$manual" ]; then
@@ -92,8 +103,11 @@ if [ -n "$manual" ]; then
     echo "manual run commit ${manual} is not on main: not a candidate"
   # Newer on main than the release. Two commits of which neither holds the
   # other leave the release.
-  elif [ -z "$target" ] || { [ "$manual" != "$target" ] && is_ancestor "$target" "$manual"; }; then
+  elif [ -z "$target" ] || { [ "$manual" != "$target" ] && is_ancestor "$merged" "$manual"; }; then
     target="$manual"
+    source=main
+  elif [ "$manual" != "$base" ] && is_ancestor "$base" "$manual"; then
+    target="$merged"
     source=main
   fi
 fi

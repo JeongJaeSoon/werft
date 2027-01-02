@@ -13,9 +13,10 @@
 #           failed fails this.
 #   passed  every job of the rehearsal GITHUB_RUN_ID passed, by the step that
 #           tests. REST=true: with check and integration of its own.
-#   find    the newest commit of main whose rehearsal passed, from GITHUB_SHA
-#           back to the last one that changed CHANGELOG.md, which a release
-#           took its entries out of: `<commit> <rehearsal run>`, or nothing
+#   find    the newest commit of main whose rehearsal passed, from this checkout
+#           back to the last one that changed CHANGELOG.md: an older one still
+#           has the entries a release pull request collected. Prints
+#           `<commit> <rehearsal run>`, or nothing
 #   of <commit>  the newest rehearsal of that commit that passed
 #
 # env: GH_REPO, GH_TOKEN (actions: read), GITHUB_SHA; IMAGES_WAIT_SECONDS and
@@ -190,7 +191,7 @@ of() {
 
 find() {
   local newest last commit id passes
-  newest="${GITHUB_SHA:?}"
+  newest="$(git rev-parse HEAD)"
   last="$(git log -1 --format=%H "$newest" -- CHANGELOG.md)"
   [ -n "$last" ] || fail "no commit up to ${newest} has CHANGELOG.md"
   passes="$(gh api --paginate "repos/${repo}/actions/workflows/main-rehearsal.yml/runs?branch=main&status=success&per_page=100&created=%3E%3D$(TZ=UTC0 git log -1 --date=format-local:%Y-%m-%d --format=%cd "$last")" \

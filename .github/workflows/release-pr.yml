@@ -1,19 +1,18 @@
 name: Release PR
 
-# Keeps the one release pull request at what main would release now
-# (.github/scripts/release-pr.ts). Merging it is the release (images.yml).
+# Keeps the one release pull request on the newest commit of main that passed
+# the rehearsal (.github/scripts/release-pr.ts). Merging it is the release
+# (images.yml).
 #
-# It runs for each push to main, when the Images run of a release ended, and
-# when a person opens or edits the release pull request, whose text holds the
-# number they chose. It always reads main, never the branch, which only this
-# workflow writes. It also runs when the Images run of a release starts, to put
-# a branch on its commit before main can change a workflow file: the release
-# could not make its tag without one (CANDIDATE in release-pr.ts).
+# It runs when a rehearsal (main-rehearsal.yml) or the Images run of a release
+# ended, and when a person opens or edits the release pull request, whose text
+# holds the number they chose. It always reads main, never the branch, which
+# only this workflow writes. It also runs when either starts, to put a branch on
+# its commit before main can change a workflow file: the release could not make
+# its tag without one (CANDIDATE in release-pr.ts).
 on:
-  push:
-    branches: [main]
   workflow_run:
-    workflows: [Images]
+    workflows: [Images, Main rehearsal]
     types: [requested, completed]
     branches: [main]
   pull_request:
@@ -30,12 +29,12 @@ jobs:
   sizes:
     if: >-
       github.event_name == 'workflow_run'
-      && (github.event.workflow_run.event == 'workflow_dispatch'
+      && (github.event.workflow_run.name == 'Main rehearsal'
+        || github.event.workflow_run.event == 'workflow_dispatch'
         || startsWith(github.event.workflow_run.head_commit.message, 'chore(release): v'))
       || github.event_name == 'pull_request'
       && github.head_ref == 'release/next'
       && github.event.pull_request.head.repo.full_name == github.repository
-      || github.event_name == 'push'
       || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

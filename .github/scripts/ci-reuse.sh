@@ -15,13 +15,9 @@
 #
 # Reuse is all or nothing for the static checks and the integration domains,
 # which share the plan's flags. helm-chart, k8s-smoke and ui-pack are
-# judged one by one: a PR plan may leave one out where a main push plans it (a
-# release needs the commit, or no path the job builds from changed), and then
-# main still runs it.
-# The suites no pull request runs are not reused: the conformance suite, which
-# ci.yml's `changes` plans for a main push apart from this script, and e2e,
-# the executable guides and workspace-quota, which run for a release push
-# or by dispatch.
+# judged one by one: a PR plan may leave one out where a main push plans it (for
+# what a dropped push changed), and then main still runs it.
+# The suites that run only by dispatch and in main-rehearsal.yml are not reused.
 # Evidence is the job's own test step having run and passed, not the job's
 # conclusion: a skipped plan ends in a green job as well.
 #

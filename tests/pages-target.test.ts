@@ -24,8 +24,8 @@ const script = join(
   "pages-target.sh",
 );
 
-type Tags = Record<string, "c1" | "c2" | "c3" | "c4" | "side">;
-type Commit = "c1" | "c2" | "c3" | "c4" | "c5" | "side";
+type Commit = "c1" | "c2" | "c3" | "c4" | "c5" | "side" | "made";
+type Tags = Record<string, Exclude<Commit, "c5">>;
 type Run = {
   /** The ref and event the run was started on. */
   ref: string;
@@ -54,7 +54,9 @@ type History = Record<Commit, string>;
 
 /**
  * main is c1 - c2 - c3 - c4; `side` branches off c1 and is never merged.
- * Tags are annotated, as the release makes them. The run list holds older
+ * `made` is a release as release-pr.ts makes one: its commit stands on c2, and
+ * its text comes to main with c4. Its tag says a release run made it, the
+ * others do not. The run list holds older
  * runs of other kinds around the ones a test names.
  */
 function ask(tags: Tags, run: Run) {
@@ -87,12 +89,16 @@ function ask(tags: Tags, run: Run) {
     let listed = "";
     const commit = (message: string) => {
       const own = Object.entries(tags)
-        .filter(([tag, at]) => at === message && !run.unlisted?.includes(tag))
+        .filter(
+          ([tag, at]) =>
+            (at === message || (at === "made" && message === "c4")) &&
+            !run.unlisted?.includes(tag),
+        )
         .map(([tag]) => `## ${tag}\n`);
       const before = listed;
       listed = own.join("") + listed;
       writeFileSync(join(origin, "CHANGELOG.md"), listed);
-      if (message === "side") listed = before;
+      if (message === "side" || message === "made") listed = before;
       git(origin, "add", ".");
       git(origin, "commit", "-q", "--allow-empty", "-m", message);
       return git(origin, "rev-parse", "HEAD");
@@ -101,16 +107,24 @@ function ask(tags: Tags, run: Run) {
     git(origin, "checkout", "-q", "-b", "side");
     const side = commit("side");
     git(origin, "checkout", "-q", "main");
+    const c2 = commit("c2");
+    git(origin, "checkout", "-q", "--detach");
+    const made = commit("made");
+    git(origin, "checkout", "-q", "main");
     const history: History = {
       c1,
       side,
-      c2: commit("c2"),
+      c2,
+      made,
       c3: commit("c3"),
       c4: commit("c4"),
       c5: "",
     };
     for (const [name, at] of Object.entries(tags)) {
-      git(origin, "tag", "-a", "-m", name, name, history[at]);
+      const byRun =
+        "\n\nCreated by the Images run 1 after the release approval";
+      const message = at === "made" ? `${name}${byRun}` : name;
+      git(origin, "tag", "-a", "-m", message, name, history[at]);
     }
     // As actions/checkout with fetch-depth: 0 leaves it: every branch and tag.
     const clone = join(directory, "clone");
@@ -267,6 +281,26 @@ describe("pages-target.sh", () => {
         { ref: "refs/tags/v1.5.0", at: "c4", manual: "c3" },
       );
       expect(got).toMatchObject({ exitCode: 0, at: "c4", source: "v1.5.0" });
+    },
+    SLOW,
+  );
+
+  // main has the release's code from c2 and its text from c4.
+  test.each([
+    ["none", undefined, "made", "v1.5.0"],
+    ["in the release", "c2", "made", "v1.5.0"],
+    ["before the release's text came to main", "c3", "c4", "main"],
+    ["with the release's text", "c4", "c4", "main"],
+    ["after it", "c5", "c5", "main"],
+  ] as const)(
+    "a release whose commit is off main, with a docs fix %s",
+    (_, manual, at, source) => {
+      const got = ask(
+        { ...released, "v1.5.0": "made" },
+        { ref: "refs/tags/v1.5.0", at: "made", ...(manual && { manual }) },
+      );
+      expect(got.stderr).toBe("");
+      expect(got).toMatchObject({ exitCode: 0, at, source });
     },
     SLOW,
   );

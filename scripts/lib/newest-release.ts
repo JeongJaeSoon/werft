@@ -2,9 +2,15 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-export function must(command: string, args: string[], cwd: string): string {
+export function must(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: Record<string, string> = {},
+): string {
   const { status, stdout, stderr, error } = spawnSync(command, args, {
     cwd,
+    env: { ...process.env, ...env },
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });

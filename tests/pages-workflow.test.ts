@@ -79,11 +79,12 @@ describe("pages.yml", () => {
     // A tag can point anywhere; deploy only reviewed commits, before upload.
     const steps = deploy?.steps ?? [];
     const onMain = steps.findIndex((s) => s.name === "Commit must be on main");
-    expect(steps[onMain]?.env).toEqual({
-      TARGET_SHA: "${{ needs.target.outputs.sha }}",
-    });
-    expect(steps[onMain]?.run).toContain(
-      'git merge-base --is-ancestor "$TARGET_SHA" origin/main',
+    expect(steps[onMain]?.env?.TARGET_SHA).toBe(
+      "${{ needs.target.outputs.sha }}",
+    );
+    // A release's commit is off main: main's script makes it again.
+    expect(steps[onMain]?.run).toMatch(
+      /git merge-base --is-ancestor "\$TARGET_SHA" origin\/main[\s\S]*worktree add .* origin\/main\n[\s\S]*release-pr\.ts made "\$TARGET_SHA"[\s\S]*exit 1/,
     );
     const firstUpload = steps.findIndex((s) =>
       s.uses?.startsWith("actions/upload-pages-artifact@"),

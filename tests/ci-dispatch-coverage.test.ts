@@ -109,9 +109,11 @@ describe("release-pr.yml", () => {
     ]);
   });
 
-  test("a release that starts gets its branch, and one that ended its next pull request", () => {
+  test("a rehearsal or release that starts gets its branch, and one that ended the next pull request", () => {
+    expect(triggers(workflow).push).toBeUndefined();
+    expect(parse("main-rehearsal.yml").name).toBe("Main rehearsal");
     expect(triggers(workflow).workflow_run).toEqual({
-      workflows: ["Images"],
+      workflows: ["Images", "Main rehearsal"],
       types: ["requested", "completed"],
       branches: ["main"],
     });
@@ -168,7 +170,7 @@ test("main's full manual run, and no pull request, tests the docs as the release
   const { jobs = {} } = parse("ci.yml");
   const job = jobs["release-docs"];
   expect(job?.if).toBe(
-    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'",
+    "inputs.only == 'release-docs' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.only == 'all'",
   );
   const runs = ((job?.steps ?? []) as { run?: string }[]).flatMap(
     (step) => step.run ?? [],
