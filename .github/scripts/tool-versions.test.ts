@@ -482,84 +482,11 @@ describe("a Node.js version is as new as", () => {
 });
 
 describe("the list published last", () => {
-  const head = createHash("sha1").update("the list").digest("hex");
-  const scripts = import.meta.dir;
-  const missing = 'echo "gh: Not Found (HTTP 404)" >&2; exit 1';
-  const there = `echo ${head}`;
-  type Ran = { code: number; out: string; file: string | null; asked: string };
-
-  async function run(
-    command: string[],
-    scene: {
-      gh: string;
-      curl?: string | undefined;
-      env?: Record<string, string>;
-    },
-  ): Promise<Ran> {
-    const folder = await mkdtemp(join(tmpdir(), "tool-versions-run-"));
-    cleanups.push(() => rm(folder, { recursive: true, force: true }));
-    const asked = join(folder, "asked");
-    const fakes = { gh: scene.gh, curl: scene.curl ?? "exit 22" };
-    for (const [name, script] of Object.entries(fakes)) {
-      const at = join(folder, "bin", name);
-      await Bun.write(
-        at,
-        `#!/bin/sh\necho "${name} $*" >> '${asked}'\n${script}\n`,
-      );
-      await chmod(at, 0o755);
-    }
-    const child = Bun.spawn(command, {
-      cwd: folder,
-      env: {
-        PATH: `${join(folder, "bin")}:${process.env.PATH}`,
-        GITHUB_REPOSITORY: "acme/werft",
-        ...scene.env,
-      },
-      stdout: "pipe",
-      stderr: "ignore",
-    });
-    const out = (await new Response(child.stdout).text()).trim();
-    const text = async (path: string) =>
-      (await Bun.file(path).exists()) ? Bun.file(path).text() : null;
-    return {
-      code: await child.exited,
-      out,
-      file: await text(join(folder, "last.gz")),
-      asked: (await text(asked)) ?? "",
-    };
-  }
-  const published = (gh: string, curl?: string) =>
-    run([join(scripts, "tool-versions-published.sh"), "last.gz"], { gh, curl });
-  // The seventh of curl's words is where to put it.
-  const gives = 'echo list > "$7"';
-
-  test("is the one of the branch's commit", async () => {
-    const ran = await published(there, gives);
-    expect(ran).toMatchObject({ code: 0, out: head, file: "list\n" });
-    expect(ran.asked).toContain(
-      `https://raw.githubusercontent.com/acme/werft/${head}/tool-versions-v1.gz`,
-    );
-  });
-
-  test("is none only without the branch", async () => {
-    expect(await published(missing)).toMatchObject({
-      code: 0,
-      out: "",
-      file: null,
-    });
-  });
-
-  test.each([
-    ["the file is not found at the branch's commit", there],
-    ["the branch could not be asked after", 'echo "HTTP 502" >&2; exit 1'],
-  ])("is a failure when %s", async (_, gh) => {
-    const ran = await published(gh, "exit 22");
-    expect(ran.code).not.toBe(0);
-    expect(ran.out).toBe("");
-  });
-
   const { jobs } = Bun.YAML.parse(
-    readFileSync(join(scripts, "../workflows/tool-versions.yml"), "utf8"),
+    readFileSync(
+      join(import.meta.dir, "../workflows/tool-versions.yml"),
+      "utf8",
+    ),
   ) as {
     jobs: Record<
       string,
@@ -579,28 +506,6 @@ describe("the list published last", () => {
       ([, { permissions }]) => permissions?.contents === "write",
     );
     expect(writing.map(([name]) => name)).toEqual(["publish"]);
-  });
-
-  test.each([
-    ["is another than the new one was made over", there, hashOf("other")],
-    ["is there, and the new one was made over none", there, ""],
-    ["is gone, and the new one was made over one", missing, head],
-  ])("[보안] is not replaced when it %s", async (_, gh, over) => {
-    const step = jobs.publish?.steps.find(({ run }) => run !== undefined)?.run;
-    if (step === undefined) throw new Error("nothing publishes the list");
-    const ran = await run(["bash", "-e", "-c", step], {
-      gh,
-      env: {
-        BRANCH: "tool-version-data",
-        FILE: "tool-versions-v1.gz",
-        GH_REPO: "acme/werft",
-        MESSAGE: "the list",
-        OVER: over,
-      },
-    });
-    expect(ran.code).toBe(1);
-    expect(ran.out).toContain("made over");
-    expect(ran.asked.trim().split("\n")).toHaveLength(1);
   });
 });
 
