@@ -90,7 +90,7 @@ export const agentBudgetUsageSchema = z
       .optional()
       .meta({
         description:
-          "`100` when the agent is stopped with some of the budget left: it is too little for any call the agent made this month. Null otherwise. An older server also answers `80`.",
+          "`100` when the agent is stopped with some of the budget left: a call was refused for it, and it is too little for a turn's call on the model the agent has now too. Null otherwise. An older server also answers `80`.",
       }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",
@@ -115,7 +115,7 @@ export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
     }),
     turn_call_usd: z.number().nonnegative().nullable().optional().meta({
       description:
-        "What one model call of the agent's turn in a conversation holds of the budget while it runs, the most it can cost: a budget that is not more than this lets none through. Null while the agent has no model or nothing prices it.",
+        "What one model call of the agent's turn in a conversation holds of the budget while it runs, before what the agent's own instructions add to it: a budget that is not more than this lets none through. Null while the agent has no model or nothing prices it.",
     }),
   })
   .strict();

@@ -218,20 +218,18 @@ export function priceVersionOf(priced: {
 }
 
 /**
- * What an operator set for `model`: under that name, else under another the
- * connection calls it by. A call names the model it reached, and the operator
- * may have set it for the family's name.
+ * What an operator set for the model a call of `model` reaches, under that
+ * model's own name. A value kept under another name, such as a family's, sets
+ * nothing: the name may reach another model with the next engine.
  */
 function setFor<T>(
   book: Readonly<Record<string, T>> | undefined,
   model: string,
 ): T | undefined {
-  if (book === undefined) return undefined;
-  if (Object.hasOwn(book, model)) return book[model];
   const called = calledModel(model);
-  return Object.entries(book).find(
-    ([name]) => calledModel(name) === called,
-  )?.[1];
+  return book !== undefined && Object.hasOwn(book, called)
+    ? book[called]
+    : undefined;
 }
 
 /**

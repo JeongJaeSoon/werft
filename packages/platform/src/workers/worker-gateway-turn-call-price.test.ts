@@ -23,6 +23,7 @@ const UNPRICED = "gemma4-local";
 function turnCall(
   network: ConnectionNetwork,
   connection: Partial<CatalogConnection> = {},
+  model = UNPRICED,
 ) {
   const issued: { pricedBy: string; unmetered: boolean }[] = [];
   const held: unknown[] = [];
@@ -40,7 +41,7 @@ function turnCall(
       waits.push(input.waitsForBudget);
       const asked = input.reserveFor({
         connectionId: "conn-1",
-        model: UNPRICED,
+        model,
         maxTokens: 1_000,
         maxRequestBytes: 100_000,
       });
@@ -64,7 +65,7 @@ function turnCall(
         callId: CALL,
         connectionId: "conn-1",
         path: "/v1/messages",
-        model: UNPRICED,
+        model,
         maxTokens: 1_000,
         maxRequestBytes: 100_000,
       };
@@ -75,7 +76,7 @@ function turnCall(
     catalog: {
       connections: {
         "conn-1": testConnection({
-          models: [UNPRICED],
+          models: [model],
           network,
           ...connection,
         }),
@@ -136,6 +137,26 @@ test("a turn's call of the one model its connection sets to none is issued as th
   });
   expect(await priced.ask()).toMatchObject({ call_id: CALL });
   expect(priced.issued).toEqual([{ pricedBy: "unmetered", unmetered: false }]);
+});
+
+test("a turn's call is issued with the word kept for its model, and not with one kept for another name the list calls it by", async () => {
+  const model = "claude-opus-5-5";
+  for (const [listed, kept, unmetered] of [
+    ["opus", model, true],
+    [`${model}[1m]`, model, true],
+    ["opus", "opus", false],
+    [`${model}[1m]`, `${model}[1m]`, false],
+  ] as const) {
+    const turn = turnCall(
+      "private",
+      { models: [listed], billingOverrides: { [kept]: "none" } },
+      model,
+    );
+    expect(await turn.ask()).toMatchObject({ call_id: CALL });
+    expect(turn.issued).toEqual([
+      { pricedBy: unmetered ? "unmetered" : "table", unmetered },
+    ]);
+  }
 });
 
 test("a turn's call of a model the operator gave rates is issued on a public connection, priced by them", async () => {

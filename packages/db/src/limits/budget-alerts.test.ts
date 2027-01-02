@@ -238,6 +238,18 @@ describe("the lines a reserve of an agent's account keeps", () => {
     expect(await stop()).toEqual({ stopped: true, short: true });
   });
 
+  test("another agent's small call neither keeps this one going nor ends its stop", async () => {
+    await budgetOf(10);
+    await spend(9);
+    const other = { kind: "agent" as const, agentId: randomUUID() };
+    await saveBudgetLimit(db, workspaceId, other, { costUsd: 10 });
+    await reserve(0.1, "user", other);
+    await reserve(2);
+    expect(await said()).toEqual(["80", "100 short"]);
+    await reserve(0.1, "user", other);
+    expect(await said()).toEqual(["80", "100 short"]);
+  });
+
   test("a stop short of the whole stands at no higher budget, and one with the budget spent while that reaches it", async () => {
     await budgetOf(10);
     await spend(5);

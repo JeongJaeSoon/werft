@@ -121,6 +121,8 @@ Models in Werft's price table are charged at that price. See the table under **M
 
 You cannot delete a price once entered. To block the model, remove it from the connection's model list. In the settings document, write prices in `connections.<id>.model_rates` and billing in `model_billing`.
 
+Billing is set under the name of the model that is actually called. You cannot set it under a name that calls another model, such as `opus` or a name ending in `[1m]`; the screen shows which model that name calls now. A value a settings document sets under such a name is left out of the import, and you are told which name to set.
+
 ### Set a whole connection to $0 [#connection-billing-none]
 
 If nothing on an internal server is charged, write `billing: none` on the connection. You cannot change `billing` on a connection that exists, so create a new one and choose it in the agent. Even at no cost, the session token limit, turn time, and number of parallel runs still apply.

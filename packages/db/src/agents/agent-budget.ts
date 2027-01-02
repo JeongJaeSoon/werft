@@ -151,7 +151,7 @@ async function budgetIn(
   return {
     limit,
     revision: row?.revision ?? null,
-    ...modelPriceOf(agent.model, agent.rates),
+    ...modelPriceOf(agent),
     usage: {
       ...usage,
       costUsd: {

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+  calledModel,
   canonicalJsonOfJson,
+  type ImportSettingsResponse,
   type ModelRates,
   modelRatesSchema,
   RETIRED_CATALOG_MCP_MESSAGE,
@@ -58,6 +60,11 @@ export type SettingsEntries = {
    * unless `connection_model_billing` names it `none`.
    */
   connection_model_rates?: Record<string, Record<string, ModelRates>>;
+  /**
+   * By connection id: the names a document set a charge for that call another
+   * model. What it set is left out.
+   */
+  connection_unused_models?: Record<string, readonly string[]>;
   repositories: Record<string, CatalogRepositoryConfig>;
 };
 
@@ -240,9 +247,33 @@ const modelBillingSchema = z.record(
 );
 
 /**
+ * Of the names `set` gives a charge, the models that are charged by it: those
+ * the connection's list calls, by their own names. Another name of one goes to
+ * `unused`, and a name of none is refused.
+ */
+function chargedModels(
+  set: Record<string, unknown>,
+  listed: readonly string[],
+  path: string,
+  unused: Set<string>,
+): string[] {
+  const called = new Set(listed.map(calledModel));
+  return Object.keys(set).filter((model) => {
+    if (!called.has(calledModel(model))) {
+      throw new SettingsDocumentError(
+        `${path}.${model}: not one of the connection's models`,
+      );
+    }
+    if (calledModel(model) === model) return true;
+    unused.add(model);
+    return false;
+  });
+}
+
+/**
  * Each connection's `model_billing`, checked as the console checks one
- * model's: only for a model the connection lists, `none` only inside the
- * operator's network (by the endpoint's name, as an imported row has no
+ * model's: only for a model the connection's list calls, `none` only inside
+ * the operator's network (by the endpoint's name, as an imported row has no
  * network), `per_token` only for a model the price data prices.
  */
 function modelBillingsOf(
@@ -250,6 +281,7 @@ function modelBillingsOf(
   connections: Record<string, Provider>,
   models: Record<string, ConnectionModels>,
   rated: Record<string, Record<string, ModelRates>>,
+  unusedOf: (id: string) => Set<string>,
 ): Record<string, Record<string, ModelBilling>> {
   const checked: Record<string, Record<string, ModelBilling>> = {};
   for (const [id, set] of Object.entries(billing)) {
@@ -266,22 +298,20 @@ function modelBillingsOf(
     }
     const network = connectionNetworkOf({ endpoint: connection?.endpoint });
     const kept: Record<string, ModelBilling> = {};
-    for (const [model, value] of Object.entries(parsed.data)) {
-      if (!(models[id]?.models ?? []).includes(model)) {
-        throw new SettingsDocumentError(
-          `${path}.${model}: not one of the connection's models`,
-        );
-      }
+    const listed = models[id]?.models ?? [];
+    for (const model of chargedModels(
+      parsed.data,
+      listed,
+      path,
+      unusedOf(id),
+    )) {
+      const value = parsed.data[model] as ModelBilling;
       const hasRates = rated[id]?.[model] !== undefined;
       const refused = modelBillingRefusal(model, value, network, hasRates);
       if (refused !== null) {
         throw new SettingsDocumentError(`${path}.${model}: ${refused}`);
       }
-      // What the definition says already is no setting of its own, except
-      // beside rates, which alone make a model `per_token`.
-      if (hasRates || value !== (connection?.billing ?? "per_token")) {
-        kept[model] = value;
-      }
+      kept[model] = value;
     }
     if (Object.keys(kept).length > 0) checked[id] = kept;
   }
@@ -295,7 +325,7 @@ const modelRatesDocumentSchema = z.record(
 
 /**
  * Each connection's `model_rates`, checked as the console checks a model's
- * rates: only for a model the connection lists and no price table names,
+ * rates: only for a model the connection's list calls and no price table names,
  * and never on the judge's connection. A model with rates is `per_token`
  * unless `model_billing` names it `none`.
  */
@@ -303,6 +333,7 @@ function modelRatesOf(
   rates: Record<string, unknown>,
   connections: Record<string, Provider>,
   models: Record<string, ConnectionModels>,
+  unusedOf: (id: string) => Set<string>,
 ): Record<string, Record<string, ModelRates>> {
   const checked: Record<string, Record<string, ModelRates>> = {};
   for (const [id, set] of Object.entries(rates)) {
@@ -318,18 +349,21 @@ function modelRatesOf(
       throw new SettingsDocumentError(`${path}: a judgment is always priced`);
     }
     const network = connectionNetworkOf({ endpoint: connection?.endpoint });
-    for (const model of Object.keys(parsed.data)) {
-      if (!(models[id]?.models ?? []).includes(model)) {
-        throw new SettingsDocumentError(
-          `${path}.${model}: not one of the connection's models`,
-        );
-      }
+    const listed = models[id]?.models ?? [];
+    const kept: Record<string, ModelRates> = {};
+    for (const model of chargedModels(
+      parsed.data,
+      listed,
+      path,
+      unusedOf(id),
+    )) {
       const refused = modelBillingRefusal(model, "per_token", network, true);
       if (refused !== null) {
         throw new SettingsDocumentError(`${path}.${model}: ${refused}`);
       }
+      kept[model] = parsed.data[model] as ModelRates;
     }
-    if (Object.keys(parsed.data).length > 0) checked[id] = parsed.data;
+    if (Object.keys(kept).length > 0) checked[id] = kept;
   }
   return checked;
 }
@@ -379,12 +413,27 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
       `The settings document is invalid: ${describeConfigError(catalog.error)}`,
     );
   }
-  const rates = modelRatesOf(split.rates, connections.data, split.models);
+  const unused = new Map<string, Set<string>>();
+  const unusedOf = (id: string) => {
+    const names = unused.get(id) ?? new Set<string>();
+    unused.set(id, names);
+    return names;
+  };
+  const rates = modelRatesOf(
+    split.rates,
+    connections.data,
+    split.models,
+    unusedOf,
+  );
   const billing = modelBillingsOf(
     split.billing,
     connections.data,
     split.models,
     rates,
+    unusedOf,
+  );
+  const unusedModels = [...unused].flatMap(([id, names]) =>
+    names.size === 0 ? [] : [[id, [...names]] as const],
   );
   return {
     connections: connections.data,
@@ -395,6 +444,9 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
     ...(Object.keys(rates).length === 0
       ? {}
       : { connection_model_rates: rates }),
+    ...(unusedModels.length === 0
+      ? {}
+      : { connection_unused_models: Object.fromEntries(unusedModels) }),
     repositories: catalog.data.repositories,
   };
 }
@@ -548,6 +600,8 @@ export type SettingsConnectionEntry = {
   models?: ConnectionModels | undefined;
   modelBilling?: Record<string, ModelBilling> | undefined;
   modelRates?: Record<string, ModelRates> | undefined;
+  /** Names its document set a charge for that call another model: left out. */
+  unusedModels?: readonly string[] | undefined;
 };
 
 export type SettingsImportAdd =
@@ -564,6 +618,46 @@ export function zeroedModelsOfAdd(add: SettingsImportAdd): string[] {
     billing: add.entry.billing,
     billingOverrides: add.modelBilling,
   });
+}
+
+/**
+ * What an import's answer tells of the charges its connections were added
+ * with: the priced models that cost nothing, and for each name whose charge
+ * was left out, the model it calls, which is where to set it.
+ */
+export function importedCosts(
+  adds: readonly SettingsImportAdd[],
+): Pick<
+  ImportSettingsResponse,
+  "warning" | "zeroed_models" | "unused_model_costs"
+> {
+  const zeroed = adds.flatMap((add) => {
+    const models = zeroedModelsOfAdd(add);
+    return models.length === 0 ? [] : [[add.id, models]];
+  });
+  const unused = adds.flatMap((add) =>
+    add.kind !== "connection" || !add.unusedModels?.length
+      ? []
+      : [
+          [
+            add.id,
+            Object.fromEntries(
+              add.unusedModels.map((name) => [name, calledModel(name)]),
+            ),
+          ],
+        ],
+  );
+  return {
+    ...(zeroed.length === 0
+      ? {}
+      : {
+          warning: "paid_model_zeroed",
+          zeroed_models: Object.fromEntries(zeroed),
+        }),
+    ...(unused.length === 0
+      ? {}
+      : { unused_model_costs: Object.fromEntries(unused) }),
+  };
 }
 
 export type SettingsImportPlan = {
@@ -641,6 +735,10 @@ export function planSettingsImport(
         kind === "connection"
           ? incoming.connection_model_rates?.[id]
           : undefined;
+      const unusedModels =
+        kind === "connection"
+          ? incoming.connection_unused_models?.[id]
+          : undefined;
       plan.add.push({
         kind,
         id,
@@ -648,6 +746,7 @@ export function planSettingsImport(
         ...(models === undefined ? {} : { models }),
         ...(modelBilling === undefined ? {} : { modelBilling }),
         ...(modelRates === undefined ? {} : { modelRates }),
+        ...(unusedModels === undefined ? {} : { unusedModels }),
       } as SettingsImportAdd);
     }
   };

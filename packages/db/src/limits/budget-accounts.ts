@@ -1,18 +1,16 @@
 import { randomUUID } from "node:crypto";
-import {
-  type BudgetAccountId,
-  type BudgetAccountKind,
-  type ReceiptOperation,
-  TURN_MAX_REQUEST_BYTES,
-  TURN_MAX_TOKENS,
+import type {
+  BudgetAccountId,
+  BudgetAccountKind,
+  ReceiptOperation,
 } from "@werft-ai/contracts";
 import {
-  type AgentBudgetRead,
   admitsBudgetReserve,
   agentBudgetOf,
   assertBudgetAmount,
   type BudgetActual,
   type BudgetAmount,
+  type BudgetHeld,
   type BudgetLimit,
   type BudgetOwner,
   type BudgetReleaseResult,
@@ -22,8 +20,6 @@ import {
   budgetAlertLines,
   budgetLeftUsd,
   budgetRefusalReason,
-  type ModelRateBook,
-  meteredCallReserve,
   reachesBudgetShare,
 } from "@werft-ai/platform";
 import {
@@ -54,6 +50,12 @@ import {
   stoppedShort,
 } from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
+import {
+  agentModelColumns,
+  turnCallFits,
+  unknownHeldOn,
+  unknownHeldUsd,
+} from "./budget-turn-call.ts";
 
 /** Whose budget a limit row is: an agent's. */
 export type BudgetLimitTarget = Extract<BudgetOwner, { kind: "agent" }>;
@@ -227,28 +229,6 @@ export const toStoredCost = (costUsd: number) =>
 /** An agent's limit as a store that turns one on saves it. */
 export const savedBudget = { stored: toStoredCost, save: saveBudgetLimit };
 
-/**
- * What an agent's budget read says of the model it runs on, none before it
- * has one. `rates` are the operator's on the model's connection.
- */
-export function modelPriceOf(
-  model: string | null,
-  rates: ModelRateBook | null,
-): Pick<AgentBudgetRead, "unpricedModel" | "turnCallUsd"> {
-  if (model === null) return { unpricedModel: null, turnCallUsd: null };
-  const { costUsd, pricedBy } = meteredCallReserve(
-    {
-      model,
-      maxTokens: TURN_MAX_TOKENS,
-      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
-    },
-    rates ?? undefined,
-  );
-  return pricedBy === "unknown"
-    ? { unpricedModel: model, turnCallUsd: null }
-    : { unpricedModel: null, turnCallUsd: costUsd };
-}
-
 function ownerColumns(owner: BudgetOwner): {
   ownerKind: BudgetAccountKind;
   ownerId: string;
@@ -352,14 +332,7 @@ async function replayOf(
     : { outcome: "conflict" };
 }
 
-const unknownHeldOn = (accountId: SQL) =>
-  and(
-    eq(budgetReservations.accountId, accountId),
-    eq(budgetReservations.state, "reserved"),
-    isNotNull(budgetReservations.unknownAt),
-  );
-
-/** What an account's reservations of unknown end hold (budget_reservations_unknown_idx). */
+/** What an account's reservations of unknown end hold (budget_reservations_unknown_at_idx). */
 async function unknownHeldIn(
   tx: Database,
   accountId: BudgetAccountId | null,
@@ -383,15 +356,22 @@ async function unknownHeldIn(
 }
 
 /**
- * Whether a call like one this account held before, this month, still fits in
- * `leftUsd`: a refusal of a larger one then stops only its own work.
+ * Whether a smaller call of the agent still fits in what is left, so the
+ * refusal of a larger one stops only its own work: a turn's call on its model
+ * as set now, or one like a call its account held before, this month.
  */
 async function smallerCallFits(
   tx: Database,
+  agentId: string,
   accountId: BudgetAccountId,
-  leftUsd: number | null,
+  budget: { limit: BudgetLimit | null; held: BudgetHeld | null },
 ): Promise<boolean> {
+  const leftUsd = budgetLeftUsd(budget);
   if (leftUsd === null) return true;
+  const [agent] = await tx
+    .select(agentModelColumns(sql`${agentId}::uuid`))
+    .from(sql`(SELECT 1) AS one`);
+  if (agent && turnCallFits(agent, budget)) return true;
   const [held] = await tx
     .select({ callId: budgetReservations.callId })
     .from(budgetReservations)
@@ -474,17 +454,17 @@ export async function reserveBudgetIn(
       reserve: { costUsd, tokens },
     });
     // What running calls hold comes back: the budget did not run out.
-    if (account !== null && (reason === "spent" || reason === "reserve")) {
+    if (
+      owner?.kind === "agent" &&
+      account !== null &&
+      (reason === "spent" || reason === "reserve")
+    ) {
       const stands =
         reason === "spent" ||
-        !(await smallerCallFits(
-          tx,
-          account.id,
-          budgetLeftUsd({
-            limit,
-            held: judged.held && { ...judged.held, reserved: unknownHeld },
-          }),
-        ));
+        !(await smallerCallFits(tx, owner.agentId, account.id, {
+          limit,
+          held: judged.held && { ...judged.held, reserved: unknownHeld },
+        }));
       await alert({ costUsd: 0, tokens: 0 }, stands ? reason : null);
     }
     const amounts = {
@@ -962,7 +942,8 @@ export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
  * What an owner's account of this month has spent and holds, read from its
  * row (none yet: nothing), the month cut as a reserve cuts it. It is the one
  * place that says whether the agent is stopped: what it spent, calls of
- * unknown end included, comes to the limit, or no call fits in what is left.
+ * unknown end included, comes to the limit, or a call was refused for what is
+ * left and a turn's on the model it runs on now does not fit in that either.
  */
 export async function budgetUsageOf(
   db: Database,
@@ -987,13 +968,17 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  const spent = reachesBudgetShare({
+  const budget = {
     limit,
     held: { ...held, reserved: { costUsd: row.unknownHeld ?? 0, tokens: 0 } },
+  };
+  const spent = reachesBudgetShare({
+    ...budget,
     reserve: { costUsd: 0, tokens: 0 },
     percent: 100,
   });
-  const short = !spent && row.stoppedShort === true;
+  const short =
+    !spent && row.stoppedShort === true && !turnCallFits(row, budget);
   return {
     periodStart: row.periodStart,
     timeZone: row.timeZone,
@@ -1038,11 +1023,10 @@ const accountNow = readEach(
             AND any_agent.spent_converted_usd > 0)`,
         reservedCostUsd: budgetAccounts.reservedCostUsd,
         reservedTokens: budgetAccounts.reservedTokens,
-        unknownHeld: sql<number>`(
-          SELECT coalesce(sum(${budgetReservations.costUsd}), 0)
-          FROM ${budgetReservations}
-          WHERE ${unknownHeldOn(sql`${budgetAccounts.id}`)})`.mapWith(Number),
+        unknownHeld: unknownHeldUsd(sql`${budgetAccounts.id}`),
         stoppedShort: stoppedShort(sql`${budgetAccounts.id}`),
+        // An account of another owner has no stop, and no agent of its id.
+        ...agentModelColumns(sql`asked.owner_id`),
         estimated: sql<number>`(
           SELECT count(*) FROM ${budgetReservations}
           WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}

@@ -112,7 +112,7 @@ const talkInput = z
     id: z
       .uuid()
       .optional()
-      .describe("As `list` gave it in this turn, for the others."),
+      .describe("As `list` gave it in this turn; left out to list or make."),
     changes: changes
       .optional()
       .describe(

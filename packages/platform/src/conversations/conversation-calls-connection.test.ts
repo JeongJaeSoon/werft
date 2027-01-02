@@ -120,6 +120,30 @@ describe("a conversation call runs only on a connection the installation holds",
     }
     expect(told).toEqual([true, false]);
   });
+
+  test("a call is issued with the word kept for its model, and not with one kept for another name the list calls it by", async () => {
+    const models = ["claude-haiku-5-5", "claude-opus-5-5"];
+    const held = {
+      connections: {
+        "conn-litellm": {
+          provider: provider("litellm"),
+          models: ["haiku", "opus", "claude-opus-5-5[1m]"],
+          billingOverrides: {
+            "claude-haiku-5-5": "none",
+            opus: "none",
+            "claude-opus-5-5[1m]": "none",
+          },
+        },
+      },
+    } as unknown as Pick<SessionCatalog, "connections">;
+    const told: boolean[] = [];
+    for (const model of models) {
+      expect(await issueWith("conn-litellm", model, held, told)).toMatchObject({
+        outcome: "issued",
+      });
+    }
+    expect(told).toEqual([true, false]);
+  });
 });
 
 describe("while the provider refuses the connection", () => {

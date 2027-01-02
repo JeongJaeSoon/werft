@@ -53,6 +53,7 @@ import {
   LeaveTable,
   PartTitle,
   ReadyTable,
+  UnusedCosts,
   ZeroCost,
 } from "./settings-transfer-plan.tsx";
 import {
@@ -90,6 +91,7 @@ type Problem = {
   readonly text?: string;
 };
 type Zeroed = NonNullable<ImportSettingsResponse["zeroed_models"]>;
+type Unused = NonNullable<ImportSettingsResponse["unused_model_costs"]>;
 
 type Step =
   | { readonly at: "first" }
@@ -100,6 +102,7 @@ type Step =
       readonly file: Picked;
       readonly plan: SettingsPlan;
       readonly zeroed: Zeroed;
+      readonly unused: Unused;
       /** Something here changed since the last look, so nothing was imported. */
       readonly moved: boolean;
     }
@@ -545,16 +548,16 @@ function ImportSection({
     const turn = check.current;
     onStep({ at: "checking", file });
     try {
-      const { plan, zeroed_models: zeroed = {} } = await importFile(
-        client,
-        document,
-        { dry_run: "true" },
-      );
+      const {
+        plan,
+        zeroed_models: zeroed = {},
+        unused_model_costs: unused = {},
+      } = await importFile(client, document, { dry_run: "true" });
       if (turn !== check.current) return;
       onStep(
         plan === undefined
           ? { at: "bad", file, problem: { why: "other" } }
-          : { at: "preview", file, plan, zeroed, moved: false },
+          : { at: "preview", file, plan, zeroed, unused, moved: false },
       );
     } catch (error) {
       if (turn !== check.current) return;
@@ -591,10 +594,10 @@ function ImportSection({
       await cache.invalidateQueries();
       onStep({ at: "done", file, plan: answer.plan ?? plan });
     },
-    onError: (error, { file, zeroed }) => {
+    onError: (error, { file, zeroed, unused }) => {
       const plan = (error.details as Details | null)?.plan;
       if (reasonCode(error) === "settings_changed" && plan !== undefined)
-        onStep({ at: "preview", file, plan, zeroed, moved: true });
+        onStep({ at: "preview", file, plan, zeroed, unused, moved: true });
     },
   });
 
@@ -760,7 +763,7 @@ function Bad({
 }
 
 function Preview({
-  step: { plan, zeroed, moved },
+  step: { plan, zeroed, unused, moved },
   said,
   pending,
   error,
@@ -814,6 +817,7 @@ function Preview({
       )}
       <AddTables lines={add} />
       <ZeroCost models={zeroed} added={add} />
+      <UnusedCosts names={unused} added={add} />
       <KeptLines lines={keep} open={add.length === 0 && leave.length === 0} />
       <RefusalNote>{error}</RefusalNote>
       <FormActions>

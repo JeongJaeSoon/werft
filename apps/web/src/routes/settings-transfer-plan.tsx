@@ -326,6 +326,35 @@ export function KeptLines({
   );
 }
 
+/** Costs the file sets under a name that calls another model, which are not imported. */
+export function UnusedCosts({
+  names,
+  added,
+}: {
+  /** By connection: each such name, and the model to set the cost under. */
+  readonly names: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly added: readonly PlanAdd[];
+}) {
+  const { t } = useI18n();
+  return added
+    .filter(({ kind, id }) => kind === "connection" && Object.hasOwn(names, id))
+    .map(({ id }) => (
+      <Alert key={id} variant="amber" role="status">
+        <AlertDescription>
+          {Object.entries(names[id] ?? {}).map(([name, model]) => (
+            <p key={name}>
+              {t("settingsTransfer.unusedCost", {
+                connection: id,
+                name,
+                model,
+              })}
+            </p>
+          ))}
+        </AlertDescription>
+      </Alert>
+    ));
+}
+
 /** Models an added connection charges nothing for, by connection. */
 export function ZeroCost({
   models,
