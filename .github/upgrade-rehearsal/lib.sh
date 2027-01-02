@@ -188,9 +188,17 @@ approval_of() { # <label> <log>
   echo "SEEN $1: refused with exit 3, $(grep -c . "$list") of $(psql_ -c 'SELECT count(DISTINCT session_id) FROM checkpoints WHERE collected_at IS NULL') saved sessions named; run again with the list approved"
 }
 
+# Who has which address: an upgrade makes containers again.
+where_at() { # <label>
+  local n
+  for n in $(docker network ls --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Name}}'); do
+    docker network inspect "$n" --format '{{range .Containers}}{{.Name}}={{.IPv4Address}} {{end}}' | sed "s|^|SEEN $1: addresses on $n: |"
+  done
+}
 upgrade_once() { # <label> [arguments]
   local label="$1" rc=0
   shift
+  where_at "$label, before"
   (cd "$W/target" && served scripts/test-ops.sh upgrade "$R/release-new.json" "$@") >"$R/upgrade.log" 2>&1 || rc=$?
   cat "$R/upgrade.log" >>"$R/upgrades.log"
   if [ "$rc" = 3 ] && approval_of "$label" "$R/upgrade.log"; then
@@ -200,6 +208,7 @@ upgrade_once() { # <label> [arguments]
   fi
   grep -vE '^ Container ' "$R/upgrade.log" | tail -30
   check "$label: upgrade exit code" "$rc" 0
+  where_at "$label, after"
   [ "$rc" = 0 ] || return 1
   candidate "$label"
 }
@@ -282,6 +291,7 @@ counts() {
 # release file, from its checkout. No SQL.
 rolled_back() { # <label>
   local rc=0
+  where_at "$1, before"
   snapshot "$1-before"
   journal >"$R/journal-before"
   measure "$1: before"
@@ -293,6 +303,7 @@ rolled_back() { # <label>
   fi
   grep -vE '^ Container ' "$R/rollback.log" | tail -30
   check "$1: exit code" "$rc" 0
+  where_at "$1, after"
   [ "$rc" = 0 ] || return 1
   check "$1: api runs the released image" "$(docker inspect "$(cid api)" --format '{{.Config.Image}}')" "$(jq -r .images.control_host "$R/release-$FROM.json")"
   snapshot "$1-after"

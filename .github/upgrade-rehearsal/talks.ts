@@ -145,13 +145,33 @@ async function allowAll(session: string) {
     });
 }
 
-const settled = (session: string, turn: string): Promise<any> =>
-  until(`turn ${turn} to end`, async () => {
-    const now = await get(`/v1/sessions/${session}/turns/${turn}`);
-    if (!RUNNING.includes(now.status)) return now;
-    await allowAll(session);
-    return null;
+const settled = async (session: string, turn: string): Promise<any> => {
+  let stopped = false;
+  const wait = () =>
+    until(`turn ${turn} to end`, async () => {
+      const now = await get(`/v1/sessions/${session}/turns/${turn}`);
+      if (!RUNNING.includes(now.status)) return now;
+      if (!stopped && (await get(`/v1/sessions/${session}`)).admission_state === "recovery_required")
+        return "stopped";
+      await allowAll(session);
+      return null;
+    });
+  const ended = await wait();
+  if (ended !== "stopped") return ended;
+  // Opened again by its button once five minutes have gone by.
+  stopped = true;
+  check(`session ${session.slice(0, 8)}: turn ${turn} starts without a button`, "recovery_required", "starts");
+  await told().catch(() => console.log("TRACE could not be read"));
+  await Bun.sleep(330_000);
+  const now = await get(`/v1/sessions/${session}`);
+  const sent = await call("POST", `/v1/sessions/${session}/recovery-decisions`, {
+    expected_revision: now.revision,
+    reason: "rehearsal",
+    decision: "retry_restore",
   });
+  console.log(`SEEN session ${session.slice(0, 8)}: opened again after five minutes: ${sent.status}, actions before ${JSON.stringify(now.available_actions)}`);
+  return wait();
+};
 
 /** The save after a turn comes later than its end. */
 const saved = (session: string) =>
