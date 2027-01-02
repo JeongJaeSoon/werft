@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
-import { runTestGit } from "@werft-ai/testkit/git-http";
+import { commitAll, runTestGit } from "@werft-ai/testkit/git-http";
 import { placePackageDirectories } from "./package-managers.ts";
 import { preparedEnvironments } from "./prepared-environment.ts";
 import { packPrepared } from "./prepared-files.ts";
@@ -28,8 +28,7 @@ async function workspace(name: string, repositories: string[]) {
   await runTestGit(["init", "--quiet", "--initial-branch", "main", root], base);
   const git = (...args: string[]) => runTestGit(args, root);
   await Bun.write(join(root, ".gitignore"), "out/\n");
-  await git("add", "-A");
-  await git("commit", "--quiet", "-m", "one");
+  await commitAll(root, "one");
   for (const id of repositories) {
     await git("remote", "add", id, `https://github.com/o/${id}.git`);
     await git("update-ref", `refs/remotes/${id}/main`, "HEAD");

@@ -1148,17 +1148,13 @@ if [ -n "$FROM_RELEASE" ]; then
     sleep 2
   done
   [ -z "$(worker_pods "$prepared_id")" ] || fail "${FROM_RELEASE} left the Pod of the preparation"
-  # Its workspace is less than an hour old, which a pass of its own leaves.
-  reclaimed=null
-  for _ in $(seq 1 30); do
-    reclaimed="$(k exec "deploy/${fullname}-scheduler" -- bun -e 'const { main } = await import("/app/apps/control-host/src/scheduler/main.ts");
-      const { skipped, workspacesReclaimed } = await main(process.env, { workspaceGcMinAgeSec: 0 });
-      console.log("reclaimed " + JSON.stringify(skipped ? null : workspacesReclaimed));' | sed -n 's/^reclaimed //p')"
-    [ "$reclaimed" = null ] || break
+  # Its volume is the Pod's own, so it goes with the Pod.
+  for _ in $(seq 1 60); do
+    left="$(k get pvc -o name | grep -F "$prepared_id" || true)"
+    [ -n "$left" ] || break
     sleep 2
   done
-  jq -e --arg id "$prepared_id" 'any(.[]; endswith($id))' <<<"$reclaimed" >/dev/null ||
-    fail "${FROM_RELEASE} reclaimed ${reclaimed}, not the workspace of the preparation"
+  [ -z "$left" ] || fail "${FROM_RELEASE} left ${left} of the preparation"
   echo "${FROM_RELEASE} took the Pod and the workspace of the preparation it knows nothing of"
   s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
   wait_turn "$s6" 1

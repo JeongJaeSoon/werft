@@ -142,6 +142,11 @@ test("a preparation is kept once its worker is done and its proxy answered the q
   expect((await post("finish", claim.token, MADE)).status).toBe(200);
   expect(await stateOf()).toBe("running");
 
+  // Nobody is asked before every proxy has said that it runs.
+  expect((await reported()).status).toBe(204);
+  await db
+    .update(schema.environmentBuilds)
+    .set({ reportedAt: new Date(Date.now() - 20_000) });
   const question = await (await reported()).json();
   expect(question).toMatchObject({ environment: { id, client: WORKER } });
   const witness = {

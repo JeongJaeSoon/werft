@@ -239,6 +239,12 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
   package_versions: "registry name version",
+  // A repository's setup is its default branch's own, and what it printed is
+  // of no session: no conversation is given to it.
+  environment_build_packages: "registry name version early",
+  environment_builds:
+    "repository_id commit_sha plan base_hash image operation_id nonce_hash token_hash trace_hash client hosts blocked log arch sha256",
+  repository_environments: "repository_id branch commit_sha plan image",
   // What GitHub's Dependabot says of the repository.
   repository_dependabot_alerts: "repository_id packages",
   // What public registries and the repository's default branch hold.
