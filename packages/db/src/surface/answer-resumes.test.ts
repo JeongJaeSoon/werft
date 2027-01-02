@@ -1376,9 +1376,11 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
 
   test("sent after it has ended, the thread's line says in the asker's language that the agent can be asked again, and nothing starts by itself", async () => {
     const turnId = await asked("spawn_task");
+    // One language each, neither of them the default.
+    const locale = kind === "the channel" ? "ja" : "ko";
     await client.query(
-      "UPDATE users SET locale = 'ko' WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $1)",
-      [turnId],
+      "UPDATE users SET locale = $1 WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $2)",
+      [locale, turnId],
     );
     const turnsNow = async () =>
       (await client.query("SELECT id FROM conversation_turns ORDER BY id"))
@@ -1389,7 +1391,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await halt.end();
     // The channel's own line does not go: nothing is stopped any more.
     expect(await sent()).toEqual([
-      [threadTs, SLACK_NOTICE_MESSAGES.ko.taskStopOver],
+      [threadTs, SLACK_NOTICE_MESSAGES[locale].taskStopOver],
     ]);
     expect(await tasks().pending(turnId)).toBeNull();
     await serverOf().pass();
