@@ -537,8 +537,8 @@ export const githubSettingsResponseSchema = z.object({
   /** 0 until the ceiling is first saved. */
   revision: z.number().int().nonnegative(),
   /**
-   * Per feature: agents with GitHub on whose active release turns it on.
-   * Sessions of earlier releases are not counted.
+   * Per feature: agents, not archived, with GitHub on whose active release
+   * turns it on. Sessions of earlier releases are not counted.
    */
   agents_using: z.object({
     workflows: z.number().int().nonnegative(),

@@ -22,7 +22,7 @@ import type {
   GitHubSettingsStore,
   GitHubWorkStore,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { lockManager } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -679,6 +679,8 @@ export function createPostgresGitHubSettingsStore(
           and(
             eq(agents.workspaceId, workspaceId),
             eq(agents.githubEnabled, true),
+            // A paused one works again once resumed.
+            ne(agents.status, "archived"),
           ),
         );
       const policies = rows.map(

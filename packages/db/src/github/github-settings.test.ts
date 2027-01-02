@@ -3,6 +3,7 @@ import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import {
   GITHUB_CEILING_DEFAULT,
   GITHUB_CEILING_NONE,
+  GITHUB_FEATURES_NONE,
   type GitHubCeiling,
   type GitHubCeilingInput,
   scopesForRole,
@@ -20,6 +21,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentGitHubSettings,
+  agentReleases,
+  agents,
   githubWorkspaceSettings,
   memberships,
   receipts,
@@ -27,7 +31,13 @@ import {
   workspaces,
 } from "../schema.ts";
 import { secretTransaction } from "../secrets/secret-values.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { idOf, newWorkspaceAdmin } from "../testing/people.ts";
+import {
+  releaseSpecColumns,
+  TEST_CONNECTION_ID,
+} from "../testing/spec-pins.ts";
 import {
   createPostgresGitHubAppStore,
   writeOAuthSecret,
@@ -43,6 +53,62 @@ const storedCeilings = async (db: Database): Promise<unknown[]> =>
       .select({ ceiling: githubWorkspaceSettings.ceiling })
       .from(githubWorkspaceSettings)
   ).map((row) => row.ceiling);
+
+test("the agents a feature is on for hold the paused ones, and not the archived", async () => {
+  await using client = await migratedPGlite();
+  const db = drizzle(client, { schema }) as unknown as Database;
+  // Releases stand alone here: no version row behind them.
+  await client.exec("SET session_replication_role = replica");
+  const workspaceId = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: "counts", name: "Counts" });
+  const add = async (
+    status: "active" | "paused" | "archived",
+    on: "review" | "workflows",
+  ) => {
+    const agentId = randomUUID();
+    const activeReleaseId = `rel-${agentId}`;
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: `a-${agentId}`,
+      name: status,
+    });
+    await db.insert(agentReleases).values({
+      id: activeReleaseId,
+      agentId,
+      versionId: randomUUID(),
+      cardSha256: "sha",
+      connectionId: TEST_CONNECTION_ID,
+      ...releaseSpecColumns(),
+      runtimeConfigSnapshot: {},
+      effectiveTools: [],
+      policyPins: {},
+      repositoryId: null,
+    });
+    await db.insert(agentGitHubSettings).values({
+      agentId,
+      workspaceId,
+      repositories: [],
+      features: { ...GITHUB_FEATURES_NONE, [on]: true },
+      actionsAllow: [],
+      updatedBy: null,
+    });
+    await db
+      .update(agents)
+      .set({ status, activeReleaseId, activationRevision: 0 })
+      .where(eq(agents.id, agentId));
+  };
+  await add("active", "review");
+  await add("paused", "review");
+  await add("archived", "review");
+  await add("archived", "workflows");
+  expect(
+    await createPostgresGitHubSettingsStore(db).agentsUsing(workspaceId),
+  ).toEqual({ workflows: 0, actions: 0, checks: 0, review: 2 });
+});
 
 test("a workspace's first settings row allows the default GitHub features", async () => {
   await using client = await migratedPGlite();
