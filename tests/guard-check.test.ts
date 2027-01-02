@@ -9,6 +9,7 @@ import {
   changedGuards,
   judge,
   type Run,
+  readSeen,
   summary,
   tryAll,
 } from "../.github/scripts/guard-check.ts";
@@ -261,6 +262,7 @@ const ran = (over: Partial<Run> = {}): Run => ({
   junit: `<testcase name="a" />`,
   output: "",
   seen: new Set(["1"]),
+  tests: new Map(),
   ms: 10,
   ...over,
 });
@@ -289,17 +291,57 @@ describe("judge", () => {
   });
 });
 
+test("readSeen names the tests that came to a condition, from what a real run leaves", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-marks-"));
+  const marks = join(repo, ".github/scripts/guard-marks.ts");
+  writeFileSync(
+    join(dir, "a.test.ts"),
+    `import { beforeAll, describe, test } from "bun:test";
+import { appendFileSync } from "node:fs";
+const come = (id) => appendFileSync("seen", id + "\\n");
+beforeAll(() => come("1"));
+test("one (a|b) & <c>", () => { come("1"); come("2"); });
+describe("outer", () => {
+  describe("inner's", () => {
+    test.skip("skipped", () => {});
+    test("two.", () => come("2"));
+  });
+});`,
+  );
+  const { exitCode } = Bun.spawnSync(
+    [
+      process.execPath,
+      "test",
+      "./a.test.ts",
+      `--preload=${marks}`,
+      "--reporter=junit",
+      "--reporter-outfile=junit",
+    ],
+    { cwd: dir, env: { ...process.env, GUARD_SEEN: "seen" } },
+  );
+  expect(exitCode).toBe(0);
+  const read = (name: string) => readFileSync(join(dir, name), "utf8");
+  const { seen, tests } = readSeen(read("seen"), read("junit"));
+  expect([...seen]).toEqual(["1", "2"]);
+  // "1" came outside a test too, so no choice of tests runs all of it.
+  expect([...tests]).toEqual([
+    ["2", ["one (a|b) & <c>", "outer inner's two."]],
+  ]);
+  expect(readSeen("test\n2\n", "").tests.size).toBe(0);
+});
+
 describe("tryAll", () => {
   const verdict = async (
-    runs: (test: string, off?: string) => Run,
+    runs: (test: string, off?: string, only?: string[]) => Run,
     tests = ["a", "b"],
     ends = Date.now() + 10_000,
   ) =>
     (
-      await tryAll([{ id: "1", tests }], async (test, off) => runs(test, off), {
-        ends,
-        workers: 2,
-      })
+      await tryAll(
+        [{ id: "1", tests }],
+        async (test, { off, only } = {}) => runs(test, off, only),
+        { ends, workers: 2 },
+      )
     )[0];
 
   test("a condition is held by any one test that fails without it", async () => {
@@ -309,6 +351,29 @@ describe("tryAll", () => {
       ),
     ).toBe("caught");
     expect(await verdict(() => ran())).toBe("untested");
+  });
+
+  test("a failure of some tests alone counts only when they pass with the condition", async () => {
+    const look = ran({ tests: new Map([["1", ["one"]]]) });
+    const alone = (inPlace: Run, whole: Run) => {
+      const asked: string[] = [];
+      return verdict(
+        (_, off, only) => {
+          asked.push(`${off ? "without" : "with"} ${only ?? "all"}`);
+          if (!only) return off ? whole : look;
+          return off ? failed("AssertionError") : inPlace;
+        },
+        ["a"],
+      ).then((said) => ({ said, asked }));
+    };
+    expect(await alone(ran(), ran())).toEqual({
+      said: "caught",
+      asked: ["with all", "without one", "with one"],
+    });
+    expect(await alone(failed("AssertionError"), ran())).toEqual({
+      said: "untested",
+      asked: ["with all", "without one", "with one", "without all"],
+    });
   });
 
   test("tells the rest apart from a test that caught it", async () => {

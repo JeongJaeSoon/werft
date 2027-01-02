@@ -58,7 +58,7 @@ jobs:
         run: |
           git fetch --quiet --no-tags --depth=2 origin "$COMMIT"
           git checkout --quiet --detach "$COMMIT"
-          git checkout --quiet "$GITHUB_SHA" -- .github/scripts/guard-check.ts .github/scripts/guard-tests.ts .github/scripts/guards.ts
+          git checkout --quiet "$GITHUB_SHA" -- '.github/scripts/guard*.ts'
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - id: plan

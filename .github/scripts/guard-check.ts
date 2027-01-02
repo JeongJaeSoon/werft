@@ -68,8 +68,59 @@ export type Run = {
   output: string;
   /** The ids of the conditions it came to (guards.ts `switched`). */
   seen: Set<string>;
+  /** The tests that came to a condition, where no other code of the file did. */
+  tests: Map<string, string[]>;
   ms: number;
 };
+
+const plain = (text: string) =>
+  text.replace(
+    /&(amp|lt|gt|quot|apos);/g,
+    (_, name: string) =>
+      ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" })[name] ?? "",
+  );
+
+/**
+ * What a run wrote into GUARD_SEEN: the conditions, and which tests came to
+ * each. guard-marks.ts marks the tests in the order the report lists them.
+ */
+export function readSeen(text: string, junit: string) {
+  const names = [
+    ...junit.matchAll(
+      /<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+    ),
+  ]
+    .filter(([, , , inside = ""]) => !inside.includes("<skipped"))
+    .map(([, name = "", groups = ""]) =>
+      // The innermost `describe` comes first.
+      [...groups.split(" &gt; ").reverse(), name]
+        .filter(Boolean)
+        .map(plain)
+        .join(" "),
+    );
+  const seen = new Set<string>();
+  const came = new Map<string, Set<number>>();
+  let count = 0;
+  /** 0 outside every test: as the file loads, or in a beforeAll. */
+  let at = 0;
+  for (const line of text.split("\n")) {
+    if (line === "test") at = ++count;
+    else if (line === "between") at = 0;
+    else if (line) {
+      seen.add(line);
+      came.set(line, (came.get(line) ?? new Set()).add(at));
+    }
+  }
+  const tests = new Map<string, string[]>();
+  if (count === names.length)
+    for (const [id, ats] of came)
+      if (!ats.has(0))
+        tests.set(
+          id,
+          [...ats].map((n) => names[n - 1] ?? ""),
+        );
+  return { seen, tests };
+}
 
 type Try = "caught" | "passed" | "timeout" | "broken";
 
@@ -108,6 +159,12 @@ export function changedGuards(before: Guard[], after: Guard[]): Guard[] {
   });
 }
 
+/** Runs a test file, or `only` some of its tests, without condition `off`. */
+export type RunTest = (
+  test: string,
+  how?: { off?: string; only?: string[]; limit?: number },
+) => Promise<Run>;
+
 type State = {
   id: string;
   /** The test files that may come to it, nearest first. */
@@ -122,9 +179,31 @@ type State = {
  */
 export async function tryAll(
   conditions: { id: string; tests: string[] }[],
-  runTest: (test: string, off?: string, limit?: number) => Promise<Run>,
+  runTest: RunTest,
   { ends, workers }: { ends: number; workers: number },
 ): Promise<Verdict[]> {
+  const inPlace = new Map<string, Promise<Run>>();
+  /**
+   * Only the tests that came to the condition run without it. Alone they may
+   * miss what an earlier test left, so a failure counts only when the same
+   * tests pass with the condition in place; otherwise the whole file runs.
+   */
+  const tryWithout = async (test: string, id: string): Promise<Try> => {
+    const look = looks.get(test);
+    const limit = Math.min(FILE_MS, (look?.ms ?? 0) * 3 + 30_000);
+    const only = look?.tests.get(id);
+    if (only) {
+      const result = judge(await runTest(test, { off: id, only, limit }), id);
+      if (result === "passed" || result === "timeout") return result;
+      if (result === "caught") {
+        const key = JSON.stringify([test, only]);
+        const same = inPlace.get(key) ?? runTest(test, { only, limit });
+        inPlace.set(key, same);
+        if (judge(await same, id) === "passed") return result;
+      }
+    }
+    return judge(await runTest(test, { off: id, limit }), id);
+  };
   const states = conditions.map(
     ({ id, tests }): State => ({
       id,
@@ -155,9 +234,8 @@ export async function tryAll(
       const test = toTry(state);
       if (!test) continue;
       tries.set(test, undefined);
-      const limit = Math.min(FILE_MS, (looks.get(test)?.ms ?? 0) * 3 + 30_000);
       return async () => {
-        tries.set(test, judge(await runTest(test, id, limit), id));
+        tries.set(test, await tryWithout(test, id));
       };
     }
     const look = open
@@ -254,12 +332,7 @@ function plan(base: string) {
     appendFileSync(process.env.GITHUB_OUTPUT, outputs);
 }
 
-/** Runs one test file in a process of its own, without condition `off`. */
-async function runTest(
-  test: string,
-  off?: string,
-  limit = FILE_MS,
-): Promise<Run> {
+const runTest: RunTest = async (test, { off, only, limit = FILE_MS } = {}) => {
   const name = join(process.env.RUNNER_TEMP ?? "", crypto.randomUUID());
   const started = Date.now();
   const child = Bun.spawn(
@@ -268,7 +341,13 @@ async function runTest(
       "test",
       `./${test}`,
       `--timeout=${TEST_MS}`,
+      "--preload=./.github/scripts/guard-marks.ts",
       ...(off ? ["--bail"] : []),
+      ...(only
+        ? [
+            `--test-name-pattern=^(${only.map((name) => name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("|")})$`,
+          ]
+        : []),
       "--reporter=junit",
       `--reporter-outfile=${name}.xml`,
     ],
@@ -301,10 +380,10 @@ async function runTest(
     exit: child.signalCode ? undefined : (child.exitCode ?? undefined),
     junit,
     output,
-    seen: new Set(seen.split("\n")),
+    ...readSeen(seen, junit),
     ms: Date.now() - started,
   };
-}
+};
 
 async function run(base: string, shard: string, out: string) {
   const started = Date.now();
@@ -359,10 +438,10 @@ async function run(base: string, shard: string, out: string) {
           .map(({ test }) => test),
       };
     }),
-    async (test, off, limit) => {
-      const result = await runTest(test, off, limit);
+    async (test, how) => {
+      const result = await runTest(test, how);
       runs++;
-      if (!off)
+      if (!how)
         console.log(
           `${Math.round(result.ms / 1000)}s ${test}${result.exit === 0 ? "" : " (not usable)"}`,
         );
