@@ -542,6 +542,35 @@ describe("a DM read as one talk", () => {
 });
 
 describe("a DM's threads", () => {
+  test("come last once their work takes no more messages, while it is not still running", async () => {
+    const dm = await world.person({ linked: false });
+    const rests = await askedFor(dm, "rests");
+    const over = await askedFor(dm, "over");
+    const winding = await askedFor(dm, "winding down");
+    for (const { sessionId } of [rests, over])
+      await ended(sessionId, 1, "done");
+    await client.query(
+      "UPDATE sessions SET admission_state = 'closed' WHERE id = $1",
+      [over.sessionId],
+    );
+    await client.query(
+      "UPDATE sessions SET admission_state = 'stopping' WHERE id = $1",
+      [winding.sessionId],
+    );
+    const first = await threadsOf(dm, { limit: 2 });
+    const rest = await threadsOf(dm, {
+      limit: 2,
+      cursor: first.next_cursor ?? undefined,
+    });
+    expect(
+      [...first.items, ...rest.items].map(({ id, group }) => [id, group]),
+    ).toEqual([
+      [winding.topicId, "working"],
+      [rests.topicId, "resting"],
+      [over.topicId, "ended"],
+    ]);
+  });
+
   test("stand as waiting, working and resting, the latest first, across pages", async () => {
     const dm = await world.person({ linked: false });
     const rested = await askedFor(dm, "rested");

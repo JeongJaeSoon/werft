@@ -3,6 +3,7 @@ import {
   type ConversationInputId,
   type ConversationTopicId,
   DM_THREAD_GROUP_VALUES,
+  ENDED_ADMISSION_STATES,
   SESSION_COUNT_EXACT_UP_TO,
   type SessionId,
 } from "@werft-ai/contracts";
@@ -86,7 +87,9 @@ const candidates = (db: Database, input: ThreadsInput) => {
         CASE WHEN ${s}.id = ANY(${uuids(input.waitingOn)}) THEN 0
           WHEN ${s}.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
             OR ${publicStatusOfSessionIs(db, "needs_input")}
-            OR ${upInBackground(s)} THEN 1 ELSE 2 END AS rank
+            OR ${upInBackground(s)} THEN 1
+          WHEN ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) THEN 3
+          ELSE 2 END AS rank
       ${fromSessions("sessions")} JOIN (
         ${ofTalk}
         SELECT asked.id, NULL::uuid, c.channel_id
@@ -272,18 +275,26 @@ export function createPostgresTeamTalkReadStore(
           waiting: number;
           working: number;
           resting: number;
+          ended: number;
         }>(
           await tx.execute(sql`
-            WITH ${candidates(db, input)}, first AS (
+            WITH ${candidates(db, input)}, counted AS (
               SELECT listed.rank FROM candidates listed ${seen}
               WHERE listed.rank < 2
+              UNION ALL
+              SELECT rest.rank FROM (
+                SELECT listed.rank FROM (
+                  SELECT * FROM candidates WHERE rank >= 2
+                  ORDER BY rank OFFSET 0) listed
+                ${seen}
+                ORDER BY listed.rank
+                LIMIT ${SESSION_COUNT_EXACT_UP_TO + 1}) rest
             )
-            SELECT (SELECT count(*)::int FROM first WHERE rank = 0) AS waiting,
-              (SELECT count(*)::int FROM first WHERE rank = 1) AS working,
-              (SELECT count(*)::int FROM (
-                SELECT 1 FROM candidates listed ${seen}
-                WHERE listed.rank = 2
-                LIMIT ${SESSION_COUNT_EXACT_UP_TO + 1}) rest) AS resting`),
+            SELECT count(*) FILTER (WHERE rank = 0)::int AS waiting,
+              count(*) FILTER (WHERE rank = 1)::int AS working,
+              count(*) FILTER (WHERE rank = 2)::int AS resting,
+              count(*) FILTER (WHERE rank = 3)::int AS ended
+            FROM counted`),
         );
         const page = rows.slice(0, input.limit);
         const last = page[page.length - 1];
@@ -311,7 +322,7 @@ export function createPostgresTeamTalkReadStore(
               },
             ];
           }),
-          counts: counts ?? { waiting: 0, working: 0, resting: 0 },
+          counts: counts ?? { waiting: 0, working: 0, resting: 0, ended: 0 },
           nextCursor:
             rows.length > input.limit && last !== undefined
               ? encodeRankedCursor({

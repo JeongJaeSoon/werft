@@ -78,7 +78,7 @@ export const teamTalkApi = defineApi({
     tag: "Agents",
     summary: "The threads of the agent's talk with its team",
     description:
-      "The work asked for in the agent's talk with its team, and in the Slack channels it is in, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for an answer the caller may give), then `working` (it runs, is queued, or waits for someone else), then `resting`, each the latest `last_activity_at` first. With `group`, that group alone. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. `session` is the work with its title and what a session's summary says of its state. `place` says where it was asked for: `talk` with its `topic_id`, or `channel` with the channel's `id` and its `name`, null while it is not known. `counts` says how many there are in each group whatever `group` and the page are; `resting` stops at 1,001, which says there are more than 1,000. A thread the caller may not see, and one an owner hid, is in no item, count or cursor. Work with no conversation, a person's own DM's and an API key's are not listed: GET /v1/sessions has them. To anyone outside the agent, and for an agent no team manages, it answers 404. A signed-in person only; API keys are refused. It changes nothing.",
+      "The work asked for in the agent's talk with its team, and in the Slack channels it is in, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for an answer the caller may give), then `working` (it runs, is queued, or waits for someone else), then `resting`, then `ended` (it takes no more messages), each the latest `last_activity_at` first. With `group`, that group alone. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. `session` is the work with its title and what a session's summary says of its state. `place` says where it was asked for: `talk` with its `topic_id`, or `channel` with the channel's `id` and its `name`, null while it is not known. `counts` says how many there are in each group whatever `group` and the page are; `resting`, then `ended`, are counted up to 1,001 in all, which says there are more than 1,000. A thread the caller may not see, and one an owner hid, is in no item, count or cursor. Work with no conversation, a person's own DM's and an API key's are not listed: GET /v1/sessions has them. To anyone outside the agent, and for an agent no team manages, it answers 404. A signed-in person only; API keys are refused. It changes nothing.",
     auth: "session",
     query: listTeamThreadsQuerySchema,
     success: {
@@ -110,7 +110,7 @@ export const teamTalkApi = defineApi({
           },
         ],
         next_cursor: null,
-        counts: { waiting: 0, working: 0, resting: 1 },
+        counts: { waiting: 0, working: 0, resting: 1, ended: 0 },
       },
     },
     errors: [400, 401, 403, 404, 503],

@@ -30,6 +30,8 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
+const ONE_RESTS = { waiting: 0, working: 0, resting: 1, ended: 0 };
+
 const one = async <T>(statement: ReturnType<typeof sql>) =>
   rowsOf<T>(await db.execute(statement))[0];
 
@@ -205,7 +207,7 @@ describe("a team's talk an owner hid a part of", () => {
       expect(JSON.stringify(read)).not.toContain(s.first.sessionId);
       const threads = await s.threadsAs(reader);
       expect(threadIds(threads)).toEqual([s.second.sessionId]);
-      expect(threads.counts).toEqual({ waiting: 0, working: 0, resting: 1 });
+      expect(threads.counts).toEqual(ONE_RESTS);
     }
     const { topic_id: talkTopic } = await s.readAs(jun);
     expect(talkTopic).toBe(s.said.topicId);
@@ -237,7 +239,7 @@ describe("a team's talk an owner hid a part of", () => {
     });
     const threads = await s.threadsAs(s.mina);
     expect(threadIds(threads)).toEqual([s.second.sessionId]);
-    expect(threads.counts).toEqual({ waiting: 0, working: 0, resting: 1 });
+    expect(threads.counts).toEqual(ONE_RESTS);
   });
 });
 

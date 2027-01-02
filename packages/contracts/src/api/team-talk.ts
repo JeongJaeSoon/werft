@@ -129,7 +129,7 @@ export const listTeamThreadsResponseSchema = z
   .object({
     items: z.array(teamThreadSchema).meta({
       description:
-        "Those waiting for the caller's answer first, then those worked on or waiting for someone else, then the rest, each the latest first. Only threads the caller sees.",
+        "Those waiting for the caller's answer first, then those worked on or waiting for someone else, then those at rest, then those that ended, each the latest first. Only threads the caller sees.",
     }),
     next_cursor: z.string().min(1).nullable(),
     counts: z
@@ -137,11 +137,14 @@ export const listTeamThreadsResponseSchema = z
         waiting: z.number().int().nonnegative(),
         working: z.number().int().nonnegative(),
         resting: z.number().int().nonnegative(),
+        ended: z.number().int().nonnegative().optional().meta({
+          description: "Absent from a server older than the group.",
+        }),
       })
       .strict()
       .meta({
         description:
-          "How many the caller sees in each group, on every page and whatever `group` is. `resting` is counted up to 1,001, which says there are more than 1,000.",
+          "How many the caller sees in each group, on every page and whatever `group` is. `resting`, then `ended`, are counted up to 1,001 in all: at that sum there are more than 1,000, and the last of the two that is not 0 may be more than it says.",
       }),
   })
   .strict();

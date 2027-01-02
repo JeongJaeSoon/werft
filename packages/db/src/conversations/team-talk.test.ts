@@ -47,7 +47,12 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
-const NOTHING = { waiting: 0, working: 0, resting: 0 };
+const NOTHING = { waiting: 0, working: 0, resting: 0, ended: 0 };
+
+const close = (sessionId: string) =>
+  client.query("UPDATE sessions SET admission_state = 'closed' WHERE id = $1", [
+    sessionId,
+  ]);
 
 const scene = () => teamTalkScene(db);
 
@@ -367,12 +372,15 @@ describe("an agent's talk with its team", () => {
 });
 
 describe("the threads of an agent's talk with its team", () => {
-  test("wait for who may answer first, then are worked on, then rest", async () => {
+  test("wait for who may answer first, then are worked on, then rest, then are over", async () => {
     const s = await scene();
     const mina = await s.teammate();
     const talk = await s.write(mina);
     const rests = await s.work.askedFor(talk, "one");
     await s.work.ended(rests.sessionId, 1, "Done.");
+    const over = await s.work.askedFor(talk, "over");
+    await s.work.ended(over.sessionId, 1, "Done.");
+    await close(over.sessionId);
     const waits = await s.work.askedFor(talk, "two");
     await asks(db, waits.sessionId, PERMISSION);
     const queued = await s.work.askedFor(talk, "three");
@@ -383,12 +391,19 @@ describe("the threads of an agent's talk with its team", () => {
       [waits.sessionId, "waiting"],
       [queued.sessionId, "working"],
       [rests.sessionId, "resting"],
+      [over.sessionId, "ended"],
     ]);
-    expect(threads.counts).toEqual({ waiting: 1, working: 1, resting: 1 });
+    expect(threads.counts).toEqual({
+      waiting: 1,
+      working: 1,
+      resting: 1,
+      ended: 1,
+    });
     for (const [group, id] of [
       ["waiting", waits.sessionId],
       ["working", queued.sessionId],
       ["resting", rests.sessionId],
+      ["ended", over.sessionId],
     ] as const) {
       const alone = await s.threadsAs(mina, { group });
       expect(idsOf(alone)).toEqual([id]);
@@ -435,6 +450,7 @@ describe("the threads of an agent's talk with its team", () => {
     for (const name of ["a", "b", "c", "d", "e"]) {
       const asked = await s.work.askedFor(talk, name);
       if (name !== "e") await s.work.ended(asked.sessionId, 1, "Done.");
+      if (name === "a" || name === "b") await close(asked.sessionId);
       if (name === "b" || name === "d") {
         await s.keepToSelf(mina, asked.sessionId);
       } else {
@@ -446,7 +462,12 @@ describe("the threads of an agent's talk with its team", () => {
     let pages = 0;
     do {
       const page = await s.threadsAs(jun, { limit: 1, cursor });
-      expect(page.counts).toEqual({ waiting: 0, working: 1, resting: 2 });
+      expect(page.counts).toEqual({
+        waiting: 0,
+        working: 1,
+        resting: 1,
+        ended: 1,
+      });
       read.push(...idsOf(page));
       cursor = page.next_cursor ?? undefined;
       pages += 1;

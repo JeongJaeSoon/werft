@@ -6,6 +6,7 @@ import {
   type DmMessage,
   type DmTalkItem,
   type DmThread,
+  ENDED_ADMISSION_STATES,
   finalReplyText,
   type MessageThreadPlacer,
   type SessionId,
@@ -751,12 +752,14 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               CASE WHEN standing.needs_input THEN 0
                 WHEN lasted.open OR standing.behind
                   OR standing.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
-                  THEN 1 ELSE 2 END AS rank,
+                  THEN 1
+                WHEN standing.ended THEN 3 ELSE 2 END AS rank,
               GREATEST(lasted.at, standing.updated_at) AS last_at
             FROM own_topics tp JOIN lasted ON lasted.topic_id = tp.id
             -- OFFSET 0 has each thread's session looked up by its id.
             LEFT JOIN LATERAL (
               SELECT ${s}.id AS session_id, ${s}.status, ${s}.updated_at,
+                ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
                 ${worksInBackground(s)} AS behind,
                 ${sessionNeedsInput(db)} AS needs_input
               ${fromSessions("sessions")} WHERE ${s}.id = tp.work_id
