@@ -31,4 +31,17 @@ If it prints no line, you have nothing to do. If it prints lines, the agents wit
 - On `vPREVIOUS`, disconnect all but one of them. On the agent's page in the console, press **Disconnect** under **Slack**, or call `DELETE /v1/agents/<agent_id>/identities/<identity_id>`.
 - The agent you leave connected goes on answering in Slack. Disconnecting does not delete the token. Do not delete the Slack app: that deletes the app's token too.
 - The agent you disconnect loses its links to Slack channels. After the upgrade, connect it with a Slack app of its own and choose its channels again.
-- If you upgrade without checking, migrate stops before it changes anything, with `Refusing to migrate, nothing was changed`, and says which agents of which workspace. Start `vPREVIOUS` again, disconnect, and upgrade again.
+- If you upgrade without checking, migrate stops before it changes anything, with `Refusing to migrate, nothing was changed`, and says which agents of which workspace.
+
+When it stops this way, the services are stopped and `pending.json` is left, so `start` and an `upgrade` to `vPREVIOUS` are refused. Upgrading again with the same release stops again. Get out of it in this order.
+
+1. Check out the `source_commit` of `vPREVIOUS` and run `bun install --frozen-lockfile`.
+2. Replace `pending.json` with the release file you used to start `vPREVIOUS` (`release-old.json` below), and start `vPREVIOUS` again.
+
+   ```bash
+   cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
+   scripts/test-ops.sh upgrade release-old.json
+   ```
+
+3. Disconnect all but one of them, as above. Run `shared-slack.sql` again and see that it prints no line.
+4. Check out the `source_commit` of this release, run `bun install --frozen-lockfile`, and upgrade again with `scripts/test-ops.sh upgrade release-new.json`.
