@@ -32,11 +32,10 @@ Preconditions:
 - **상한.** `ap_as owner; ap_web GET /v1/limits` → `200`, `scope: "installation"`, `limits.execution_slot_limit` 등. member cookie나 `ap_get`(key)은 `403 FORBIDDEN`. member cookie로 `GET /v1/limits?scope=me` → `200`, `scope: "me"`, `limits`에 `max_turn_seconds`·`session_cost_limit_usd`·`session_token_limit` 셋만 있고 `usage`가 없다.
 - **기간 합계.** `ap_get "/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)"`(key) → `403` `web_session_required`. member cookie로 `scope=me`는 그 사람의 세션(개인 key로 만든 것 포함), `scope=installation`은 owner만 `200`이고 나머지는 `403`.
 - **사용량.** `ap_get "/v1/sessions/$SID/usage"` → `200`.
-- **브라우저 확인**이 필요하면 Orca의 `orca tab`으로 `$API/docs`를 연다(작업 전 브라우저 잠금이 있으면 잡고, 끝나면 푼다).
 
 ## Gotchas
 
 - `/readyz`는 인증이 없다. `/v1`은 key도 웹 cookie도 없으면 401.
 - `/docs`는 외부 스크립트 없이 열리는 정적 HTML이다. 브라우저 확인은 필수가 아니다.
 
-화면은 “사용량”의 비용 탭(`/operations/usage`)과 지금 도는 것 탭(`/operations`)이다. 비용 탭은 내 사용량과 owner 전용 설치 전체를 고르고 세션·실행 시간·추정 비용·토큰과 UTC 집계 기준을 표시하며, 내 사용량의 맨 아래에 `/v1/limits?scope=me`로 읽은 세션 하나의 최대치가 있다. 지금 도는 것 탭은 owner에게 `/v1/limits`의 실행 자리와 보관 용량을 보인다. summary의 period는 생성 시각 기준 `[since,until)`이고 basis는 created_in_period·provider_usage_estimate·turn_wall_clock이다. 절차: [procedures.md](procedures.md) P-API-USAGE·P-WEB-USAGE. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`, `apps/web/src/routes/operations.tsx`, `operations-now.tsx`.
+화면은 “사용량”의 비용 탭(`/operations/usage`)과 실행 현황 탭(`/operations`)이다. 비용 탭은 내 사용량과 owner 전용 설치 전체를 고르고 세션·실행 시간·추정 비용·토큰과 UTC 집계 기준을 표시하며, 내 사용량의 맨 아래에 `/v1/limits?scope=me`로 읽은 세션당 최대 사용량이 있다. 실행 현황 탭은 owner에게 `/v1/limits`의 실행 자리와 저장 용량을 보인다. summary의 period는 생성 시각 기준 `[since,until)`이고 basis는 created_in_period·provider_usage_estimate·turn_wall_clock이다. 절차: [procedures.md](procedures.md) P-API-USAGE·P-WEB-USAGE. 소스: `packages/contracts/src/api/usage.ts`, `packages/platform/src/usage/usage-service.ts`, `apps/web/src/routes/operations.tsx`, `operations-now.tsx`.

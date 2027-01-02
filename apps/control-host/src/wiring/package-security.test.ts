@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   makeFixtureRelease,
   releaseAgent,
@@ -35,7 +36,7 @@ const DAY_MS = 24 * 60 * 60_000;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   const agentReleaseId = await makeFixtureRelease(db, {
     policyPins: {
       github: {
@@ -44,7 +45,6 @@ beforeEach(async () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actions_allow: [],

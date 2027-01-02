@@ -22,8 +22,7 @@ export const budgetZeroKo = {
   "budgetSpend.setRates": "단가 적기",
   "agents.flow.budgetZero":
     "0이면 누가 불러도 움직이지 않습니다. 나중에 설정에서 정해도 됩니다.",
-  "agents.flow.budgetSome":
-    "80%를 쓰면 스스로 하는 일이, 다 쓰면 모두 다음 달 1일까지 멈춥니다.",
+  "agents.flow.budgetSome": "다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.",
   "agents.flow.budgetByAdmin":
     "예산은 워크스페이스 오너만 정합니다. 만든 뒤 오너가 예산을 정해야 움직입니다.",
 } as const;
@@ -52,7 +51,7 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "agents.flow.budgetZero":
     "At 0 it does not run for anyone. You can set it later in its settings.",
   "agents.flow.budgetSome":
-    "At 80% its own work stops. Once used up, everything stops until the 1st of next month.",
+    "Once it is used up, all work stops until the 1st of next month.",
   "agents.flow.budgetByAdmin":
     "Only workspace owners set the budget. It runs once an owner sets one after you create it.",
 };
@@ -80,8 +79,7 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetSpend.setRates": "単価を入力",
   "agents.flow.budgetZero":
     "0の間は誰が呼び出しても動きません。後から設定で変更できます。",
-  "agents.flow.budgetSome":
-    "80%で自発的な作業が、使い切るとすべてが翌月1日まで止まります。",
+  "agents.flow.budgetSome": "使い切ると、翌月1日まですべての作業が止まります。",
   "agents.flow.budgetByAdmin":
     "予算を設定できるのはワークスペースオーナーだけです。作成後、オーナーが予算を設定すると動きます。",
 };

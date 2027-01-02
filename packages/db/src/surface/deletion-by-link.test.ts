@@ -277,7 +277,6 @@ describe("a conversation whose copy was deleted on its own before", () => {
       original: false,
     });
     expect(await cancel(second)).toBe("done");
-    expect(await restore(second, world.member)).toBe("done");
     expect(await hidden(original.sessionId)).toEqual([false]);
   });
 
@@ -292,6 +291,7 @@ describe("a conversation whose copy was deleted on its own before", () => {
       theirs.conversationId,
     );
     const first = await book(copy);
+    await hiddenBy(db, world, world.admin, original.sessionId);
     const second = await book(original.sessionId);
     await carriedOut(first);
     expect(await cancel(second)).toBe("done");
@@ -346,13 +346,20 @@ describe("a database restored from a backup made before", () => {
     }
   }
 
-  test.each(["called off", "then brought back", "then the copy too"] as const)(
-    "has what a deletion took as it is here: %s",
-    async (until) => {
+  test.each([
+    ["in sight before", false],
+    ["hidden before", true],
+  ] as const)(
+    "has what a deletion took as it is here once it is called off: %s",
+    async (_how, before) => {
       const bucket = deletionBucket();
       const recorded = createPostgresConversationHiding(db, bucket.store);
-      const { original } = await talkWithCopies();
+      const { original, own } = await talkWithCopies();
       const backup = await client.dumpDataDir("none");
+      const person = world.member;
+      if (before) {
+        await hiddenBy(db, world, person, original.sessionId, bucket.store);
+      }
       const hiddenId = await deletedBy(
         db,
         world,
@@ -360,32 +367,14 @@ describe("a database restored from a backup made before", () => {
         original.sessionId,
         bucket.store,
       );
-      const done = { outcome: "done" } as const;
-      expect(await recorded.cancelDeletion({ ...act(), hiddenId })).toEqual(
-        done,
-      );
-      // The colleague's copy is theirs to bring back, and no more with it.
-      expect(await hidings()).toHaveLength(2);
-      if (until !== "called off") {
-        expect(
-          await recorded.restore({ ...act(world.member), hiddenId }),
-        ).toEqual(done);
-      }
-      if (until === "then the copy too") {
-        const { items } = await recorded.list({
-          ...act(colleague),
-          cursor: undefined,
-          limit: 9,
-        });
-        expect(items).toHaveLength(1);
-        expect(
-          await recorded.restore({
-            ...act(colleague),
-            hiddenId: items[0]?.id ?? "",
-          }),
-        ).toEqual(done);
-      }
-      expect(await replayed(backup, bucket)).toEqual(await hidings());
+      expect(await recorded.cancelDeletion({ ...act(), hiddenId })).toEqual({
+        outcome: "done",
+      });
+      const left = before
+        ? [{ state: "hidden", sessions: [original.sessionId, own].sort() }]
+        : [];
+      expect(await hidings()).toEqual(left);
+      expect(await replayed(backup, bucket)).toEqual(left);
     },
     60_000,
   );
@@ -416,6 +405,7 @@ describe("a database restored from a backup made before", () => {
       another,
       bucket.store,
     );
+    await hiddenBy(db, world, world.member, original.sessionId, bucket.store);
     const second = await deletedBy(
       db,
       world,

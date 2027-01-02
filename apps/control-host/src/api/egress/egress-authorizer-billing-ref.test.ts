@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
-import {
-  GRANT_BILLING_REF,
-  withBillingRef,
-  withChargedIds,
-} from "./billing-ref.ts";
+import { withBillingRef, withChargedIds } from "./billing-ref.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
@@ -40,10 +36,6 @@ let metered: boolean;
 let recorded: Array<[string, unknown]>;
 let deps: EgressAuthorizerDeps;
 let authorize: (request: Request) => Promise<Response>;
-// As this release ships: GRANT_BILLING_REF off.
-let shipped: (request: Request) => Promise<Response>;
-// The last answer's body as sent, byte for byte.
-let answeredText: string;
 
 beforeEach(() => {
   sessionId = crypto.randomUUID();
@@ -103,18 +95,15 @@ beforeEach(() => {
     } as unknown as NonNullable<EgressAuthorizerDeps["judgmentExchanges"]>,
     token: BEARER,
   };
-  // The tests below that say billing-ref take the grant path turned on.
-  authorize = createEgressAuthorizer({ ...deps, grantBillingRef: true });
-  shipped = createEgressAuthorizer(deps);
+  authorize = createEgressAuthorizer(deps);
 });
 
 async function post(
   path: string,
   body: unknown,
   headers: Record<string, string> = {},
-  answer: (request: Request) => Promise<Response> = authorize,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const response = await answer(
+  const response = await authorize(
     new Request(`http://authorizer.invalid${path}`, {
       method: "POST",
       headers: {
@@ -125,10 +114,9 @@ async function post(
       body: JSON.stringify(body),
     }),
   );
-  answeredText = await response.text();
   return {
     status: response.status,
-    body: JSON.parse(answeredText) as Record<string, unknown>,
+    body: (await response.json()) as Record<string, unknown>,
   };
 }
 
@@ -192,93 +180,61 @@ describe("a proxy that does not say billing-ref", () => {
   });
 });
 
-describe("as this release ships, with GRANT_BILLING_REF off", () => {
-  test("a proxy that says billing-ref is granted byte for byte what one that does not is, on every route", async () => {
-    expect(GRANT_BILLING_REF).toBe(false);
-    authorize = shipped;
-    const upstream = `"upstream":{"url":"https://upstream.invalid","headers":[]}`;
-    const answered = async (body: object, headers?: Record<string, string>) =>
-      [(await ask(body, headers)).status, answeredText] as const;
-    for (const headers of [undefined, SAYS_REF]) {
-      for (const body of [
-        { purpose: "provider" },
-        { purpose: "repository" },
-        { purpose: "packages", registry: "npm" },
-        MCP,
-      ]) {
-        expect(await answered(body, headers)).toEqual([
-          200,
-          `{"session_id":"${sessionId}","attempt_id":"att-1",${upstream}}`,
-        ]);
-      }
-      expect(await answered({ purpose: "judgment" }, headers)).toEqual([
-        200,
-        `{"judgment_id":"${judgmentId}",${upstream}}`,
-      ]);
+// The releases from before grants carried a ref answer in the id fields, and
+// their proxies hand those back; during an upgrade or a rollback the same call
+// can be opened under one shape and reported to a pod of the other release.
+describe("the same use told by a ref and by the id fields", () => {
+  /** Everything a proxy tells of one grant, as the ledger and usage keep it. */
+  const keptOf = async (
+    grant: { body: Record<string, unknown> },
+    exchangeId: string,
+    ledger: boolean,
+  ) => {
+    recorded = [];
+    const charged = Object.fromEntries(
+      Object.entries(grant.body).filter(
+        ([name]) => name === "billing_ref" || name.endsWith("_id"),
+      ),
+    );
+    for (const op of ledger ? ["open", "release", "cut"] : []) {
+      await post(EGRESS_EXCHANGES_PATH, {
+        op,
+        exchange_id: exchangeId,
+        ...charged,
+        reserve: USAGE,
+      });
     }
-    metered = true;
-    for (const headers of [undefined, SAYS_REF]) {
-      expect(await answered({ purpose: "provider" }, headers)).toEqual([
-        200,
-        `{"conversation_call_id":"${callId}",${upstream},"request_limits":{"path":"/v1/messages"}}`,
-      ]);
-    }
-  });
-
-  test("hears what an API that grants refs handed out: a grant from that pod, then its report and ledger open to this one, charge the same session, judgment and call", async () => {
-    const session = await ask({ purpose: "provider" }, SAYS_REF);
-    const judgment = await ask({ purpose: "judgment" }, SAYS_REF);
-    metered = true;
-    const call = await ask({ purpose: "provider" }, SAYS_REF);
-    for (const granted of [session, judgment, call]) {
-      expect(granted.body.billing_ref).toEqual(expect.any(String));
-      expect(granted.body).not.toHaveProperty("session_id");
-      expect(granted.body).not.toHaveProperty("judgment_id");
-      expect(granted.body).not.toHaveProperty("conversation_call_id");
-    }
-    const exchangeId = crypto.randomUUID();
-    for (const granted of [session, judgment]) {
-      const opened = await post(
-        EGRESS_EXCHANGES_PATH,
-        {
-          op: "open",
-          exchange_id: exchangeId,
-          billing_ref: granted.body.billing_ref,
-          reserve: USAGE,
-        },
-        {},
-        shipped,
-      );
-      expect(opened.status).toBe(201);
-    }
-    for (const granted of [session, judgment, call]) {
-      expect(
-        await post(
-          EGRESS_USAGE_PATH,
-          {
-            exchange_id: exchangeId,
-            billing_ref: granted.body.billing_ref,
-            usage: USAGE,
-          },
-          {},
-          shipped,
-        ),
-      ).toEqual({ status: 200, body: { cost_usd: 0.5, priced_by: "catalog" } });
-    }
-    const ofSession = expect.objectContaining({
-      exchangeId,
-      sessionId,
-      attemptId: "att-1",
+    const reported = await post(EGRESS_USAGE_PATH, {
+      exchange_id: exchangeId,
+      ...charged,
+      usage: USAGE,
     });
-    const ofJudgment = expect.objectContaining({ exchangeId, judgmentId });
-    expect(recorded).toEqual([
-      ["session open", ofSession],
-      ["judgment open", ofJudgment],
-      ["session usage", ofSession],
-      ["judgment usage", ofJudgment],
-      ["call usage", expect.objectContaining({ exchangeId, callId })],
-    ]);
-  });
+    expect(reported).toEqual({
+      status: 200,
+      body: { cost_usd: 0.5, priced_by: "catalog" },
+    });
+    return recorded;
+  };
+
+  test.each([
+    ["a session", { purpose: "provider" }, false, 4],
+    ["a judgment", { purpose: "judgment" }, false, 4],
+    ["a conversation call", { purpose: "provider" }, true, 1],
+  ] as const)(
+    "%s leaves the same records",
+    async (_, asked, isCall, records) => {
+      metered = isCall;
+      const byIds = await ask(asked);
+      const byRef = await ask(asked, SAYS_REF);
+      expect(byIds.body).not.toHaveProperty("billing_ref");
+      expect(byRef.body).toHaveProperty("billing_ref");
+      const exchangeId = crypto.randomUUID();
+      const before = await keptOf(byIds, exchangeId, !isCall);
+      const after = await keptOf(byRef, exchangeId, !isCall);
+      expect(before).toHaveLength(records);
+      expect(after).toEqual(before);
+    },
+  );
 });
 
 describe("a proxy that says billing-ref", () => {
@@ -300,27 +256,19 @@ describe("a proxy that says billing-ref", () => {
       { session_id: sessionId, attempt_id: "att-1" },
     );
     const exchangeId = crypto.randomUUID();
-    for (const answer of [authorize, shipped]) {
-      const refused = await post(
-        EGRESS_USAGE_PATH,
-        { exchange_id: exchangeId, billing_ref: long, usage: USAGE },
-        {},
-        answer,
-      );
-      expect(refused.status).toBe(400);
-      const unopened = await post(
-        EGRESS_EXCHANGES_PATH,
-        {
-          op: "open",
-          exchange_id: exchangeId,
-          billing_ref: long,
-          reserve: USAGE,
-        },
-        {},
-        answer,
-      );
-      expect(unopened.status).toBe(400);
-    }
+    const refused = await post(EGRESS_USAGE_PATH, {
+      exchange_id: exchangeId,
+      billing_ref: long,
+      usage: USAGE,
+    });
+    expect(refused.status).toBe(400);
+    const unopened = await post(EGRESS_EXCHANGES_PATH, {
+      op: "open",
+      exchange_id: exchangeId,
+      billing_ref: long,
+      reserve: USAGE,
+    });
+    expect(unopened.status).toBe(400);
     expect(recorded).toEqual([]);
     const heard = await post(EGRESS_USAGE_PATH, {
       exchange_id: exchangeId,
@@ -508,33 +456,29 @@ describe("a proxy that says billing-ref", () => {
         reports.push({ billing_ref: refOf({ ...ids, ...extra }) });
       }
     }
-    for (const answer of [authorize, shipped]) {
-      for (const report of reports) {
-        const refused = await post(
-          EGRESS_USAGE_PATH,
-          { exchange_id: exchangeId, usage: USAGE, ...report },
-          {},
-          answer,
-        );
-        expect(refused.status).toBe(400);
-        const unopened = await post(
-          EGRESS_EXCHANGES_PATH,
-          { op: "open", exchange_id: exchangeId, reserve: USAGE, ...report },
-          {},
-          answer,
-        );
-        expect(unopened.status).toBe(400);
-      }
-      // A renewal names no one, so a ref, readable or not, has no place in it.
-      for (const billing_ref of [ref, "!"]) {
-        const renewed = await post(
-          EGRESS_EXCHANGES_PATH,
-          { op: "renew", exchange_id: exchangeId, billing_ref },
-          {},
-          answer,
-        );
-        expect(renewed.status).toBe(400);
-      }
+    for (const report of reports) {
+      const refused = await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        usage: USAGE,
+        ...report,
+      });
+      expect(refused.status).toBe(400);
+      const unopened = await post(EGRESS_EXCHANGES_PATH, {
+        op: "open",
+        exchange_id: exchangeId,
+        reserve: USAGE,
+        ...report,
+      });
+      expect(unopened.status).toBe(400);
+    }
+    // A renewal names no one, so a ref, readable or not, has no place in it.
+    for (const billing_ref of [ref, "!"]) {
+      const renewed = await post(EGRESS_EXCHANGES_PATH, {
+        op: "renew",
+        exchange_id: exchangeId,
+        billing_ref,
+      });
+      expect(renewed.status).toBe(400);
     }
     expect(recorded).toEqual([]);
   });
@@ -556,23 +500,20 @@ describe("a proxy that says billing-ref", () => {
     }
     const exchangeId = crypto.randomUUID();
     const bytes = [...Buffer.from(json, "utf8")];
-    for (const answer of [authorize, shipped]) {
-      for (const billing_ref of [over, lone, bytes]) {
-        const refused = await post(
-          EGRESS_USAGE_PATH,
-          { exchange_id: exchangeId, billing_ref, usage: USAGE },
-          {},
-          answer,
-        );
-        expect(refused.status).toBe(400);
-        const unopened = await post(
-          EGRESS_EXCHANGES_PATH,
-          { op: "open", exchange_id: exchangeId, billing_ref, reserve: USAGE },
-          {},
-          answer,
-        );
-        expect(unopened.status).toBe(400);
-      }
+    for (const billing_ref of [over, lone, bytes]) {
+      const refused = await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        billing_ref,
+        usage: USAGE,
+      });
+      expect(refused.status).toBe(400);
+      const unopened = await post(EGRESS_EXCHANGES_PATH, {
+        op: "open",
+        exchange_id: exchangeId,
+        billing_ref,
+        reserve: USAGE,
+      });
+      expect(unopened.status).toBe(400);
     }
     expect(recorded).toEqual([]);
     const heard = await post(EGRESS_USAGE_PATH, {

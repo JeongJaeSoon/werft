@@ -42,6 +42,7 @@ import type {
   ChannelReadGate,
   ChannelReadStanding,
 } from "./channel-read-gate.ts";
+import type { EarlierWorkStore } from "./earlier-work.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
@@ -276,6 +277,8 @@ export async function spawnConversationTask(
     channelReads: Pick<ChannelReadGate, "standing">;
     /** What a thread of a DM's talk starts knowing of it. */
     talkBefore?: TalkBefore;
+    ownWordsBefore?: TalkBefore;
+    earlier?: EarlierWorkStore;
     talk: TalkToldStore;
     carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
@@ -470,10 +473,20 @@ async function openPendingTask(
       deps.logger.info("Conversation task's reading left out: too long", ids),
   });
   if (opening === null) return told("failed", "taskFailed", "nothing_to_ask");
-  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
-    task.floor && task.wokenBy === null && known.reads.open ? deps : {},
-    { ...task, sources: known.sources, staysPrivate: known.staysPrivate },
-  );
+  const before: Awaited<ReturnType<typeof toldTalkBefore>> =
+    task.floor && task.wokenBy === null
+      ? await toldTalkBefore(deps, {
+          ...task,
+          ...known,
+          team: !task.dm,
+          fileCount: 0,
+        })
+      : {
+          sources: known.sources,
+          staysPrivate: known.staysPrivate,
+          fileIds: [],
+        };
+  const { talkBefore, sources, staysPrivate, fileIds, ...carried } = before;
   const standings = await deps.carriedAuthors(task, sources);
 
   link ??= await deps.threads.reserveLink({
@@ -496,6 +509,8 @@ async function openPendingTask(
   const topicId = await deps.store.threadOf(task);
   const opened = await openThreadTask(deps, caller, link, {
     ...opening,
+    ...carried,
+    ...(fileIds.length > 0 && { files: { ids: fileIds, ofInputs: true } }),
     ...(task.wokenBy ? { wokenBy: task.wokenBy } : { goesOn: true as const }),
     shareScope: task.shareScope ?? undefined,
     ...(staysPrivate && { staysPrivate: true }),
@@ -517,6 +532,7 @@ async function openPendingTask(
         sources,
         standings,
         ...(talkBefore && { talkBefore }),
+        ...(known.reads.open && { wordsOf: turnId }),
       },
     ),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),

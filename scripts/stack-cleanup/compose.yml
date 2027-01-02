@@ -30,6 +30,15 @@ services:
     volumes:
       - ./main.ts:/stack-cleanup/main.ts:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      # The folder of the keep list (scripts/verify/protected.sh): a stack on it
+      # is never cleaned. The scripts that start a stack make the folder; where
+      # it is missing the service does not start, rather than run unaware.
+      - type: bind
+        source: ${HOME}/.config/werft-verify
+        target: /stack-cleanup/keep-list
+        read_only: true
+        bind:
+          create_host_path: false
     # Empty at every start: a restarted container is not healthy before
     # main.ts has its signal handlers again.
     tmpfs:

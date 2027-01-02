@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { UsageError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -80,7 +81,9 @@ describe("login-recovery arguments", () => {
 
   test("reset-password prints the whole link, and while passwords are closed none for a blocked owner", async () => {
     const client = await migratedPGlite();
-    const db = drizzle(client, { schema }) as unknown as schema.Database;
+    const db = drizzle(client, {
+      schema: tables,
+    }) as unknown as schema.Database;
     const [workspaceId, userId, primaryId] = [
       randomUUID(),
       randomUUID(),

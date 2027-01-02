@@ -54,7 +54,11 @@ export function hidingRefOf(pasted: string): HidingRef | null {
   if (/^[0-9a-f]{8}$/.test(lower)) {
     return { by: "session_prefix", prefix: lower };
   }
-  const id = UUID.exec(lower)?.[0];
+  // A talk's address names the agent first, which is not what was asked about.
+  const named = /\/dm\//.test(lower)
+    ? (/[?&](?:topic|session)=([^&#]*)/.exec(lower)?.[1] ?? "")
+    : lower;
+  const id = UUID.exec(named)?.[0];
   return id === undefined ? null : { by: "id", id };
 }
 
@@ -78,6 +82,7 @@ const conversationView = (
       place.channelId && place.threadTs
         ? slackMessageUrl(place.channelId, place.threadTs)
         : null,
+    in_slack: place.inSlack,
   },
   title: found.title,
   agent_id: found.agentId as HidingConversationView["agent_id"],
@@ -133,6 +138,7 @@ function hiddenView(
     justification_required: rights.writtenReason,
     deletion_cancellable: row.callableOff,
     returns_when_cancelled: row.returnsWhenCalledOff,
+    unused: row.unused,
     conversation,
   };
 }
@@ -354,6 +360,22 @@ export function createConversationHidingService(deps: {
     ): Promise<HiddenConversationView> {
       const by = await act(caller, "conversation.hide", justification);
       const hidden = await store.hide({ ...by, ref: refOf(conversation) });
+      if (hidden.outcome === "booked") {
+        const row = await store.find({ ...by, hiddenId: hidden.hiddenId });
+        const [view] = row ? await rowViewsOf(caller, [row]) : [];
+        if (view) return view;
+        // It goes with a conversation they may know nothing of.
+        throw new SessionServiceError(
+          "REQUEST_STALE",
+          "This conversation is booked for deletion",
+          undefined,
+          {
+            reason_code: "already_hidden",
+            state: "delete_scheduled",
+            delete_after: hidden.deleteAfter.toISOString(),
+          },
+        );
+      }
       if (hidden.outcome !== "hidden") refuse(hidden, "already_hidden");
       return get(caller, by, hidden.hiddenId);
     },
@@ -407,7 +429,8 @@ export function createConversationHidingService(deps: {
     },
 
     async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {
-      const by = await act(caller, "conversation.delete");
+      // Whoever's 1:1 it is calls off that of an unused session too.
+      const by = await act(caller, "conversation.hide");
       const change = await store.cancelDeletion({ ...by, hiddenId });
       if (change.outcome !== "done") refuse(change);
     },
@@ -429,6 +452,7 @@ export function createConversationHidingService(deps: {
           restored_by: hidden.restoredBy,
           delete_after: hidden.deleteAfter?.toISOString() ?? null,
           returns_when_cancelled: hidden.returnsWhenCalledOff,
+          unused: hidden.unused,
           deletion: hidden.deletion,
           in_slack: hidden.inSlack,
         },

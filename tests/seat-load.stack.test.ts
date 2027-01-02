@@ -74,7 +74,7 @@ describe("compose stack", () => {
     expect(() =>
       stackOf(argsOf(), {
         ...composeEnv,
-        E2E_COMPOSE_PROJECT: "verify-ap-20261031-094644-90075",
+        E2E_COMPOSE_PROJECT: "verify-ap-20260101-000000-90",
       }),
     ).toThrow("source the vars.sh");
   });

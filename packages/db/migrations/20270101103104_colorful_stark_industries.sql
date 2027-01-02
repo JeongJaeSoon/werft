@@ -1,0 +1,1 @@
+ALTER TABLE "routine_runs" ADD COLUMN "update_under_way" jsonb;

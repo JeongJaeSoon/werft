@@ -5,6 +5,7 @@ import {
   RUNTIME_KINDS_WITH_SKILLS,
 } from "@werft-ai/contracts";
 import { parseSettingsDocument } from "@werft-ai/platform";
+import { installedRestorableRuntimes } from "@werft-ai/runtime-codecs";
 import {
   installedEngines,
   installedGatewayRuntimes,
@@ -20,7 +21,6 @@ const REPO_ROOT = join(import.meta.dir, "../../../..");
 const FIXTURES = {
   "real-model": "tests/fixtures/settings/real-model.json",
   "fake-model": "tests/fixtures/settings/fake-model.json",
-  "local-model": "tests/fixtures/settings/local-model.json",
   "d2-gate": "scripts/d2-gate/settings.json",
 } as const;
 type Fixture = keyof typeof FIXTURES;
@@ -156,7 +156,7 @@ describe("installed runtimes", () => {
     expect(codex).toEqual([]);
   });
 
-  test("the earlier builds a worker's build resumes come from its configured image, and none without one", () => {
+  test("the earlier builds a worker's build resumes come from its configured image, and from the engine pin only without one", () => {
     const build = {
       engine: "claude",
       sdkVersion: "0.3.334",
@@ -173,7 +173,30 @@ describe("installed runtimes", () => {
     expect(
       of({ ...build, sdkVersion: "0.3.319", cliVersion: "2.1.319" }),
     ).toEqual([]);
-    expect(restorableRuntimesFromEnv({})(build)).toEqual([]);
+
+    const [{ restorableRuntimes, ...pinned }] = installedRestorableRuntimes;
+    // What Compose passes for a setting nobody wrote.
+    const unset = restorableRuntimesFromEnv({
+      WORKER_IMAGE_RUNTIME: "",
+      WORKER_IMAGES: "",
+    });
+    expect(unset(pinned)).toEqual([...restorableRuntimes]);
+    expect(unset(build)).toEqual([]);
+    // A release that dropped the earlier build names none, and stays so.
+    for (const env of [
+      { WORKER_IMAGE_RUNTIME: JSON.stringify(pinned) },
+      {
+        WORKER_IMAGES: JSON.stringify([
+          {
+            image: `reg/claude@sha256:${"a".repeat(64)}`,
+            runtime: pinned,
+            released_at: "2027-01-01T00:00:00Z",
+          },
+        ]),
+      },
+    ]) {
+      expect(restorableRuntimesFromEnv(env)(pinned)).toEqual([]);
+    }
   });
 
   test("a session waits without an image only when every listed image of its own engine is retracted", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -82,7 +82,6 @@ function rule(
     type_id: typeId,
     definition: "사용자가 보고한 오류나 잘못된 동작을 고친 PR.",
     judge,
-    agent_ids: null,
     created_by: USER_ID,
     created_at: AT,
     superseded_by: null,
@@ -160,6 +159,7 @@ function usage(request: Request) {
     judgment_count: 3,
     judge_calls: 4,
     judge_cost_usd: cost,
+    judge_estimated_call_count: 0,
     cost_per_achievement_usd: null,
     by_category: [],
     by_type: [],
@@ -223,10 +223,6 @@ function decisionConnection(id: string, rest: Record<string, unknown> = {}) {
 }
 
 /** A withheld button's reason, which its tooltip describes it by. */
-const reasonOf = (button: HTMLElement) =>
-  document.getElementById(button.getAttribute("aria-describedby") ?? "")
-    ?.textContent;
-
 const section = (name: string) =>
   screen
     .getByRole("heading", { level: 2, name })
@@ -337,7 +333,7 @@ const ruleRows = () =>
       ...within(screen.getByRole("list", { name: heading.textContent ?? "" }))
         .getAllByRole("listitem")
         .map((item) => [
-          within(item).getAllByRole("button")[0]?.textContent,
+          item.querySelector("label")?.textContent,
           [
             ...[...item.querySelectorAll('[data-slot="badge"]')].map(
               (badge) => badge.textContent,
@@ -366,15 +362,17 @@ describe("성과 규칙", () => {
           .getAttribute("aria-current"),
       ).toBe("page"),
     );
-    await screen.findByRole("combobox", { name: "판정하는 AI" });
+    await screen.findByRole("combobox", { name: "판정 모델" });
   });
 
   test("AI 판정 설정: 켜진 판정 모델을 고를 수 있고, 오늘·이번 달 판정 비용을 보인다", async () => {
     await opened();
-    const select = screen.getByRole("combobox", { name: "판정하는 AI" });
-    expect(select.textContent).toBe(
-      "연결 없음 · AI 판정 규칙은 판정하지 않습니다luna-a",
-    );
+    const select = screen.getByRole("combobox", { name: "판정 모델" });
+    expect(select.textContent).toBe("연결 없음luna-a");
+    // What that costs is beside it, before anything is pressed.
+    expect(select.closest("li")?.textContent).toContain("AI 규칙은 판정 안 함");
+    // Where the conversation goes is behind [자세히], so the row is marked.
+    within(select.closest("li") as HTMLElement).getByText("경고");
     const card = section("AI 판정 설정");
     await waitFor(() =>
       expect(card?.textContent).toContain(
@@ -407,7 +405,7 @@ describe("성과 규칙", () => {
     );
   });
 
-  test("AI 판정 설정: 추정 수가 없는 옛 서버면 비용 줄에 '추정' 문장이 없다", async () => {
+  test("AI 판정 설정: 추정으로 센 호출이 없으면 비용 줄에 '추정' 문장이 없다", async () => {
     await opened();
     const card = section("AI 판정 설정");
     await waitFor(() =>
@@ -498,20 +496,20 @@ describe("성과 규칙", () => {
         }),
     });
     const select = (await screen.findByRole("combobox", {
-      name: "판정하는 AI",
+      name: "판정 모델",
     })) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("luna-old"));
     expect(
       [...select.options].map((option) => [option.value, option.textContent]),
     ).toEqual([
-      ["", "연결 없음 · AI 판정 규칙은 판정하지 않습니다"],
+      ["", "연결 없음"],
       ["luna-a", "luna-a"],
       ["luna-b", "luna-b"],
       ["luna-old", "luna-old · 쓸 수 없음"],
     ]);
   });
 
-  test("AI 판정 설정: 연결을 고르고 저장하면 그 connection_id를 PUT 한다", async () => {
+  test("AI 판정 설정: 연결을 고르면 바로 그 connection_id를 PUT 한다", async () => {
     let sent: Record<string, unknown> | null = null;
     await opened({
       [`GET ${JUDGE}`]: () =>
@@ -527,20 +525,21 @@ describe("성과 규칙", () => {
     const user = await setupUser();
     const card = section("AI 판정 설정") as HTMLElement;
     await user.selectOptions(
-      within(card).getByRole("combobox", { name: "판정하는 AI" }),
+      within(card).getByRole("combobox", { name: "판정 모델" }),
       "luna-a",
     );
-    await user.click(within(card).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).not.toBe(null));
     expect(sent as unknown).toEqual({ connection_id: "luna-a" });
     // The list survives the save's answer, which carries none.
-    expect(
-      (
-        within(card).getByRole("combobox", {
-          name: "판정하는 AI",
-        }) as HTMLSelectElement
-      ).value,
-    ).toBe("luna-a");
+    await waitFor(() =>
+      expect(
+        (
+          within(card).getByRole("combobox", {
+            name: "판정 모델",
+          }) as HTMLSelectElement
+        ).value,
+      ).toBe("luna-a"),
+    );
   });
 
   test("왼쪽 목차가 네 묶음과 그 수를 보이고, 누르면 그 묶음으로 간다", async () => {
@@ -557,19 +556,7 @@ describe("성과 규칙", () => {
     expect(document.activeElement === section("규칙")).toBe(true);
   });
 
-  test("주고받기 횟수는 그 판정를 켠 동안만 고친다", async () => {
-    await opened();
-    const card = within(section("AI 판정 설정") as HTMLElement);
-    const on = card.getByRole("switch", { name: "주고받기 몇 번마다 판정" });
-    const turns = card.getByRole("spinbutton", { name: "주고받기 횟수" });
-    expect(on.getAttribute("aria-checked")).toBe("false");
-    expect(turns.hasAttribute("disabled")).toBe(true);
-    const user = await setupUser();
-    await user.click(on);
-    expect(turns.hasAttribute("disabled")).toBe(false);
-  });
-
-  test("AI 판정 설정을 저장하면 바꾼 값만 PUT 한다", async () => {
+  test("AI 판정 설정은 줄마다 바꾼 값만 PUT 하고, 판정 주기의 수는 켠 동안만 고친다", async () => {
     const saved = { ...SETTINGS };
     const { api } = await opened({
       [`PUT ${JUDGE}`]: async (request) => {
@@ -579,46 +566,57 @@ describe("성과 규칙", () => {
     });
     const user = await setupUser();
     const card = section("AI 판정 설정") as HTMLElement;
+    const sent = () =>
+      writes(api.calls).map((call) => [call.method, call.path, call.body]);
+    const expected: unknown[][] = [];
+    const sends = async (body: Record<string, unknown>) => {
+      expected.push(["PUT", JUDGE, body]);
+      await waitFor(() => expect(sent()).toEqual(expected));
+    };
+    const enter = async (row: string, value: string) => {
+      await user.click(
+        await within(card).findByRole("button", { name: `${row} 변경` }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: row });
+      const field = within(dialog).getByRole("spinbutton", { name: row });
+      await user.clear(field);
+      await user.type(field, value);
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    };
+    const closed = () =>
+      waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+
+    const turns = { name: "판정 주기(턴) 변경" };
+    expect(within(card).queryByRole("button", turns) === null).toBe(true);
     await user.click(
-      within(card).getByRole("switch", { name: "주고받기 몇 번마다 판정" }),
+      within(card).getByRole("switch", { name: "판정 주기(턴)" }),
     );
-    const turns = within(card).getByRole("spinbutton", {
-      name: "주고받기 횟수",
-    });
-    await user.clear(turns);
-    await user.type(turns, "15");
+    await sends({ every_n_turns: 10 });
+    await enter("판정 주기(턴)", "15");
+    await sends({ every_n_turns: 15 });
+    await closed();
+    expect(card.textContent).toContain("15턴마다");
+
     await user.click(
-      within(card).getByRole("switch", { name: "세션이 멈출 때 판정" }),
+      within(card).getByRole("switch", { name: "세션 중단 시 판정" }),
     );
+    await sends({ on_idle: true });
     await user.selectOptions(
-      within(card).getByRole("combobox", { name: "대화 보내기" }),
+      within(card).getByRole("combobox", { name: "대화 내용 전송" }),
       "보내지 않음",
     );
-    const budget = within(card).getByRole("spinbutton", {
-      name: "하루에 쓸 판정 비용 (달러)",
-    });
-    await user.clear(budget);
-    await user.type(budget, "2.5");
-    const perSession = within(card).getByRole("spinbutton", {
-      name: "세션당 최대 판정 횟수",
-    });
-    await user.clear(perSession);
-    await user.type(perSession, "30");
-    await user.click(within(card).getByRole("button", { name: "저장" }));
-    await screen.findByText("AI 판정 설정을 저장했습니다.");
-    expect(writes(api.calls).map((call) => [call.method, call.path])).toEqual([
-      ["PUT", JUDGE],
-    ]);
-    expect(writes(api.calls)[0]?.body).toEqual({
-      every_n_turns: 15,
-      on_idle: true,
-      transcript: "none",
-      daily_budget_usd: 2.5,
-      max_per_session: 30,
-    });
-    // Nothing changed since, so nothing more to send.
-    await user.click(within(card).getByRole("button", { name: "저장" }));
-    expect(writes(api.calls)).toHaveLength(1);
+    await sends({ transcript: "none" });
+    await enter("하루 최대 판정 비용 (USD)", "2.5");
+    await sends({ daily_budget_usd: 2.5 });
+    await closed();
+    await enter("세션당 최대 판정 횟수", "30");
+    await sends({ max_per_session: 30 });
+    await closed();
+
+    // The same number again is no change, so nothing is sent.
+    await enter("세션당 최대 판정 횟수", "30");
+    await closed();
+    expect(sent()).toEqual(expected);
   });
 
   test("구분: 규칙 수와 함께 보이고, 추가·이름 바꾸기를 보낸다", async () => {
@@ -889,13 +887,13 @@ describe("성과 규칙", () => {
     expect(
       within(section("성과 종류") as HTMLElement).queryByRole("table") === null,
     ).toBe(true);
-    // Each rule's switch is in its own row, beside the title that opens it.
+    // Each rule's switch is in its own row, beside the button that opens it.
     const row = within(screen.getByRole("list", { name: "개발" }))
-      .getByRole("button", { name: "머지된 PR" })
+      .getByRole("button", { name: "머지된 PR 변경" })
       .closest("li") as HTMLElement;
     expect(
       within(row)
-        .getByRole("button", { name: "머지된 PR" })
+        .getByRole("button", { name: "머지된 PR 변경" })
         .getAttribute("aria-controls"),
     ).toBe("achievement-rule-editor");
     within(row).getByRole("switch", { name: "머지된 PR 사용" });
@@ -912,14 +910,8 @@ describe("성과 규칙", () => {
   });
 
   // jsdom has no layout; the 390px demo measurement is the real check.
-  test("긴 규칙 제목은 칸 안에서 줄을 바꾼다", async () => {
+  test("성과 종류의 긴 이름과 보조 줄은 칸 안에서 줄을 바꾼다", async () => {
     await opened();
-    const title = await screen.findByRole("button", { name: "버그 수정 PR" });
-    const classes = title.className.split(/\s+/);
-    expect(classes.includes("whitespace-nowrap")).toBe(false);
-    expect(classes.includes("shrink-0")).toBe(false);
-    expect(classes.includes("whitespace-normal")).toBe(true);
-    expect(classes.includes("min-w-0")).toBe(true);
     // A meta part wraps as a whole, and breaks inside only when it is wider
     // than the line, such as a list of rule titles without spaces.
     const item = within(
@@ -957,7 +949,7 @@ describe("성과 규칙", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -982,7 +974,7 @@ describe("성과 규칙", () => {
       },
     });
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1081,7 +1073,7 @@ describe("성과 규칙", () => {
       },
     });
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const definition = await screen.findByRole("textbox", {
       name: "성과 정의",
     });
@@ -1141,7 +1133,7 @@ describe("성과 규칙", () => {
       },
     });
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1185,7 +1177,9 @@ describe("성과 규칙", () => {
         json(200, { items: [...RULES, taker] }),
     });
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "설계 문서 작성" }));
+    await user.click(
+      screen.getByRole("button", { name: "설계 문서 작성 변경" }),
+    );
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1270,7 +1264,7 @@ describe("성과 규칙", () => {
   test("새 버전을 저장하면 목록이 새 제목과 버전을 보인다", async () => {
     await opened(liveRules());
     const user = await setupUser();
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1414,23 +1408,21 @@ describe("성과 규칙", () => {
     await type.close();
 
     // Its type went to another rule while it was stopped.
-    expect(
-      screen
-        .getByRole("group", { name: "설계 문서 작성 사용" })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
-    expect(
-      reasonOf(screen.getByRole("switch", { name: "설계 문서 작성 사용" })),
-    ).toBe("이 종류를 쓰는 다른 규칙이 있습니다.");
+    const stopped = screen.getByRole("switch", { name: "설계 문서 작성 사용" });
+    expect(stopped.hasAttribute("disabled")).toBe(true);
+    expect(reasonOf(stopped)).toContain("이 종류를 쓰는 다른 규칙이 있습니다.");
 
-    const judge = section("AI 판정 설정") as HTMLElement;
-    await user.clear(
-      within(judge).getByRole("spinbutton", { name: "세션당 최대 판정 횟수" }),
+    const perSession = "세션당 최대 판정 횟수";
+    await user.click(
+      screen.getByRole("button", { name: `${perSession} 변경` }),
     );
-    await withheld(
-      within(judge).getByRole("button", { name: "저장" }),
-      "주고받기 횟수는 5~100, 하루 판정 비용은 0 이상, 세션당 판정 횟수는 1 이상의 정수로 적으세요.",
-    );
+    const dialog = await screen.findByRole("dialog", { name: perSession });
+    const field = within(dialog).getByRole("spinbutton", { name: perSession });
+    await user.clear(field);
+    await user.type(field, "0");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(reasonOf(field)).toBe("1번 이상을 적으세요.");
     expect(writes(api.calls)).toEqual([]);
   });
 
@@ -1531,7 +1523,7 @@ describe("성과 규칙", () => {
     await closed();
     await focused(rename);
 
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1673,7 +1665,7 @@ describe("성과 규칙", () => {
     );
     // The judge the API set is read again, with no write of the screen's own.
     const judge = (await screen.findByRole("combobox", {
-      name: "판정하는 AI",
+      name: "판정 모델",
     })) as HTMLSelectElement;
     await waitFor(() => expect(judge.value).toBe("luna-main"));
     expect(document.querySelector("[inert]") === null).toBe(true);
@@ -1741,7 +1733,7 @@ describe("성과 규칙", () => {
     );
     await waitFor(() => expect(reads >= 2).toBe(true));
     const judge = (await screen.findByRole("combobox", {
-      name: "판정하는 AI",
+      name: "판정 모델",
     })) as HTMLSelectElement;
     await waitFor(() => expect(judge.value).toBe("luna-a"));
     expect(writes(api.calls).map((call) => call.method)).toEqual(["POST"]);
@@ -1785,17 +1777,6 @@ describe("성과 규칙", () => {
         name: "luna-off의 API 키 설정",
       }) !== null,
     ).toBe(true);
-    // jsdom has no layout; the 390px demo shot is the real check.
-    const row = within(dialog)
-      .getByRole("button", { name: "luna-a 사용 중지" })
-      .closest("li");
-    for (const name of [
-      "max-sm:[&>span:nth-child(2)]:col-1",
-      "max-sm:[&>div]:row-end-3",
-      "max-sm:[&>div]:self-center",
-    ]) {
-      expect(row?.className.split(/\s+/).includes(name)).toBe(true);
-    }
 
     await user.click(
       within(dialog).getByRole("button", { name: "luna-a의 API 키 설정" }),
@@ -1838,23 +1819,16 @@ describe("성과 규칙", () => {
     const { api } = await opened({}, memberMe());
     const user = await setupUser();
     const card = section("AI 판정 설정") as HTMLElement;
-    await waitFor(() =>
-      expect(
-        (
-          within(card).getByRole("spinbutton", {
-            name: "하루에 쓸 판정 비용 (달러)",
-          }) as HTMLInputElement
-        ).disabled,
-      ).toBe(true),
-    );
-    expect(
-      within(card)
-        .getByRole("switch", { name: "주고받기 몇 번마다 판정" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
-    const save = within(card).getByRole("button", { name: "저장" });
-    expect(save.getAttribute("aria-disabled")).toBe("true");
-    await user.click(save);
+    for (const control of [
+      await within(card).findByRole("combobox", { name: "판정 모델" }),
+      within(card).getByRole("switch", { name: "판정 주기(턴)" }),
+      within(card).getByRole("button", {
+        name: "하루 최대 판정 비용 (USD) 변경",
+      }),
+    ]) {
+      expect(control.hasAttribute("disabled")).toBe(true);
+      await user.click(control);
+    }
     for (const name of [
       "규칙 추가",
       "구분 추가",
@@ -1871,7 +1845,7 @@ describe("성과 규칙", () => {
         .hasAttribute("disabled"),
     ).toBe(true);
     // The editor opens to read; its fields and save stay closed.
-    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR 변경" }));
     const editor = (
       await screen.findByRole("heading", {
         level: 2,
@@ -1897,9 +1871,57 @@ describe("성과 규칙", () => {
   });
 });
 
-test("화면의 상한은 계약의 상한과 같다", async () => {
+test.each([
+  [
+    "en",
+    "Achievement types",
+    "Edit rule — 머지된 PR",
+    ["GitHub pull request", "Code review"],
+    "pull_request — GitHub pull request (evidence: Pull request)",
+  ],
+  [
+    "ja",
+    "成果の種類",
+    "ルールを編集 — 머지된 PR",
+    ["GitHub PR", "コードレビュー"],
+    "pull_request — GitHub PR（根拠: PR）",
+  ],
+] as const)(
+  "a built-in type has its name in the reader's language, one renamed or made here the name it was given (%s)",
+  async (locale, listed, edited, names, option) => {
+    renderAt(
+      PATH,
+      routes({
+        "GET /v1/achievement-types": () =>
+          json(200, {
+            items: TYPES.map((one) =>
+              one.key === "document" ? { ...one, name: "설계 문서" } : one,
+            ),
+          }),
+      }),
+      locale,
+    );
+    const list = await screen.findByRole("list", { name: listed });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector("span span")?.textContent),
+    ).toEqual([...names, "설계 문서", "버그 수정 PR", "대화로 해결"]);
+    const user = await setupUser();
+    await user.click(
+      screen.getByRole("button", { name: /^(Change: )?머지된 PR/ }),
+    );
+    const editor = await screen.findByRole("region", { name: edited });
+    expect(within(editor).getByRole("option", { name: option })).toBeTruthy();
+  },
+);
+
+test("화면의 상한과 기본 종류의 이름은 계약의 것과 같다", async () => {
   const contract = await import("@werft-ai/contracts");
   const screenLimits = await import("./achievement-rule-checks.ts");
+  expect(Object.entries(screenLimits.BUILTIN_TYPE_NAMES)).toEqual(
+    contract.BUILTIN_ACHIEVEMENT_TYPES.map(({ key, name }) => [key, name]),
+  );
   expect(screenLimits.ACHIEVEMENT_RULE_DEFINITION_MAX).toBe(
     contract.ACHIEVEMENT_RULE_DEFINITION_MAX,
   );

@@ -156,7 +156,7 @@ spec:
               value: {{ .Values.worker.ephemeralStorageMb | quote }}
             - name: SCHEDULER_NODE_CAPACITY_CHECK
               value: {{ .Values.scheduler.nodeCapacityCheck.enabled | quote }}
-            {{- include "ap.limitsEnv" . | nindent 12 }}
+            {{- include "ap.extraEnv" .Values.config.limits | nindent 12 }}
             - name: AWS_REGION
               value: {{ .Values.config.aws.region | quote }}
             - name: S3_BUCKET

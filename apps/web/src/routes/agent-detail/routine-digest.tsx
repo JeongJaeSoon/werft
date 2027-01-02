@@ -6,14 +6,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import {
-  FieldError,
-  NativeSelect,
-  NativeSelectOption,
-  RowList,
-  SettingRow,
-  Switch,
-} from "@werft-ai/ui";
+import { RefusalNote, RowList, SettingRow, Switch } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -63,7 +56,6 @@ export function RoutineDigestSetting({
       unwrap(
         client.GET("/v1/agents/{id}/routine-digest", { params }),
       ) as Promise<Digest>,
-    retry: false,
   });
   const save = useMutation<Digest, ApiError, DigestRequest>({
     onMutate: () => setNotice(""),
@@ -100,27 +92,15 @@ export function RoutineDigestSetting({
       ...(zone === stored.time_zone ? {} : { time_zone: zone }),
     });
   };
-  const hour = (
-    which: "starts_at" | "ends_at",
-    label: string,
-    other: string,
-  ) => (
-    <NativeSelect
-      aria-label={label}
-      value={digest[which]}
-      aria-disabled={save.isPending || undefined}
-      onChange={(event) => change({ [which]: event.target.value })}
-    >
-      {[...new Set([...HOURS, digest[which]])]
-        .filter((time) => time !== other)
-        .sort()
-        .map((time) => (
-          <NativeSelectOption key={time} value={time}>
-            {time}
-          </NativeSelectOption>
-        ))}
-    </NativeSelect>
-  );
+  const hour = (which: "starts_at" | "ends_at", other: string) => ({
+    value: digest[which],
+    busy: save.isPending,
+    options: [...new Set([...HOURS, digest[which]])]
+      .filter((time) => time !== other)
+      .sort()
+      .map((time) => ({ value: time, label: time })),
+    onChange: (time: string) => change({ [which]: time }),
+  });
   const title = t("agent.routines.digest.title");
   return (
     <div className="mt-4 flex min-w-0 flex-col gap-2 [--werft-row-padding-x:var(--werft-space-4)]">
@@ -128,10 +108,10 @@ export function RoutineDigestSetting({
         <SettingRow
           title={title}
           description={t("agent.routines.digest.hint")}
-          meta={
+          result={
             save.error ? (
-              <FieldError>{routineRefusal(t, save.error, role)}</FieldError>
-            ) : null
+              <RefusalNote>{routineRefusal(t, save.error, role)}</RefusalNote>
+            ) : undefined
           }
           control={
             <Switch
@@ -142,26 +122,17 @@ export function RoutineDigestSetting({
           }
         />
         {digest.enabled ? (
-          <SettingRow
-            stackOnPhone
-            title={t("agent.routines.digest.hours")}
-            description={t("agent.routines.digest.hoursHint", { zone })}
-            actions={
-              <>
-                {hour(
-                  "starts_at",
-                  t("agent.routines.digest.starts_at"),
-                  digest.ends_at,
-                )}
-                <span aria-hidden="true">~</span>
-                {hour(
-                  "ends_at",
-                  t("agent.routines.digest.ends_at"),
-                  digest.starts_at,
-                )}
-              </>
-            }
-          />
+          <>
+            <SettingRow
+              title={t("agent.routines.digest.starts_at")}
+              choice={hour("starts_at", digest.ends_at)}
+            />
+            <SettingRow
+              title={t("agent.routines.digest.ends_at")}
+              description={t("agent.routines.digest.zone", { zone })}
+              choice={hour("ends_at", digest.starts_at)}
+            />
+          </>
         ) : null}
       </RowList>
       <output

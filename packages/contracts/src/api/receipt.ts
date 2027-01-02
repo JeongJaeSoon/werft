@@ -288,6 +288,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // A rule an owner wrote for auto mode, of the workspace or of one agent; the
+  // result holds its text before and after.
+  "add_auto_mode_allow_rule",
+  "edit_auto_mode_allow_rule",
+  "delete_auto_mode_allow_rule",
   // An agent's overnight digest of its routines turned on or off, or its
   // hours changed; the result holds the setting before and after.
   "set_agent_routine_digest",

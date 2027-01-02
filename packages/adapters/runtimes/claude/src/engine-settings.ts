@@ -48,8 +48,9 @@ export function resourceAllowRules(server: string): string[] {
  * The rules the engine gets for a permission mode, next to its attribution:
  * the shared workspace policy's rules for every mode but plan, with the
  * platform's own tools (`allowedTools`) as exact allow rules after them and
- * then the resource tools on `resourceServer`, auto's classifier rules of `settings/auto.json` beside them in auto, and
- * `settings/plan.json` (nothing) for plan.
+ * then the resource tools on `resourceServer`, what auto's classifier is told
+ * (`platformAutoMode`) beside them in auto, and `settings/plan.json` (nothing)
+ * for plan.
  *
  * In auto no shell program is allowed, so the classifier judges the policy's
  * judged lines and the routine commands of its programs alike; an `ask` rule
@@ -66,8 +67,6 @@ export function modeSettings(input: {
   cwd: string;
   permissionMode: string | undefined;
   trusted: boolean;
-  /** The session is attached to a channel's thread. */
-  attached?: boolean;
   allowedTools: Iterable<string>;
   resourceServer?: string;
 }) {
@@ -88,13 +87,7 @@ export function modeSettings(input: {
   return {
     permissions: rules,
     ...(input.permissionMode === "auto"
-      ? {
-          autoMode: platformAutoMode(
-            input.trusted,
-            rules.allow,
-            input.attached,
-          ),
-        }
+      ? { autoMode: platformAutoMode(input.trusted, rules.allow) }
       : {}),
   };
 }

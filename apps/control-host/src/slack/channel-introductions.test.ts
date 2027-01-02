@@ -88,9 +88,13 @@ function wiring(
       async get(workspaceId, agentId) {
         asked.budget.push([workspaceId, agentId]);
         return {
+          // Nearly used up, which stops nothing by itself.
           limit: { costUsd: options.budget === "none" ? 0 : 100 },
           usage: {
-            costUsd: { agentStopped: (options.budget ?? "takes") !== "takes" },
+            costUsd: {
+              spent: 90,
+              stopped: (options.budget ?? "takes") !== "takes",
+            },
           },
         } as never;
       },
@@ -160,7 +164,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
 
   test.each<[string, Parameters<typeof wiring>[0]]>([
     ["an agent with no release", { release: null }],
-    ["a budget that stopped the agent's own work", { budget: "stopped" }],
+    ["a budget that stopped the agent", { budget: "stopped" }],
     [
       "a connection gone from the catalog",
       { issued: { outcome: "unavailable" } },

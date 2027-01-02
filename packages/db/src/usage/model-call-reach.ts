@@ -7,6 +7,10 @@ import {
 } from "../access-control/index.ts";
 import { hiddenExchanges } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import {
+  currentRequestSignal,
+  RequestDeadlineExceededError,
+} from "../request-deadline.ts";
 import { modelCalls, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -84,14 +88,16 @@ export const oneMoment = <T>(
  * to disk, and leave its workers idle. `shared`: unless a page is found with
  * no look at the period, where starting the workers takes longer. `hashed`:
  * its groups are found by hash, as they fit in memory and their rows do not.
+ * A read is many of these: it ends at the next one once its client hung up.
  */
-export const planned = <T>(
+export const planned = async <T>(
   db: Database,
   statement: SQL,
   shared = true,
   hashed = false,
-) =>
-  db.transaction(async (tx) => {
+) => {
+  if (currentRequestSignal()?.aborted) throw new RequestDeadlineExceededError();
+  return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
     await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
     if (hashed) await tx.execute(sql`SET LOCAL enable_sort = off`);
@@ -101,6 +107,7 @@ export const planned = <T>(
     }
     return rowsOf<T>(await tx.execute(statement));
   });
+};
 
 /** Where a call was asked for: one of the two. */
 export type Place = { session: string | null; conversation: string | null };

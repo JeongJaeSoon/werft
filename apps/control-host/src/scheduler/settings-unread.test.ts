@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   createPostgresSchedulerStore,
@@ -9,6 +9,7 @@ import {
   turns,
   unassignedSessions,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   fixtureRelease,
   sessionPinColumns,
@@ -43,7 +44,7 @@ const quiet: SchedulerLogger = {
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 });
 
 afterEach(async () => {
@@ -94,7 +95,6 @@ function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
     image: "worker:test",
     installedIsolation: { standard: true, highest: false },
     logger: quiet,
-    longWork: config.longWork,
     ownerSharePercent: () => config.get("queue_owner_share_percent"),
     resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
     slotLimit: 10,
@@ -114,8 +114,8 @@ function pass(backend: ExecutionBackend): Promise<SchedulerRunSummary> {
     warmSeats: () => config.get("warm_seats"),
     workerIdleSec: () => config.get("worker_idle_sec"),
     workerLimits: config.workerLimits,
-    workspaceGcMinAgeSec: () => config.get("workspace_gc_min_age_sec"),
     workspaceTtls: config.workspaceTtls,
+    workspaceGcSetAgeSec: config.workspaceGcSetAgeSec,
   });
 }
 
@@ -188,13 +188,14 @@ describe("a scheduler pass whose saved settings are blocked", () => {
     expect(exitCodeFor(summary)).toBe(1);
   });
 
-  test("a blocked queue_slot_hold_sec does the same: the yield setting is one read", async () => {
+  test("a refused value of a setting this release no longer has fails no pass", async () => {
     await block("queue_slot_hold_sec");
+    await block("queue_long_turn_sec");
 
     const summary = await pass(daemon(new Map(), []));
 
-    expect(summary.settingsUnread).toBe(true);
-    expect(exitCodeFor(summary)).toBe(1);
+    expect(summary.settingsUnread).toBe(false);
+    expect(exitCodeFor(summary)).toBe(0);
   });
 
   test("a blocked warm_seats starts no worker ahead, and fails the pass", async () => {

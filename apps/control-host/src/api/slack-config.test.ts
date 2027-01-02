@@ -54,20 +54,6 @@ describe("the public addresses computed from CONSOLE_ORIGIN", () => {
     expect(eventsBaseFrom({})).toBe(null);
   });
 
-  test("SLACK_EVENTS_PUBLIC_URL is no longer read: only CONSOLE_ORIGIN counts", () => {
-    expect(
-      eventsBaseFrom({
-        CONSOLE_ORIGIN: ORIGIN,
-        SLACK_EVENTS_PUBLIC_URL: "https://events.example.test/in/",
-      }),
-    ).toBe(ORIGIN);
-    expect(
-      eventsBaseFrom({
-        SLACK_EVENTS_PUBLIC_URL: "https://events.example.test",
-      }),
-    ).toBe(null);
-  });
-
   test("the console origin must be http(s)", () => {
     expect(() => consoleOriginFrom({ CONSOLE_ORIGIN: "/relative" })).toThrow(
       SlackConfigError,
@@ -109,68 +95,6 @@ describe("parseEventsPublicUrl", () => {
     ],
   ])("refuses %s", (_, value) => {
     expect(parseEventsPublicUrl(value)).toBe(null);
-  });
-});
-
-describe("settings an older deployment may still pass", () => {
-  const removed = {
-    SLACK_OIDC_REDIRECT_URI:
-      "https://old.example/settings/linked-accounts/slack",
-    SLACK_OIDC_CLIENT_ID: "client-canary",
-    SLACK_OIDC_CLIENT_SECRET: "secret-canary",
-  };
-
-  test("are not read: without CONSOLE_ORIGIN nothing is computed, with it only it counts", () => {
-    expect(consoleOriginFrom(removed)).toBe(null);
-    expect(eventsBaseFrom(removed)).toBe(null);
-    expect(consoleOriginFrom({ ...removed, CONSOLE_ORIGIN: ORIGIN })).toBe(
-      ORIGIN,
-    );
-    expect(eventsBaseFrom({ ...removed, CONSOLE_ORIGIN: ORIGIN })).toBe(ORIGIN);
-  });
-
-  test("SLACK_API_URL and SLACK_OIDC_ISSUER are not read: Slack's own addresses stay", () => {
-    const old = {
-      SLACK_API_URL: "http://mock-slack:4020/api",
-      SLACK_OIDC_ISSUER: "http://mock-slack:4020",
-    };
-    expect(slackApiUrlFrom(old)).toBe("https://slack.com/api");
-    expect(slackIssuerFrom(old)).toBe("https://slack.com");
-  });
-
-  test("are not parsed either: a malformed old value does not stop the process", () => {
-    expect(consoleOriginFrom({ SLACK_OIDC_REDIRECT_URI: "not a url" })).toBe(
-      null,
-    );
-    expect(slackApiUrlFrom({ SLACK_API_URL: "not a url" })).toBe(
-      "https://slack.com/api",
-    );
-  });
-
-  test("give one warning that names them and carries no value", () => {
-    const warnings = slackEnvWarnings({
-      ...removed,
-      SLACK_API_URL: "http://mock-slack:4020/api",
-      SLACK_OIDC_ISSUER: "http://mock-slack:4020",
-      CONSOLE_ORIGIN: ORIGIN,
-    });
-    expect(warnings).toEqual([
-      "Ignored removed settings: SLACK_OIDC_REDIRECT_URI, SLACK_OIDC_CLIENT_ID, SLACK_OIDC_CLIENT_SECRET, SLACK_API_URL, SLACK_OIDC_ISSUER",
-    ]);
-    expect(
-      slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, SLACK_OIDC_CLIENT_ID: "x" }),
-    ).toEqual(["Ignored removed settings: SLACK_OIDC_CLIENT_ID"]);
-  });
-
-  test("an empty one, as an old compose file passes it, is silent", () => {
-    expect(
-      slackEnvWarnings({
-        CONSOLE_ORIGIN: ORIGIN,
-        SLACK_OIDC_REDIRECT_URI: "",
-        SLACK_OIDC_CLIENT_ID: "",
-        SLACK_OIDC_CLIENT_SECRET: "",
-      }),
-    ).toEqual([]);
   });
 });
 
@@ -254,24 +178,10 @@ describe("slackEnvWarnings", () => {
     ).toEqual([
       "Mock Slack override in use: MOCK_SLACK_API_URL. It is for the mock Slack test stack only; remove it from operational config",
     ]);
-    expect(
-      slackApiUrlWarnings({ SLACK_API_URL: "http://mock-slack:4020/api" }),
-    ).toEqual(["Ignored removed settings: SLACK_API_URL"]);
     expect(slackApiUrlWarnings({})).toEqual([]);
   });
 
-  // Every setting either function reads, and SLACK_EVENTS_PUBLIC_URL, which
-  // nothing reads any more.
-  const SETTINGS = [
-    "SLACK_OIDC_REDIRECT_URI",
-    "SLACK_OIDC_CLIENT_ID",
-    "SLACK_OIDC_CLIENT_SECRET",
-    "SLACK_API_URL",
-    "SLACK_OIDC_ISSUER",
-    "SLACK_EVENTS_PUBLIC_URL",
-    "MOCK_SLACK_API_URL",
-    "MOCK_SLACK_OIDC_ISSUER",
-  ] as const;
+  const SETTINGS = ["MOCK_SLACK_API_URL", "MOCK_SLACK_OIDC_ISSUER"] as const;
   const warningsOf = (
     env: Partial<Record<(typeof SETTINGS)[number], string>>,
   ) => [
@@ -320,7 +230,6 @@ describe("slackEnvWarnings", () => {
           // "MOCK_SLACK_API_URL. It is"; "R." is in "MOCK_SLACK_OIDC_ISSUER. It".
           [
             {
-              SLACK_OIDC_CLIENT_SECRET: "L.",
               MOCK_SLACK_API_URL: "https://a.aa/api",
             },
           ],
@@ -328,12 +237,6 @@ describe("slackEnvWarnings", () => {
           [{ MOCK_SLACK_OIDC_ISSUER: "R." }],
           [
             {
-              SLACK_OIDC_REDIRECT_URI: "https://old.example/canary-redirect",
-              SLACK_OIDC_CLIENT_ID: "client-canary",
-              SLACK_OIDC_CLIENT_SECRET: "canary-client-value",
-              SLACK_API_URL: "https://user:canary@old.example/api",
-              SLACK_OIDC_ISSUER: "https://old.example/canary-issuer",
-              SLACK_EVENTS_PUBLIC_URL: "https://old.example/canary-events",
               MOCK_SLACK_API_URL: "http://mock-slack:4020/canary\nsecond line",
               MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020/canary-issuer",
             },

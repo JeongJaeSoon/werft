@@ -19,6 +19,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  budgetMissedSaid,
   type ConversationId,
   type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
@@ -66,6 +67,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -75,6 +77,7 @@ import {
   ROUTINE_RUN_FIRST_LINE,
   ROUTINE_TURN_TAKE_MS,
   type RoutineCreateInput,
+  type RoutineRecord,
   SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -99,9 +102,11 @@ import {
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackOutboxSharing } from "../wiring/channel-reading.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
+import { slackCatalog } from "./catalog.ts";
 import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
-import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
+import { slackRoutineRuns } from "./routine-runs.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -168,12 +173,12 @@ function useDatabase(engine: string) {
   beforeEach(async () => {
     if (engine === "PGlite") {
       const client = await migratedPGlite();
-      db = drizzle(client, { schema }) as unknown as Database;
+      db = drizzle(client, { schema: tables }) as unknown as Database;
       close = () => client.close();
     } else {
       const database = await createTempDatabase({ prefix: "routine_runs" });
       const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema });
+      db = drizzlePostgres(pool, { schema: tables });
       close = async () => {
         await pool.end();
         await database.drop();
@@ -1252,41 +1257,28 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await stateOf(fixture, routine.id)).runs).toHaveLength(5);
   });
 
-  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and owner once", async () => {
-    const fixture = await agentInSlack({ budgetUsd: "spent" });
+  /**
+   * A month with nothing left, however many of the routine's times come: none
+   * counts as a miss, one line says so at `threadTs`, and the routine runs by
+   * itself once the budget is raised.
+   */
+  const restsForTheBudget = async (
+    fixture: Fixture,
+    routine: RoutineRecord,
+    threadTs: string | null,
+  ) => {
     await db.execute(
       sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
     );
-    const routine = await routineOf(fixture);
-    const store = createPostgresRoutineStore(db);
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    await dueAgain(routine.id);
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
-      state: "on",
-      consecutiveMisses: 2,
+    // One more than the misses in a row that pause a routine.
+    for (let run = 0; run < 4; run += 1) {
+      if (run > 0) await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 0,
+      runs: Array.from({ length: 4 }, () => ["skipped", "budget_refused"]),
     });
-
-    await dueAgain(routine.id);
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
-      state: "paused",
-      pausedReason: "misses",
-      consecutiveMisses: 3,
-    });
-    await dueAgain(routine.id);
-    expect(await pass()).toEqual(NOTHING);
-    const third = (await runsOf(routine.id)).at(-1);
-    const pausedLines = await db
-      .select({
-        threadTs: schema.slackOutbox.threadTs,
-        dedupeKey: schema.slackOutbox.dedupeKey,
-      })
-      .from(schema.slackOutbox)
-      .where(sql`${schema.slackOutbox.dedupeKey} LIKE 'routine-paused:%'`);
-    expect(pausedLines).toEqual([
-      { threadTs: "", dedupeKey: routinePausedKey(third?.id ?? "") },
-    ]);
     await sendOutbox();
     expect(
       slack.messages.map((message) => [
@@ -1295,28 +1287,26 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         message.text,
       ]),
     ).toEqual([
-      // Said of the first of the runs in a row, never again of the next.
       [
         CHANNEL,
-        null,
-        routineNoticeText("en", {
-          kind: "budget_short",
+        threadTs,
+        budgetMissedSaid("en", {
+          work: "routine",
           name: "Monday pull requests",
-          once: false,
-        }),
-      ],
-      [
-        CHANNEL,
-        null,
-        routineNoticeText("en", {
-          kind: "paused_itself",
-          name: "Monday pull requests",
-          cause: "missed",
-          count: 3,
-          mentionUserIds: [PERSON],
-        }),
+          why: "spent",
+          agentName: "Notes",
+        }).text,
       ],
     ]);
+
+    await setAgentBudget(fixture, 100);
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+  };
+
+  test("a month's budget that is used up pauses no routine: one line at the top of its channel, and it runs by itself once the budget is raised", async () => {
+    const fixture = await agentInSlack({ budgetUsd: "spent" });
+    await restsForTheBudget(fixture, await routineOf(fixture), null);
   });
 
   test("an agent paused after the run opened and before its session: the run is failed and opens none", async () => {
@@ -1606,7 +1596,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
   });
 
-  test("a run whose session ended on a budget account's refusal of its model call is recorded failed as budget_refused, not with no reason, and counts as a miss", async () => {
+  test("a run whose session ended on a budget account's refusal of its model call is recorded failed as budget_refused, not with no reason, and counts as no miss", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
     await pass();
@@ -1632,7 +1622,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     });
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(await stateOf(fixture, routine.id)).toEqual({
-      misses: 1,
+      misses: 0,
       runs: [["failed", "budget_refused"]],
     });
   });
@@ -2853,77 +2843,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       ]);
     });
 
-    test("a budget that refuses three times in a row: the third pauses it for misses and its one line goes in the thread, not at the top of the channel, calling its maker once", async () => {
+    test("a month's budget that is used up is told of once in its thread, and pauses it no more than one of a channel", async () => {
       const fixture = await agentInSlack({ budgetUsd: "spent" });
-      await db.execute(
-        sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
-      );
-      const routine = await inThread(fixture);
-      const store = createPostgresRoutineStore(db);
-      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-      await dueAgain(routine.id);
-      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-      expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
-        state: "on",
-        consecutiveMisses: 2,
-      });
-
-      await dueAgain(routine.id);
-      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-      expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
-        state: "paused",
-        pausedReason: "misses",
-        consecutiveMisses: 3,
-      });
-      await dueAgain(routine.id);
-      expect(await pass()).toEqual(NOTHING);
-
-      const third = (await runsOf(routine.id)).at(-1);
-      expect(
-        await db
-          .select({
-            channelId: schema.slackOutbox.channelId,
-            threadTs: schema.slackOutbox.threadTs,
-            dedupeKey: schema.slackOutbox.dedupeKey,
-          })
-          .from(schema.slackOutbox)
-          .where(sql`${schema.slackOutbox.dedupeKey} LIKE 'routine-paused:%'`),
-      ).toEqual([
-        {
-          channelId: CHANNEL,
-          threadTs: THREAD,
-          dedupeKey: routinePausedKey(third?.id ?? ""),
-        },
-      ]);
-      await sendOutbox();
-      expect(
-        slack.messages.map((message) => [
-          message.channelId,
-          message.threadTs,
-          message.text,
-        ]),
-      ).toEqual([
-        [
-          CHANNEL,
-          THREAD,
-          routineNoticeText("en", {
-            kind: "budget_short",
-            name: "Monday pull requests",
-            once: false,
-          }),
-        ],
-        [
-          CHANNEL,
-          THREAD,
-          routineNoticeText("en", {
-            kind: "paused_itself",
-            name: "Monday pull requests",
-            cause: "missed",
-            count: 3,
-            mentionUserIds: [PERSON],
-          }),
-        ],
-      ]);
+      await restsForTheBudget(fixture, await inThread(fixture), THREAD);
     });
 
     test("T2: its next run is one try in the thread's line that the server hands to the session there with no model: route_to_task decided, routed, no call and no permit", async () => {

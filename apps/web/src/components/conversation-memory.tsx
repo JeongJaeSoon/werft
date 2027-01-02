@@ -46,6 +46,7 @@ export function ConversationMemoryRow({
   return (
     <>
       <SettingRow
+        danger
         title={t("hiddenConversations.memory")}
         description={t("hiddenConversations.memoryHint")}
         actions={
@@ -97,7 +98,6 @@ function MemoryFiles({ conversation }: { readonly conversation: string }) {
           params: { query: { conversation } },
         }),
       ) as Promise<ListConversationMemoryResponse>,
-    retry: false,
     staleTime: 0,
   });
   if (read.data === undefined)

@@ -331,11 +331,11 @@ integration("budget accounts on PostgreSQL", () => {
     await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
     expect((await reserveFor(choice, 6)).outcome).toBe("reserved");
     expect((await reserveFor(choice, 6)).outcome).toBe("refused");
-    // 6 + 3 is past 80% of 10: before the 80% mark this none reserve got in.
-    expect((await reserveFor({ ...choice, rootKind: "none" }, 3)).outcome).toBe(
+    // The agent's own beside them: to the whole of it, and not past.
+    expect((await reserveFor({ ...choice, rootKind: "none" }, 4)).outcome).toBe(
       "refused",
     );
-    expect((await reserveFor({ ...choice, rootKind: "none" }, 1)).outcome).toBe(
+    expect((await reserveFor({ ...choice, rootKind: "none" }, 3)).outcome).toBe(
       "reserved",
     );
   });
@@ -404,49 +404,10 @@ integration("budget accounts on PostgreSQL", () => {
     ).rejects.toThrow();
   });
 
-  describe("the 80% and 100% marks on an agent's account", () => {
+  describe("the whole of an agent's budget, whoever its work is for", () => {
     // An agent's account used to a share of its limit of 100, then a
-    // reserve of 0.5 of each root kind. Root kind none runs to 80%; a
-    // person's, a key's and a Slack bot's to 100%.
+    // reserve of 0.5 of each root kind.
     const ROOTS = ["user", "key", "slack_bot", "none"] as const;
-    const table: [number, Record<(typeof ROOTS)[number], string>][] = [
-      [
-        79,
-        {
-          user: "reserved",
-          key: "reserved",
-          slack_bot: "reserved",
-          none: "reserved",
-        },
-      ],
-      [
-        80,
-        {
-          user: "reserved",
-          key: "reserved",
-          slack_bot: "reserved",
-          none: "refused",
-        },
-      ],
-      [
-        99,
-        {
-          user: "reserved",
-          key: "reserved",
-          slack_bot: "reserved",
-          none: "refused",
-        },
-      ],
-      [
-        100,
-        {
-          user: "refused",
-          key: "refused",
-          slack_bot: "refused",
-          none: "refused",
-        },
-      ],
-    ];
     async function usedTo(choice: BudgetChoice, percent: number) {
       const owner = choice.owner;
       if (owner?.kind !== "agent") throw new Error("agent");
@@ -459,24 +420,28 @@ integration("budget accounts on PostgreSQL", () => {
         .set({ spentCostUsd: percent - 10 })
         .where(eq(budgetAccounts.id, warm.accountId as never));
     }
-    for (const [percent, expected] of table) {
-      test(`${percent}% used`, async () => {
-        const outcomes: Record<string, string> = {};
-        for (const rootKind of ROOTS) {
-          const choice = agent(rootKind);
-          await usedTo(choice, percent);
-          outcomes[rootKind] = (await reserveFor(choice, 0.5)).outcome;
-        }
-        expect(outcomes).toEqual(expected);
-      });
-    }
+    test.each([
+      [79, "reserved"],
+      [80, "reserved"],
+      [99, "reserved"],
+      [100, "refused"],
+    ] as const)("%i%% used: %s", async (percent, expected) => {
+      for (const rootKind of ROOTS) {
+        const choice = agent(rootKind);
+        await usedTo(choice, percent);
+        expect([rootKind, (await reserveFor(choice, 0.5)).outcome]).toEqual([
+          rootKind,
+          expected,
+        ]);
+      }
+    });
   });
 
-  test("two reserves of root kind none at once across the 80% mark: both wait on the account row, one gets in", async () => {
+  test("two reserves of root kind none at once that the budget holds one of: both wait on the account row, one gets in", async () => {
     const choice = agent("none");
     if (choice.owner?.kind !== "agent") throw new Error("agent");
     await saveBudgetLimit(db, workspaceId, choice.owner, { costUsd: 10 });
-    // The month's row exists, at 2 spent, so only its lock orders the two.
+    // The month's row exists, at 4 spent, so only its lock orders the two.
     const warm = await reserveFor({ ...choice, rootKind: "key" }, 1);
     if (warm.outcome !== "reserved") throw new Error(warm.outcome);
     await db
@@ -485,11 +450,11 @@ integration("budget accounts on PostgreSQL", () => {
       .where(eq(budgetReservations.accountId, warm.accountId as never));
     await db
       .update(budgetAccounts)
-      .set({ reservedCostUsd: 0, reservedTokens: 0, spentCostUsd: 2 })
+      .set({ reservedCostUsd: 0, reservedTokens: 0, spentCostUsd: 4 })
       .where(eq(budgetAccounts.id, warm.accountId as never));
     // Another transaction holds the account row, as a reserve in flight
     // does: both reserves must queue on it, so neither judges a sum the
-    // other has not added to yet. 2 + 3 is under 8; 2 + 3 + 3 reaches it.
+    // other has not added to yet. 4 + 3 is under 10; 4 + 3 + 3 reaches it.
     const holder = await pool.connect();
     await holder.query("BEGIN");
     await holder.query(

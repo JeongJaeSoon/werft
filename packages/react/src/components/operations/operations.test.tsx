@@ -132,7 +132,7 @@ describe("ToolTable", () => {
       "실패율",
       "중앙값",
       "최대",
-      "합친 시간",
+      "총 시간",
       "소개",
     ]);
     const cells = getAllByRole("row")[1]?.querySelectorAll("td");
@@ -148,7 +148,7 @@ describe("ToolTable", () => {
   test.each([
     ["calls", "호출 1,840 · 실패율 1.1% · 중앙값 3.1초"],
     ["failed", "실패율 1.1% · 실패 21 · 호출 1,840"],
-    ["time", "합친 시간 3시간 42분 · 호출 1,840 · 실패율 1.1%"],
+    ["time", "총 시간 3시간 42분 · 호출 1,840 · 실패율 1.1%"],
     ["slow", "중앙값 3.1초 · 호출 1,840 · 실패율 1.1%"],
   ] as const)(
     "sorted by %s, a phone's line under the name begins with that figure",
@@ -200,6 +200,7 @@ describe("Findings", () => {
       <Findings
         data={{
           tools: TOOLS,
+          refreshed_at: "2026-07-01T00:00:00.000Z",
           findings: [
             { kind: "slowest", name: "WebFetch" },
             { kind: "most_time", name: "Bash" },
@@ -209,7 +210,7 @@ describe("Findings", () => {
       />,
     );
     expect(cards(container)).toEqual([
-      ["시간을 가장 많이 쓴 도구", "Bash", "합친 시간 3시간 42분"],
+      ["시간을 가장 많이 쓴 도구", "Bash", "총 시간 3시간 42분"],
       ["실패율이 가장 높은 도구", "Edit", "실패율 1.7%"],
       ["가장 오래 걸리는 도구", "WebFetch", "중앙값 12.4초"],
     ]);
@@ -220,6 +221,7 @@ describe("Findings", () => {
       <Findings
         data={{
           tools: TOOLS,
+          refreshed_at: "2026-07-01T00:00:00.000Z",
           findings: [
             { kind: "most_time", name: "mcp__rare__crawl", figures: RARE },
             { kind: "slowest", name: "Gone" },
@@ -228,7 +230,7 @@ describe("Findings", () => {
       />,
     );
     expect(cards(container).map((card) => card.slice(0, 3))).toEqual([
-      ["시간을 가장 많이 쓴 도구", "mcp__rare__crawl", "합친 시간 5시간 15분"],
+      ["시간을 가장 많이 쓴 도구", "mcp__rare__crawl", "총 시간 5시간 15분"],
       ["실패율이 가장 높은 도구", "없음", ""],
       ["가장 오래 걸리는 도구", "없음", ""],
     ]);
@@ -283,7 +285,7 @@ describe("ToolDetail", () => {
       ["실패", "21번 (1.1%)"],
       ["중앙값", "3.1초"],
       ["최대", "4분 58초"],
-      ["합친 시간", "3시간 42분"],
+      ["총 시간", "3시간 42분"],
     ]);
     expect(getByRole("img").getAttribute("aria-label")).toBe(
       "Bash 일자별 호출, 최근 14일, 합계 175번, 가장 많은 날 10/24 19번",
@@ -319,7 +321,7 @@ describe("ToolDetail", () => {
     expect(figures(container).slice(2)).toEqual([
       ["중앙값", "1.7초"],
       ["최대", "1.7초"],
-      ["합친 시간", "1.7초"],
+      ["총 시간", "1.7초"],
     ]);
     const { duration } = OPERATIONS_MESSAGES.ko.format;
     expect([0, 0.4, 59.8, 60].map(duration)).toEqual([
@@ -578,7 +580,7 @@ describe("UsageFilters", () => {
       getByRole("group", { name: "집계 범위" }),
       getByRole("group", { name: "기간" }),
       getByRole("combobox", { name: "에이전트" }),
-      getByRole("group", { name: "나눠 보기" }),
+      getByRole("group", { name: "구분" }),
     ];
     for (const [at, part] of parts.slice(1).entries())
       expect(
@@ -653,6 +655,7 @@ describe("UsageCostTable", () => {
           costUsd: 0.25,
           conversationUsd: 0,
           unknownCalls: 4,
+          unknownConversationCalls: 0,
           totalUsd: 4.75,
         }}
       />,
@@ -735,14 +738,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       table.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual([
-      "에이전트",
-      "세션",
-      "토큰",
-      "그 가운데 대화",
-      "비용",
-      "비용 비율",
-    ]);
+    ).toEqual(["에이전트", "세션", "토큰", "대화 비용", "비용", "비용 비율"]);
     expect([1, 2, 3].map((i) => cellsOf(table, i).at(3)?.textContent)).toEqual([
       "$0.09",
       "$0.07",
@@ -788,7 +784,7 @@ describe("UsageCostTable", () => {
         rows={[{ ...row("a1", "triage", "3.00"), conversation: talk("0") }]}
       />,
     );
-    expect(plain.queryByText("그 가운데 대화")).toBeNull();
+    expect(plain.queryByText("대화 비용")).toBeNull();
     // A table that does not say so counts the sessions alone.
     expect(costs(plain)).toEqual([["$3.00", undefined]]);
     plain.unmount();
@@ -814,9 +810,66 @@ describe("UsageCostTable", () => {
       ["$0.07 이상", "세션 금액 미상 · 대화 $0.07 · 단가 미상 2건"],
       ["금액 미상", "세션 금액 미상 · 대화 $0.00 · 단가 미상 2건"],
     ]);
+    mixed.unmount();
+    // So have conversations, whose calls of unknown price join the sessions'.
+    const unknownTalk = (usd: string, calls: number) => ({
+      ...talk("0"),
+      cost_usd: usd,
+      unknown_price_calls: {
+        call_count: calls,
+        by_class: { judgment: 0, turn: calls, summary: 0, other: 0 },
+        by_requester: { person: 0, agent: calls },
+      },
+    });
+    const talks = withPlatform(
+      <UsageCostTable
+        label="에이전트별"
+        head="에이전트"
+        by="agent"
+        conversation
+        rows={[
+          {
+            ...row("a1", "triage", "3.00"),
+            conversation: unknownTalk("0.07", 4),
+          },
+          { ...row("a2", "docs", "1.00"), conversation: unknownTalk("0", 5) },
+          { ...row("a3", "quiet", "0"), conversation: unknownTalk("0", 6) },
+          { ...unpriced, key: "a4", conversation: unknownTalk("0", 1) },
+        ]}
+        rest={{
+          count: 2,
+          sessionCount: 2,
+          tokenCount: 90,
+          costUsd: 0.25,
+          conversationUsd: 0,
+          unknownCalls: 0,
+          unknownConversationCalls: 7,
+          totalUsd: 4.75,
+        }}
+      />,
+    );
+    expect(costs(talks)).toEqual([
+      ["$3.07 이상", "세션 $3.00 · 대화 $0.07 · 단가 미상 4건"],
+      ["$1.00 이상", "세션 $1.00 · 대화 금액 미상 · 단가 미상 5건"],
+      ["금액 미상", "세션 $0.00 · 대화 금액 미상 · 단가 미상 6건"],
+      ["금액 미상", "세션 금액 미상 · 대화 금액 미상 · 단가 미상 3건"],
+      ["$0.25 이상", "세션 $0.25 · 대화 금액 미상 · 단가 미상 7건"],
+    ]);
+    expect(
+      [1, 2, 3, 4, 5].map(
+        (i) =>
+          cellsOf(talks, i).at(3)?.querySelector("[tabindex='0']")?.textContent,
+      ),
+    ).toEqual([
+      "$0.07 이상",
+      "금액 미상",
+      "금액 미상",
+      "금액 미상",
+      "금액 미상",
+    ]);
   });
 
-  test("누가 시작했나(세션을 나누기 전 API): 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {
+  test("시작한 쪽(세션을 나누기 전 API): 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {
     const totals = {
       session_count: 2,
       input_tokens: 0,
@@ -856,16 +909,16 @@ describe("UsageCostTable", () => {
       [...table.querySelectorAll("[role=row]")].map((r) =>
         [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent),
       );
-    const rows = cellsOf(view.getByRole("table", { name: "누가 시작했나" }));
+    const rows = cellsOf(view.getByRole("table", { name: "시작한 쪽" }));
     expect(rows.map((cells) => [cells[0], cells[2], cells[3]])).toEqual([
       ["사람", "$0.50", "50%"],
       ["Alice", "$0.45", "45%"],
-      ["사람 없는 key", "$0.05", "5%"],
+      ["사람 없는 키", "$0.05", "5%"],
       ["에이전트", "$0.10", "10%"],
       ["작업 세션", "$0.40", "40%"],
     ]);
     expect(view.getByText("세 칸을 더하면 이 기간의 비용입니다")).toBeTruthy();
-    expect(view.queryByText("그 가운데 대화 호출, 사람별")).toBeNull();
+    expect(view.queryByText("사람별 대화 호출")).toBeNull();
     // The conversation kinds stand below in this form too.
     expect(
       cellsOf(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
@@ -873,7 +926,7 @@ describe("UsageCostTable", () => {
       ),
     ).toEqual([
       ["대화 턴", "$0.50", "83%"],
-      ["끼어들지 판단", "$0.10", "17%"],
+      ["대화 참여 판단", "$0.10", "17%"],
       ["채널 요약", "$0.00", "0%"],
     ]);
     expect(
@@ -883,7 +936,7 @@ describe("UsageCostTable", () => {
     // Without people the parts stand alone.
     const bare = withPlatform(<UsageInitiatorSplit totals={totals} />);
     expect(
-      cellsOf(bare.getByRole("table", { name: "누가 시작했나" })),
+      cellsOf(bare.getByRole("table", { name: "시작한 쪽" })),
     ).toHaveLength(3);
     bare.unmount();
     // Task sessions of calls of unknown price alone have no amount.
@@ -962,12 +1015,12 @@ describe("UsageCostTable", () => {
     const view = withPlatform(<UsageOutcomes data={outcomes} />);
     expect(view.getByRole("table", { name: "병합된 PR당 비용" })).toBeTruthy();
     expect(rows(view)).toEqual([
-      ["성과", "수", "하나당 비용"],
+      ["성과", "건수", "건당 비용"],
       ["병합된 PR파일 추가 2 · 수정 5 · 삭제 1", "3", "$2.50"],
     ]);
     expect(
       view.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
       ),
     ).toBeTruthy();
     view.unmount();
@@ -977,7 +1030,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       partial.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     partial.unmount();
@@ -989,7 +1042,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       talking.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     talking.unmount();
@@ -1059,7 +1112,7 @@ describe("UsageCostTable", () => {
     );
     expect(
       older.getByText(
-        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 —입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 —입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     expect(older.queryByText(/NaN/)).toBeNull();
@@ -1230,7 +1283,7 @@ describe("UsageCostTable", () => {
     expect(cells(ko)).toEqual(["병합된 PR", "1", "—"]);
     expect(
       ko.getByText(
-        "나눈 비용은 작업 세션 0개 $12.00, 그 세션을 연 대화 $0.00입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
+        "나눈 비용은 작업 세션 0개 $12.00, 그 세션을 연 대화 $0.00입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.",
       ),
     ).toBeTruthy();
     const markup = (view: ReturnType<typeof withPlatform>) =>
@@ -1241,7 +1294,7 @@ describe("UsageCostTable", () => {
     expect(cells(en)).toEqual(["Merged PRs", "1", "—"]);
     expect(
       en.getByText(
-        "The divided cost is $12.00 from 0 task sessions and $0.00 from the conversations that opened them. The merged PR count and the cost each include preview sessions; the session count does not.",
+        "The divided cost is $12.00 from 0 task sessions and $0.00 from the conversations that opened them. The merged PR count and the cost per item include preview sessions; the session count does not.",
       ),
     ).toBeTruthy();
     en.unmount();
@@ -1329,11 +1382,11 @@ describe("OperationsHead", () => {
       ]),
     ).toEqual([
       ["비용", "/operations/usage", null],
-      ["지금 도는 것", null, "true"],
+      ["실행 현황", null, "true"],
       ["도구 활동", null, "true"],
       ["에이전트 예산", "/operations/limits", null],
     ]);
-    const now = getByRole("link", { name: "지금 도는 것" });
+    const now = getByRole("link", { name: "실행 현황" });
     expect(now.tabIndex).toBe(0);
     const reason = (now.getAttribute("aria-describedby") ?? "")
       .split(" ")

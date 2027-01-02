@@ -4,6 +4,7 @@ import type {
   SessionStatus,
 } from "@werft-ai/contracts";
 import {
+  type ChannelOwners,
   type ConversationParties,
   type HidingConversation,
   type HidingPlaceView,
@@ -24,7 +25,11 @@ import {
   workspaceAdmin,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { servedTitle, topicHidden } from "../conversations/index.ts";
+import {
+  servedTitle,
+  topicHidden,
+  topicInSlack,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
@@ -322,7 +327,8 @@ export const topicsWithCodeChannelsAt = (place: HidingPlace): SQL => sql`
     JOIN conversation_topics tp ON tp.agent_id = a.id
       AND tp.slack_team_id = cc.team_id AND tp.slack_channel_id = cc.channel_id`;
 
-const linkMade = sessionMadeUnderLinkKey("l");
+// Built on call: sessions/index.ts may still be loading when a cycle reaches here.
+const linkMade = () => sessionMadeUnderLinkKey("l");
 
 /**
  * The sessions the turns of `topics` opened, and those they handed work to. One
@@ -353,8 +359,8 @@ function sessionsInSlack(installs: SQL, channelId: SQL, threadTs?: string) {
   return sql`SELECT l.session_id AS id FROM ${links}
       WHERE l.session_id IS NOT NULL
     -- One made and not linked yet.
-    UNION SELECT ${linkMade.session} FROM ${links} ${linkMade.join}
-      WHERE l.session_id IS NULL AND ${linkMade.made}
+    UNION SELECT ${linkMade().session} FROM ${links} ${linkMade().join}
+      WHERE l.session_id IS NULL AND ${linkMade().made}
     UNION SELECT p.session_id FROM ${installs}
       JOIN thread_personal_sessions p ON p.installation_id = i.id
         AND p.channel_id = ${channelId} ${inThread(sql`p.thread_ts`)}`;
@@ -859,10 +865,15 @@ export async function readPlace(
   db: Database,
   place: HidingPlace,
   viewer: SessionViewer,
-  among?: readonly HeldSession[],
+  /** What a hiding of the place keeps of it. */
+  kept?: { sessions: readonly HeldSession[]; inSlack: boolean },
 ): Promise<SeenPlace | null> {
   const topics = await topicsOfPlace(db, place, viewer);
-  const held = await seenBy(db, among ?? (await heldAt(db, place)), viewer);
+  const held = await seenBy(
+    db,
+    kept?.sessions ?? (await heldAt(db, place)),
+    viewer,
+  );
   const own = held.filter((session) => session.relation === "own");
   const began = topics.find((t) => !t.moved);
   const seen =
@@ -916,6 +927,9 @@ export async function readPlace(
         kind: topic?.kind ?? (await threadKind(db, place)) ?? at?.kind ?? "web",
         channelId: place.thread?.channelId ?? null,
         threadTs: place.thread?.threadTs ?? null,
+        inSlack:
+          kept?.inSlack ??
+          (place.thread !== null || (await talkInSlack(db, place))),
       },
       title: told?.visible ? (at?.title ?? null) : null,
       agentId: at?.agent_id ?? topic?.agent_id ?? null,
@@ -948,6 +962,40 @@ export async function readPlace(
   };
 }
 
+/**
+ * `readPlace` of the conversation the session is in, of which that session
+ * alone is out of sight, or to be.
+ */
+export async function readSessionAlone(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+  viewer: SessionViewer,
+  inSlack = false,
+): Promise<SeenPlace | null> {
+  const place = await placeOfRef(db, workspaceId, { by: "id", id: sessionId });
+  return (
+    place &&
+    readPlace(db, { ...place, sessionId }, viewer, {
+      sessions: [{ id: sessionId, relation: "own" }],
+      inSlack,
+    })
+  );
+}
+
+/** Whether something written outside every thread stands in Slack. */
+async function talkInSlack(
+  db: Database,
+  { topicId }: HidingPlace,
+): Promise<boolean> {
+  const [row] = rowsOf<{ stands: boolean }>(
+    await db.execute(
+      sql`SELECT ${topicInSlack(sql`${topicId}::uuid`)} AS stands`,
+    ),
+  );
+  return row?.stands === true;
+}
+
 /** The kind of a thread no topic is kept of; null outside Slack. */
 async function threadKind(
   db: Database,
@@ -964,3 +1012,15 @@ async function threadKind(
   if (thread.channelId.startsWith("D")) return "dm";
   return row?.kind === "public_channel" ? "channel" : "private_channel";
 }
+
+/** Whose the conversation is, as its rules ask. */
+export const partiesOf = (
+  { between }: Pick<SeenPlace, "between">,
+  channelOwners: ChannelOwners = "unknown",
+): ConversationParties =>
+  between.kind === "team"
+    ? {
+        kind: "team",
+        channelOwners: between.channel === null ? null : channelOwners,
+      }
+    : between;

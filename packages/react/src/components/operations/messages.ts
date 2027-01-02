@@ -198,17 +198,6 @@ const EN_MONTH = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
 });
 
-export interface SessionCountsMessages {
-  readonly slots: string;
-  readonly slotsUsed: (
-    used: string,
-    limit: string,
-  ) => readonly [string, string];
-  readonly slotsMeter: string;
-  /** Sessions in line for a slot, and of them those that gave one back. */
-  readonly slotsLine: (inLine: string, afterReturn: string) => string;
-}
-
 export interface FindingsMessages {
   readonly most_time: string;
   readonly fails_often: string;
@@ -317,7 +306,6 @@ export interface ToolDetailMessages {
 export interface OperationsMessages {
   readonly format: OperationsFormat;
   readonly unknownPrice: UnknownPriceMessages;
-  readonly sessionCounts: SessionCountsMessages;
   readonly findings: FindingsMessages;
   readonly toolTable: ToolTableMessages;
   readonly toolsSummary: ToolsSummaryMessages;
@@ -412,19 +400,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         pricedTokens: (tokens) => `비용을 센 호출의 토큰 ${tokens}`,
         unknownTokens: (tokens) => `단가 미상 호출의 토큰 ${tokens}`,
       },
-      sessionCounts: {
-        slots: "동시 실행 슬롯 · 워크스페이스 전체",
-        slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
-        slotsMeter: "동시 실행 슬롯 사용률, 워크스페이스 전체",
-        slotsLine: (inLine, afterReturn) =>
-          `슬롯을 기다리는 세션 ${inLine} · 그중 슬롯을 넘겨주고 다시 기다리는 세션 ${afterReturn}`,
-      },
       findings: {
         most_time: "시간을 가장 많이 쓴 도구",
         fails_often: "실패율이 가장 높은 도구",
         slowest: "가장 오래 걸리는 도구",
         detail: {
-          most_time: (total) => `합친 시간 ${total}`,
+          most_time: (total) => `총 시간 ${total}`,
           fails_often: (rate) => `실패율 ${rate}`,
           slowest: (median) => `중앙값 ${median}`,
         },
@@ -438,7 +419,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         failureRate: "실패율",
         median: "중앙값",
         max: "최대",
-        total: "합친 시간",
+        total: "총 시간",
         about: "소개",
         empty: "이 기간에 불린 도구가 없습니다.",
         noMatch: "조건에 맞는 도구가 없습니다.",
@@ -469,7 +450,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         by: {
           calls: "호출이 많은 순",
           failed: "실패율이 높은 순",
-          time: "합친 시간이 긴 순",
+          time: "총 시간이 긴 순",
           slow: "느린 순",
         },
         search: "도구 이름으로 찾기",
@@ -478,7 +459,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noteMore: "더 보기",
         noteLess: "접기",
         calls: "호출",
-        total: "합친 시간",
+        total: "총 시간",
         median: "중앙값",
         max: "최대",
         failed: "실패",
@@ -495,7 +476,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         recent: "최근 호출",
         callSort: "호출 정렬",
         callSortBy: { recent: "최근", slowest: "느린 순" },
-        callPick: "보일 호출",
+        callPick: "표시할 호출",
         callPicks: { failed: "실패만", all: "전체" },
       },
       head: {
@@ -504,7 +485,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tab: {
           usage: "비용",
           calls: "모델 호출",
-          now: "지금 도는 것",
+          now: "실행 현황",
           tools: "도구 활동",
           limits: "에이전트 예산",
         },
@@ -534,7 +515,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "호출 기록이 없는 비용",
         emptyAgent: "이 기간에 비용을 쓴 에이전트가 없습니다.",
         emptyModel: "이 기간에 비용을 쓴 모델이 없습니다.",
-        conversation: "그 가운데 대화",
+        conversation: "대화 비용",
         share: "비용 비율",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
@@ -543,12 +524,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         description:
           "이 기간에 시작한 작업 세션의 비용에 그 세션을 연 대화 비용을 더해, 그 세션들이 낸 성과 수로 나눕니다",
         outcome: "성과",
-        count: "수",
-        costEach: "하나당 비용",
+        count: "건수",
+        costEach: "건당 비용",
         kind: { merged_pr: "병합된 PR" },
         empty: "이 기간에 시작한 세션이 병합한 PR이 없습니다.",
         basis: (sessions, cost, conversation) =>
-          `나눈 비용은 작업 세션 ${sessions}개 ${cost}, 그 세션을 연 대화 ${conversation}입니다. 병합된 PR 수와 하나당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.`,
+          `나눈 비용은 작업 세션 ${sessions}개 ${cost}, 그 세션을 연 대화 ${conversation}입니다. 병합된 PR 건수와 건당 비용에는 미리보기 세션이 들어가고, 세션 수에는 들어가지 않습니다.`,
         incomplete: "보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
         fileChanges: (added, modified, removed, unrecorded) =>
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
@@ -593,13 +574,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknown: (calls) => `金額不明（単価不明 ${calls}件）`,
         pricedTokens: (tokens) => `コストを数えた呼び出しのトークン ${tokens}`,
         unknownTokens: (tokens) => `単価不明の呼び出しのトークン ${tokens}`,
-      },
-      sessionCounts: {
-        slots: "同時実行スロット · ワークスペース全体",
-        slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
-        slotsMeter: "同時実行スロット使用率、ワークスペース全体",
-        slotsLine: (inLine, afterReturn) =>
-          `スロットを待つセッション ${inLine} · うちスロットを譲って再び待つセッション ${afterReturn}`,
       },
       findings: {
         most_time: "最も時間を使ったツール",
@@ -685,7 +659,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tab: {
           usage: "費用",
           calls: "モデル呼び出し",
-          now: "現在の稼働",
+          now: "稼働状況",
           tools: "ツールの利用",
           limits: "エージェントの予算",
         },
@@ -715,7 +689,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "呼び出し記録のないコスト",
         emptyAgent: "この期間にコストを使ったエージェントはありません。",
         emptyModel: "この期間にコストを使ったモデルはありません。",
-        conversation: "うち会話",
+        conversation: "会話のコスト",
         share: "コスト比率",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
@@ -724,7 +698,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         description:
           "この期間に始まった作業セッションのコストに、それを開いた会話のコストを足し、そのセッションが出した成果の数で割ります",
         outcome: "成果",
-        count: "数",
+        count: "件数",
         costEach: "1件あたりのコスト",
         kind: { merged_pr: "マージされたPR" },
         empty: "この期間に始まったセッションからマージされたPRはありません。",
@@ -778,13 +752,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Tokens from calls in the cost estimate: ${tokens}`,
         unknownTokens: (tokens) =>
           `Tokens from calls of unknown price: ${tokens}`,
-      },
-      sessionCounts: {
-        slots: "Concurrent slots · whole workspace",
-        slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
-        slotsMeter: "Concurrent slot use, whole workspace",
-        slotsLine: (inLine, afterReturn) =>
-          `Sessions waiting for a slot: ${inLine} · of them, waiting again after giving one up: ${afterReturn}`,
       },
       findings: {
         most_time: "Most time spent",
@@ -900,7 +867,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         noModel: "Cost without metered calls",
         emptyAgent: "No agent spent anything in this period.",
         emptyModel: "No model was billed in this period.",
-        conversation: "Of which conversations",
+        conversation: "Conversations",
         share: "Share of cost",
       },
       usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
@@ -910,11 +877,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           "The cost of the task sessions started in this period and of the conversations that opened them, divided by the outcomes those sessions reached",
         outcome: "Outcome",
         count: "Count",
-        costEach: "Cost each",
+        costEach: "Cost per item",
         kind: { merged_pr: "Merged PRs" },
         empty: "No PR from sessions started in this period was merged.",
         basis: (sessions, cost, conversation) =>
-          `The divided cost is ${cost} from ${sessions} task sessions and ${conversation} from the conversations that opened them. The merged PR count and the cost each include preview sessions; the session count does not.`,
+          `The divided cost is ${cost} from ${sessions} task sessions and ${conversation} from the conversations that opened them. The merged PR count and the cost per item include preview sessions; the session count does not.`,
         incomplete:
           "Some cost is not reported yet, so the real cost may be higher.",
         fileChanges: (added, modified, removed, unrecorded) =>

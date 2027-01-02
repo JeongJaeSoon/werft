@@ -1,85 +1,24 @@
-import {
-  connectEngineMonitoringRequestSchema,
-  connectMonitoringRequestSchema,
-  connectMonitoringResponseSchema,
-  monitoringEngineParamsSchema,
-  monitoringResponseSchema,
-  testMonitoringResponseSchema,
-} from "@werft-ai/contracts";
 import type { MonitoringService } from "../../../monitoring/service.ts";
-import {
-  type ApiRouter,
-  apiRoute,
-  jsonWithSchema,
-  parseJsonBody,
-} from "../../app.ts";
-import { requireParams } from "../errors.ts";
+import type { ApiRouter } from "../../app.ts";
+import { monitoringApi } from "../../definitions/limits/monitoring.ts";
+import { serve } from "../../serve.ts";
 
 export function registerMonitoringRoutes(
   router: ApiRouter,
   monitoring: MonitoringService,
 ) {
-  apiRoute(router, "getMonitoring", async (context) =>
-    jsonWithSchema(
-      context,
-      monitoringResponseSchema,
-      await monitoring.get(context.get("caller")),
-    ),
-  );
-
-  apiRoute(router, "connectMonitoring", async (context) => {
-    const body = await parseJsonBody(context, connectMonitoringRequestSchema);
-    return jsonWithSchema(
-      context,
-      connectMonitoringResponseSchema,
-      await monitoring.connect(context.get("caller"), "werft", body),
-    );
-  });
-
-  apiRoute(router, "testMonitoring", async (context) =>
-    jsonWithSchema(
-      context,
-      testMonitoringResponseSchema,
-      await monitoring.test(context.get("caller"), "werft"),
-    ),
-  );
-
-  apiRoute(router, "disconnectMonitoring", async (context) =>
-    jsonWithSchema(
-      context,
-      monitoringResponseSchema,
-      await monitoring.disconnect(context.get("caller"), "werft"),
-    ),
-  );
-
-  apiRoute(router, "connectEngineMonitoring", async (context) => {
-    const { engine } = requireParams(context, monitoringEngineParamsSchema);
-    const body = await parseJsonBody(
-      context,
-      connectEngineMonitoringRequestSchema,
-    );
-    return jsonWithSchema(
-      context,
-      connectMonitoringResponseSchema,
-      await monitoring.connect(context.get("caller"), engine, body),
-    );
-  });
-
-  apiRoute(router, "testEngineMonitoring", async (context) => {
-    const { engine } = requireParams(context, monitoringEngineParamsSchema);
-    return jsonWithSchema(
-      context,
-      testMonitoringResponseSchema,
-      await monitoring.test(context.get("caller"), engine),
-    );
-  });
-
-  apiRoute(router, "disconnectEngineMonitoring", async (context) => {
-    const { engine } = requireParams(context, monitoringEngineParamsSchema);
-    return jsonWithSchema(
-      context,
-      monitoringResponseSchema,
-      await monitoring.disconnect(context.get("caller"), engine),
-    );
+  serve(router, monitoringApi, {
+    getMonitoring: ({ caller }) => monitoring.get(caller),
+    connectMonitoring: ({ caller, body }) =>
+      monitoring.connect(caller, "werft", body),
+    testMonitoring: ({ caller }) => monitoring.test(caller, "werft"),
+    disconnectMonitoring: ({ caller }) =>
+      monitoring.disconnect(caller, "werft"),
+    connectEngineMonitoring: ({ caller, params, body }) =>
+      monitoring.connect(caller, params.engine, body),
+    testEngineMonitoring: ({ caller, params }) =>
+      monitoring.test(caller, params.engine),
+    disconnectEngineMonitoring: ({ caller, params }) =>
+      monitoring.disconnect(caller, params.engine),
   });
 }

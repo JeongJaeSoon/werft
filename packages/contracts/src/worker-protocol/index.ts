@@ -93,10 +93,12 @@ import {
 } from "./repository-pins.ts";
 import { claimTelemetryShape, traceContentModeSchema } from "./telemetry.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
+import { transcriptReportSchema } from "./transcript-report.ts";
 import {
   sessionFileAnswerSchema,
   sessionFileRequestSchema,
   turnFileSchema,
+  turnInputFilesFields,
 } from "./turn-files.ts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
@@ -124,6 +126,7 @@ export * from "./startup-report.ts";
 export * from "./telemetry.ts";
 export * from "./told-errors.ts";
 export * from "./tool-call-audit.ts";
+export * from "./transcript-report.ts";
 export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -705,29 +708,13 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
-      // The files attached to the session's messages so far, this turn's
-      // marked. A worker older than the field drops it, and the turn runs
-      // with the names its message says alone.
-      files: z.array(turnFileSchema).min(1).optional(),
+      ...turnInputFilesFields,
     })
     .nullable(),
   lease_expires_at: timestampSchema,
   ...nextInputStops,
   start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
-
-// The worker's view of its transcript mirror, reported with each heartbeat.
-// `persisted_at` is the last mirror write that succeeded; `mirror_error` is
-// set while a batch has been dropped and the mirror no longer describes the
-// engine session. The server records the error as the session's pending
-// reason, which holds new turns and completed terminals back until a
-// checkpoint that reads the whole transcript commits.
-export const transcriptReportSchema = z
-  .object({
-    persisted_at: timestampSchema.nullable(),
-    mirror_error: z.string().min(1).nullable(),
-  })
-  .strict();
 
 export const heartbeatRequestSchema = workerScopeSchema
   .extend({
@@ -743,6 +730,9 @@ export const heartbeatResponseSchema = z.object({
   auth_revision: epochSchema.optional(),
   control_pending: z.boolean(),
   notes: z.array(z.string()).optional(),
+  // Ended turns of this attempt whose background work stops now, while another
+  // turn runs on. Said with every beat until then.
+  stop_work_of: z.array(turnIdSchema).min(1).optional(),
 });
 
 const v = sessionEventVariants;
@@ -1429,7 +1419,6 @@ export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 export type PlatformPrompt = z.infer<typeof platformPromptSchema>;
 export type NextInputRequest = z.infer<typeof nextInputRequestSchema>;
 export type NextInputResponse = z.infer<typeof nextInputResponseSchema>;
-export type TranscriptReport = z.infer<typeof transcriptReportSchema>;
 export type HeartbeatRequest = z.infer<typeof heartbeatRequestSchema>;
 export type CheckpointCommitRequest = z.infer<
   typeof checkpointCommitRequestSchema

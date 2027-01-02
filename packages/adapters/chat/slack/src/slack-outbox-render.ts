@@ -31,6 +31,7 @@ import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import { slackNotStarted } from "./slack-not-started.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
+import { slackPersonNoticeRowBlocks } from "./slack-person-notice.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -415,6 +416,10 @@ export function slackOutboxPresentation(
       });
       return { kind: "blocks", blocks, fallback: false };
     }
+  }
+  const personal = slackPersonNoticeRowBlocks(claim.body, guard);
+  if (personal !== undefined) {
+    return { kind: "blocks", blocks: personal, fallback: true };
   }
   // A card with [Start]s, or a card's own blocks: far under a message's 50,
   // the line included.

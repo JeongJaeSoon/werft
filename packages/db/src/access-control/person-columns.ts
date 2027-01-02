@@ -51,6 +51,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   // A personal key. An agent's key is the agent's.
   api_keys: { created_by_user_id: "ends" },
   authz_decisions: { actor_user_id: "record" },
+  auto_mode_allow_rules: { updated_by: "record" },
   catalog_repositories: {
     created_by: "record",
     updated_by: "record",
@@ -122,7 +123,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   },
   member_team_members: { user_id: "asked", added_by: "record" },
   member_teams: { created_by: "record" },
-  memberships: { user_id: "asked" },
+  memberships: { user_id: "asked", disabled_by: "record" },
   memory_documents: { subject_user_id: "asked", personal_subjects: "record" },
   // Their own folder, whose files are deleted DEPARTED_MEMORY_KEPT_DAYS on.
   memory_folders: { user_id: "asked" },
@@ -201,6 +202,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     listen_changed_by: "record",
     created_by: "record",
   },
+  system_notices: { user_id: "asked" },
   task_proposal_skips: { user_id: "asked" },
   task_proposals: { started_by_user_id: "record" },
   thread_personal_sessions: { requester_user_id: "asked" },
@@ -214,6 +216,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   unlinked_members: { user_id: "record" },
   // Deleted DEPARTED_MEMORY_KEPT_DAYS on, like the marks of what they saw.
   user_photos: { user_id: "asked" },
+  // Who turned the account off, and whose account took its address.
+  users: { disabled_by: "record", succeeded_by: "record" },
   view_marks: { user_id: "asked" },
   web_sessions: { user_id: "ends" },
   // Whose addresses the assistant may read: asked in a session of theirs.

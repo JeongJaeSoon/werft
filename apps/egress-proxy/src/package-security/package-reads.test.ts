@@ -151,6 +151,10 @@ const packument = (
   }),
 });
 const FILE = { body: "file" };
+const storedAt = (at: Date | undefined): FakePackageFile => ({
+  ...FILE,
+  headers: { "last-modified": at?.toUTCString() ?? "" },
+});
 
 const pypiFile = (name: string, at?: Date, sha256?: string) => ({
   filename: name,
@@ -472,15 +476,11 @@ describe("a version known to be malicious, with no wait set", () => {
 
   test("Go: a module is one under any case of its name, judged and recorded", async () => {
     const path = (module: string, file: string) => `/go/${module}/@v/${file}`;
-    const young = JSON.stringify({
-      Version: "v1.0.1",
-      Time: TWO_DAYS?.toISOString(),
-    });
     const { get, installed } = route(
       Object.fromEntries(
-        ["example.com/m", "example.com/!m"].flatMap((module) => [
-          [path(module, "v1.0.1.info"), { body: young }],
-          [path(module, "v1.0.1.zip"), FILE],
+        ["example.com/m", "example.com/!m"].map((module) => [
+          path(module, "v1.0.1.zip"),
+          storedAt(TWO_DAYS),
         ]),
       ),
       {
@@ -690,13 +690,8 @@ describe("a young version", () => {
   describe("Go, whose hashes the checksum database tells", () => {
     const h1 = (byte: string) => Buffer.from(byte.repeat(32));
     const module = {
-      "/go/example.com/!m/@v/v1.0.1.info": {
-        body: JSON.stringify({
-          Version: "v1.0.1",
-          Time: TWO_DAYS?.toISOString(),
-        }),
-      },
-      "/go/example.com/!m/@v/v1.0.1.zip": FILE,
+      "/go/example.com/!m/@v/v1.0.1.mod": storedAt(TWO_DAYS),
+      "/go/example.com/!m/@v/v1.0.1.zip": storedAt(TWO_DAYS),
     };
     const sums = {
       "/gosum/lookup/example.com/!m@v1.0.1": {
@@ -729,6 +724,30 @@ describe("a young version", () => {
           text: expect.stringContaining(why),
         });
       }
+    });
+
+    test("is given when go.sum's is the same and the mirror's date cannot be read, and waits otherwise", async () => {
+      const at = "/go/example.com/!m/@v";
+      const files = {
+        [`${at}/list`]: { body: "v1.0.1\n" },
+        [`${at}/v1.0.1.info`]: {
+          body: JSON.stringify({
+            Version: "v1.0.1",
+            Time: MONTH?.toISOString(),
+          }),
+        },
+        ...sums,
+      };
+      const same = ask([`h1:${h1("a").toString("hex")}`], files as never);
+      expect((await same.get(`${at}/v1.0.1.info`)).status).toBe(200);
+      expect((await same.get(`${at}/list`)).text).toBe("v1.0.1\n");
+      const { get, held } = route(files, { days: 7 });
+      expect(await get(`${at}/v1.0.1.info`)).toMatchObject({
+        status: 502,
+        text: expect.stringContaining("could not be confirmed"),
+      });
+      expect((await get(`${at}/list`)).text).toBe("");
+      expect(held).toEqual([]);
     });
 
     test("is not looked up for a version no lockfile holds", async () => {
@@ -898,22 +917,16 @@ describe("crates.io", () => {
 });
 
 describe("Maven Central", () => {
-  const jar = (at?: Date): FakePackageFile => ({
-    body: "jar",
-    ...(at === undefined
-      ? {}
-      : { headers: { "last-modified": at.toUTCString() } }),
-  });
   const at = (version: string, file = "jar") =>
     `/maven/org/example/demo/${version}/demo-${version}.${file}`;
 
   test("a file is judged by when it was stored, and refused when that is not told", async () => {
     const { get, held } = route(
       {
-        [at("1.0")]: jar(MONTH),
-        [at("1.1")]: jar(TWO_DAYS),
-        [at("1.1", "pom")]: jar(TWO_DAYS),
-        [at("1.2")]: jar(),
+        [at("1.0")]: storedAt(MONTH),
+        [at("1.1")]: storedAt(TWO_DAYS),
+        [at("1.1", "pom")]: storedAt(TWO_DAYS),
+        [at("1.2")]: FILE,
       },
       { days: 7 },
     );

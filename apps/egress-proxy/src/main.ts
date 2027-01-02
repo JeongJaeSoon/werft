@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import { type LogRecord, logUncaught } from "@werft-ai/system/log-record";
 
 import { startAccessReports } from "./access-report.ts";
@@ -45,7 +44,10 @@ import {
   connectionsWithin,
   openFileLimitAtStart,
 } from "./open-files.ts";
-import { startAdvisorySource } from "./package-security/advisory-source.ts";
+import {
+  startAdvisorySource,
+  startToolVersionSource,
+} from "./package-security/advisory-source.ts";
 import { createPackageAllowanceReader } from "./package-security/allowances.ts";
 import { createDefaultBranchReader } from "./package-security/default-branch.ts";
 import { createPackageHoldReporter } from "./package-security/package-hold-report.ts";
@@ -64,7 +66,6 @@ import {
   queueRssMibOf,
 } from "./request-bodies.ts";
 import { startRequestEnds } from "./request-ends.ts";
-import { sourceDigest } from "./source.ts";
 import { createToldReporter, type TellAgent } from "./told-report.ts";
 import type { McpToolList } from "./tool-list-report.ts";
 
@@ -103,12 +104,6 @@ export async function main(
           local: loggerTo(),
         });
   const logger = loggerTo(lines?.write);
-  if (config.removed.length > 0) {
-    logger.warn(
-      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into ${workspacePathOf("limits").en}; remove them`,
-      {},
-    );
-  }
   if (config.gateway === null) {
     logger.warn(
       "The worker gateway is https; workers' calls to the control API stand in line with all other work",
@@ -301,10 +296,12 @@ async function packageSecurity(authorizer: {
   logger: ProxyLogger;
 }) {
   const advisories = await startAdvisorySource(authorizer);
+  const tools = await startToolVersionSource(authorizer);
   const holds = createPackageHoldReporter(authorizer);
   return {
     routes: {
       packageAdvisories: advisories.current,
+      toolVersions: tools.current,
       defaultBranchVersions: createDefaultBranchReader(authorizer),
       packageAllowances: createPackageAllowanceReader(authorizer),
       reportPackageHold: holds,
@@ -312,6 +309,7 @@ async function packageSecurity(authorizer: {
     },
     stop() {
       advisories.stop();
+      tools.stop();
       holds.stop();
     },
   };
@@ -412,7 +410,6 @@ export function listenerOptions(
             logger,
           }),
         }),
-    sourceDigest: sourceDigest(import.meta.dir),
   };
   const routes = config.credential;
   if (routes === null || rooms === null) return { forward, credential: null };

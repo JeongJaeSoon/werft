@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
+import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   ConversationRuntimeTokens,
   UnansweredAgents,
@@ -64,10 +64,9 @@ export function UnansweredAlert({
 function Unanswered({ agentId }: { agentId: string | undefined }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const servers = useQuery({ ...responseServersQuery(client), retry: false });
-  // An api from before the route answers 404: there is nothing to tell.
+  const servers = useQuery(responseServersQuery(client));
   if (servers.error) {
-    return isApiError(servers.error, "NOT_FOUND") ? null : (
+    return (
       <Alert variant="amber">
         <AlertDescription>
           {t("conversationRuntimes.unanswered.unreadable")}

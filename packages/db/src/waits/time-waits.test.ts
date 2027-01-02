@@ -375,6 +375,30 @@ describe("the time coming", () => {
           ),
     ],
     [
+      "who asked is deactivated",
+      "asker_gone",
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.userId, idOf(world.asker))),
+    ],
+    [
+      "who asked may no longer use the agent",
+      "asker_gone",
+      async () => {
+        await db
+          .update(memberships)
+          .set({ role: "member" })
+          .where(eq(memberships.userId, idOf(world.asker)));
+        await client.query(
+          `INSERT INTO agent_usage (agent_id, workspace_id, scope)
+           VALUES ($1, $2, 'private')`,
+          [world.agentId, world.workspaceId],
+        );
+      },
+    ],
+    [
       "the session closed",
       "place_gone",
       () =>

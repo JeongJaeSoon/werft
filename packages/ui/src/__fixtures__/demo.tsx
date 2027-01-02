@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import "./demo.css";
 import { Gallery } from "./gallery.tsx";
+import { SettingInputs } from "./setting-inputs.tsx";
 
 const params = new URLSearchParams(location.search);
 const theme = params.get("theme");
@@ -17,12 +18,19 @@ const dialog = params.get("dialog");
 const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
-    <Gallery
-      openDialog={
-        dialog === "confirm" || dialog === "destructive" || dialog === "command"
-          ? dialog
-          : undefined
-      }
-    />,
+    // tests/web-snapshots takes this part's picture.
+    params.get("only") === "setting-inputs" ? (
+      <SettingInputs />
+    ) : (
+      <Gallery
+        openDialog={
+          dialog === "confirm" ||
+          dialog === "destructive" ||
+          dialog === "command"
+            ? dialog
+            : undefined
+        }
+      />
+    ),
   );
 }

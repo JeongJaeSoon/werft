@@ -1,4 +1,4 @@
-import type { ConversationCallId } from "@werft-ai/contracts";
+import { type ConversationCallId, calledModel } from "@werft-ai/contracts";
 import { and, eq, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
@@ -235,7 +235,7 @@ export async function providerRefused(
     .where(
       and(
         eq(providerRefusals.connectionId, connectionId),
-        inArray(providerRefusals.model, [WHOLE_CONNECTION, model]),
+        inArray(providerRefusals.model, [WHOLE_CONNECTION, calledModel(model)]),
       ),
     )
     .limit(1);

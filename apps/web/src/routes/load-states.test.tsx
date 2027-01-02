@@ -147,6 +147,7 @@ const RETRY_CASES: ReadonlyArray<{
           draft: 0,
           inactive: 0,
           without_manager: 0,
+          slack_installed: 0,
         },
       }),
     after: /아직 에이전트가 없습니다/,
@@ -309,32 +310,6 @@ describe("주소 이름 형식", () => {
       "영어 소문자·숫자·하이픈(-)",
     );
   });
-
-  for (const item of [
-    {
-      path: `/bootstrap#setup=${"s".repeat(43)}`,
-      label: "워크스페이스 식별자 (slug)",
-      routes: {
-        "POST /v1/auth/setup-link/check": () =>
-          new Response(null, { status: 204 }),
-      },
-    },
-  ]) {
-    test(`${item.path}: 형식이 틀리면 허용 형식을 알려 준다`, async () => {
-      renderAt(item.path, item.routes);
-      const input = (await screen.findByLabelText(item.label, {
-        exact: false,
-      })) as HTMLInputElement;
-      const user = await setupUser();
-      await user.type(input, "Bad Slug");
-      expect(input.checkValidity()).toBe(false);
-      expect(input.validationMessage).toContain("영어 소문자·숫자·하이픈(-)");
-      await user.clear(input);
-      await user.type(input, "good-slug");
-      expect(input.checkValidity()).toBe(true);
-      expect(input.validationMessage).toBe("");
-    });
-  }
 });
 
 describe("화면별 오류 문구", () => {
@@ -351,14 +326,12 @@ describe("화면별 오류 문구", () => {
     );
   });
 
-  test("형식이 틀린 초대 token은 비밀번호를 받지 않고 링크가 올바르지 않다고 한다", async () => {
+  test("형식이 틀린 초대 token은 비밀번호를 받지 않고 쓸 수 없는 링크라고 한다", async () => {
     renderAt("/invite#token=bogus", {
       "GET /v1/auth/me": () =>
         apiError(401, "UNAUTHORIZED", "Authentication required"),
     });
-    expect(
-      await screen.findByText("초대 링크가 올바르지 않습니다"),
-    ).toBeTruthy();
+    expect(await screen.findByText("쓸 수 없는 초대 링크입니다")).toBeTruthy();
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
   });
 
@@ -379,7 +352,7 @@ describe("화면별 오류 문구", () => {
     );
     await user.click(screen.getByRole("button", { name: "초대 수락" }));
     await screen.findByRole("alert");
-    expect(screen.queryByText("쓸 수 없는 초대입니다")).toBeNull();
+    expect(screen.queryByText("쓸 수 없는 초대 링크입니다")).toBeNull();
     expect(screen.getByLabelText("비밀번호")).toBeTruthy();
   });
 });

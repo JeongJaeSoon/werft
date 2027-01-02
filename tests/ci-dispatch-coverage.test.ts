@@ -33,10 +33,10 @@ describe("workflow_dispatch coverage", () => {
 });
 
 // A pull request into a feature branch waits for no CI: the whole run comes
-// once, on the pull request into main. These two run on every pull request.
-const ANY_BASE = ["gitleaks.yml", "pr-ticket-ref.yml"];
+// once, on the pull request into main. This one runs on every pull request.
+const ANY_BASE = ["gitleaks.yml"];
 
-test("only the secret scan and the ticket check run on a pull request into another branch", () => {
+test("only the secret scan runs on a pull request into another branch", () => {
   const bases: Record<string, unknown> = {};
   for (const file of files) {
     const on = triggers(parse(file));

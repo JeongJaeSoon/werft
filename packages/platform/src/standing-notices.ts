@@ -83,7 +83,8 @@ export type StandingFact =
  * What became of the thing: work went on, or there is nothing left to do.
  * `finished`: what went on is done. `broke_off`: it failed or was stopped.
  * `lapsed`: what it said would come of an answer does not any more. `held`: it
- * waits for a person's next words, its buttons as good as before.
+ * waits for a person's next words, its buttons as good as before; a request's
+ * card waits for its paused session's resume, its buttons down until then.
  */
 export type StandingEnd =
   | "went_on"
@@ -124,8 +125,8 @@ const HIDDEN = ["session_hidden", "over", "for_now"] as const;
 const SESSION = [HIDDEN, ["session_over", "over"]] as const satisfies Rule;
 const WORK = [...SESSION, ["later_turn", "went_on"]] as const satisfies Rule;
 /**
- * A cut-off turn's, with its [Continue]. It says how what went on came out,
- * and until that is done, how it stands.
+ * A cut-off turn's, which a [Continue] or a person's words take on. It says
+ * how what went on came out, and until that is done, how it stands.
  */
 const CUT = [
   HIDDEN,
@@ -197,10 +198,11 @@ export const STANDING_RULES = {
   botTalkWaitsForPerson: WORK,
   "model.removed": WORK,
   "session.runtime_retired": WORK,
+  "session.worker_outdated": WORK,
   "repository.base_refused": WORK,
   "transcript.full": WORK,
   "save.dropped": WORK,
-  "save.waits": WORK,
+  "save.waits": CUT,
   "save.held_by_shutdown": WORK,
 
   taskClosingWait: [["wrapped_up", "over"]],
@@ -293,7 +295,7 @@ export const STANDING_RULES = {
   "wait.needs_person": WORK,
   "wait.fixes_stopped": WORK,
 
-  cleanupNoticeTask: CLEANUP,
+  cleanupNoticeOwn: CLEANUP,
   cleanupNoticeSession: CLEANUP,
 
   codeChannelHeld: SESSION,

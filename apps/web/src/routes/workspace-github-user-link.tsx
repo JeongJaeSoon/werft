@@ -21,8 +21,6 @@ import {
   FieldLabel,
   focusBack,
   Input,
-  NativeSelect,
-  NativeSelectOption,
   RefusalNote,
   RowList,
   RowMenu,
@@ -69,7 +67,6 @@ export function GitHubUserLinkRow({
   const workspaceId = useMe()?.workspace?.id ?? "";
   const [dialog, setDialog] = useState<"secret" | "callback" | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
-  const selectId = useId();
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const show = (next: "secret" | "callback", from: HTMLElement | null) => {
     setOpener(from);
@@ -114,76 +111,40 @@ export function GitHubUserLinkRow({
     (connection) => connection.connection_id === oauth.connection_id,
   );
   const ready = userLinkReady(data);
-  const controls = (
-    <>
-      {authors.length > 1 ? (
-        <NativeSelect
-          id={selectId}
-          size="sm"
-          aria-label={t("githubUserLink.appLabel")}
-          className="w-auto"
-          value={oauth.connection_id ?? ""}
-          disabled={choose.isPending}
-          onChange={(event) => {
-            const next = event.target.value;
-            if (!next) return;
-            // Another App's secret is entered again: ask while one is set.
-            if (oauth.client_secret_set) setSwitching(next);
-            else choose.mutate(next);
-          }}
-        >
-          {oauth.connection_id ? null : (
-            <NativeSelectOption value="" disabled>
-              {t("githubUserLink.appChoose")}
-            </NativeSelectOption>
-          )}
-          {authors.map((connection) => (
-            <NativeSelectOption
-              key={connection.connection_id}
-              value={connection.connection_id}
-            >
-              {connection.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      ) : null}
-      <StatusText status={ready ? "done" : "wait"}>
-        {t(ready ? "githubUserLink.on" : "githubUserLink.setupNeeded")}
-      </StatusText>
-      {oauth.client_id || oauth.callback_url ? (
-        <RowMenu label={t("githubUserLink.menu")}>
-          {(close) => (
-            <>
-              {oauth.client_id ? (
-                <RowMenuItem onSelect={() => show("secret", close())}>
-                  {t(
-                    oauth.client_secret_set
-                      ? "githubUserLink.replace"
-                      : "githubUserLink.enter",
-                  )}
-                </RowMenuItem>
-              ) : null}
-              {oauth.callback_url ? (
-                <RowMenuItem onSelect={() => show("callback", close())}>
-                  {t("githubUserLink.callbackView")}
-                </RowMenuItem>
-              ) : null}
-            </>
-          )}
-        </RowMenu>
-      ) : null}
-    </>
-  );
+  const menu =
+    oauth.client_id || oauth.callback_url ? (
+      <RowMenu label={t("githubUserLink.menu")}>
+        {(close) => (
+          <>
+            {oauth.client_id ? (
+              <RowMenuItem onSelect={() => show("secret", close())}>
+                {t(
+                  oauth.client_secret_set
+                    ? "githubUserLink.replace"
+                    : "githubUserLink.enter",
+                )}
+              </RowMenuItem>
+            ) : null}
+            {oauth.callback_url ? (
+              <RowMenuItem onSelect={() => show("callback", close())}>
+                {t("githubUserLink.callbackView")}
+              </RowMenuItem>
+            ) : null}
+          </>
+        )}
+      </RowMenu>
+    ) : null;
 
   return (
     <>
       <RowList
         {...sectionTarget("github-user-link")}
         variant="joined"
-        aria-label={t("githubUserLink.title")}
+        aria-label={t("setting.github_user_link_app.name")}
       >
         <SettingRow
-          title={t("githubUserLink.title")}
+          id="github_user_link_app"
+          title={t("setting.github_user_link_app.name")}
           description={
             chosen
               ? t("githubUserLink.via", { name: chosen.name })
@@ -193,8 +154,40 @@ export function GitHubUserLinkRow({
                     : "githubUserLink.noApp",
                 )
           }
-          stackOnPhone
-          actions={controls}
+          status={
+            <StatusText status={ready ? "done" : "wait"}>
+              {t(ready ? "githubUserLink.on" : "githubUserLink.setupNeeded")}
+            </StatusText>
+          }
+          choice={
+            authors.length > 1
+              ? {
+                  value: oauth.connection_id ?? "",
+                  busy: choose.isPending,
+                  options: [
+                    ...(oauth.connection_id
+                      ? []
+                      : [
+                          {
+                            value: "",
+                            label: t("githubUserLink.appChoose"),
+                            disabled: true,
+                          },
+                        ]),
+                    ...authors.map((connection) => ({
+                      value: connection.connection_id,
+                      label: connection.name,
+                    })),
+                  ],
+                  onChange: (next) => {
+                    // Another App's secret is entered again: ask while one is set.
+                    if (oauth.client_secret_set) setSwitching(next);
+                    else choose.mutate(next);
+                  },
+                }
+              : undefined
+          }
+          actions={menu}
         />
       </RowList>
       <SecretDialog

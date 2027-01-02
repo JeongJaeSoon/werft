@@ -330,6 +330,9 @@ export function claudeStartConfig(
     ...(config.shellEnvironment === undefined
       ? {}
       : { shellEnvironment: config.shellEnvironment }),
+    ...(config.commandsFile === undefined
+      ? {}
+      : { commandsFile: config.commandsFile }),
     // Same reason: a trace ID is the attempt's.
     ...(config.egressTraceId === undefined
       ? {}
@@ -408,7 +411,15 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       start.toolDecisions,
     );
     const { precheckTool, endsTurn, commandEnded, toolRan } = this.deps;
-    const { privateRepositories, repositoryEnvironments, takeNotes } = start;
+    const {
+      allowRules,
+      allowRulesLeftOut,
+      privateRepositories,
+      privateRepositoriesLeftOut,
+      repositoryEnvironments,
+      repositoryGuides,
+      takeNotes,
+    } = start;
     return claudeContractRun(
       (hooks) =>
         driver.start(config, {
@@ -417,8 +428,14 @@ export class ClaudeAgentRuntime implements AgentRuntime {
           ...(repositoryEnvironments === undefined
             ? {}
             : { repositoryEnvironments }),
+          ...(repositoryGuides === undefined ? {} : { repositoryGuides }),
           ...(takeNotes === undefined ? {} : { takeNotes }),
+          ...(allowRules === undefined ? {} : { allowRules }),
+          ...(allowRulesLeftOut === undefined ? {} : { allowRulesLeftOut }),
           ...(privateRepositories === undefined ? {} : { privateRepositories }),
+          ...(privateRepositoriesLeftOut === undefined
+            ? {}
+            : { privateRepositoriesLeftOut }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
           ...(commandEnded === undefined ? {} : { commandEnded }),
           ...(toolRan === undefined ? {} : { toolRan }),

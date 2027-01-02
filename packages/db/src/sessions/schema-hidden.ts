@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   pgTable,
@@ -29,6 +30,11 @@ export const hiddenSessions = pgTable(
       .references(() => sessions.id),
     hiddenId: uuid("hidden_id").notNull(),
     relation: text().$type<HiddenSessionRelation>().notNull(),
+    /**
+     * The booked deletion of a conversation hidden before took it along, so
+     * calling that off shows it again.
+     */
+    byDeletion: boolean("by_deletion").notNull().default(false),
   },
   (table) => [
     primaryKey({

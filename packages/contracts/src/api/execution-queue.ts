@@ -19,8 +19,7 @@ const sampleSeriesSchema = z.array(z.number().int().nonnegative().nullable());
 /**
  * The scheduler's samples, one entry a minute: entry i is the minute that
  * starts `i * minute_sec` after `from`, the last the current minute. null
- * is a minute no scheduling pass finished, never filled in. Absent from an
- * older server.
+ * is a minute no scheduling pass finished, never filled in.
  */
 const executionQueueHistorySchema = z
   .object({
@@ -65,8 +64,7 @@ const executionQueueAgentSchema = z
       })
       .strict()
       .nullable(),
-    /** Absent from an older server. */
-    sessions: agentSessionCountsSchema.optional(),
+    sessions: agentSessionCountsSchema,
     seat_line: agentLineWaitSchema.nullable(),
     model_line: agentLineWaitSchema.nullable(),
   })
@@ -109,20 +107,18 @@ export const executionQueueFlowSchema = z
      * waited in line first, in milliseconds.
      */
     claim_wait_p95_ms: z.number().int().nonnegative().nullable(),
-    history: executionQueueHistorySchema.optional(),
+    history: executionQueueHistorySchema,
     /**
      * Every agent with a session running, waiting for an answer or idle, or
      * with something waiting in either line. The longest wait comes first,
-     * then the most sessions running or waiting for an answer. Absent from an
-     * older server; one from before `sessions` lists the waiting agents only.
+     * then the most sessions running or waiting for an answer.
      */
-    agents: z.array(executionQueueAgentSchema).optional(),
+    agents: z.array(executionQueueAgentSchema),
     /**
      * The sessions holding a slot that the caller may read, the one that has
-     * held its slot longest first. The others still count in `agents`. Absent
-     * from an older server.
+     * held its slot longest first. The others still count in `agents`.
      */
-    seat_sessions: z.array(seatSessionSchema).optional(),
+    seat_sessions: z.array(seatSessionSchema),
   })
   .strict();
 export type ExecutionQueueFlow = z.infer<typeof executionQueueFlowSchema>;

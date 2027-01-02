@@ -2,11 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresAuditLogReader,
   createPostgresExtensionBundleStore,
-  createPostgresSkillDefaultInstallStore,
   createPostgresSkillRepositoryStore,
   extensionBundles,
   memberships,
@@ -14,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createGitHubAppDirectory,
   createGitHubSkillReader,
@@ -98,7 +97,6 @@ describe("who a skill repository's check is from in the audit log", () => {
       objects,
       hosts: plainTextHostExtractor,
       gate,
-      defaultInstalls: createPostgresSkillDefaultInstallStore(db),
       repositoryAccess: (workspaceId, name) =>
         service.readableForApproval(workspaceId, name),
     });

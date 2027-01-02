@@ -67,24 +67,22 @@ describe("enqueueSlackBudgetNotices", () => {
     ]);
   });
 
-  test("work stopped short of a line is told as too little left, never as the line reached, under a key of its own", async () => {
+  test("work stopped short of the whole budget is told as too little left, never as all of it used, under a key of its own", async () => {
     const words = {
       ko: /조금 남아 있지만 모델을 한 번 부르기에는 모자라/,
       en: /a little of this month's budget left.*too little for one model call/,
       ja: /少し残っていますが、モデルを1回呼び出すには足りない/,
     };
-    for (const line of [80, 100] as const) {
-      for (const locale of USER_LOCALE_VALUES) {
-        const { outbox, enqueued } = outboxOf([
-          target({ line, short: true, locale }),
-        ]);
-        await enqueueSlackBudgetNotices({ outbox, limit: 10 });
-        expect(enqueued[0]?.body.text).toMatch(words[locale]);
-        expect(enqueued[0]?.body.text).not.toMatch(/닿|reached|達した/);
-        expect(enqueued[0]?.dedupeKey).toBe(
-          `budget-alert:${ACCOUNT.toLowerCase()}:${line}:short`,
-        );
-      }
+    for (const locale of USER_LOCALE_VALUES) {
+      const { outbox, enqueued } = outboxOf([
+        target({ line: 100, short: true, locale }),
+      ]);
+      await enqueueSlackBudgetNotices({ outbox, limit: 10 });
+      expect(enqueued[0]?.body.text).toMatch(words[locale]);
+      expect(enqueued[0]?.body.text).not.toMatch(/다 써서|used all|使い切った/);
+      expect(enqueued[0]?.dedupeKey).toBe(
+        `budget-alert:${ACCOUNT.toLowerCase()}:100:short`,
+      );
     }
   });
 

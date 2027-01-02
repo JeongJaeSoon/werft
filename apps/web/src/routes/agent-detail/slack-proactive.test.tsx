@@ -58,7 +58,6 @@ const channel = (channelId: string, over: Partial<Binding> = {}): Binding => ({
   report_mode: null,
   ceiling: CEILING,
   home: false,
-  memory_write_policy: "deny",
   status: "ready",
   muted: false,
   revision: 0,
@@ -161,7 +160,12 @@ const line = async () => {
     return row;
   });
 };
-const sentence = (box: HTMLElement) => box.querySelector("p")?.textContent;
+const sentence = (box: HTMLElement) =>
+  box.querySelector("[data-slot=setting-row-below] > span")?.textContent;
+const describedBy = (control: HTMLElement) =>
+  (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "");
 const channelSaves = (api: { calls: { method: string; body: unknown }[] }) =>
   api.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
 const puts = (
@@ -181,31 +185,31 @@ describe("Slack first-suggestion line", () => {
     readonly name: string;
     readonly view: Partial<Proactive>;
     readonly on: boolean;
-    readonly text: string;
+    /** Why it cannot be turned on. */
+    readonly locked?: string;
     /** The band over the switch, on a new agent's first day alone. */
     readonly firstDay?: RegExp;
   }[] = [
-    { name: "on", view: {}, on: true, text: HINT },
+    { name: "on", view: {}, on: true },
     {
       name: "waiting for its first channel",
       view: { state: "waiting" },
       on: true,
-      text: HINT,
       firstDay: /것은 채널에 처음 초대하고 하루 뒤부터입니다\.$/,
     },
     {
       name: "in its first day",
       view: { state: "listening", listening_until: "2026-12-23T12:00:00.000Z" },
       on: true,
-      text: HINT,
       firstDay: /것은 12월 23일 \d\d:\d\d부터입니다\.$/,
     },
-    { name: "off", view: { state: "off" }, on: false, text: HINT },
+    { name: "off", view: { state: "off" }, on: false },
     {
       name: "without a response server",
       view: { state: "off", unavailable: "conversation_runtime_missing" },
       on: false,
-      text: "이 설치에는 응답 서버가 없어 먼저 제안하기를 켤 수 없습니다. 부르면 세션을 열어 답합니다.",
+      locked:
+        "이 설치에는 응답 서버가 없어 먼저 제안하기를 켤 수 없습니다. 부르면 세션을 열어 답합니다.",
     },
   ];
 
@@ -218,11 +222,10 @@ describe("Slack first-suggestion line", () => {
       const toggle = within(box).getByRole("switch", {
         name: "먼저 제안하기",
       });
-      expect(sentence(box)).toBe(row.text);
+      expect(sentence(box)).toBe(row.locked ? `${row.locked} ${HINT}` : HINT);
       expect(toggle.getAttribute("aria-checked")).toBe(String(row.on));
-      expect(toggle.getAttribute("aria-disabled")).toBe(
-        String(row.view.unavailable !== undefined),
-      );
+      expect(toggle.hasAttribute("disabled")).toBe(row.locked !== undefined);
+      if (row.locked) expect(describedBy(toggle)).toContain(row.locked);
       const band = within(section).queryByText(FIRST_DAY)?.textContent;
       if (row.firstDay) expect(band).toMatch(row.firstDay);
       else expect(band).toBeUndefined();
@@ -537,11 +540,8 @@ describe("Slack first-suggestion line", () => {
     expect(sentence(await line())).toBe(HINT);
   });
 
-  for (const [state, says] of [
-    ["on", "켜짐"],
-    ["off", "꺼짐"],
-  ] as const)
-    test(`whoever may not manage reads that it is ${state} with nothing to press`, async () => {
+  for (const state of ["on", "off"] as const)
+    test(`whoever may not manage reads that it is ${state} on a locked switch, and why`, async () => {
       renderAt(
         DETAIL,
         routes({
@@ -549,9 +549,12 @@ describe("Slack first-suggestion line", () => {
         }),
       );
       const box = await line();
-      expect(within(box).getByText(says)).toBeDefined();
-      expect(within(box).queryAllByRole("switch")).toHaveLength(0);
-      expect(within(box).queryAllByRole("button")).toHaveLength(0);
+      const toggle = within(box).getByRole("switch");
+      expect(toggle.getAttribute("aria-checked")).toBe(String(state === "on"));
+      expect(toggle.hasAttribute("disabled")).toBe(true);
+      expect(describedBy(toggle)).toContain(
+        "에이전트 관리자와 오너만 할 수 있습니다.",
+      );
     });
 });
 
@@ -570,7 +573,7 @@ const openListen = async (
   channelId: string,
 ) =>
   within(await openSettings(user, channelId)).getByRole("combobox", {
-    name: `채널 ID: ${channelId} 듣기`,
+    name: "듣기",
   }) as HTMLSelectElement;
 const closeSettings = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   await user.keyboard("{Escape}");
@@ -711,7 +714,7 @@ describe("What a channel is listened to for", () => {
       "mention",
     ]);
     const report = screen.getByRole("combobox", {
-      name: "채널 ID: C1 보고 방식",
+      name: "보고 방식",
     });
     await user.selectOptions(first, "free");
     await waitFor(() =>
@@ -749,7 +752,7 @@ describe("What a channel is listened to for", () => {
     expect(pick.isConnected).toBe(false);
     await closeSettings(user);
     const other = await openListen(user, "C1");
-    expect(other.getAttribute("aria-invalid")).toBe("false");
+    expect(other.getAttribute("aria-invalid")).toBeNull();
     expect(channelSaves(api)).toHaveLength(1);
   });
 });
@@ -795,23 +798,23 @@ describe("A channel shared with another organization", () => {
     [
       [true, true, true],
       { shared_tools: false, shared_files: false },
-      "멘션에 답합니다. 연결 도구와 파일 업로드 꺼짐",
+      "멘션에 답합니다. 연결 도구와 파일 업로드 끔",
     ],
     [
       [true, true, true],
       { shared_tools: true, shared_files: false },
-      "멘션에 답합니다. 연결 도구 켜짐",
+      "멘션에 답합니다. 연결 도구 켬",
     ],
     [
       [true, true, true],
       { shared_tools: true, shared_files: true },
-      "멘션에 답합니다. 연결 도구와 파일 업로드 켜짐",
+      "멘션에 답합니다. 연결 도구와 파일 업로드 켬",
     ],
     // What the workspace turned off since is off in the channel.
     [
       [true, false, true],
       { shared_tools: true, shared_files: true },
-      "멘션에 답합니다. 파일 업로드 켜짐",
+      "멘션에 답합니다. 파일 업로드 켬",
     ],
     [
       [false, true, true],
@@ -962,20 +965,24 @@ describe("A channel shared with another organization", () => {
     );
   });
 
-  test("on a phone the settings of any channel rise from the bottom, close with their one button and give the menu its focus back", async () => {
+  test("on a phone the settings of any channel rise from the bottom, close with their one button and give its row the focus back", async () => {
     setViewport({ width: 390, height: 844 });
     try {
       renderAt(DETAIL, routes({ items: () => [shared(), channel("C6")] }));
       const user = await setupUser();
       for (const id of ["C5", "C6"]) {
+        const press = (await screen.findByText(`채널 ID: ${id}`))
+          .closest("li")
+          ?.querySelector<HTMLElement>("[data-slot=setting-row-press]");
+        await user.click(press as HTMLElement);
         const settings = await openSettings(user, id);
         expect(settings.getAttribute("data-phone-window")).toBe("sheet");
         await user.click(
           within(settings).getByRole("button", { name: "닫기" }),
         );
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-        expect(document.activeElement?.getAttribute("aria-label")).toBe(
-          `채널 ID: ${id} 메뉴`,
+        await waitFor(() =>
+          expect(document.activeElement === press).toBe(true),
         );
       }
     } finally {

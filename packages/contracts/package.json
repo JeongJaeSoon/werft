@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./settings": "./src/shared/settings.ts",
+    "./setting-value": "./src/shared/setting-value.ts",
     "./execution": "./src/shared/execution.ts",
     "./agent-card": "./src/shared/agent-card.ts",
     "./departed-memory": "./src/access-control/departed-memory.ts",
@@ -32,7 +33,10 @@
     "./conversation-waits": "./src/domain/conversation-waits.ts",
     "./errors": "./src/shared/error-definitions.ts",
     "./agent-error": "./src/shared/agent-error.ts",
-    "./builtin-mcp": "./src/agents/builtin-mcp.ts"
+    "./builtin-mcp": "./src/agents/builtin-mcp.ts",
+    "./notices": "./src/notices/index.ts",
+    "./ended-session-notice": "./src/notices/ended-session.ts",
+    "./notice-samples": "./src/notices/samples.ts"
   },
   "dependencies": {
     "@werft-ai/system": "workspace:*",

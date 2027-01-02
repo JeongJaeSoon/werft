@@ -28,6 +28,7 @@ import { type ReactNode, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ConversationMenu } from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { topicLink } from "../components/own-conversation-hiding.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { DmSearch } from "./dm.tsx";
@@ -77,7 +78,10 @@ export function OpenThread({
         <ThreadsHead thread={{ fromList }} renderBack={back} />
         <div className="py-4">
           {thread === null ? (
-            <MissingThread topicId={topicId} />
+            <MissingThread
+              conversation={topicId}
+              link={topicLink(agentId, topicId)}
+            />
           ) : alone.isError ? (
             <LoadFailure
               error={alone.error}
@@ -97,6 +101,7 @@ export function OpenThread({
         line={<ThreadPlace thread={thread} />}
         sessionId={session?.id ?? null}
         conversation={topicId}
+        link={topicLink(agentId, topicId)}
         fromList={fromList}
         renderBack={back}
         leave={() =>
@@ -130,6 +135,7 @@ export function OpenThreadHead({
   line,
   sessionId,
   conversation,
+  link,
   fromList,
   renderBack,
   leave,
@@ -140,6 +146,7 @@ export function OpenThreadHead({
   readonly sessionId: string | null;
   /** What its ⋯ hides or deletes. */
   readonly conversation: string;
+  readonly link: string;
   readonly fromList: boolean;
   readonly renderBack: RenderTalkLink;
   readonly leave: () => unknown;
@@ -154,7 +161,9 @@ export function OpenThreadHead({
           params: { id: sessionId },
           search: { tab: "activity" },
         } as const);
-  const menu = <ConversationMenu conversation={conversation} leave={leave} />;
+  const menu = (
+    <ConversationMenu conversation={conversation} link={link} leave={leave} />
+  );
   return (
     <>
       <ThreadsHead

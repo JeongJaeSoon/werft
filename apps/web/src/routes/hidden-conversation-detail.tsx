@@ -31,6 +31,7 @@ import { useState } from "react";
 import { ConversationMemoryRow } from "../components/conversation-memory.tsx";
 import { DeleteConversationDialog } from "../components/delete-conversation.tsx";
 import {
+  bookedWords,
   counted,
   HiddenListCrumb,
   hiddenByText,
@@ -45,6 +46,10 @@ import {
   useIsPrimaryOwner,
 } from "../components/hidden-conversation.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  CopyTopicLink,
+  topicLink,
+} from "../components/own-conversation-hiding.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -144,18 +149,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {t("hiddenConversations.booked", { at: at(row.delete_after) })}
             </AlertTitle>
             <AlertDescription>
-              {row.deletion_cancellable
-                ? t(
-                    row.returns_when_cancelled
-                      ? "hiddenConversations.bookedHintReturns"
-                      : "hiddenConversations.bookedHint",
-                    { at: at(row.delete_after) },
-                  )
-                : t(
-                    row.returns_when_cancelled
-                      ? "hiddenConversations.bookedOwnerReturns"
-                      : "hiddenConversations.bookedOwner",
-                  )}
+              {bookedWords(t, row, row.deletion_cancellable === true)}
             </AlertDescription>
             {row.deletion_cancellable ? (
               <AlertActions>
@@ -176,34 +170,18 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               </AlertActions>
             ) : null}
           </Alert>
-        ) : row.state === "deleting" ? (
-          <Alert variant="red">
-            <AlertTitle>{t("hiddenConversations.deleting")}</AlertTitle>
-            <AlertDescription>
-              {t("hiddenConversations.deletingHint")}
-            </AlertDescription>
-          </Alert>
-        ) : row.state === "deleted" && row.deleted_at ? (
+        ) : readable ? null : (
           <Alert>
             <AlertTitle>
-              {t("hiddenConversations.deleted", { at: at(row.deleted_at) })}
+              {row.deleted_at
+                ? t("hiddenConversations.deleted", { at: at(row.deleted_at) })
+                : t("hiddenConversations.gone.deletedTitle")}
             </AlertTitle>
             <AlertDescription>
               {t("hiddenConversations.lostKeeps")}
             </AlertDescription>
           </Alert>
-        ) : row.deletion_released_at ? (
-          <Alert variant="amber">
-            <AlertTitle>
-              {t("hiddenConversations.released", {
-                at: at(row.deletion_released_at),
-              })}
-            </AlertTitle>
-            <AlertDescription>
-              {t("hiddenConversations.releasedHint")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        )}
         <div className="flex flex-col gap-3">
           <KeyValueList
             variant="grid"
@@ -227,7 +205,22 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {
                 label: t("hiddenConversations.sessionId"),
                 value: (
-                  <Code title={row.name_id}>{shortSessionId(row.name_id)}</Code>
+                  <span className="inline-flex flex-wrap items-center gap-x-3">
+                    <Code title={row.name_id}>
+                      {shortSessionId(row.name_id)}
+                    </Code>
+                    {readable &&
+                    conversation?.place.kind === "dm" &&
+                    conversation.agent_id &&
+                    conversation.topic_id ? (
+                      <CopyTopicLink
+                        link={topicLink(
+                          conversation.agent_id,
+                          conversation.topic_id,
+                        )}
+                      />
+                    ) : null}
+                  </span>
                 ),
               },
               conversation
@@ -283,6 +276,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
             <RowList variant="joined">
               {opened.length > 0 ? (
                 <SettingRow
+                  danger
                   title={counted(
                     t,
                     "hiddenConversations.opened",
@@ -300,6 +294,7 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
               {copies.map((copy) => (
                 <SettingRow
                   key={copy.id}
+                  danger
                   title={t("hiddenConversations.fork")}
                   badge={
                     <Text as="span" variant="sub">

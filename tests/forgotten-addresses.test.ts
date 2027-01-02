@@ -10,7 +10,6 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   COMPONENT_ADDRESS_TIMES,
   INSPECTED_COMPONENT,
@@ -20,6 +19,7 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
 } from "@werft-ai/db/component-addresses";
+import * as schema from "@werft-ai/db/schema";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { connectionNetworkCheck } from "../apps/control-host/src/api/installation/connection-network.ts";

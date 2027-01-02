@@ -20,6 +20,10 @@ import type { ReactNode } from "react";
 import { channelText } from "../components/channel-text.ts";
 import { ConversationMenu } from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import {
+  sessionLink,
+  teamTalkLink,
+} from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
@@ -78,7 +82,11 @@ export function TalkTabs({
 export function TeamTalkMenu({ agentId }: { readonly agentId: string }) {
   const topicId = useTeamTalk(agentId).data?.pages[0]?.topic_id;
   return topicId ? (
-    <ConversationMenu key={topicId} conversation={topicId} />
+    <ConversationMenu
+      key={topicId}
+      conversation={topicId}
+      link={teamTalkLink(agentId, topicId)}
+    />
   ) : null;
 }
 
@@ -225,7 +233,10 @@ function TeamThread({
         <ThreadsHead thread={{ fromList: false }} renderBack={back} />
         <div className="py-4">
           {around.data !== undefined ? (
-            <MissingThread topicId={sessionId} />
+            <MissingThread
+              conversation={sessionId}
+              link={sessionLink(sessionId)}
+            />
           ) : around.isError ? (
             <LoadFailure
               error={around.error}
@@ -249,6 +260,7 @@ function TeamThread({
         }
         sessionId={sessionId}
         conversation={sessionId}
+        link={sessionLink(sessionId)}
         fromList={false}
         renderBack={back}
         leave={() =>

@@ -327,11 +327,8 @@ function SkillRow({
   const { t } = useI18n();
   const { name, version } = item;
   const on = item.mode !== "forbidden";
-  // A server from before the field says nothing: the skill is offered.
   const unavailable =
-    item.availability === "hidden" || item.availability === "withdrawn"
-      ? AVAILABILITY[item.availability]
-      : null;
+    item.availability === "ok" ? null : AVAILABILITY[item.availability];
   const choosable = manages && !locked && on ? skill : undefined;
   const pickVersion = (next: string) => onChange({ name, version: next });
   const what = version?.description ?? "—";

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import * as schema from "@werft-ai/db";
 import { bootstrapAdmin, memberships, users } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { liveSetupLinkHash } from "@werft-ai/db/testing/setup-link";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq } from "drizzle-orm";

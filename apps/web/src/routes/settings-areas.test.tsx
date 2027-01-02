@@ -361,11 +361,7 @@ describe("who each settings screen opens for", () => {
   };
   const adminOf = (self: AuthMeResponse): AuthMeResponse => ({
     ...self,
-    permissions: [
-      ...self.permissions,
-      "session.workspace_list",
-      "session.cleanup_restore",
-    ],
+    permissions: [...self.permissions, "session.workspace_list"],
   });
   const people = {
     "primary owner": [adminOf(me()), []],

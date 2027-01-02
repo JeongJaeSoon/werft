@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { calledModel } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -11,6 +12,7 @@ import type {
 } from "./ports/settings-document-store.ts";
 import {
   parseSettingsDocument,
+  planSettingsImport,
   type SettingsImportAdd,
   settingsDocumentOf,
   zeroedModelsOfAdd,
@@ -40,7 +42,7 @@ const documentOf = (connections: Record<string, unknown>) => ({
 });
 
 describe("a settings document's model_billing", () => {
-  test("is kept beside the definition, a value the definition says already dropped", () => {
+  test("is kept beside the definition, a value the definition says already too", () => {
     const parsed = parseSettingsDocument(
       documentOf({
         relay: relay({
@@ -61,14 +63,70 @@ describe("a settings document's model_billing", () => {
       }),
     );
     expect(parsed.connection_model_billing).toEqual({
-      relay: { "claude-sonnet-5": "none" },
-      carried: { "claude-sonnet-5": "per_token" },
+      relay: { "claude-sonnet-5": "none", "claude-opus-5": "per_token" },
+      carried: { "claude-sonnet-5": "per_token", "claude-opus-5": "none" },
+      unset: { "claude-opus-5": "per_token" },
     });
     expect(parsed.connections.relay).not.toHaveProperty("model_billing");
     // And an export writes it back as it came.
     expect(
       settingsDocumentOf(parsed, new Map()).connections.relay,
-    ).toMatchObject({ model_billing: { "claude-sonnet-5": "none" } });
+    ).toMatchObject({
+      model_billing: {
+        "claude-sonnet-5": "none",
+        "claude-opus-5": "per_token",
+      },
+    });
+  });
+
+  test("is read for the model itself when the list calls it by another name, and one under another name is left out and told of, with the model to set", async () => {
+    const entry = relay({
+      models: ["opus", "claude-haiku-5-5[1m]", `${UNLISTED}[1m]`],
+      model_billing: {
+        opus: "none",
+        "claude-haiku-5-5": "none",
+        "claude-haiku-5-5[1m]": "per_token",
+      },
+      model_rates: { [`${UNLISTED}[1m]`]: { input: "1", output: "2" } },
+    });
+    const parsed = parseSettingsDocument(documentOf({ relay: entry }));
+    expect(parsed.connection_model_billing).toEqual({
+      relay: { "claude-haiku-5-5": "none" },
+    });
+    expect(parsed).not.toHaveProperty("connection_model_rates");
+    for (const dryRun of [true, false]) {
+      const settings = createSettingsDocumentService({
+        authorization: createAuthorizationPolicy({
+          agents: { agentOf: async () => null, relationTo: async () => null },
+          decisions: { record: async () => {} },
+        }),
+        store: {
+          importEntries: async (entries) => ({
+            outcome: dryRun ? "dry_run" : "applied",
+            ...planSettingsImport(entries, {
+              connections: new Map(),
+              repositories: new Map(),
+              stored_values: new Set(),
+            }),
+            receipt_ids: [],
+          }),
+        },
+        reread: async () => {},
+      });
+      expect(
+        await settings.import(admin, documentOf({ relay: entry }), { dryRun }),
+      ).toMatchObject({
+        added: ["connection:relay"],
+        zeroed_models: { relay: ["claude-haiku-5-5[1m]"] },
+        unused_model_costs: {
+          relay: {
+            opus: calledModel("opus"),
+            "claude-haiku-5-5[1m]": "claude-haiku-5-5",
+            [`${UNLISTED}[1m]`]: UNLISTED,
+          },
+        },
+      });
+    }
   });
 
   test("a document with none of it carries no entry for it", () => {

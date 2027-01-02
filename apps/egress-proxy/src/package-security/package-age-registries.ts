@@ -345,16 +345,11 @@ function goReadOf(path: string): GoRead | null {
 /** An `.info` answer is a few hundred bytes; one past this is not one. */
 export const MAX_GO_INFO_BYTES = 64 * 1024;
 
-/** A Go `.info` or `@latest` answer's version and time, or null. */
-export function goInfoOf(
-  body: Uint8Array,
-): { version: string; at: number } | null {
+/** The version a Go `.info` or `@latest` answer is of, or null. */
+export function goInfoVersion(body: Uint8Array): string | null {
   try {
-    const { Version, Time } = JSON.parse(new TextDecoder().decode(body));
-    const at = typeof Time === "string" ? Date.parse(Time) : Number.NaN;
-    return typeof Version === "string" && Number.isFinite(at)
-      ? { version: Version, at }
-      : null;
+    const { Version } = JSON.parse(new TextDecoder().decode(body));
+    return typeof Version === "string" ? Version : null;
   } catch {
     return null;
   }
@@ -378,7 +373,7 @@ export function goSumOf(
 
 /**
  * How many of a module's highest versions have their times looked up for a
- * list: a list holds no times, and one `.info` per version of a long-lived
+ * list: a list holds no times, and one request per version of a long-lived
  * module would be hundreds of calls. A version not looked up stays listed;
  * its download is still refused while it is young.
  */

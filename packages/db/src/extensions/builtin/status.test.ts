@@ -1,14 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { TOLD_ERRORS_MAX } from "@werft-ai/contracts";
+import { type SessionId, TOLD_ERRORS_MAX } from "@werft-ai/contracts";
 import { agentError } from "@werft-ai/contracts/agent-error";
-import { SecretKey, type StatusAsk } from "@werft-ai/platform";
+import {
+  SecretKey,
+  type SessionViewer,
+  type StatusAsk,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../../conversations/conversation-store.ts";
 import { conversationSessionSourceParticipation } from "../../conversations/session-source-participation.ts";
 import { sessionAddressesTold } from "../../conversations/told-addresses.ts";
+import { createPostgresSessionReader } from "../../entry/sessions.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
@@ -375,7 +381,9 @@ test("a wait of the session is told until it ends, and never one of another", as
       [of.workspaceId, of.agentId, of.sessionId, of === ask ? "mine" : "no"],
     );
   }
-  expect((await store().waits(ask)).map(({ note }) => note)).toEqual(["mine"]);
+  expect((await store().waits(ask)).map(({ note }) => note)).toEqual([
+    { text: "mine", by: { sessionId: ask.sessionId as string } },
+  ]);
   // One agent's thread does not read another's by its session.
   expect(
     await store().waits({ ...ask, sessionId: other.ask.sessionId }),
@@ -396,6 +404,125 @@ test("the status of an agent of another workspace is as of one that is not there
   expect((await store().addresses(astray)).entries).toEqual([]);
   expect(await store().secrets(astray)).toEqual([]);
   expect(await store().budget(astray)).toBeNull();
+});
+
+test("[보안] the channels a call told of are read later by whoever is in each private one now, and by no key", async () => {
+  const { ask, attemptId } = await asked();
+  const { workspaceId, agentId } = ask;
+  const sessionId = ask.sessionId as SessionId;
+  const install = randomUUID();
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0TOLD', 'T0TOLD')",
+    [install, workspaceId],
+  );
+  const here = { workspaceId, agentId, install };
+  const channel = async (
+    id: string,
+    kind: string,
+    { workspaceId, agentId, install } = here,
+  ) => {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, listen,
+         ceiling_actions, ceiling_disclosure, status)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, $4, $5, 'on',
+         'mention', '{}', 'full', 'ready')`,
+      [workspaceId, agentId, install, id, kind],
+    );
+    const { id: conversationId } = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      teamId: "T0TOLD",
+      channelId: id,
+    });
+    return conversationId;
+  };
+  await channel("C0OPEN", "public_channel");
+  const closed = await channel("C0CLOSED", "private_channel");
+  /** What `viewer` reads of a status that told of the channels. */
+  const read = async (
+    channels: { id: string; private: boolean }[],
+    viewer: Partial<SessionViewer> | null,
+  ) => {
+    await db.delete(schema.events);
+    const text = JSON.stringify({
+      slack: {
+        channels: channels.map(({ id, private: closed }) => ({
+          id,
+          name: `name-of-${id}`,
+          private: closed,
+          listen: "mention",
+        })),
+      },
+    });
+    await db.insert(schema.events).values({
+      sessionId,
+      attemptId,
+      type: "tool_result",
+      sourceSequence: 1,
+      payload: { tool_result: { tool_call_id: "c1", text, is_error: false } },
+    });
+    const page = await createPostgresSessionReader(db).readEvents(
+      workspaceId,
+      sessionId,
+      { limit: 10, maxBytes: 1_000_000 },
+      viewer === null
+        ? undefined
+        : async () => ({
+            userId: null,
+            apiKeyId: null,
+            agentIds: [agentId],
+            ...viewer,
+          }),
+    );
+    expect(page?.items).toHaveLength(1);
+    const said = JSON.stringify(page?.items);
+    return channels
+      .filter(({ id }) => said.includes(`name-of-${id}`))
+      .map(({ id }) => id);
+  };
+  const open = { id: "C0OPEN", private: false };
+  const shut = { id: "C0CLOSED", private: true };
+  const inIt = { userId: randomUUID(), privateChannels: [closed] };
+  expect(await read([open, shut], inIt)).toEqual([open.id, shut.id]);
+  expect(await read([open, shut], null)).toEqual([open.id, shut.id]);
+  expect(await read([open, shut], { userId: randomUUID() })).toEqual([]);
+  const key = { apiKeyId: randomUUID(), privateChannels: [closed] };
+  expect(await read([open, shut], key)).toEqual([]);
+  expect(await read([open], key)).toEqual([open.id]);
+  // Made private since it was told of.
+  expect(
+    await read([{ ...shut, private: false }], { userId: randomUUID() }),
+  ).toEqual([]);
+  // Of no known kind now: its binding is gone.
+  const noKind = { id: "C0NOKIND", private: true };
+  await channel(noKind.id, "public_channel");
+  await client.query(
+    "DELETE FROM surface_bindings WHERE external_surface_id = $1",
+    [noKind.id],
+  );
+  expect(await read([noKind], { userId: randomUUID() })).toEqual([]);
+  // Another Werft workspace has the same channel as a public one.
+  const { ask: other } = await asked();
+  const elsewhere = {
+    workspaceId: other.workspaceId,
+    agentId: other.agentId,
+    install: randomUUID(),
+  };
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0OTHER', 'T0TOLD')",
+    [elsewhere.install, elsewhere.workspaceId],
+  );
+  await channel(shut.id, "public_channel", elsewhere);
+  expect(await read([shut], { userId: randomUUID() })).toEqual([]);
+  expect(await read([shut], inIt)).toEqual([shut.id]);
+  // No conversation is of these: as they were called then.
+  const unknown = [{ id: "C0GONE", private: true }];
+  expect(await read(unknown, inIt)).toEqual([]);
+  expect(await read([{ id: "C0NEW", private: false }], key)).toEqual(["C0NEW"]);
 });
 
 test("an agent that does not speak first says its every-message channel hears mentions", async () => {

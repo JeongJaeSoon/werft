@@ -1,0 +1,16 @@
+#### 쓰지 않는 설정과 API를 지운 릴리스
+
+콘솔과 Slack만 쓰면 꼭 할 일은 없다. `v0.8.0`까지 되돌릴 수 있다.
+
+- **API를 직접 부르는 프로그램**이 있으면 올리기 전에 변경 기록의 "맞지 않는 변경"에서 없어진 주소와 칸을 확인하고 고친다.
+- **env 파일**에서 아래 이름을 지운다. 남아 있어도 시작하며, 읽지 않는다.
+
+| 이름 | 지운 뒤 |
+| --- | --- |
+| `AUTH_MODE` | API의 인증은 전과 같다. 키나 로그인 없이는 `401`이다 |
+| `GITHUB_WEBHOOK_BASE_URL`, `SLACK_EVENTS_PUBLIC_URL` | `v0.6.21`이 콘솔로 옮겼다. 주소는 워크스페이스 설정의 **GitHub**와 **Slack**에서 본다 |
+| `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `PROVIDER_MAX_RETRIES`, `WORKER_IDLE_TIMEOUT_SEC`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `SLACK_ROLE_CLOSE_LINKS`, `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`, `PACKAGES_MIN_RELEASE_AGE_DAYS` | 콘솔에 저장된 값을 쓴다. 저장한 적이 없으면 기본값이다 |
+
+- **`task_proposals_closed_per_pass`**는 설정에서 없어지고 50으로 고정됐다. 다르게 저장해 두었으면 업그레이드 확인이 `retired_settings`로 이름과 앞뒤 값을 알려 준다. 할 일은 없다.
+- 에이전트 card의 `rules`에 글을 적어 둔 에이전트는 그 글이 변경 이력에 남는다. 아직 필요한 글은 지침으로 옮긴다.
+- 올리는 동안 열어 둔 콘솔은 올린 뒤 새로 고친다.

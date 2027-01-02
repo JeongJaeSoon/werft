@@ -229,17 +229,21 @@ describe("살펴볼 것", () => {
     expect(many).toContain("2 calls on models without a price");
   });
 
-  test("살펴볼 것이 없으면 그렇다고 말하고, 읽는 동안에는 말하지 않으며, 실패는 그 자리에 둔다", () => {
+  test("확인할 항목이 없으면 그렇다고 말하고, 읽는 동안에는 말하지 않으며, 실패는 그 자리에 둔다", () => {
     const none = review(summary(0, []));
-    expect(none.getByText("이 기간에는 살펴볼 것이 없습니다.")).toBeTruthy();
+    expect(none.getByText("이 기간에는 확인할 항목이 없습니다.")).toBeTruthy();
     expect(none.queryByRole("listitem")).toBeNull();
     none.unmount();
     const loading = review(undefined);
-    expect(loading.queryByText("이 기간에는 살펴볼 것이 없습니다.")).toBeNull();
+    expect(
+      loading.queryByText("이 기간에는 확인할 항목이 없습니다."),
+    ).toBeNull();
     loading.unmount();
     const failed = review(undefined, <p>읽지 못함</p>);
     expect(failed.getByText("읽지 못함")).toBeTruthy();
-    expect(failed.queryByText("이 기간에는 살펴볼 것이 없습니다.")).toBeNull();
+    expect(
+      failed.queryByText("이 기간에는 확인할 항목이 없습니다."),
+    ).toBeNull();
   });
 });
 

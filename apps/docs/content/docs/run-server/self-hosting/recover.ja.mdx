@@ -49,6 +49,7 @@ outcome: "止まったセッション、入れないログイン、漏れたマ�
 | `CHECKPOINT_UNAVAILABLE` | 保存した checkpoint がない、権限がない、または内容が合わない | 原因を直して `retry_restore` |
 | `incompatible_checkpoint` | 今の runtime か設定が checkpoint と合わない | runtime と設定を戻して `retry_restore`、または `start_fresh`・`close` |
 | `runtime_retired` | 続きに使うイメージを撤回した（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正したイメージを登録して `retry_restore`、または `start_fresh`・`close` |
+| `worker_outdated` | 起動する worker がすべて、このセッションを続けられない前の版。再試行の時刻があればまだ待っている途中で、送ったメッセージは失敗しない。24 時間たつと止まる | worker まで新しい版に上げる。待っている途中なら自動で続き、止まったら `retry_restore` か `start_fresh` |
 | `STARTUP_FAILED` | リポジトリの URL、branch、資格情報か proxy の設定が違う | 原因を直して `start_fresh` か `close` |
 | `worker_ownership_lost` / `worker_gone` | メモリ不足やノードの消失で worker がなくなった | ほとんどは自動で続きます。セッションが人の次のメッセージを待っていれば、外で行ったことを確認して新しいメッセージを送ります |
 
@@ -97,7 +98,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### reconciler の 1 回だけの診断と実行 [#reconciler-1회-진단과-실행]
 
-DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 直さず記録だけする**をオンにしていると直しません。
+DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 記録のみ**をオンにしていると直しません。
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -126,7 +127,7 @@ scheduler を止めても、実行中の worker は終わりません。
 
 [プライマリーオーナー](/members#primary-owner)がパスワードを知っていれば、コンソールの `/login` の**緊急ログイン**で入り、**ワークスペース設定 > 管理 > ログイン**で壊れたプロバイダーをオフにするか直します。それができないときだけ、API コンテナで下のコマンドを使います。
 
-1. 今の状態を見ます。`emergency_login` の `email` は緊急ログインができる人で、`ready` は今入れるかどうかです。
+1. 今の状態を見ます。`emergency_login` の `email` は緊急ログインができる人で、`ready` はプライマリーオーナーが今パスワードで入れるかどうかです。`login_blocked` が `true` のときは、会社のログインサービスか Slack でアカウントが無効になり、プライマリーオーナーの[ログインが停止されています](/members)。パスワードログインが開いていれば、このとき `ready` も `false` になり、停止を解除すると戻ります。パスワードログインを閉じている間は、停止されていても緊急ログインでだけ入れるため、両方とも `true` になります。パスワードがなければ、このときも `ready` は `false` です。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -161,6 +162,8 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 パスワードログインを閉じている間は、プライマリーオーナーだけがそのパスワードでログインします。ほかのオーナーは本人確認にだけ使います。
 
 4. そのオーナーがリンクを開き、12 文字以上の新しいパスワードを作ります。作ると、すべてのデバイスからログアウトされます。コンソールを開けなければ、出力の `token` で API を呼びます。
+
+パスワードが作られるか変わると、そのオーナーに [Slack の DM とコンソールで知らせます](/integrations/slack#notices)。監査ログには、誰のパスワードがいつ変わったかが、実行者「サーバーの運用者」として残ります。パスワードとリンクは残りません。
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -311,7 +314,7 @@ Compose の DB は、次の設定を最初からオンにして起動します�
 ## 確認 [#확인]
 
 - **セッションの復旧**: 再開した後、新しいターンが前の会話を引き継いだか確認します。
-- **ログインの復旧**: `login-recovery.ts status` で `password_login`、`emergency_login.ready`、プロバイダーの `enabled` を見ます。コマンドで変えたことは、DB の `receipts` テーブルに `operator_cli` として残ります。
+- **ログインの復旧**: `login-recovery.ts status` で `password_login`、`emergency_login` の `ready` と `login_blocked`、プロバイダーの `enabled` を見ます。コマンドで変えたことは、DB の `receipts` テーブルに `operator_cli` として残ります。
 - **マスターキーの変更**: 出力の `done` が `true` で `stopped` が `null` か見ます。`skipped_turn_ids` のターンは前から開けなかったものなので、インシデントの記録に一緒に残します。
 - **遅い DB**: 対処の後、接続数が予算の内側にあり、`duration:` と `still waiting` が減ったか見ます。
 

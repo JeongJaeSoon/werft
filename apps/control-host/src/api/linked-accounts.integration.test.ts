@@ -12,7 +12,6 @@ import {
   startSlackLinkResponseSchema,
   unlinkAccountResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresLinkedAccountStore,
@@ -25,6 +24,7 @@ import {
   users,
   verifySlackInstallation,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { memberManageAllow } from "@werft-ai/db/testing/member-manage-allow";
 import {
   createAuthorizationPolicy,

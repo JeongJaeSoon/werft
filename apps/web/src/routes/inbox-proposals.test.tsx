@@ -70,6 +70,7 @@ test("a proposal lists in the all and suggestion tabs with when it came", async 
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
     "전체 1",
     "제안 1",
+    "알림",
   ]);
   expect(
     screen.getByRole("tab", { name: /제안/ }).getAttribute("aria-selected"),
@@ -114,24 +115,6 @@ test("a proposal whose routine has no run links to no run history", async () => 
   expect(
     within(detail).queryByRole("link", { name: "이 루틴의 회차 기록" }),
   ).toBeNull();
-});
-
-test("what an older server withholds is neither listed nor counted", async () => {
-  renderAt(
-    "/inbox",
-    routes(
-      () => [
-        proposal(FIRST, "", { title: null, withheld: true }),
-        proposal(SECOND, "용량 점검"),
-      ],
-      NO_AGENTS,
-    ),
-  );
-  await screen.findByRole("link", { name: /용량 점검/ });
-  expect(rows()).toHaveLength(1);
-  expect(
-    await screen.findByRole("link", { name: "수신함 할 일 1개" }),
-  ).toBeTruthy();
 });
 
 test("start opens the session and its result stays once the row is gone", async () => {
@@ -774,7 +757,7 @@ test("answering the only proposal of its tab moves to a row of the whole list", 
   );
   const user = await setupUser();
   await screen.findByRole("link", { name: /보안 경고/ });
-  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
+  await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(4));
   const detail = await panel();
   await user.click(
     await within(detail).findByRole("button", { name: "넘기기" }),

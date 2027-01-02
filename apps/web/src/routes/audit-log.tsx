@@ -24,7 +24,7 @@ import {
   SettingsSection,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe, useWithheldReason } from "../auth/guard.tsx";
 import {
@@ -35,17 +35,18 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { failedRead, LoadFailure } from "../components/load-failure.tsx";
-import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { useSentPress } from "../components/sent-press.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { installationConfigQuery } from "./audit-export-status.tsx";
 import { AuditTable } from "./audit-log-table.tsx";
 import { AuditRetention } from "./audit-retention.tsx";
 import { AuditTabs, CATEGORY } from "./audit-view.tsx";
-import { LimitRow } from "./execution-limits.tsx";
+import { LimitRow } from "./limit-row.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 // The contract's; the web takes contracts as types only, so a test pins it.
 export const AUDIT_EXPORT_MEDIA_TYPE = "application/x-ndjson";
@@ -230,7 +231,6 @@ function auditPagesQuery(client: ApiClient, filter: Filter) {
     getNextPageParam: (page) => page.next_cursor,
     // Every read is itself recorded; a list left behind is read afresh.
     gcTime: 0,
-    retry: false,
   });
 }
 
@@ -246,7 +246,6 @@ function auditCountQuery(client: ApiClient, filter: Filter) {
         )) as CountAuditEventsResponse
       ).total,
     gcTime: 0,
-    retry: false,
   };
 }
 
@@ -255,7 +254,6 @@ function auditActorsQuery(client: ApiClient) {
   return {
     queryKey: scopedKey(client, "audit-actors"),
     queryFn: async () => (await unwrap(client.GET("/v1/audit/actors"))).items,
-    retry: false,
   };
 }
 
@@ -271,7 +269,6 @@ export function AuditLogScreen() {
   const manages = useHasPermission("workspace.manage");
   const { client } = useWerft();
   const days = useMe()?.workspace?.settings.audit_retention_days;
-  const copyId = useId();
   const withheld = useWithheldReason("installation.settings.manage");
   const settings = useQuery({
     ...installationConfigQuery(client),
@@ -298,7 +295,9 @@ export function AuditLogScreen() {
         ) : null}
       </div>
       <ToastProvider dismissLabel={t("common.dismiss")}>
+        <LandOnHash />
         <SettingsSection
+          {...sectionTarget("keeping")}
           title={t("auditLog.keeping")}
           rows={
             <>
@@ -313,16 +312,18 @@ export function AuditLogScreen() {
               {withheld ? (
                 // Its value is only for who may change it.
                 <SettingRow
-                  title={t("limits.auditExport.title")}
-                  description={t("limits.auditExport.hint")}
-                  meta={<LockedNote id={copyId} reason={withheld} />}
+                  id="audit_export_enabled"
+                  title={t("setting.audit_export_enabled.name")}
+                  description={t("setting.audit_export_enabled.hint")}
+                  locked={withheld}
                 />
               ) : config && exporting ? (
-                <LimitRow name="auditExport" config={config} />
+                <LimitRow id="audit_export_enabled" config={config} />
               ) : failedRead(settings) ? (
                 <SettingRow
-                  title={t("limits.auditExport.title")}
-                  meta={
+                  id="audit_export_enabled"
+                  title={t("setting.audit_export_enabled.name")}
+                  result={
                     <LoadFailure
                       error={settings.error}
                       onRetry={() => void settings.refetch()}

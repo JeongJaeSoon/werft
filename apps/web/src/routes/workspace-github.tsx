@@ -336,6 +336,7 @@ function GitHubConnection({
             body: (
               <ConnectionParts>
                 <SettingsSection
+                  {...sectionTarget("github_ceiling")}
                   titleAs="h3"
                   title={t("connection.features")}
                   description={t("github.ceiling.hint")}
@@ -1058,7 +1059,6 @@ function RemoveApp({
     enabled: connection !== null && workspaceId !== "",
     gcTime: 0,
     // Reopening the dialog reads it again; meanwhile removal stays blocked.
-    retry: false,
   });
   const remove = useMutation<unknown, ApiError>({
     mutationFn: () =>
@@ -1411,26 +1411,21 @@ function Repositories({
             </TableHeader>
             <TableBody>
               {list.data.catalog.map((row) => {
-                // An older server sends no time at all: that is not "never".
                 const lastUsed = row.last_used_at ? (
                   <TableTime value={row.last_used_at} locale={locale} />
-                ) : row.last_used_at === null ? (
+                ) : (
                   t("github.repos.neverUsed")
-                ) : null;
+                );
                 return (
                   <TableRow key={row.id}>
                     <TableCell
                       summary={
                         <>
-                          {row.agents?.length === 0
+                          {row.agents.length === 0
                             ? t("usingAgents.none")
-                            : row.agents?.map((agent) => agent.name).join(", ")}
-                          {lastUsed ? (
-                            <>
-                              <SummaryDot />
-                              {t("github.repos.lastUsed")} {lastUsed}
-                            </>
-                          ) : null}
+                            : row.agents.map((agent) => agent.name).join(", ")}
+                          <SummaryDot />
+                          {t("github.repos.lastUsed")} {lastUsed}
                         </>
                       }
                     >

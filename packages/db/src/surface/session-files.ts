@@ -10,10 +10,11 @@ import type { Database } from "../queries.ts";
 import {
   collectObjectsAgain,
   collectObjectsOfSessionsAgain,
+  fromHiddenThread,
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { noteGiven, unnotedFiles } from "./file-origins.ts";
+import { contentsGone, noteGiven, unnotedFiles } from "./file-origins.ts";
 import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -77,7 +78,7 @@ const asksFor = sql`(
 /**
  * The session's files: those of the posts that asked for its turns. `all`
  * counts in those of a post that was only read, which are still to be deleted
- * with what the turn took.
+ * with what the turn took, and those from an earlier thread hidden now.
  */
 const filesOf = (sessionId: SQL, all = false) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
@@ -115,7 +116,8 @@ const filesOf = (sessionId: SQL, all = false) => sql`
   JOIN sessions s ON s.id = m.session_id
   JOIN turns t ON t.session_id = m.session_id
     AND ${messageTurnIs(sql`t`, sql`m.turn_sequence`)}
-  WHERE m.session_id = ${sessionId}`;
+  WHERE m.session_id = ${sessionId}
+    ${all ? sql`` : sql`AND NOT ${fromHiddenThread(sql`m`)}`}`;
 
 const idOf = (sessionId: string) => sql`${sessionId}::uuid`;
 
@@ -160,6 +162,12 @@ export function createPostgresSessionFiles(db: Database) {
         ...(own ? { this_turn: true as const } : {}),
       }));
     },
+    /**
+     * The digests of files from threads deleted since, which no message still
+     * there has. A copy of a session, or one given work by it, has what it had
+     * in its own workspace.
+     */
+    erased: (sessionId: string) => contentsGone(db, sessionId),
     /**
      * Whose app reads the file, or why nobody's does, when every message of
      * the session that has it holds it; null for one no message has, or only

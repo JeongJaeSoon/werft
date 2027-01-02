@@ -8,6 +8,7 @@ import {
   createPostgresTurnInterrupts,
   type Database,
 } from "@werft-ai/db";
+import { createPostgresEarlierWork } from "@werft-ai/db/earlier-work";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
@@ -39,6 +40,12 @@ export function wireDmMoves(deps: {
   logger: StructuredLogger;
 }): DmMoves {
   const { db, authorization, logger, objects, postTexts, sessions } = deps;
+  // A DM is shared with no organization: nothing of a channel is read here.
+  const { talkBefore, ownWordsBefore } = createPostgresTopicTurnContexts(
+    db,
+    async () => null,
+    postTexts,
+  );
   return createDmMoves({
     authorization,
     sessions,
@@ -50,9 +57,9 @@ export function wireDmMoves(deps: {
       authorization,
       store: createPostgresTurnInterrupts(db, { logger }),
     }),
-    // A DM is shared with no organization: nothing of a channel is read here.
-    talkBefore: createPostgresTopicTurnContexts(db, async () => null, postTexts)
-      .talkBefore,
+    talkBefore,
+    ownWordsBefore,
+    earlier: createPostgresEarlierWork(db),
     talk: createPostgresTalkToldStore(db),
     channelReads: deps.channelReads,
     ...(objects !== undefined && {

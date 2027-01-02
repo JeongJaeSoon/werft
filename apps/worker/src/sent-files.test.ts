@@ -28,6 +28,8 @@ function stage(options: {
   objects?: Record<string, string>;
   fails?: (call: number) => Error | undefined;
   noRoute?: boolean;
+  /** The server says it takes why a file was not checked. */
+  takesWhy?: boolean;
   checkMs?: number;
   /** The one whose bytes are not those the server names. */
   changed?: string;
@@ -69,6 +71,7 @@ function stage(options: {
             if (options.unsaved !== undefined && request.found === undefined) {
               return {
                 files: [],
+                ...(options.takesWhy && { takes_why: true as const }),
                 unsaved: [...Object.keys(options.unsaved), "gone"].map(
                   (name) => ({
                     id: `id-${name}`,
@@ -79,6 +82,7 @@ function stage(options: {
               };
             }
             return {
+              ...(options.takesWhy && { takes_why: true as const }),
               files:
                 request.found === undefined
                   ? [...Object.keys(objects), "gone"].map((key) => ({
@@ -184,6 +188,18 @@ describe("the check of the files a turn's agent picked", () => {
       },
     ]);
     expect(JSON.stringify([asked, warned])).not.toContain(VALUE);
+  });
+
+  test("why one was not checked goes to a server that takes it, of files stored now too", async () => {
+    const files = { "a.csv": "a", "b.pdf": "%PDF-1.7 /Encrypt 5 0 R" };
+    for (const options of [{ objects: files }, { unsaved: files }]) {
+      const { asked, run } = stage({ ...options, takesWhy: true });
+      await run();
+      expect(asked.at(-1)?.found?.slice(0, 2)).toEqual([
+        { id: "id-a.csv", found: "clear" },
+        { id: "id-b.pdf", found: "unchecked", why: "locked" },
+      ]);
+    }
   });
 
   test("bytes other than the ones that would go out are unchecked", async () => {
@@ -358,7 +374,7 @@ describe("the look at files as the agent picks them", () => {
     const told = (await look([...Object.keys(texts), "out/gone.txt"])) ?? "";
     expect(told.split("\n").filter((line) => line.startsWith("- "))).toEqual([
       expect.stringMatching(/^- "out\/keys\.csv": its name or contents/),
-      expect.stringMatching(/^- "out\/locked\.pdf": it is locked/),
+      expect.stringMatching(/^- "out\/locked\.pdf": it is broken or of a form/),
       expect.stringMatching(/^- "out\/big\.zip": it is past the size/),
       expect.stringMatching(/^- "out\/gone\.txt": there is no such file/),
     ]);

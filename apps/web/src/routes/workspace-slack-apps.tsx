@@ -4,6 +4,9 @@ import { unwrap } from "@werft-ai/client";
 import type { ListWorkspaceSlackAppsResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   Button,
   buttonVariants,
   Code,
@@ -34,7 +37,11 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, ResultLine } from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { appDeletedKey, slackFailure } from "./agent-detail/slack/shared.ts";
+import {
+  appDeletedKey,
+  slackFailure,
+  teamsOf,
+} from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./section-target.ts";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
@@ -92,6 +99,7 @@ export function SlackApps() {
           {left.length > 0 ? (
             <LeftInSlack items={left} onOutcome={setOutcome} />
           ) : null}
+          <MadeElsewhere items={items} />
           {items.length > 0 ? (
             <AppTable items={items} onOutcome={setOutcome} />
           ) : null}
@@ -105,6 +113,32 @@ const nameOfApp = (item: MadeApp, t: Translate) =>
   item.slack_app.kind === "link"
     ? t("slackSystem.title")
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
+
+/** The apps the token cannot manage, one alert per Slack workspace they are in. */
+function MadeElsewhere({ items }: { readonly items: readonly MadeApp[] }) {
+  const { t } = useI18n();
+  const names = new Map<string, string[]>();
+  let to = "";
+  for (const item of items) {
+    const change = item.slack_app.token_team_changed;
+    if (!change) continue;
+    to = change.token_team_id;
+    const from = change.made_in_team_id;
+    names.set(from, [...(names.get(from) ?? []), nameOfApp(item, t)]);
+  }
+  return [...names].map(([from, apps]) => (
+    <Alert key={from} variant="amber">
+      <AlertTitle>{t("slack.teamChanged.title")}</AlertTitle>
+      <AlertDescription className="wrap-anywhere">
+        {t("workspace.slackAppsTeamChanged", {
+          from,
+          to,
+          apps: apps.join(", "),
+        })}
+      </AlertDescription>
+    </Alert>
+  ));
+}
 
 /** Apps deleted here that wait for an owner to take them out of Slack. */
 function LeftInSlack({
@@ -237,6 +271,14 @@ function DeleteApp({
         busy={remove.isPending}
         onConfirm={() => remove.mutate()}
       >
+        {item.slack_app.token_team_changed ? (
+          <Text>
+            {t(
+              "slack.teamChanged.delete",
+              teamsOf(item.slack_app.token_team_changed),
+            )}
+          </Text>
+        ) : null}
         {remove.error ? (
           <FieldError>{slackFailure(remove.error, t)}</FieldError>
         ) : null}

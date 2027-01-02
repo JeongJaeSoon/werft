@@ -16,7 +16,7 @@ const { useCan } = await import("./auth/guard.tsx");
 const { ReasonButton } = await import("./auth/reason-button.tsx");
 const { I18nProvider, useI18n } = await import("./i18n/i18n.tsx");
 const { createServices } = await import("./services.tsx");
-const { WerftProvider } = await import("@werft-ai/react");
+const { VALUES, WerftProvider } = await import("@werft-ai/react");
 
 type Routes = Parameters<typeof fakeApi>[0];
 
@@ -417,10 +417,6 @@ describe("bootstrap", () => {
     await user.type(screen.getByLabelText("이름"), "Owner");
     await user.type(screen.getByLabelText("비밀번호"), "correct horse battery");
     await user.type(screen.getByLabelText("워크스페이스 이름"), "Acme");
-    await user.type(
-      screen.getByLabelText("워크스페이스 식별자 (slug)"),
-      "acme",
-    );
     await user.click(screen.getByRole("button", { name: "오너 만들기" }));
   }
 
@@ -462,7 +458,7 @@ describe("bootstrap", () => {
     expect(callsTo(api.calls, "/v1/auth/setup-link/check")[0]?.body).toEqual({
       setup_token: SETUP_TOKEN,
     });
-    expect(document.querySelectorAll("input")).toHaveLength(5);
+    expect(document.querySelectorAll("input")).toHaveLength(4);
     expect(screen.queryByText("로그인하기")).toBeNull();
   });
 
@@ -488,7 +484,7 @@ describe("bootstrap", () => {
     ).toEqual([
       limits.EMAIL_MAX,
       limits.DISPLAY_NAME_MAX,
-      limits.WORKSPACE_NAME_MAX,
+      VALUES.workspace_name.max,
     ]);
   });
 
@@ -507,7 +503,6 @@ describe("bootstrap", () => {
     expect(callsTo(api.calls, "/v1/auth/bootstrap")[0]?.body).toMatchObject({
       setup_token: SETUP_TOKEN,
       email: "owner@example.com",
-      workspace_slug: "acme",
     });
     expect((screen.getByLabelText("이메일") as HTMLInputElement).value).toBe(
       "owner@example.com",

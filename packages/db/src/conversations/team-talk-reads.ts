@@ -261,7 +261,7 @@ export function createPostgresTeamTalkReadStore(
               page.us::text AS us, sessions.id AS session_id,
               sessions.status, sessions.created_at, sessions.updated_at,
               asker.id AS asked_by,
-              ${shownName({ displayName: sql`asker.display_name`, email: sql`asker.email` })} AS asked_by_name,
+              ${shownName({ displayName: sql`asker.display_name`, email: sql`asker.email`, formerEmail: sql`asker.former_email` })} AS asked_by_name,
               ${servedTitle("sessions", { db, viewer: input.viewer })} AS title,
               ${workStands(db)}
             ${fromSessions("sessions")} JOIN page ON page.id = sessions.id

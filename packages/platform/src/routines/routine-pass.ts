@@ -469,7 +469,8 @@ export type RoutinePassDeps = {
   ): Promise<void>;
   /**
    * One line where the routine's runs go, of a run the agent's budget did not
-   * take: once until a run finds room in the budget again.
+   * take: for routines that run again, one for all of them there until one
+   * finds room in the budget. Nothing when a session's own limit ended it.
    */
   budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
@@ -605,13 +606,11 @@ export async function runRoutinePass(
     );
     await deps.pausedMissed(routine, run, cause);
   };
-  // A task's turn the budget stopped is told of in that turn's thread.
   const tellBudgetShort = async (
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ) => {
     if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
-    if (run.sessionId !== null && routine.kind === "task") return;
     try {
       await deps.budgetShort(routine, run);
     } catch (error) {
@@ -661,8 +660,9 @@ export async function runRoutinePass(
   const skip = async (
     run: RoutineRunRecord,
     reason: Parameters<RoutineStore["skipRun"]>[1],
+    underWay?: Parameters<RoutineStore["skipRun"]>[2],
   ) => {
-    await deps.store.skipRun(run.id, reason);
+    await deps.store.skipRun(run.id, reason, underWay);
     result.skipped += 1;
     deps.logger.info("Routine run skipped", {
       routine_id: run.routineId,
@@ -735,11 +735,18 @@ export async function runRoutinePass(
           ? "place_unreachable"
           : (read.block ?? look?.block ?? updates?.block ?? null);
       const claim = await deps.store.claim(
-        (claimed) => ({
-          ...routineRunDecision(claimed, block),
-          maker,
-          marks: look?.marks,
-        }),
+        (claimed) => {
+          const decision = routineRunDecision(claimed, block);
+          return {
+            ...decision,
+            maker,
+            marks: look?.marks,
+            underWay:
+              decision.skipped?.reason === "unchanged" && updates?.block
+                ? updates.underWay
+                : undefined,
+          };
+        },
         { routineId: routine.id },
       );
       if (claim?.run == null) continue;
@@ -957,7 +964,7 @@ export async function runRoutinePass(
     // Updated, or taken up by someone, since the run opened.
     if (updates.block !== null) {
       await leaveLine();
-      return skip(run, updates.block);
+      return skip(run, updates.block, updates.underWay);
     }
     const message = async () => {
       const input = routineRunInput(

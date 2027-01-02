@@ -25,7 +25,10 @@ const sources = await Promise.all(
     .flat()
     .map((path) => relative(root, path).split(sep).join("/"))
     .filter((path) => /^\w+\/(?:[\w-]+\/)+?src\//.test(path))
-    .filter((path) => !/\/(?:testing|testkit|node_modules|dist)\//.test(path))
+    .filter(
+      (path) =>
+        !/\/(?:testing|test-support|testkit|node_modules|dist)\//.test(path),
+    )
     .map(async (path) => ({
       path,
       text: await readFile(join(root, path), "utf8"),

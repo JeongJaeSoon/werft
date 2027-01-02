@@ -175,6 +175,7 @@ export function createPostgresScheduledWork(db: Database) {
       const rows = rowsOf<{
         id: string;
         note: string | null;
+        armed_turn_id: string;
         due_at: Date | string;
         asked_by_kind: FollowUpAskedBy["kind"];
         asked_by_id: string;
@@ -184,6 +185,7 @@ export function createPostgresScheduledWork(db: Database) {
       }>(
         await db.execute(sql`
           SELECT f.id, ${leftForLaterTurns(sql`f.note`)} AS note, f.due_at,
+            f.armed_turn_id,
             f.asked_by_kind, f.asked_by_id,
             tp.slack_channel_id AS channel_id,
             ${channelKindOf(sql`c`)} AS channel_kind, u.display_name AS made_by
@@ -202,6 +204,7 @@ export function createPostgresScheduledWork(db: Database) {
         kind: "follow_up",
         id: row.id,
         note: row.note,
+        armedTurnId: row.armed_turn_id,
         dueAt: new Date(row.due_at),
         askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
         channelId: row.channel_id,

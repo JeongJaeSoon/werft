@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createLogger,
   MemoryLogSink,
@@ -29,26 +29,18 @@ describe("startTelemetryIngest", () => {
 
   function start(options: { conversationRuntime: boolean }) {
     const sink = new MemoryLogSink();
-    const listener = startTelemetryIngest(
-      parseTracingSettings({}),
-      {
-        ingestSizes: async () => {
-          throw new Error("settings read in a test that sends no spans");
-        },
-      },
-      {
-        db,
-        pipeline: createMonitoringPipeline({
-          local: createLogger({ sinks: [] }),
-          resource: {},
-          sharedResource: {},
-        }),
-        logger: createLogger({ sinks: [sink] }),
-        guard: ambiguousPathGuard({ info: () => {} }),
-        conversationRuntime: options.conversationRuntime,
-        port: 0,
-      },
-    );
+    const listener = startTelemetryIngest(parseTracingSettings({}), {
+      db,
+      pipeline: createMonitoringPipeline({
+        local: createLogger({ sinks: [] }),
+        resource: {},
+        sharedResource: {},
+      }),
+      logger: createLogger({ sinks: [sink] }),
+      guard: ambiguousPathGuard({ info: () => {} }),
+      conversationRuntime: options.conversationRuntime,
+      port: 0,
+    });
     return { listener, records: sink.records };
   }
 

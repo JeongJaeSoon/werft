@@ -65,6 +65,7 @@
 | `packages/adapters/chat/slack/src/slack-card-settle.ts` | 끝난 카드와 안내를 다시 그리거나 없앰 | 그리기 직전에 위의 판정. 아니면 다음 차례에 다시 묻는다 |
 | `packages/adapters/chat/slack/src/slack-post-removals.ts` | 비운 세션의 안내를 지우거나, 어떻게 됐는지만 남게 고침 | 이미 올린 글만 다룬다. 넣는 말은 정해 둔 한 줄이고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-interactions.ts` | 누른 카드와 창 | 코드 채널에 관한 카드는 여기서 다시 그리지 않고 `slack-card-settle.ts`에 맡긴다. 창은 누른 사람에게만 보인다 |
+| `packages/adapters/chat/slack/src/slack-view-note.ts` | 아래 파일들이 채우는 창의 메모에 서명해 창의 `external_id`에 둠 | 내용은 창을 채우는 파일이 판정한 그대로이다 |
 | `packages/adapters/chat/slack/src/slack-session-status.ts` | 스레드의 상태 값 | 값만 나가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-session-handler.ts` | 방금 받은 글의 상태 값 | 값만 나가고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-sender-name.ts` | 한 사람에게만 보이는 글을 보내는 함수 | 쓰거나 누른 사람에게만 보인다 |
@@ -76,7 +77,7 @@
 | `packages/adapters/chat/slack/src/slack-handoff-line.ts` | 맡긴 일의 줄에서 연 창 | 누른 사람에게만 보인다. 위의 판정을 받는 줄은 그 일의 세션을 볼 수 있는 사람에게만 내용을 보인다 |
 | `packages/adapters/chat/slack/src/slack-emoji-ask.ts` | 이모지로 시킨 일의 거절 | 그 사람에게만 보이고 내용이 없다 |
 | `packages/adapters/chat/slack/src/slack-member-notice.ts` | 자기 계정에 대한 안내 | 그 사람의 DM에 가고 내용이 없다 |
-| `apps/control-host/src/slack/main.ts` | 쓴 사람에게 하는 안내 | 그 사람에게만 보인다 |
+| `apps/control-host/src/slack/conversation-tasks.ts` | 쓴 사람에게 하는 안내 | 그 사람에게만 보인다 |
 | `apps/control-host/src/wiring/slack-account-asks.ts` | 자기 계정으로 일을 시작하지 못했다는 안내 | 부탁한 사람에게만 보이고 내용이 없다 |
 | `apps/control-host/src/wiring/slack-proposal-start.ts` | 시작한 제안 카드 | 세션이 생기기 전의 글이다 |
 <!-- direct:end -->

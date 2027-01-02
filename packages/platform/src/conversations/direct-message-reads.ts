@@ -28,12 +28,12 @@ import {
   type AuthorizationPolicy,
   type Caller,
   type ChannelNameGate,
-  channelNamesFor,
   conversationViewerFor,
   NOT_FOUND,
   requireAllowed,
   requirePermitted,
   SessionServiceError,
+  toldChannelsFor,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import {
@@ -486,7 +486,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
   };
 }
 
-/** The channels each answer was made from, named as the caller may see them now. */
+/** The channels each answer was made from, told as the caller may see them now. */
 export async function withReadChannelNames<
   Message extends DmMessage,
   Read extends { messages: Message[] },
@@ -496,7 +496,7 @@ export async function withReadChannelNames<
   agentId: string,
   read: Read,
 ): Promise<Read> {
-  const toldName = await channelNamesFor(
+  const told = await toldChannelsFor(
     gate,
     caller,
     agentId,
@@ -518,12 +518,9 @@ export async function withReadChannelNames<
                 ...turn.channels_read,
                 history: turn.channels_read.history.map((channel) => ({
                   ...channel,
-                  ...toldName(channel),
+                  ...told(channel),
                 })),
-                search: turn.channels_read.search.map((channel) => ({
-                  ...channel,
-                  ...toldName(channel),
-                })),
+                search: turn.channels_read.search.map(told),
               },
             }
           : turn,

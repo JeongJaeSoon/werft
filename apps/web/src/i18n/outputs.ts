@@ -31,6 +31,10 @@ export const outputsKo = {
     "원래 세션이 비워져 가져온 파일을 열 수 없음",
   "session.outputs.withheld.source_emptied.files":
     "어디에서 왔는지 확인할 수 없는 파일은 이름을 표시하지 않고, 아무도 내려받을 수 없습니다. 파일은 서버에 남아 있습니다.",
+  "session.outputs.withheld.earlier_thread":
+    "이어받은 이전 대화가 숨겨지거나 삭제됨",
+  "session.outputs.withheld.earlier_thread.files":
+    "이전 대화에서 받은 파일과, 내용이 그대로인 파일은 이름을 표시하지 않고 내려받을 수 없습니다.",
   "session.outputs.withheld.name": "이름을 표시하지 않는 파일",
   "session.achievements.title": "성과",
   "session.achievements.description":
@@ -161,6 +165,10 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "元のセッションが空になり、引き継いだファイルを開けません",
   "session.outputs.withheld.source_emptied.files":
     "どこから来たのか確認できないファイルは名前を表示せず、誰もダウンロードできません。ファイルはサーバーに残っています。",
+  "session.outputs.withheld.earlier_thread":
+    "引き継いだ以前の会話が非表示または削除済み",
+  "session.outputs.withheld.earlier_thread.files":
+    "以前の会話から受け取ったファイルと、内容がそのままのファイルは、名前を表示せず、ダウンロードできません。",
   "session.outputs.withheld.name": "名前を表示しないファイル",
   "session.achievements.title": "成果",
   "session.achievements.description":
@@ -295,6 +303,10 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The original session was emptied, so the files it brought cannot be opened",
   "session.outputs.withheld.source_emptied.files":
     "Files whose origin can no longer be confirmed are not named, and no one can download them. They are still on the server.",
+  "session.outputs.withheld.earlier_thread":
+    "An earlier conversation this goes on from is hidden or deleted",
+  "session.outputs.withheld.earlier_thread.files":
+    "Files from that conversation, and files still the same as one of them, show no name and cannot be downloaded.",
   "session.outputs.withheld.name": "File whose name is not shown",
   "session.achievements.title": "Achievements",
   "session.achievements.description":

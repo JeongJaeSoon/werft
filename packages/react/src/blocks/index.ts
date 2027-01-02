@@ -1,5 +1,4 @@
-export { endingNoticeText } from "@werft-ai/contracts";
-export { ApprovalInbox, type ApprovalInboxProps } from "./approval-inbox.tsx";
+export { drawEndedSession } from "@werft-ai/contracts/ended-session-notice";
 export {
   InboxContext,
   type InboxContextProps,

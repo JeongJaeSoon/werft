@@ -77,14 +77,12 @@ test("a refused save leaves the switch as it was and says why", async () => {
   expect(document.body.textContent).not.toContain("internal message");
 });
 
-test("someone who does not manage the agent reads the setting without a switch", async () => {
+test("someone who does not manage the agent reads the setting on a locked switch, and why", async () => {
   renderAt(PAGE, routes(true, { member: true }).api);
-  await screen.findByText(LABEL);
-  expect(screen.queryByRole("switch", { name: LABEL })).toBeNull();
-});
-
-test("a server without the setting shows nothing of it", async () => {
-  renderAt(PAGE, routes(undefined).api);
-  await screen.findByRole("heading", { level: 2, name: "서버" });
-  expect(screen.queryByText(LABEL)).toBeNull();
+  const toggle = await screen.findByRole("switch", { name: LABEL });
+  expect(toggle.hasAttribute("disabled")).toBe(true);
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(toggle.closest("li")?.textContent).toContain(
+    "에이전트 관리자와 오너만 할 수 있습니다",
+  );
 });

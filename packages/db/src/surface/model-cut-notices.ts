@@ -12,6 +12,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  backgroundLostNoticeText,
   type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
@@ -55,6 +56,8 @@ import {
   unsavedDrainNoticeText,
   unsavedWorkDedupeKey,
   unsavedWorkNoticeText,
+  workerOutdatedDedupeKey,
+  workerOutdatedNoticeText,
   workspaceReplacedDedupeKey,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -68,6 +71,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
 import {
+  type BackgroundLost,
   type ModelCut,
   recordEvent,
   type SessionThreadNotices,
@@ -78,10 +82,14 @@ import {
   enqueueNoApproverNotice,
   sessionNoticeThread,
 } from "./action-notices.ts";
-import { progressSaysLeftOnStopped } from "./held-posts.ts";
+import {
+  heldWordsSayStopped,
+  progressSaysLeftOnStopped,
+} from "./held-posts.ts";
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { enqueueSignalDms } from "./session-signals-notices.ts";
+import { slackUserOf } from "./wait-notices.ts";
 import { saveBlockTold } from "./withheld-files.ts";
 
 /**
@@ -336,6 +344,25 @@ export async function enqueueSeatStopNotices(
   return enqueueThreadNotice(tx, input.sessionId, {
     tells: "session.seat_stopped",
     text: seatStopNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
+  });
+}
+
+async function enqueueBackgroundLostNotice(
+  tx: Database,
+  input: BackgroundLost & { sessionId: string },
+): Promise<number> {
+  if (
+    (await progressSaysLeftOnStopped(tx, input.sessionId)) ||
+    (await heldWordsSayStopped(tx, input))
+  ) {
+    return 0;
+  }
+  return enqueueThreadNotice(tx, input.sessionId, {
+    tells: "session.seat_stopped",
+    calls: input.actorId,
+    text: backgroundLostNoticeText,
     dedupeKey: (workspaceId, linkId) =>
       seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
   });
@@ -636,6 +663,14 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
       dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
     });
   },
+  enqueueWorkerOutdatedNotices(tx, { sessionId, since }) {
+    return enqueueThreadNotice(tx, sessionId, {
+      tells: "session.worker_outdated",
+      text: workerOutdatedNoticeText,
+      dedupeKey: (workspaceId, linkId) =>
+        workerOutdatedDedupeKey(workspaceId, sessionId, since, linkId),
+    });
+  },
   enqueueNoApproverNotice,
   enqueueRequestsCancelledNotice,
   enqueueCallerLimitedNotice,
@@ -650,6 +685,7 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
   enqueueSeatStopNotices,
+  enqueueBackgroundLostNotice,
   enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
@@ -693,6 +729,8 @@ export async function enqueueThreadNotice(
     /** A muted thread takes it too (mutedWorkTakes). */
     throughMute?: true;
     tells: SlackNoticeName;
+    /** The person it opens by naming, where they have a Slack account. */
+    calls?: string | null;
     text: (locale: UserLocale | null, agent: string) => string;
     /** The addresses `text` links (`SurfaceOutboxBody.own_links`). */
     links?: readonly string[];
@@ -715,6 +753,18 @@ export async function enqueueThreadNotice(
     .where(eq(agents.id, link.agentId))
     .limit(1);
   if (!agent) return 0;
+  const called =
+    notice.calls == null
+      ? null
+      : await slackUserOf(
+          tx,
+          {
+            workspaceId: link.workspaceId,
+            askedBy: { kind: "user", id: notice.calls },
+          },
+          link.installationId,
+        );
+  const text = notice.text(link.locale, agent.name);
   const [row] = await tx
     .insert(slackOutbox)
     .values({
@@ -727,7 +777,8 @@ export async function enqueueThreadNotice(
         kind: "model_notice",
         body: {
           tells: notice.tells,
-          text: notice.text(link.locale, agent.name),
+          text: called === null ? text : `<@${called}> ${text}`,
+          ...(called === null ? {} : { mention_user_ids: [called] }),
           ...(notice.links?.length ? { own_links: notice.links } : {}),
           ...(link.locale === null ? {} : { locale: link.locale }),
         },

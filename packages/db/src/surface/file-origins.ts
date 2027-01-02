@@ -8,6 +8,7 @@ import { readEach, readOfSession, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   directKeysOf,
+  fromHiddenThread,
   fromSessions,
   fromTurns,
   goesOnFrom,
@@ -97,8 +98,16 @@ export type SessionRequests = {
    * (`session_file_origins`).
    */
   origins: readonly Origin[];
-  /** What was in the files sent from the console, by the turn they went to. */
-  uploads: readonly { turn: number; sha256: string }[];
+  /**
+   * What was in the files sent from the console, by the turn they went to, and
+   * in those of earlier threads, `hidden` while one of these is.
+   */
+  uploads: readonly {
+    id: string;
+    turn: number;
+    sha256: string;
+    hidden: boolean;
+  }[];
   handed: {
     by: SessionRequests | null;
     turn: number;
@@ -314,7 +323,9 @@ const originsOf = readOfSession<Origin>(
 // An empty file is like any other empty one: it tells nothing of either.
 const uploadsOf = readOfSession<SessionRequests["uploads"][number]>(
   (id) => sql`
-      SELECT m.turn_sequence AS turn, m.sha256 FROM message_files m
+      SELECT m.id, m.turn_sequence AS turn, m.sha256,
+        ${fromHiddenThread(sql`m`)} AS hidden
+      FROM message_files m
       WHERE m.session_id = ${id} AND m.bytes > 0`,
 );
 
@@ -391,7 +402,7 @@ export async function requestsOf(
 }
 
 /** Every message the session, or one it goes on from, was asked by. */
-function placesIn(session: SessionRequests | null): Place[] {
+export function placesIn(session: SessionRequests | null): Place[] {
   if (session === null) return [];
   const { turns, origins, handed, copied } = session;
   return [
@@ -663,12 +674,26 @@ type Unnamed = {
   within: readonly ReadonlySet<string>[];
 };
 
+/** What is at a path from a revision on, and the first turn that may be it. */
+type Hold = {
+  why: FilesWithheld;
+  since: number;
+  revision: number;
+  /**
+   * Where the session wrote its own over an earlier thread's file: the last
+   * turn and the revision of that. What a deleted request made has none.
+   */
+  until?: { turn: number; revision: number };
+};
+
 /** The out/ files a deleted request made, as `heldOutputs` finds them. */
 export type HeldOutputs = {
   /** Why every file is. */
   everything: FilesWithheld | null;
-  /** The paths, with the first turn that may have written what is there. */
-  paths: ReadonlyMap<string, { why: FilesWithheld; since: number }>;
+  /** What of them was at each path, in order. */
+  paths: ReadonlyMap<string, readonly Hold[]>;
+  /** What was in the files of earlier threads that go. */
+  copies: ReadonlySet<string>;
   /** What was in them, which stays theirs under any other name. */
   contents: ReadonlyMap<string, FilesWithheld>;
   /** The revisions that wrote them. */
@@ -684,6 +709,7 @@ export type HeldOutputs = {
 const NO_OUTPUTS: HeldOutputs = {
   everything: null,
   paths: new Map(),
+  copies: new Set(),
   contents: new Map(),
   written: [],
   unnamed: [],
@@ -694,13 +720,26 @@ const everything = (why: FilesWithheld): HeldOutputs => ({
   everything: why,
 });
 
+/** What of them is at the path as its session left it. */
+const holdNow = (
+  paths: HeldOutputs["paths"],
+  path: string,
+): Hold | undefined => {
+  const last = paths.get(path)?.at(-1);
+  return last?.until === undefined ? last : undefined;
+};
+
+/** Whether any is at a path still. */
+const holdsPaths = ({ paths }: HeldOutputs) =>
+  [...paths.keys()].some((path) => holdNow(paths, path) !== undefined);
+
 /** Why the output of a revision is one of them; null when it is not. */
 const heldWhy = (
   held: HeldOutputs,
   { path, sha256 }: ChangedOutput,
 ): FilesWithheld | null =>
   held.everything ??
-  held.paths.get(path)?.why ??
+  holdNow(held.paths, path)?.why ??
   (sha256 === null ? undefined : held.contents.get(sha256)) ??
   (held.unnamed.some(({ within }) => within.every((took) => took.has(path)))
     ? "later_request"
@@ -715,12 +754,18 @@ const takenBy = (session: SessionRequests, revisions: Revisions) =>
 
 /** The same reason, as a copy of the session has it. */
 const asCopied = (why: FilesWithheld): FilesWithheld =>
-  why === "source_emptied" ? why : "copied_request";
+  ofNoRequest(why) ? why : "copied_request";
+
+/** Of no request that was deleted: the same wherever it is copied to. */
+const ofNoRequest = (why: FilesWithheld) =>
+  why === "source_emptied" || why === "earlier_thread";
 
 /** Of the files attached to messages: what was in those that go, and stay. */
 type Attached = {
   /** With the first turn that had it. */
   gone: ReadonlyMap<string, number>;
+  /** Those of them from an earlier thread that is hidden or deleted. */
+  earlier: ReadonlySet<string>;
   stands: ReadonlySet<string>;
   /** The first turn that had one that goes, of content nobody knows. */
   unread: number | null;
@@ -736,6 +781,7 @@ function attachedOf(
     ? attachedOf(session.copied.from, deleted, told || knownHere(session))
     : null;
   const gone = new Map([...(from?.gone.keys() ?? [])].map((sha) => [sha, 0]));
+  const earlier = new Set(from?.earlier);
   const stands = new Set(from?.stands);
   const goes = (sha256: string, since: number) =>
     gone.set(sha256, Math.min(since, gone.get(sha256) ?? since));
@@ -750,8 +796,11 @@ function attachedOf(
   );
   let unread = from?.unread == null ? null : 0;
   for (const { scope, place, fileId, sha256 } of session.origins) {
-    if (sha256 === null || place === null) continue;
-    if (deleted(place)) {
+    if (sha256 === null) continue;
+    if (place === null) {
+      earlier.add(sha256);
+      goes(sha256, 0);
+    } else if (deleted(place)) {
       const since =
         session.turns.find(({ places }) => places.includes(place))?.sequence ??
         0;
@@ -760,12 +809,62 @@ function attachedOf(
     } else if (scope === "given") stands.add(sha256);
   }
   const { all, messages } = judgeTurns(session, deleted, told);
-  for (const { turn, sha256 } of session.uploads) {
-    if (all === "session_request" || messages.has(turn)) goes(sha256, turn);
+  for (const { turn, sha256, hidden } of session.uploads) {
+    if (hidden) earlier.add(sha256);
+    if (hidden || all === "session_request" || messages.has(turn))
+      goes(sha256, turn);
     else stands.add(sha256);
   }
-  return { gone, stands, unread };
+  return { gone, earlier, stands, unread };
 }
+
+/**
+ * What was in the files of earlier threads deleted since, which a copy in the
+ * workspace goes by: of the session, of those it was copied from and of those
+ * that gave it work. Not what a message of theirs still there brought as well,
+ * nor one of a thread only hidden.
+ */
+export async function contentsGone(
+  db: Database,
+  sessionId: string,
+): Promise<string[]> {
+  const found = await requestsOf(db, sessionId);
+  if (found === null) return [];
+  const session = withNoneHidden(found);
+  const gone = new Set<string>();
+  const seen: SessionRequests[] = [];
+  const collect = (one: SessionRequests | null | undefined) => {
+    if (!one) return;
+    seen.push(one);
+    for (const { scope, place, sha256 } of one.origins) {
+      if (scope === "sent" && place === null && sha256 !== null) {
+        gone.add(sha256);
+      }
+    }
+    collect(one.copied?.from);
+    collect(one.handed?.by);
+  };
+  collect(session);
+  if (gone.size === 0) return [];
+  const deleted = await deletedIn(db, session);
+  for (const one of seen) {
+    for (const sha256 of attachedOf(one, deleted).stands) gone.delete(sha256);
+    // Kept of the messages of a session whose own rows are gone.
+    for (const { place, sha256 } of one.origins) {
+      if (place !== null && sha256 !== null && !deleted(place)) {
+        gone.delete(sha256);
+      }
+    }
+  }
+  return [...gone].sort();
+}
+
+/** What a copy was given, before any revision of its own. */
+const takenHold = (why: FilesWithheld): Hold => ({
+  why,
+  since: 0,
+  revision: 0,
+});
 
 /** What a copy was given of files a deleted request made. */
 function takenOf(
@@ -799,14 +898,22 @@ function takenOf(
     since: 0,
   }));
   if (taken === null) {
-    // Nothing says what it took.
+    // Nothing says what it took, nor, of a source that is emptied, what was
+    // there of an earlier thread's file.
+    const mayHoldCopies =
+      from.copies.size > 0 &&
+      (revisions.get(session.id) ?? []).length > 0 &&
+      (revisions.get(copied.from?.id ?? "") ?? []).length === 0;
     const all = from.everything === null ? null : asCopied(from.everything);
     if (all === "copied_request" || origins.length > 0) {
       return everything("copied_request");
     }
-    const paths = [...from.paths].map(
-      ([path, { why }]) => [path, { why: asCopied(why), since: 0 }] as const,
-    );
+    const paths = [...from.paths.keys()].flatMap((path) => {
+      const hold = holdNow(from.paths, path);
+      return hold === undefined
+        ? []
+        : [[path, [takenHold(asCopied(hold.why))]] as const];
+    });
     return {
       ...from,
       everything: null,
@@ -818,7 +925,7 @@ function takenOf(
         since: 0,
       })),
       brought:
-        all !== null || unknown.length > 0
+        all !== null || unknown.length > 0 || mayHoldCopies
           ? { ago: 0, since: new Set() }
           : from.brought && { ...from.brought, ago: from.brought.ago + 1 },
     };
@@ -831,9 +938,11 @@ function takenOf(
       ? "copied_request"
       : before !== null
         ? asCopied(before)
-        : covers(unknown, index)
-          ? "source_emptied"
-          : null;
+        : output.sha256 !== null && from.copies.has(output.sha256)
+          ? "earlier_thread"
+          : covers(unknown, index)
+            ? "source_emptied"
+            : null;
     if (why !== null) gone.set(output, why);
   });
   const stands = new Set(
@@ -842,13 +951,14 @@ function takenOf(
   return {
     everything: null,
     paths: new Map(
-      [...gone].map(([{ path }, why]) => [path, { why, since: 0 }]),
+      [...gone].map(([{ path }, why]) => [path, [takenHold(why)]]),
     ),
+    copies: from.copies,
     contents: new Map(
       [...gone].flatMap(([{ sha256 }, why]) =>
         sha256 === null || stands.has(sha256)
           ? []
-          : [[sha256, why === "source_emptied" ? why : "later_request"]],
+          : [[sha256, ofNoRequest(why) ? why : "later_request"]],
       ),
     ),
     written,
@@ -867,7 +977,9 @@ function takenOf(
  * have them up to `through`: what one of theirs wrote, wherever a later one
  * moved it, and what is at a path once it held that. What another request
  * had written before stays that one's. Since a turn had a file of theirs that
- * could not be read, all else written may be a copy of it, and goes too.
+ * could not be read, all else written may be a copy of it, and goes too. Of an
+ * earlier thread's file, only that content goes: what the session wrote over
+ * it is its own.
  */
 export function heldOutputs(
   session: SessionRequests,
@@ -901,7 +1013,10 @@ export function heldOutputs(
     const maybeCopies = attached.unread !== null && attached.unread <= to;
     if (theirs) written.push({ ago: 0, revision, since: from });
     if (outputs === null) {
-      if (theirs || maybeCopies || paths.size > 0 || unnamed.length > 0) {
+      const more = [...paths.values()]
+        .flat()
+        .some(({ why }) => why !== "earlier_thread");
+      if (theirs || maybeCopies || more || unnamed.length > 0) {
         unnamed.push({
           ago: 0,
           revision: theirs || maybeCopies ? revision : null,
@@ -913,20 +1028,41 @@ export function heldOutputs(
     }
     for (const [sha256, turn] of attached.gone) {
       if (turn <= to && !others.has(sha256) && !contents.has(sha256)) {
-        contents.set(sha256, "later_request");
+        contents.set(
+          sha256,
+          attached.earlier.has(sha256) ? "earlier_thread" : "later_request",
+        );
       }
     }
     for (const { path, sha256 } of outputs) {
       since.add(path);
       const moved = sha256 === null ? undefined : contents.get(sha256);
       const maybeCopy = maybeCopies && (sha256 === null || !others.has(sha256));
-      if (!theirs && !maybeCopy && moved === undefined && !paths.has(path)) {
+      const holds = paths.get(path) ?? [];
+      const now = holdNow(paths, path);
+      const copy = now?.why === "earlier_thread" ? now : undefined;
+      const ended = () => [
+        ...holds.filter((hold) => hold !== copy),
+        ...(copy ? [{ ...copy, until: { turn: to, revision } }] : []),
+      ];
+      if (
+        !theirs &&
+        !maybeCopy &&
+        moved === undefined &&
+        (now === undefined || (copy !== undefined && sha256 !== null))
+      ) {
         if (sha256 !== null) others.add(sha256);
+        if (copy !== undefined) paths.set(path, ended());
         continue;
       }
-      const emptied = (moved ?? paths.get(path)?.why) === "source_emptied";
-      const why = !theirs && emptied ? "source_emptied" : "later_request";
-      if (!paths.has(path)) paths.set(path, { why, since: from });
+      const was = moved ?? (maybeCopy ? undefined : now?.why);
+      const why =
+        !theirs && was !== undefined && ofNoRequest(was)
+          ? was
+          : "later_request";
+      if (now === undefined || (copy !== undefined && why !== copy.why)) {
+        paths.set(path, [...ended(), { why, since: from, revision }]);
+      }
       if (sha256 !== null && !others.has(sha256) && moved === undefined) {
         contents.set(sha256, why);
       }
@@ -935,6 +1071,9 @@ export function heldOutputs(
   return {
     everything: null,
     paths,
+    copies: new Set(
+      [...attached.earlier].filter((sha256) => !attached.stands.has(sha256)),
+    ),
     contents,
     written,
     unnamed,
@@ -955,17 +1094,40 @@ function writtenAt(key: string): { ago: number; revision: number } | null {
   return Number.isInteger(revision) ? { ago, revision } : null;
 }
 
-/** Why the out/ file at the path is one of them; null when it is not. */
+/**
+ * Why the out/ file at the path is one of them; null when it is not. What is
+ * in it, where known, tells best whether it is an earlier thread's.
+ */
 export function outputWithheld(
   held: HeldOutputs,
   path: string,
-  { key, turn }: { key?: string; turn?: number } = {},
+  {
+    key,
+    turn,
+    sha256 = null,
+  }: { key?: string; turn?: number; sha256?: string | null } = {},
 ): FilesWithheld | null {
   if (held.everything !== null) return held.everything;
   const before = (since: number) => turn !== undefined && since > turn;
-  const there = held.paths.get(path);
-  if (there !== undefined && !before(there.since)) return there.why;
   const at = key === undefined ? null : writtenAt(key);
+  const wrote = at === null || at.ago > 0 ? 0 : at.revision;
+  const there = held.paths
+    .get(path)
+    ?.find(({ why, since, revision, until }) => {
+      if (why !== "earlier_thread") return !before(since);
+      if (sha256 !== null) return false;
+      if (at !== null) {
+        return (
+          revision <= wrote && (until === undefined || wrote < until.revision)
+        );
+      }
+      return (
+        !before(since) &&
+        (until === undefined || (turn !== undefined && turn < until.turn))
+      );
+    });
+  if (there !== undefined) return there.why;
+  if (sha256 !== null && held.copies.has(sha256)) return "earlier_thread";
   const why = (ago: number) => (ago > 0 ? "copied_request" : "later_request");
   const by = held.written.find(
     ({ ago, revision }) => at?.ago === ago && at.revision === revision,
@@ -1027,6 +1189,41 @@ async function writeOrigins(
           ORDER BY 1) END`);
 }
 
+/** Keeps what was in files of earlier threads, whose rows were deleted. */
+export const keepEarlierFiles = (
+  db: Database,
+  workspaceId: string,
+  files: readonly { sessionId: string; sha256: string }[],
+): Promise<void> =>
+  writeOrigins(
+    db,
+    workspaceId,
+    files.map(({ sessionId, sha256 }) => ({
+      session_id: sessionId,
+      place: null,
+      scope: "sent",
+      file_sha256: sha256,
+    })),
+  );
+
+/**
+ * The session as it is with no earlier thread hidden. One may be shown again,
+ * so nothing is kept of that it is: what was in such a thread's files stays
+ * where the session had them (`purgeMessageFiles`).
+ */
+const withNoneHidden = (session: SessionRequests): SessionRequests => ({
+  ...session,
+  uploads: session.uploads.map((one) => ({ ...one, hidden: false })),
+  handed: session.handed && {
+    ...session.handed,
+    by: session.handed.by && withNoneHidden(session.handed.by),
+  },
+  copied: session.copied && {
+    ...session.copied,
+    from: session.copied.from && withNoneHidden(session.copied.from),
+  },
+});
+
 /**
  * Keeps, for each session copied from this one or given work by it, what is
  * withheld there once a message this one was asked by is deleted, in Slack or
@@ -1055,8 +1252,10 @@ export async function keepFileOrigins(
           AND h.receiver_session_id IS NOT NULL) n`),
   );
   if (next.length === 0) return;
-  const session = await requestsOf(db, sessionId);
-  if (session === null || session.workspaceId === null) return;
+  const now = await requestsOf(db, sessionId);
+  if (now === null || now.workspaceId === null) return;
+  const { workspaceId } = now;
+  const session = withNoneHidden(now);
   const revisions = await revisionsOf(db, session);
   const places = [null, ...placesIn(session)];
   for (const { id, through, turn, told } of next) {
@@ -1090,7 +1289,8 @@ export async function keepFileOrigins(
         outputs === undefined
           ? !says(held.everything) &&
             (place !== null || held.brought === null) &&
-            held.paths.size + held.unnamed.length === 0
+            !holdsPaths(held) &&
+            held.unnamed.length === 0
           : outputs.length === 0;
       return none
         ? []
@@ -1103,7 +1303,7 @@ export async function keepFileOrigins(
             },
           ];
     });
-    await writeOrigins(db, session.workspaceId, [
+    await writeOrigins(db, workspaceId, [
       ...origins,
       ...(through === null ? [] : attachedTo(session, id, told)),
       { session_id: id, place: null, scope: "known" },

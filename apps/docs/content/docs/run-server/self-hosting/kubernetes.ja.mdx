@@ -50,7 +50,7 @@ chart は worker、egress proxy、応答サーバー、hook Job、CronJob、イ�
 
 api を mesh の中に置く場合は、次も確認します。
 
-- **mTLS STRICT**: egress proxy から api の `3100`、`3200`、`config.tracing.ingestPort`（既定 `4319`）への平文の接続が拒否されます。下の例のように、その三つのポートだけを PERMISSIVE にします。三つのポートは NetworkPolicy が egress proxy からだけ受け付けます。`networkPolicy.worker.allowDirectGateway` を有効にした環境では、`3200` に worker も届きます。
+- **mTLS STRICT**: egress proxy から api の `3100`、`3200`、`config.tracing.ingestPort`（既定 `4319`）への平文の接続が拒否されます。下の例のように、その三つのポートだけを PERMISSIVE にします。三つのポートは NetworkPolicy が egress proxy からだけ受け付けます。
 - **AuthorizationPolicy**: 上のポートを許可するルールに `principals` 条件を付けません。proxy のリクエストには mesh の ID がありません。
 - **DestinationRule**: egress proxy の Service に `ISTIO_MUTUAL` を強制しません。強制すると、api から proxy の `3129` への接続が失敗します。
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: クラスター外の DB、object store、Slack、OIDC を呼ぶには ServiceEntry が必要です。
@@ -346,11 +346,22 @@ kubectl -n werft-workers exec <worker-pod> -c worker -- grep Seccomp: /proc/self
 
 EKS で gVisor を使うには、ノードに containerd 2.0 以上が必要で、Fargate では使えません。Kata Containers には、ネストした仮想化を有効にしたインスタンスか bare metal（`.metal`）インスタンスが必要です。ネストした仮想化はインスタンスの起動時に有効にします。
 
-有効にする前に、試験クラスターで実際のリポジトリを使ってセッションを一度実行します。試験したのは、試験用の k3s で gVisor の上のセッションが偽のモデルで答えることだけです。専用VMで動くセッション、実際のリポジトリの作業、マネージドクラスターはまだ試験しておらず、Werft は使えないツールを知らせません。
+有効にする前に、試験クラスターで実際のリポジトリを使ってセッションを一度実行します。試験用の kind クラスターで、gVisor の上のセッションが偽のモデルを使ってリポジトリを取得し、コマンドを実行し、保存した後に新しい Pod で続けることを試験しました。専用VMで動くセッション、実際のリポジトリの作業、マネージドクラスターはまだ試験しておらず、Werft は使えないツールを知らせません。
 
-- **遅くなる作業**: git clone、パッケージのインストール、ビルドのように多くのファイルを開閉する作業が遅くなります。
+- **遅くなる作業**: git clone、パッケージのインストール、ビルドのように、多くのファイルを開閉したり多くのプロセスを起動したりする作業が遅くなります。次の表が測った値です。
 - **動かない可能性がある作業**: gVisor は io_uring、eBPF、カーネルモジュールなどの機能をすべてサポートしてはいません。独自の sandbox を使うブラウザーには追加の設定が必要なことがあります。
 - **ネットワーク**: 分離レベルを上げても、NetworkPolicy を強制する CNI は必要です。
+
+同じサーバー（GitHub Actions の Ubuntu 24.04、CPU 4 個、メモリー 15GiB、kind 0.33.0、gVisor 20261214.0）で、セッションを三つずつ順番に動かした中央値です。サーバーと作業によって変わるため、大きさの目安としてだけ使います。
+
+| 測ったもの | 既定の runtime | gVisor |
+| --- | --- | --- |
+| 最初のターン（Pod の起動とリポジトリの取得を含む） | 12.5 秒 | 32.3 秒 |
+| 新しい Pod で保存した内容を復元して続けたターン | 10.1 秒 | 19.3 秒 |
+| ファイル 2,000 個の作成と commit | 0.7 秒 | 3.8 秒 |
+| プロセス 300 個の実行 | 0.4 秒 | 3.2 秒 |
+| 500MB の sha256 の計算 | 0.6 秒 | 3.9 秒 |
+| Pod が使ったメモリーの最大値 | 233MiB | 269MiB |
 
 ## 7. user namespace（任意） [#7-user-namespace선택]
 
@@ -459,13 +470,14 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ### ノードのポートの行を読む [#node-ports]
 
-ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ノードの IPv6 アドレスとほかのポートは試さず、EKS ではまだ測定していません。IPv6 は下の[ネットワークプラグインの設定](#node-ipv6)で確認します。**判定が `isolated` でも、この行を別に読みます。**
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの IPv4 アドレスと IPv6 アドレスで kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。IPv6 の行には `over IPv6` が入ります。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |
-| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
-| `ok       node port <ポート> blocked (no answer)` | ノードの IPv4 アドレスから 5 秒以内に応答がなかった | [ネットワークプラグインの設定](#node-ipv6)を確認します |
-| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
+| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | `over IPv6` があれば、まず[ネットワークプラグインの設定](#node-ipv6)を確認します。それ以外は、ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
+| `WARNING  node port <ポート> over IPv6: an address not confirmed …` | worker ラベルを付けた Pod からそのポートに接続できたが、応答したアドレスが自分のノードのものか確認できなかった | Pod ネットワークの gateway がノードかどうかを確認します。ノードなら上の行の対処をします。別の機器なら、worker がその機器のそのポートに届いてよいかを確認します |
+| `ok       node port <ポート> … blocked (no answer)` | 5 秒以内に応答がなかった。`over IPv6` があれば、試した IPv6 アドレスがすべて自分のノードのもので、使われていることを確認し、どれも応答がなかった | なし |
+| `UNKNOWN  node port <ポート> … was not determined: …` | 確認できなかった。塞がれているという意味ではありません。 | 確認が早く終わった場合は、まず判定表の `unproven` を直します。`this Pod has no IPv6 address` は Pod に IPv6 がないため試さなかったという意味で、対処は不要です。`an IPv6 address of the node is not known` は、試すノードの IPv6 アドレスがわからないか、応答のないアドレスがノードのもので、使われているかを確認できなかったという意味です。Pod が IPv6 アドレスを受け取るクラスタでは、ポートが塞がれていてもこの行が出ます。[ネットワークプラグインの設定](#node-ipv6)を自分で確認します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
 
 ログを読めない場合は、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。Job は設置・アップグレードのたびに新しく作られます。
 
@@ -479,6 +491,8 @@ worker NetworkPolicy がノードの IPv6 アドレスにも適用されるよ�
 | EKS の Amazon VPC CNI（IPv4 クラスタ） | [AWS の VPC CNI のドキュメント](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150)にある `DISABLE_POD_V6` を `true` にします。`v1.15.0` から使えます。**Werft はこの設定の効果を EKS で測定していません** | クラスタで新しく作るすべての Pod の IPv6 が無効になります。IPv6 を使う Pod がないか確認します |
 
 ここにないプラグインは測定していません。そのプラグインのドキュメントで、NetworkPolicy が IPv6 にも適用されるか確認します。
+
+設定を変えたあと、応答のないポートの `over IPv6` の行は、試したアドレスがノードのものと確認できれば `blocked`、できなければ `UNKNOWN` になります。`UNKNOWN` の場合は、この表の設定が反映されているかを自分で確認します。
 
 ## よくある問題 [#자주-막히는-곳]
 

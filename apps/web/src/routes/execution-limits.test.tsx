@@ -2,16 +2,16 @@ import { describe, expect, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
 import {
   INSTALLATION_CONFIG,
-  INSTALLATION_CONFIG_KEYS,
   type InstallationConfig,
   type InstallationConfigKey,
-  installationConfigRemovedEnvOf,
+  type UnusedSessions,
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
 import {
   reasonOf,
   refusalNote,
+  refusedFrom,
   setupUser,
 } from "@werft-ai/ui/test-support/dom";
 import {
@@ -20,57 +20,39 @@ import {
   executionLimitsKo,
 } from "../i18n/execution-limits.ts";
 import {
+  settingRowsEn,
+  settingRowsJa,
+  settingRowsKo,
+} from "../i18n/setting-rows.ts";
+import {
   apiError,
   auditExport,
   coAdminMe,
+  installationConfig,
   json,
   me,
   memberMe,
   SCOPE,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import {
-  draftOf,
-  inUnits,
-  LIMITS,
-  type LimitName,
-  limitOf,
-  type NumberRule,
-  SECTION_ROWS,
-  savedValue,
-  unitsOf,
-} from "./execution-limits-data.ts";
+import type { LimitId } from "./execution-limits-data.ts";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 const { installationConfigQuery } = await import("./audit-export-status.tsx");
+const { draftOf, inUnits, savedValue, unitsOf } = await import(
+  "./execution-limits-data.ts"
+);
+const { PLACED_SETTINGS, SETTING_PLACES, isLimit } = await import(
+  "../menu/setting-places.ts"
+);
+const { VALUES } = await import("@werft-ai/react");
 
 const PAGE = "/settings/workspace/limits";
+const NETWORK = "/settings/workspace/network-access";
 const API = "/v1/installation-config";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const NAMES = Object.keys(LIMITS) as LimitName[];
 
-/** In the contract, but with no row here. */
-const NOT_ON_PAGE: InstallationConfigKey[] = [
-  // Saved through the API alone.
-  "pending_request_park_after_sec",
-  "parked_request_ttl_sec",
-  "slack_events_global_per_minute",
-  "slack_events_agent_per_minute",
-  "slack_events_bot_per_minute",
-  "task_proposal_open_sec",
-  "task_proposals_closed_per_pass",
-];
-
-const DEFAULTS = {
-  ...Object.fromEntries(
-    INSTALLATION_CONFIG_KEYS.map((key) => {
-      const value = INSTALLATION_CONFIG[key].default;
-      return [key, { value, default: value, saved: false, blocked: false }];
-    }),
-  ),
-  session_archive: { available: true, reason: null },
-  audit_export: auditExport("off"),
-} as unknown as InstallationConfig;
+const DEFAULTS = installationConfig();
 
 type Entry = { value?: unknown; saved?: boolean; blocked?: boolean };
 
@@ -93,6 +75,9 @@ type Opening = [
   ...rest: [("ko" | "en" | "ja")?, "warn"?],
 ];
 const open = (...opening: Opening) => openAt(PAGE, ...opening);
+/** The same with [고급] open at a setting inside it. */
+const openTo = (id: LimitId, ...opening: Opening) =>
+  openAt(`${PAGE}#${id}`, ...opening);
 
 /** A server that keeps what is saved, over `start`. */
 function openAt(
@@ -106,12 +91,21 @@ function openAt(
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
-        const { expected_packages_redirect_hosts: read, ...changes } =
-          (await request.json()) as Record<string, unknown>;
+        const {
+          expected_packages_redirect_hosts: hosts,
+          expected_session_archiving: archiving,
+          ...changes
+        } = (await request.json()) as Record<string, unknown>;
         if (
-          "packages_redirect_hosts" in changes &&
-          JSON.stringify(read) !==
-            JSON.stringify(current.packages_redirect_hosts.value)
+          Object.entries({
+            packages_redirect_hosts: hosts,
+            session_archiving: archiving,
+          }).some(
+            ([key, read]) =>
+              key in changes &&
+              JSON.stringify(read) !==
+                JSON.stringify(current[key as InstallationConfigKey].value),
+          )
         )
           return apiError(409, "REVISION_CONFLICT", "changed", false, {
             reason_code: "settings_changed",
@@ -135,14 +129,15 @@ function openAt(
   return {
     ...app,
     /** Someone else saves this meanwhile. */
-    savedElsewhere: (hosts: string[]) => {
+    savedElsewhere: (over: Partial<Record<InstallationConfigKey, unknown>>) => {
       current = {
         ...current,
-        packages_redirect_hosts: {
-          ...current.packages_redirect_hosts,
-          value: hosts,
-          saved: true,
-        },
+        ...Object.fromEntries(
+          Object.entries(over).map(([key, value]) => [
+            key,
+            { ...current[key as InstallationConfigKey], value, saved: true },
+          ]),
+        ),
       };
     },
     patches: () =>
@@ -154,17 +149,31 @@ function openAt(
 
 type User = Awaited<ReturnType<typeof setupUser>>;
 
-const title = (name: LimitName) => executionLimitsKo[`limits.${name}.title`];
-const changeButton = (name: LimitName) =>
-  screen.findByRole("button", { name: `${title(name)} 변경` });
-const rowOf = async (name: LimitName) =>
-  (await screen.findByText(title(name))).closest("li") as HTMLElement;
-async function openDialog(user: User, name: LimitName) {
-  await user.click(await changeButton(name));
-  return screen.findByRole("dialog", { name: title(name) });
+const title = (id: LimitId) => settingRowsKo[`setting.${id}.name`];
+const changeButton = (id: LimitId) =>
+  screen.findByRole("button", { name: `${title(id)} 변경` });
+/** A row by its address, which the search and the docs link to. */
+const rowOf = (id: LimitId) =>
+  waitFor(() => {
+    const row = document.getElementById(id);
+    if (!row) throw new Error(`no row: ${id}`);
+    return row;
+  });
+async function openDialog(user: User, id: LimitId) {
+  await user.click(await changeButton(id));
+  return screen.findByRole("dialog", { name: title(id) });
 }
-const input = (dialog: HTMLElement, name: LimitName) =>
-  within(dialog).getByLabelText(title(name)) as HTMLInputElement;
+/** What a row says in its window, opened by its [자세히]. */
+async function detailsOf(user: User, id: LimitId) {
+  await user.click(
+    within(await rowOf(id)).getByRole("button", {
+      name: `자세히: ${title(id)}`,
+    }),
+  );
+  return screen.findByRole("dialog", { name: title(id) });
+}
+const input = (dialog: HTMLElement, id: LimitId) =>
+  within(dialog).getByLabelText(title(id)) as HTMLInputElement;
 async function type(user: User, box: HTMLInputElement, text: string) {
   await user.clear(box);
   if (text !== "") await user.type(box, text);
@@ -181,83 +190,57 @@ const described = (element: HTMLElement) =>
     .join(" ");
 
 describe("the page", () => {
-  test("session rules group into the mockup's sections with a change button per row", async () => {
-    open();
-    const nav = await screen.findByRole("navigation", {
-      name: "목차",
-    });
+  const LIMITS = SETTING_PLACES.limits.flatMap(
+    ({ sections, advanced = [] }) => [...sections, ...advanced],
+  );
+
+  test("the sections and their rows are the placement's, each row with its own control", async () => {
+    openTo("turn_stall_after_sec");
+    const nav = await screen.findByRole("navigation", { name: "목차" });
     expect(
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual([
-      "기다리는 시간과 일하는 시간",
-      "비용",
-      "먼저 내주는 기준",
-      "작업 공간과 저장본",
-      "세션 정리",
-      "설치된 프로그램",
-      "고급",
-    ]);
-    const groups = {
-      ...SECTION_ROWS,
-      keep: [...SECTION_ROWS.keep, ...SECTION_ROWS.history],
-      advanced: [...SECTION_ROWS.server, ...SECTION_ROWS.trace],
-    };
-    for (const id of [
-      "time",
-      "cost",
-      "share",
-      "keep",
-      "clean",
-      "programs",
-      "advanced",
-    ] as const) {
+    ).toEqual(["시간과 비용", "보관과 삭제", "설치된 프로그램", "고급"]);
+    for (const { id, rows } of LIMITS) {
       const section = document.getElementById(id) as HTMLElement;
-      const buttons = within(section)
-        .queryAllByRole("button")
-        .map((button) => button.getAttribute("aria-label"));
-      const switches = within(section)
-        .queryAllByRole("switch")
-        .map((control) => control.getAttribute("id"));
-      const flips = groups[id].filter(
-        (name) => limitOf(name).rule.kind === "switch",
-      );
-      expect(buttons).toEqual(
-        groups[id]
-          .filter((name) => limitOf(name).rule.kind !== "switch")
-          .map((name) => `${title(name)} 변경`),
-      );
-      expect(switches.length).toBe(flips.length);
-      for (const name of flips)
-        within(section).getByRole("switch", { name: title(name) });
+      const limits = rows.filter(isLimit);
+      const controls = [
+        ...within(section).queryAllByRole("button", { name: / 변경$/ }),
+        ...within(section).queryAllByRole("switch"),
+      ].map((control) => control.closest("li")?.id);
+      expect([id, controls.sort()]).toEqual([id, [...limits].sort()]);
+      expect(
+        [...section.querySelectorAll("li[id]")].map((row) => row.id),
+      ).toEqual([...limits]);
     }
     // No row saves with another: there is no save button on the page.
     expect(screen.queryByRole("button", { name: "저장" }) === null).toBe(true);
   });
 
-  test("every limit key appears on the page", async () => {
+  test("[고급] starts closed and says what it holds; its row opens it", async () => {
     open();
-    await changeButton("wait");
-    expect(
-      [...NAMES.map((name) => limitOf(name).key), ...NOT_ON_PAGE].sort(),
-    ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
-    // The audit log's copy is a row of the audit log's own page.
-    expect(
-      [...Object.values(SECTION_ROWS).flat(), "auditExport"].sort(),
-    ).toEqual([...NAMES].sort());
-    for (const name of NAMES) {
-      expect(screen.queryAllByText(title(name)).length).toBe(
-        name === "auditExport" ? 0 : 1,
-      );
-    }
+    const fold = await screen.findByRole("button", { name: /^고급/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(fold.textContent).toContain(
+      "대기와 재시도 · 실행 자리 · 작업 공간 · 기록 · 서버 운영",
+    );
+    const inside = `${title("warm_seats")} 변경`;
+    expect(screen.queryByRole("button", { name: inside }) === null).toBe(true);
+    await (await setupUser()).click(fold);
+    await screen.findByRole("button", { name: inside });
+  });
+
+  test("a value inside [고급] that cannot be used opens it", async () => {
+    open(config({ warm_seats: { blocked: true } }));
+    await changeButton("warm_seats");
   });
 
   test("a turn has no time to set, in any language", () => {
     for (const messages of [
-      executionLimitsKo,
-      executionLimitsEn,
-      executionLimitsJa,
+      { ...executionLimitsKo, ...settingRowsKo },
+      { ...executionLimitsEn, ...settingRowsEn },
+      { ...executionLimitsJa, ...settingRowsJa },
     ]) {
       expect(
         Object.entries(messages).filter(([, text]) =>
@@ -269,63 +252,60 @@ describe("the page", () => {
 
   test("the installation's lowest isolation level is read out with nothing to change it", async () => {
     open({ ...DEFAULTS, lowest_isolation_level: "standard" });
-    const nav = await screen.findByRole("navigation", {
-      name: "목차",
-    });
+    const nav = await screen.findByRole("navigation", { name: "목차" });
     within(nav).getByRole("link", { name: "격리 수준" });
     const section = document.getElementById("isolation") as HTMLElement;
     within(section).getByText("최소 격리 수준");
     within(section).getByText("표준");
-    expect(within(section).queryAllByRole("button")).toEqual([]);
-    expect(within(section).queryAllByRole("combobox")).toEqual([]);
+    expect(within(section).queryAllByRole("button").length).toBe(0);
+    expect(within(section).queryAllByRole("combobox").length).toBe(0);
   });
 
   test("times and sizes read in the unit a person says them in", async () => {
-    open(config({ queue_owner_share_percent: { value: 25 } }));
-    for (const [name, text] of [
-      ["wait", "30분"],
-      ["idle", "2분"],
-      ["tokens", "제한 없음"],
-      ["cost", "$25.00"],
-      ["share", "25%"],
-      ["warmSeats", "0개"],
-      ["hold", "2분"],
-      ["stopped", "1일"],
-      ["checkpoint", "10 GB"],
-      ["storage", "1 GB"],
-      ["cleanup", "정리하지 않음"],
-      ["channelKind", "UTC 04:00"],
-      ["redirects", "없음"],
-      ["archiveMode", "세어 보기만 함"],
-    ] as const) {
-      const row = await rowOf(name);
-      expect([name, within(row).queryByText(text) !== null]).toEqual([
-        name,
+    openTo("warm_seats", config({ queue_owner_share_percent: { value: 25 } }));
+    for (const [id, text] of [
+      ["pending_request_ttl_sec", "30분"],
+      ["worker_idle_sec", "2분"],
+      ["session_token_limit", "제한 없음"],
+      ["session_cost_limit_usd", "$25.00"],
+      ["queue_owner_share_percent", "25%"],
+      ["warm_seats", "0개"],
+      ["workspace_stopped_ttl_sec", "1일"],
+      ["checkpoint_workspace_limit_bytes", "10 GB"],
+      ["storage_limit_bytes", "1 GB"],
+      ["session_cleanup_after_days", "삭제하지 않음"],
+      ["session_archiving", "180일 · 건수만 확인"],
+      ["workspace_enforce", "기록만 남김"],
+    ] as const)
+      expect([id, within(await rowOf(id)).queryByText(text) !== null]).toEqual([
+        id,
         true,
       ]);
-    }
   });
 
   test("an API older than a key gets no row for it, and the rest still save", async () => {
     const {
-      packages_redirect_hosts: _hosts,
+      session_archiving: _archiving,
       session_cleanup_after_days: _cleanup,
       turn_yield_enabled: _yield,
-      slack_channel_kind_check_utc_minute: _minute,
       ...older
     } = DEFAULTS;
-    const { patches } = open(older as InstallationConfig, {}, "ko", "warn");
+    const { patches } = openTo(
+      "provider_max_retries",
+      older as InstallationConfig,
+      {},
+      "ko",
+      "warn",
+    );
     const user = await setupUser();
-    const dialog = await openDialog(user, "retries");
-    for (const name of [
-      "redirects",
-      "cleanup",
-      "yield",
-      "channelKind",
-    ] as const) {
-      expect(screen.queryByText(title(name)) === null).toBe(true);
-    }
-    await type(user, input(dialog, "retries"), "3");
+    const dialog = await openDialog(user, "provider_max_retries");
+    for (const id of [
+      "session_archiving",
+      "session_cleanup_after_days",
+      "turn_yield_enabled",
+    ] as const)
+      expect(screen.queryByText(title(id)) === null).toBe(true);
+    await type(user, input(dialog, "provider_max_retries"), "3");
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ provider_max_retries: 3 }]);
@@ -333,7 +313,7 @@ describe("the page", () => {
 
   test("links to what is running, to the cleaned up sessions and to the programs, for whom may read them", async () => {
     const self = me(undefined, "owner");
-    open(DEFAULTS, {
+    openTo("warm_seats", DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
           ...self,
@@ -346,21 +326,19 @@ describe("the page", () => {
           ],
         }),
     });
-    await changeButton("wait");
+    await changeButton("warm_seats");
+    const main = within(screen.getByRole("main"));
     for (const [name, href] of [
-      ["지금 도는 것", "/operations"],
+      ["실행 현황", "/operations"],
       ["숨긴 대화", "/sessions/hidden"],
       ["목록 보기", "/settings/workspace/runtime/packages"],
-    ] as const) {
-      expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
-        href,
-      );
-    }
+    ] as const)
+      expect(main.getByRole("link", { name }).getAttribute("href")).toBe(href);
   });
 
   test("without those rights the two links are not there, and the use is never asked for", async () => {
     const self = me(undefined, "owner");
-    const { api } = open(DEFAULTS, {
+    const { api } = openTo("warm_seats", DEFAULTS, {
       "GET /v1/auth/me": () =>
         json(200, {
           ...self,
@@ -371,10 +349,10 @@ describe("the page", () => {
           ),
         }),
     });
-    await changeButton("wait");
-    for (const name of ["지금 도는 것", "숨긴 대화"]) {
-      expect(screen.queryByRole("link", { name }) === null).toBe(true);
-    }
+    await changeButton("warm_seats");
+    const main = within(screen.getByRole("main"));
+    for (const name of ["실행 현황", "숨긴 대화"])
+      expect(main.queryByRole("link", { name }) === null).toBe(true);
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
   });
 
@@ -383,70 +361,83 @@ describe("the page", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByRole("heading", { name: "세션 규칙" });
-    expect(document.getElementById("time") === null).toBe(true);
+    expect(document.getElementById("cost") === null).toBe(true);
     expect(api.calls.some((call) => call.path === API)).toBe(false);
   });
 });
 
-describe("a row's own line", () => {
-  test("a name that does not explain itself has one line, and the rest is in its dialog", async () => {
-    open();
-    const row = await rowOf("stall");
-    within(row).getByText(executionLimitsKo["limits.stall.row"]);
-    expect(row.textContent).not.toContain(
-      executionLimitsKo["limits.stall.hint"],
-    );
-    const dialog = await openDialog(await setupUser(), "stall");
-    within(dialog).getByText(
-      new RegExp(executionLimitsKo["limits.stall.hint"].slice(0, 20)),
-    );
-  });
-
-  test("a name that does explain itself has no line", async () => {
-    open();
-    const row = await rowOf("retries");
-    expect(row.textContent).not.toContain(
-      executionLimitsKo["limits.retries.hint"],
-    );
-  });
+test("a row has one short line, and the rest is in its window", async () => {
+  openTo("turn_stall_after_sec");
+  const row = await rowOf("turn_stall_after_sec");
+  within(row).getByText(settingRowsKo["setting.turn_stall_after_sec.row"]);
+  const more = "긴 빌드를 돌리면 더 길게 잡습니다.";
+  expect(row.textContent).not.toContain(more);
+  const dialog = await openDialog(await setupUser(), "turn_stall_after_sec");
+  expect(dialog.textContent).toContain(more);
 });
 
 describe("changing one value", () => {
   test("changing one limit sends only that field", async () => {
     const { patches } = open();
     const user = await setupUser();
-    const dialog = await openDialog(user, "wait");
-    const box = input(dialog, "wait");
+    const id = "pending_request_ttl_sec";
+    const dialog = await openDialog(user, id);
+    const box = input(dialog, id);
     expect(box.value).toBe("30");
     expect(described(box)).toContain("저장한 값이 없어 기본값(30분)을 씁니다.");
     await type(user, box, "2");
     await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: `${title("wait")}의 단위` }),
+      within(dialog).getByRole("combobox", { name: `${title(id)}의 단위` }),
       "hour",
     );
     await save(user, dialog);
-    await screen.findByText("'사람의 답을 기다리는 시간' 값을 저장했습니다.");
+    await screen.findByText("'답변 대기 시간' 값을 저장했습니다.");
     await closed();
     expect(patches()).toEqual([{ pending_request_ttl_sec: 7200 }]);
-    within(await rowOf("wait")).getByText("2시간");
-    expect(document.activeElement === (await changeButton("wait"))).toBe(true);
+    within(await rowOf(id)).getByText("2시간");
+    expect(document.activeElement === (await changeButton(id))).toBe(true);
+  });
+
+  test("a keyboard alone changes a value and saves it, and the focus is back on its row", async () => {
+    const { patches } = open();
+    const user = await setupUser();
+    const id = "pending_request_ttl_sec";
+    await rowOf(id);
+    const tabTo = async (wanted: () => Element | null) => {
+      for (let presses = 0; presses < 200; presses++) {
+        if (wanted() !== null && document.activeElement === wanted()) return;
+        await user.tab();
+      }
+      throw new Error("no Tab reached it");
+    };
+    const opener = await changeButton(id);
+    await tabTo(() => opener);
+    await user.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    await tabTo(() => input(dialog, id));
+    await user.keyboard("{Control>}a{/Control}45{Enter}");
+    await closed();
+    expect(patches()).toEqual([{ pending_request_ttl_sec: 2700 }]);
+    within(await rowOf(id)).getByText("45분");
+    await waitFor(async () =>
+      expect(document.activeElement === (await changeButton(id))).toBe(true),
+    );
   });
 
   test("the value as it is closes without a request; the default goes back in with one press", async () => {
-    const { patches } = open(
-      config({ pending_request_ttl_sec: { value: 7200, saved: true } }),
-    );
+    const id = "pending_request_ttl_sec";
+    const { patches } = open(config({ [id]: { value: 7200, saved: true } }));
     const user = await setupUser();
-    const same = await openDialog(user, "wait");
-    expect(described(input(same, "wait"))).toContain("기본값은 30분입니다.");
+    const same = await openDialog(user, id);
+    expect(described(input(same, id))).toContain("기본값은 30분입니다.");
     await save(user, same);
     await closed();
-    await openDialog(user, "wait");
+    await openDialog(user, id);
     await user.keyboard("{Escape}");
     await closed();
     expect(patches()).toEqual([]);
 
-    const dialog = await openDialog(user, "wait");
+    const dialog = await openDialog(user, id);
     await user.click(
       within(dialog).getByRole("button", { name: "기본값으로" }),
     );
@@ -459,28 +450,39 @@ describe("changing one value", () => {
   });
 
   test.each([
-    ["wait", "0", "1초부터 7일까지 적으세요. 1초 단위까지 적을 수 있습니다."],
-    ["cost", "0", "$0.00보다 크고 $1,000,000.00보다 크지 않은 값을 적으세요."],
     [
-      "cleanup",
-      "29",
-      "0(정리하지 않음) 또는 30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다.",
+      "pending_request_ttl_sec",
+      "0",
+      "1초부터 7일까지 적으세요. 1초 단위까지 적을 수 있습니다.",
     ],
-    ["channelKind", "24:00", "00:00부터 23:59까지 HH:MM으로 적으세요."],
     [
-      "redirects",
-      "cdn.example.com",
-      "한 줄에 하나씩 호스트:포트(예: cdn.example.com:443)를 256개까지 적으세요.",
+      "session_cost_limit_usd",
+      "0",
+      "$0.00보다 크고 $1,000,000.00보다 크지 않은 값을 적으세요.",
+    ],
+    [
+      "session_cleanup_after_days",
+      "29",
+      "0(삭제하지 않음) 또는 30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다.",
+    ],
+    [
+      "session_archiving",
+      "0",
+      "30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다.",
     ],
   ] as const)(
     "%s refuses %s in its field and sends nothing",
-    async (name, text, reason) => {
-      const { patches } = open(DEFAULTS, {
+    async (id, text, reason) => {
+      const { patches } = openTo(id, DEFAULTS, {
         "GET /v1/auth/me": () => json(200, me()),
       });
       const user = await setupUser();
-      const dialog = await openDialog(user, name);
-      const box = input(dialog, name);
+      const dialog = await openDialog(user, id);
+      const box = (
+        id === "session_archiving"
+          ? within(dialog).getByLabelText("쉰 기간")
+          : input(dialog, id)
+      ) as HTMLInputElement;
       await type(user, box, text);
       await save(user, dialog);
       expect(described(box)).toContain(reason);
@@ -495,10 +497,11 @@ describe("changing one value", () => {
 
   test("a refusal of the value goes to the field; any other keeps the dialog and says why", async () => {
     let answer = () => apiError(400, "BAD_REQUEST", "out of range");
-    open(DEFAULTS, { [`PATCH ${API}`]: () => answer() });
+    const id = "provider_max_retries";
+    openTo(id, DEFAULTS, { [`PATCH ${API}`]: () => answer() });
     const user = await setupUser();
-    const dialog = await openDialog(user, "retries");
-    const box = input(dialog, "retries");
+    const dialog = await openDialog(user, id);
+    const box = input(dialog, id);
     await type(user, box, "5");
     await save(user, dialog);
     await waitFor(() => expect(described(box)).toContain("0번부터 10번까지"));
@@ -513,130 +516,61 @@ describe("changing one value", () => {
     expect(box.value).toBe("5");
   });
 
-  test("a choice sends the value it names, a boolean one as a boolean", async () => {
-    const { patches } = open();
+  test("a choice sends the value it names", async () => {
+    const { patches } = openTo("workspace_enforce");
     const user = await setupUser();
-    for (const [name, option] of [
-      ["enforce", "일을 멈춤"],
-      ["archiveMode", "실제로 옮김"],
-    ] as const) {
-      const dialog = await openDialog(user, name);
-      await user.selectOptions(input(dialog, name), option);
-      await save(user, dialog);
-      await closed();
-      within(await rowOf(name)).getByText(option);
-    }
-    expect(patches()).toEqual([
-      { workspace_enforce: "fail" },
-      { session_archive_dry_run: false },
-    ]);
-  });
-});
-
-describe("a switch", () => {
-  const toggle = () =>
-    screen.findByRole("switch", { name: title("closeLinks") });
-
-  test("saves at once, only its own key", async () => {
-    const { patches } = open();
-    const user = await setupUser();
-    const control = await toggle();
-    expect(control.getAttribute("aria-checked")).toBe("true");
-    await user.click(control);
-    await waitFor(() =>
-      expect(control.getAttribute("aria-checked")).toBe("false"),
-    );
-    expect(patches()).toEqual([{ slack_close_links: false }]);
-  });
-
-  test("a failed save leaves it where it was and says why beside it", async () => {
-    open(DEFAULTS, {
-      [`PATCH ${API}`]: () => apiError(503, "SERVICE_UNAVAILABLE", "down"),
-    });
-    const user = await setupUser();
-    await user.click(await toggle());
-    await screen.findByRole("alert");
-    expect((await toggle()).getAttribute("aria-checked")).toBe("true");
-  });
-
-  test("shows what the server answers, with what another owner saved meanwhile", async () => {
-    open(DEFAULTS, {
-      [`PATCH ${API}`]: () =>
-        json(200, {
-          ...config({
-            slack_close_links: { value: false, saved: true },
-            provider_max_retries: { value: 7, saved: true },
-          }),
-          receipt_id: RECEIPT,
-        }),
-    });
-    const user = await setupUser();
-    await user.click(await toggle());
-    await within(await rowOf("retries")).findByText("7번");
-    expect((await toggle()).getAttribute("aria-checked")).toBe("false");
-  });
-});
-
-describe("a setting with no usable value", () => {
-  test("is named above the sections and on its row, with the variable and what stays off, and saves as shown", async () => {
-    const { patches } = open(
-      config({ pending_request_ttl_sec: { blocked: true } }),
-    );
-    const user = await setupUser();
-    await screen.findByText(
-      "저장된 값을 쓸 수 없는 항목이 있습니다: 사람의 답을 기다리는 시간. 그 줄에서 값을 새로 저장하세요.",
-    );
-    const status = within(await rowOf("wait")).getByRole("status");
-    expect(status.textContent).toContain("PENDING_REQUEST_TTL_SEC");
-    expect(status.textContent).toContain(
-      "세션의 권한 요청과 질문을 받지 않습니다.",
-    );
-    const dialog = await openDialog(user, "wait");
+    const dialog = await openDialog(user, "workspace_enforce");
+    await user.selectOptions(input(dialog, "workspace_enforce"), "일을 멈춤");
     await save(user, dialog);
     await closed();
-    expect(patches()).toEqual([{ pending_request_ttl_sec: 1800 }]);
-    expect(within(await rowOf("wait")).queryByRole("status") === null).toBe(
-      true,
-    );
-    expect(screen.queryByText(/저장된 값을 쓸 수 없는/) === null).toBe(true);
-  });
-
-  test("names no variable for a key none carried, and a switch is chosen in a dialog", async () => {
-    const { patches } = open(config({ turn_yield_enabled: { blocked: true } }));
-    const user = await setupUser();
-    const row = await rowOf("yield");
-    expect(within(row).getByRole("status").textContent).not.toContain(
-      "환경 변수",
-    );
-    expect(within(row).queryByRole("switch") === null).toBe(true);
-    const dialog = await openDialog(user, "yield");
-    await user.selectOptions(input(dialog, "yield"), "꺼짐");
-    await save(user, dialog);
-    await closed();
-    expect(patches()).toEqual([{ turn_yield_enabled: false }]);
-    await screen.findByRole("switch", { name: title("yield") });
+    within(await rowOf("workspace_enforce")).getByText("일을 멈춤");
+    expect(patches()).toEqual([{ workspace_enforce: "fail" }]);
   });
 });
 
-describe("the budget month's time zone", () => {
+describe("the budget month's time zone, on the general page", () => {
+  const GENERAL = "/settings/workspace";
+  const ID = "budget_time_zone";
+  const memory = {
+    [`GET /v1/workspaces/${me().workspace?.id}/memory-ceiling`]: () =>
+      json(200, { access_ceiling: "read_write" }),
+  };
+
+  test("a change sends only its key, and its row then says from when", async () => {
+    const { patches } = openAt(GENERAL, DEFAULTS, memory);
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    await user.selectOptions(input(dialog, ID), "Asia/Seoul");
+    await save(user, dialog);
+    await closed();
+    within(await rowOf(ID)).getByText("Asia/Seoul");
+    expect(patches()).toEqual([{ [ID]: "Asia/Seoul" }]);
+  });
+
   test("a pending change says until when the month is cut the old way", async () => {
     const applies = "2027-01-01T00:00:00.000Z";
-    open({
-      ...config({ budget_time_zone: { value: "Asia/Seoul", saved: true } }),
-      budget_time_zone_change: { previous: "UTC", applies_from: applies },
-    });
-    expect((await rowOf("budgetTimeZone")).textContent).toContain(
-      `${formatTimestamp(applies, "ko")}부터 Asia/Seoul 시간대로 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+    openAt(
+      GENERAL,
+      {
+        ...config({ [ID]: { value: "Asia/Seoul", saved: true } }),
+        budget_time_zone_change: { previous: "UTC", applies_from: applies },
+      },
+      memory,
+    );
+    const said = `${formatTimestamp(applies, "ko")}부터 Asia/Seoul 시간대로 달을 나눕니다. 그 전까지는 UTC 기준입니다.`;
+    await waitFor(async () =>
+      expect((await rowOf(ID)).textContent).toContain(said),
     );
   });
 
   test("a zone the server does not know is refused in the field", async () => {
-    open(DEFAULTS, {
+    openAt(GENERAL, DEFAULTS, {
+      ...memory,
       [`PATCH ${API}`]: () => apiError(400, "BAD_REQUEST", "unknown zone"),
     });
     const user = await setupUser();
-    const dialog = await openDialog(user, "budgetTimeZone");
-    const zones = input(dialog, "budgetTimeZone");
+    const dialog = await openDialog(user, ID);
+    const zones = input(dialog, ID);
     await user.selectOptions(zones, "Asia/Tokyo");
     await save(user, dialog);
     await waitFor(() =>
@@ -647,8 +581,246 @@ describe("the budget month's time zone", () => {
   });
 });
 
+describe("how many conversations the response servers answer at once", () => {
+  const turns = async (over: Partial<InstallationConfig>) => {
+    openAt(
+      "/settings/workspace/conversation-runtimes",
+      { ...DEFAULTS, ...over },
+      {
+        "GET /v1/conversation-runtime-tokens": () => json(200, { tokens: [] }),
+      },
+    );
+    const row = (await screen.findByText("동시 대화 수")).closest(
+      "li",
+    ) as HTMLElement;
+    expect(within(row).queryByRole("button") === null).toBe(true);
+    return row.textContent;
+  };
+
+  test("the number, over how many servers, and when they said so", async () => {
+    const at = "2026-12-20T03:00:00.000Z";
+    const text = await turns({
+      conversation_turns_at_once: 24,
+      conversation_runtimes: 3,
+      conversation_turns_reported_at: at,
+    });
+    expect(text).toContain("24개");
+    expect(text).toContain("응답 서버 3개가");
+    expect(text).toContain(
+      `${formatTimestamp(at, "ko")}에 마지막으로 알린 값입니다.`,
+    );
+  });
+
+  test("a server that never said is not known, and no number is made up", async () => {
+    const text = await turns({
+      conversation_turns_at_once: null,
+      conversation_runtimes: 0,
+      conversation_turns_reported_at: null,
+    });
+    expect(text).toContain("아직 모릅니다.");
+    expect(text).not.toMatch(/\d/);
+  });
+});
+
+describe("moving records", () => {
+  const ID = "session_archiving";
+  const pick = (user: User, dialog: HTMLElement, name: string) =>
+    user.click(within(dialog).getByRole("radio", { name }));
+
+  // Counting never turns into moving, whatever was saved before.
+  test.each([
+    [{ mode: "off" }, "옮기지 않음"],
+    [{ mode: "count", after_days: 90 }, "90일 · 건수만 확인"],
+    [{ mode: "move", after_days: 90 }, "90일 · 실제로 옮기기"],
+  ] as const)(
+    "%j reads as itself, and saving each of the three sends just that",
+    async (value, text) => {
+      const { patches } = openTo(ID, config({ [ID]: { value, saved: true } }));
+      const user = await setupUser();
+      within(await rowOf(ID)).getByText(text);
+      const days = value.mode === "off" ? 180 : value.after_days;
+      let read: unknown = value;
+      const sent: unknown[] = [];
+      for (const [name, next] of [
+        ["건수만 확인", { mode: "count", after_days: days }],
+        ["옮기지 않음", { mode: "off" }],
+        ["실제로 옮기기", { mode: "move", after_days: 180 }],
+      ] as const) {
+        const dialog = await openDialog(user, ID);
+        await pick(user, dialog, name);
+        await save(user, dialog);
+        await closed();
+        if (JSON.stringify(next) !== JSON.stringify(value) || sent.length > 0)
+          sent.push({ [ID]: next, expected_session_archiving: read });
+        read = next;
+      }
+      expect(patches()).toEqual(sent);
+    },
+  );
+
+  test("days changed in a window opened before someone else chose to only count are refused, and that choice is shown and stays", async () => {
+    const count = { mode: "count", after_days: 90 };
+    const { patches, savedElsewhere } = openTo(
+      ID,
+      config({
+        [ID]: { value: { mode: "move", after_days: 90 }, saved: true },
+      }),
+    );
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    savedElsewhere({ [ID]: count });
+    const days = within(dialog).getByLabelText("쉰 기간") as HTMLInputElement;
+    await type(user, days, "365");
+    await save(user, dialog);
+    await user.click(
+      await within(dialog).findByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText("지금 저장된 값: 90일 · 건수만 확인");
+    within(await rowOf(ID)).getByText("90일 · 건수만 확인");
+    await pick(user, dialog, "건수만 확인");
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual([
+      {
+        [ID]: { mode: "move", after_days: 365 },
+        expected_session_archiving: { mode: "move", after_days: 90 },
+      },
+      {
+        [ID]: { mode: "count", after_days: 365 },
+        expected_session_archiving: count,
+      },
+    ]);
+  });
+
+  test("the days stand only under what uses them, and moving says it deletes from the database before it is saved", async () => {
+    openTo(ID);
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    expect(dialog.textContent).toContain(
+      "파일 저장소로 옮기고 데이터베이스에서 지웁니다.",
+    );
+    await type(
+      user,
+      within(dialog).getByLabelText("쉰 기간") as HTMLInputElement,
+      "30",
+    );
+    await pick(user, dialog, "옮기지 않음");
+    expect(within(dialog).queryByLabelText("쉰 기간") === null).toBe(true);
+    await pick(user, dialog, "실제로 옮기기");
+    expect(
+      (within(dialog).getByLabelText("쉰 기간") as HTMLInputElement).value,
+    ).toBe("30");
+  });
+
+  test("an installation that cannot move them says why, and still saves", async () => {
+    openTo(ID, {
+      ...DEFAULTS,
+      session_archive: { available: false, reason: "object_store_disabled" },
+    });
+    within(await rowOf(ID)).getByText("경고");
+    const details = await detailsOf(await setupUser(), ID);
+    within(details).getByText(/CHECKPOINT_OBJECT_STORE=disabled/);
+    await (await setupUser()).keyboard("{Escape}");
+    await closed();
+    expect((await changeButton(ID)).hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("a switch", () => {
+  const ID = "turn_yield_enabled";
+  const toggle = () => screen.findByRole("switch", { name: title(ID) });
+
+  test("saves at once, only its own key", async () => {
+    const { patches } = openTo(ID);
+    const user = await setupUser();
+    const control = await toggle();
+    expect(control.getAttribute("aria-checked")).toBe("true");
+    await user.click(control);
+    await waitFor(() =>
+      expect(control.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(patches()).toEqual([{ turn_yield_enabled: false }]);
+  });
+
+  test("a failed save leaves it where it was and says why beside it", async () => {
+    openTo(ID, DEFAULTS, {
+      [`PATCH ${API}`]: () => apiError(503, "SERVICE_UNAVAILABLE", "down"),
+    });
+    const user = await setupUser();
+    await user.click(await toggle());
+    await refusalNote();
+    expect(refusedFrom() === (await toggle())).toBe(true);
+    expect((await toggle()).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("shows what the server answers, with what another owner saved meanwhile", async () => {
+    openTo(ID, DEFAULTS, {
+      [`PATCH ${API}`]: () =>
+        json(200, {
+          ...config({
+            turn_yield_enabled: { value: false, saved: true },
+            provider_max_retries: { value: 7, saved: true },
+          }),
+          receipt_id: RECEIPT,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle());
+    await within(await rowOf("provider_max_retries")).findByText("7번");
+    expect((await toggle()).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("a setting with no usable value", () => {
+  test("is named above the sections and on its row, with the variable and what stays off, and saves as shown", async () => {
+    const id = "pending_request_ttl_sec";
+    const { patches } = open(config({ [id]: { blocked: true } }));
+    const user = await setupUser();
+    await screen.findByText(
+      "저장된 값을 쓸 수 없는 항목이 있습니다: 답변 대기 시간. 그 줄에서 값을 새로 저장하세요.",
+    );
+    within(await rowOf(id)).getByText("쓸 수 없는 값");
+    const details = await detailsOf(user, id);
+    const status = within(details).getByRole("status");
+    expect(status.textContent).toContain("PENDING_REQUEST_TTL_SEC");
+    expect(status.textContent).toContain(
+      "세션의 권한 요청과 질문을 받지 않습니다.",
+    );
+    await user.keyboard("{Escape}");
+    await closed();
+    const dialog = await openDialog(user, id);
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual([{ pending_request_ttl_sec: 1800 }]);
+    expect(within(await rowOf(id)).queryByText("쓸 수 없는 값") === null).toBe(
+      true,
+    );
+    expect(screen.queryByText(/저장된 값을 쓸 수 없는/) === null).toBe(true);
+  });
+
+  test("names no variable for a key none carried, and a switch is chosen in a dialog", async () => {
+    const id = "turn_yield_enabled";
+    const { patches } = open(config({ [id]: { blocked: true } }));
+    const user = await setupUser();
+    expect(within(await rowOf(id)).queryByRole("switch") === null).toBe(true);
+    const details = await detailsOf(user, id);
+    expect(within(details).getByRole("status").textContent).not.toContain(
+      "환경 변수",
+    );
+    await user.keyboard("{Escape}");
+    await closed();
+    const dialog = await openDialog(user, id);
+    await user.selectOptions(input(dialog, id), "끔");
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual([{ turn_yield_enabled: false }]);
+    await screen.findByRole("switch", { name: title(id) });
+  });
+});
+
 describe("deleting unused sessions", () => {
-  const CLEANUPS = "GET /v1/workspace/session-cleanups";
+  const ID = "session_cleanup_after_days";
+  const UNUSED = "/v1/workspace/unused-sessions";
   const primary = (lists: boolean) => ({
     "GET /v1/auth/me": () => {
       const self = me();
@@ -663,124 +835,164 @@ describe("deleting unused sessions", () => {
       });
     },
   });
-  const counted = (deleted: number) => ({
-    [CLEANUPS]: () =>
-      json(200, {
-        counts: { notified: 0, deleted, purging: 0, purged: 0, deferred: 0 },
-        items: [],
-        next_cursor: null,
-      }),
+  const counted = (fields: Partial<UnusedSessions>) => ({
+    [`GET ${UNUSED}`]: () =>
+      json(200, { due: 0, more: false, booked: 0, ...fields }),
   });
-  const running = config({
-    session_cleanup_after_days: { value: 30, saved: true },
-  });
+  const asked = ({ calls }: ReturnType<typeof open>["api"]) =>
+    calls.filter(({ path }) => path.startsWith(UNUSED)).map(({ path }) => path);
+  const running = config({ [ID]: { value: 60, saved: true } });
 
   test("[보안] an owner who is not the primary owner finds it locked, with who may change it", async () => {
     open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
-    const button = (await changeButton("cleanup")) as HTMLButtonElement;
+    const button = (await changeButton(ID)) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(described(button)).toContain("프라이머리 오너만 바꿀 수 있습니다");
-    expect(((await changeButton("wait")) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
+    expect(
+      ((await changeButton("pending_request_ttl_sec")) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
   });
 
-  test("turning it on asks once, and only a yes sends the period", async () => {
-    const { patches } = open(DEFAULTS, primary(false));
-    const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "30");
-    await save(user, dialog);
-    const asked = await screen.findByRole("dialog", {
-      name: "안 쓰는 세션 정리를 켤까요?",
-    });
-    expect(asked.textContent).toContain("30일 동안 쓰지 않은 세션을 숨깁니다.");
-    expect(patches()).toEqual([]);
-    await user.click(within(asked).getByRole("button", { name: "켜기" }));
-    await waitFor(() =>
-      expect(patches()).toEqual([{ session_cleanup_after_days: 30 }]),
-    );
-    await closed();
-  });
+  test.each([
+    [DEFAULTS, "안 쓰는 세션 삭제를 켤까요?", "켜기"],
+    [running, "안 쓰는 세션을 더 일찍 삭제할까요?", "저장"],
+  ] as const)(
+    "turning it on or shortening it says how many go right away, and only a yes sends the period (%#)",
+    async (now, name, yes) => {
+      const { patches, api } = open(now, {
+        ...primary(false),
+        ...counted({ due: 12 }),
+      });
+      const user = await setupUser();
+      const dialog = await openDialog(user, ID);
+      await type(user, input(dialog, ID), "30");
+      await save(user, dialog);
+      const window = await screen.findByRole("dialog", { name });
+      await within(window).findByText(
+        "지금 세션 12개가 30일 넘게 쓰이지 않았습니다. 저장하면 하루 안에 삭제 예정이 됩니다.",
+      );
+      expect(window.textContent).toContain(
+        "30일 동안 쓰지 않은 세션은 삭제 예정이 되고",
+      );
+      expect(asked(api)).toEqual([UNUSED]);
+      expect(patches()).toEqual([]);
+      await user.click(within(window).getByRole("button", { name: yes }));
+      await waitFor(() =>
+        expect(patches()).toEqual([{ session_cleanup_after_days: 30 }]),
+      );
+      await closed();
+    },
+  );
 
-  test("changing the period of a running one asks nothing", async () => {
+  test.each([
+    [counted({ due: 1000, more: true }), /^지금 세션 1,000개 이상이 30일/],
+    [counted({}), "곧바로 삭제 예정이 될 세션은 없습니다."],
+    [
+      { [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down") },
+      "곧바로 삭제 예정이 될 세션의 수를 세지 못했습니다.",
+    ],
+  ] as const)(
+    "the window says there are more, none, or that they could not be counted (%#)",
+    async (routes, words) => {
+      open(DEFAULTS, { ...primary(false), ...routes });
+      const user = await setupUser();
+      const dialog = await openDialog(user, ID);
+      await type(user, input(dialog, ID), "30");
+      await save(user, dialog);
+      await screen.findByText(words);
+    },
+  );
+
+  test("a longer period asks nothing", async () => {
     const { patches } = open(running, primary(false));
     const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "60");
+    const dialog = await openDialog(user, ID);
+    await type(user, input(dialog, ID), "90");
     await save(user, dialog);
     await closed();
-    expect(patches()).toEqual([{ session_cleanup_after_days: 60 }]);
+    expect(patches()).toEqual([{ session_cleanup_after_days: 90 }]);
   });
 
-  test("turning it off says how many are still purged on their day", async () => {
-    const { patches } = open(running, { ...primary(true), ...counted(3) });
+  test("turning it off says how many are still deleted on their day", async () => {
+    const { patches } = open(running, {
+      ...primary(true),
+      ...counted({ booked: 3 }),
+    });
     const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    const box = input(dialog, "cleanup");
+    const dialog = await openDialog(user, ID);
+    const box = input(dialog, ID);
     await type(user, box, "0");
     await within(dialog).findByText(
-      "이미 숨긴 세션 3개는 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.",
+      "이미 삭제 예정인 세션 3개는 취소하지 않으면 정해진 날에 삭제됩니다.",
     );
-    expect(described(box)).toContain("숨긴 세션 3개는");
-    within(dialog).getByRole("link", { name: "숨긴 세션 보기" });
+    expect(described(box)).toContain("삭제 예정인 세션 3개는");
+    within(dialog).getByRole("link", { name: "삭제 예정인 세션 보기" });
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 0 }]);
   });
 
-  test("[보안] who may not list them is told without a count or a link, and none is asked for", async () => {
-    const { api } = open(running, primary(false));
-    const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
+  test("without a count it is said all the same, and with none nothing is", async () => {
     const warning =
-      "이미 숨긴 세션은 다시 보이게 하지 않으면 정해진 날에 삭제됩니다.";
-    await type(user, input(dialog, "cleanup"), "60");
-    expect(within(dialog).queryByText(warning) === null).toBe(true);
-    await type(user, input(dialog, "cleanup"), "0");
+      "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.";
+    open(running, {
+      ...primary(false),
+      [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down"),
+    });
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    await type(user, input(dialog, ID), "0");
     await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
-    expect(
-      api.calls.some((call) => call.path === "/v1/workspace/session-cleanups"),
-    ).toBe(false);
-  });
+    cleanup();
 
-  test("with none deleted, turning it off says nothing", async () => {
-    const { api } = open(running, { ...primary(true), ...counted(0) });
-    const user = await setupUser();
-    const dialog = await openDialog(user, "cleanup");
-    await type(user, input(dialog, "cleanup"), "0");
+    const { api } = open(running, { ...primary(true), ...counted({}) });
+    const other = await openDialog(user, ID);
+    await type(user, input(other, ID), "0");
+    await waitFor(() => expect(asked(api)).toHaveLength(1));
     await waitFor(() =>
-      expect(
-        api.calls.some(
-          (call) => call.path === "/v1/workspace/session-cleanups",
-        ),
-      ).toBe(true),
-    );
-    await waitFor(() =>
-      expect(within(dialog).queryByRole("status") === null).toBe(true),
+      expect(within(other).queryByRole("status") === null).toBe(true),
     );
   });
 });
 
-describe("the other addresses for package files", () => {
+describe("the extra addresses for package files", () => {
+  const ID = "packages_redirect_hosts";
+  const open = (
+    start?: InstallationConfig,
+    answers?: Opening[1],
+    ...rest: [("ko" | "en" | "ja")?, "warn"?]
+  ) =>
+    openAt(
+      NETWORK,
+      start,
+      {
+        "GET /v1/workspace/egress-destinations": () => json(200, { items: [] }),
+        "GET /v1/workspace/egress-ca": () =>
+          json(200, { items: [], waiting: false }),
+        "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+        ...answers,
+      },
+      ...rest,
+    );
   const withHosts = (value: string[]) =>
-    config({ packages_redirect_hosts: { value, saved: true } });
+    config({ [ID]: { value, saved: true } });
 
   test("lines become a list, and clearing them an empty one", async () => {
     const { patches } = open();
     const user = await setupUser();
-    const dialog = await openDialog(user, "redirects");
+    const dialog = await openDialog(user, ID);
     await type(
       user,
-      input(dialog, "redirects"),
+      input(dialog, ID),
       "cdn.example.com:443{enter}files.example.com:8443",
     );
     await save(user, dialog);
     await closed();
-    within(await rowOf("redirects")).getByText("주소 2개");
-    const again = await openDialog(user, "redirects");
-    await type(user, input(again, "redirects"), "");
+    within(await rowOf(ID)).getByText("주소 2개");
+    const again = await openDialog(user, ID);
+    await type(user, input(again, ID), "");
     await save(user, again);
     await closed();
     expect(patches()).toEqual([
@@ -801,13 +1013,26 @@ describe("the other addresses for package files", () => {
     ]);
   });
 
+  test("one without a port is refused in its field", async () => {
+    const { patches } = open();
+    const user = await setupUser();
+    const dialog = await openDialog(user, ID);
+    const box = input(dialog, ID);
+    await type(user, box, "cdn.example.com");
+    await save(user, dialog);
+    expect(described(box)).toContain(
+      "한 줄에 하나씩 호스트:포트(예: cdn.example.com:443)를 256개까지 적으세요.",
+    );
+    expect(patches()).toEqual([]);
+  });
+
   test("[보안] a list saved elsewhere since the dialog opened is not put away: the reader is told, sees it, and saves what they typed over it", async () => {
     const { patches, savedElsewhere, services } = open();
     const user = await setupUser();
-    const dialog = await openDialog(user, "redirects");
-    const box = input(dialog, "redirects");
+    const dialog = await openDialog(user, ID);
+    const box = input(dialog, ID);
     await type(user, box, "cdn.example.com:443");
-    savedElsewhere(["theirs.example.com:443"]);
+    savedElsewhere({ [ID]: ["theirs.example.com:443"] });
     await act(() => services.queryClient.refetchQueries());
     await save(user, dialog);
     await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
@@ -841,8 +1066,8 @@ describe("the other addresses for package files", () => {
         }),
     });
     const user = await setupUser();
-    const dialog = await openDialog(user, "redirects");
-    const box = input(dialog, "redirects");
+    const dialog = await openDialog(user, ID);
+    const box = input(dialog, ID);
     await type(user, box, "cdn.example.com:443");
     await save(user, dialog);
     await waitFor(() =>
@@ -880,9 +1105,9 @@ describe("the other addresses for package files", () => {
       "ko",
       "warn",
     );
-    expect(
-      within(await rowOf("redirects")).getByRole("status").textContent,
-    ).toContain(text);
+    within(await rowOf(ID)).getByText("경고");
+    const details = await detailsOf(await setupUser(), ID);
+    expect(within(details).getByRole("status").textContent).toContain(text);
   });
 
   test("warns of nothing when the server names none", async () => {
@@ -891,59 +1116,12 @@ describe("the other addresses for package files", () => {
       packages_redirect_overlaps: ["cdn.example.com:443"],
       allowed_address_refusals: [],
     });
-    expect(
-      within(await rowOf("redirects")).queryByRole("status") === null,
-    ).toBe(true);
-  });
-});
-
-describe("rows that only tell", () => {
-  const turns = async (over: Partial<InstallationConfig>) => {
-    open({ ...DEFAULTS, ...over }, {}, "ko", "warn");
-    const row = (await screen.findByText("동시에 답하는 대화 수")).closest(
-      "li",
-    ) as HTMLElement;
-    expect(within(row).queryByRole("button") === null).toBe(true);
-    return row.textContent;
-  };
-
-  test("the response servers' conversations at once, with when they said so", async () => {
-    const at = "2026-12-20T03:00:00.000Z";
-    const text = await turns({
-      conversation_turns_at_once: 24,
-      conversation_runtimes: 3,
-      conversation_turns_reported_at: at,
-    });
-    expect(text).toContain("24개");
-    expect(text).toContain("응답 서버 3개가");
-    expect(text).toContain(
-      `${formatTimestamp(at, "ko")}에 마지막으로 알린 값입니다.`,
-    );
-  });
-
-  test("a server that never said is not known, and no number is made up", async () => {
-    const text = await turns({
-      conversation_turns_at_once: null,
-      conversation_runtimes: 0,
-      conversation_turns_reported_at: null,
-    });
-    expect(text).toContain("아직 모릅니다.");
-    expect(text).not.toMatch(/\d/);
-  });
-
-  test("an installation that cannot move history says why, by the rows that would", async () => {
-    open({
-      ...DEFAULTS,
-      session_archive: { available: false, reason: "object_store_disabled" },
-    });
-    await screen.findByText(/CHECKPOINT_OBJECT_STORE=disabled/);
-    expect((await changeButton("archive")).hasAttribute("disabled")).toBe(
-      false,
-    );
+    expect(within(await rowOf(ID)).queryByText("경고") === null).toBe(true);
   });
 });
 
 describe("the audit log's copy", () => {
+  const ID = "audit_export_enabled";
   const nothing = () =>
     json(200, { items: [], next_cursor: null, retention_start: null });
   const open = (
@@ -962,21 +1140,19 @@ describe("the audit log's copy", () => {
       },
       ...rest,
     );
-  const toggle = () =>
-    screen.findByRole("switch", { name: title("auditExport") });
+  const toggle = () => screen.findByRole("switch", { name: title(ID) });
   const standing = (
     ...status: Parameters<typeof auditExport>
   ): InstallationConfig => ({
-    ...config({ audit_export_enabled: { value: true, saved: true } }),
+    ...config({ [ID]: { value: true, saved: true } }),
     audit_export: auditExport(...status),
   });
-  const row = async () => (await rowOf("auditExport")).textContent;
 
   test("off by default, says nothing of how it stands, and turning it on sends only its key", async () => {
     const { patches } = open();
     const control = await toggle();
     expect(control.getAttribute("aria-checked")).toBe("false");
-    expect(await row()).not.toContain("사본을 만들고");
+    expect((await rowOf(ID)).textContent).not.toContain("사본을 만들고");
     await (await setupUser()).click(control);
     await waitFor(() =>
       expect(control.getAttribute("aria-checked")).toBe("true"),
@@ -992,7 +1168,7 @@ describe("the audit log's copy", () => {
       }),
     });
     expect(await toggle()).toHaveProperty("disabled", true);
-    expect(await row()).toContain(
+    expect((await detailsOf(await setupUser(), ID)).textContent).toContain(
       "파일 저장소가 꺼져 있어(CHECKPOINT_OBJECT_STORE=disabled) 켤 수 없습니다.",
     );
   });
@@ -1008,7 +1184,7 @@ describe("the audit log's copy", () => {
       }),
     );
     await toggle();
-    const text = await row();
+    const text = (await detailsOf(await setupUser(), ID)).textContent;
     for (const part of [
       "사본을 만들고 있습니다.",
       "12,345건",
@@ -1038,7 +1214,9 @@ describe("the audit log's copy", () => {
         }),
       );
       await toggle();
-      const notice = within(await rowOf("auditExport")).getByRole("status");
+      within(await rowOf(ID)).getByText("경고");
+      const details = await detailsOf(await setupUser(), ID);
+      const notice = within(details).getByRole("status");
       expect(notice.textContent).toContain(
         `${formatTimestamp("2026-12-25T01:00:00.000Z", "ko")}부터`,
       );
@@ -1050,7 +1228,9 @@ describe("the audit log's copy", () => {
   test("with no word from the reconciler it says to look there", async () => {
     open(standing("waiting"));
     await toggle();
-    expect(await row()).toContain("첫 사본을 만들 차례를 기다립니다");
+    expect((await detailsOf(await setupUser(), ID)).textContent).toContain(
+      "첫 사본을 만들 차례를 기다립니다",
+    );
   });
 
   // A read writes an audit row, so an open page would keep the copy busy.
@@ -1078,91 +1258,97 @@ describe("the audit log's copy", () => {
   test("an API older than it shows no row for it", async () => {
     const { audit_export: _, audit_export_enabled: __, ...older } = DEFAULTS;
     const { api } = open(older as InstallationConfig, {}, "ko", "warn");
-    await screen.findByText("기록 보관");
+    await rowOf("audit_retention_days" as LimitId);
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === API)).toBe(true),
     );
-    expect(screen.queryByText("감사 기록 사본")).toBeNull();
+    expect(document.getElementById(ID) === null).toBe(true);
   });
 });
 
-describe("the page's data", () => {
-  test("each variable name and range equals the contract's", () => {
-    for (const name of NAMES) {
-      const { key, env, rule } = limitOf(name);
-      // A row an earlier migrate blocked still names its variable.
-      expect([name, env]).toEqual([name, installationConfigRemovedEnvOf(key)]);
-      const { schema, default: fallback } = INSTALLATION_CONFIG[key];
-      const takes = (value: unknown) => schema.safeParse(value).success;
-      // The default survives the dialog it opens in.
-      expect([name, savedValue(rule, draftOf(rule, fallback))]).toEqual([
-        name,
-        fallback,
-      ]);
-      if (rule.kind === "number") {
-        const [unit] = unitsOf(rule)[0] as [never, number];
-        for (const probe of [
-          0,
-          rule.min - 1,
-          rule.min,
-          rule.min + 0.5,
-          rule.min + 1,
-          rule.max,
-          rule.max + 1,
-        ]) {
-          if (probe < 0) continue;
-          expect([
-            name,
-            probe,
-            savedValue(rule, { text: `${probe}`, unit }) !== null,
-          ]).toEqual([name, probe, takes(probe)]);
-        }
-      } else if (rule.kind === "choice") {
-        expect(rule.values.map(takes)).toEqual(rule.values.map(() => true));
-        if ("options" in schema)
-          expect<unknown>(schema.options).toEqual(rule.values);
-      } else if (rule.kind === "switch") {
-        expect([true, false].map(takes)).toEqual([true, true]);
-      } else if (rule.kind === "utcTime") {
-        for (const [text, minute] of [
-          ["00:00", 0],
-          ["10:30", 630],
-          ["23:59", 1439],
-        ] as const) {
-          expect(savedValue(rule, { text })).toBe(minute);
-          expect(takes(minute)).toBe(true);
-          expect(draftOf(rule, minute).text).toBe(text);
-        }
-        for (const text of ["24:00", "4:00", "10:60", ""]) {
-          expect(savedValue(rule, { text })).toBe(null);
-        }
-      } else if (rule.kind === "hosts") {
-        for (const probe of [
-          ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
-          ["a.example"],
-          ["a.example:0"],
-          ["a.example:65535"],
-          ["a.example:65536"],
-          ["-a.example:443"],
-          ["a.example.:443"],
-          Array.from({ length: 256 }, (_, i) => `h${i}.example:443`),
-          Array.from({ length: 257 }, (_, i) => `h${i}.example:443`),
-        ]) {
-          expect([
-            probe,
-            savedValue(rule, { text: probe.join("\n") }) !== null,
-          ]).toEqual([probe, takes(probe)]);
-        }
-        expect(
-          savedValue(rule, { text: " a.example:443,, b.example:1 " }),
-        ).toEqual(["a.example:443", "b.example:1"]);
-      }
+describe("what a field takes is what the server takes", () => {
+  const LIMIT_IDS = PLACED_SETTINGS.map(({ id }) => id).filter(isLimit);
+  const takes = (id: LimitId, value: unknown) =>
+    INSTALLATION_CONFIG[id].schema.safeParse(value).success;
+
+  test.each(LIMIT_IDS)("%s", (id) => {
+    const rule = VALUES[id];
+    const fallback = INSTALLATION_CONFIG[id].default;
+    // The default survives the window it opens in.
+    expect<unknown>(savedValue(rule, draftOf(rule, fallback))).toEqual(
+      fallback,
+    );
+    const days = (after_days: number) => ({ mode: "move", after_days });
+    const number = rule.kind === "group" ? rule.fields.after_days : rule;
+    if (number.kind === "number") {
+      const unit = unitsOf(number)[0]?.[0];
+      for (const probe of [
+        0,
+        number.min,
+        number.min + 0.5,
+        number.min + 1,
+        number.max,
+        number.max + 1,
+      ])
+        expect([
+          probe,
+          savedValue(rule, {
+            text: `${probe}`,
+            mode: "move",
+            ...(unit && { unit }),
+          }) !== null,
+        ]).toEqual([
+          probe,
+          takes(id, rule.kind === "group" ? days(probe) : probe),
+        ]);
     }
+    if (rule.kind === "choice")
+      for (const option of rule.values) {
+        expect<unknown>(savedValue(rule, { text: option })).toBe(option);
+        expect(takes(id, option)).toBe(true);
+      }
+    if (rule.kind === "lines")
+      for (const probe of [
+        ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
+        ["a.example"],
+        ["a.example:0"],
+        ["a.example:65535"],
+        ["a.example:65536"],
+        ["-a.example:443"],
+        ["a.example.:443"],
+        Array.from({ length: 256 }, (_, i) => `h${i}.example:443`),
+        Array.from({ length: 257 }, (_, i) => `h${i}.example:443`),
+      ])
+        expect([
+          probe,
+          savedValue(rule, { text: probe.join("\n") }) !== null,
+        ]).toEqual([probe, takes(id, probe)]);
+  });
+
+  test("hosts are kept apart by lines or commas", () => {
+    expect(
+      savedValue(VALUES.packages_redirect_hosts, {
+        text: " a.example:443,, b.example:1 ",
+      }),
+    ).toEqual(["a.example:443", "b.example:1"]);
+  });
+
+  test("English says days whole, and one of them as one", async () => {
+    openTo(
+      "session_archiving",
+      config({
+        session_archiving: { value: { mode: "count", after_days: 90 } },
+      }),
+      {},
+      "en",
+    );
+    within(await rowOf("session_archiving")).getByText(/^90 days · /);
+    within(await rowOf("workspace_stopped_ttl_sec")).getByText("1 day");
   });
 
   test("a unit changes how a value reads, never the value", () => {
-    const seconds = LIMITS.stopped.rule as NumberRule;
-    const bytes = LIMITS.storage.rule as NumberRule;
+    const seconds = VALUES.workspace_stopped_ttl_sec;
+    const bytes = VALUES.storage_limit_bytes;
     for (const [rule, value, count, unit] of [
       [seconds, 0, 0, "sec"],
       [seconds, 59, 59, "sec"],
@@ -1175,9 +1361,7 @@ describe("the page's data", () => {
       [bytes, 1536 * 1024 ** 2, 1536, "mb"],
     ] as const) {
       expect(inUnits(rule, value)).toEqual({ count, unit });
-      expect(savedValue(rule, draftOf(rule, value))).toBe(
-        value === 0 && rule === bytes ? null : value,
-      );
+      expect(savedValue(rule, draftOf(rule, value))).toBe(value);
     }
     // A fraction of a unit is taken when it is whole in the stored one.
     expect(savedValue(seconds, { text: "1.1", unit: "hour" })).toBe(3960);
@@ -1185,18 +1369,13 @@ describe("the page's data", () => {
     expect(savedValue(bytes, { text: "1.5", unit: "gb" })).toBe(
       1.5 * 1024 ** 3,
     );
-    for (const text of ["", "-1", "1e3", "0x10", "1,000"]) {
+    for (const text of ["", "-1", "1e3", "0x10", "1,000"])
       expect(savedValue(seconds, { text, unit: "sec" })).toBe(null);
-    }
   });
 });
 
 test("the wait for new package versions names what it applies to and what it does not, in any language", () => {
-  for (const words of [
-    executionLimitsKo,
-    executionLimitsEn,
-    executionLimitsJa,
-  ]) {
+  for (const words of [settingRowsKo, settingRowsEn, settingRowsJa]) {
     for (const held of [
       "npm",
       "PyPI",
@@ -1205,10 +1384,16 @@ test("the wait for new package versions names what it applies to and what it doe
       "crates.io",
       "Maven Central",
     ]) {
-      expect(words["limits.packageAge.hint"]).toContain(held);
-      expect(words["limits.packageAge.detail"]).not.toContain(held);
+      expect(words["setting.packages_min_release_age_days.hint"]).toContain(
+        held,
+      );
+      expect(
+        words["setting.packages_min_release_age_days.detail"],
+      ).not.toContain(held);
     }
-    expect(words["limits.packageAge.detail"]).toContain("GitHub");
+    expect(words["setting.packages_min_release_age_days.detail"]).toContain(
+      "GitHub",
+    );
   }
 });
 
@@ -1216,7 +1401,7 @@ test("the Korean words are the glossary's, with no internal name or English term
   const english =
     /\b(control[- ]host|workers?|schedulers?|checkpoints?|object stores?|objects?|restore[sd]?|volumes?)\b/i;
   expect(
-    Object.entries(executionLimitsKo)
+    Object.entries({ ...executionLimitsKo, ...settingRowsKo })
       .filter(([, text]) => english.test(text))
       .map(([key]) => key),
   ).toEqual([]);

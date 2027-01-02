@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { SENT_FILE_CHECK_VALUES, SENT_FILES_MAX } from "../domain/sent-file.ts";
+import {
+  SENT_FILE_CHECK_VALUES,
+  SENT_FILES_MAX,
+  UNCHECKED_WHY_VALUES,
+} from "../domain/sent-file.ts";
 import {
   TURN_FILE_HELD_VALUES,
   TURN_FILE_NOT_READ_VALUES,
@@ -23,6 +27,18 @@ export const turnFileSchema = z.object({
   this_turn: z.literal(true).optional(),
 });
 export type TurnFile = z.infer<typeof turnFileSchema>;
+
+/** What a turn's input says of files. */
+export const turnInputFilesFields = {
+  // The files attached to the session's messages so far, this turn's
+  // marked. A worker older than the field drops it, and the turn runs
+  // with the names its message says alone.
+  files: z.array(turnFileSchema).min(1).optional(),
+  // The digests of what was in files the session was handed from threads
+  // deleted since: the worker takes each copy still the same out of the
+  // workspace. A worker older than the field drops it.
+  erased_files: z.array(sha256HexSchema).min(1).optional(),
+};
 
 /**
  * One file a turn's input named, to be read from the session's objects; with
@@ -94,7 +110,12 @@ export const sentFilesRequestSchema = workerScopeSchema
     found: z
       .array(
         z
-          .object({ id: z.uuid(), found: z.enum(SENT_FILE_FOUND_VALUES) })
+          .object({
+            id: z.uuid(),
+            found: z.enum(SENT_FILE_FOUND_VALUES),
+            /** Of an `unchecked` one, to a server whose answer `takes_why`. */
+            why: z.enum(UNCHECKED_WHY_VALUES).optional(),
+          })
           .strict(),
       )
       .max(SENT_FILES_MAX)
@@ -127,6 +148,8 @@ export const sentFilesResponseSchema = z.object({
       }),
     )
     .optional(),
+  /** `found` may say why a file was not checked. */
+  takes_why: z.literal(true).optional(),
 });
 export type SentFilesResponse = z.infer<typeof sentFilesResponseSchema>;
 

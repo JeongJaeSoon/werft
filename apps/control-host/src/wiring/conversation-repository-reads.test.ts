@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   activateRelease,
   makeFixtureRelease,
@@ -356,7 +357,7 @@ describe("wireConversationReads", () => {
   let db: Database;
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as Database;
+    db = drizzle(client, { schema: tables }) as unknown as Database;
   }, 60_000);
   afterAll(async () => {
     await client.close();

@@ -21,32 +21,19 @@ function procLimits(): string | null {
   }
 }
 
-/** A child inherits this process's limits, and a shell can say its own. */
-function shellLimit(): string | null {
-  try {
-    const asked = Bun.spawnSync(["sh", "-c", "ulimit -n"]);
-    return asked.exitCode === 0 ? asked.stdout.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The soft limit on this process's open file descriptors, or null when it
  * cannot be read. Bun raises the soft limit to the hard one as it starts,
- * so this is read after that. Linux says it in /proc; elsewhere a child
- * shell is asked.
+ * so this is read after that. Linux says it in /proc.
  */
 export function openFileLimit(
   limits: () => string | null = procLimits,
-  shell: () => string | null = shellLimit,
 ): number | null {
   const line = limits()
     ?.split("\n")
     .find((one) => one.startsWith("Max open files"));
   // "Max open files  <soft>  <hard>  files"
-  const word =
-    line === undefined ? shell()?.trim() : line.trim().split(/\s+/)[3];
+  const word = line?.trim().split(/\s+/)[3];
   if (word === "unlimited") return UNLIMITED_OPEN_FILES;
   const limit = Number(word);
   return word !== undefined && Number.isSafeInteger(limit) && limit > 0

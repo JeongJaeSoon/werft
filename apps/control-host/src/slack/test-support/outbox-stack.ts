@@ -6,6 +6,7 @@ import {
   createSlackBotApi,
   drainSlackInbox,
   drainSlackOutbox,
+  settleUnsureAnswers,
   slackBotToken,
   slackConversationKey,
 } from "@werft-ai/chat-slack";
@@ -18,7 +19,6 @@ import {
   slackWerftWord,
   type UserLocale,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
@@ -28,6 +28,7 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
+  createPostgresUnsureAnswerStore,
   type Database,
   events,
   linkedAccounts,
@@ -42,6 +43,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   type Caller,
@@ -60,7 +62,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { slackCatalog, slackSessionHandler } from "../main.ts";
+import { slackCatalog } from "../catalog.ts";
+import { slackSessionHandler } from "../session-handler.ts";
 
 const CONNECTIONS = `connections:
   main:
@@ -470,6 +473,43 @@ function outboxPass(
   });
 }
 
+/**
+ * Slack is asked whether it holds the answers it never confirmed, `thread`
+ * being what it has in theirs beside its first post and what was posted.
+ */
+async function answersLookedUp(
+  thread: { ts: string; botId: string; text: string }[] = [],
+) {
+  slack.threads.set(`${CHANNEL}/${THREAD}`, [
+    { ts: THREAD, user: PERSON, text: "a mention" },
+    ...thread,
+  ]);
+  await db
+    .update(slackOutbox)
+    .set({ nextAttemptAt: sql`now()` })
+    .where(eq(slackOutbox.status, "uncertain"));
+  const secrets = createPostgresSecretStore(db, key);
+  await settleUnsureAnswers({
+    store: createPostgresUnsureAnswerStore(db),
+    slack: {
+      ...createSlackBotApi({ apiUrl: slack.url }),
+      botUserOf: async (_token, botId) =>
+        botId === someBotsPost().botId ? null : BOT_USER,
+    },
+    botToken: (workspaceId, slackAppId) =>
+      slackBotToken(secrets, workspaceId, slackAppId),
+    logger,
+    limit: 10,
+  });
+}
+
+/** A post of a bot Slack names no user of, which may be the answer. */
+const someBotsPost = () => ({
+  ts: `${Math.floor(Date.now() / 1000)}.900000`,
+  botId: "B0SOME",
+  text: "something else",
+});
+
 // A copy of the session's first turn as turn `sequence`, still running.
 async function addTurn(sessionId: string, sequence: number) {
   await copyFirstTurn(db, sessionId, sequence);
@@ -573,6 +613,7 @@ export {
   addTurn,
   agentInSlack,
   answeredThrough,
+  answersLookedUp,
   APP_ID,
   askFrom,
   BOT_CREDENTIAL,
@@ -597,6 +638,7 @@ export {
   rows,
   sessionOf,
   slack,
+  someBotsPost,
   STRANGER,
   takeEventNumber,
   TEAM,

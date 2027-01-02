@@ -49,6 +49,7 @@ A session that could not start is tried again after 30 seconds and 60 seconds, a
 | `CHECKPOINT_UNAVAILABLE` | The saved checkpoint is missing, not permitted, or does not match its contents | Fix the cause, then `retry_restore` |
 | `incompatible_checkpoint` | The current runtime or settings do not fit the checkpoint | Put the runtime and settings back, then `retry_restore`; or `start_fresh` or `close` |
 | `runtime_retired` | The image it would continue on was withdrawn ([configuration reference](/run-server/self-hosting/reference/configuration)) | Register a fixed image, then `retry_restore`; or `start_fresh` or `close` |
+| `worker_outdated` | Every worker that starts is an earlier release that cannot take this session on. With a retry time it is still waiting, and the messages you sent do not fail. It stops after 24 hours | Upgrade the workers too. A waiting session goes on by itself; for one that stopped, `retry_restore` or `start_fresh` |
 | `STARTUP_FAILED` | The repository URL, branch, credentials, or proxy settings are wrong | Fix the cause, then `start_fresh` or `close` |
 | `worker_ownership_lost` / `worker_gone` | The worker disappeared, for example out of memory or with its node | Most go on by themselves. If the session waits for a person's next message, check what was done outside and send a new message |
 
@@ -97,7 +98,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log without fixing** is on in the console's session rules.
+Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log only** is on in the console's session rules.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -126,7 +127,7 @@ Stopping the scheduler does not end the workers that are running.
 
 If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Workspace settings > Manage > Sign-in**. Only when that is not possible, use the commands below in the API container.
 
-1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether they can come in now.
+1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether the primary owner can come in with a password now. When `login_blocked` is `true`, the primary owner's [login is blocked](/members) because their account was turned off in the company's login service or Slack. If password login is open, `ready` is `false` then too, and comes back once the block is lifted. While password login is closed, a blocked primary owner can still come in, but only with the emergency login, so both show `true`. Without a password, `ready` is `false` here as well.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -161,6 +162,8 @@ The `link` in the output works once, for 60 minutes. A new link for the same own
 While password sign-in is closed, only the primary owner signs in with that password. Other owners use theirs only to confirm it is them.
 
 4. That owner opens the link and creates a new password of 12 characters or more. This signs them out on every device. If the console cannot be opened, call the API with the `token` from the output.
+
+When the password is created or changed, that owner is told [by Slack DM and in the console](/integrations/slack#notices). The audit log keeps whose password it was and when, with "Server operator" as who did it. It keeps neither the password nor the link.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -311,7 +314,7 @@ The Compose database starts with these settings on. Put them in a database you r
 ## Verify [#확인]
 
 - **Session recovery**: after resuming, check that a new turn carries on the earlier conversation.
-- **Sign-in recovery**: in `login-recovery.ts status`, check `password_login`, `emergency_login.ready`, and `enabled` for each provider. What the commands changed is in the database's `receipts` table as `operator_cli`.
+- **Sign-in recovery**: in `login-recovery.ts status`, check `password_login`, `ready` and `login_blocked` in `emergency_login`, and `enabled` for each provider. What the commands changed is in the database's `receipts` table as `operator_cli`.
 - **Master key**: check that `done` is `true` and `stopped` is `null` in the output. The turns in `skipped_turn_ids` could not be opened before either; keep them in the incident record too.
 - **Slow database**: after your fix, check that connections are within the budget and that `duration:` and `still waiting` appear less.
 

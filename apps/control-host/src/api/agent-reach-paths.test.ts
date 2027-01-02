@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
@@ -296,6 +297,7 @@ function dmService() {
     drafts: schema.createPostgresWebTaskDrafts(db, null),
     turns: { start: async () => ({ outcome: "duplicate" }) },
     moves: {} as never,
+    useAgain: async () => {},
   });
 }
 
@@ -347,7 +349,7 @@ const postDm = (who: Who) =>
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   releaseId = await makeFixtureRelease(db, {
     workspaceId: ws,
     model: TEST_MODEL,

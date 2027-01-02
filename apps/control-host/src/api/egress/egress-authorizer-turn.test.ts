@@ -16,6 +16,7 @@ import {
   createPostgresWorkerUnitOfWork,
   saveBudgetLimit,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
@@ -55,7 +56,7 @@ const LIMITS = { model: MODEL, maxTokens: 128, maxRequestBytes: 2_048 };
 const RESERVE = conversationCallReserve(LIMITS);
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let authorize: (request: Request) => Promise<Response>;
 let store: ReturnType<typeof createPostgresConversationCalls>;
 let calls: ReturnType<typeof createConversationCalls>;
@@ -70,7 +71,7 @@ beforeEach(async () => {
   client = await migratedPGlite();
   // The agent, its team and its topics alone; their other rows are not under test.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   catalog = testCatalog({
     provider: {
       kind: "anthropic",

@@ -8,6 +8,7 @@ import {
   OPTIONAL_MCP_PARTS,
   type RuntimeConfig,
   repositoryInstructionsOn,
+  TOLD_ERRORS_READ_MAX,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -72,6 +73,11 @@ import {
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
+import {
+  makeRepositoryGuidesDirectory,
+  repositoryGuides,
+  repositoryGuidesDirectory,
+} from "./repository-guides.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import {
@@ -86,6 +92,12 @@ import {
   createIngestTelemetry,
   type TelemetryFactory,
 } from "./telemetry/session.ts";
+import { imageInstaller } from "./tools/mise-installer.ts";
+import {
+  imageVersions,
+  sessionTools,
+  toolCommandsFile,
+} from "./tools/session-tools.ts";
 import {
   makeTurnFilesDirectory,
   sessionTurnFiles,
@@ -202,9 +214,23 @@ export function createWorkerHost(
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   const turnFiles = sessionTurnFiles({
     home: config.runtime.home,
+    workspace: config.runtime.cwd,
     gateway,
     objects,
     warn: (message, fields) => logger.warn(message, fields),
+  });
+  let packagesOrigin: string | undefined;
+  const tools = sessionTools({
+    root: config.runtime.cwd,
+    commandsFile: toolCommandsFile(config.runtime.home),
+    installer: () =>
+      imageInstaller(config.runtime.home, config.runtime.cwd, packagesOrigin),
+    imageVersion: imageVersions(process.env.PATH ?? "", [
+      config.runtime.home,
+      config.runtime.cwd,
+    ]),
+    uvRuns: async (version) => (await uv).runs(version),
+    warn,
   });
   host = new WorkerHost({
     checkpoints:
@@ -293,6 +319,12 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
+    guides: repositoryGuides({
+      home: config.runtime.home,
+      root: config.runtime.cwd,
+      instructionFiles,
+    }),
+    tools,
     turnFiles,
     sentFiles: sentFileCheck({ gateway, objects, outputs, warn }),
     placeInstructions: (claim, signal) =>
@@ -306,6 +338,7 @@ export function createWorkerHost(
       }),
     packageManagers: async (token, github, privateModules) => {
       const origin = credentialRelay.packagesOriginFor(token);
+      packagesOrigin = origin;
       await writePackageManagerConfig(
         config.runtime.home,
         origin,
@@ -346,13 +379,22 @@ export function createWorkerHost(
       workerRuntimeRegistry(
         config,
         engines,
-        async (tool, input) =>
-          pathRefusal(tool, input, host?.secrets) ??
-          turnFiles.beforeTool(tool, input),
+        async (tool, input) => {
+          const refusal =
+            pathRefusal(tool, input, host?.secrets) ??
+            (await turnFiles.beforeTool(tool, input));
+          if (refusal === null && tool === "Bash") await tools.beforeCommand();
+          return refusal;
+        },
         (command) =>
           commandErrors(
             async (since_ms) =>
-              host && gateway.toldErrors?.({ ...host.scope, since_ms }),
+              host &&
+              gateway.toldErrors?.({
+                ...host.scope,
+                since_ms,
+                max: TOLD_ERRORS_READ_MAX,
+              }),
             command,
           ),
         (tool, input) =>
@@ -425,6 +467,7 @@ export function workerRuntimeRegistry(
         start: (launch) => {
           const start = runtimeStart(config, module, launch);
           makeTurnFilesDirectory(config.runtime.home);
+          makeRepositoryGuidesDirectory(config.runtime.home);
           return runtime.start(start);
         },
       };
@@ -486,7 +529,10 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
-      readableDirectories: [turnFilesDirectory(config.runtime.home)],
+      readableDirectories: [
+        turnFilesDirectory(config.runtime.home),
+        repositoryGuidesDirectory(config.runtime.home),
+      ],
       tmpDir: temporaryDirectory(config.runtime.home),
       ...(launch.gitEnvironment === undefined
         ? {}
@@ -497,6 +543,7 @@ export function runtimeStart(
       ...(launch.shellEnvironment === undefined
         ? {}
         : { shellEnvironment: launch.shellEnvironment }),
+      commandsFile: toolCommandsFile(config.runtime.home),
       ...(launch.egressTrust === undefined
         ? {}
         : { egressTrust: launch.egressTrust }),
@@ -520,10 +567,22 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.repositoryGuides === undefined
+      ? {}
+      : { repositoryGuides: launch.repositoryGuides }),
     ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
+    ...(launch.allowRules === undefined
+      ? {}
+      : { allowRules: launch.allowRules }),
+    ...(launch.allowRulesLeftOut === undefined
+      ? {}
+      : { allowRulesLeftOut: launch.allowRulesLeftOut }),
     ...(launch.privateRepositories === undefined
       ? {}
       : { privateRepositories: launch.privateRepositories }),
+    ...(launch.privateRepositoriesLeftOut === undefined
+      ? {}
+      : { privateRepositoriesLeftOut: launch.privateRepositoriesLeftOut }),
   };
 }
 

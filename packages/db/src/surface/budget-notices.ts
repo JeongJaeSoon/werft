@@ -2,7 +2,10 @@ import type { BudgetZeroReader } from "@werft-ai/contracts";
 import type { SurfaceBudgetNoticeTarget } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { budgetZeroReader } from "../access-control/index.ts";
-import { standingAgentBudgetAlerts } from "../limits/index.ts";
+import {
+  endPassedBudgetStops,
+  standingAgentBudgetAlerts,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, sessionLinks } from "../schema.ts";
 import { budgetRefusalOfTurn, turnAskedByOutsider } from "../sessions/index.ts";
@@ -42,12 +45,14 @@ const tellable = () => sql`(
 /**
  * The lines agents stand at whose home channel was not told yet, oldest
  * first. A row of the key in any state counts as told, so a line goes out
- * once at most.
+ * once at most. The stops that are over are ended first, so a line waiting to
+ * go out is judged by the same answer (`budgetNoticeHolds`).
  */
 export async function untoldBudgetAlerts(
   db: Database,
   limit: number,
 ): Promise<SurfaceBudgetNoticeTarget[]> {
+  await endPassedBudgetStops(db);
   return rowsOf<SurfaceBudgetNoticeTarget>(
     await db.execute(sql`
       SELECT tell.workspace_id AS "workspaceId", tell.agent_id AS "agentId",

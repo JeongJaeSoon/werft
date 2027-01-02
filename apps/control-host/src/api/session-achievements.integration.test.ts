@@ -7,7 +7,6 @@ import {
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   achievementJudgments,
   checkpoints,
@@ -21,6 +20,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   callerFor,
@@ -143,7 +143,6 @@ integration("a session's achievement reviews on PostgreSQL", () => {
           type_id: type.id,
           definition: "Counts as it appears.",
           judge: "always",
-          agent_ids: null,
         },
       });
       if (made.outcome !== "created") throw new Error(made.outcome);
@@ -319,7 +318,8 @@ integration("a session's achievement reviews on PostgreSQL", () => {
       trigger: "manual",
       status: "succeeded",
     });
-    expect(after.judgment_count).toBe(2);
+    // Its rules count at once: neither judgment called the judge.
+    expect(after.judgment_count).toBe(0);
     expect(
       after.items.map((item) => [item.id, item.review_state]).sort(),
     ).toEqual(

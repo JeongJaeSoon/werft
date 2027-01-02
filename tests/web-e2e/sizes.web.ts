@@ -481,49 +481,12 @@ describe("room", () => {
     },
   );
 
-  test("one dropdown on a setting row has the shared width, a pair is as wide as its words", async () => {
+  test("a dropdown on a setting row has the shared width, however short its words", async () => {
     const page = await open(`/agents/${AGENT}?tab=routines`, 1440);
-    const [from, to] = ["모으기 시작하는 시각", "끝나고 올리는 시각"].map(
-      (name) => page.getByRole("combobox", { name, exact: true }),
-    ) as [Locator, Locator];
-    expect((await box(from)).width).toBeLessThan(120);
-    expect((await box(to)).width).toBeLessThan(120);
-
-    // The demo has no row with one: this row without its second.
-    await to.evaluate((select) =>
-      select.closest('[data-slot="native-select-wrapper"]')?.remove(),
-    );
-    expect((await box(from)).width).toBe(256);
-    await page.context().close();
-  });
-
-  test("a value goes under its description where the card is narrow, not the window", async () => {
-    const page = await open(`/agents/${AGENT}?tab=general`, 1440);
-    const row = page
-      .locator('[data-slot="setting-row"]')
-      .filter({ has: page.getByText("식별자", { exact: true }) })
-      .first();
-    const end = row.locator('[data-slot="setting-row-end"]');
-    const button = row.getByRole("button");
-    const name = row.getByText("식별자", { exact: true }).first();
-    const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
-
-    expect((await box(end)).x).toBeGreaterThan((await box(name)).x + 200);
-
-    await page.locator("main").evaluate((main) => {
-      main.style.width = "30rem";
-    });
-    const [under, label, pressed, card] = await Promise.all([
-      box(end),
-      box(name),
-      box(button),
-      box(row),
-    ]);
-    expect(under.y).toBeGreaterThan(label.y + label.height);
-    expect(Math.abs(under.x - label.x)).toBeLessThan(1);
-    expect(Math.abs(middle(pressed) - middle(under))).toBeLessThan(1);
-    // The button ends where the row's words may.
-    expect(card.x + card.width - pressed.x - pressed.width).toBeLessThan(18);
+    for (const name of ["모으기 시작하는 시각", "끝나고 올리는 시각"])
+      expect(
+        (await box(page.getByRole("combobox", { name, exact: true }))).width,
+      ).toBe(256);
     await page.context().close();
   });
 
@@ -1042,66 +1005,6 @@ describe("room", () => {
       await page.context().close();
     },
   );
-
-  test("on a phone an agent's description stands in its row as its name does, however long", async () => {
-    const path = `/v1/agents/${AGENT}`;
-    for (const description of [
-      "문의를 나눕니다",
-      "",
-      "들어온 문의를 종류별로 나누고 급한 것부터 담당 팀에 넘깁니다. ".repeat(
-        3,
-      ),
-    ]) {
-      const fixtures = structuredClone(DEMO_FIXTURES);
-      // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
-      const responses = fixtures.responses as any;
-      responses[path].json.agent.description = description;
-      const on = await startConsole({ fixtures, now: () => NOW });
-      try {
-        const page = await open(`/agents/${AGENT}?tab=general`, 360, {
-          on,
-          locale: "en-US",
-        });
-        const places = await page
-          .locator('main [data-slot="setting-row"]')
-          .evaluateAll((rows) =>
-            rows
-              .filter((row) =>
-                /^(Name|Description)/.test(row.textContent ?? ""),
-              )
-              .map((row) => {
-                const [title, value, button] = [
-                  row.firstElementChild,
-                  ...(row.querySelector("[data-slot=setting-row-end]")
-                    ?.children ?? []),
-                ].map((part) => {
-                  const words = document.createRange();
-                  words.selectNodeContents(part as Element);
-                  return words.getBoundingClientRect();
-                });
-                if (!title || !value || !button) return null;
-                return {
-                  apart: title.right <= value.left,
-                  beside:
-                    value.right <= button.left &&
-                    value.top < button.bottom &&
-                    button.top < value.bottom,
-                };
-              }),
-          );
-        expect([description, places]).toEqual([
-          description,
-          [
-            { apart: true, beside: true },
-            { apart: true, beside: true },
-          ],
-        ]);
-        await page.context().close();
-      } finally {
-        await on.close();
-      }
-    }
-  });
 
   test("a requester's name gives way before the agent's", async () => {
     const page = await open("/sessions", 390, { on: longNames });

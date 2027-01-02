@@ -172,6 +172,22 @@ describe("a spawn_task's task", () => {
     });
   });
 
+  test("[보안] names the turn whose own words it is told, and none where it is told its person's alone", async () => {
+    const wordsOf = async (open: boolean) => {
+      const origin = (
+        await openingOf("the build is red", "it passes", "fix the build", [], {
+          open,
+          elsewhere: false,
+          channels: [],
+          found: null,
+        })
+      )?.origin;
+      return origin && readMessageOrigin(origin)?.intake.wordsOf;
+    };
+    expect(await wordsOf(true)).toEqual(expect.any(String));
+    expect(await wordsOf(false)).toBeUndefined();
+  });
+
   test("opens on the id of the repository its draft names", async () => {
     expect((await openingOf("the build is red"))?.repositoryId).toBe("sandbox");
   });

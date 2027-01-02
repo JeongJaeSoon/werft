@@ -28,14 +28,14 @@ const OPENERS = new Set([
 const WRAPPERS = new Set(["sendNoticesAfterCommit", "sendNoticesAs"]);
 
 /**
- * Each product role's entry file and what gives it its database. The api's
- * comes from api/databases.ts, which wraps every pool it opens.
+ * Where each product role opens its database, and what gives it one. The
+ * api's comes from api/databases.ts, which wraps every pool it opens.
  */
 const ROLES: Record<string, string> = {
-  "apps/control-host/src/api/server.ts": "apiDatabases",
+  "apps/control-host/src/api/assembly/databases.ts": "apiDatabases",
   "apps/control-host/src/reconciler/main.ts": "withRoleDatabase",
   "apps/control-host/src/scheduler/main.ts": "withRoleDatabase",
-  "apps/control-host/src/slack/main.ts": "sendNoticesAfterCommit",
+  "apps/control-host/src/slack/role.ts": "sendNoticesAfterCommit",
 };
 
 /** The files that open a database that tells inside, how often, and why. */
@@ -65,7 +65,7 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
     1,
     "a test fixture: an in-memory database that fails one query",
   ],
-  "apps/control-host/src/cli/upgrade-check.ts": [4, "operator command"],
+  "apps/control-host/src/cli/upgrade-check.ts": [5, "operator command"],
   "apps/control-host/src/job-database.ts": [
     3,
     "openJobDatabase itself, withJobDatabase over it, and withRoleDatabase, which wraps what it opens",
@@ -82,6 +82,10 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
   "apps/control-host/src/slack/test-support/outbox-stack.ts": [
     1,
     "a test fixture: an in-memory database for each outbox test",
+  ],
+  "apps/control-host/src/slack/test-support/slack-thread-work.ts": [
+    1,
+    "a test fixture: an in-memory database for each Slack thread test",
   ],
   "apps/control-host/src/wiring/installation-config-carry.ts": [
     1,
@@ -166,7 +170,7 @@ describe("the product roles send their notices after commit", () => {
     );
   });
 
-  test("each product role's entry file gets its database from what sends after commit, and opens no other", async () => {
+  test("each product role gets its database from what sends after commit, and opens no other", async () => {
     const found = await scan();
     const given: Record<string, boolean> = {};
     for (const [path, giver] of Object.entries(ROLES)) {
@@ -174,10 +178,10 @@ describe("the product roles send their notices after commit", () => {
         found.get(path)?.calls.has(giver) === true && !(path in TELLS_INSIDE);
     }
     expect(given).toEqual({
-      "apps/control-host/src/api/server.ts": true,
+      "apps/control-host/src/api/assembly/databases.ts": true,
       "apps/control-host/src/reconciler/main.ts": true,
       "apps/control-host/src/scheduler/main.ts": true,
-      "apps/control-host/src/slack/main.ts": true,
+      "apps/control-host/src/slack/role.ts": true,
     });
   });
 });

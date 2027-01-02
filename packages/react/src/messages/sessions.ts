@@ -1,8 +1,4 @@
-import { RECOVERY_LABELS } from "@werft-ai/contracts";
-import {
-  CONSOLE_NAMES,
-  workspacePathOf,
-} from "@werft-ai/contracts/console-menu";
+import { actionToolsEn, actionToolsJa, actionToolsKo } from "./action-tools.ts";
 import {
   backgroundStopsEn,
   backgroundStopsJa,
@@ -27,1393 +23,207 @@ import {
 } from "./repository-config.ts";
 import { saveBlockEn, saveBlockJa, saveBlockKo } from "./save-block.ts";
 import {
+  sessionBlockedEn,
+  sessionBlockedJa,
+  sessionBlockedKo,
+} from "./session-blocked.ts";
+import { sessionChatEn, sessionChatJa, sessionChatKo } from "./session-chat.ts";
+import {
+  sessionComposerEn,
+  sessionComposerJa,
+  sessionComposerKo,
+} from "./session-composer.ts";
+import {
   sessionControlEn,
   sessionControlJa,
   sessionControlKo,
 } from "./session-control.ts";
+import {
+  sessionCutTurnsEn,
+  sessionCutTurnsJa,
+  sessionCutTurnsKo,
+} from "./session-cut-turns.ts";
+import {
+  sessionDetailEn,
+  sessionDetailJa,
+  sessionDetailKo,
+} from "./session-detail.ts";
+import {
+  sessionEventLinesEn,
+  sessionEventLinesJa,
+  sessionEventLinesKo,
+} from "./session-event-lines.ts";
+import {
+  sessionEventsEn,
+  sessionEventsJa,
+  sessionEventsKo,
+} from "./session-events.ts";
 import {
   sessionFrameEn,
   sessionFrameJa,
   sessionFrameKo,
 } from "./session-frame.ts";
 import {
+  sessionInboxEn,
+  sessionInboxJa,
+  sessionInboxKo,
+} from "./session-inbox.ts";
+import {
+  sessionLaunchesEn,
+  sessionLaunchesJa,
+  sessionLaunchesKo,
+} from "./session-launches.ts";
+import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
+import {
+  sessionPendingEn,
+  sessionPendingJa,
+  sessionPendingKo,
+} from "./session-pending.ts";
+import {
+  sessionRefusalsEn,
+  sessionRefusalsJa,
+  sessionRefusalsKo,
+} from "./session-refusals.ts";
+import {
+  sessionRestoresEn,
+  sessionRestoresJa,
+  sessionRestoresKo,
+} from "./session-restores.ts";
+import {
+  sessionRunErrorsEn,
+  sessionRunErrorsJa,
+  sessionRunErrorsKo,
+} from "./session-run-errors.ts";
+import {
   sessionSettingsEn,
   sessionSettingsJa,
   sessionSettingsKo,
 } from "./session-settings.ts";
 import {
+  sessionShareEn,
+  sessionShareJa,
+  sessionShareKo,
+} from "./session-share.ts";
+import {
   sessionStatesEn,
   sessionStatesJa,
   sessionStatesKo,
 } from "./session-states.ts";
+import {
+  sessionStepsEn,
+  sessionStepsJa,
+  sessionStepsKo,
+} from "./session-steps.ts";
+import {
+  sessionUsageEn,
+  sessionUsageJa,
+  sessionUsageKo,
+} from "./session-usage.ts";
 import { turnOutputEn, turnOutputJa, turnOutputKo } from "./turn-output.ts";
 import { unsavedWorkEn, unsavedWorkJa, unsavedWorkKo } from "./unsaved-work.ts";
-
-const LIMITS = CONSOLE_NAMES.limits;
-const MODELS = workspacePathOf("models");
 
 /**
  * The session module's default messages. The web console spreads them into
  * its own catalogs until its session screens move into this package.
  */
 export const sessionsKo = {
-  "sessions.intro":
-    "내가 만들었거나 나에게 공유된 세션입니다. 세션을 누르면 상태와 이벤트를 봅니다.",
-  "sessions.empty": "아직 세션이 없습니다.",
-  "sessions.more": "더 보기",
-  "sessions.loadingMore": "불러오는 중…",
-  "sessions.column.id": "세션",
-  "sessions.column.status": "상태",
-  "sessions.column.runtime": "런타임",
-  "sessions.column.lastEvent": "최근 이벤트",
-  "sessions.column.created": "만든 시각",
-  "sessions.tableLabel": "세션 표",
-  "sessions.none": "—",
-
-  ...sessionStatesKo,
-  "sessions.isolationWait":
-    "이 설치가 필요한 격리 수준을 갖추지 못해 기다리는 중",
-  "sessions.waitPlace": "줄 {place}번째",
-  "sessions.waitPlacePast": "줄 {counted}번째 뒤",
-
-  "session.id.copy": "세션 ID 복사",
-  "session.id.copied": "세션 ID를 복사했습니다.",
-  "session.agent.none": "에이전트 없음",
-  "session.agent.hidden": "볼 수 없는 에이전트",
-  "session.agent.archived": "보관됨",
-  "session.channel.web": "웹 콘솔",
-  "session.channel.api": "API",
-  "session.channel.slack": "Slack",
-  "session.channel.slackNamed": "Slack #{name}",
-  "session.slackLink": "Slack에서 보기",
-  "session.slackLink.newTab": "(새 탭에서 열림)",
-  "session.notFound":
-    "이 세션을 찾을 수 없습니다. 삭제되었거나 볼 권한이 없는 세션입니다.",
-  "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
-  "session.queuedTurns": "대기 중인 작업",
-  "session.isolation.title": "격리 수준",
-  "session.isolation.level.reduced": "가벼움",
-  "session.isolation.level.standard": "표준",
-  "session.isolation.level.highest": "전용 VM",
-  "session.launches.title": "실행 기록",
-  "session.launches.empty": "아직 실행 기록이 없습니다.",
-  "session.launches.decidedBy.agent_setting": "에이전트 설정이 정함",
-  ...repositoryConfigKo,
-  "session.launches.decidedBy.installation": "설치 환경이 정함",
-  "session.launches.image": "이미지 {image}",
-  "session.launches.disk.restored": "저장본으로 되살림",
-  "session.launches.disk.fresh": "새로 clone",
-  "session.launches.disk.none": "저장소 없음",
-  "session.launches.skills": "스킬: {names}",
-  "session.launches.servers": "MCP 서버: {names}",
-  "session.launches.noExtensions": "실린 확장 없음",
-
-  "session.usage.unmetered": "과금 없음",
-  "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
-  "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
-  "session.usage.adminZeroed":
-    "오너가 0원으로 바꿈: {models} 호출 {count}건, 토큰 {tokens}개는 비용에 들어가지 않습니다",
-  "session.usage.unknownPriceNote":
-    "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
-  "session.usage.estimatedCalls":
-    "추정 {count}건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
-  "session.usage.estimatedCalls.one":
-    "추정 {count}건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
-  "session.usage.incomplete": "진행 중인 턴이 있어 아직 확정되지 않았습니다",
-  "session.usage.unreported":
-    "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
-  "session.usage.budgetExceeded": "한도에 도달해 새 턴을 시작하지 않습니다.",
-
-  "session.pending": "답변 대기 요청",
-  "session.steps.title": "단계",
-  "session.steps.progress": "단계 {current}/{total}",
-  "session.steps.step": "{number}단계",
-  "session.steps.state.done": "마침",
-  "session.steps.state.failed": "실패",
-  "session.steps.state.went_on": "시간이 길어 이어 감",
-  "session.steps.state.moved_on": "서버가 내려가 다른 서버에서 이어 감",
-  "session.steps.state.unknown": "결과 모름",
-  "session.steps.cutOff": "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
-  "session.steps.blocked": "다음 단계를 시작하지 못합니다.",
-  "session.steps.openAgent": "에이전트 설정 열기",
-  "session.steps.continue": "이 단계 이어서 하기",
-  "session.steps.empty": "아직 단계가 없습니다.",
-  "session.blocked.contextGap":
-    "저장 지점이 덮지 못한 턴이 있어 복구 결정을 기다립니다.",
-  "session.blocked.catalogMismatch":
-    "모델 연결이나 저장소 설정이 바뀌어 실행할 수 없습니다.",
-  "session.blocked.noWorkerImage":
-    "이 엔진의 작업 이미지가 모두 내려져 실행할 수 없습니다.",
-  "session.blocked.restoreFailed": "저장 지점에서 복원하지 못했습니다.",
-  "session.blocked.remoteBaseRefused":
-    "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
-  "session.blocked.attachedBaseRefused":
-    "이 세션에 붙인 저장소 {repository}에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
-  "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
-  "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
-  "session.blocked.reopening":
-    "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.",
-  "session.blocked.needsDecision": "오너의 복구 결정을 기다립니다.",
-  "session.blocked.transcriptLimit":
-    "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
-  "session.blocked.sourceDeleted":
-    "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
-  "session.checkpointHeld.tooLarge":
-    "작업 공간이 저장 지점의 크기 상한을 넘어 저장하지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
-  "session.checkpointHeld.failed":
-    "작업 공간의 저장 지점을 남기지 못했습니다. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라집니다.",
-  "session.progress.tools": "도구 호출 {count}",
-  "session.progress.toolsAtLeast": "도구 호출 {count}+",
-  "session.progress.time": "시간 {duration}",
-  "session.pending.empty": "답을 기다리는 요청이 없습니다.",
-  "session.pending.permission": "권한 요청: {tool}",
-  "action.tool.runCommand": "명령 실행",
-  "action.tool.editFile": "파일 수정",
-  "action.tool.writeFile": "파일 쓰기",
-  "action.tool.readFile": "파일 읽기",
-  "action.tool.findFiles": "파일 찾기",
-  "action.tool.searchContents": "내용 찾기",
-  "action.tool.readWebPage": "웹 페이지 읽기",
-  "action.tool.searchWeb": "웹 검색",
-  "action.tool.openPullRequest": "PR 열기",
-  "action.tool.mergePullRequest": "PR 병합",
-  "action.tool.updatePullRequest": "PR 고치기",
-  "action.tool.commentPullRequest": "PR에 댓글",
-  "action.tool.closePullRequest": "PR 닫기",
-  "action.tool.reopenPullRequest": "PR 다시 열기",
-  "action.tool.attachRepository": "저장소 붙이기",
-  "action.tool.postToThread": "스레드에 올리기",
-  "action.tool.handOffWork": "다른 에이전트에게 맡기기",
-  "action.tool.answerAgent": "에이전트의 질문에 답하기",
-  "action.tool.useTool": "{tool} 도구 사용",
-  "action.tool.useMcpTool": "{server}의 {tool} 도구 사용",
-  "session.pending.question": "질문",
-  "session.pending.expires": "{at}까지 답할 수 있습니다",
-  "session.pending.waitedNow": "1분 미만 기다림",
-  "session.pending.waitedMinutes": "{minutes}분째 기다림",
-  "session.pending.waitedHours": "{hours}시간째 기다림",
-  "session.pending.waitedHoursMinutes": "{hours}시간 {minutes}분째 기다림",
-  "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
-  "session.pending.closed": "취소됨",
-  "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
-  "session.pending.closedWorkspaceEmergencyStop":
-    "워크스페이스가 긴급 정지되어 취소됨",
-  "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
-  "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
-  "session.pending.parked":
-    "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
-  "session.pending.parkExpired":
-    "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
-  "session.pending.parkedHeld":
-    "답을 기다리며 일시 정지했습니다. {at}까지 답하면 이어 갑니다.",
-  "session.pending.expiredHeld":
-    "기한이 지나 일시 정지했습니다. 지금 답하면 이어 갑니다.",
-  "session.pending.parkExpiredHeld":
-    "답이 없어 요청이 만료되었습니다. 세션은 누군가 다시 시작할 때까지 멈춰 있습니다.",
-  "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
-  "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
-  "session.answer.input": "입력 보기",
-  "session.input.tool": "도구",
-  "session.input.reason": "이유",
-  "session.input.rest": "나머지 입력",
-  "session.answer.allow": "허용",
-  "session.answer.deny": "거절",
-  "session.answer.allowFor": "허용: {tool} · {session}",
-  "session.answer.denyFor": "거절: {tool} · {session}",
-  "session.pending.approval": "승인",
-  "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
-  "session.pending.classifierUnavailable":
-    "자동 모드가 판단하지 못한 도구 사용입니다",
-  "session.pending.classifierInARow": "{count}번 이어서 막혔습니다.",
-  "session.pending.classifierInAll": "모두 {count}번 막혔습니다.",
-  "session.pending.classifierReason": "자동 모드가 든 이유: {reason}",
-  "session.pending.classifierUnavailableReason":
-    "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
-  "session.pending.classifierOnce":
-    "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.",
-  "session.pending.toAgent":
-    "내 계정으로 본 내용이 들어 있을 수 있습니다. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않습니다.",
-  "session.chat.tools": "도구 호출 {count}",
-  "session.chat.agent": "에이전트",
-  "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
-  "session.preview": "미리보기",
-  "session.sourceDeleted": "Slack에서 삭제됨",
-  "session.toolWordsWithheld":
-    "관련된 요청의 글이 Slack에서 삭제되어 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
-  "session.chat.failed": "실패",
-  "session.chat.turnFailed": "턴이 실패했습니다",
-  "session.chat.finished": "세션 종료",
-  "session.chat.notRun": "실행 안 함",
-  "session.chat.workspaceQuotaExceeded":
-    "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
-  ...remindersKo,
-  ...sessionFrameKo,
-  "session.info.tokens": "토큰",
-  "session.share.title": "공개 범위",
-  "session.share.private": "나만 보기",
-  "session.share.privateCreator": "만든 사람만 보기",
-  "session.share.privateChannel":
-    "채널을 따름(이 에이전트를 쓸 수 있는 채널 멤버)",
-  "session.share.publicChannel": "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
-  "session.share.people": "고른 사람 {count}명",
-  "session.share.team": "고른 팀 {count}개",
-  "session.share.peopleInChannel":
-    "고른 사람 {count}명 가운데 지금 비공개 채널에 있는 사람",
-  "session.share.teamInChannel":
-    "고른 팀 {count}개의 사람 가운데 지금 비공개 채널에 있는 사람",
-  "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
-  "session.share.workspaceLimited":
-    "담당 팀이 보기(담당 팀, 에이전트 관리자, 오너)",
-  "session.share.failed": "공유 범위를 확인하지 못했습니다.",
-  "session.share.retry": "다시 시도",
-  ...sessionSettingsKo,
-  "session.controls.title": "세션 조작",
-  "session.composer.placeholder": "이 세션에 메시지",
-  "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
-  "session.answer.freeText": "직접 적기",
-  "session.answer.direct": "직접 답하기",
-  "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
-  "session.answer.submit": "답 보내기",
-  "session.answer.open": "답하기",
-  "session.answer.sent": "답을 보냈습니다.",
-  "session.answer.sentRefused":
-    "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
-  "session.control.sentRefused":
-    "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
-  "session.callerLimited.repository":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
-  "session.callerLimited.credential":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없습니다",
-  "session.callerLimited.mcp_server":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다",
-  "session.callerLimited.tool":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
-
-  ...sessionControlKo,
-
-  "session.composer.label": "다음 지시",
-  "session.composer.send": "보내기",
-  "session.composer.keys": "Enter로 보내고 Shift+Enter로 줄을 바꿉니다.",
-  "session.composer.hint": "지금 턴이 끝나면 다음 턴으로 이어집니다.",
-  "session.composer.drained": "답하면 하던 곳에서 이어 갑니다.",
-  "session.composer.hintParked":
-    "세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
-  "session.composer.queued": "기다리는 메시지",
-  "session.composer.inactive": "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
-  "session.composer.held":
-    "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
-  "session.composer.adminStopped":
-    "오너가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와의 대화에서 다시 부탁하세요.",
-  "session.composer.sent": "메시지를 보냈습니다.",
-  "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
-
-  "session.command.refused": "요청이 거절되었습니다.",
-  "session.refused.REQUEST_EXPIRED":
-    "이미 답했거나 만료되었거나 닫힌 요청입니다.",
-  "session.refused.note.answer_too_long":
-    "이 글까지 더하면 에이전트에게 보낼 답이 너무 길어져 받지 않았습니다. 요청은 아직 열려 있습니다. 글을 줄여 다시 보내 주세요.",
-  "session.refused.REQUEST_STALE":
-    "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.",
-  "session.refused.TURN_NOT_STARTED":
-    "이 턴은 아직 시작 전이라 멈출 것이 없습니다.",
-  "session.refused.REVISION_CONFLICT":
-    "그새 세션 상태가 바뀌었습니다. 바뀐 상태를 보고 다시 시도하세요.",
-  "session.refused.PAUSE_COMMITTING":
-    "일시 정지를 확정하는 중이라 지금은 취소할 수 없습니다. 멈춘 뒤 다시 시작하세요.",
-  "session.refused.CHECKPOINT_UNAVAILABLE":
-    "이어갈 저장 지점이 없거나 저장이 멈춰 처리하지 못했습니다 — 세션 상세의 안내를 확인하세요.",
-  "session.refused.SESSION_PAUSED": "일시 정지된 세션입니다.",
-  "session.refused.SESSION_RESUMING": "다시 시작하는 중인 세션입니다.",
-  "session.refused.SESSION_STOPPED": "종료된 세션입니다.",
-  "session.refused.SESSION_CLOSED": "닫힌 세션입니다.",
-  "session.refused.RECOVERY_REQUIRED":
-    "복구 결정이 필요한 세션이라 지금은 할 수 없습니다.",
-
-  "inbox.title": "답변 대기",
-  "inbox.count": "답을 기다리는 세션 {count}개",
-  "inbox.countMore": "답을 기다리는 세션 {count}개 이상",
-  "inbox.empty": "답을 기다리는 세션이 없습니다.",
-  "inbox.loading": "답을 기다리는 세션을 불러오는 중",
-  "inbox.open": "세션 열기",
-  "inbox.waited": "{minutes}분째 대기",
-  "inbox.parked": "일시 정지",
-  "inbox.answerBy": "{at}까지 답할 수 있음",
-
-  "session.events": "이벤트",
-  "session.events.empty": "아직 이벤트가 없습니다.",
-  "session.events.connecting": "이벤트에 연결하는 중…",
-  "session.events.closed":
-    "이벤트 연결이 끊겼습니다. 새로고침하면 다시 연결합니다.",
-  "session.events.ended": "이벤트 연결이 끊겼습니다.",
-  "session.events.reconnecting": "이벤트 연결이 끊겼습니다. 다시 연결하는 중…",
-  "session.events.reconnect": "다시 연결",
-  "session.events.resting": "실시간 쉬는 중",
-  "session.events.restingHint":
-    "열린 탭이 많아, 한동안 새 소식이 없던 이 탭의 실시간 연결을 쉬고 있습니다. 이어 받기를 누르거나 이 탭에 입력하면 다시 이어집니다.",
-  "session.events.catchUp": "이어 받기",
-  "session.events.resuming": "이어 받는 중",
-  "session.events.prompt": "지시",
-  "session.events.more": "더 보기",
-  "session.events.less": "접기",
-  "session.events.table": "표",
-  "session.events.newTab": "(새 탭에서 열림)",
-  "session.events.newer": "새 메시지",
-  "inbox.why.started": "내가 시작한 세션",
-  "inbox.why.shared": "공유받은 세션",
-  "inbox.why.assigned": "내 담당 에이전트",
-
-  "session.event.kind.status": "상태",
-  "session.event.kind.system": "시스템",
-  "session.event.kind.internal": "내부",
-  "session.event.kind.thinking": "생각",
-  "session.event.kind.assistant": "응답",
-  "session.event.kind.toolUse": "도구 호출",
-  "session.event.kind.toolResult": "도구 결과",
-  "session.event.kind.permission": "권한 요청",
-  "session.event.kind.question": "질문",
-  "session.event.kind.result": "턴 끝",
-  "session.event.kind.error": "오류",
-  "session.event.error.modelNotAllowed":
-    "{model} 모델이 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 오너에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
-  "session.event.error.modelRemoved":
-    "이 세션이 쓰던 {model} 모델이 {connection} 연결의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 오너가 " +
-    MODELS.ko +
-    "에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
-  ...budgetRefusalsKo,
-  "session.event.error.sessionSpend":
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 오너가 " +
-    LIMITS.ko +
-    "의 '세션 하나의 비용 최대치'나 '세션 하나의 토큰 최대치'를 올리면 풀립니다.",
-  "session.event.error.sessionUnknownPriceTokens":
-    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 " +
-    MODELS.ko +
-    "에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
-  "session.event.noCapacity":
-    "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
-  "session.event.noCapacityPaused":
-    "자리가 없어 다시 시작하지 못했습니다. 세션은 일시 정지 상태로 두었습니다.",
-  "session.event.workerOwnershipLost":
-    "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
-  "session.event.workerGone": "하던 턴이 끊겼습니다.",
-  "session.event.workerGoneNote":
-    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
-  "session.event.cutTurnOutsideNote":
-    "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
-  "session.event.storageUnavailable":
-    "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
-  "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
-  "session.event.drainHeld":
-    "서버가 거듭 내려가 일이 나아가지 않아 이어 가기를 멈췄습니다. 답하면 하던 곳에서 이어 갑니다.",
-  "session.event.cutTurnGaveUp":
-    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
-  "session.event.emergencyStopped":
-    "에이전트 관리자나 팀 멤버, 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 긴급 정지가 풀린 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
-  "session.chat.continue": "이어서 하기",
-  "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
-  "session.recovery.unknown.hint":
-    "실행 중에 연결이 끊겼습니다. 같은 일을 두 번 하지 않도록 멈춰 두었습니다. 결과를 확인한 뒤 고르세요.",
-  "session.recovery.abandon": "그 일은 두고 이어 가기",
-  "session.recovery.abandon.hint":
-    "마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
-  "session.recovery.startFresh": RECOVERY_LABELS.ko.startFresh,
-  "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
-  "session.recovery.retryRestore": RECOVERY_LABELS.ko.retryRestore,
-  "session.recovery.retryRestore.hint":
-    "열 수 있는 가장 최근 저장에서 이어 갑니다. 원인을 고친 뒤에 누르세요.",
-  "session.event.error.modelConnectionRemoved":
-    "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 오너에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
-  "session.event.modelMigrated":
-    "{from} 모델이 허용 목록에서 빠져 같은 시리즈의 {to} 모델로 옮겼습니다. 다음 턴부터 {to} 모델로 실행됩니다.",
-  "session.event.agentSettingsChanged":
-    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
-  "session.event.agentSettingsChangedModel":
-    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
-  "session.event.mcpToolsChanged":
-    "이 세션에서 쓸 수 있는 MCP 도구가 바뀌었습니다. 이 턴부터 바뀐 도구로 실행됩니다.",
-  "session.event.workerImageReplaced":
-    "{from} worker 이미지가 철회되어 {to} 이미지로 띄웁니다.",
-  "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
-  "session.event.archivedEventsLost":
-    "서버의 파일 저장소가 이 앞의 옛 기록 {count}건이 든 파일을 잃었습니다. 되살릴 수 없습니다. 그 밖의 기록은 그대로 보입니다.",
-  "session.event.checkpointRestoreFallback":
-    "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
-  "session.event.workspacePathsNotRestored":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크 {count}개는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: {paths}",
-  "session.event.workspacePathsNotRestoredUnnamed":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
-  "session.event.workspacePathsNotRestoredUnnamed.one":
-    "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
-  "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 옮기지 못해 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 커밋을 다 옮기지 못한 다른 브랜치 {branches}개, 옮기지 못한 stash {stashes}개입니다.",
-  ...lostBranchesKo,
-  "session.event.workspaceStartedOver":
-    "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
-  "session.event.workspaceStartedOver.damaged":
-    "마지막 작업 폴더가 남아 있지 않고 저장 지점은 손상되어 되살리지 못했습니다. 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
-  "session.event.workspaceStashNotRestored":
-    "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
-  ...saveBlockKo,
-  ...unsavedWorkKo,
-  "session.event.phase.interrupting": "멈추는 중",
-  "session.event.phase.engine_stopped": "엔진이 멈춤",
-  "session.event.approvalCheckpointFailed.capture_failed":
-    "이 승인 대기의 저장 지점을 남기지 못했습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
-  "session.event.approvalCheckpointFailed.capture_timed_out":
-    "이 승인 대기의 저장 지점을 정해진 시간 안에 남기지 못했습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
-  "session.event.approvalCheckpointFailed.verification_failed":
-    "이 승인 대기의 저장 지점을 검증하지 못해 남기지 않았습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
-  "session.event.repositoryRestoreFailed":
-    "붙인 {repository} 저장소를 이 세션이 기록한 {commit} commit으로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
+  ...actionToolsKo,
   ...backgroundStopsKo,
-  "session.event.catalogMcpSkipped":
-    "없어진 카탈로그 MCP 서버({server})는 건너뜀",
-  "session.event.lookAroundInterjected":
-    "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
-  "session.event.noApprover":
-    "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
+  ...budgetRefusalsKo,
   ...inputWaitsKo,
-  "session.event.heavyTokenUsePaused":
-    "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
-  "session.event.threadPostsStopped":
-    "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
-  "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
-  "session.event.permissionRevoked":
-    "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
-  "session.event.sourceDeleted":
-    "이 작업의 근거가 된 Slack 메시지가 지워져 멈췄습니다.",
-  "session.event.codeChannelArchived": "코드 채널이 보관됨",
-  "session.event.turnStopped": "이 작업은 끝나기 전에 멈췄습니다.",
-  "session.event.turnCancelled": "이 작업은 취소되었습니다.",
-  "session.event.takenAlong":
-    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다. 사람이 다음 메시지를 보내면 함께 에이전트에게 전합니다.",
-  "session.event.takenAlongUnwritten":
-    "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다.",
-  "session.event.noApproverChannel":
-    "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
-  "session.event.unattendedRefusal":
-    "루틴 회차에는 답할 사람이 없어, 에이전트의 질문을 묻지 않고 거절했습니다.",
-  "session.event.unattendedRefusal.tool":
-    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다.",
-  "session.event.unattendedRefusal.toolWhy":
-    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다. 자동 검사가 적은 까닭: {reason}",
+  ...lostBranchesKo,
+  ...remindersKo,
+  ...repositoryConfigKo,
+  ...saveBlockKo,
+  ...sessionBlockedKo,
+  ...sessionChatKo,
+  ...sessionComposerKo,
+  ...sessionControlKo,
+  ...sessionCutTurnsKo,
+  ...sessionDetailKo,
+  ...sessionEventLinesKo,
+  ...sessionEventsKo,
+  ...sessionFrameKo,
+  ...sessionInboxKo,
+  ...sessionLaunchesKo,
+  ...sessionListKo,
+  ...sessionPendingKo,
+  ...sessionRefusalsKo,
+  ...sessionRestoresKo,
+  ...sessionRunErrorsKo,
+  ...sessionSettingsKo,
+  ...sessionShareKo,
+  ...sessionStatesKo,
+  ...sessionStepsKo,
+  ...sessionUsageKo,
   ...turnOutputKo,
+  ...unsavedWorkKo,
 } as const;
 
 export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
-  "sessions.intro":
-    "Sessions you started or that are shared with you. Open one to see its status and events.",
-  "sessions.empty": "No sessions yet.",
-  "sessions.more": "Show more",
-  "sessions.loadingMore": "Loading…",
-  "sessions.column.id": "Session",
-  "sessions.column.status": "Status",
-  "sessions.column.runtime": "Runtime",
-  "sessions.column.lastEvent": "Last event",
-  "sessions.column.created": "Created",
-  "sessions.tableLabel": "Sessions table",
-  "sessions.none": "—",
-
-  ...sessionStatesEn,
-  "sessions.isolationWait":
-    "Waiting: this installation cannot run the required isolation level",
-  "sessions.waitPlace": "{place} in line",
-  "sessions.waitPlacePast": "past {counted} in line",
-
-  "session.id.copy": "Copy session ID",
-  "session.id.copied": "Copied the session ID.",
-  "session.agent.none": "No agent",
-  "session.agent.hidden": "Agent you can't view",
-  "session.agent.archived": "Archived",
-  "session.channel.web": "Web console",
-  "session.channel.api": "API",
-  "session.channel.slack": "Slack",
-  "session.channel.slackNamed": "Slack #{name}",
-  "session.slackLink": "View in Slack",
-  "session.slackLink.newTab": "(opens in a new tab)",
-  "session.notFound":
-    "This session cannot be found. It was removed, or you may not see it.",
-  "session.cleanedUp": "This session was cleaned up on {at}.",
-  "session.queuedTurns": "Queued turns",
-  "session.isolation.title": "Isolation level",
-  "session.isolation.level.reduced": "Light",
-  "session.isolation.level.standard": "Standard",
-  "session.isolation.level.highest": "Dedicated VM",
-  "session.launches.title": "Worker launches",
-  "session.launches.empty": "No worker launches recorded yet.",
-  "session.launches.decidedBy.agent_setting": "Set by the agent",
-  ...repositoryConfigEn,
-  "session.launches.decidedBy.installation": "Set by the installation",
-  "session.launches.image": "Image {image}",
-  "session.launches.disk.restored": "Restored from a saved copy",
-  "session.launches.disk.fresh": "New clone",
-  "session.launches.disk.none": "No repository",
-  "session.launches.skills": "Skills: {names}",
-  "session.launches.servers": "MCP servers: {names}",
-  "session.launches.noExtensions": "No extensions",
-
-  "session.usage.unmetered": "Not billed",
-  "session.usage.unknownPrice":
-    "Cost unknown (calls of unknown price: {count})",
-  "session.usage.knownAndUnknownPrice":
-    "{amount} + calls of unknown price: {count}",
-  "session.usage.adminZeroed":
-    "Set to no cost by an owner: {count} calls to {models}, {tokens} tokens, not in the cost",
-  "session.usage.unknownPriceNote":
-    "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
-  "session.usage.estimatedCalls":
-    "Estimated: {count} calls whose answer did not say what they used",
-  "session.usage.estimatedCalls.one":
-    "Estimated: {count} call whose answer did not say what it used",
-  "session.usage.incomplete": "Not final while a turn is still running",
-  "session.usage.unreported":
-    "A turn ended without reporting its cost, so the real total may be higher",
-  "session.usage.budgetExceeded": "A limit was reached, so no new turn starts.",
-
-  "session.pending": "Requests waiting for an answer",
-  "session.steps.title": "Steps",
-  "session.steps.progress": "Step {current}/{total}",
-  "session.steps.step": "Step {number}",
-  "session.steps.state.done": "Done",
-  "session.steps.state.failed": "Failed",
-  "session.steps.state.went_on": "Carried on after a long run",
-  "session.steps.state.moved_on":
-    "Carried on elsewhere as its server shut down",
-  "session.steps.state.unknown": "Outcome unknown",
-  "session.steps.cutOff":
-    "The worker lost the session, so this step was cut off partway.",
-  "session.steps.blocked": "The next step cannot start.",
-  "session.steps.openAgent": "Open agent settings",
-  "session.steps.continue": "Continue this step",
-  "session.steps.empty": "No steps yet.",
-  "session.blocked.contextGap":
-    "A turn ran that no checkpoint covers, so the session waits for a recovery decision.",
-  "session.blocked.catalogMismatch":
-    "Its model connection or repository settings changed, so it cannot run.",
-  "session.blocked.noWorkerImage":
-    "Every worker image for this engine was withdrawn, so it cannot run.",
-  "session.blocked.restoreFailed":
-    "The session could not be restored from its checkpoint.",
-  "session.blocked.remoteBaseRefused":
-    "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
-  "session.blocked.attachedBaseRefused":
-    "The session could not be restored because {repository}, a repository attached to it, cannot be reached. The changed files are still in the checkpoint.",
-  "session.blocked.startupFailed": "The work environment could not start.",
-  "session.blocked.retrying": "It will try again shortly.",
-  "session.blocked.reopening":
-    "Reopening the work. Messages you sent wait in the queue.",
-  "session.blocked.needsDecision": "It waits for an owner's recovery decision.",
-  "session.blocked.transcriptLimit":
-    "The conversation record is over its limit, so no new turn is taken.",
-  "session.blocked.sourceDeleted":
-    "The Slack message it came from was deleted, so the session stopped.",
-  "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. If it still cannot be saved, the work stops and the changes that were not saved are lost. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
-  "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. If it still cannot be saved, the work stops and the changes that were not saved are lost.",
-  "session.progress.tools": "Tool calls {count}",
-  "session.progress.toolsAtLeast": "Tool calls {count}+",
-  "session.progress.time": "Time {duration}",
-  "session.pending.empty": "Nothing is waiting for an answer.",
-  "session.pending.permission": "Permission request: {tool}",
-  "action.tool.runCommand": "Run a command",
-  "action.tool.editFile": "Edit a file",
-  "action.tool.writeFile": "Write a file",
-  "action.tool.readFile": "Read a file",
-  "action.tool.findFiles": "Find files",
-  "action.tool.searchContents": "Search contents",
-  "action.tool.readWebPage": "Read a web page",
-  "action.tool.searchWeb": "Search the web",
-  "action.tool.openPullRequest": "Open a PR",
-  "action.tool.mergePullRequest": "Merge a PR",
-  "action.tool.updatePullRequest": "Update a PR",
-  "action.tool.commentPullRequest": "Comment on a PR",
-  "action.tool.closePullRequest": "Close a PR",
-  "action.tool.reopenPullRequest": "Reopen a PR",
-  "action.tool.attachRepository": "Attach a repository",
-  "action.tool.postToThread": "Post to thread",
-  "action.tool.handOffWork": "Hand work to another agent",
-  "action.tool.answerAgent": "Answer an agent's question",
-  "action.tool.useTool": "Use the {tool} tool",
-  "action.tool.useMcpTool": "Use the {tool} tool of {server}",
-  "session.pending.question": "Question",
-  "session.pending.expires": "Answer by {at}",
-  "session.pending.waitedNow": "Waiting under a minute",
-  "session.pending.waitedMinutes": "Waiting {minutes}m",
-  "session.pending.waitedHours": "Waiting {hours}h",
-  "session.pending.waitedHoursMinutes": "Waiting {hours}h {minutes}m",
-  "session.pending.expired":
-    "This request has expired and can no longer be answered.",
-  "session.pending.closed": "Cancelled",
-  "session.pending.closedEmergencyStop":
-    "Cancelled because the agent was emergency-stopped",
-  "session.pending.closedWorkspaceEmergencyStop":
-    "Cancelled because the workspace was emergency-stopped",
-  "session.pending.closedAgentDeleted":
-    "Cancelled because the agent was deleted",
-  "session.pending.closedTeamChanged":
-    "Cancelled because the agent's responsible team changed",
-  "session.pending.parked":
-    "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
-  "session.pending.parkExpired":
-    "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
-  "session.pending.parkedHeld":
-    "Paused while waiting for an answer. An answer by {at} carries it on.",
-  "session.pending.expiredHeld":
-    "Paused because the deadline passed. Answer now to carry it on.",
-  "session.pending.parkExpiredHeld":
-    "Nobody answered, so the request expired. The session stays paused until someone resumes it.",
-  "session.pending.continueThread":
-    "you can carry on by writing in the same thread.",
-  "session.pending.continueSession":
-    "you can carry on by writing in the session.",
-  "session.answer.input": "Show input",
-  "session.input.tool": "Tool",
-  "session.input.reason": "Why",
-  "session.input.rest": "Rest of the input",
-  "session.answer.allow": "Allow",
-  "session.answer.deny": "Deny",
-  "session.answer.allowFor": "Allow: {tool} · {session}",
-  "session.answer.denyFor": "Deny: {tool} · {session}",
-  "session.pending.approval": "Approval",
-  "session.pending.classifierBlocked": "Auto mode blocked this tool call",
-  "session.pending.classifierUnavailable":
-    "Auto mode could not judge this tool call",
-  "session.pending.classifierInARow": "{count} calls were blocked in a row.",
-  "session.pending.classifierInAll": "{count} calls were blocked in all.",
-  "session.pending.classifierReason": "Auto mode's reason: {reason}",
-  "session.pending.classifierUnavailableReason":
-    "Auto mode's classifier was unavailable, so it gave no verdict.",
-  "session.pending.classifierOnce":
-    "If allowed, the agent may run the same call once more.",
-  "session.pending.toAgent":
-    "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
-  "session.chat.tools": "Tool calls {count}",
-  "session.chat.agent": "Agent",
-  "session.chat.egressDenied":
-    "Blocked destination: {destination} (not on the allow list)",
-  "session.preview": "Preview",
-  "session.sourceDeleted": "Deleted in Slack",
-  "session.toolWordsWithheld":
-    "A related request was deleted in Slack, so the file names and contents this tool handled are not shown.",
-  "session.chat.failed": "Failed",
-  "session.chat.turnFailed": "The turn failed",
-  "session.chat.finished": "Session ended",
-  "session.chat.notRun": "Not run",
-  "session.chat.workspaceQuotaExceeded":
-    "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
-  ...remindersEn,
-  ...sessionFrameEn,
-  "session.info.tokens": "Tokens",
-  "session.share.title": "Visibility",
-  "session.share.private": "Only me",
-  "session.share.privateCreator": "Only its creator",
-  "session.share.privateChannel":
-    "Follows the channel (channel members who can use this agent)",
-  "session.share.publicChannel":
-    "Follows the channel (everyone who can use this agent)",
-  "session.share.people": "Chosen people: {count}",
-  "session.share.team": "Chosen teams: {count}",
-  "session.share.peopleInChannel":
-    "Chosen people: {count} (only those in the private channel now)",
-  "session.share.teamInChannel":
-    "Chosen teams: {count} (only their people in the private channel now)",
-  "session.share.workspace": "Responsible team (everyone in the workspace)",
-  "session.share.workspaceLimited":
-    "Responsible team (the team, agent managers and owners)",
-  "session.share.failed": "Could not read who this session is shared with.",
-  "session.share.retry": "Try again",
-  ...sessionSettingsEn,
-  "session.controls.title": "Session controls",
-  "session.composer.placeholder": "Message this session",
-  "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
-  "session.answer.freeText": "Write your own",
-  "session.answer.direct": "Write an answer",
-  "session.answer.unanswered": "Pick an option or write an answer.",
-  "session.answer.submit": "Send answer",
-  "session.answer.open": "Answer",
-  "session.answer.sent": "Answer sent.",
-  "session.answer.sentRefused":
-    "Answer sent, but the parked turn did not go on. {reason}",
-  "session.control.sentRefused":
-    "The request was taken, but the parked turn did not go on. {reason}",
-  "session.callerLimited.repository":
-    "A limit set on the people who use this agent doesn't allow starting with this repository",
-  "session.callerLimited.credential":
-    "A limit set on the people who use this agent doesn't allow this agent's credential settings",
-  "session.callerLimited.mcp_server":
-    "A limit set on the people who use this agent doesn't allow this session's MCP server",
-  "session.callerLimited.tool":
-    "A limit set on the people who use this agent doesn't allow a tool this session uses",
-
-  ...sessionControlEn,
-
-  "session.composer.label": "Next instruction",
-  "session.composer.send": "Send",
-  "session.composer.keys": "Enter sends; Shift+Enter starts a new line.",
-  "session.composer.hint": "It runs as the next turn once this one ends.",
-  "session.composer.drained": "Reply to go on from where it stopped.",
-  "session.composer.hintParked":
-    "The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
-  "session.composer.queued": "Waiting messages",
-  "session.composer.inactive": "This session is stopped. Resume it, then send.",
-  "session.composer.held":
-    "The session is on hold and takes no messages. You can write once it goes on again.",
-  "session.composer.adminStopped":
-    "An owner stopped this session, so it cannot be resumed. To go on, ask again in your conversation with this agent.",
-  "session.composer.sent": "Message sent.",
-  "session.wait.queued": "Working through earlier requests.",
-
-  "session.command.refused": "The request was refused.",
-  "session.refused.REQUEST_EXPIRED":
-    "This request was already answered, expired or closed.",
-  "session.refused.note.answer_too_long":
-    "With this text the answers to the agent would be too long, so it was not taken. The request is still open: shorten the text and send again.",
-  "session.refused.REQUEST_STALE":
-    "The session moved on, so this request no longer stands.",
-  "session.refused.TURN_NOT_STARTED":
-    "This turn has not started yet; there is nothing to stop.",
-  "session.refused.REVISION_CONFLICT":
-    "The session changed in the meantime. Check its state and try again.",
-  "session.refused.PAUSE_COMMITTING":
-    "The pause is being committed and cannot be cancelled now. Resume once it has stopped.",
-  "session.refused.CHECKPOINT_UNAVAILABLE":
-    "There's no checkpoint to continue from, or saving stalled — see the guidance on the session's page.",
-  "session.refused.SESSION_PAUSED": "The session is paused.",
-  "session.refused.SESSION_RESUMING": "The session is resuming.",
-  "session.refused.SESSION_STOPPED": "The session is stopped.",
-  "session.refused.SESSION_CLOSED": "The session is closed.",
-  "session.refused.RECOVERY_REQUIRED":
-    "The session needs a recovery decision first.",
-
-  "inbox.title": "Waiting for an answer",
-  "inbox.count": "{count} sessions waiting for an answer",
-  "inbox.countMore": "{count}+ sessions waiting for an answer",
-  "inbox.empty": "No session is waiting for an answer.",
-  "inbox.loading": "Loading sessions waiting for an answer",
-  "inbox.open": "Open session",
-  "inbox.waited": "Waiting {minutes} min",
-  "inbox.parked": "Paused",
-  "inbox.answerBy": "answer by {at}",
-
-  "session.events": "Events",
-  "session.events.empty": "No events yet.",
-  "session.events.connecting": "Connecting to events…",
-  "session.events.closed":
-    "The event connection ended. Reload the page to reconnect.",
-  "session.events.ended": "The event connection ended.",
-  "session.events.reconnecting": "The event connection dropped. Reconnecting…",
-  "session.events.reconnect": "Reconnect",
-  "session.events.resting": "Live paused",
-  "session.events.restingHint":
-    "You have many tabs open, so this tab's live connection is resting because nothing new arrived here for a while. Press Catch up or type in this tab to continue.",
-  "session.events.catchUp": "Catch up",
-  "session.events.resuming": "Catching up",
-  "session.events.prompt": "Instruction",
-  "session.events.more": "Show more",
-  "session.events.less": "Show less",
-  "session.events.table": "Table",
-  "session.events.newTab": "(opens in a new tab)",
-  "session.events.newer": "New messages",
-  "inbox.why.started": "Session you started",
-  "inbox.why.shared": "Shared with you",
-  "inbox.why.assigned": "My agent",
-
-  "session.event.kind.status": "Status",
-  "session.event.kind.system": "System",
-  "session.event.kind.internal": "Internal",
-  "session.event.kind.thinking": "Thinking",
-  "session.event.kind.assistant": "Reply",
-  "session.event.kind.toolUse": "Tool call",
-  "session.event.kind.toolResult": "Tool result",
-  "session.event.kind.permission": "Permission request",
-  "session.event.kind.question": "Question",
-  "session.event.kind.result": "Turn end",
-  "session.event.kind.error": "Error",
-  "session.event.error.modelNotAllowed":
-    "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an owner to restore access, or start a new session with another model.",
-  "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an owner turns the model back on under " +
-    MODELS.en +
-    ", send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
-  ...budgetRefusalsEn,
-  "session.event.error.sessionSpend":
-    "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An owner can raise “Most one session may cost” or “Most tokens one session may use” under " +
-    LIMITS.en +
-    ".",
-  "session.event.error.sessionUnknownPriceTokens":
-    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace owner can add a connection on a private-network address under " +
-    MODELS.en +
-    ": there, a model the price tables don't know costs nothing.",
-  "session.event.noCapacity":
-    "There was no room to start. The waiting input failed.",
-  "session.event.noCapacityPaused":
-    "There was no room to resume. The session stays paused.",
-  "session.event.workerOwnershipLost":
-    "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last checkpoint needs checking.",
-  "session.event.workerGone": "The turn was cut off.",
-  "session.event.workerGoneNote":
-    "Work done after the last save may still be there.",
-  "session.event.cutTurnOutsideNote":
-    "If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
-  "session.event.storageUnavailable":
-    "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
-  "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
-  "session.event.drainHeld":
-    "Servers kept shutting down before any step finished, so the work no longer carries on by itself. Reply to go on from where it stopped.",
-  "session.event.cutTurnGaveUp":
-    "The turn was cut off, and trying again did not get it going.",
-  "session.event.emergencyStopped":
-    "An agent manager, a team member or an owner emergency-stopped the agent, so this turn stopped. Once the stop is lifted, press Resume if the session is paused; if not, send a new message straight away.",
-  "session.chat.continue": "Continue",
-  "session.recovery.unknown": "It is unclear how far the last work got",
-  "session.recovery.unknown.hint":
-    "The connection dropped while it ran. It is held so nothing is done twice. Check the result, then choose.",
-  "session.recovery.abandon": "Leave it and go on",
-  "session.recovery.abandon.hint":
-    "What it did after the last checkpoint needs checking.",
-  "session.recovery.startFresh": RECOVERY_LABELS.en.startFresh,
-  "session.recovery.startFresh.hint":
-    "The earlier conversation context is left out.",
-  "session.recovery.retryRestore": RECOVERY_LABELS.en.retryRestore,
-  "session.recovery.retryRestore.hint":
-    "Goes on from the latest save that opens. Press it once the cause is fixed.",
-  "session.event.error.modelConnectionRemoved":
-    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an owner to restore it, or start a new session on settings that use another connection.",
-  "session.event.modelMigrated":
-    "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
-  "session.event.agentSettingsChanged":
-    "The agent's settings changed. The session runs with the new settings from this turn on.",
-  "session.event.agentSettingsChangedModel":
-    "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
-  "session.event.mcpToolsChanged":
-    "The MCP tools this session can use changed. The session runs with the changed tools from this turn on.",
-  "session.event.workerImageReplaced":
-    "Worker image {from} was retracted, so the session launches on {to} instead.",
-  "session.event.isolationLowered":
-    "A dedicated VM was not available, so this session started at Standard.",
-  "session.event.archivedEventsLost":
-    "The server's file storage lost the file with {count} older entries of this session. They cannot be brought back. The rest is still shown.",
-  "session.event.checkpointRestoreFallback":
-    "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
-  "session.event.workspacePathsNotRestored":
-    "The workspace was restored from its checkpoint without {count} paths that .gitignore leaves out or that are symbolic links git does not track. Make them again if they are needed: {paths}",
-  "session.event.workspacePathsNotRestoredUnnamed":
-    "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} files with a name that cannot be shown",
-  "session.event.workspacePathsNotRestoredUnnamed.one":
-    "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} file with a name that cannot be shown",
-  "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits that could not be moved, left as uncommitted changes: {commits}. Could not be moved in full: other branches {branches}, stash entries {stashes}.",
-  ...lostBranchesEn,
-  "session.event.workspaceStartedOver":
-    "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
-  "session.event.workspaceStartedOver.damaged":
-    "The last workspace is gone and its checkpoint is damaged and could not be brought back, so the session started on a new one. Make earlier files again if they are needed.",
-  "session.event.workspaceStashNotRestored":
-    "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
-  ...saveBlockEn,
-  ...unsavedWorkEn,
-  "session.event.phase.interrupting": "Stopping",
-  "session.event.phase.engine_stopped": "Engine stopped",
-  "session.event.approvalCheckpointFailed.capture_failed":
-    "The checkpoint for this approval wait could not be taken. Unless a later checkpoint covers this request, it cannot be resumed if the run is cut off before an answer.",
-  "session.event.approvalCheckpointFailed.capture_timed_out":
-    "The checkpoint for this approval wait was not taken in time. Unless a later checkpoint covers this request, it cannot be resumed if the run is cut off before an answer.",
-  "session.event.approvalCheckpointFailed.verification_failed":
-    "The checkpoint for this approval wait could not be verified, so it was not kept. Unless a later checkpoint covers this request, it cannot be resumed if the run is cut off before an answer.",
-  "session.event.repositoryRestoreFailed":
-    "The attached repository {repository} could not be fetched again at the commit this session recorded ({commit}), so it was not attached. If the agent attaches it again, it gets the branch's current tip.",
+  ...actionToolsEn,
   ...backgroundStopsEn,
-  "session.event.catalogMcpSkipped":
-    "Skipped the retired catalog MCP server {server}",
-  "session.event.lookAroundInterjected":
-    "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
-  "session.event.noApprover":
-    "No one can approve this request, so it was not carried out. Please assign a manager to this agent.",
+  ...budgetRefusalsEn,
   ...inputWaitsEn,
-  "session.event.heavyTokenUsePaused":
-    "Paused because this work has used a lot of tokens. Send a message to keep going.",
-  "session.event.threadPostsStopped":
-    "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
-  "session.event.agentDeleted":
-    "This work stopped because the agent was deleted.",
-  "session.event.permissionRevoked":
-    "This work stopped because the person or API key that asked for it lost permission.",
-  "session.event.sourceDeleted":
-    "This work stopped because a Slack message it was based on was deleted.",
-  "session.event.codeChannelArchived": "Code channel archived",
-  "session.event.turnStopped": "This work was stopped before it finished.",
-  "session.event.turnCancelled": "This work was cancelled.",
-  "session.event.takenAlong":
-    "This came in while the work was stopped, so it did not run on its own. It goes to the agent with a person's next message.",
-  "session.event.takenAlongUnwritten":
-    "This came in while the work was stopped, so it did not run on its own.",
-  "session.event.noApproverChannel":
-    "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
-  "session.event.unattendedRefusal":
-    "No one is there to answer in a routine's run, so the agent's question was refused without asking.",
-  "session.event.unattendedRefusal.tool":
-    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking.",
-  "session.event.unattendedRefusal.toolWhy":
-    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking. The automatic check's reason: {reason}",
+  ...lostBranchesEn,
+  ...remindersEn,
+  ...repositoryConfigEn,
+  ...saveBlockEn,
+  ...sessionBlockedEn,
+  ...sessionChatEn,
+  ...sessionComposerEn,
+  ...sessionControlEn,
+  ...sessionCutTurnsEn,
+  ...sessionDetailEn,
+  ...sessionEventLinesEn,
+  ...sessionEventsEn,
+  ...sessionFrameEn,
+  ...sessionInboxEn,
+  ...sessionLaunchesEn,
+  ...sessionListEn,
+  ...sessionPendingEn,
+  ...sessionRefusalsEn,
+  ...sessionRestoresEn,
+  ...sessionRunErrorsEn,
+  ...sessionSettingsEn,
+  ...sessionShareEn,
+  ...sessionStatesEn,
+  ...sessionStepsEn,
+  ...sessionUsageEn,
   ...turnOutputEn,
+  ...unsavedWorkEn,
 };
 
 export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
-  "sessions.intro":
-    "自分が作成した、または共有されたセッションです。セッションを開くと状態とイベントを確認できます。",
-  "sessions.empty": "セッションはまだありません。",
-  "sessions.more": "さらに表示",
-  "sessions.loadingMore": "読み込み中…",
-  "sessions.column.id": "セッション",
-  "sessions.column.status": "状態",
-  "sessions.column.runtime": "ランタイム",
-  "sessions.column.lastEvent": "最新イベント",
-  "sessions.column.created": "作成日時",
-  "sessions.tableLabel": "セッション一覧表",
-  "sessions.none": "—",
-
-  ...sessionStatesJa,
-  "sessions.isolationWait":
-    "このインストールで必要な分離レベルを実行できないため待っています",
-  "sessions.waitPlace": "{place}番目",
-  "sessions.waitPlacePast": "{counted}番目より後",
-
-  "session.id.copy": "セッションIDをコピー",
-  "session.id.copied": "セッションIDをコピーしました。",
-  "session.agent.none": "エージェントなし",
-  "session.agent.hidden": "表示できないエージェント",
-  "session.agent.archived": "アーカイブ済み",
-  "session.channel.web": "Webコンソール",
-  "session.channel.api": "API",
-  "session.channel.slack": "Slack",
-  "session.channel.slackNamed": "Slack #{name}",
-  "session.slackLink": "Slack で表示",
-  "session.slackLink.newTab": "(新しいタブで開きます)",
-  "session.notFound":
-    "このセッションは見つかりません。削除されたか、閲覧権限がありません。",
-  "session.cleanedUp": "このセッションは{at}に整理されました。",
-  "session.queuedTurns": "待機中の作業",
-  "session.isolation.title": "分離レベル",
-  "session.isolation.level.reduced": "軽量",
-  "session.isolation.level.standard": "標準",
-  "session.isolation.level.highest": "専用VM",
-  "session.launches.title": "起動の記録",
-  "session.launches.empty": "起動の記録はまだありません。",
-  "session.launches.decidedBy.agent_setting": "エージェントの設定で決定",
-  ...repositoryConfigJa,
-  "session.launches.decidedBy.installation": "インストール環境で決定",
-  "session.launches.image": "イメージ {image}",
-  "session.launches.disk.restored": "保存した内容から復元",
-  "session.launches.disk.fresh": "新しく clone",
-  "session.launches.disk.none": "リポジトリなし",
-  "session.launches.skills": "スキル: {names}",
-  "session.launches.servers": "MCP サーバー: {names}",
-  "session.launches.noExtensions": "拡張なし",
-
-  "session.usage.unmetered": "課金なし",
-  "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
-  "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
-  "session.usage.adminZeroed":
-    "オーナーが0円に変更: {models} の呼び出し {count} 件、トークン {tokens} は費用に含まれません",
-  "session.usage.unknownPriceNote":
-    "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
-  "session.usage.estimatedCalls":
-    "推定 {count}件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
-  "session.usage.estimatedCalls.one":
-    "推定 {count}件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
-  "session.usage.incomplete": "実行中のターンがあるため、まだ確定していません",
-  "session.usage.unreported":
-    "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",
-  "session.usage.budgetExceeded":
-    "上限に達したため、新しいターンは開始しません。",
-
-  "session.pending": "回答待ちのリクエスト",
-  "session.steps.title": "ステップ",
-  "session.steps.progress": "ステップ {current}/{total}",
-  "session.steps.step": "ステップ{number}",
-  "session.steps.state.done": "完了",
-  "session.steps.state.failed": "失敗",
-  "session.steps.state.went_on": "長時間のため継続",
-  "session.steps.state.moved_on": "サーバー停止のため別のサーバーで継続",
-  "session.steps.state.unknown": "結果不明",
-  "session.steps.cutOff":
-    "ワーカーがセッションを失ったため、このステップは途中で中断されました。",
-  "session.steps.blocked": "次のステップを開始できません。",
-  "session.steps.openAgent": "エージェント設定を開く",
-  "session.steps.continue": "このステップを続ける",
-  "session.steps.empty": "まだステップがありません。",
-  "session.blocked.contextGap":
-    "保存ポイントが記録していないターンがあるため、復旧の判断を待っています。",
-  "session.blocked.catalogMismatch":
-    "モデル接続またはリポジトリ設定が変わったため、実行できません。",
-  "session.blocked.noWorkerImage":
-    "このエンジンのワーカーイメージがすべて取り下げられたため、実行できません。",
-  "session.blocked.restoreFailed": "保存ポイントから復元できませんでした。",
-  "session.blocked.remoteBaseRefused":
-    "リポジトリにアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
-  "session.blocked.attachedBaseRefused":
-    "このセッションに追加したリポジトリ {repository} にアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
-  "session.blocked.startupFailed": "作業環境を起動できませんでした。",
-  "session.blocked.retrying": "しばらくしてから再試行します。",
-  "session.blocked.reopening":
-    "作業を開き直しています。送った入力はキューで待っています。",
-  "session.blocked.needsDecision": "オーナーの復旧の判断を待っています。",
-  "session.blocked.transcriptLimit":
-    "会話記録が上限を超えたため、新しいターンを受け付けません。",
-  "session.blocked.sourceDeleted":
-    "元の Slack メッセージが削除されたため、セッションは停止しました。",
-  "session.checkpointHeld.tooLarge":
-    "作業スペースが保存ポイントの容量上限を超えたため、保存できませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
-  "session.checkpointHeld.failed":
-    "作業スペースの保存ポイントを残せませんでした。このまま保存できないと作業を止め、保存できなかった変更は失われます。",
-  "session.progress.tools": "ツール呼び出し {count}",
-  "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
-  "session.progress.time": "時間 {duration}",
-  "session.pending.empty": "回答を待っているリクエストはありません。",
-  "session.pending.permission": "権限リクエスト: {tool}",
-  "action.tool.runCommand": "コマンド実行",
-  "action.tool.editFile": "ファイル編集",
-  "action.tool.writeFile": "ファイル作成",
-  "action.tool.readFile": "ファイル読み取り",
-  "action.tool.findFiles": "ファイル検索",
-  "action.tool.searchContents": "内容検索",
-  "action.tool.readWebPage": "Webページ読み取り",
-  "action.tool.searchWeb": "Web検索",
-  "action.tool.openPullRequest": "PR作成",
-  "action.tool.mergePullRequest": "PRをマージ",
-  "action.tool.updatePullRequest": "PR更新",
-  "action.tool.commentPullRequest": "PRにコメント",
-  "action.tool.closePullRequest": "PRをクローズ",
-  "action.tool.reopenPullRequest": "PRを再オープン",
-  "action.tool.attachRepository": "リポジトリ追加",
-  "action.tool.postToThread": "スレッドに投稿",
-  "action.tool.handOffWork": "別のエージェントへの依頼",
-  "action.tool.answerAgent": "エージェントの質問への回答",
-  "action.tool.useTool": "{tool}ツールの使用",
-  "action.tool.useMcpTool": "{server}の{tool}ツールの使用",
-  "session.pending.question": "質問",
-  "session.pending.expires": "{at}まで回答できます",
-  "session.pending.waitedNow": "1分未満待ち",
-  "session.pending.waitedMinutes": "{minutes}分待ち",
-  "session.pending.waitedHours": "{hours}時間待ち",
-  "session.pending.waitedHoursMinutes": "{hours}時間{minutes}分待ち",
-  "session.pending.expired": "期限切れのため、回答できません。",
-  "session.pending.closed": "取り消し済み",
-  "session.pending.closedEmergencyStop":
-    "エージェントが緊急停止されたため取り消し",
-  "session.pending.closedWorkspaceEmergencyStop":
-    "ワークスペースが緊急停止されたため取り消し",
-  "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
-  "session.pending.closedTeamChanged":
-    "エージェントの担当チームが変わったため取り消し",
-  "session.pending.parked":
-    "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
-  "session.pending.parkExpired":
-    "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
-  "session.pending.parkedHeld":
-    "回答を待って一時停止しました。{at}までに回答があれば再開します。",
-  "session.pending.expiredHeld":
-    "期限が過ぎたため一時停止しました。今答えると再開します。",
-  "session.pending.parkExpiredHeld":
-    "回答がなかったため、リクエストは期限切れになりました。誰かが再開するまでセッションは停止したままです。",
-  "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",
-  "session.pending.continueSession": "セッションで続けて話すと再開します。",
-  "session.answer.input": "入力を表示",
-  "session.input.tool": "ツール",
-  "session.input.reason": "理由",
-  "session.input.rest": "残りの入力",
-  "session.answer.allow": "許可",
-  "session.answer.deny": "拒否",
-  "session.answer.allowFor": "許可: {tool} · {session}",
-  "session.answer.denyFor": "拒否: {tool} · {session}",
-  "session.pending.approval": "承認",
-  "session.pending.classifierBlocked":
-    "自動モードがブロックしたツールの使用です",
-  "session.pending.classifierUnavailable":
-    "自動モードが判断できなかったツールの使用です",
-  "session.pending.classifierInARow": "{count}回続けてブロックされました。",
-  "session.pending.classifierInAll": "合計{count}回ブロックされました。",
-  "session.pending.classifierReason": "自動モードの理由: {reason}",
-  "session.pending.classifierUnavailableReason":
-    "自動モードの分類器が使えず、判定できませんでした。",
-  "session.pending.classifierOnce":
-    "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます。",
-  "session.pending.toAgent":
-    "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
-  "session.chat.tools": "ツール呼び出し {count}",
-  "session.chat.agent": "エージェント",
-  "session.chat.egressDenied":
-    "ブロックした宛先: {destination}（許可リストにありません）",
-  "session.preview": "プレビュー",
-  "session.sourceDeleted": "Slack で削除済み",
-  "session.toolWordsWithheld":
-    "関連する依頼のメッセージが Slack で削除されたため、ツールが扱ったファイルの名前と内容は表示しません。",
-  "session.chat.failed": "失敗",
-  "session.chat.turnFailed": "ターンが失敗しました",
-  "session.chat.finished": "セッション終了",
-  "session.chat.notRun": "未実行",
-  "session.chat.workspaceQuotaExceeded":
-    "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
-  ...remindersJa,
-  ...sessionFrameJa,
-  "session.info.tokens": "トークン",
-  "session.share.title": "公開範囲",
-  "session.share.private": "自分だけ",
-  "session.share.privateCreator": "作成者だけ",
-  "session.share.privateChannel":
-    "チャンネルに従う（このエージェントを使えるチャンネルメンバー）",
-  "session.share.publicChannel":
-    "チャンネルに従う（このエージェントを使える人）",
-  "session.share.people": "選んだ人: {count} 人",
-  "session.share.team": "選んだチーム: {count}",
-  "session.share.peopleInChannel":
-    "選んだ人: {count} 人（今その非公開チャンネルにいる人だけ）",
-  "session.share.teamInChannel":
-    "選んだチーム: {count}（今その非公開チャンネルにいる人だけ）",
-  "session.share.workspace": "担当チーム（ワークスペースの全員）",
-  "session.share.workspaceLimited":
-    "担当チーム（担当チーム、エージェント管理者、オーナー）",
-  "session.share.failed": "共有範囲を確認できませんでした。",
-  "session.share.retry": "再試行",
-  ...sessionSettingsJa,
-  "session.controls.title": "セッション操作",
-  "session.composer.placeholder": "このセッションにメッセージ",
-  "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、このエージェントを担当するチームのチームメンバー、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
-  "session.answer.freeText": "自由に入力",
-  "session.answer.direct": "自分で答える",
-  "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
-  "session.answer.submit": "回答を送信",
-  "session.answer.open": "回答する",
-  "session.answer.sent": "回答を送信しました。",
-  "session.answer.sentRefused":
-    "回答を送信しましたが、止まっていたターンは続きませんでした。{reason}",
-  "session.control.sentRefused":
-    "リクエストは受け付けられましたが、止まっていたターンは続きませんでした。{reason}",
-  "session.callerLimited.repository":
-    "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
-  "session.callerLimited.credential":
-    "このエージェントを使う人に設定された制限のため、このエージェントの認証情報設定は使えません",
-  "session.callerLimited.mcp_server":
-    "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
-  "session.callerLimited.tool":
-    "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
-
-  ...sessionControlJa,
-
-  "session.composer.label": "次の指示",
-  "session.composer.send": "送信",
-  "session.composer.keys": "Enterで送信、Shift+Enterで改行します。",
-  "session.composer.hint":
-    "現在のターンが終わると、次のターンとして実行されます。",
-  "session.composer.drained": "返信すると中断したところから続けます。",
-  "session.composer.hintParked":
-    "セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
-  "session.composer.queued": "待機中のメッセージ",
-  "session.composer.inactive":
-    "停止したセッションです。再開してから送ってください。",
-  "session.composer.held":
-    "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
-  "session.composer.adminStopped":
-    "オーナーが終了したセッションのため、再開できません。続けるには、このエージェントとの会話でもう一度依頼してください。",
-  "session.composer.sent": "メッセージを送信しました。",
-  "session.wait.queued": "先の依頼を処理しています。",
-
-  "session.command.refused": "リクエストは拒否されました。",
-  "session.refused.REQUEST_EXPIRED":
-    "回答済み、期限切れ、またはクローズ済みのリクエストです。",
-  "session.refused.note.answer_too_long":
-    "この文を加えるとエージェントに送る回答が長くなりすぎるため、受け付けていません。リクエストはまだ開いています。文を短くしてもう一度送信してください。",
-  "session.refused.REQUEST_STALE":
-    "セッションが先に進んだため、このリクエストは無効になりました。",
-  "session.refused.TURN_NOT_STARTED":
-    "このターンはまだ開始していないため、停止するものがありません。",
-  "session.refused.REVISION_CONFLICT":
-    "その間にセッションの状態が変わりました。状態を確認してから、もう一度お試しください。",
-  "session.refused.PAUSE_COMMITTING":
-    "一時停止を確定しているため、現在は取り消せません。停止したあとで再開してください。",
-  "session.refused.CHECKPOINT_UNAVAILABLE":
-    "続けられる保存ポイントがないか、保存が止まって処理できませんでした — セッション詳細の案内を確認してください。",
-  "session.refused.SESSION_PAUSED": "一時停止中のセッションです。",
-  "session.refused.SESSION_RESUMING": "再開中のセッションです。",
-  "session.refused.SESSION_STOPPED": "終了したセッションです。",
-  "session.refused.SESSION_CLOSED": "クローズ済みのセッションです。",
-  "session.refused.RECOVERY_REQUIRED":
-    "復旧方法の決定が必要なセッションのため、現在は実行できません。",
-
-  "inbox.title": "回答待ち",
-  "inbox.count": "回答待ちのセッション {count}件",
-  "inbox.countMore": "回答待ちのセッション {count}件以上",
-  "inbox.empty": "回答を待っているセッションはありません。",
-  "inbox.loading": "回答待ちのセッションを読み込み中",
-  "inbox.open": "セッションを開く",
-  "inbox.waited": "{minutes} 分待機中",
-  "inbox.parked": "一時停止中",
-  "inbox.answerBy": "{at}まで回答できます",
-
-  "session.events": "イベント",
-  "session.events.empty": "イベントはまだありません。",
-  "session.events.connecting": "イベントに接続中…",
-  "session.events.closed":
-    "イベントの接続が切れました。ページを再読み込みすると再接続します。",
-  "session.events.ended": "イベントの接続が切れました。",
-  "session.events.reconnecting":
-    "イベントの接続が切れました。再接続しています…",
-  "session.events.reconnect": "再接続",
-  "session.events.resting": "リアルタイム休止中",
-  "session.events.restingHint":
-    "開いているタブが多いため、しばらく新しい更新がなかったこのタブのリアルタイム接続を休止しています。「続きを受信」を押すか、このタブで入力すると再開します。",
-  "session.events.catchUp": "続きを受信",
-  "session.events.resuming": "続きを受信中",
-  "session.events.prompt": "指示",
-
-  "session.event.kind.status": "状態",
-  "session.event.kind.system": "システム",
-  "session.event.kind.internal": "内部",
-  "session.event.kind.thinking": "思考",
-  "session.event.kind.assistant": "応答",
-  "session.event.kind.toolUse": "ツール呼び出し",
-  "session.event.kind.toolResult": "ツール結果",
-  "session.event.kind.permission": "権限リクエスト",
-  "session.event.kind.question": "質問",
-  "session.event.kind.result": "ターン終了",
-  "session.event.kind.error": "エラー",
-  "session.event.error.modelNotAllowed":
-    "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。オーナーに許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
-  "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。オーナーが「" +
-    MODELS.ja +
-    "」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
-  ...budgetRefusalsJa,
-  "session.event.error.sessionSpend":
-    "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。オーナーが「" +
-    LIMITS.ja +
-    "」の「1セッションの最大コスト」または「1セッションの最大トークン数」を上げると解除されます。",
-  "session.event.error.sessionUnknownPriceTokens":
-    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースオーナーが「" +
-    MODELS.ja +
-    "」で、プライベートネットワークのアドレスの接続を追加して使えます。プライベートネットワークの接続では、単価表にないモデルは0円で数えます。",
-  "session.event.noCapacity":
-    "空きがなく開始できませんでした。待っていた入力は失敗しました。",
-  "session.event.noCapacityPaused":
-    "空きがなく再開できませんでした。セッションは一時停止のままです。",
-  "session.event.workerOwnershipLost":
-    "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存ポイントより後に行ったことは確認が必要です。",
-  "session.event.workerGone": "作業中のターンが途切れました。",
-  "session.event.workerGoneNote":
-    "最後の保存の後に行った作業は残っている場合があります。",
-  "session.event.cutTurnOutsideNote":
-    "続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
-  "session.event.storageUnavailable":
-    "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
-  "session.event.cutTurnRetrying":
-    "作業中のターンが途切れたため、再試行します。",
-  "session.event.drainHeld":
-    "サーバーの停止が続いて作業が進まないため、自動の再開を止めました。返信すると中断したところから続けます。",
-  "session.event.cutTurnGaveUp":
-    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
-  "session.event.emergencyStopped":
-    "エージェント管理者、チームメンバー、オーナーのいずれかがエージェントを緊急停止したため、このターンは止まりました。緊急停止が解除された後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
-  "session.chat.continue": "続きから進める",
-  "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
-  "session.recovery.unknown.hint":
-    "実行中に接続が切れました。同じ作業を二度しないように止めています。結果を確認してから選んでください。",
-  "session.recovery.abandon": "その作業は置いて続ける",
-  "session.recovery.abandon.hint":
-    "最後の保存ポイントより後に行ったことは確認が必要です。",
-  "session.recovery.startFresh": RECOVERY_LABELS.ja.startFresh,
-  "session.recovery.startFresh.hint":
-    "これまでの会話の文脈は引き継がれません。",
-  "session.recovery.retryRestore": RECOVERY_LABELS.ja.retryRestore,
-  "session.recovery.retryRestore.hint":
-    "開ける最新の保存から続けます。原因を直してから押してください。",
-  "session.event.error.modelConnectionRemoved":
-    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。オーナーに復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
-  "session.event.modelMigrated":
-    "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
-  "session.event.agentSettingsChanged":
-    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
-  "session.event.agentSettingsChangedModel":
-    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
-  "session.event.mcpToolsChanged":
-    "このセッションで使える MCP ツールが変わりました。このターンから変更後のツールで実行されます。",
-  "session.event.workerImageReplaced":
-    "worker イメージ {from} が撤回されたため、{to} で起動します。",
-  "session.event.isolationLowered":
-    "専用VMを使えないため、標準で起動しました。",
-  "session.event.archivedEventsLost":
-    "サーバーのファイルストレージが、このセッションの古い記録 {count} 件が入ったファイルを失いました。元に戻せません。ほかの記録はそのまま表示されます。",
-  "session.event.checkpointRestoreFallback":
-    "最新の保存ポイントを復元できなかったため、その前の保存ポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
-  "session.event.workspacePathsNotRestored":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンク {count} 件は戻していません。必要なら作り直してください: {paths}",
-  "session.event.workspacePathsNotRestoredUnnamed":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
-  "session.event.workspacePathsNotRestoredUnnamed.one":
-    "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
-  "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、移せずに未コミットの変更になったコミット {commits} 件です。コミットをすべては移せなかった他のブランチは {branches} 件、移せなかった stash は {stashes} 件です。",
-  ...lostBranchesJa,
-  "session.event.workspaceStartedOver":
-    "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
-  "session.event.workspaceStartedOver.damaged":
-    "最後の作業スペースが残っておらず、保存ポイントは破損していて戻せなかったため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
-  "session.event.workspaceStashNotRestored":
-    "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
-  ...saveBlockJa,
-  ...unsavedWorkJa,
-  "session.event.phase.interrupting": "停止中",
-  "session.event.phase.engine_stopped": "エンジン停止",
-  "session.event.approvalCheckpointFailed.capture_failed":
-    "この承認待ちの保存ポイントを取れませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
-  "session.event.approvalCheckpointFailed.capture_timed_out":
-    "この承認待ちの保存ポイントを決められた時間内に取れませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
-  "session.event.approvalCheckpointFailed.verification_failed":
-    "この承認待ちの保存ポイントを検証できなかったため、残しませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
-  "session.event.repositoryRestoreFailed":
-    "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
+  ...actionToolsJa,
   ...backgroundStopsJa,
-  "session.event.catalogMcpSkipped":
-    "廃止されたカタログ MCP {server} をスキップしました",
-  "session.event.lookAroundInterjected":
-    "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
-  "session.event.noApprover":
-    "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
+  ...budgetRefusalsJa,
   ...inputWaitsJa,
-  "session.event.heavyTokenUsePaused":
-    "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
-  "session.event.threadPostsStopped":
-    "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
-  "session.event.agentDeleted":
-    "エージェントが削除されたため、この作業を停止しました。",
-  "session.event.permissionRevoked":
-    "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
-  "session.event.sourceDeleted":
-    "この作業のもとになった Slack メッセージが削除されたため、停止しました。",
-  "session.event.codeChannelArchived": "コードチャンネルがアーカイブされました",
-  "session.event.turnStopped": "この作業は完了する前に停止しました。",
-  "session.event.turnCancelled": "この作業はキャンセルされました。",
-  "session.event.takenAlong":
-    "作業が止まっている間に届いたため、単独では実行しませんでした。人が次のメッセージを送ると、一緒にエージェントに渡します。",
-  "session.event.takenAlongUnwritten":
-    "作業が止まっている間に届いたため、単独では実行しませんでした。",
-  "session.event.noApproverChannel":
-    "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
-  "session.event.unattendedRefusal":
-    "ルーティンの実行中は答える人がいないため、エージェントの質問は確認せずに拒否しました。",
-  "session.event.unattendedRefusal.tool":
-    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。",
-  "session.event.unattendedRefusal.toolWhy":
-    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。自動チェックの理由: {reason}",
+  ...lostBranchesJa,
+  ...remindersJa,
+  ...repositoryConfigJa,
+  ...saveBlockJa,
+  ...sessionBlockedJa,
+  ...sessionChatJa,
+  ...sessionComposerJa,
+  ...sessionControlJa,
+  ...sessionCutTurnsJa,
+  ...sessionDetailJa,
+  ...sessionEventLinesJa,
+  ...sessionEventsJa,
+  ...sessionFrameJa,
+  ...sessionInboxJa,
+  ...sessionLaunchesJa,
+  ...sessionListJa,
+  ...sessionPendingJa,
+  ...sessionRefusalsJa,
+  ...sessionRestoresJa,
+  ...sessionRunErrorsJa,
+  ...sessionSettingsJa,
+  ...sessionShareJa,
+  ...sessionStatesJa,
+  ...sessionStepsJa,
+  ...sessionUsageJa,
   ...turnOutputJa,
-  "session.events.more": "もっと見る",
-  "session.events.less": "閉じる",
-  "session.events.table": "表",
-  "session.events.newTab": "(新しいタブで開きます)",
-  "session.events.newer": "新しいメッセージ",
-  "inbox.why.started": "自分が開始したセッション",
-  "inbox.why.shared": "共有されたセッション",
-  "inbox.why.assigned": "自分の担当エージェント",
+  ...unsavedWorkJa,
 };

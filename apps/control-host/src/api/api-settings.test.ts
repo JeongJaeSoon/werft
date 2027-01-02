@@ -341,7 +341,6 @@ describe("apiSettingsFromEnv", () => {
   test("unset keeps every default", () => {
     expect(apiSettingsFromEnv({})).toEqual({
       logLevel: "info",
-      sse: {},
       signIn: {
         rules: {
           accountFailures: { limit: 5, windowMs: 900_000 },
@@ -422,18 +421,6 @@ describe("apiSettingsFromEnv", () => {
     );
   });
 
-  test("the removed stream count settings start the API, passed on by name alone", () => {
-    const environment = {
-      SSE_MAX_STREAMS: "25O",
-      SSE_MAX_STREAMS_PER_OWNER: "16",
-    };
-    expect(apiSettingsProblems(environment)).toEqual([]);
-    expect(apiSettingsFromEnv(environment)).toEqual({
-      ...apiSettingsFromEnv({}),
-      sse: { noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"] },
-    });
-  });
-
   test("the replay page size is read here no more, whatever it holds: migrate carried it into the installation settings", () => {
     for (const value of ["1", "65536", "25O", "0", ""]) {
       const environment = { SSE_REPLAY_MAX_BYTES: value };
@@ -457,7 +444,6 @@ describe("apiSettingsFromEnv", () => {
       }),
     ).toEqual({
       logLevel: "debug",
-      sse: {},
       signIn: {
         rules: {
           accountFailures: { limit: 5, windowMs: 900_000 },

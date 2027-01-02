@@ -8,7 +8,6 @@ import {
   githubFailuresKo,
 } from "./github-failures.ts";
 import { inputFolderEn, inputFolderJa, inputFolderKo } from "./input-folder.ts";
-import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import { requestsEn, requestsJa, requestsKo } from "./requests.ts";
 import {
   sessionCarryEn,
@@ -64,9 +63,6 @@ export {
   githubFailuresEn,
   githubFailuresJa,
   githubFailuresKo,
-  receiptEn,
-  receiptJa,
-  receiptKo,
   sessionsEn,
   sessionsJa,
   sessionsKo,
@@ -94,7 +90,6 @@ export type ModuleMessageKey =
   | keyof typeof flowKo
   | keyof typeof formsKo
   | keyof typeof githubFailuresKo
-  | keyof typeof receiptKo
   | keyof typeof requestsKo
   | keyof typeof statusKo
   | keyof typeof talkKo;
@@ -117,7 +112,6 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...flowKo,
     ...formsKo,
     ...githubFailuresKo,
-    ...receiptKo,
     ...requestsKo,
     ...statusKo,
     ...talkKo,
@@ -138,7 +132,6 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...flowJa,
     ...formsJa,
     ...githubFailuresJa,
-    ...receiptJa,
     ...requestsJa,
     ...statusJa,
     ...talkJa,
@@ -159,7 +152,6 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...flowEn,
     ...formsEn,
     ...githubFailuresEn,
-    ...receiptEn,
     ...requestsEn,
     ...statusEn,
     ...talkEn,

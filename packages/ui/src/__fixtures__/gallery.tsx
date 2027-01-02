@@ -45,7 +45,6 @@ import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -89,6 +88,7 @@ import { Tabs, TabsList, TabsTrigger } from "../primitives/tabs.tsx";
 import { Textarea } from "../primitives/textarea.tsx";
 import { AppNavExamples } from "./app-nav-examples.tsx";
 import { PhoneNavExamples } from "./phone-nav-examples.tsx";
+import { SettingInputs } from "./setting-inputs.tsx";
 
 /*
  * One render that touches every token and every component state, so a
@@ -375,6 +375,9 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         ))}
       </FieldGroup>
 
+      <h2>SettingInput</h2>
+      <SettingInputs />
+
       <h2>Checkbox · Radio · Switch</h2>
       <div className="gallery__row">
         {CHECKBOX_STATES.map(([label, checked, disabled]) => (
@@ -534,9 +537,6 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           <CardDescription>
             청구서 문의에 답하고 환불을 접수합니다.
           </CardDescription>
-          <CardAction>
-            <Badge variant="gray">초안</Badge>
-          </CardAction>
         </CardHeader>
         <CardContent>
           {/* An unbreakable identifier, as in the StatusLabel row above. */}

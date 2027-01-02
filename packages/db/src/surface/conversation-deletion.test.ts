@@ -23,10 +23,7 @@ import {
 } from "../access-control/primary-owner.ts";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
-import {
-  bookedDeletions,
-  threadHidingOf,
-} from "../conversations/hidden-conversations.ts";
+import { threadHidingOf } from "../conversations/hidden-conversations.ts";
 import { createPostgresSessionPurge } from "../index.ts";
 import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
@@ -44,6 +41,7 @@ import { putWords, rowsHolding } from "../testing/conversation-words.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  askedInSlack,
   carriedOn,
   copyOf,
   deletedBy,
@@ -550,6 +548,8 @@ describe("a deletion carried out", () => {
   test("[보안] whoever could see it is told it is being deleted, then that it was; who could not is told what anyone is of no conversation", async () => {
     const mine = await hidingThread(db, world, thread());
     const dm = await hidingDm(db, world);
+    const spoken = await hidingDm(db, world);
+    await askedInSlack(db, world, spoken);
     const toldOf = async (who: Caller, id: string) => {
       const { workspaceId, userId, viewer } = actIn(world, who);
       return hidingOf().toldOf({
@@ -563,7 +563,7 @@ describe("a deletion carried out", () => {
       const { hidden } = await toldOf(who, id);
       return hidden && [hidden.deletion, hidden.inSlack];
     };
-    for (const id of [mine.sessionId, dm.sessionId])
+    for (const id of [mine.sessionId, dm.sessionId, spoken.sessionId])
       await book(await hidden(id));
     const inDm = async () =>
       (
@@ -584,7 +584,14 @@ describe("a deletion carried out", () => {
         deletion,
         false,
       ]);
-      expect(await inDm()).toEqual([[deletion, false]]);
+      expect(await deletionOf(world.member, spoken.sessionId)).toEqual([
+        deletion,
+        true,
+      ]);
+      expect(await inDm()).toEqual([
+        [deletion, false],
+        [deletion, true],
+      ]);
       expect(await toldOf(world.admin, dm.sessionId)).toEqual(nothing);
     };
     // A booked one may still come back.
@@ -733,10 +740,8 @@ describe("calling a deletion off", () => {
       state: "hidden",
     });
     await book(id);
-    expect(await book(id)).toEqual({
-      outcome: "wrong_state",
-      state: "delete_scheduled",
-    });
+    // Asked again by who did it: done already.
+    expect(await book(id)).toEqual({ outcome: "hidden", hiddenId: id });
     expect(await restore(id)).toEqual({
       outcome: "wrong_state",
       state: "delete_scheduled",
@@ -805,7 +810,7 @@ describe("calling a deletion off", () => {
       WHERE id = ${id}::uuid`);
     expect(await cancel(id)).toEqual({
       outcome: "wrong_state",
-      state: "delete_scheduled",
+      state: "deleting",
     });
     await pass();
     expect(await cancel(id)).toEqual({
@@ -871,9 +876,6 @@ test.each([
           SELECT round(extract(epoch FROM delete_after - now()) / 3600)::int
             AS hours FROM hidden_conversations WHERE id = ${id}::uuid`),
       )[0]?.hours;
-    const booked = await bookedDeletions(db, world.workspaceId);
-    expect(booked?.count).toBe(3);
-    expect(await bookedDeletions(db, far.workspaceId)).toBeNull();
     for (const [id, hours] of [
       [soon, 1],
       [due, -1],
@@ -897,7 +899,7 @@ test.each([
       hidingOf().cancelDeletion({ ...actIn(world, world.admin), hiddenId });
     expect(await cancel(due)).toEqual({
       outcome: "wrong_state",
-      state: "delete_scheduled",
+      state: "deleting",
     });
     expect(await cancel(soon)).toEqual({ outcome: "done" });
     expect(await pass()).toEqual({ finished: 0, waiting: 1, failed: 0 });

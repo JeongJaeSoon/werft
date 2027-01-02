@@ -41,6 +41,7 @@ const RELEASE_BY_NAME = new Set([
   "ci-image-mirror.yml",
   "ci-kind-node.yml",
   "package-advisories.yml",
+  "tool-versions.yml",
   "worker-compat.yml",
 ]);
 const isRelease = (file: string, workflow: Workflow) =>
@@ -59,6 +60,8 @@ const LATEST_WINS: Record<string, string> = {
     "every main run builds its own commit's image and pushes only an absent tag",
   "package-advisories-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
     "every main run makes the whole list anew",
+  "tool-versions-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}":
+    "every main run adds all that is new to the list published last",
   "release-latest":
     "every run marks the highest stable of all published releases Latest",
   "pages-${{ (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') && 'deploy' || github.run_id }}":
@@ -437,6 +440,17 @@ describe("every workflow a pull request starts", () => {
     expect(groups.length).toBeGreaterThan(0);
     expect(new Set(groups).size).toBe(groups.length);
   });
+});
+
+test("d2-gate.yml: a newer run replaces its branch's, and no run of main is cancelled", () => {
+  const { concurrency } =
+    workflows.find((w) => w.file === "d2-gate.yml")?.workflow ?? {};
+  expect(concurrency?.["cancel-in-progress"]).toBe(true);
+  const group = (ref: string, run_id: string) =>
+    interpolate(concurrency?.group ?? "", { github: { ref, run_id } });
+  expect(group("refs/heads/a", "1")).toBe(group("refs/heads/a", "2"));
+  expect(group("refs/heads/a", "1")).not.toBe(group("refs/heads/b", "2"));
+  expect(group("refs/heads/main", "1")).not.toBe(group("refs/heads/main", "2"));
 });
 
 describe("ci.yml main push group", () => {

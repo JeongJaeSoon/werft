@@ -61,7 +61,6 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { channelText } from "../../components/channel-text.ts";
@@ -76,11 +75,16 @@ import { usePeopleNames } from "../../components/people-names.ts";
 import { ProposalAnswers } from "../../components/proposal-answers.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { OutsideLink } from "../package-security-windows.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
-import { runBlocked, runReasons } from "./routine-run-reasons.ts";
+import {
+  runBlocked,
+  runReasons,
+  underWayReason,
+} from "./routine-run-reasons.ts";
 import {
   KindBadge,
   labelOf,
@@ -283,7 +287,7 @@ function RoutineView({
   readonly agent: Agent;
   readonly routine: Routine;
   readonly people: RoutineDetail["people"];
-  /** None for a `task` routine, nor from an older server. */
+  /** None for a `task` routine. */
   readonly month: RoutineDetail["this_month"];
   readonly runs: readonly RoutineRun[];
   readonly runsTotal: number | undefined;
@@ -319,7 +323,7 @@ function RoutineView({
   );
   const home =
     bindings.data?.items.find((one) => one.home)?.external_surface_id ?? null;
-  const channelOf = useChannelNames(agent.id, manages, [
+  const channelOf = useChannelNames(agent.id, [
     routine.channel_id,
     ...watched,
     ...(home === null ? [] : [home]),
@@ -876,23 +880,20 @@ function OpenProposals({
   const pages = useInfiniteQuery({
     // Under the agent's, so a [Start] anywhere on it reads these again.
     queryKey: [...proposalsKey(client, agentId), routineId],
-    queryFn: async ({ pageParam }) =>
-      shownOnly(
-        await unwrap(
-          client.GET("/v1/task-proposals", {
-            params: {
-              query: {
-                routine_id: routineId,
-                ...(pageParam ? { cursor: pageParam } : {}),
-              },
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/task-proposals", {
+          params: {
+            query: {
+              routine_id: routineId,
+              ...(pageParam ? { cursor: pageParam } : {}),
             },
-          }),
-        ),
+          },
+        }),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const [pressed, setPressed] = useState<readonly OpenProposal[]>([]);
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
@@ -1035,8 +1036,8 @@ function UnpostedProposals({
   const { client } = useWerft();
   const pages = useInfiniteQuery({
     queryKey: [...proposalsKey(client, agentId), routineId, "unposted"],
-    queryFn: async ({ pageParam }) => {
-      const page = await unwrap(
+    queryFn: ({ pageParam }) =>
+      unwrap(
         client.GET("/v1/task-proposals", {
           params: {
             query: {
@@ -1046,17 +1047,10 @@ function UnpostedProposals({
             },
           },
         }),
-      );
-      // An older server does not know the question, and lists the open ones.
-      return {
-        ...page,
-        items: page.items.filter((item) => item.unposted_reason),
-      };
-    },
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
     refetchInterval: readOnceMore(),
-    retry: false,
   });
   const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
   if (items.length === 0 && !pages.error) return null;
@@ -1266,18 +1260,21 @@ function RunTable({
         </TableHeader>
         <TableBody>
           {runs.map((run) => {
-            const reason = labelOf(runReasons(kind), run.reason);
+            const underWay = run.update_under_way;
+            const reason =
+              underWayReason(underWay?.by) ??
+              labelOf(runReasons(kind), run.reason);
             const state = Object.hasOwn(RUN_STATE, run.state)
               ? RUN_STATE[run.state]
               : RUN_STATE_UNKNOWN;
             // A skip said whole in one line: the server's one row for the times it
-            // was down, and a look-around with nothing new to look at.
+            // was down, and one with nothing new to look at or to update.
             const whole =
               run.state === "skipped" &&
               (run.reason === "server_down" ||
                 run.reason === "unchanged" ||
                 run.reason === "no_sources");
-            // None on a `task` routine's run, nor from an older server.
+            // None on a `task` routine's run.
             const made = run.proposals
               ? proposalsMade(t, run.proposals)
               : undefined;
@@ -1311,6 +1308,11 @@ function RunTable({
                       <Text variant="meta" className="whitespace-normal">
                         {t(reason)}
                       </Text>
+                    ) : null}
+                    {underWay?.pull_request ? (
+                      <OutsideLink href={underWay.pull_request.url}>
+                        PR #{underWay.pull_request.number}
+                      </OutsideLink>
                     ) : null}
                     {run.state === "failed" && made && made.count > 0 ? (
                       <Text variant="meta" className="whitespace-normal">
@@ -1397,8 +1399,8 @@ function RunTable({
                     </Link>
                   ) : null}
                 </TableCell>
-                {/* None for a reader without the agent's usage, for work shared
-                    with other runs, and from an API from before the field. */}
+                {/* None for a reader without the agent's usage and for work
+                    shared with other runs. */}
                 <TableCell
                   keepOnPhone={run.cost_usd != null}
                   variant="numeric"

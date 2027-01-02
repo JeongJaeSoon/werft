@@ -11,7 +11,7 @@ export const loginProvidersKo = {
   "loginProviders.noOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 로그인 서비스를 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "loginProviders.primaryOwnerOnly":
-    "초대받은 사람만 들어오게 하기, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다",
+    "초대받은 사람만, 로그인 서비스, 비밀번호 로그인은 프라이머리 오너만 바꿀 수 있습니다.",
   "loginProviders.join.section": "가입 방식",
   "loginProviders.join.title": "초대받은 사람만",
   "loginProviders.join.does.invited": "이미 있는 멤버는 그대로 로그인합니다.",
@@ -37,8 +37,8 @@ export const loginProvidersKo = {
   "loginProviders.state.draft": "초안",
   "loginProviders.state.needs_test": "테스트 필요",
   "loginProviders.state.ready": "켤 수 있음",
-  "loginProviders.state.enabled": "켜짐",
-  "loginProviders.state.enabled_secret_pending": "켜짐 · 새 secret 대기",
+  "loginProviders.state.enabled": "켬",
+  "loginProviders.state.enabled_secret_pending": "켬 · 새 secret 대기",
   "loginProviders.neverTested": "테스트한 적 없음",
   "loginProviders.addDescription":
     "만들 때 서버가 issuer의 설정 문서를 바로 확인합니다. issuer는 만든 뒤에 바꿀 수 없습니다.",
@@ -191,7 +191,7 @@ export const loginProvidersKo = {
   "loginProviders.toConnect.how":
     "이 사람들이 새 로그인 서비스를 쓰려면 먼저 Werft에 로그인해 {menu.account} > {menu.loginMethods}에서 그 서비스를 연결해야 합니다.",
   "loginProviders.toConnect.first":
-    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "다른 로그인 방법이 없는 사람은 삭제하면 들어올 수 없습니다. 삭제하기 전에 이 공급자를 다시 켜고, 그 사람이 로그인해 새 로그인 서비스를 연결하게 하세요. 이 공급자로도 로그인되지 않으면 비활성화한 뒤 같은 이메일로 초대하세요. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
   "loginProviders.toConnect.unknown":
     "새 로그인 서비스를 직접 연결해야 하는 사람이 있는지 확인하지 못했습니다. 창을 닫고 다시 열어 보세요.",
   "loginProviders.deleteReason": "켜진 공급자는 끈 뒤에 지울 수 있습니다.",
@@ -239,7 +239,6 @@ export const loginProvidersKo = {
   "loginProviders.access.title": "비밀번호 로그인",
   "loginProviders.access.description":
     "꺼도 프라이머리 오너는 비밀번호로 들어올 수 있습니다.",
-  "loginProviders.access.state": "비밀번호로 로그인할 수 있는 사람",
   "loginProviders.access.state.on": "비밀번호가 있는 모든 사람",
   "loginProviders.access.state.emergency_only": "프라이머리 오너만",
   "loginProviders.access.close": "끄기",
@@ -254,6 +253,8 @@ export const loginProvidersKo = {
     "프라이머리 오너인 나 말고는 비밀번호로 로그인할 수 없게 됩니다. 비밀번호로 로그인한 다른 사람은 모두 로그아웃됩니다.",
   "loginProviders.access.createFirst":
     "끄면 프라이머리 오너만 비밀번호로 들어올 수 있는데, 내 계정에 아직 비밀번호가 없습니다. 먼저 만드세요. 지금 쓰는 로그인 서비스에서 다시 로그인하면 만들어지고, 이 창으로 돌아와 끌 수 있습니다.",
+  "loginProviders.access.linkFirst":
+    "비밀번호 로그인을 끄려면 먼저 비밀번호가 있어야 합니다. 로그인 서비스가 멈추면 이 비밀번호로 들어옵니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 끌 수 있습니다.",
   "loginProviders.access.openTitle": "비밀번호 로그인을 켤까요?",
   "loginProviders.access.openConsequence":
     "비밀번호가 있는 사람은 누구나 다시 비밀번호로 로그인할 수 있습니다.",
@@ -268,13 +269,11 @@ export const loginProvidersKo = {
   "loginProviders.emergency.ready":
     "프라이머리 오너가 비밀번호로 들어올 수 있음",
   "loginProviders.emergency.missing": "프라이머리 오너에게 비밀번호 없음",
-  "credentialLifetimes.title": "로그인·API 키 유효 기간",
+  "loginProviders.emergency.state.ready": "준비됨",
+  "loginProviders.emergency.state.missing": "비밀번호 없음",
+  "credentialLifetimes.title": "유효 기간",
   "credentialLifetimes.description":
     "로그인에는 바로, 키에는 새로 만드는 것부터 적용됩니다.",
-  "credentialLifetimes.kind.web_session_max_days": "로그인",
-  "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
-  "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
-  "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
   "credentialLifetimes.noMaximumWarning.session":
     "제한 없음이면 로그인에 따로 끝이 없습니다. 쓰는 동안 계속 이어지고, 14일 동안 쓰지 않아야 끝납니다.",
@@ -286,20 +285,17 @@ export const loginProvidersKo = {
     "로그인한 때부터 셉니다. 낮추면 그보다 오래된 로그인은 다음 요청에서 다시 로그인합니다.",
   "credentialLifetimes.changeDescription.key":
     "새로 만드는 키부터 적용됩니다. 이미 있는 키의 만료는 바뀌지 않습니다.",
-  "credentialLifetimes.field.days": "가장 긴 유효 기간(일)",
-  "credentialLifetimes.field.daysHint": "{min}일에서 {max}일까지입니다.",
+  "credentialLifetimes.field.days": "최대 유효 기간(일)",
   "credentialLifetimes.saved": "{kind} 유효 기간을 저장했습니다.",
-  "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
+  "credentialLifetimes.apply.title": "기존 키에 적용",
   "credentialLifetimes.apply.description":
     "만료일 없는 키가 지금부터 {days}일 뒤에 만료됩니다. 되돌릴 수 없습니다.",
-  "credentialLifetimes.apply.count":
-    "만료일 없는 키 {count}개 · 마지막 사용 {at}",
-  "credentialLifetimes.apply.countNeverUsed":
-    "만료일 없는 키 {count}개 · 쓴 기록 없음",
-  "credentialLifetimes.apply.countNone": "만료일 없는 키 없음",
+  "credentialLifetimes.apply.count": "{count}개 · 마지막 사용 {at}",
+  "credentialLifetimes.apply.countNeverUsed": "{count}개 · 사용 기록 없음",
+  "credentialLifetimes.apply.countNone": "없음",
   "credentialLifetimes.apply.skipped": "제한 없음이라 적용하지 않습니다",
   "credentialLifetimes.apply.action": "적용",
-  "credentialLifetimes.apply.action.name": "만료일 없는 키에 적용",
+  "credentialLifetimes.apply.action.name": "만료일 없는 키",
   "credentialLifetimes.apply.reason.none": "만료일 없는 키가 없습니다.",
   "credentialLifetimes.apply.confirmTitle": "만료일 없는 키에 적용할까요?",
   "credentialLifetimes.apply.consequence":
@@ -318,7 +314,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.noOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no sign-in service can be made. Ask the operator to set it.",
   "loginProviders.primaryOwnerOnly":
-    "Only the primary owner can change who needs an invitation, sign-in services and password login",
+    "Only the primary owner can change who needs an invitation, sign-in services and password login.",
   "loginProviders.join.section": "Joining",
   "loginProviders.join.title": "Invited people only",
   "loginProviders.join.does.invited": "Existing members sign in as before.",
@@ -500,7 +496,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "To use a new sign-in service, they first log in to Werft and connect it under {menu.account} > {menu.loginMethods}.",
   "loginProviders.toConnect.first":
-    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, invite another email address of theirs. They start as a new member.",
+    "Whoever has no other sign-in method cannot log in once this is deleted. Before you delete it, turn this provider back on and have them log in and connect the new sign-in service. If this provider does not let them in either, disable them, then invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
   "loginProviders.toConnect.unknown":
     "Could not check whether anybody has to connect the new sign-in service themselves. Close this and open it again.",
   "loginProviders.deleteReason":
@@ -550,7 +546,6 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.title": "Password login",
   "loginProviders.access.description":
     "When off, the primary owner can still use a password.",
-  "loginProviders.access.state": "Who can log in with a password",
   "loginProviders.access.state.on": "Everyone with a password",
   "loginProviders.access.state.emergency_only": "The primary owner only",
   "loginProviders.access.close": "Turn off",
@@ -565,6 +560,8 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Nobody but you, the primary owner, will be able to log in with a password. Everyone else who logged in with a password is logged out.",
   "loginProviders.access.createFirst":
     "Once it is off, only the primary owner can sign in with a password, and your account has none yet. Create one first: sign in again with the sign-in service you are using now, and you come back to this window to turn it off.",
+  "loginProviders.access.linkFirst":
+    "You need a password before you can turn password login off. It is how you get in if the sign-in service stops working. Ask the server's operator for a link to create one. Once you have created it and signed in again, you can turn password login off.",
   "loginProviders.access.openTitle": "Turn on password login?",
   "loginProviders.access.openConsequence":
     "Everyone with a password can log in with it again.",
@@ -579,13 +576,11 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.ready":
     "The primary owner can log in with a password",
   "loginProviders.emergency.missing": "The primary owner has no password",
-  "credentialLifetimes.title": "How long sign-ins and API keys last",
+  "loginProviders.emergency.state.ready": "Ready",
+  "loginProviders.emergency.state.missing": "No password",
+  "credentialLifetimes.title": "Lifetimes",
   "credentialLifetimes.description":
     "Applies to sign-ins at once and to keys made from now on.",
-  "credentialLifetimes.kind.web_session_max_days": "Sign-ins",
-  "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
-  "credentialLifetimes.kind.agent_key_max_days": "Agent key",
-  "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
   "credentialLifetimes.noMaximumWarning.session":
     "With no maximum a sign-in has no end of its own: it goes on while it is used, and ends only after 14 days unused.",
@@ -598,20 +593,16 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.changeDescription.key":
     "Applies to keys issued from now on. Keys that exist keep their expiry.",
   "credentialLifetimes.field.days": "Maximum lifetime (days)",
-  "credentialLifetimes.field.daysHint": "From {min} to {max} days.",
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
     "Keys with no expiry expire {days} days from now. This cannot be undone.",
-  "credentialLifetimes.apply.count":
-    "Keys with no expiry: {count} · last used {at}",
-  "credentialLifetimes.apply.countNeverUsed":
-    "Keys with no expiry: {count} · no use recorded",
-  "credentialLifetimes.apply.countNone": "No keys without an expiry",
+  "credentialLifetimes.apply.count": "{count} · last used {at}",
+  "credentialLifetimes.apply.countNeverUsed": "{count} · never used",
+  "credentialLifetimes.apply.countNone": "None",
   "credentialLifetimes.apply.skipped": "No maximum, so not applied",
   "credentialLifetimes.apply.action": "Apply",
-  "credentialLifetimes.apply.action.name":
-    "Apply the maximum lifetime to existing keys",
+  "credentialLifetimes.apply.action.name": "Keys with no expiry",
   "credentialLifetimes.apply.reason.none": "Every key already has an expiry.",
   "credentialLifetimes.apply.confirmTitle":
     "Apply the maximum lifetime to existing keys?",
@@ -630,7 +621,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.noOrigin":
     "コンソールの公開アドレス（CONSOLE_ORIGIN）が設定されていないため、ログインサービスを作成できません。運用者に設定を依頼してください。",
   "loginProviders.primaryOwnerOnly":
-    "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます",
+    "招待された人のみにする設定、ログインサービス、パスワードログインは、プライマリーオーナーのみ変更できます。",
   "loginProviders.join.section": "参加方法",
   "loginProviders.join.title": "招待された人のみ",
   "loginProviders.join.does.invited":
@@ -815,7 +806,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.toConnect.how":
     "この人たちが新しいログインサービスを使うには、先に Werft にログインし、{menu.account} > {menu.loginMethods}でそのサービスを連携する必要があります。",
   "loginProviders.toConnect.first":
-    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "別のログイン方法がない人は、削除するとログインできなくなります。削除する前にこのプロバイダーをもう一度オンにし、本人がログインして新しいログインサービスを連携するようにしてください。このプロバイダーでもログインできない場合は、無効化してから、同じメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
   "loginProviders.toConnect.unknown":
     "新しいログインサービスを自分で連携する必要がある人がいるか確認できませんでした。閉じてからもう一度開いてください。",
   "loginProviders.deleteReason":
@@ -867,7 +858,6 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.title": "パスワードログイン",
   "loginProviders.access.description":
     "オフにしても、プライマリーオーナーはパスワードでログインできます。",
-  "loginProviders.access.state": "パスワードでログインできる人",
   "loginProviders.access.state.on": "パスワードを持つ全員",
   "loginProviders.access.state.emergency_only": "プライマリーオーナーのみ",
   "loginProviders.access.close": "オフにする",
@@ -882,6 +872,8 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
     "プライマリーオーナーである自分以外は、パスワードでログインできなくなります。パスワードでログインしているほかの人は全員ログアウトされます。",
   "loginProviders.access.createFirst":
     "オフにすると、パスワードでログインできるのはプライマリーオーナーだけになりますが、あなたのアカウントにはまだパスワードがありません。先に作成してください。使用中のログインサービスで再ログインすると作成され、この画面に戻ってオフにできます。",
+  "loginProviders.access.linkFirst":
+    "パスワードログインをオフにするには、先にパスワードが必要です。ログインサービスが止まったときは、このパスワードでログインします。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、オフにできます。",
   "loginProviders.access.openTitle": "パスワードログインをオンにしますか？",
   "loginProviders.access.openConsequence":
     "パスワードを持つ人は、もう一度パスワードでログインできるようになります。",
@@ -896,13 +888,11 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.ready":
     "プライマリーオーナーがパスワードでログインできます",
   "loginProviders.emergency.missing": "プライマリーオーナーのパスワードなし",
-  "credentialLifetimes.title": "ログインと API キーの有効期間",
+  "loginProviders.emergency.state.ready": "準備済み",
+  "loginProviders.emergency.state.missing": "パスワードなし",
+  "credentialLifetimes.title": "有効期間",
   "credentialLifetimes.description":
     "ログインにはすぐに、キーには今後作成するものから適用されます。",
-  "credentialLifetimes.kind.web_session_max_days": "ログイン",
-  "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
-  "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
-  "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
   "credentialLifetimes.noMaximumWarning.session":
     "最大有効期間なしにすると、ログインには独自の終わりがありません。使っている間続き、14 日使わないと終わります。",
@@ -915,19 +905,16 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.changeDescription.key":
     "これから発行するキーから効きます。すでにあるキーの期限は変わりません。",
   "credentialLifetimes.field.days": "最大有効期間（日）",
-  "credentialLifetimes.field.daysHint": "{min} 日から {max} 日までです。",
   "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
-  "credentialLifetimes.apply.title": "既存のキーにも適用",
+  "credentialLifetimes.apply.title": "既存のキーに適用",
   "credentialLifetimes.apply.description":
     "有効期限のないキーが {days} 日後に期限切れになります。元に戻せません。",
-  "credentialLifetimes.apply.count":
-    "有効期限のないキー {count} 件 · 最終使用 {at}",
-  "credentialLifetimes.apply.countNeverUsed":
-    "有効期限のないキー {count} 件 · 使用記録なし",
-  "credentialLifetimes.apply.countNone": "有効期限のないキーなし",
+  "credentialLifetimes.apply.count": "{count} 件・最終使用 {at}",
+  "credentialLifetimes.apply.countNeverUsed": "{count} 件・使用記録なし",
+  "credentialLifetimes.apply.countNone": "なし",
   "credentialLifetimes.apply.skipped": "最大有効期間なしのため適用しません",
   "credentialLifetimes.apply.action": "適用",
-  "credentialLifetimes.apply.action.name": "既存のキーに最大有効期間を適用",
+  "credentialLifetimes.apply.action.name": "有効期限のないキー",
   "credentialLifetimes.apply.reason.none": "有効期限のないキーはありません。",
   "credentialLifetimes.apply.confirmTitle":
     "既存のキーに最大有効期間を適用しますか？",

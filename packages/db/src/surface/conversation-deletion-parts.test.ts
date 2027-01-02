@@ -188,7 +188,8 @@ describe("the deletion of a conversation of very many messages", () => {
     await client.exec(`
       CREATE FUNCTION ended() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        UPDATE hidden_conversations SET state = 'deleted', deleted_at = now()
+        UPDATE hidden_conversations SET state = 'deleted', deleted_at = now(),
+          cleared_at = now()
         WHERE state = 'deleting';
         RETURN NEW;
       END $$;

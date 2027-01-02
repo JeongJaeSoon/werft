@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
+import {
+  agentCardRequestSchema,
+  scopesForRole,
+  storedGitHubFeatures,
+} from "@werft-ai/contracts";
 import {
   type AgentService,
   type Caller,
@@ -71,10 +75,10 @@ const CATALOG: SessionCatalog = {
   },
 };
 
-// `tag` only tells two cards apart: it is the text of the card's one rule.
+// `tag` only tells two cards apart: it is the card's whole instructions.
 function card(tag: string, model = "claude-sonnet-5") {
   return agentCardRequestSchema.parse({
-    rules: [{ id: "r1", text: tag, source: "user" }],
+    agents_md: tag,
     model,
     capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
   });
@@ -547,7 +551,7 @@ integration("a card save releases on PostgreSQL", () => {
     const activeCard = now.versions.find(
       (v) => v.id === now.active_settings?.version_id,
     )?.card;
-    expect(activeCard?.rules[0]?.text).toBe(
+    expect(activeCard?.agents_md).toBe(
       tags[results.findIndex((r) => r.status === "fulfilled")] as string,
     );
   });
@@ -563,7 +567,6 @@ integration("a card save releases on PostgreSQL", () => {
         workflows: false,
         actions: false,
         checks: false,
-        issues: false,
         review: false,
       },
       actions_allow: [],
@@ -583,7 +586,10 @@ integration("a card save releases on PostgreSQL", () => {
     });
     expect(saved.settings_save.status).toBe("applied");
     expect(saved.active_settings?.id).not.toBe(pinned.settings.id);
-    expect(saved.active_settings?.policy_pins.github).toEqual(github);
+    expect(saved.active_settings?.policy_pins.github).toEqual({
+      ...github,
+      features: storedGitHubFeatures(github.features),
+    });
     expect(saved.active_settings?.repository_id).toBe("app");
 
     await db.insert(agentGitHubSettings).values({
@@ -637,7 +643,6 @@ integration("a card save releases on PostgreSQL", () => {
         workflows: true,
         actions: false,
         checks: true,
-        issues: false,
         review: false,
       },
       actions_allow: [],
@@ -715,7 +720,6 @@ integration("a card save releases on PostgreSQL", () => {
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review: false,
         },
         actions_allow: [],

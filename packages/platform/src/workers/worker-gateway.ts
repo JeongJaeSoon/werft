@@ -73,7 +73,7 @@ import {
   type CatalogConnection,
   type ClaimedMcpServer,
   claimCatalogOf,
-  connectionModels,
+  connectionCalls,
   connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
@@ -226,7 +226,7 @@ import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
   type PackageFetchAsked,
-  PUBLIC_PACKAGE_REGISTRIES,
+  publicOriginOf,
 } from "./package-registries.ts";
 import {
   allowCheckInputOf,
@@ -1297,10 +1297,7 @@ export function createWorkerGateway(
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
         // The permit outlives its first call: the model may since be gone.
-        if (
-          !connection ||
-          !connectionModels(connection).includes(permit.model)
-        ) {
+        if (!connection || !connectionCalls(connection, permit.model)) {
           return null;
         }
         // An older replica's permit for a release a removed runtime made
@@ -1679,7 +1676,7 @@ export function createWorkerGateway(
           const githubOwners = await githubOwnersOf(binding.ownerScope);
           const sessionFields = await claimSessionFields(
             deps,
-            binding.sessionId,
+            binding,
             request.capabilities,
           );
           const attribution = deps.attribution;
@@ -1989,9 +1986,7 @@ export function createWorkerGateway(
         );
       }
       const upstream = await publicRegistry(
-        PUBLIC_PACKAGE_REGISTRIES[
-          request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
-        ],
+        publicOriginOf(request),
         proxyReads(request),
         deps.privateUpstream,
       );

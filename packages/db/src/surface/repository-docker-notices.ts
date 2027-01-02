@@ -1,9 +1,9 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type InstalledIsolation,
   repositoryDockerBlockedText,
-  repositoryDockerText,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
@@ -30,6 +30,7 @@ import {
 } from "../schema.ts";
 import { recordEvent, sessionRepositoryInputs } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { personNoticeBody } from "./person-notices.ts";
 
 function recipient(db: Database) {
   return and(
@@ -157,7 +158,6 @@ async function enqueue(
     .selectDistinctOn([memberships.userId], {
       userId: memberships.userId,
       workspaceId: agents.workspaceId,
-      name: agents.name,
       locale: users.locale,
       slackAppId: slackApps.id,
       installationId: slackInstallations.id,
@@ -201,33 +201,35 @@ async function enqueue(
     .where(and(eq(agents.id, agentId), recipient(tx)))
     .orderBy(memberships.userId, slackInstallations.id);
   if (!admins.length) return false;
-  await tx.insert(slackOutbox).values(
-    admins.map((admin) => {
-      const locale = (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
-      return {
-        id: crypto.randomUUID(),
-        workspaceId: admin.workspaceId,
-        agentId,
-        slackAppId: admin.slackAppId,
-        installationId: admin.installationId,
-        ...surfaceOutboxSaid({
-          kind: "agent_admin_dm",
-          body: {
-            tells: "repository.docker_on",
-            text: repositoryDockerText(locale, admin.name, repositoryId),
-            locale,
-            docker_agent_id: agentId,
-          },
-        }),
-        channelId: admin.channelId,
-        threadTs: "",
-        slackUserId: null,
-        sessionId: null,
-        sessionLinkId: null,
-        dedupeKey: `repository-docker:${agentId}:${admin.userId}:${now.getTime()}:${repositoryId}`,
-      };
-    }),
-  );
+  const notice = {
+    kind: "docker_requested",
+    facts: { agent: { agent: agentId }, repository: repositoryId },
+  } satisfies Notice;
+  for (const admin of admins) {
+    const locale = (admin.locale as UserLocale | null) ?? DEFAULT_USER_LOCALE;
+    await tx.insert(slackOutbox).values({
+      id: crypto.randomUUID(),
+      workspaceId: admin.workspaceId,
+      agentId,
+      slackAppId: admin.slackAppId,
+      installationId: admin.installationId,
+      ...surfaceOutboxSaid({
+        kind: "agent_admin_dm",
+        body: {
+          tells: "repository.docker_on",
+          ...(await personNoticeBody(tx, { ...admin, locale }, notice)),
+          locale,
+          docker_agent_id: agentId,
+        },
+      }),
+      channelId: admin.channelId,
+      threadTs: "",
+      slackUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      dedupeKey: `repository-docker:${agentId}:${admin.userId}:${now.getTime()}:${repositoryId}`,
+    });
+  }
   await wakeSlack(tx, "outbox");
   return true;
 }

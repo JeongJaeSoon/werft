@@ -61,6 +61,7 @@ const RECORD: LoginSettingsRecord = {
     userId: USERS.owner,
     email: "owner@example.com",
     ready: true,
+    blocked: false,
   },
   enabledProviders: 1,
 };

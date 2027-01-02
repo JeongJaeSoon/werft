@@ -62,7 +62,6 @@ const FEATURES: readonly (keyof AgentGitHubFeatures)[] = [
   "workflows",
   "actions",
   "checks",
-  "issues",
   "review",
   "merge",
 ];

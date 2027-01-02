@@ -70,11 +70,11 @@ const SAME_WHY: Record<string, GitHubFailureWhy> = {
 
 const EN: Record<GitHubFailureWhy, string> = {
   workflows_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in Werft. Ask a workspace owner to turn it on in the agent\'s GitHub settings.',
+    'Pushing a workflow file needs "Edit workflows and read CI results" turned on in Werft. Ask a workspace owner to turn it on in the agent\'s GitHub settings.',
   workflows_ceiling_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in the workspace GitHub ceiling. Only a workspace owner can change the ceiling, so ask one of them.',
+    'Pushing a workflow file needs "Edit workflows and read CI results" turned on in the workspace GitHub ceiling. Only a workspace owner can change the ceiling, so ask one of them.',
   workflows_both_off:
-    'Pushing a workflow file needs "Edit workflow files and see CI results" turned on in both the workspace GitHub ceiling and the agent\'s GitHub settings. Ask a workspace owner to turn the ceiling on first.',
+    'Pushing a workflow file needs "Edit workflows and read CI results" turned on in both the workspace GitHub ceiling and the agent\'s GitHub settings. Ask a workspace owner to turn the ceiling on first.',
   workflows_permission_missing:
     "Pushing a workflow file needs the Workflows permission on the GitHub App. Ask a workspace owner for it.",
   workflows_refused:
@@ -140,11 +140,11 @@ const EN: Record<GitHubFailureWhy, string> = {
 
 const JA: Record<GitHubFailureWhy, string> = {
   workflows_off:
-    "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、エージェントのGitHub設定でオンにするよう依頼してください。",
+    "workflowファイルをpushするには、Werftで「ワークフローの編集と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、エージェントのGitHub設定でオンにするよう依頼してください。",
   workflows_ceiling_off:
-    "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースオーナーだけなので、依頼してください。",
+    "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローの編集と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースオーナーだけなので、依頼してください。",
   workflows_both_off:
-    "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、まず上限をオンにするよう依頼してください。",
+    "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローの編集と CI 結果の確認」をオンにする必要があります。ワークスペースオーナーに、まず上限をオンにするよう依頼してください。",
   workflows_permission_missing:
     "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペースオーナーに依頼してください。",
   workflows_refused:

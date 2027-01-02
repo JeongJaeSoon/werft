@@ -50,7 +50,7 @@ The chart uses labels to keep the workers, egress proxy, response server, hook J
 
 If the api is inside the mesh, check these too.
 
-- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them. Where `networkPolicy.worker.allowDirectGateway` is on, workers also reach `3200`.
+- **mTLS STRICT**: the plaintext connections the egress proxy makes to the api's `3100`, `3200`, and `config.tracing.ingestPort` (default `4319`) are refused. Set only those three ports to PERMISSIVE, as in the example below. A NetworkPolicy lets only the egress proxy reach them.
 - **AuthorizationPolicy**: give the rule that allows these ports no `principals` condition. The proxy's requests carry no mesh identity.
 - **DestinationRule**: do not force `ISTIO_MUTUAL` on the egress proxy Service. If you do, connections from the api to proxy port `3129` fail.
 - **`outboundTrafficPolicy: REGISTRY_ONLY`**: calling a database, object store, Slack, or OIDC outside the cluster needs a ServiceEntry.
@@ -346,11 +346,22 @@ Use different names for the two values. If they are the same, or break the Kuber
 
 On EKS, gVisor needs containerd 2.0 or later on the nodes and cannot be used on Fargate. Kata Containers needs instances with nested virtualization turned on or bare metal (`.metal`) instances. Nested virtualization is turned on when you launch the instance.
 
-Before turning either on, run a session with a real repository on a trial cluster. We have only tested that a session on gVisor answers with a fake model, on a trial k3s cluster. We have not yet tested sessions in a dedicated VM, work on a real repository, or managed clusters, and Werft does not tell you which tools fail.
+Before turning either on, run a session with a real repository on a trial cluster. On a trial kind cluster, with a fake model, we have tested that a session on gVisor clones a repository, runs commands, saves its work, and continues in a new Pod. We have not yet tested sessions in a dedicated VM, work on a real repository, or managed clusters, and Werft does not tell you which tools fail.
 
-- **What gets slower**: work that opens many files, such as git clone, package installs, and builds.
+- **What gets slower**: work that opens many files or starts many processes, such as git clone, package installs, and builds. The table below has what we measured.
 - **What may not work**: gVisor does not support every feature, for example io_uring, eBPF, and kernel modules. Browsers that use their own sandbox may need extra settings.
 - **Network**: a higher isolation level still needs a CNI that enforces NetworkPolicy.
+
+These are medians of three sessions each, run one at a time on the same server (Ubuntu 24.04 on GitHub Actions, 4 CPUs, 15GiB of memory, kind 0.33.0, gVisor 20261214.0). They change with the server and the work, so use them only as a rough guide.
+
+| Measured | Default runtime | gVisor |
+| --- | --- | --- |
+| First turn, including starting the Pod and cloning the repository | 12.5 s | 32.3 s |
+| Turn that continues in a new Pod from the saved work | 10.1 s | 19.3 s |
+| Creating 2,000 files and committing them | 0.7 s | 3.8 s |
+| Running 300 processes | 0.4 s | 3.2 s |
+| sha256 of 500MB | 0.6 s | 3.9 s |
+| Peak memory of the Pod | 233MiB | 269MiB |
 
 ## 7. User namespace (optional) [#7-user-namespace선택]
 
@@ -459,13 +470,14 @@ If the Job does not finish within 240 seconds, the install or upgrade can fail. 
 
 ### Read the node port lines [#node-ports]
 
-Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the kubelet port `10250` and ssh port `22` at the node's IPv4 address, and leaves the result before the verdict line. It does not test the node's IPv6 addresses or other ports, and it has not been measured on EKS yet. For IPv6, check the [network plugin settings](#node-ipv6) below. **Read these lines even when the verdict is `isolated`.**
+Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the kubelet port `10250` and ssh port `22` at the node's IPv4 and IPv6 addresses, and leaves the result before the verdict line. The IPv6 lines say `over IPv6`. It does not test other ports, and it has not been measured on EKS yet. **Read these lines even when the verdict is `isolated`.**
 
 | Line | Meaning | What to do |
 | --- | --- | --- |
-| `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | Block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
-| `ok       node port <port> blocked (no answer)` | No answer within 5 seconds at the node's IPv4 address | Check the [network plugin settings](#node-ipv6) |
-| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
+| `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | If the line says `over IPv6`, check the [network plugin settings](#node-ipv6) first. Otherwise, block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
+| `WARNING  node port <port> over IPv6: an address not confirmed …` | A Pod with the worker labels connected to that port, but the address that answered could not be confirmed to be its own node's | Check whether the gateway of the Pod network is the node. If it is, do what the row above says. If it is another device, check whether workers may reach that port of it |
+| `ok       node port <port> … blocked (no answer)` | No answer within 5 seconds. If the line says `over IPv6`, every IPv6 address it tried was confirmed to be its own node's and in use, and none answered | Nothing |
+| `UNKNOWN  node port <port> … was not determined: …` | Not determined. It does not mean blocked. | If the check ended early, fix the `unproven` row of the verdict table first. `this Pod has no IPv6 address` means that nothing was tried because the Pod has no IPv6, and there is nothing to do. `an IPv6 address of the node is not known` means that the node's IPv6 address to try is unknown, or that an address which gave no answer could not be confirmed to be the node's and in use. On a cluster that gives Pods IPv6 addresses, this line appears even if the port is blocked. Check the [network plugin settings](#node-ipv6) yourself. Otherwise check on the node whether anything listens on that port, and check your network policy |
 
 If you cannot read the log, run the step 4 command again with the same `VERSION`. The Job is created anew on every install and upgrade.
 
@@ -479,6 +491,8 @@ Check the setting of your network plugin so that the worker NetworkPolicy also a
 | Amazon VPC CNI on EKS (IPv4 cluster) | Set `DISABLE_POD_V6`, described in [AWS's VPC CNI documentation](https://github.com/aws/amazon-vpc-cni-k8s#disable_pod_v6-v1150), to `true`. It is available from `v1.15.0`. **Werft has not measured the effect of this setting on EKS** | IPv6 is turned off in every new Pod of the cluster. Check whether any Pod uses IPv6 |
 
 Plugins not listed here have not been measured. Check in the plugin's documentation whether NetworkPolicy also applies to IPv6.
+
+After you change the setting, the `over IPv6` line of a port that does not answer says `blocked` if the address it tried was confirmed to be the node's, and `UNKNOWN` otherwise. If it says `UNKNOWN`, check yourself that the setting in this table is in place.
 
 ## Troubleshooting [#자주-막히는-곳]
 

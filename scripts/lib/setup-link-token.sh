@@ -12,13 +12,14 @@ E2E_OWNER_EMAIL=e2e-owner@example.test
 # audit line goes to the container's log. Prints nothing, and fails, once an
 # owner exists: the command issues no link then.
 setup_link_token() {
-  local email="$1" file token status=0
+  # Not `status`, which zsh keeps read-only.
+  local email="$1" file token rc=0
   shift
   file="/tmp/werft-setup-link-$$.json"
   "$@" bun run apps/control-host/src/main.ts admin bootstrap-owner \
     --email "$email" --out "$file" </dev/null >/dev/null || return 1
-  token="$("$@" sed -n '/"accept_path"/s/.*#setup=\([^"]*\)".*/\1/p' "$file" </dev/null)" || status=$?
+  token="$("$@" sed -n '/"accept_path"/s/.*#setup=\([^"]*\)".*/\1/p' "$file" </dev/null)" || rc=$?
   "$@" rm -f "$file" </dev/null || true
-  [ "$status" = 0 ] && [ -n "$token" ] || return 1
+  [ "$rc" = 0 ] && [ -n "$token" ] || return 1
   printf '%s' "$token"
 }

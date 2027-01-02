@@ -6,6 +6,9 @@ node_modules
 **/node_modules
 **/*.tsbuildinfo
 **/dist
+# The build makes its own.
+packages/client/src/schema.gen.ts
+packages/core/src/schemas/responses.gen.ts
 docs
 !docs/
 docs/*

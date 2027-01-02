@@ -54,15 +54,20 @@ import { Fragment, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { AddressCode } from "../components/address-code.tsx";
+import { Advanced } from "../components/advanced.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
+import { ToastProvider } from "../components/toast.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { limitsIn } from "../menu/setting-places.ts";
 import { AccessLog } from "./access-log.tsx";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { useOpenEgressRequestCount } from "./egress-allow-requests-data.ts";
+import { InstallationRows } from "./limit-row.tsx";
 import { InspectedHttps } from "./network-access-ca.tsx";
 import {
   ImportPresets,
@@ -84,11 +89,13 @@ import {
 import { NewAgentPackages } from "./new-agent-packages.tsx";
 import { WorkspacePublicWebRead } from "./public-web-read.tsx";
 import { secretAddress } from "./secrets-data.ts";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import { WebFetchPreflight } from "./workspace-settings.tsx";
 import { WebSearchSetting } from "./workspace-web-search.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
+const CERTIFICATES = "certificates";
 
 /** The port the API takes when none is sent; the form always sends one. */
 const DEFAULT_PORT = 443;
@@ -131,7 +138,6 @@ export function networkAccessQuery(client: ApiClient) {
   return queryOptions({
     queryKey: networkAccessKey(client),
     queryFn: () => unwrap(client.GET(LIST)),
-    retry: false,
   });
 }
 
@@ -175,7 +181,12 @@ export function NetworkAccessScreen() {
         <StatusScreen kind="forbidden" />
       </Page>
     );
-  return <NetworkAccess />;
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <LandOnHash />
+      <NetworkAccess />
+    </ToastProvider>
+  );
 }
 
 function NetworkAccess() {
@@ -302,6 +313,7 @@ function NetworkAccess() {
         >
           <WebSearchSetting onOutcome={setOutcome} />
           <SettingsSection
+            {...sectionTarget("reading")}
             title={t("networkAccess.web.read")}
             description={t("networkAccess.web.readDescription")}
             rows={
@@ -327,19 +339,23 @@ function NetworkAccess() {
             onOutcome={setOutcome}
             queryKey={networkAccessKey(client)}
           />
-          {/* No heading: the tab above says the same words. */}
-          <div className="flex min-w-0 flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
-            <Text variant="sub">
-              {t("networkAccess.otherPaths")}{" "}
-              <Link asChild>
-                <RouterLink
-                  to="/settings/workspace/network-access"
-                  search={{ tab: "web" }}
-                >
-                  {t("networkAccess.tab.web")}
-                </RouterLink>
-              </Link>
-            </Text>
+          <SettingsSection
+            {...sectionTarget("allowed")}
+            title={t("networkAccess.tab.allowed")}
+            description={
+              <>
+                {t("networkAccess.otherPaths")}{" "}
+                <Link asChild>
+                  <RouterLink
+                    to="/settings/workspace/network-access"
+                    search={{ tab: "web" }}
+                  >
+                    {t("networkAccess.tab.web")}
+                  </RouterLink>
+                </Link>
+              </>
+            }
+          >
             {destinations.isPending ? (
               <Skeleton width="60%" label={t("status.loading.title")} />
             ) : destinations.isError ? (
@@ -419,13 +435,25 @@ function NetworkAccess() {
                 <TableNotes items={items} />
               </>
             )}
-          </div>
+          </SettingsSection>
           <SettingsSection
+            {...sectionTarget("packages")}
             title={t("agent.packages.title")}
             description={t("newAgentPackages.description")}
-            rows={<NewAgentPackages onOutcome={setOutcome} />}
+            rows={
+              <>
+                <NewAgentPackages onOutcome={setOutcome} />
+                <InstallationRows ids={limitsIn("network", "packages")} />
+              </>
+            }
           />
-          <InspectedHttps />
+          <Advanced
+            id={CERTIFICATES}
+            parts={[t("networkAccess.ca.title")]}
+            ids={[]}
+          >
+            <InspectedHttps />
+          </Advanced>
         </TabsContent>
         <TabsContent value="requests">
           <AddressRequests names={names} />
@@ -656,7 +684,6 @@ function AddDestination({
         }),
       ),
     enabled: open && block && scope !== "",
-    retry: false,
   });
   // A workspace block reaches agents whose own switch this screen cannot
   // list, so only one agent's answer can say public web reading is off.

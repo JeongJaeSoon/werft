@@ -1728,6 +1728,25 @@ describe("gitEnvironment", () => {
     );
   });
 
+  test("the owners' allow rules, the private repositories, and who is told of those with no room, reach the engine's driver", () => {
+    const script = scriptedDriver();
+    const started = spyOn(ClaudeSdkRuntime.prototype, "start");
+    started.mockImplementation((_, hooks) => script.start(hooks));
+    try {
+      const told = {
+        allowRules: async () => [],
+        allowRulesLeftOut: () => {},
+        privateRepositories: async () => [],
+        privateRepositoriesLeftOut: () => {},
+      };
+      new ClaudeAgentRuntime(deps).start({ ...start, ...told });
+      expect(started.mock.calls[0]?.[1]).toMatchObject(told);
+    } finally {
+      started.mockRestore();
+      script.end();
+    }
+  });
+
   test("the way to ask for attached repositories' values reaches the engine's driver", () => {
     const script = scriptedDriver();
     const started = spyOn(ClaudeSdkRuntime.prototype, "start");

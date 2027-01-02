@@ -15,6 +15,7 @@ import {
   rewrapInstallationMasterKey,
   slackCardToken,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -79,7 +80,7 @@ const fetchSlack = (async (
 /** An agent with the Slack app Werft made for it, in one channel. */
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   key = newKey();
   calls = [];
   botToken = randomUUID();
@@ -107,6 +108,7 @@ beforeEach(async () => {
     workspaceId,
     slackAppId,
     tokenUserId: "U0MAKER",
+    tokenTeamId: null,
     created: {
       appId,
       clientId: "1.2",
@@ -440,7 +442,7 @@ test("a purge leaves it while its card is owed, and the reconciler destroys it o
   await keptFor(10);
   const reconcile = (dryRun: boolean) =>
     reconcilerPass(
-      db as unknown as NodePgDatabase<typeof schema>,
+      db as unknown as NodePgDatabase<typeof tables>,
       {},
       logger,
       dryRun,

@@ -36,7 +36,7 @@ export const loginDirectoryKo = {
   "loginDirectory.google.unreachable":
     "그 뒤로 Google에서 답을 받지 못했습니다. 계속 다시 시도합니다.",
   "loginDirectory.google.review": "확인하기",
-  "loginDirectory.state.on": "켜짐",
+  "loginDirectory.state.on": "켬",
   "loginDirectory.state.checking": "확인 중",
   "loginDirectory.state.confirm": "확인 필요",
   "loginDirectory.state.broken": "다시 연결 필요",
@@ -82,17 +82,29 @@ export const loginDirectoryKo = {
   "members.companyAccount.apartOff":
     "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 여기서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 {provider} 계정을 연결하면 이어집니다.",
   "members.companyAccount.apartInStuck":
-    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 이 사람에게는 로그인해 {provider} 계정을 연결할 수 있는 다른 수단이 없습니다.",
+    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요.",
   "members.companyAccount.apartStaysOff":
     "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다.",
   "members.companyAccount.noWayIn":
-    "이 사람은 다시 활성화해도 로그인할 방법이 없습니다. 쓸 수 있는 비밀번호도, 연결해 둔 다른 로그인 방법도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "이 사람은 다시 활성화해도 로그인할 방법이 없습니다.",
+  "members.companyAccount.noWayInNow":
+    "이 사람은 지금 로그인할 방법이 없습니다.",
+  "members.companyAccount.ifPassword": "비밀번호가 있으면:",
+  "members.companyAccount.ifNoPassword": "비밀번호가 없으면:",
+  "members.companyAccount.withPassword":
+    "프라이머리 오너가 비밀번호 로그인을 켠 뒤 다시 활성화합니다. 본인이 로그인해 {menu.account} > {menu.loginMethods}에서 계정을 연결하면 예전 대화를 그대로 씁니다.",
+  "members.companyAccount.withPasswordNow":
+    "프라이머리 오너가 비밀번호 로그인을 잠시 켭니다. 본인이 로그인해 {menu.account} > {menu.loginMethods}에서 계정을 연결하면 예전 대화를 그대로 씁니다.",
+  "members.companyAccount.withoutPassword":
+    "다시 활성화하지 말고 같은 이메일로 초대합니다. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
+  "members.companyAccount.withoutPasswordNow":
+    "비활성화한 뒤 같은 이메일로 초대합니다. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
   "members.companyAccount.onlyEarlier":
-    "회사 계정은 본인이 로그인해 연결해야 하는데, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "회사 계정은 본인이 로그인해 연결해야 하는데, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 비활성화한 채 같은 이메일로 초대하세요. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
+  "members.companyAccount.onlyEarlierNow":
+    "회사 계정은 본인이 로그인해 연결해야 하는데, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 비활성화한 뒤 같은 이메일로 초대하세요. 새 계정으로 시작해 예전 대화는 보이지 않고, 예전 계정은 다시 활성화할 수 없습니다.",
   "members.companyAccount.toConnect":
     "계속 쓰는 사람이면 본인이 로그인해 {menu.account} > {menu.loginMethods}에서 지금 쓰는 로그인 서비스의 계정을 연결해야 합니다. 연결하기 전에는 로그인 서비스로 들어올 수 없습니다.",
-  "members.companyAccount.toConnectStuck":
-    "이 사람은 로그인 서비스로 들어올 수 없고, 로그인해 새로 연결할 수 있는 다른 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.connects":
     "활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 로그인 서비스의 계정을 연결해야 합니다.",
   "members.companyAccount.notLinked":
@@ -176,17 +188,29 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.from": "Deactivated in {provider}",
   "members.companyAccount.title": "Reactivate the account in {provider} first",
   "members.companyAccount.apartInStuck":
-    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here. They have no other way to log in and connect their {provider} account.",
+    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here.",
   "members.companyAccount.apartStaysOff":
     "Activating the account in {provider} does not bring them back.",
   "members.companyAccount.noWayIn":
-    "Even once re-enabled, this person has no way to log in: no password they can use and no other sign-in method connected. To let them in, invite another email address of theirs. They start as a new member.",
+    "Even once re-enabled, this person has no way to log in.",
+  "members.companyAccount.noWayInNow":
+    "This person has no way to log in right now.",
+  "members.companyAccount.ifPassword": "If they have a password:",
+  "members.companyAccount.ifNoPassword": "If they have no password:",
+  "members.companyAccount.withPassword":
+    "Re-enable them after the primary owner turns on password login. Once they log in and connect their account under {menu.account} > {menu.loginMethods}, they keep their earlier conversations.",
+  "members.companyAccount.withPasswordNow":
+    "The primary owner turns on password login for a while. Once they log in and connect their account under {menu.account} > {menu.loginMethods}, they keep their earlier conversations.",
+  "members.companyAccount.withoutPassword":
+    "Do not re-enable them. Invite the same email instead. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
+  "members.companyAccount.withoutPasswordNow":
+    "Disable them, then invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
   "members.companyAccount.onlyEarlier":
-    "They have to log in and connect their company account themselves, and have no other way to log in and do it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, invite another email address of theirs. They start as a new member.",
+    "They have to log in and connect their company account themselves, and have no other way to log in and do it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, leave them disabled and invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
+  "members.companyAccount.onlyEarlierNow":
+    "They have to log in and connect their company account themselves, and have no other way to log in and do it. If the way they logged in before no longer works, disable them, then invite the same email. They start with a new account, their earlier conversations are not visible, and the earlier account cannot be re-enabled.",
   "members.companyAccount.toConnect":
     "If they still use Werft, they have to log in and connect the account of the sign-in service they use now under {menu.account} > {menu.loginMethods}. Until then no sign-in service lets them in.",
-  "members.companyAccount.toConnectStuck":
-    "No sign-in service lets this person in, and they have no other way to log in and connect one. To let them in, invite another email address of theirs. They start as a new member.",
   "members.companyAccount.connects":
     "Once re-enabled, they have to log in the way they did before and connect their sign-in service account under {menu.account} > {menu.loginMethods}.",
   "members.companyAccount.notLinked":
@@ -278,17 +302,29 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.from": "{provider} で無効",
   "members.companyAccount.title": "先に {provider} で有効にしてください",
   "members.companyAccount.apartInStuck":
-    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。この人には、ログインして {provider} のアカウントを連携できる別の方法がありません。",
+    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。",
   "members.companyAccount.apartStaysOff":
     "{provider} でアカウントを有効にしても、自動では元に戻りません。",
   "members.companyAccount.noWayIn":
-    "この人は、再有効化してもログインする方法がありません。使えるパスワードも、連携済みの別のログイン方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "この人は、再有効化してもログインする方法がありません。",
+  "members.companyAccount.noWayInNow":
+    "この人には、現在ログインする方法がありません。",
+  "members.companyAccount.ifPassword": "パスワードがある場合:",
+  "members.companyAccount.ifNoPassword": "パスワードがない場合:",
+  "members.companyAccount.withPassword":
+    "プライマリーオーナーがパスワードログインをオンにしてから、再有効化します。本人がログインし、{menu.account} > {menu.loginMethods}でアカウントを連携すると、以前の会話をそのまま使えます。",
+  "members.companyAccount.withPasswordNow":
+    "プライマリーオーナーがパスワードログインを一時的にオンにします。本人がログインし、{menu.account} > {menu.loginMethods}でアカウントを連携すると、以前の会話をそのまま使えます。",
+  "members.companyAccount.withoutPassword":
+    "再有効化せずに、同じメールアドレスを招待します。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
+  "members.companyAccount.withoutPasswordNow":
+    "無効化してから、同じメールアドレスを招待します。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
   "members.companyAccount.onlyEarlier":
-    "会社アカウントは本人がログインして連携する必要がありますが、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    "会社アカウントは本人がログインして連携する必要がありますが、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、無効な状態のまま、同じメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
+  "members.companyAccount.onlyEarlierNow":
+    "会社アカウントは本人がログインして連携する必要がありますが、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、無効化してから、同じメールアドレスを招待してください。新しいアカウントで始まり、以前の会話は表示されず、以前のアカウントは再有効化できなくなります。",
   "members.companyAccount.toConnect":
     "使い続ける人の場合は、本人がログインし、{menu.account} > {menu.loginMethods}で、今使っているログインサービスのアカウントを連携する必要があります。連携するまで、ログインサービスでは入れません。",
-  "members.companyAccount.toConnectStuck":
-    "この人はログインサービスで入ることができず、ログインして新しく連携できる別の方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
   "members.companyAccount.connects":
     "再有効化したあと、本人が以前の方法でログインし、{menu.account} > {menu.loginMethods}でログインサービスのアカウントを連携する必要があります。",
   "members.companyAccount.notLinked":

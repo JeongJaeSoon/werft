@@ -689,18 +689,19 @@ export class MemoryFolder {
 }
 
 /**
- * What a harvest came to. The counts are for the worker's log, which never
- * names a path or a body; `notice` is what the next turn's input starts
- * with, when another session changed lines this one changed too, a file was
- * refused as merged with another session's changes or held apart from them,
- * a new file was kept beside another of its name, a file waiting for room
- * was given another name, or a file the turn deleted was kept as another
- * session wrote it.
+ * What a harvest came to. The counts and why the turn was `refused` whole
+ * are for the worker's log, which never names a path or a body; `notice` is
+ * what the next turn's input starts with, when another session changed lines
+ * this one changed too, a new file was kept beside another of its name, a
+ * file waiting for room was given another name, or a file the turn deleted
+ * was kept as another session wrote it. Of a file that was not saved the
+ * server tells it.
  */
 export type MemoryHarvested = {
   changed: number;
   taken: number;
   unread: number;
+  refused?: string;
   notice?: string;
 };
 
@@ -713,8 +714,9 @@ const cut = (line: string): string => {
     ? `${points.slice(0, NOTICE_LINE_MAX_LENGTH).join("")}...`
     : line;
 };
-// A path or a line of a file is the engine's own text, read back into the
-// user's turn: one with a line break would stand as a line of its own.
+// A path or a line of a file is the engine's own text, or a command's it ran,
+// told back with an input: one with a line break would stand as a line of its
+// own.
 const shown = (text: string): string => cut(memoryShownPath(text));
 
 /**
@@ -737,26 +739,6 @@ export function unmergedInputLine(
   ].join("\n");
 }
 
-/**
- * The line a turn's input starts with after a harvest whose file was
- * refused only as merged with another session's changes: the session's own
- * change to it is gone from its folder, and nothing else tells the engine
- * so.
- */
-export function unkeptInputLine(
-  files: readonly { path: string; reason: string }[],
-): string | undefined {
-  if (files.length === 0) return undefined;
-  const more = files.length - NOTICE_MAX_LINES;
-  return [
-    "Your last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:",
-    ...files
-      .slice(0, NOTICE_MAX_LINES)
-      .map((file) => `- ${shown(file.path)} (${file.reason})`),
-    ...(more > 0 ? [`- and ${more} more`] : []),
-  ].join("\n");
-}
-
 const named = (paths: readonly string[], unnamed = 0): string[] => {
   const more = Math.max(0, paths.length - NOTICE_MAX_LINES) + unnamed;
   return [
@@ -775,20 +757,6 @@ export function keptInputLine(paths: readonly string[]): string | undefined {
   if (paths.length === 0) return undefined;
   return [
     "These memory files you deleted were not deleted: another session changed them after your copy of them was laid out. Your folder now has each as that session left it. Read them, and delete them again only if they should still go:",
-    ...named(paths),
-  ].join("\n");
-}
-
-/**
- * The line a turn's input starts with after a harvest that held this
- * session's file apart: it and another session's were changed too much to
- * be merged line by line. The folder has the other session's file, and
- * nothing else tells the engine where its own went.
- */
-export function apartInputLine(paths: readonly string[]): string | undefined {
-  if (paths.length === 0) return undefined;
-  return [
-    "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:",
     ...named(paths),
   ].join("\n");
 }
@@ -1011,8 +979,8 @@ export function sessionMemoryFolder(
     },
     /**
      * Hands in what the turn changed and leaves the folder as the server
-     * took it. Throws when a request fails or the server refuses the turn;
-     * the host then asks again or ends the turn's memory with `turnEnded`.
+     * took it. Throws when a request fails; the host then asks again or ends
+     * the turn's memory with `turnEnded`.
      */
     async harvest(scope: HarvestScope): Promise<MemoryHarvested> {
       const held = folder;
@@ -1035,13 +1003,14 @@ export function sessionMemoryFolder(
       if (gateway.memoryHarvest === undefined) {
         throw new Error("This worker's gateway takes no memory harvest");
       }
+      // Asked to the last even so: the server tells the session's next turn
+      // of each file it was handed and did not take.
+      let refused: string | undefined;
       for (let call = mine.calls[0]; call !== undefined; call = mine.calls[0]) {
         const answer = await gateway.memoryHarvest(call);
         if (open !== mine) throw new Error("The harvest was answered too late");
-        if ("refused" in answer) {
-          throw new Error(`The harvest was refused: ${answer.refused}`);
-        }
-        mine.answered.push(...answer.files);
+        if ("refused" in answer) refused = answer.refused;
+        else mine.answered.push(...answer.files);
         mine.calls.shift();
       }
       open = undefined;
@@ -1063,22 +1032,6 @@ export function sessionMemoryFolder(
               : [],
           ),
         ),
-        unkeptInputLine(
-          mine.answered.flatMap((file) =>
-            file.outcome === "refused" &&
-            file.merged === true &&
-            file.current === undefined
-              ? [{ path: file.path, reason: file.reason }]
-              : [],
-          ),
-        ),
-        apartInputLine(
-          mine.answered.flatMap((file) =>
-            file.outcome === "refused" && file.current !== undefined
-              ? [file.path]
-              : [],
-          ),
-        ),
         besideInputLine(
           mine.answered.flatMap((file) =>
             file.outcome === "accepted" && file.beside !== undefined
@@ -1092,6 +1045,7 @@ export function sessionMemoryFolder(
       const notice = told.length === 0 ? undefined : told.join("\n\n");
       return {
         ...(notice === undefined ? {} : { notice }),
+        ...(refused === undefined ? {} : { refused }),
         changed: mine.changes.length,
         taken:
           mine.answered.filter(

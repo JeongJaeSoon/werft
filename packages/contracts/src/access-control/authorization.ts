@@ -271,7 +271,6 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Whether audit reads leave out what people wrote in Slack.
   "audit_slack_text.manage",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
-  "session.cleanup_restore",
   // Hiding a conversation with its sessions, stopping what runs in them, and
   // bringing it back. Which ones a person may is judged for each
   // (`conversationRefusal`): it opens no content.

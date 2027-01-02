@@ -1,11 +1,11 @@
 import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from "@werft-ai/contracts";
-import type * as schema from "@werft-ai/db";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   DatabaseIdentityStore,
 } from "@werft-ai/db";
+import type * as schema from "@werft-ai/db/schema";
 import {
   type LogSink,
   MemoryLogSink,
@@ -133,5 +133,4 @@ export const REVIEWER_CARD = {
   language: "ko" as const,
   model: "claude-sonnet-5",
   capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
 };

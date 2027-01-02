@@ -58,6 +58,8 @@ export const packageSecurityKo = {
   "packageSecurity.packages": "패키지 {count}개",
   "packageSecurity.leftOut":
     "자동 업데이트에서 빠지는 패키지 {count}개. 알림 채널의 모두가 볼 수 있는 세션이 설치하지 않은 패키지입니다.",
+  "packageSecurity.automatic.waits":
+    "이 PR이 병합되거나 닫힐 때까지 자동 업데이트는 새 PR을 열지 않습니다.",
   "packageSecurity.dependabot.leftOut":
     "Dependabot이 찾은 패키지는 아직 자동 업데이트에 들어가지 않습니다. 변경을 눌러 알림 채널을 확인하고 저장하면 들어갑니다.",
   "packageSecurity.dependabot.missing":
@@ -195,6 +197,8 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.packages": "Packages: {count}",
     "packageSecurity.leftOut":
       "Packages automatic updates leave out: {count}. No session that everyone in the notice channel can see installed them.",
+    "packageSecurity.automatic.waits":
+      "Automatic updates open no new pull request until this one is merged or closed.",
     "packageSecurity.dependabot.leftOut":
       "Automatic updates don't include what Dependabot found yet. Select Change, check the notice channel and save to include it.",
     "packageSecurity.dependabot.missing":
@@ -336,6 +340,8 @@ export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
     "packageSecurity.packages": "パッケージ {count}件",
     "packageSecurity.leftOut":
       "自動更新の対象にならないパッケージ {count}件。通知チャンネルの全員が閲覧できるセッションではインストールされていません。",
+    "packageSecurity.automatic.waits":
+      "この PR がマージされるか閉じられるまで、自動更新は新しい PR を開きません。",
     "packageSecurity.dependabot.leftOut":
       "Dependabot が見つけたパッケージは、まだ自動更新の対象ではありません。「変更」を押して通知チャンネルを確認し、保存すると対象になります。",
     "packageSecurity.dependabot.missing":

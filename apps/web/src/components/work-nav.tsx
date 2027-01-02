@@ -36,6 +36,7 @@ import {
 } from "./outside-agents.ts";
 import { type Attention, attentionOf } from "./skill-pending-marker.tsx";
 import { useSlackApprovals } from "./slack-approvals.tsx";
+import { useSystemNotices } from "./system-notices.tsx";
 
 /** An emergency stop holds the agent, whatever else it is. */
 export function emergencyStopped(agent: AgentListItem): boolean {
@@ -151,7 +152,7 @@ function useDockerNoticeRead() {
   };
 }
 
-/** Every line the inbox lists: the requests the reader can answer, their work that stopped, the accounts it waits for and the setup asked of them. */
+/** Every line the inbox lists: the requests the reader can answer, their work that stopped, the accounts it waits for, the setup asked of them and the notices that leave something to do. */
 export function useInboxCount() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
@@ -177,8 +178,13 @@ export function useInboxCount() {
   const docker = useDockerNoticeRead();
   const proposals = useInboxProposals();
   const approvals = useSlackApprovals();
+  const notices = useSystemNotices();
   const known =
-    setup.known && docker.known && proposals.known && approvals.known;
+    setup.known &&
+    docker.known &&
+    proposals.known &&
+    approvals.known &&
+    notices.known;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return undefined;
   const count =
@@ -186,6 +192,7 @@ export function useInboxCount() {
     proposals.items.length +
     setup.setups.length +
     docker.notices.length +
+    notices.todos.length +
     // One line, however many apps it stands for.
     (approvals.left > 0 ? 1 : 0);
   // Nothing waits, or the rest is still unread: neither is a number to show.

@@ -4,6 +4,8 @@ import type { ApiClient } from "@werft-ai/client";
 import {
   ENGINE_REQUEST_FAILED,
   type HandoffMessageView,
+  TURN_INPUT_WAIT_PARKED_REASON,
+  TURN_REQUEST_DENIED_REASON,
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionRestartItem } from "@werft-ai/contracts/watches-api";
@@ -829,6 +831,15 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
   });
 
+  test.each([
+    { commands: [], reason: "worker_gone" },
+    { commands: ["bun"], reason: "asker_gone" },
+  ])("says only that work stopped early: %o", (data) => {
+    expect(shape(chatItems([stopped("5", "1", data)], [], format))).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.workerGone()"],
+    ]);
+  });
+
   test("draws nothing for an event with no command it could name", () => {
     expect(
       chatItems(
@@ -1280,6 +1291,45 @@ describe("chatItems for a repository's commands", () => {
         ),
       ),
     ).toEqual([["notice", "session.event.commandsStopped"]]);
+  });
+
+  test("says what came of the repository's tool versions, once until it changes", () => {
+    const told = (id: string, because: string) =>
+      system(id, {
+        subtype: "tool_versions",
+        outcomes: [
+          {
+            kind: "kept",
+            tool: "node",
+            file: ".nvmrc",
+            asked: "22",
+            version: "26.15.1",
+            because,
+          },
+        ],
+      });
+    expect(
+      shape(
+        chatItems(
+          [
+            told("1", "too_slow"),
+            told("2", "too_slow"),
+            told("3", "no_such_version"),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual([
+      [
+        "notice",
+        "session.event.toolKept.too_slow · session.event.toolImageRuns",
+      ],
+      [
+        "notice",
+        "session.event.toolKept.no_such_version · session.event.toolImageRuns",
+      ],
+    ]);
   });
 
   test("says when a session starts with other repository settings", () => {
@@ -1758,6 +1808,80 @@ describe("chatItems for a turn a budget refused", () => {
   });
 });
 
+describe("chatItems for a call refused after a stop", () => {
+  const format = ({ key }: { key: string }) => key;
+  const refusedCall = frame("2", "1", "1", {
+    event: "error",
+    data: { code: "authentication_failed", message: ENGINE_REQUEST_FAILED },
+  });
+  const workStopped = (id: string, reason: string) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["npm"],
+        reason,
+      },
+    });
+  const ended = (
+    status: TurnSummary["status"],
+    terminal_reason: string | null,
+  ): TurnSummary => ({
+    ...turn("1", "Ask", null),
+    status,
+    terminal_reason,
+    ended_at: "2026-11-23T01:01:30.000Z",
+  });
+  const STOPPED = "session.event.backgroundTasksStopped.turnInterrupt";
+  const said = (items: ReturnType<typeof chatItems>) =>
+    items.flatMap((item) => ("text" in item ? [item.text] : []));
+
+  test.each([
+    ["a denied request", "interrupted", TURN_REQUEST_DENIED_REASON],
+    ["a person's stop", "interrupted", "aborted_tools"],
+    ["a pause", "interrupted", TURN_INPUT_WAIT_PARKED_REASON],
+    ["a stop of what an answered turn left", "completed", null],
+  ] as const)(
+    "%s says once that the work stopped, and no failure",
+    (_name, status, reason) => {
+      const notice = workStopped("3", "turn_interrupted");
+      // The refusal can reach the stream on either side of the notice.
+      for (const frames of [
+        [refusedCall, notice],
+        [notice, refusedCall],
+      ]) {
+        const words = said(chatItems(frames, [ended(status, reason)], format));
+        expect(words.filter((text) => text === STOPPED)).toHaveLength(1);
+        expect(words).not.toContain(ENGINE_REQUEST_FAILED);
+      }
+    },
+  );
+
+  test("a call that truly failed is still said", () => {
+    const kept: [TurnSummary, SessionEventFrame[]][] = [
+      [ended("failed", "api_error"), [refusedCall]],
+      [
+        ended("completed", null),
+        [workStopped("1", "seat_handover"), refusedCall],
+      ],
+      [
+        ended("interrupted", "aborted_tools"),
+        [
+          frame("2", "1", "1", {
+            event: "error",
+            data: { code: "overloaded", message: ENGINE_REQUEST_FAILED },
+          }),
+        ],
+      ],
+    ];
+    for (const [of, frames] of kept)
+      expect(said(chatItems(frames, [of], format))).toContain(
+        ENGINE_REQUEST_FAILED,
+      );
+  });
+});
+
 describe("chatItems for a turn the model gave no answer", () => {
   const format = ({ key }: { key: string }) => key;
   const engineFailure = frame("1", "1", "1", {
@@ -2165,6 +2289,28 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     });
     expect(alone.text).not.toContain("📎");
     expect(alone.lists).toHaveLength(1);
+  });
+
+  test("a file not checked says what kept it from that, and one with no reason known none", async () => {
+    const { UnsentFiles } = await import("./turn-words.tsx");
+    const told = (why?: "locked" | "too_large" | "form") =>
+      renderToStaticMarkup(
+        <WerftProvider client={CLIENT} locale="ko" renderLink={() => null}>
+          <UnsentFiles
+            files={[
+              {
+                path: "out/a.zip",
+                reason: "unchecked",
+                ...(why && { unchecked_why: why }),
+              },
+            ]}
+          />
+        </WerftProvider>,
+      );
+    expect(told("locked")).toContain("암호가 걸려 있어");
+    expect(told("too_large")).toContain("너무 커서");
+    expect(told("form")).toContain("확인할 수 없는 형식입니다");
+    expect(told()).toContain("비밀 값이 있는지 끝까지 확인하지 못했습니다");
   });
 
   test("the reader's own messages carry no name, and somebody else's a photo and a name once", () => {

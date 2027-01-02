@@ -191,7 +191,7 @@ import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { markFeetDue, postFootOf } from "./post-foot.ts";
 import { progressDue } from "./progress-due.ts";
 import { goOnCard } from "./reasked-cards.ts";
-import { asTheyGoOut } from "./session-signals-notices.ts";
+import { asTheyAreEdited, asTheyGoOut } from "./session-signals-notices.ts";
 import {
   slackTurnNoteColumns,
   turnRequesterId,
@@ -262,6 +262,12 @@ import {
   standsOtherwise,
 } from "./standing-rows.ts";
 import { toldInTalkToo } from "./talk-threads.ts";
+import {
+  endCode,
+  leaseLost,
+  SLACK_OUTBOX_UNCONFIRMED,
+} from "./unsure-answer-marks.ts";
+import { replyUntold } from "./unsure-answers.ts";
 
 const t = slackOutbox;
 
@@ -534,7 +540,7 @@ function createPostgresSlackCardSettleStore(
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
-      return rows.map(
+      return (await asTheyAreEdited(db, rows)).map(
         (row): SurfaceCardClaim => ({
           id: row.id as string,
           claimToken: row.settle_claim_token as string,
@@ -1877,7 +1883,7 @@ export function createPostgresSlackOutboxStore(
           );
         const lost = await tx
           .update(t)
-          .set({ status: "uncertain", errorCode: "lease_expired", ...released })
+          .set({ ...leaseLost(), ...released })
           .where(expired)
           .returning({ id: t.id, ...entry });
         await markMirrorUnconfirmed(
@@ -1937,21 +1943,13 @@ export function createPostgresSlackOutboxStore(
     },
 
     async untoldUncertain(limit) {
-      // The key platform's drain gives the notice, spelled in SQL.
       return db
         .select({ id: t.id, ...entry })
         .from(t)
         .where(
           and(
-            eq(t.kind, "reply"),
-            eq(t.status, "uncertain"),
-            sql`${t.sessionId} IS NOT NULL`,
-            // A reply at a DM's top from before the guard: its notice could
-            // stand nowhere a DM takes, so none is owed.
-            sql`NOT (${t.channelId} LIKE 'D%' AND ${t.threadTs} = '')`,
-            sql`NOT EXISTS (
-              SELECT 1 FROM ${t} n WHERE n.dedupe_key = 'uncertain:' || ${t.id}
-            )`,
+            eq(t.errorCode, SLACK_OUTBOX_UNCONFIRMED),
+            replyUntold(sql`${t}`),
           ),
         )
         .orderBy(asc(t.seq))
@@ -2440,10 +2438,10 @@ export function createPostgresSlackOutboxStore(
               }
             : {
                 status: outcome.status,
-                errorCode: outcome.errorCode,
+                errorCode: endCode(outcome),
                 // A call that ended a progress row still spaces the next, by
                 // the Retry-After it was given up on too.
-                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
+                nextAttemptAt: sql`CASE WHEN ${t.progressKey} IS NOT NULL THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} IN ('reply', 'conversation_reply') THEN ${ANSWER_LANDS_BY} ELSE ${t.nextAttemptAt} END`,
               };
       return withoutJit(db, async (tx) => {
         const outcome: typeof given =

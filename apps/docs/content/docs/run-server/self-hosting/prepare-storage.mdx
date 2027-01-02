@@ -137,6 +137,34 @@ API는 `S3_BUCKET`과 `AWS_REGION`(AWS가 아니면 `AWS_ENDPOINT_URL`도)이 �
 
 **아직 정리하지 않은 checkpoint가 있는 동안 bucket을 바꾸지 않는다.** DB에는 checkpoint가 있는데 bucket이 비어 있으면 API가 뜨지 않는다. LocalStack을 쓰는 시험 설치(`INSTALLATION_PROFILE=test`)에서만 `CHECKPOINT_OBJECTS_LOST=forget`으로 잃은 checkpoint를 포기하고 띄울 수 있다. 끝나지 않은 세션은 `recovery_required`가 된다.
 
+운영 설치에서는 먼저 `S3_BUCKET`이 맞는지 보고, 백업이 있으면 [복원한다](/run-server/self-hosting/backup-and-restore). bucket의 내용을 정말 잃었고 되살릴 길이 없을 때만 아래처럼 포기하고 띄운다. **명령은 이 설치의 bucket인지 확인하지 않는다. 비어 있는 다른 bucket을 가리켜도 checkpoint를 모두 포기한다.**
+
+<Callout type="warn" title="포기한 checkpoint는 되살릴 수 없다">
+  끝나지 않은 세션은 저장한 작업 파일과 대화 맥락을 잃는다.
+</Callout>
+
+Kubernetes에서는 API를 내리고 worker Pod를 지운 뒤, object store 설정이 같은 reconciler에서 명령을 돌린다. 돌던 턴은 실패로 끝난다. worker Pod를 남기면 그 세션은 `start_fresh`가 거절된다. `werft-workers`는 기본 이름이다. `worker.namespace.name`을 정했거나 worker가 Werft와 같은 namespace에 있으면 그 이름을 쓴다.
+
+```bash
+kubectl -n werft get deploy werft-api   # note the number after the slash in READY
+kubectl -n werft get deploy werft-reconciler -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="S3_BUCKET")].value}{"\n"}'   # must be this installation's bucket
+kubectl -n werft scale deploy/werft-api --replicas=0
+kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+```
+
+| 출력 | 할 일 |
+| --- | --- |
+| `recovery_required <세션 ID>` | [복구 결정](/sessions/lifecycle#recovery-decision)으로 `start_fresh`나 `close`를 보낸다. 다시 열 수는 없다. `abandon or confirm it`으로 거절하면 그 턴을 `abandon`한 뒤 `start_fresh`를 보낸다 |
+| `unchanged <세션 ID>` | 없다 |
+| `still holds object versions` | bucket에 object가 남아 있어 아무것도 바꾸지 않았다. 설정과 권한을 본다. bucket을 잃은 뒤에 새로 쓰인 object만 있어도 이렇게 나오고 API도 뜬다 |
+
+bucket을 잃은 것을 알면 바로 API를 내린다. 도는 동안 새 object가 쓰이면 이 명령으로 포기할 수 없다. `still holds object versions`로 거절해도 남은 object를 지우지 않는다.
+
+role을 나눈 설치는 이 명령을 돌리는 동안만 reconciler에 `s3:ListBucketVersions`를 준다.
+
 ## 확인
 
 ### XFS 확인 [#켜졌는지-확인하기]

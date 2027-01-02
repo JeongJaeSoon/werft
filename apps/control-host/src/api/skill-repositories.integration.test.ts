@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agents,
   createPostgresExtensionBundleStore,
-  createPostgresSkillDefaultInstallStore,
   createPostgresSkillRepositoryStore,
   extensionBundles,
   memberships,
@@ -14,6 +12,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureRelease } from "@werft-ai/db/testing/spec-pins";
 import {
   createGitHubAppDirectory,
@@ -133,7 +132,6 @@ integration("skill repositories against fake GitHub", () => {
       objects: createMemoryCheckpointObjectStore(),
       hosts: plainTextHostExtractor,
       gate: inProcessSkillGate(),
-      defaultInstalls: createPostgresSkillDefaultInstallStore(db),
       repositoryAccess: (workspaceId, name) =>
         service.readableForApproval(workspaceId, name),
     });

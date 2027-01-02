@@ -19,6 +19,7 @@ import {
 } from "../conversations/index.ts";
 import type { AuthorStanding } from "../conversations/text-authors.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
+import type { UpdateUnderWay } from "../package-security/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
@@ -56,7 +57,6 @@ import {
 import {
   type RoutineRunQueueing,
   type RoutineRunTry,
-  routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
 import {
@@ -404,30 +404,6 @@ describe("routineRunNext", () => {
   });
 });
 
-describe("routineRunChoice", () => {
-  const link = (openedByTs: string, sessionId: string | null) =>
-    ({ openedByTs, sessionId }) as SessionLinkRecord;
-  test("the run's own link opens a new task, a session there or not", () => {
-    expect(routineRunChoice(link("1.1", null), null, "1.1")).toEqual({
-      kind: "spawn",
-    });
-    expect(routineRunChoice(link("1.1", "s1"), "s1", "1.1")).toEqual({
-      kind: "spawn",
-    });
-  });
-  test("another's link hands over to its session, or waits for it", () => {
-    expect(routineRunChoice(link("1.2", "s1"), null, "1.1")).toEqual({
-      kind: "route",
-      sessionId: "s1",
-    });
-    expect(routineRunChoice(link("1.2", null), "s2", "1.1")).toEqual({
-      kind: "route",
-      sessionId: "s2",
-    });
-    expect(routineRunChoice(link("1.2", null), null, "1.1")).toBe("wait");
-  });
-});
-
 describe("routineRunInput", () => {
   test("with nothing skipped: the fixed first line, then the routine's words", () => {
     expect(routineRunInput("Do the thing.", [])).toBe(
@@ -614,7 +590,10 @@ function stage(
       | "unchanged"
       | "source_unreadable"
       | ((room: number) => string)
+      | UpdateUnderWay
     )[],
+    /** What each run skipped is kept with. */
+    underWay: [] as (UpdateUnderWay | undefined)[],
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -667,6 +646,7 @@ function stage(
         const at = decision.start ?? decision.skipped?.at ?? null;
         let run: RoutineRunRecord | null = null;
         if (at !== null && !world.runs.some((r) => r.scheduledAt === at)) {
+          if (decision.start === null) world.underWay.push(decision.underWay);
           run = {
             id: crypto.randomUUID(),
             routineId: routine.id,
@@ -739,7 +719,8 @@ function stage(
               providerTokens: tokens,
             };
       },
-      skipRun: async (runId, reason) => {
+      skipRun: async (runId, reason, underWay) => {
+        world.underWay.push(underWay);
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         Object.assign(run, {
@@ -768,11 +749,7 @@ function stage(
         run.endedAt = world.nowMs;
         world.finishedFor.push(reason);
         const stopped = record(
-          state === "ended"
-            ? "succeeded"
-            : reason === "source_deleted"
-              ? reason
-              : "failed",
+          state === "ended" ? "succeeded" : (reason ?? "failed"),
         );
         return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
@@ -792,9 +769,10 @@ function stage(
       expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
       const [next = "unchanged", ...later] = world.updates;
       if (later.length > 0) world.updates = later;
-      return typeof next === "string"
-        ? { block: next }
-        : { block: null, say: next };
+      if (typeof next === "string") return { block: next };
+      return typeof next === "function"
+        ? { block: null, say: next }
+        : { block: "unchanged", underWay: next };
     },
     judgeLookAroundRuns: async (limit) => {
       world.judgesAsked.push(limit);
@@ -1084,6 +1062,27 @@ describe("a routine that updates a repository's packages", () => {
     expect([world.noticed, world.opened]).toEqual([[], []]);
   });
 
+  test("keeps with the run skipped which update was open, before it opened or as it did; with nothing to update, none", async () => {
+    const open: UpdateUnderWay = {
+      by: "pull_request",
+      sessionId: crypto.randomUUID(),
+      pullRequest: { number: 7, url: "https://example.invalid/pull/7" },
+    };
+    for (const [updates, kept] of [
+      [[open], open],
+      [[() => "lib 1.0.6 -> 1.0.8", open], open],
+      [["unchanged" as const], undefined],
+    ] as const) {
+      const { world, pass } = updating();
+      world.updates = [...updates];
+      await pass();
+      expect(world.runs).toMatchObject([
+        { state: "skipped", reason: "unchanged" },
+      ]);
+      expect(world.underWay).toEqual([kept]);
+    }
+  });
+
   test("says it could not tell what there is to update, and not that nothing is", async () => {
     const { world, pass } = updating();
     world.updates = ["source_unreadable"];
@@ -1301,7 +1300,9 @@ describe("runRoutinePass", () => {
       ]);
       expect(world.noticed).toEqual([]);
       expect(world.opened).toEqual([]);
-      expect(world.routine.consecutiveMisses).toBe(1);
+      expect(world.routine.consecutiveMisses).toBe(
+        block === "budget_refused" ? 0 : 1,
+      );
     },
   );
 
@@ -1414,7 +1415,7 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
   });
 
-  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts a miss", async () => {
+  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts no miss", async () => {
     const { world, pass } = stage();
     await pass();
     world.turns = ["failed"];
@@ -1423,9 +1424,9 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
-    expect(world.routine.consecutiveMisses).toBe(1);
-    // Its turn's thread says so already; a look-around has no thread.
-    expect(world.budgetLines).toEqual([]);
+    expect(world.routine.consecutiveMisses).toBe(0);
+    // Its turn's thread says so to whoever reads on there alone.
+    expect(world.budgetLines).toEqual([world.runs[0]?.id ?? ""]);
     const looking = lookAround();
     looking.world.watched = marked("abc");
     await looking.pass();
@@ -1437,34 +1438,23 @@ describe("runRoutinePass", () => {
     ]);
   });
 
-  test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
+  test("a budget that takes no work opens no run, counts no miss however many times in a row, and the routine runs by itself once it is lifted", async () => {
     const { world, pass } = stage({ block: "budget_refused" });
-    await pass();
-    world.nowMs = DUE + DAY;
-    await pass();
+    for (let day = 0; day < 4; day += 1) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
     expect(world.routine).toMatchObject({
       state: "on",
       pausedReason: null,
-      consecutiveMisses: 2,
+      consecutiveMisses: 0,
     });
     expect(world.pausedLines).toEqual([]);
-
-    world.nowMs = DUE + 2 * DAY;
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect(world.routine).toMatchObject({
-      state: "paused",
-      pausedReason: "misses",
-      consecutiveMisses: 3,
-    });
-    expect(world.pausedLines).toEqual([
-      `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
-    ]);
     expect(world.budgetLines).toEqual(world.runs.map(({ id }) => id));
 
-    world.nowMs = DUE + 3 * DAY;
-    expect(await pass()).toEqual(NOTHING);
-    expect(world.runs.length).toBe(3);
-    expect(world.pausedLines.length).toBe(1);
+    world.block = null;
+    world.nowMs = DUE + 4 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
   });
 
   test("a run that fails with two misses before it pauses the routine for misses, and its line goes once however often the pass runs", async () => {

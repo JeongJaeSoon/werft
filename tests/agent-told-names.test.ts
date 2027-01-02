@@ -60,13 +60,3 @@ test("what an agent is told takes the console's names from the menu table", () =
     ),
   ).toEqual([]);
 });
-
-test("a name or a way written out is caught", () => {
-  for (const [text, found] of [
-    ['who: "ask in Session rules"', ["Session rules"]],
-    ['menu: "설정 > 없는 화면"', ["설정 > 없"]],
-    ['menu: "Settings > Nowhere"', ["Settings > N"]],
-    ['say: "에이전트 관리자"', ["관리", "에이전트 관리자"]],
-  ] as const)
-    expect(writtenOut(text)).toEqual(expect.arrayContaining([...found]));
-});

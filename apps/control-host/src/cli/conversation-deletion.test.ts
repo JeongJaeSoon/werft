@@ -6,6 +6,7 @@ import {
   createPostgresMessageFiles,
   type Database,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { hidingWorld } from "@werft-ai/db/testing/hiding";
 import { createLogger } from "@werft-ai/observability";
 import { createCheckpointCollector } from "@werft-ai/platform";
@@ -31,7 +32,7 @@ let client: PGlite;
 let db: Database;
 beforeAll(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema: tables }) as unknown as Database;
   await schema.markDeletionsReplayed(db, await schema.servedBy(db));
 }, 120_000);
 afterAll(async () => {
@@ -78,7 +79,7 @@ test("[보안] a copy left out of the deletion withholds the file of a message d
     [mine.sessionId, beside.sessionId],
     [mine, beside],
   );
-  await carriedOut(db, "disabled", () =>
+  await carriedOut(() =>
     purged(createMemoryCheckpointObjectStore({ versioned: true })),
   );
   expect(await both()).toEqual([null, null]);
@@ -99,7 +100,7 @@ test("[보안] seven days after an owner deleted them, no row, object or upload 
   expect(moved).toHaveLength(1);
 
   await bookedByAnOwner(db, world, "disabled", marked.delete);
-  await carriedOut(db, "disabled", () => purged(objects));
+  await carriedOut(() => purged(objects));
 
   expect(await holding(db, objects, marked.word)).toEqual({
     rows: {},

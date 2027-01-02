@@ -10,7 +10,7 @@ import {
   budgetLeftUsd,
   budgetRefusalReason,
   budgetRootOfTurn,
-  budgetTakesAgentWork,
+  budgetTakesWork,
   chooseBudgetAccount,
 } from "./budget-accounts.ts";
 
@@ -371,20 +371,18 @@ describe("budgetLeftUsd", () => {
     reserved: { costUsd: 0.2, tokens: 0 },
   };
   test.each([
-    ["a person's call: under the whole budget", "user", held, 0.7],
-    ["the agent's own: under its 80% line", "none", held, 0.5],
-    ["nothing spent yet", "user", null, 1],
+    ["under the budget", held, 0.7],
+    ["nothing spent yet", null, 1],
     [
-      "past the line: nothing, not less",
-      "none",
+      "past the budget: nothing, not less",
       { ...held, spent: { costUsd: 0.9, tokens: 0 } },
       0,
     ],
-  ] as const)("%s", (_what, rootKind, used, left) => {
-    expect(budgetLeftUsd({ rootKind, limit, held: used })).toBe(left);
+  ] as const)("%s", (_what, used, left) => {
+    expect(budgetLeftUsd({ limit, held: used })).toBe(left);
   });
   test("no dollar budget has no amount left", () => {
-    expect(budgetLeftUsd({ rootKind: "user", limit: null, held })).toBeNull();
+    expect(budgetLeftUsd({ limit: null, held })).toBeNull();
   });
 });
 
@@ -433,27 +431,11 @@ describe("budgetRefusalReason", () => {
     // To the micro-dollar: 7.13 + 2.87 reaches the budget, which refuses.
     expect(why("user", 7.129999, 0.000001)).toBe("held");
     expect(why("user", 7.13, 1)).toBe("reserve");
-    // The agent's own work fits only under its own line of 8.
-    expect(why("none", 5.129999, 1)).toBe("held");
-    expect(why("none", 5.13, 1)).toBe("reserve");
-    expect(why("none", 8, 1)).toBe("spent");
-  });
-  test("the agent's own work is judged at its own line", () => {
-    const limit = { costUsd: 1 };
-    const why = (rootKind: "user" | "none", spent: number) =>
-      budgetRefusalReason({
-        rootKind,
-        limit,
-        held: held(spent, 0),
-        unknownHeld,
-        reserve,
-      });
-    // What the 12-14 thread saw: $0.033 spent of $1, a $2.87 reserve.
-    expect(why("none", 0.033)).toBe("reserve");
-    expect(why("none", 0.799999)).toBe("reserve");
-    expect(why("none", 0.8)).toBe("spent");
-    // A person's call at the same spend is under its whole line.
-    expect(why("user", 0.8)).toBe("reserve");
+    // The agent's own work is judged alike.
+    expect(why("none", 7.129999, 0.000001)).toBe("held");
+    expect(why("none", 7.13, 1)).toBe("reserve");
+    expect(why("none", 9.999999, 0)).toBe("reserve");
+    expect(why("none", 10, 0)).toBe("spent");
   });
   test("the agent's own work with no limit to hold it was never the reserve's", () => {
     expect(
@@ -523,13 +505,13 @@ describe("admitsBudgetReserve", () => {
       );
     }
   });
-  describe("the 80% and 100% marks", () => {
+  describe("up to the whole budget", () => {
     const roots = ["user", "key", "slack_bot", "none"] as const;
 
     // Spent, held and the reserve are summed exactly, in micro-USD, so a sum
-    // on a mark is on it however its parts add up in floats
+    // on the budget is on it however its parts add up in floats
     // (0.7 + 0.1 + 0.1 < 0.9).
-    test("a reserve is refused once spent, held and it reach the root kind's mark, and admitted below it, however the amounts split", () => {
+    test("a reserve is refused once spent, held and it reach the budget, and admitted below it, whoever asked and however the amounts split", () => {
       type Used = { limit: number; parts: [number, number, number] };
       // Micro-USD to $1,000: a total near a mark, or anywhere to 120%, as
       // three parts of it.
@@ -580,10 +562,7 @@ describe("admitsBudgetReserve", () => {
                 held: { spent: amount(parts[0]), reserved: amount(parts[1]) },
                 reserve: amount(parts[2]),
               }),
-            ]).toEqual([
-              rootKind,
-              total * 100 < limit * (rootKind === "none" ? 80 : 100),
-            ]);
+            ]).toEqual([rootKind, total < limit]);
           }
         }),
         {
@@ -620,18 +599,18 @@ describe("admitsBudgetReserve", () => {
 });
 
 describe("agentWorkBudget", () => {
-  const read = (costUsd: number, agentStopped: boolean) => ({
+  const read = (costUsd: number, stopped: boolean) => ({
     limit: { costUsd },
-    usage: { costUsd: { agentStopped } },
+    usage: { costUsd: { stopped } },
   });
 
   test.each([
     ["no agent to read is none", null, "none"],
     ["a budget of 0 is none, though it stops the work", read(0, true), "none"],
     ["a budget that takes the work is takes", read(100, false), "takes"],
-    ["a budget that stopped the work is short", read(100, true), "short"],
+    ["a budget that stopped the work is stopped", read(100, true), "stopped"],
   ] as const)("%s", (_name, budget, expected) => {
     expect(agentWorkBudget(budget)).toBe(expected);
-    expect(budgetTakesAgentWork(budget)).toBe(expected === "takes");
+    expect(budgetTakesWork(budget)).toBe(expected === "takes");
   });
 });

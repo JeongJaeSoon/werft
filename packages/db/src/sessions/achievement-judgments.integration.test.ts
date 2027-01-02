@@ -197,7 +197,6 @@ integration("achievement judgments on PostgreSQL", () => {
         type_id: type,
         definition: "Counts as it appears.",
         judge,
-        agent_ids: null,
       },
     });
     if (created.outcome !== "created") throw new Error(created.outcome);
@@ -1357,7 +1356,6 @@ integration("achievement judgments on PostgreSQL", () => {
         type_id: first.type_id,
         definition: "Counts as it appears.",
         judge: "always",
-        agent_ids: null,
       },
     });
     expect(edited.outcome).toBe("created");
@@ -2906,7 +2904,7 @@ integration("achievement judgments on PostgreSQL", () => {
     });
   }
 
-  test("the list names each achievement's rule version and type, and gives the finished judgments and their cost", async () => {
+  test("the list names each achievement's rule version and type, and gives the judgments that called the judge and their cost", async () => {
     const ws = await workspace();
     const { sessionId, listed, file } = await decided(ws);
     expect(listSessionAchievementsResponseSchema.parse(listed)).toMatchObject(
@@ -2917,17 +2915,18 @@ integration("achievement judgments on PostgreSQL", () => {
       rule_version: 1,
       type_key: "document",
     });
+    // Rules that count at once call no judge.
     expect(listed).toMatchObject({
-      judgment_count: 1,
+      judgment_count: 0,
       judge_cost_usd: 0,
       judge_estimated_call_count: 0,
     });
-    // A pending judgment is not counted; the ledger's cost is, and so are
-    // its calls settled from an estimate.
+    // A judgment not taken yet is not counted; the ledger's cost is, and so
+    // are its calls settled from an estimate.
     const [judgment] = await judgmentsOf(sessionId);
     await db
       .update(achievementJudgments)
-      .set({ costUsd: 0.000_25, estimatedCalls: 1 })
+      .set({ calls: 1, costUsd: 0.000_25, estimatedCalls: 1 })
       .where(eq(achievementJudgments.id, judgment?.id ?? ""));
     await queueAchievementJudgment(db, sessionId, { trigger: "manual" });
     expect(

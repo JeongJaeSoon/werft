@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  budgetMissedSaid,
   type McpConfirmView,
   type PendingQuestion,
   type RoutineLocalTime,
@@ -612,18 +613,22 @@ describe("Slack payload fixtures: cards", () => {
       dm: Object.fromEntries(
         LOCALES.map((locale) => [
           locale,
-          publishDmEntry({
-            workspaceId: SESSION,
-            agentId: SESSION,
-            agentName: "Deploy",
-            agentSummary: "Watches deploys and picks up the work around them.",
-            emoji: false,
-            teamName: "Platform",
-            appId: SESSION,
-            installationId: SESSION,
-            slackUserId: "U0PUBLISHER",
-            locale,
-          }),
+          publishDmEntry(
+            {
+              workspaceId: SESSION,
+              agentId: SESSION,
+              agentName: "Deploy",
+              agentSummary:
+                "Watches deploys and picks up the work around them.",
+              emoji: false,
+              teamName: "Platform",
+              appId: SESSION,
+              installationId: SESSION,
+              slackUserId: "U0PUBLISHER",
+              locale,
+            },
+            "https://werft.example.invalid",
+          ),
         ]),
       ),
     });
@@ -1404,8 +1409,6 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "run_interrupted", name },
             { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
-            { kind: "budget_short", name, once: false },
-            { kind: "budget_short", name, once: true },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },
             { kind: "drafts_deleted" },
@@ -1424,6 +1427,16 @@ describe("Slack payload fixtures: what the drain sends", () => {
             AI_LINE_ON,
           ),
         ),
+      ),
+      "budget-missed-once": await sent(
+        routine(
+          "",
+          "ko",
+          `<@U0MAKER> ${budgetMissedSaid("ko", { work: "once", name, why: "spent" }).text}`,
+          { tells: "routineBudgetShortOnce", mention_user_ids: ["U0MAKER"] },
+        ),
+        [],
+        AI_LINE_ON,
       ),
     });
   });
@@ -1477,6 +1490,7 @@ describe("Slack payload fixtures: card edits and status writes", () => {
     claim: SurfaceCardClaim,
     card: SurfacePromptCard | null,
     turnWaits = false,
+    forNow = false,
   ) {
     const calls: unknown[] = [];
     const batches = [[claim], []];
@@ -1487,6 +1501,7 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       claim: async () => batches.shift() ?? [],
       card: async () => card,
       turnWaits: async () => turnWaits,
+      standing: async () => ({ standing: "held", forNow }),
       beginSend: async () => new Date(0),
       finish: async (_f: unknown, sent: { rendered: string }) => {
         calls.push(["finish", sent.rendered]);
@@ -1550,6 +1565,12 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       "turn-notice-still-waiting": await edited(
         cardClaim({ dedupeKey: "reply:link-1:1", rendered: "open" }),
         null,
+        true,
+      ),
+      "person-prompt-of-a-paused-session": await edited(
+        cardClaim({ dedupeKey: "owner_prompt:person-1:req-1" }),
+        null,
+        false,
         true,
       ),
     });

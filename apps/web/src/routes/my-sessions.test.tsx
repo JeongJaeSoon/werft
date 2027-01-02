@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
+import { ASSISTANT_ID, fakeAssistant } from "../test-support/fake-assistant.ts";
 import {
   followUp,
   SET_AT,
@@ -179,6 +180,21 @@ describe("my sessions (/my-sessions)", () => {
           ?.getAttribute("href"),
       ),
     ).toEqual([`/sessions/${watched.id}`, undefined]);
+  });
+
+  test("one the reader's assistant set goes by the assistant's name, and one of an agent out of sight by none", async () => {
+    renderAt("/my-sessions?tab=watching", {
+      ...server(five()).routes,
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/assistant": () =>
+        json(200, { assistant: fakeAssistant({ name: "새벽 비서" }) }),
+      "GET /v1/watches": watchServer([
+        { ...followUp(), agent_id: ASSISTANT_ID },
+        followUp(),
+      ]),
+    });
+    await screen.findByText("새벽 비서");
+    expect(screen.getAllByText("볼 수 없는 에이전트")).toHaveLength(1);
   });
 
   test("the open tab is slid into view again once the counts have widened the tabs", async () => {
@@ -543,7 +559,7 @@ describe("my sessions (/my-sessions)", () => {
     [
       "booked for deletion",
       "2027-01-08T05:20:00.000Z",
-      /^이미 삭제가 예약된 대화입니다\. .*1월 8일.*에 글을 삭제합니다\.$/,
+      /^이미 삭제 예정인 대화입니다\. .*1월 8일.*까지 취소할 수 있습니다\.$/,
     ],
   ])(
     "the menu of a row %s since the list was read says so, not that it is not allowed, and reads the list again",

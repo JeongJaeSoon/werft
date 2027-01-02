@@ -126,9 +126,13 @@ export function UnsentFiles({
     <FileReasons
       slot="session-unsent-files"
       title={t("session.unsentFiles.title")}
-      files={files.map(({ path, reason }) => [
+      files={files.map(({ path, reason, unchecked_why: why }) => [
         path,
-        t(`session.unsentFile.${reason}`),
+        t(
+          reason === "unchecked" && why !== undefined
+            ? `session.unsentFile.unchecked.${why}`
+            : `session.unsentFile.${reason}`,
+        ),
       ])}
     />
   );

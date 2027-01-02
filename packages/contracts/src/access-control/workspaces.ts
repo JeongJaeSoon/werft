@@ -20,9 +20,18 @@ import {
 } from "../shared/index.ts";
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
 import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
+import { settingSchema, valueSchema } from "../shared/setting-schema.ts";
+import { CHECKED_VALUES as VALUES } from "../shared/setting-value-checked.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
+import {
+  displayNameSchema,
+  emailSchema,
+  inviteTokenSchema,
+  isPlainDisplayName,
+} from "./people.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
+export * from "./people.ts";
 
 /**
  * A domain the web search tool's results are held to or kept from, as the
@@ -37,7 +46,7 @@ export const webSearchDomainSchema = z
     /^(?=[^/]{1,253}(?:\/|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:\/[^\s?#*]*)?$/,
     "must be a lowercase domain without a scheme, such as example.com or example.com/docs",
   );
-export const WEB_SEARCH_DOMAINS_MAX = 100;
+export const WEB_SEARCH_DOMAINS_MAX = VALUES.web_search_domains.max;
 /**
  * The workspace's one list for the web search tool: `allow` holds results to
  * these domains, `block` keeps them out. It narrows results only; the query
@@ -51,30 +60,13 @@ export const webSearchDomainsSchema = z
   .strict();
 export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
 
-export const WORKSPACE_NAME_MAX = 120;
+export const WORKSPACE_NAME_MAX = VALUES.workspace_name.max;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
 export const workspaceSlugSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase kebab-case");
-export const emailSchema = z.email().max(254);
-export const DISPLAY_NAME_MAX = 64;
-/** What a stored name reads as; a name written before the trim rule stays readable. */
-export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
-const NAME_BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
-// The two joiners stay: emoji and several scripts are written with them.
-const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
-const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
-/**
- * Whether a name reads as it is stored: no control character, line break or
- * character that reorders or hides text, so it cannot pass for another name
- * or add a line of its own where it is shown.
- */
-export const isPlainDisplayName = (name: string): boolean =>
-  name.search(NAME_BREAKS) < 0 &&
-  name.search(NAME_HIDDEN) < 0 &&
-  NAME_VISIBLE.test(name);
 /** A workspace name a client sends: trimmed, and visible text on one line. */
 export const workspaceNameInputSchema = z
   .string()
@@ -82,32 +74,6 @@ export const workspaceNameInputSchema = z
   .min(1)
   .max(WORKSPACE_NAME_MAX)
   .refine(isPlainDisplayName, "must be visible text on one line");
-/**
- * A name a client sends: the ends trimmed, then refused unless
- * `isPlainDisplayName` holds.
- */
-export const displayNameInputSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(DISPLAY_NAME_MAX)
-  .refine(isPlainDisplayName, "must be visible text on one line");
-/**
- * A name derived from a provider's claim or an email address, made to fit
- * what `displayNameInputSchema` takes: hidden characters dropped, line breaks
- * and control characters turned into spaces, trimmed, and cut to
- * `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when nothing
- * visible is left.
- */
-export function clampDisplayName(name: string): string {
-  const cut = name
-    .replace(NAME_BREAKS, " ")
-    .replace(NAME_HIDDEN, "")
-    .trim()
-    .slice(0, DISPLAY_NAME_MAX);
-  const whole = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-  return NAME_VISIBLE.test(whole) ? whole.trimEnd() : "";
-}
 
 export const PHOTO_CONTENT_TYPE_VALUES = [
   "image/jpeg",
@@ -124,33 +90,21 @@ export const memberPhotoQuerySchema = z
   })
   .strict();
 
-/** Emails are compared lower-cased; store what this returns. */
-export function normalizeEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
 export const AUDIT_RETENTION_DEFAULT_DAYS = 90;
-export const AUDIT_RETENTION_MIN_DAYS = 30;
-// The upper bound only keeps a typo from meaning forever.
-export const AUDIT_RETENTION_MAX_DAYS = 3650;
-export const auditRetentionDaysSchema = z
-  .number()
-  .int()
-  .min(AUDIT_RETENTION_MIN_DAYS)
-  .max(AUDIT_RETENTION_MAX_DAYS);
+export const AUDIT_RETENTION_MIN_DAYS = VALUES.audit_retention_days.min;
+export const auditRetentionDaysSchema = settingSchema("audit_retention_days");
 
-export const ACHIEVEMENT_TRANSCRIPT_VALUES = ["none", "recent"] as const;
-
+const JUDGE = VALUES.achievement_judge.fields;
 const achievementJudgeValues = {
   /** An `openai_decisions` connection; null leaves `luna` rules unjudged. */
-  connection_id: z.string().min(1).max(200).nullable(),
-  threshold: z.number().min(0).max(1),
-  on_evidence: z.boolean(),
-  every_n_turns: z.number().int().min(5).max(100).nullable(),
-  on_idle: z.boolean(),
-  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES),
-  daily_budget_usd: z.number().nonnegative(),
-  max_per_session: z.number().int().positive(),
+  connection_id: z.string().min(1).max(JUDGE.connection_id.max).nullable(),
+  threshold: valueSchema(JUDGE.threshold),
+  on_evidence: valueSchema(JUDGE.on_evidence),
+  every_n_turns: valueSchema(JUDGE.every_n_turns),
+  on_idle: valueSchema(JUDGE.on_idle),
+  transcript: valueSchema(JUDGE.transcript),
+  daily_budget_usd: valueSchema(JUDGE.daily_budget_usd),
+  max_per_session: valueSchema(JUDGE.max_per_session),
 };
 const achievementJudgeFields = {
   connection_id: achievementJudgeValues.connection_id.default(null),
@@ -180,10 +134,15 @@ const workspaceSettingsFields = (
     | typeof achievementJudgeSettingsSchema
     | typeof storedAchievementJudgeSettingsSchema,
 ) => ({
-  dispatch_model: z.string().min(1).max(128).nullable().default(null),
+  dispatch_model: z
+    .string()
+    .min(1)
+    .max(VALUES.dispatch_model.max)
+    .nullable()
+    .default(null),
   kill_switch: z.boolean().default(false),
-  daily_cost_limit_usd: z.number().nonnegative().nullable().default(null),
-  idle_pause_minutes: z.number().int().positive().default(30),
+  daily_cost_limit_usd: settingSchema("daily_cost_limit_usd").default(null),
+  idle_pause_minutes: settingSchema("idle_pause_minutes").default(30),
   /** The window the audit log lists; no audit row is deleted when it passes. */
   audit_retention_days: auditRetentionDaysSchema.default(
     AUDIT_RETENTION_DEFAULT_DAYS,
@@ -314,11 +273,6 @@ export const achievementJudgeChangeResponseSchema = z
     receipt_id: receiptIdSchema,
   })
   .strict();
-
-export const slackGuestRequestSchema = z
-  .object({ slack_guest_enabled: z.boolean() })
-  .strict();
-export const slackGuestResponseSchema = slackGuestRequestSchema;
 
 export const webFetchPreflightRequestSchema = z
   .object({ web_fetch_preflight: z.boolean() })
@@ -528,6 +482,16 @@ export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
 export const COMPANY_ACCOUNT_OFF = "company_account_off";
 
 /**
+ * `details.reason_code` where a member stays disabled: an invite took their
+ * email to a new account, or a company account of theirs alone.
+ */
+export const MEMBER_REPLACED = "replaced";
+export const MEMBER_SIGN_IN_REPLACED = "sign_in_replaced";
+export type MemberReplaced =
+  | typeof MEMBER_REPLACED
+  | typeof MEMBER_SIGN_IN_REPLACED;
+
+/**
  * What a member can do about a company account that is not known to be theirs,
  * once they are on: sign in some other way and `connect` it, sign in by what
  * they have at most and connect nothing (`earlier`), or `none`: nothing they
@@ -550,8 +514,9 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` or `company_account_off` (reasons of
- * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * the write answers with, `primary_owner`, `company_account_off`, `replaced`
+ * or `sign_in_replaced` (reasons of the write's `REVISION_CONFLICT`), or
+ * `unchanged` when it would answer 200 and
  * change nothing. A list never says `last_owner`: only two owners demoting or
  * disabling each other at once reach it, or a caller whose own sign-in is
  * blocked, and the write's row locks decide.
@@ -563,6 +528,8 @@ export const MEMBER_REFUSAL_VALUES = [
   "member_disabled",
   "account_disabled",
   COMPANY_ACCOUNT_OFF,
+  MEMBER_REPLACED,
+  MEMBER_SIGN_IN_REPLACED,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -633,6 +600,28 @@ export const memberRowSchema = memberViewSchema
       description:
         "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
     }),
+    departure: z
+      .object({
+        ended_by: z.enum(ACCESS_ENDED_BY_VALUES).nullable().meta({
+          description:
+            "`manager` when an owner disabled them, `slack` when Slack said their account was deactivated, `login_provider` when a sign-in provider said so of their account with it (`company_account.ended_by` names it). Null for one disabled before Werft kept it.",
+        }),
+        by_name: z.string().nullable().meta({
+          description:
+            "The owner who disabled them, by name. Null where nobody pressed it or Werft did not keep it.",
+        }),
+        slack_deactivated: z.boolean().meta({
+          description:
+            "Whether Slack says the Slack account they had linked is deactivated now: once enabled, they can use the console but not Slack.",
+        }),
+      })
+      .strict()
+      .nullable()
+      .exactOptional()
+      .meta({
+        description:
+          "What disabled the member; `disabled_at` says when. Null while they are not disabled. Absent from a server older than the field.",
+      }),
     company_account: z
       .object({
         ended_by: z.string().nullable().meta({
@@ -659,6 +648,10 @@ export const memberRowSchema = memberViewSchema
           description:
             "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
         }),
+        has_password: z.boolean().nullable().exactOptional().meta({
+          description:
+            "Where `way_in` is `none`, whether the member has a password, which would let them in to connect an account while password sign-in is open. Null otherwise. Absent from a server older than the field.",
+        }),
       })
       .strict()
       .exactOptional()
@@ -677,13 +670,8 @@ export const memberRowSchema = memberViewSchema
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
-    /**
-     * The teams the member is in, by name, archived ones left out. Absent from
-     * a server older than the field.
-     */
-    teams: z
-      .array(z.object({ id: z.uuid(), name: z.string() }).strict())
-      .exactOptional(),
+    /** The teams the member is in, by name, archived ones left out. */
+    teams: z.array(z.object({ id: z.uuid(), name: z.string() }).strict()),
     last_active_at: timestampSchema.nullable().meta({
       description:
         "When the member last used the web console: a web sign-in, or a web request, recorded at most once an hour. API key calls, Slack and session activity do not count. It stays after the web session expires, is signed out or revoked: only the member's next sign-in removes old sessions, and that sign-in is newer. Null when the member has never signed in to the web console.",
@@ -745,23 +733,11 @@ export const inviteSchema = z
     }
   });
 
-export const createInviteRequestSchema = z
-  .object({ email: emailSchema, role: workspaceRoleSchema })
-  .strict();
-
 /**
  * `details.reason_code` of the 409 ALREADY_EXISTS that POST /v1/invites
  * answers when the address belongs to a member whose membership is on.
  */
 export const INVITE_ALREADY_MEMBER = "already_member";
-
-/**
- * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
- * answers when the address stays with an account of the workspace, and a
- * sign-in provider that is followed gives it to another account now.
- * `details.member_name` is whose account it is.
- */
-export const INVITE_ADDRESS_STAYS = "address_stays";
 
 /**
  * The only place an invite token ever appears. It is returned once, to the
@@ -770,7 +746,7 @@ export const INVITE_ADDRESS_STAYS = "address_stays";
 export const createInviteResponseSchema = z
   .object({
     invite_id: inviteIdSchema,
-    invite_token: z.string().min(32).max(256),
+    invite_token: inviteTokenSchema,
     /** The console path that accepts the invite; its fragment is the token. */
     accept_path: z.string().startsWith("/invite#token=").max(512),
     /** `accept_path` on CONSOLE_ORIGIN; null when that is unset. */
@@ -781,7 +757,6 @@ export const createInviteResponseSchema = z
 
 export const INVITE_TTL_DAYS = 7;
 export const INVITE_LIST_LIMIT = 200;
-export const inviteTokenSchema = createInviteResponseSchema.shape.invite_token;
 
 export const inviteIdParamsSchema = z.object({ id: inviteIdSchema }).strict();
 export const memberUserParamsSchema = z
@@ -896,7 +871,6 @@ export const listInvitesResponseSchema = z
   .strict();
 
 export type AuditRetentionRequest = z.infer<typeof auditRetentionRequestSchema>;
-export type SlackGuestRequest = z.infer<typeof slackGuestRequestSchema>;
 export type WebFetchPreflightRequest = z.infer<
   typeof webFetchPreflightRequestSchema
 >;

@@ -67,10 +67,8 @@ async function retentionStart(db: Database, ownerId: string): Promise<string> {
   return start;
 }
 
-type PrincipalKind = NonNullable<AuditEvent["actor"]["principal_kind"]>;
-
 type ReceiptActor = {
-  principal?: { kind?: PrincipalKind; id?: string };
+  principal?: { kind?: string; id?: string };
   actor_user_id?: string | null;
   agent_id?: string | null;
 } | null;
@@ -283,6 +281,16 @@ const automatic = sql<boolean>`coalesce(${and(
       ),
     ),
   ),
+)}, false)`;
+
+// A command on the server says so under one of these, by its operation.
+const operator = sql<boolean>`coalesce(${and(
+  noActor,
+  sql`'operator_cli' IN (
+    ${receipts.result} ->> 'by',
+    ${receipts.result} ->> 'via',
+    ${receipts.result} ->> 'issued_by'
+  )`,
 )}, false)`;
 
 // The first receipt of the request a receipt was written again for; null on
@@ -506,6 +514,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                       THEN nullif(${receipts.result} ->> 'name', '') END,
                     'outcome', ${receipts.result} ->> 'outcome') END`,
                 automatic,
+                operator,
                 cause: sql<AuditEvent["cause"] | null>`CASE
                   WHEN ${automatic}
                     AND ${receipts.result} ->> 'via' IN ('slack', 'login_provider')
@@ -533,7 +542,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             at: row.at,
             request_id: row.requestId,
             actor: {
-              principal_kind: row.principalKind as PrincipalKind | null,
+              principal_kind: row.principalKind,
               principal_id: row.principalId,
               user_id: row.userId,
               agent_id: row.agentId,
@@ -592,6 +601,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               token_revocation: row.tokenRevocation,
             }),
             ...(row.automatic && { automatic: true as const }),
+            ...(row.operator && { operator: true as const }),
             ...(row.cause && { cause: row.cause }),
             ...(row.recheckOf !== null && { recheck_of: row.recheckOf }),
           };

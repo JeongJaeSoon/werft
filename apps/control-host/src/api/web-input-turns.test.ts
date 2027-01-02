@@ -8,21 +8,33 @@ import {
   conversationInputIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  MODEL_OF_FAMILY,
   parseUserId,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
+import { agentBudgetStands } from "@werft-ai/db/testing/agent-budget";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   type ConversationCalls,
+  conversationCallGates,
   createConversationCalls,
   createMemoryConversationTurnQueue,
+  createWorkerGateway,
   type EnqueueConversationTurn,
+  meteredCallReserve,
   personTurnToolDefinitions,
+  priceProviderUsage,
   type QueuedConversationTurn,
   type WebInputTurnRequest,
   type WebInputTurnRetryRequests,
   type WebInputTurnStart,
+  type WorkerUnitOfWork,
 } from "@werft-ai/platform";
+import { testConnection } from "@werft-ai/platform/testing/catalog";
+import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createWebInputConversationTurns } from "./conversation-runtime.ts";
@@ -171,15 +183,15 @@ describe("a web input's turn start", () => {
     expect(d.ended).toEqual([]);
   });
 
-  test("the assistant's turn says that its tasks keep a time, and any other agent's is told how a person makes a task of their own", async () => {
-    for (const [d, keeps] of [
-      [doubles(), undefined],
-      [doubles({ managingTeam: null }), true],
+  test("a one-to-one turn says that its tasks keep a time, and any agent's but the assistant's is told how a person makes a task of their own", async () => {
+    for (const [d, newWork] of [
+      [doubles(), true],
+      [doubles({ managingTeam: null }), false],
     ] as const) {
       await d.turns.start(request());
       const [turn] = d.queued[0] ?? [];
-      expect(turn?.tasks_keep_times).toBe(keeps);
-      for (const tool of personTurnToolDefinitions(keeps === undefined)) {
+      expect(turn?.tasks_keep_times).toBe(true);
+      for (const tool of personTurnToolDefinitions(newWork)) {
         expect(turn?.handoff_tools).toContainEqual(tool);
       }
     }
@@ -360,7 +372,7 @@ describe("a web input's turn start over the store", () => {
     client = await migratedPGlite();
     // Only the rows the start reads; foreign keys are not what is under test.
     await client.exec("SET session_replication_role = replica");
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   });
 
   afterAll(async () => {
@@ -433,6 +445,134 @@ describe("a web input's turn start over the store", () => {
       )
     ).rows[0]?.n;
   }
+
+  /** The input's turn by an agent on `named`, and what its first model call is told. */
+  async function firstCall(asked: WebInputTurnRequest, named: string) {
+    const connections = {
+      anthropic: testConnection({ models: [named], network: "public" }),
+    };
+    const queued: QueuedConversationTurn[] = [];
+    const store = schema.createPostgresConversationCalls(db);
+    const turns = createWebInputConversationTurns({
+      calls: createConversationCalls({ store, catalog: { connections } }),
+      queue: {
+        async enqueue(turn) {
+          queued.push(turn);
+          return "queued";
+        },
+      },
+      agents: {
+        get: async () => ({
+          agent: { status: "active", dm_enabled: true },
+          active_settings: {
+            ...release,
+            runtime_config_snapshot: { model: named },
+          },
+        }),
+      } as never,
+      rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },
+      catalog: { connections },
+      runtimeKinds: ["claude_agent_sdk"],
+    });
+    expect(await turns.start(asked)).toMatchObject({ outcome: "queued" });
+    const [turn] = queued;
+
+    const gateway = createWorkerGateway({
+      work: {} as WorkerUnitOfWork,
+      catalog: { connections, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      meteredCalls: conversationCallGates(store),
+      settingsCaughtUp: async () => {},
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const { auth } = turn?.provider ?? {};
+    if (auth?.kind !== "egress_token") throw new Error("no permit");
+    const exchangeId = randomUUID();
+    const answer = await gateway.authorizeMeteredCallEgress({
+      token: auth.token,
+      exchange_id: exchangeId,
+    });
+    return { turn, gateway, exchangeId, answer };
+  }
+
+  test("a budget of what one call may cost lets none through, and a little more lets it through", async () => {
+    const model = MODEL_OF_FAMILY.haiku as string;
+    const { costUsd: call } = meteredCallReserve({
+      model,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
+    });
+    expect(call).toBeGreaterThan(0);
+    for (const [limitUsd, lets] of [
+      [call, false],
+      [call + 0.01, true],
+    ] as const) {
+      const asked = await world("on", "active");
+      await client.query(
+        "UPDATE budget_limits SET cost_usd = $1 WHERE subject_id = $2",
+        [limitUsd, asked.agentId],
+      );
+      const { answer } = await firstCall(asked, model);
+      expect(answer !== null && "call_id" in answer, `${limitUsd}`).toBe(lets);
+    }
+  });
+
+  test.each(Object.entries(MODEL_OF_FAMILY))(
+    "a turn of an agent on %s is granted, reserved and settled as %s, out of its budget",
+    async (family, model) => {
+      const asked = await world("on", "active");
+      await agentBudgetStands(db, asked, "nearly", 1_000);
+      const {
+        turn,
+        gateway,
+        exchangeId,
+        answer: granted,
+      } = await firstCall(asked, family);
+      expect(turn?.model).toBe(model);
+      if (granted === null || !("call_id" in granted)) {
+        throw new Error(`not granted: ${JSON.stringify(granted)}`);
+      }
+      expect(granted.request_limits.model).toBe(model);
+
+      const usage = {
+        model,
+        inputTokens: 1_000,
+        outputTokens: 1_000,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        cacheReadInputTokens: 0,
+        speed: "standard",
+        inferenceGeo: "global",
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+        codeExecutionRequests: 0,
+        estimated: false,
+      };
+      const { costUsd } = priceProviderUsage(usage);
+      expect(costUsd).toBeGreaterThan(0);
+      const spent = async () =>
+        (await schema.readAgentBudget(db, asked.workspaceId, asked.agentId))
+          ?.usage.costUsd;
+      const before = await spent();
+      expect(before?.reserved).toBeGreaterThan(0);
+      expect(
+        await gateway.recordMeteredCallUsage({
+          callId: granted.call_id,
+          exchangeId,
+          usage,
+        }),
+      ).toEqual({ costUsd, pricedBy: "table" });
+      const after = await spent();
+      expect(after?.reserved).toBe(0);
+      expect((after?.spent ?? 0) - (before?.spent ?? 0)).toBeCloseTo(
+        costUsd,
+        6,
+      );
+    },
+  );
 
   test("every cell of rollout, agent status, one-to-one setting, release, connection and an earlier turn starts a turn only when all allow it", async () => {
     const ROLLOUTS = ["off", "shadow", "on"] as const;

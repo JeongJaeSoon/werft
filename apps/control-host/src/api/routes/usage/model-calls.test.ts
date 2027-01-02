@@ -15,7 +15,7 @@ import {
   WEB_SESSION_COOKIE_NAME,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   addUpModelCallDays,
   agentAdmins,
@@ -48,6 +48,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { memoryBucket } from "@werft-ai/db/testing/archive-bucket";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -119,7 +120,7 @@ beforeAll(async () => {
   client = await migratedPGlite();
   // What a call hangs on is not under test: no foreign keys, no triggers.
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: "calls", name: "Calls" });
@@ -562,6 +563,26 @@ test("a text is looked for in the channel names one is told", async () => {
       gaps: all(true),
     });
   }
+});
+
+test("of a model's busy hours, those of the channel a text names are counted for who is told its name, and for nobody else", async () => {
+  await channelCalls();
+  await db
+    .update(modelCalls)
+    .set({ endedAs: "busy", httpStatus: 429, endedAt: ago(3 * HOUR) });
+  const failedFor = async (who: Person, text: string) =>
+    (
+      await read(
+        who,
+        `/busy?scope=all&period=24h&q=${text}`,
+        modelCallBusyResponseSchema,
+      )
+    ).spells.map((spell) => spell.failed_count);
+  expect(await failedFor("lead", "Secret-OPS")).toEqual([1]);
+  expect(await failedFor("lead", "model-a")).toEqual([3]);
+  expect(await failedFor("admin", "Secret-OPS")).toEqual([]);
+  // The calls they do see, one of them in a channel with no name to them.
+  expect(await failedFor("admin", "model-a")).toEqual([3]);
 });
 
 test.each(["24h", "30d"])(

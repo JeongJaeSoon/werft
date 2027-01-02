@@ -77,6 +77,19 @@ export async function fillNeutralFields(
   return pass;
 }
 
+/**
+ * Marks the fill as done for good: the cursor goes past every id, so neither
+ * the tool call projection nor the event archive waits on it again. Called
+ * once a pass caught up. What was stored but not yet committed then comes
+ * from a release this one can be installed over, and each of those stores an
+ * event's neutral fields with it.
+ */
+export async function finishNeutralFill(db: Database): Promise<void> {
+  await db.execute(
+    sql`UPDATE neutral_field_progress SET filled_through = ${Number.MAX_SAFE_INTEGER}, updated_at = now() WHERE id = 1`,
+  );
+}
+
 type BatchRow = {
   id: string;
   type: string;

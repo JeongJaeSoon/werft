@@ -251,10 +251,6 @@ This lists only what to do on Kubernetes, newest release first. Links in the tab
 
 <NextRelease />
 
-### Release that changes who hides and deletes a conversation [#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스]
-
-**Before you upgrade, deal with the requests to hide that are waiting.** An owner opens **Requests to hide** under **Sessions > Hidden conversations** and hides each one or presses **Don't hide**. The ones left are not hidden by themselves. For what changes, the API operations that are removed and rolling back, see [this release's section in the single-server upgrade](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스).
-
 ### Release that lets a session whose resume failed go on [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
 
 There is something to do only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed. Up to `v0.9.0`, such a session does not offer **Open again**, and from this release on it does. Before you upgrade, do not choose **Start over**, and leave the session as it is. After you upgrade, fix the cause and choose **Open again**. You can roll back to `v0.9.0`. For details, see [that section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스).
@@ -270,14 +266,6 @@ kubectl -n werft get deploy werft-scheduler -o jsonpath='{range .spec.template.s
 ```
 
 The server images in the `IMAGES` column must be those of the release you upgraded to, and `WORKER_IMAGE` or `WORKER_IMAGES` must contain the worker image of that release. Read the digests of the published images from the [release manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기). If you chose it before you confirmed this, wait until you see the pending reply end in failure, then send the message again. A message sent before that can fail along with it. This can take a few minutes even after you have confirmed the new release.
-
-### Release that saves only the settings you changed [#바꾼-설정만-저장하는-릴리스]
-
-The console saves only the settings you changed. If someone else changed them after you opened the page, it saves nothing and tells you. Upgrade `api` before `web`. After you upgrade, refresh the console tabs you had open. For the reason and for rolling back, see [the same section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#바꾼-설정만-저장하는-릴리스).
-
-### Release that says one word for a session's state [#세션의-상태를-낱말-하나로-보이는-릴리스]
-
-There is nothing you must do when you upgrade. For the added columns and rolling back, see [the section for this release in the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션의-상태를-낱말-하나로-보이는-릴리스).
 
 ### Release that drops unused tables and columns from the database [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
 
@@ -305,22 +293,6 @@ If you made views, foreign keys, triggers or functions of your own in this datab
 psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f find-own.sql
 ```
 
-### Release that adds Google Slides and a default folder [#google-슬라이드와-기본-저장-폴더를-더하는-릴리스]
-
-Agents make and edit tables and slides in Google Sheets and Google Slides. Nothing has to be done when you upgrade, and no chart value changes. To use slides, turn on two more APIs in Google Cloud ([Turn on slides](/integrations/google-drive#slides)). If you narrow where the server can go, open `slidesmcp.googleapis.com`. What changes on a rollback is in [the same release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#google-슬라이드와-기본-저장-폴더를-더하는-릴리스).
-
-### Release that removes the old addresses of the Slack conversation switch and unused response fields [#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스]
-
-If you have a program that calls the Werft API, change it before you upgrade by the table in [that section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스). If you use only the console and Slack, there is nothing to do. Reload any console that was open during the upgrade. You can roll back as far as `v0.8.0`.
-
-### Release whose look-arounds can have their places chosen later [#볼-곳을-나중에-고르는-둘러보기-릴리스]
-
-A look-around routine made in Slack by naming only a channel starts with no place to look at. There is nothing to do when you upgrade. For what to do before you roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#볼-곳을-나중에-고르는-둘러보기-릴리스).
-
-### Release whose work sessions look again at a set time [#작업-세션이-정한-때에-다시-보는-릴리스]
-
-A work session carries on and looks again at the time it was asked to. There is nothing to do when you upgrade. For the added columns and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#작업-세션이-정한-때에-다시-보는-릴리스).
-
 ### Release that brings the Werft Assistant [#werft-비서를-켤-수-있는-릴리스]
 
 From this release a workspace can turn on one assistant. Nothing changes while it is not turned on, and the assistant's Slack app is not made.
@@ -338,21 +310,30 @@ After the upgrade, Werft itself changes the name and description of the Werft ap
 - When the App Configuration Token cannot be used, the app keeps its earlier name and notices go on. The reason shows under **Workspace settings > Connections > Slack** in the console, and adding the token again changes the name.
 - You can go back to `v0.9.0`. The new app name stays in Slack and notices go on.
 
-### Release that adds a team's conversation with its agent to the server [#팀과-에이전트의-대화를-서버에-더하는-릴리스]
+<a id="대화를-숨기고-삭제하는-사람이-바뀌는-릴리스" />
+<a id="바꾼-설정만-저장하는-릴리스" />
+<a id="세션의-상태를-낱말-하나로-보이는-릴리스" />
+<a id="google-슬라이드와-기본-저장-폴더를-더하는-릴리스" />
+<a id="slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스" />
+<a id="볼-곳을-나중에-고르는-둘러보기-릴리스" />
+<a id="작업-세션이-정한-때에-다시-보는-릴리스" />
+<a id="팀과-에이전트의-대화를-서버에-더하는-릴리스" />
+<a id="연-pr의-리뷰와-ci를-이어서-고치는-릴리스" />
+<a id="dependabot-알림을-읽는-릴리스" />
+<a id="회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스" />
 
-Nothing has to be done when you upgrade, and no chart value changes. Nothing changes in the console or in Slack. You can roll back to `v0.9.0`. What changes on a rollback is in [the same release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#팀과-에이전트의-대화를-서버에-더하는-릴리스).
+### Other changes after `v0.9.0` [#v090-다음-판의-그-밖의-변경]
 
-### Release that goes on with the reviews and CI of its PRs [#연-pr의-리뷰와-ci를-이어서-고치는-릴리스]
-
-When a review comes in or CI fails on a PR an agent opened, the session that has the PR goes on to fix it by itself. There is nothing you must do when you upgrade. For the cost, how to turn it off, the added table and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#연-pr의-리뷰와-ci를-이어서-고치는-릴리스).
-
-### Release that reads Dependabot alerts [#dependabot-알림을-읽는-릴리스]
-
-From this release, the package security screen also shows the vulnerabilities Dependabot found. Nothing has to be done when you upgrade. How to use it, and what happens to automatic updates that are already on, is under [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#dependabot-알림을-읽는-릴리스).
-
-### Release that disables people your login provider deactivated [#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스]
-
-Each login provider can now have **Automatic deactivation**. It starts off, and nothing has to be done when you upgrade. To connect OneLogin, Okta or Microsoft Entra ID, what is under `/v1/scim/v2/` of the console address has to be reachable from the internet over HTTPS. The console's Ingress already sends `/v1` to the API, so no chart value changes. These calls do not come in through an address opened for Slack alone. For what changes after a rollback, see [the same release in the single-server guide](/run-server/self-hosting/upgrade-compose#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스).
+| If you | What to know and do |
+| --- | --- |
+| Have requests to hide waiting | **Before you upgrade**, an owner deals with all the **Requests to hide** under **Sessions > Hidden conversations**. The ones left are not hidden by themselves. [What changes, the API operations that are removed, and rolling back](/run-server/self-hosting/upgrade-compose#대화를-숨기고-삭제하는-사람이-바뀌는-릴리스) |
+| Have a program that calls the API directly | **Before you upgrade**, change it by [the table of removed addresses and fields](/run-server/self-hosting/upgrade-compose#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스). |
+| Have the console open | Upgrade `api` before `web`, and refresh the console tabs afterwards. Until you do, [some settings are not saved](/run-server/self-hosting/upgrade-compose#바꾼-설정만-저장하는-릴리스). |
+| Have agents with open PRs | Their sessions go on to fix reviews and CI failures by themselves, which costs money. [Turning it off and rolling back](/run-server/self-hosting/upgrade-compose#연-pr의-리뷰와-ci를-이어서-고치는-릴리스) |
+| Will make slides through Google Drive | [Turn on two more APIs](/integrations/google-drive#slides). If you narrow where the server can go, open `slidesmcp.googleapis.com`. [When you roll back](/run-server/self-hosting/upgrade-compose#google-슬라이드와-기본-저장-폴더를-더하는-릴리스) |
+| Will use Dependabot alerts | [Add the permission to the App](/run-server/self-hosting/upgrade-compose#dependabot-알림을-읽는-릴리스). |
+| Will turn on **Automatic deactivation** with OneLogin, Okta or Microsoft Entra ID | Open what is under `/v1/scim/v2/` of the console address to the internet over HTTPS. The console's Ingress already sends `/v1` to the API, so no chart value changes. These calls do not come in through an address opened for Slack alone. [When you roll back](/run-server/self-hosting/upgrade-compose#회사-로그인-서비스에서-비활성화된-사람을-werft에서도-비활성화하는-릴리스) |
+| Roll back to `v0.9.0` | First [stop look-around routines with no place to look at, or choose their channels](/run-server/self-hosting/upgrade-compose#볼-곳을-나중에-고르는-둘러보기-릴리스). While you are rolled back, [look-agains set by work sessions](/run-server/self-hosting/upgrade-compose#작업-세션이-정한-때에-다시-보는-릴리스) do not run and [team conversations made with the new API](/run-server/self-hosting/upgrade-compose#팀과-에이전트의-대화를-서버에-더하는-릴리스) are not shown. The other added columns [stay](/run-server/self-hosting/upgrade-compose#세션의-상태를-낱말-하나로-보이는-릴리스). |
 
 ### When you roll back to `v0.8.0` [#v080로-되돌릴-때]
 
@@ -664,7 +645,7 @@ for d in api egress-proxy reconciler scheduler; do
 done
 ```
 
-2. Verify `/readyz` and `/docs`:
+2. Verify `/readyz` and `/docs`. A `port-forward` you started earlier stops when the `api` Pod is replaced, so start it again.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &

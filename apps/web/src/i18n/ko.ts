@@ -27,6 +27,7 @@ import { agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackKo } from "./agent-slack.ts";
 import { agentSpokeFirstKo } from "./agent-spoke-first.ts";
 import { agentUsageKo } from "./agent-usage.ts";
+import { allowRulesKo } from "./allow-rules.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { assistantKo } from "./assistant.ts";
 import { auditExportKo } from "./audit-export.ts";
@@ -74,6 +75,7 @@ import { sessionCarryKo } from "./session-carry.ts";
 import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
+import { settingRowsKo } from "./setting-rows.ts";
 import { settingsKo } from "./settings.ts";
 import { settingsTransferKo } from "./settings-transfer.ts";
 import { sharedChannelsKo } from "./shared-channels.ts";
@@ -86,7 +88,6 @@ import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
-import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
 import { watchedWaitsKo } from "./watched-waits.ts";
@@ -116,7 +117,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 운영자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}의 'Slack 알림을 받는 주소'를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}의 '{setting.slack_events_address.name}'를 적으세요.",
   "slack.error.creating":
     "앱을 만드는 중입니다. 잠시 뒤 새로고침하면 결과가 보입니다.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -157,9 +158,9 @@ export const slackKo = {
   "slack.channelsLocked.title":
     "Request URL 확인 전에는 채널을 고를 수 없습니다",
   "slack.channelsLocked.bodyRecheck":
-    "Slack이 이 앱의 Request URL을 확인하기 전에는 초대·멘션·DM·채널 이벤트가 오지 않습니다. '다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요. 확인되면 이 안내는 저절로 사라집니다.",
+    "먼저 Slack에서 이 앱을 열어 보세요. Slack이 이벤트를 하나라도 보내면 바로 확인되고, 이 안내는 저절로 사라집니다. '다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 그래도 그대로면 이 앱의 Slack 설정을 열 수 있는 사람이 Event Subscriptions에서 Verify(또는 Retry)를 눌러야 합니다.",
   "slack.channelsLocked.body":
-    "Slack이 이 앱의 Request URL을 확인하기 전에는 초대·멘션·DM·채널 이벤트가 오지 않습니다. 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요. 확인되면 이 안내는 저절로 사라집니다.",
+    "먼저 Slack에서 이 앱을 열어 보세요. Slack이 이벤트를 하나라도 보내면 바로 확인되고, 이 안내는 저절로 사라집니다. 그래도 그대로면 이 앱의 Slack 설정을 열 수 있는 사람이 Event Subscriptions에서 Verify(또는 Retry)를 눌러야 합니다.",
   "slack.channelsLocked.open": "Event Subscriptions 열기",
   "slack.eventsUrl.title": "이벤트 Request URL",
   "slack.eventsUrl.hint":
@@ -174,7 +175,7 @@ export const slackKo = {
   "slack.eventsUrl.reinstall":
     "manifest를 Slack에 다시 보냈습니다. 앱에 새 권한이 더해져, 앱을 다시 설치해야 적용됩니다.",
   "slack.eventsUrl.sent":
-    "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
+    "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 Slack에서 이 앱을 열어 보세요.",
   "slack.manifestSync.needed": "갱신 필요",
   "slack.manifestSync.config_token_inactive":
     "App Configuration Token이 활성 상태가 아니어서 Werft가 이 앱의 Slack 설정을 확인하거나 갱신하지 못했습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 토큰을 다시 넣은 뒤 다시 확인을 누르세요.",
@@ -190,6 +191,15 @@ export const slackKo = {
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user} 님을 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
+  "slack.teamChanged.title": "다른 Slack 워크스페이스에서 만든 앱입니다",
+  "slack.teamChanged.installed":
+    "이 앱은 지금 그대로 일합니다. 다만 앱은 Slack 워크스페이스 {from}에서 만들었고 지금 App Configuration Token은 {to}의 것이라, 앱을 다시 설치하거나 앱 설정을 바꿀 수 없습니다. 바꿔야 하면 워크스페이스 오너가 {from}의 토큰을 다시 등록하세요. {to} 워크스페이스로 옮기려면 앱을 삭제하고 다시 만드세요. 삭제하면 새 앱을 설치할 때까지 에이전트가 Slack에서 답하지 못합니다.",
+  "slack.teamChanged.notInstalled":
+    "앱은 Slack 워크스페이스 {from}에서 만들었는데 지금 App Configuration Token은 {to}의 것이라 설치할 수 없습니다. 워크스페이스 오너가 {from}의 토큰을 다시 등록하면 이 앱을 설치할 수 있습니다. {to}에 설치하려면 앱을 삭제하고 다시 만드세요.",
+  "slack.teamChanged.delete":
+    "지금 App Configuration Token으로는 Slack 워크스페이스 {from}에 있는 이 앱을 삭제하지 못할 수 있습니다. 그러면 앱이 그 워크스페이스에 남으니 Slack 앱 관리 화면(api.slack.com/apps)에서 직접 삭제하세요.",
+  "slack.error.teamChanged":
+    "앱은 Slack 워크스페이스 {from}에서 만들었는데 지금 App Configuration Token은 {to}의 것이라 설치를 시작하지 않았습니다. 이미 설치한 앱은 그대로 일합니다. 워크스페이스 오너가 {from}의 토큰을 다시 등록한 뒤 설치하거나, {to}에 설치하려면 앱을 삭제하고 다시 만드세요.",
   "slack.settingsUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.settingsUnavailable.body":
     "지금 설정({settings})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. {menu.instructions}에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
@@ -276,7 +286,6 @@ export const slackKo = {
   "slack.report.per_step": "단계마다 새 글",
   "slack.report.default": "기본",
   "slack.report.defaultNow": "지금: {mode}",
-  "slack.reportOf": "{channel} 보고 방식",
   "slack.reportSaved":
     "보고 방식을 저장했습니다. 따로 고르지 않은 진행 중인 작업에도 바로 쓰입니다.",
   "slack.reportFailed": "{channel}의 보고 방식을 저장하지 못했습니다. {reason}",
@@ -294,7 +303,6 @@ export const slackKo = {
   "slack.agentAccount.guestUnknown":
     "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "slack.agentAccount.pausedShort": "멈춤",
-  "slack.agentAccount.pausedOf": "멈춤: {channel}에서 멈춘 까닭 보기",
   "slack.agentAccount.paused": "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
   "slack.agentAccount.pausedAt":
     "{at}부터 멈춤. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다",
@@ -387,12 +395,13 @@ export const slackKo = {
   "slack.channelId": "채널 ID: {id}",
   "slack.privateChannel": "비공개 채널",
   "slack.archivedChannel": "#{name} (보관됨)",
+  "slack.archivedPrivateChannel": "비공개 채널 (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
   "slack.public": "공개",
   "slack.private": "비공개",
-  "slack.off": "꺼짐",
-  "slack.on": "켜짐",
+  "slack.off": "끔",
+  "slack.on": "켬",
   "slack.inUseOf": "{channel}에서 사용",
   "slack.bots": "허용한 봇",
   "slack.botsHint": "선택한 봇이 이 에이전트를 직접 @멘션하면 답합니다.",
@@ -417,7 +426,6 @@ export const slackKo = {
   "slack.botIdInvalid": "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
   "slack.search": "채널 찾기",
   "slack.privateInvite": "/invite 필요",
-  "slack.joinTroubleOf": "{state}: {channel}의 까닭 보기",
   "slack.joinFailed": "참여 실패",
   "slack.joinFailedWhy":
     "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.",
@@ -536,6 +544,7 @@ export const ko = {
   ...loginDirectoryKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...settingRowsKo,
   ...budgetZeroKo,
   ...slackApprovalsKo,
   ...auditExportKo,
@@ -546,9 +555,9 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
-  ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
+  ...allowRulesKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceGeneralKo,

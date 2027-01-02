@@ -44,6 +44,7 @@ import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { agentWorkBudget } from "../limits/index.ts";
 import { LIST_CHANGED, listChangeOf } from "../list-change.ts";
+import type { UpdateUnderWay } from "../package-security/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
@@ -849,10 +850,9 @@ export function createRoutineService(deps: {
   // An ended routine runs no more, whoever saves it; a paused one waits for a
   // person before it waits for a budget.
   const heldReasonIn = async (workspaceId: string, agentId: string) => {
-    const budget = await deps.budgets.get(workspaceId, agentId);
-    const short =
-      agentWorkBudget(budget) === "short" ||
-      (budget?.usage.shortOfPercent ?? null) !== null;
+    const budget = agentWorkBudget(
+      await deps.budgets.get(workspaceId, agentId),
+    );
     return async (
       routine: RoutineRecord,
       from: Pick<RoutineStore, "holdOf"> = store,
@@ -860,8 +860,8 @@ export function createRoutineService(deps: {
       if (routine.state === "ended") return null;
       const hold = await from.holdOf(routine.id);
       if (hold !== null || routine.state !== "on") return hold;
-      if (budget?.limit.costUsd === 0) return "budget_zero";
-      return short ? "budget_refused" : null;
+      if (budget === "none") return "budget_zero";
+      return budget === "stopped" ? "budget_refused" : null;
     };
   };
 
@@ -929,11 +929,13 @@ export function createRoutineService(deps: {
    */
   const runWay = async (
     routine: RoutineRecord,
-  ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
+  ): Promise<
+    Parameters<RoutineStore["runNowAudited"]>[2] & { underWay?: UpdateUnderWay }
+  > => {
     const { block } = await deps.runs.placeOf(routine);
     if (block !== null) return { block };
     const updates = await packagesToUpdate(deps.runs.packageUpdates, routine);
-    if (updates.block !== null) return { block: updates.block };
+    if (updates.block !== null) return updates;
     const { threadTs } = routine;
     if (
       threadTs !== null &&
@@ -1136,6 +1138,14 @@ export function createRoutineService(deps: {
       const view = await viewFor(caller, routine.agentId, [routine], page.runs);
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
+      // A pull request no session made is as open as the routine's channel.
+      const toldOfUpdates =
+        view.told(routine.channelId) ||
+        (personOf(caller) !== null &&
+          (await wouldAllow(authorization, caller, "workspace.manage", {
+            kind: "workspace",
+            id: caller.ownerId,
+          })));
       return {
         routine: {
           ...view(routine),
@@ -1164,6 +1174,13 @@ export function createRoutineService(deps: {
           paused_for_input: run.pausedForInput,
           refused_unanswered: run.unansweredCalls,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
+          update_under_way: run.underWay && {
+            by: run.underWay.by,
+            pull_request:
+              run.underWay.ofSession || toldOfUpdates
+                ? run.underWay.pullRequest
+                : null,
+          },
           proposals: lookAround ? run.proposals : null,
           ...(view.guest ? {} : { channels: runChannels(run, view.told) }),
           ...(run.placeReads === null
@@ -1246,7 +1263,10 @@ export function createRoutineService(deps: {
      * while they are of the agent's teams and see it. Each new one is judged
      * and the agent gets into it first; one that is not taken is told of and
      * left out, the others saved. One already watched stays whatever became of
-     * it: a run skips it and says why.
+     * it: a run skips it and says why. Of a channel the caller is not told of,
+     * the answer is the same whether it is watched or not: one to watch is
+     * judged anew, one to take away changes nothing, and no list with it in is
+     * the saved one.
      */
     async setChannels(
       caller: Caller,
@@ -1281,8 +1301,14 @@ export function createRoutineService(deps: {
           "Only a look-around routine watches places",
         );
       }
+      const told = await deps.channelNames(caller, routine.agentId, [
+        ...new Set([...added, ...(removed ?? []), ...(whole ?? [])]),
+      ]);
+      if (whole?.some((id) => !told.has(id))) throw LIST_CHANGED();
       const watched = new Set(
-        watchedChannels(routine.sources).map((source) => source.channelId),
+        watchedChannels(routine.sources)
+          .map((source) => source.channelId)
+          .filter((id) => told.has(id)),
       );
       const refused: SetRoutineChannelsResponse["refused"] = [];
       // A whole list is saved only when it is the saved one: it adds nothing.
@@ -1301,7 +1327,7 @@ export function createRoutineService(deps: {
         listChangeOf(
           whole,
           added.filter((id) => !refused.some((one) => one.channel_id === id)),
-          removed,
+          removed?.filter((id) => told.has(id)),
         ),
         audit(caller, right),
       );
@@ -1377,10 +1403,11 @@ export function createRoutineService(deps: {
         routineId,
       );
       const receipt = audit(caller, right);
+      const way = await runWay(routine);
       const opened = await store.runNowAudited(
         caller.ownerId,
         routine.id,
-        await runWay(routine),
+        way,
         { ...receipt, teamChangedAt },
       );
       if (opened === null) throw NOT_FOUND();
@@ -1390,7 +1417,11 @@ export function createRoutineService(deps: {
           "AGENT_NOT_RUNNABLE",
           "No run of the routine opens now",
           undefined,
-          { reason_code: apiName(opened.block) },
+          {
+            reason_code: apiName(opened.block),
+            ...(opened.block === "unchanged" &&
+              way.underWay && { update_under_way: way.underWay.by }),
+          },
         );
       }
       return { run_id: opened.runId, receipt_id: receipt.receiptId };

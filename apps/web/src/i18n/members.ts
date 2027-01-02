@@ -19,6 +19,10 @@ export const membersKo = {
     "프라이머리 오너는 오너가 하는 일에 더해 감사 보기, 기록 설정, 로그인 방법을 맡습니다. 한 명입니다.",
   "members.state.active": "활성",
   "members.state.suspended": "비활성",
+  "members.departure.by": "{name} 님이 비활성화함",
+  "members.departure.slack": "Slack에서 비활성화됨",
+  "members.departure.replaced": "이 이메일은 새 계정이 씁니다",
+  "members.departure.signInReplaced": "이 회사 계정은 새 계정이 씁니다",
   "members.menuFor": "{name} 관리",
   "members.roleChanged":
     "{name}의 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
@@ -71,6 +75,8 @@ export const membersKo = {
   "members.enableTeams": "돌아오는 팀: {teams}",
   "members.enableNoTeams": "돌아오는 팀: 없음",
   "members.enableSessions": '얼린 "나만 보기" 세션이 풀립니다.',
+  "members.enableSlackOff":
+    "이 사람의 Slack 계정은 아직 비활성화되어 있습니다. 다시 활성화하면 콘솔은 쓸 수 있지만 Slack에서는 쓸 수 없습니다.",
   "members.enableGone":
     "개인 API 키, 개인 연결, 멈춘 턴, 보낸 초대는 돌아오지 않습니다.",
   "members.enableReconnect":
@@ -134,6 +140,7 @@ export const membersKo = {
   "members.enable": "다시 활성화",
   "members.enabled":
     "{name} 계정을 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다.",
+  "members.enabledNoWayIn": "{name} 계정을 다시 활성화했습니다.",
   "members.invite.title": "초대",
   "members.invite.email": "이메일",
   "members.invite.role": "역할",
@@ -141,8 +148,6 @@ export const membersKo = {
   "members.invite.submitting": "만드는 중…",
   "members.invite.alreadyMember":
     "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
-  "members.invite.disabledHint":
-    "{name} 님이 쓰던 이메일입니다. 같은 사람이면 목록에서 다시 활성화하고, 다른 사람이면 다른 주소로 초대하세요.",
   "members.invite.link": "초대 링크",
   "members.invite.linkOnce":
     "이 링크는 지금 한 번만 보입니다. {expires}까지 쓸 수 있습니다.",
@@ -232,6 +237,10 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "The primary owner does what owners do, and also handles audit views, record settings and sign-in methods. There is one.",
   "members.state.active": "Active",
   "members.state.suspended": "Disabled",
+  "members.departure.by": "Disabled by {name}",
+  "members.departure.slack": "Deactivated in Slack",
+  "members.departure.replaced": "A new account uses this email",
+  "members.departure.signInReplaced": "A new account uses this company account",
   "members.menuFor": "Manage {name}",
   "members.roleChanged": "{name} is now {role}.",
   "members.promote": "Make owner",
@@ -282,6 +291,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.enableTeams": "Teams they come back to: {teams}",
   "members.enableNoTeams": "Teams they come back to: none",
   "members.enableSessions": 'Their frozen "Only me" sessions are released.',
+  "members.enableSlackOff":
+    "This person's Slack account is still deactivated. Once re-enabled, they can use the console but not Slack.",
   "members.enableGone":
     "Personal API keys, personal connections, stopped turns and invites they sent do not come back.",
   "members.enableReconnect":
@@ -345,6 +356,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.assignAdmins": "Choose their managers",
   "members.enable": "Re-enable",
   "members.enabled": "{name} is re-enabled and can log in again.",
+  "members.enabledNoWayIn": "{name} is re-enabled.",
   "members.invite.title": "Invite",
   "members.invite.email": "Email",
   "members.invite.role": "Role",
@@ -352,8 +364,6 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invite.submitting": "Creating…",
   "members.invite.alreadyMember":
     "This address already belongs to a member of this workspace. No invite is needed.",
-  "members.invite.disabledHint":
-    "{name} used this email. If it is the same person, re-enable them in the list. If it is someone else, invite them with another address.",
   "members.invite.link": "Invite link",
   "members.invite.linkOnce":
     "This link is shown only now and works until {expires}.",
@@ -444,6 +454,11 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
     "プライマリーオーナーは、オーナーの仕事に加えて監査閲覧、記録設定、ログイン方法を担当します。1 人です。",
   "members.state.active": "有効",
   "members.state.suspended": "無効",
+  "members.departure.by": "{name} さんが無効化",
+  "members.departure.slack": "Slack で無効",
+  "members.departure.replaced": "このメールアドレスは新しいアカウントが使用中",
+  "members.departure.signInReplaced":
+    "この会社アカウントは新しいアカウントが使用中",
   "members.menuFor": "{name}の管理",
   "members.roleChanged": "{name}のロールを{role}に変更しました。",
   "members.promote": "オーナーにする",
@@ -497,6 +512,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.enableNoTeams": "元に戻るチーム: なし",
   "members.enableSessions":
     "凍結された「自分だけ」のセッションは解除されます。",
+  "members.enableSlackOff":
+    "この人の Slack アカウントはまだ無効です。再有効化すると、コンソールは使えますが Slack では使えません。",
   "members.enableGone":
     "個人 API キー、個人の接続、停止したターン、送った招待は元に戻りません。",
   "members.enableReconnect":
@@ -560,6 +577,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.enable": "再有効化",
   "members.enabled":
     "{name}のアカウントを再有効化しました。再びログインできます。",
+  "members.enabledNoWayIn": "{name}のアカウントを再有効化しました。",
   "members.invite.title": "招待",
   "members.invite.email": "メールアドレス",
   "members.invite.role": "ロール",
@@ -567,8 +585,6 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invite.submitting": "作成中…",
   "members.invite.alreadyMember":
     "このアドレスはすでにこのワークスペースのメンバーです。招待は不要です。",
-  "members.invite.disabledHint":
-    "{name} さんが使っていたメールアドレスです。同じ人の場合は一覧で再有効化し、別の人の場合は別のアドレスで招待してください。",
   "members.invite.link": "招待リンク",
   "members.invite.linkOnce":
     "このリンクは今回のみ表示されます。{expires}まで使えます。",

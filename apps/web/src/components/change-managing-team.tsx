@@ -198,7 +198,6 @@ function ChangeForm({
         }),
       ),
     enabled: teamId !== "",
-    retry: false,
     // What it lists moves with every session and setting.
     staleTime: 0,
     gcTime: 0,

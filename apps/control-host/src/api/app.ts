@@ -78,6 +78,7 @@ import {
 import { keyMayCall } from "./key-routes.ts";
 import type { ApiKeyStore } from "./keys.ts";
 import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
+import type { HandWrittenRouteId } from "./old-routes.ts";
 import {
   type ApiOperationId,
   apiRouteConfig,
@@ -200,18 +201,18 @@ function registerOpenApiRoute(
 
 export function apiRoute(
   router: ApiRouter,
-  operationId: ApiOperationId,
+  operationId: HandWrittenRouteId,
   handler: Handler<ApiEnvironment>,
 ): void;
 export function apiRoute(
   router: ApiRouter,
-  operationId: ApiOperationId,
+  operationId: HandWrittenRouteId,
   middleware: MiddlewareHandler<ApiEnvironment>,
   handler: Handler<ApiEnvironment>,
 ): void;
 export function apiRoute(
   router: ApiRouter,
-  operationId: ApiOperationId,
+  operationId: HandWrittenRouteId,
   middlewareOrHandler:
     | MiddlewareHandler<ApiEnvironment>
     | Handler<ApiEnvironment>,

@@ -494,9 +494,7 @@ switch (cmd) {
     report(
       await call(
         "PUT",
-        connection
-          ? `/v1/workspaces/${workspace}/github-apps/${connection}`
-          : `/v1/workspaces/${workspace}/github-app`,
+        `/v1/workspaces/${workspace}/github-apps/${connection ?? "author"}`,
         { app_id: Number(appId), private_key: readFileSync(keyFile, "utf8") },
         { cookie: cookieOf(who) },
       ),

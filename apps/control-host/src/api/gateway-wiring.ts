@@ -5,11 +5,13 @@ import {
   createPostgresImagePackages,
   createPostgresMcpImpactStore,
   createPostgresMcpTokenRevocationStore,
+  createPostgresOutsiderReads,
   createPostgresWorkerStartups,
   createPostgresWorkspaceMcpStore,
   type Database,
   recordInstallationHostsHeld,
   sealWorkspaceStamp,
+  sessionAutoModeAllowRules,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -20,6 +22,7 @@ import type {
   SecretBox,
   SessionToolsGate,
 } from "@werft-ai/platform";
+import { requestJudges } from "@werft-ai/platform";
 import { skillSecretScanner } from "../wiring/secret-scan.ts";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
 import { attemptToolsRefusal } from "../wiring/slack-api.ts";
@@ -47,7 +50,7 @@ export function egressTrustSource(
 
 /**
  * The stores behind what a worker reports (packages, startup, volume seal) and
- * asks for (the values of an attached repository, GitHub's credential), and
+ * asks for (auto mode's allow rules, the values of an attached repository), and
  * behind a held model call.
  */
 export function workerStores(
@@ -56,6 +59,7 @@ export function workerStores(
   tools: SessionToolsGate,
 ): Pick<
   GatewayDeps,
+  | "allowRules"
   | "attachedEnvironment"
   | "connectedToolsRefusal"
   | "onInstallationHostsHeld"
@@ -64,6 +68,7 @@ export function workerStores(
   | "workspaceStamps"
 > {
   return {
+    allowRules: (fence) => sessionAutoModeAllowRules(db, fence),
     attachedEnvironment: (fence) => attachedRepositoryEnvironment(db, fence),
     connectedToolsRefusal: attemptToolsRefusal(db, tools),
     onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
@@ -72,6 +77,20 @@ export function workerStores(
     workspaceStamps: (fence, seal) => sealWorkspaceStamp(db, fence, seal),
   };
 }
+
+type JudgeDeps = Parameters<typeof requestJudges>;
+
+/** What is judged of a worker's request before a person is asked. */
+export const workerRequestJudges = (
+  switches: JudgeDeps[0],
+  { db, ...approvers }: Omit<JudgeDeps[1], "outsiders"> & { db: Database },
+  ...rest: [JudgeDeps[2], JudgeDeps[3]]
+) =>
+  requestJudges(
+    switches,
+    { ...approvers, outsiders: createPostgresOutsiderReads(db) },
+    ...rest,
+  );
 
 /** What a conversation turn is handed with as it is leased. */
 export function turnHandOut(

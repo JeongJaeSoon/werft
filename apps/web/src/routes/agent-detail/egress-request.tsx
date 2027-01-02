@@ -82,7 +82,6 @@ export function useAgentRequests(
       } while (cursor !== null);
       return latest;
     },
-    retry: false,
   }).data;
 }
 

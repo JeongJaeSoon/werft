@@ -37,6 +37,8 @@ export type ConversationTurnHold =
       readonly workspaceId: string;
       readonly agentId: string;
       readonly conversationId: ConversationId;
+      /** The traceparent of the Slack event that asked for it; null for none. */
+      readonly traceContext: string | null;
     };
 
 /**
@@ -62,6 +64,7 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
         workspace_id: string;
         agent_id: string;
         conversation_id: ConversationId;
+        trace_context: string | null;
       }>(
         await db.execute(sql`
           SELECT q.turn_id::text AS turn_id,
@@ -82,7 +85,8 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
             END::float8 AS lost_for_ms,
             t.workspace_id::text AS workspace_id,
             t.agent_id::text AS agent_id,
-            t.conversation_id::text AS conversation_id
+            t.conversation_id::text AS conversation_id,
+            t.trace_context
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
           WHERE q.turn_id = ${lease.turnId}::uuid`),
@@ -97,6 +101,7 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
         workspaceId: row.workspace_id,
         agentId: row.agent_id,
         conversationId: row.conversation_id,
+        traceContext: row.trace_context,
       };
     },
   };

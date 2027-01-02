@@ -1,4 +1,35 @@
 {
+  "budget-missed-once": [
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "🚫 <@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴을 하지 못했어요. 한 번만 하는 루틴이니 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 다시 부탁해 주세요.",
+                "type": "mrkdwn",
+                "verbatim": true
+              }
+            ],
+            "type": "context"
+          }
+        ],
+        "channelId": "C0OPS",
+        "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
+        "text": "<@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴을 하지 못했어요. 한 번만 하는 루틴이니 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 다시 부탁해 주세요.",
+        "threadTs": "",
+        "username": "Werft · Notes Agent"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ]
+  ],
   "grey-lines-thread": [
     [
       [
@@ -143,68 +174,6 @@
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
           "text": "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ 예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ 예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }

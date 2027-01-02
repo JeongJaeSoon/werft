@@ -430,7 +430,7 @@ node "$B" "$RUN" eval '({search:location.search,tabs:[...document.querySelectorA
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: “전체”·답변 대기·진행 중·쉬는 중·멈춤·실패 상태 SegmentedControl(정확한 번역은 `packages/react/src/messages/sessions.ts`). 표 열 세션·상태·모델·저장소·최근. 없는 검색은 “조건에 맞는 세션이 없습니다”, 필터 지우기 뒤 검색칸에 focus. 이 SID 행의 모델은 `claude-sonnet-5`, 저장소는 `agent/sample-app · main`, footer는 “1개 표시 · 검색은 지금 불러온 세션 안에서만 찾습니다.”다. 검색은 현재 불러온 페이지 안에서만 적용된다. API q와 아직 연결되지 않았고 상태 개수도 UI에 없다. “새 세션”은 사용할 수 없는 이유를 보이며 웹에서 모델을 골라 세션을 만들 수 없다.
+기대: “전체”·답변 대기·진행 중·쉬는 중·멈춤·실패 상태 SegmentedControl(정확한 번역은 `packages/react/src/messages/`의 `session-*.ts`). 표 열 세션·상태·모델·저장소·최근. 없는 검색은 “조건에 맞는 세션이 없습니다”, 필터 지우기 뒤 검색칸에 focus. 이 SID 행의 모델은 `claude-sonnet-5`, 저장소는 `agent/sample-app · main`, footer는 “1개 표시 · 검색은 지금 불러온 세션 안에서만 찾습니다.”다. 검색은 현재 불러온 페이지 안에서만 적용된다. API q와 아직 연결되지 않았고 상태 개수도 UI에 없다. “새 세션”은 사용할 수 없는 이유를 보이며 웹에서 모델을 골라 세션을 만들 수 없다.
 
 상세 탭 진행·결과물·정보. 모델은 runtime.model, 정보에는 “에이전트 정보 없음”·“시작한 사람·경로 정보 없음”이 보이고 브랜치는 “아직 볼 수 없습니다”다. API에 필드가 생겼다고 UI가 모두 표시한다고 판정하지 않는다. 제어·ID 복사는 28×28 버튼. 결과물을 만들지 않은 SID는 빈 상태이며 결과물 다운로드 검증에는 Write 대본이 필요하다.
 
@@ -469,7 +469,7 @@ node "$B" "$RUN" open /operations/limits
 node "$B" "$RUN" shot budgets-member-sent-to-cost
 ```
 
-기대: 제목 “사용량”, 탭은 비용·지금 도는 것·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용이 큰 세션”, “누가 시작했나”를 보인다. 나눠 보기 표는 한 줄에 하나이고, 비용 값에 초점을 두거나 누르면 세션과 대화로 나눈 값이 뜬다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “살펴볼 것”과 자리 시간 표 둘이, “내 사용량”에는 “세션 하나의 최대치”가 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 지금 도는 것 탭은 owner에게 “실행 자리” 그래프, “줄”, “지금 자리를 쓰는 세션”, “보관 용량”, “에이전트별 지금”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
+기대: 제목 “사용량”, 탭은 비용·실행 현황·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용 상위 세션”, “시작한 쪽”을 보인다. 나눠 보기 표는 한 줄에 하나이고, 비용 값에 초점을 두거나 누르면 세션과 대화로 나눈 값이 뜬다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “확인할 항목”과 자리 사용 시간 표 둘이, “내 사용량”에는 “세션당 최대 사용량”이 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 실행 현황 탭은 owner에게 “실행 자리” 그래프, “대기열”, “자리 사용 중인 세션”, “저장 용량”, “에이전트별 현황”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
 
 ## P-WEB-SETTINGS — 연동·key·언어·워크스페이스
 
@@ -508,18 +508,14 @@ node "$B" "$RUN" shot workspace
 ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":29}'
 ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":30}'
 ap_web POST "/v1/workspaces/$WS/audit-retention" '{"audit_retention_days":90}'
-ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":true}'
 node "$B" "$RUN" open /audit-log
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" open /settings/workspace/integrations/slack
 node "$B" "$RUN" eval '[...document.querySelectorAll("[role=switch]")].map(x=>({label:x.getAttribute("aria-label"),checked:x.getAttribute("aria-checked")}))'
 ap_web GET /v1/auth/me
-ap_as member
-ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":false}'
-ap_as owner
 ```
 
-기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest를 켜는 요청은 owner 422 `UNSUPPORTED_CAPABILITY`, me.settings 값은 false, member 403 `details.reason_code:"role"`. Slack 화면에 switch는 없다. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
+기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. me.settings의 `slack_guest_enabled`는 false. Slack 화면에 switch는 없다. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
 
 ## P-API-SESSION-CONTROL — 후속 메시지·pause·resume·close
 
@@ -756,9 +752,9 @@ ap_compose exec -T postgres psql -U postgres -d sessions -c "$Q"
 
 기대: 첫 이벤트 뒤 install `revoked`, identity `revoked`·revision 2·`revoked_at` 채움, 재전송은 변화 없음. 콘솔 Slack 화면 상단은 "재설치 필요". 재설치하면 새 active 행이 하나 더 생기고 상단이 "연결됨". 늦은 이벤트는 `processed`로 받되 새 행은 active 그대로. 이벤트 없는 제거는 channels가 409 `SLACK_NOT_INSTALLED`이고 같은 호출로 identity가 `revoked`가 된다. `invalid_auth`는 이 경로를 타지 않는다(상태 불변).
 
-Slack 연결 콜백 화면·연결 해제는 [access-control.md](access-control.md) c의 4와 [web-settings.md](web-settings.md) 4를 이어서 실행한다. 에이전트 신원 수동 연결/회수·Slack 채널 binding·처리 시점 권한 판정은 c·g의 진단 블록이다. 함수 직접 호출 결과와 HTTP inbound 증거를 구분한다.
+Slack 연결 콜백 화면·연결 해제는 [access-control.md](access-control.md) c의 4와 [web-settings.md](web-settings.md) 4를 이어서 실행한다. 에이전트 신원 회수·Slack 채널 binding·처리 시점 권한 판정은 c·g의 진단 블록이다. 함수 직접 호출 결과와 HTTP inbound 증거를 구분한다.
 
-## P-SLACK-MENTION-ONLY — 채널 사용과 에이전트 멘션 설정
+## P-SLACK-MENTION-ONLY — 채널 사용과 멘션
 
 전제: P-SLACK-SETUP, 그리고 owner가 [access-control.md](access-control.md) c의 4로 Slack 계정(`U0MOCK`)을 연결한 상태. mock의 채널 목록은 비어 있어 이름을 모르는 채널은 화면에 "채널 ID: …"로 보인다. 이름이 보여야 하면 api 컨테이너에서 `http://mock-slack:4020/fake/channels`에 `{app_id, channels:[{name}]}`를 POST하고, 돌아온 id로 binding을 만든다(목록이 고른 채널처럼).
 
@@ -768,19 +764,16 @@ ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$SUP\",\"mode\":\"on\",\"home\":true}"
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$ALR\",\"mode\":\"off\"}"
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$ALR\",\"mode\":\"mention\"}"   # 400
-ap_web GET "/v1/agents/$AID/slack/app/settings"                                            # mention_only:true
 node "$U" "$RUN" slack-event "$AID" plain "$SUP" 1
 node "$U" "$RUN" slack-event "$AID" mention "$SUP" 2
 node "$U" "$RUN" slack-event "$AID" mention "$ALR" 3
-ap_web PUT "/v1/agents/$AID/slack/app/settings" '{"mention_only":false}'
-node "$U" "$RUN" slack-event "$AID" plain "$SUP" 4
-node "$U" "$RUN" slack-event "$AID" plain "$ALR" 5
+node "$U" "$RUN" slack-event "$AID" plain "$ALR" 4
 ap_compose exec -T postgres psql -U postgres -d sessions -c "select surface_ref from session_links order by created_at"
 ```
 
-기대: binding PUT 200, 옛 값 `mention`은 400(`expected one of "off"|"on"`). 이벤트는 모두 200 `ok:true`이고 `slack_inbound_events`는 processed. session_links는 `<SUP>:1792800002.000001`(멘션)과 `<SUP>:1792800004.000001`(꺼진 뒤 멘션 없는 글) 둘뿐이다. 1(켜짐인데 멘션 없음), 3·5(사용 꺼진 채널)는 세션을 열지 않는다. `slack-event`의 `mention`·`plain`은 `[channel seq]`를 받아 seq마다 새 event id와 thread를 만든다. `plain`은 `channel_type: channel`이라 비공개 채널(G…)에 보내면 채널 종류 불일치로 거절된다. `D…` 채널에 보낸 `plain`은 `U0MOCK`이 bot에게 보낸 DM(`channel_type: im`)이다.
+기대: binding PUT 200, 옛 값 `mention`은 400(`expected one of "off"|"on"`). 이벤트는 모두 200 `ok:true`이고 `slack_inbound_events`는 processed. session_links는 `<SUP>:1792800002.000001`(멘션) 하나뿐이다. 1(멘션 없음), 3·4(사용 꺼진 채널)는 세션을 열지 않는다. `slack-event`의 `mention`·`plain`은 `[channel seq]`를 받아 seq마다 새 event id와 thread를 만든다. `plain`은 `channel_type: channel`이라 비공개 채널(G…)에 보내면 채널 종류 불일치로 거절된다. `D…` 채널에 보낸 `plain`은 `U0MOCK`이 bot에게 보낸 DM(`channel_type: im`)이다.
 
-스레드 답글은 `reply <channel> <seq> <parent seq>`로 보낸다(멘션 없는 `message`, `thread_ts`는 parent seq의 글). 위 2(멘션)의 스레드에 `reply "$SUP" 3 2`를 보내면 `mention_only`가 켜져 있어도 그 세션의 turn 2가 된다(대화 중인 스레드는 멘션 없이 잇는다). 세션이 없는 1의 스레드에 `reply "$SUP" 4 1`은 켜짐·꺼짐 모두 무시된다. turn 수는 `select l.thread_id, (select count(*) from turns t where t.session_id=l.session_id) from session_links l`로 읽는다.
+스레드 답글은 `reply <channel> <seq> <parent seq>`로 보낸다(멘션 없는 `message`, `thread_ts`는 parent seq의 글). 위 2(멘션)의 스레드에 `reply "$SUP" 3 2`를 보내면 그 세션의 turn 2가 된다(대화 중인 스레드는 멘션 없이 잇는다). 세션이 없는 1의 스레드에 `reply "$SUP" 4 1`은 무시된다. turn 수는 `select l.thread_id, (select count(*) from turns t where t.session_id=l.session_id) from session_links l`로 읽는다.
 
 ## P-SLACK-APPROVAL-CLICK — Slack 스레드 세션의 승인 카드를 눌러 처리
 
@@ -832,25 +825,6 @@ a0_link() { # <who> <slack user>: mock IdP의 mock_user로 다른 Slack 사람�
 ```
 
 `a0_link <who> <slack user>`는 P-API-MEMBERS로 초대·수락한 사람에게 mock IdP의 Slack 사람을 잇는다. callback은 201이다.
-
-## P-A0-DEFERRED — 호출자가 없는 경로
-
-route·운영자 명령·런타임 호출자가 없는 진입점은 `tests/a0-deferred-paths.test.ts`의 목록에 적고, 실제 postgres에서 돈 통합 시험 출력으로 실제 출력을 대신한다. mock DB 시험은 해당하지 않는다. 에이전트 lead 아래에서는 로컬 통합 시험이 막혀 있으므로 main CI의 integration job 로그를 쓴다. 그 run의 `headSha`가 확인할 커밋이고, integration job이 `success`로 실제로 돌았는지(건너뛴 job이 아닌지) 본다.
-
-```sh
-# Actor: anyone with gh. 호출자가 없다는 증거.
-bun test tests/a0-deferred-paths.test.ts
-gh run list --workflow ci.yml --branch main --commit <sha> --json databaseId,headSha,conclusion
-gh run view <run> --json jobs --jq '.jobs[]|select(.name|test("integration"))|{name,databaseId,conclusion}'
-gh run view --job <job> --log > "$EVIDENCE/ci-<job>.log"
-grep -E '\((pass|fail|skip)\)' "$EVIDENCE/ci-<job>.log" | grep -F '<test name>'
-```
-
-기대: `tests/a0-deferred-paths.test.ts` 2 pass(호출자 `[]`). 목록의 진입점을 다루는 시험 파일마다 fail 0·skip 0이다.
-
-`tests/a0-deferred-paths.test.ts`는 선언한 파일 밖의 제품 코드·`scripts/`에서 그 이름(식별자나 문자열)이 나오면 실패한다. 실패하면 그 경로에 호출자가 생긴 것이다. 그 epic에서 그 경로의 실제 출력을 verify stack으로 내고 시험의 목록에서 뺀다. 지금 목록은 비어 있다.
-
-실제 Slack(개발 워크스페이스)에서만 보이는 것은 mock으로 대신하지 않는다. `conversations.members`의 실제 응답, metadata가 붙은 mirror 왕복, tombstone 원본 필드는 bot token을 여는 단계가 필요하므로 오너가 직접 돌린다.
 
 ## P-CONVERSATION-RUNTIME — 대화 런타임의 턴 하나
 
@@ -1035,25 +1009,3 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 제목 없는 행은 `demo-data.ts`의 `DEMO_SESSIONS` 마지막 항목으로 의도적으로 seed된다. Demo Member가 공백 메시지로 만든 web 세션이며 저장소 없이 데모 에이전트 release로 돈다. `demo-accounts.ts`의 계정 생성용 인증 세션과 구분한다. 두 코드 리뷰 세션은 Demo Owner의 private 세션이므로 member 목록에서 빠진다. 실행·대기 상태는 이후 진행이나 사용자 조작으로 바뀔 수 있어 상태별 숫자는 고정하지 않는다.
 
 결과물 조회는 위의 `ap_as demo-owner` 상태에서 수행한다. 목록 200 객체의 `session_id`는 RS, `checkpoint_revision:0`, `items`는 `path:"out/release-notes.md"`·`bytes:146`·`sha256`(해시 문자열, 값은 고정하지 않음)·`omitted:null`인 항목 한 개다(`packages/contracts/src/api/output.ts`). 다운로드 200이며 본문에 `# 결제 모듈 릴리스 노트`, “카드 결제 실패 시 재시도 안내를 보여 준다.”, “영수증 메일에 주문 번호를 넣는다.”가 나온다. 브라우저 로그인은 `/`로 이동한다. `/`의 innerText에는 “답이 필요한 요청”과 대기 요청이, `/sessions`에는 상태 필터와 owner에게 보이는 위 세션 제목들이 나온다. source: `scripts/local.sh`, `apps/control-host/src/cli/demo-accounts.ts`, `demo-data.ts`. seed 재실행은 기존 행을 덮어쓰지 않는다. `LOCAL_DEMO_DATA=0`은 이 데이터 검증의 전제를 충족하지 않는다.
-
-## P-LIST-SCALE — 큰 목록 시드와 응답 시간
-
-전제: 별도 run. owner bootstrap, member 초대·수락, `P-API-AGENTS`의 에이전트 생성·release·활성화, 팀 하나(`POST /v1/teams`), owner 웹 key(`web-user.mjs … key owner personal sessions:read,sessions:write`)와 그 key로 만든 세션 하나까지 API로 만든다. 시드는 그 행들을 복제하므로 API가 지키는 제약이 그대로 맞는다. DB 쓰기로 상태를 만드는 유일한 절차이며, 화면·API 동작이 아니라 규모만 만든다.
-
-```sh
-# Actor: owner. 그 run의 postgres에서만 돈다. 두 번째 실행은 아무것도 더하지 않는다.
-ap_compose exec -T postgres psql -U postgres -d sessions -v ON_ERROR_STOP=1 \
-  -v sessions=50000 -v agents=2000 -v members=2000 -v teams=300 \
-  -v team_members=500 -v keys=1000 < scripts/verify/seed-scale.sql
-. scripts/verify/bench-lists.sh
-ap_as owner
-ap_bench 15 '/v1/sessions?limit=50'
-ap_bench 15 '/v1/sessions?limit=50&q=zzznomatch'
-ap_bench 15 /v1/sessions/counts
-ap_bench 15 '/v1/agents?limit=50&include=summary'
-ap_bench_pages '/v1/agents?include=summary'
-```
-
-기대: 시드 끝에 행 수 표(세션 50,001 등). `ap_bench`는 경로마다 200이 아닌 응답 수(`failed=`)·마지막 응답의 항목 수·200 응답만의 p50·p95를, `ap_bench_pages`는 limit=100으로 끝까지 읽은 페이지 수·항목 수·합계 시간을 한 줄씩 낸다. 200이 아닌 응답이 하나라도 있으면 둘 다 1로 끝난다(member로 `/v1/agents`는 403이라 `failed=3 of 3`). 시드는 sessions·agents·memberships·member_teams·api_keys만 키우고 events·pending_requests·session_shares는 늘리지 않으므로, 그 표에 기대는 서브쿼리 비용은 운영보다 작게 나온다.
-
-계획을 보려면 이 run의 postgres에서만 `LOAD 'auto_explain'` 뒤 `ALTER SYSTEM SET auto_explain.log_min_duration = 40`·`auto_explain.log_analyze = on`, `pg_reload_conf()`, `ap_compose restart api` 하고 `ap_compose logs postgres`를 읽는다. api를 재시작하면 ephemeral 포트가 바뀐다. `ap_compose`가 재시작 뒤 `$API`와 `state.json`·`VERIFY_API`를 새 포트로 고친다(`ap_urls`로 확인). source: `scripts/verify/seed-scale.sql`, `scripts/verify/bench-lists.sh`.

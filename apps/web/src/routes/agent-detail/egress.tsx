@@ -52,7 +52,6 @@ export function useAgentDestinations(agentId: string) {
           params: { path: { id: agentId } },
         }),
       ),
-    retry: false,
   });
 }
 

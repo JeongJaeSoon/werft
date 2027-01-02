@@ -8,6 +8,7 @@ import {
   WORKSPACE_SETTINGS,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { isMessageKey } from "../i18n/i18n.tsx";
 import {
   apiError,
   json,
@@ -18,7 +19,6 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { FILE_MAX_BYTES } from "./settings-transfer.tsx";
-import { NAMED_SETTINGS } from "./settings-transfer-values.ts";
 
 const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
   await appHarness();
@@ -169,6 +169,7 @@ const answered = (of: SettingsPlan, outcome: "dry_run" | "applied") =>
       ? {
           warning: "paid_model_zeroed",
           zeroed_models: { gateway: ["claude-sonnet-5-5"] },
+          unused_model_costs: { gateway: { opus: "claude-opus-5-5" } },
         }
       : {}),
   });
@@ -391,11 +392,14 @@ describe("[보안] importing a settings file", () => {
     const allowed = line(settings, "허용 주소");
     within(allowed).getByText("외부 사이트 접속을 넓힘");
     within(allowed).getByText(/^registry\.npmjs\.org:443/);
-    const search = line(settings, "웹 검색(WebSearch)");
+    const search = line(settings, "웹 검색 사용");
     within(search).getByText("외부 사이트 접속을 넓힘");
-    within(search).getByText("켜짐");
-    within(search).getByText("기본값: 꺼짐");
+    within(search).getByText("켬");
+    within(search).getByText("기본값: 끔");
     screen.getByText(/gateway 연결의 claude-sonnet-5-5 사용은 비용이 \$0/);
+    screen.getByText(
+      "gateway 연결에서 opus 이름으로 정한 비용은 쓰이지 않아 가져오지 않습니다. 비용은 claude-opus-5-5 이름으로 정합니다.",
+    );
   });
 
   test("what conflicts is named with its reason and left out of the number", async () => {
@@ -693,9 +697,9 @@ describe("after an import", () => {
     // A private key file ends the same in every installation.
     expect(within(todo).queryByText(/••••----/)).toBeNull();
     const ready = screen.getByRole("table", { name: "바로 사용 가능" });
-    within(ready).getByText("웹 검색(WebSearch)");
+    within(ready).getByText("웹 검색 사용");
     // What was here before the import is not here now.
-    within(ready).getByText("켜짐");
+    within(ready).getByText("켬");
     expect(within(ready).queryByText("gateway")).toBeNull();
     within(screen.getByRole("table", { name: "가져오지 않은 항목" })).getByText(
       "docs",
@@ -766,6 +770,9 @@ describe("after an import", () => {
               ],
               fields: [field(1, "FX_KEY"), field(4, "FX_ACCOUNT")],
               opens_hosts: true,
+              methods: ["GET"],
+              path_patterns: [],
+              follows_allowed: false,
               has_key: true,
               updated_at: "2026-12-25T00:00:00.000Z",
               updated_by: null,
@@ -889,7 +896,7 @@ describe("the page's own guards", () => {
     });
   }
 
-  test("every setting a file carries has a name here, and no other", () => {
+  test("every setting a file carries has a name here", () => {
     const moved = Object.values(contracts)
       .filter(
         (group): group is Record<string, SettingDefinition> =>
@@ -913,7 +920,8 @@ describe("the page's own guards", () => {
             .map(({ id }) => id),
         ),
       );
-    const named = new Set(NAMED_SETTINGS);
-    expect([...new Set(moved)].filter((id) => !named.has(id))).toEqual([]);
+    expect(
+      [...new Set(moved)].filter((id) => !isMessageKey(`setting.${id}.name`)),
+    ).toEqual([]);
   });
 });

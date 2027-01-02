@@ -7,6 +7,7 @@ import {
   movedCallsUnread,
 } from "@werft-ai/db";
 import { API_LISTENER } from "@werft-ai/db/pool";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   createLocalstackBucket,
@@ -45,11 +46,13 @@ integration("moving old model calls on PostgreSQL", () => {
       createLocalstackBucket({ objectLock: true, prefix: "session-archive" }),
     ]);
     pool = createApiPool(database.url, quiet);
-    db = drizzle(pool, { schema }) as unknown as Database;
+    db = drizzle(pool, { schema: tables }) as unknown as Database;
     await schema.markDeletionsReplayed(db, await schema.servedBy(db));
     const config = createPostgresInstallationConfigStore(db);
-    await config.importValue("session_archive_after_days", 30);
-    await config.importValue("session_archive_dry_run", false);
+    await config.importValue("session_archiving", {
+      mode: "move",
+      after_days: 30,
+    });
     const workspaceId = randomUUID();
     await db
       .insert(schema.workspaces)
@@ -196,7 +199,7 @@ integration("moving old model calls on PostgreSQL", () => {
       await client.query(`SET SESSION AUTHORIZATION ${role}`);
       expect(
         await movedCallsUnread(
-          drizzle(client, { schema }) as unknown as Database,
+          drizzle(client, { schema: tables }) as unknown as Database,
         ),
       ).toEndWith(": werft:reconciler");
     } finally {

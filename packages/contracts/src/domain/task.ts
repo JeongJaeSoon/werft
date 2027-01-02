@@ -72,15 +72,15 @@ export type TaskInterpretation = z.infer<typeof taskInterpretationSchema>;
 /**
  * The closing rules a task was opened under, fixed by the server then: a
  * later change to the defaults leaves an open task on its own. The model
- * never writes them. Its days are when its time rules set it aside, open;
- * only a task left to a recovery decision nobody made closes on them.
+ * never writes them. Only a task left to a recovery decision nobody made
+ * closes on its days.
  */
 export const taskClosingSchema = z.strictObject({
   /** Whether events close it: its pull request merged or closed. */
   eventRules: z.boolean(),
-  /** Days without activity after which it is set aside. */
+  /** Days without activity after which one left to a recovery decision closes. */
   idleDays: z.int().positive(),
-  /** Days without an answer, once it reached its limits, after which it is set aside. */
+  /** Kept as it was written: nothing goes by it any more. */
   quietAfterLimitDays: z.int().positive(),
 });
 export type TaskClosing = z.infer<typeof taskClosingSchema>;

@@ -7,6 +7,9 @@ import {
   conversationTurnIdSchema,
   LOOK_AROUND_CHANNEL_SKIP_VALUES,
   type LookAroundChannelSkip,
+  releaseTurnModel,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
@@ -19,7 +22,7 @@ import {
 import {
   type AgentBudgetStore,
   type AgentStore,
-  budgetTakesAgentWork,
+  budgetTakesWork,
   type ChannelReadGate,
   type ConversationCallStore,
   type ConversationTurnQueue,
@@ -34,11 +37,7 @@ import {
   storedRuntimeRuns,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
-import {
-  TURN_MAX_REQUEST_BYTES,
-  TURN_MAX_TOKENS,
-  TURN_TAKE_MS,
-} from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 
 const isSkip = (reason: string): reason is LookAroundChannelSkip =>
   (LOOK_AROUND_CHANNEL_SKIP_VALUES as readonly string[]).includes(reason);
@@ -98,12 +97,12 @@ export function createLookAroundChannelWakes(deps: {
       ?.active_settings;
     if (release == null) return "wait";
     const connection = connectionOf(deps.catalog, release.connection_id);
-    const model = release.runtime_config_snapshot.model;
+    const model = releaseTurnModel(release);
     if (
       connection === undefined ||
-      typeof model !== "string" ||
+      model === undefined ||
       !storedRuntimeRuns(release.runtime_config_snapshot, deps.runtimeKinds) ||
-      !budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))
+      !budgetTakesWork(await deps.budgets.get(workspaceId, agentId))
     ) {
       return "wait";
     }

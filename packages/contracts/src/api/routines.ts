@@ -1,6 +1,9 @@
 import { z } from "zod";
-import { channelNameWithheldSchema } from "../agents/surfaces.ts";
-import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
+import {
+  CHANNEL_ID_WITHHELD,
+  channelNameWithheldSchema,
+} from "../agents/surfaces.ts";
+import { toldChannelsReadSchema } from "../domain/channel-reads.ts";
 import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
@@ -60,9 +63,6 @@ export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
   pastTasksSource,
 ]);
 export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
-
-const CHANNEL_ID_WITHHELD =
-  "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.";
 
 const sourceId = { id: z.uuid() };
 
@@ -230,15 +230,6 @@ export const routineAllowedSchema = z
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
 
-const toldChannel = {
-  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
-};
-const { history, search } = answerChannelsReadSchema.shape;
-const toldChannelsReadSchema = answerChannelsReadSchema.extend({
-  history: z.array(history.element.extend(toldChannel)),
-  search: z.array(search.element.extend(toldChannel)),
-});
-
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -289,15 +280,15 @@ export const routineSchema = z
       .optional()
       .meta({
         description:
-          "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+          "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes no more work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
       }),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
-    revision: routineRevisionSchema.optional().meta({
+    revision: routineRevisionSchema.meta({
       description:
-        "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since. Absent from a server older than the field.",
+        "Counts the saves of its name, instructions and schedule: send it back with an edit, which is refused when another was saved since.",
     }),
     allowed: routineAllowedSchema.optional().meta({
       description:
@@ -369,6 +360,21 @@ export const routineRunSchema = z
       .meta({
         description:
           "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. `no_sources`: a look-around with no place to look at chosen yet, so no run opened and nothing was spent. A later release may add a value.",
+      }),
+    update_under_way: z
+      .object({
+        by: z.enum(["pull_request", "session"]),
+        pull_request: z
+          .object({ number: z.int().min(1), url: z.url() })
+          .strict()
+          .nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set on a run of a routine that updates packages, skipped as `unchanged` because an update was open already: `by` is `pull_request` when its pull request waited to be merged or closed, and `session` while a session worked on it. `pull_request` is null for `session`, for a pull request of a session the caller may not see, and for one of Dependabot's on a routine without `includes_dependabot_alerts` or for a caller who is neither a workspace owner nor someone who may see the routine's channel. Null on a run skipped for any other reason, also when there was nothing to update. Absent from a server older than the field.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({

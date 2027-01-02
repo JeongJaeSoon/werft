@@ -31,6 +31,7 @@ import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { deliverTurn, testWorkerGateway } from "../testing/gateway.ts";
 import {
   actIn,
+  askedInSlack,
   besideAgent,
   carriedOn,
   copyOf,
@@ -43,6 +44,7 @@ import {
   hidingThread,
   hidingWorld,
   openedSession,
+  webMessage,
 } from "../testing/hiding.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { idOf, person } from "../testing/people.ts";
@@ -193,7 +195,7 @@ describe("what is hidden with a conversation", () => {
   );
 
   test.each(EACH)(
-    "deleting %s takes every session %s from it, hidden before or not; called off, each is brought back by whom it is for",
+    "deleting %s takes every session %s from it, hidden before or not; called off, each is as it was before",
     async (kind, _, open) => {
       for (const hiddenFirst of [true, false]) {
         const { sessionId, hider, with_, apart, beyond } = await copiedOn(
@@ -209,18 +211,12 @@ describe("what is hidden with a conversation", () => {
         expect(await store.cancelDeletion({ ...admin, hiddenId })).toEqual({
           outcome: "done",
         });
-        expect(await all()).toEqual([true, true, true, true]);
-        // Whose the other is need not wait for the conversation's.
-        const other = kind === "a 1:1" ? world.admin : world.member;
-        const { items } = await store.list({
-          ...actIn(world, other),
-          cursor: undefined,
-          limit: 10,
-        });
-        const left = items.find((item) => item.nameId === apart)?.id ?? "";
-        expect(await restore(other, left)).toBe("done");
-        expect(await all()).toEqual([true, true, false, true]);
-        expect(await restore(hider, hiddenId)).toBe("done");
+        expect(await all()).toEqual(
+          hiddenFirst
+            ? [true, true, false, true]
+            : [false, false, false, false],
+        );
+        if (hiddenFirst) expect(await restore(hider, hiddenId)).toBe("done");
         expect(await all()).toEqual([false, false, false, false]);
       }
     },
@@ -566,6 +562,10 @@ describe("who finds what", () => {
       conversation: null,
     };
     expect(await look(byId(dm.sessionId))).toEqual(unseen as never);
+    // Nor whether anything of it stands in Slack.
+    const spoken = await hidingDm(db, world);
+    await askedInSlack(db, world, spoken);
+    expect(await look(byId(spoken.sessionId))).toEqual(unseen as never);
     expect(await store.hide({ ...admin, ref: byId(dm.sessionId) })).toEqual(
       REFUSED("unseen"),
     );
@@ -584,6 +584,42 @@ describe("who finds what", () => {
     expect(
       await store.preview({ ...actIn(world, other), ref: byId(dm.sessionId) }),
     ).toEqual(nothing);
+  });
+
+  test("who sees a 1:1 is told whether something written in it stands in Slack, before it is hidden and after", async () => {
+    const own = actIn(world, world.member);
+    const standsAt = async (ref: HidingRef) => {
+      const found = await store.preview({ ...own, ref });
+      if (found.outcome !== "found") throw new Error(found.outcome);
+      return found.conversation?.place.inSlack;
+    };
+    const web = await hidingDm(db, world);
+    await webMessage(db, world, web);
+    const asked = await hidingDm(db, world);
+    await askedInSlack(db, world, asked);
+    // Written on the web, and posted to Slack as theirs.
+    const posted = await hidingDm(db, world);
+    const inputId = await webMessage(db, world, posted);
+    await db.execute(sql`
+      UPDATE conversation_inputs SET slack_team_id = ${HIDING_TEAM},
+        slack_channel_id = 'D0HIDE', slack_ts = '1700009998.000100'
+      WHERE id = ${inputId}::uuid`);
+    for (const [dm, stands] of [
+      [web, false],
+      [asked, true],
+      [posted, true],
+    ] as const) {
+      expect(await standsAt(byId(dm.topicId))).toBe(stands);
+      const { hiddenId } = await hide(byId(dm.topicId), world.member);
+      const told = async () =>
+        (await store.toldOf({ ...own, ref: byId(dm.topicId) })).hidden?.inSlack;
+      expect(await told()).toBe(stands);
+      // One an earlier release hid.
+      await db.execute(sql`
+        UPDATE hidden_conversations SET in_slack = NULL
+        WHERE id = ${hiddenId}::uuid`);
+      expect(await told()).toBe(stands);
+    }
   });
 
   test("a Slack link finds the thread by any message of it the agent took in", async () => {
@@ -740,6 +776,7 @@ describe("what who opens a conversation is told", () => {
       restoredBy: "you" as const,
       deleteAfter: null,
       returnsWhenCalledOff: false,
+      unused: false,
       deletion: null,
       inSlack: false,
     };
@@ -782,21 +819,37 @@ describe("what who opens a conversation is told", () => {
 });
 
 describe("the cleanup of unused sessions", () => {
-  test("restoring gives a session it had deleted before its days again", async () => {
-    const mine = await hidingThread(db, world, thread());
+  const cleanedUp = async (purgeAfter: Date) => {
+    const { sessionId } = await hidingThread(db, world, thread());
     await seedSessionCleanup(db, {
-      sessionId: mine.sessionId,
+      sessionId,
       workspaceId: world.workspaceId,
       state: "deleted",
-      purgeAfter: new Date(Date.now() - 60_000),
+      purgeAfter,
     });
-    const { hiddenId } = await hide(byId(mine.sessionId), world.primaryOwner);
+    return sessionId;
+  };
+  const cleanupOf = (sessionId: string) =>
+    one(sql`
+      SELECT state, restored_at IS NOT NULL AS used FROM session_cleanups
+      WHERE session_id = ${sessionId}::uuid`);
+
+  test("hiding calls off the deletion it booked, and its unused days start anew once in sight", async () => {
+    const sessionId = await cleanedUp(new Date(Date.now() + 3_600_000));
+    const { hiddenId } = await hide(byId(sessionId), world.primaryOwner);
+    expect(await cleanupOf(sessionId)).toEqual({
+      state: "restored",
+      used: true,
+    });
     await store.restore({ ...actIn(world, world.primaryOwner), hiddenId });
-    expect(
-      await one(sql`
-        SELECT state, purge_after > now() + interval '6 days' AS later
-        FROM session_cleanups WHERE session_id = ${mine.sessionId}::uuid`),
-    ).toEqual({ state: "deleted", later: true });
+    expect(await sessionHidingOf(db, sessionId)).toBeNull();
+    expect(await cleanupOf(sessionId)).toMatchObject({ state: "restored" });
+  });
+
+  test("once its days are over, hiding the conversation does not call it off", async () => {
+    const sessionId = await cleanedUp(new Date(Date.now() - 60_000));
+    await hide(byId(sessionId), world.primaryOwner);
+    expect(await cleanupOf(sessionId)).toMatchObject({ state: "deleted" });
   });
 });
 

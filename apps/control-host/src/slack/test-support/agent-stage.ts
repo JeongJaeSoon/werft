@@ -15,6 +15,7 @@ import {
   SESSION_SCOPE_VALUES,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   callerFor,
@@ -26,7 +27,8 @@ import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { installedRuntimeVersions } from "../../api/catalog-config.ts";
-import { slackCatalog, slackSessionHandler } from "../main.ts";
+import { slackCatalog } from "../catalog.ts";
+import { slackSessionHandler } from "../session-handler.ts";
 
 export const APP_ID = "A0STAGE";
 export const TEAM = "T0STAGE";
@@ -71,7 +73,7 @@ export function slackAgentStage(settings: SettingsHelpers) {
 
   beforeEach(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     slack.users.clear();
     slack.channels.clear();
     await settings.seedSettings(

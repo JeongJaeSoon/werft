@@ -22,6 +22,7 @@ export {
   stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
+export { withoutDeletedSources } from "./context-fragments.ts";
 export {
   insertTurnPermitIn,
   shareAgentRow,
@@ -114,6 +115,11 @@ export {
 } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
+export {
+  budgetEndOfWokenTurn,
+  type FollowUpMissed,
+  followUpMissed,
+} from "./follow-up-missed.ts";
 export { followUpWorkStopped } from "./follow-up-rest.ts";
 export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
@@ -142,11 +148,22 @@ export {
 } from "./follow-ups.ts";
 export {
   advanceHiddenDeletion,
+  advanceUnusedDeletion,
   clearHiddenDeletion,
+  deletedBefore,
   deleteHiddenConversation,
+  dropUnusedDeletions,
+  hiddenByBooking,
+  hiddenInSlack,
   insertHiddenConversation,
-  releaseHiddenDeletions,
+  insertUnusedDeletion,
+  keepHiddenApart,
+  markCleared,
+  matchUnusedDeletions,
+  putOffHiddenDeletions,
+  restartHiddenDeletion,
   setHiddenDeletion,
+  topicInSlack,
 } from "./hidden-conversation-rows.ts";
 export {
   codeChannelHidingOf,
@@ -245,6 +262,7 @@ export {
   endFollowUpsOfClosed,
   holdFollowUpsOfStop,
 } from "./stopped-follow-ups.ts";
+export { talkThreads } from "./talk-messages.ts";
 export { tellTalksOfSource, tellTalksOfTopics } from "./talk-notices.ts";
 export {
   createPostgresTaskProposalStore,
@@ -308,7 +326,8 @@ export {
 export { keptTurnWords } from "./turn-words.ts";
 export {
   draftMemoryRead,
+  readsFolders,
   recordTaskDraft,
   webTaskDrafted,
 } from "./web-task-drafts.ts";
-export { takeWords, updatesHeld } from "./work-reads.ts";
+export { anyHeardUnknown, takeWords, updatesHeld } from "./work-reads.ts";

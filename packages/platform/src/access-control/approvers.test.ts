@@ -16,7 +16,7 @@ import {
   approval,
   approverRule,
   approves,
-  turnHasApprover,
+  turnNoApprover,
 } from "./approvers.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -616,30 +616,27 @@ describe("whether anyone may answer, before the turn waits", () => {
   });
 
   test("a turn the store cannot place, or one from before workspaces, is left to the registration", async () => {
-    const turn = { sessionId: "s", attemptId: "a", turnId: "1" };
-    const store = (at: RequestPlace | null, people: ApproverCandidate[]) => ({
-      turnPlace: async () => at,
-      approverCandidatePages: async function* () {
-        yield people;
-      },
-    });
-    expect(await turnHasApprover({ sessions: store(null, []) }, turn)).toBe(
-      true,
-    );
-    expect(
-      await turnHasApprover(
-        { sessions: store({ ...placeAt("console"), workspaceId: null }, []) },
-        turn,
-      ),
-    ).toBe(true);
-    expect(
-      await turnHasApprover({ sessions: store(placeAt("console"), []) }, turn),
-    ).toBe(false);
-    expect(
-      await turnHasApprover(
-        { sessions: store(placeAt("console"), [candidate("requester")]) },
-        turn,
-      ),
-    ).toBe(true);
+    const none = (at: RequestPlace | null, people: ApproverCandidate[]) =>
+      turnNoApprover(
+        {
+          sessions: {
+            turnPlace: async () => at,
+            approverCandidatePages: async function* () {
+              yield people;
+            },
+            guestsAlone: async () => false,
+          },
+          outsiders: {
+            setting: { enabled: async () => false },
+            linked: undefined,
+          },
+        },
+        { sessionId: "s", attemptId: "a", turnId: "1", kind: "permission" },
+      );
+    const console = placeAt("console");
+    expect(await none(null, [])).toBeNull();
+    expect(await none({ ...console, workspaceId: null }, [])).toBeNull();
+    expect(await none(console, [])).toEqual({ place: console.place });
+    expect(await none(console, [candidate("requester")])).toBeNull();
   });
 });

@@ -1,7 +1,6 @@
 import {
   addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
-  backgroundTasksStoppedKey,
   continuesText,
   EGRESS_TURN_STOPPED_REASON,
   eventText,
@@ -14,10 +13,10 @@ import {
   pullRequestFoundOf,
   type SessionDetail,
   type SettledRequest,
-  stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
+  toolOutcomesOf,
   type UnconfirmedWork,
   type WakeupDropReason,
   wakeupNoticeOf,
@@ -69,6 +68,7 @@ import type { AddressAsk } from "./session-address-ask.ts";
 import {
   groupTools,
   isSaidInChat,
+  stoppedCommandsSummary,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -404,13 +404,14 @@ export function chatItems(
         : [],
     ),
   );
-  const modelFailed = modelFailures(turns ?? [], formatMessage);
+  const modelFailed = modelFailures(turns ?? [], events, formatMessage);
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
   const toolTurns = new Map<number, string | null>();
   const lastReplies = new Map<string, number>();
   const stepsBack = new Set<string>();
+  let toolsSaid = "";
   // By attempt: the line of its newest wakeup still set, and whether its
   // next reply is the one a wakeup woke for.
   const setWakeups = new Map<string | null, number>();
@@ -530,21 +531,8 @@ export function chatItems(
       continue;
     }
     if (payload.event === "system") {
-      const stopped = stoppedBackgroundCommands(payload.data);
-      // Only the checked names go in: an engine_event beside them would
-      // otherwise steer presentTurnEvent to its own summary.
-      const text =
-        stopped !== null && stopped.length > 0
-          ? turnSummaryText(
-              [
-                {
-                  key: backgroundTasksStoppedKey(payload.data),
-                  params: { commands: stopped.join(", ") },
-                },
-              ],
-              formatMessage,
-            )
-          : "";
+      const stopped = stoppedCommandsSummary(payload.data);
+      const text = stopped && turnSummaryText(stopped, formatMessage);
       if (text) {
         items.push({
           kind: "notice",
@@ -564,6 +552,18 @@ export function chatItems(
             formatMessage,
           ),
           href: pullRequestFoundOf(payload.data)?.url,
+        });
+      } else if (toolOutcomesOf(payload.data).length > 0) {
+        // Every worker of the session tells its own: the same again is no news.
+        const { summary } = presentTurnEvent(payload);
+        const text = turnSummaryText(summary, formatMessage);
+        if (text === toolsSaid) continue;
+        toolsSaid = text;
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text,
         });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({

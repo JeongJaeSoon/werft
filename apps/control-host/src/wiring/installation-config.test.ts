@@ -3,12 +3,12 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
-  installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import type { Database, InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createEnforcedPool } from "@werft-ai/db/pool";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -18,12 +18,12 @@ import {
   createInstallationConfigSource,
   INSTALLATION_CONFIG_TIMING,
   installationConfigOf,
-  removedSettingsIn,
 } from "./installation-config.ts";
 import {
   migrateStep,
   requireSnapshotCarry,
 } from "./installation-config-carry.ts";
+import { FIXED_SETTINGS } from "./retired-settings.ts";
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -57,32 +57,6 @@ function memoryStore(initial: Record<string, unknown> = {}) {
     },
   };
 }
-
-describe("removedSettingsIn", () => {
-  const REMOVED = INSTALLATION_CONFIG_KEYS.flatMap(
-    (key) => installationConfigRemovedEnvOf(key) ?? [],
-  );
-
-  test("every old variable set is named as ignored in one line, whatever it holds, and its value is not", () => {
-    for (const raw of ["0", "metadata", "-1", "objects.example.com:443"]) {
-      const env = Object.fromEntries(REMOVED.map((name) => [name, raw]));
-      expect(removedSettingsIn({ ...env, QUEUED_INPUT_LIMIT: "5" })).toEqual([
-        `Ignored removed settings: ${REMOVED.join(", ")}`,
-      ]);
-    }
-  });
-
-  test("one unset or blank, as Compose hands an unset one on, is not named", () => {
-    expect(removedSettingsIn({})).toEqual([]);
-    for (const raw of ["", " ", "\t"]) {
-      expect(
-        removedSettingsIn(
-          Object.fromEntries(REMOVED.map((name) => [name, raw])),
-        ),
-      ).toEqual([]);
-    }
-  });
-});
 
 function sourceOver(memory: ReturnType<typeof memoryStore>) {
   let clock = 0;
@@ -366,46 +340,18 @@ describe("createInstallationConfigSource", () => {
     });
   });
 
-  test("the ingest sizes come from one read, and a blocked one refuses only its own group", async () => {
-    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
+  test("the age older workspaces are kept for is the one saved while it was a setting, and none where that is no number", async () => {
+    const memory = memoryStore();
     const { source, advance } = sourceOver(memory);
-    expect(await source.ingestSizes()).toEqual({
-      maxRequestBytes: 1024,
-      maxBytesPerMinute: 33_554_432,
-    });
-    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    memory.saved.trace_ingest_bytes_per_minute = {
-      refused_env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
-    };
-    advance(10_000);
-    const sizes = await source.ingestSizes().catch((error) => error);
-    expect(sizes).toBeInstanceOf(InstallationConfigUnavailableError);
-    expect((sizes as InstallationConfigUnavailableError).key).toBe(
-      "trace_ingest_bytes_per_minute",
-    );
-    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-  });
-
-  // The read itself ends on the pool's connect and query timeouts; a store
-  // that rejects is what the source then sees.
-  test("with the database gone the replay page and trace settings keep the last read for 60 s, then refuse, and come back with it", async () => {
-    const memory = memoryStore({ trace_ingest_request_bytes: 1024 });
-    const { source, advance } = sourceOver(memory);
-    await source.started;
-    memory.fail(true);
-    advance(59_999);
-    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
-    advance(1);
-    for (const read of [
-      () => source.ingestSizes(),
-      () => source.get("event_replay_batch_bytes"),
-    ]) {
-      const error = await read().catch((thrown: unknown) => thrown);
-      expect(error).toBeInstanceOf(InstallationConfigUnavailableError);
+    for (const [saved, age] of [
+      [undefined, null],
+      [86_400, 86_400],
+      [{ refused_env: "AGE" }, null],
+    ] as const) {
+      if (saved !== undefined) memory.saved.workspace_gc_min_age_sec = saved;
+      advance(10_000);
+      expect(await source.workspaceGcSetAgeSec()).toBe(age);
     }
-    memory.fail(false);
-    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
-    expect((await source.ingestSizes()).maxRequestBytes).toBe(1024);
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {
@@ -509,7 +455,7 @@ describe("installationConfigOf, a pass's own source", () => {
       { max: 1 },
     );
     const connects = spyOn(pool, "connect");
-    const db = drizzlePool(pool, { schema }) as unknown as Database;
+    const db = drizzlePool(pool, { schema: tables }) as unknown as Database;
     const warnings: string[] = [];
     const warn = (message: string) => void warnings.push(message);
     const turns = async () => {
@@ -552,10 +498,10 @@ describe("installationConfigOf, a pass's own source", () => {
   test("the pass after one that could not read goes by what was saved in between", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       const save = (seconds: number) =>
         createPostgresInstallationConfigStore(db).importValue(
-          "slack_task_reply_wait_sec",
+          "pending_request_ttl_sec",
           seconds,
         );
       const down = new Proxy(db, {
@@ -568,25 +514,26 @@ describe("installationConfigOf, a pass's own source", () => {
       });
       const warn = () => {};
       await expect(
-        installationConfigOf(down, { warn }).get("slack_task_reply_wait_sec"),
+        installationConfigOf(down, { warn }).get("pending_request_ttl_sec"),
       ).rejects.toBeInstanceOf(InstallationConfigUnavailableError);
       await save(45);
       expect(
-        await installationConfigOf(db, { warn }).get(
-          "slack_task_reply_wait_sec",
-        ),
+        await installationConfigOf(db, { warn }).get("pending_request_ttl_sec"),
       ).toBe(45);
     } finally {
       await client.close();
     }
   }, 60_000);
 
-  test("an installation that saved the removed workspace_reuse as false still reads every setting", async () => {
+  test("saved values of removed settings are in no list, and every setting still reads", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as Database;
+      const db = drizzle(client, { schema: tables }) as unknown as Database;
       const store = createPostgresInstallationConfigStore(db);
       await store.importValue("workspace_reuse", false);
+      for (const key of Object.keys(FIXED_SETTINGS)) {
+        await store.importValue(key, 1);
+      }
       await store.importValue("worker_idle_sec", 300);
       const source = installationConfigOf(db, { warn: () => {} });
       await source.started;
@@ -632,9 +579,11 @@ describe("migrateStep", () => {
   test("before the migration it only checks: a database without the tables goes on, which the carries after it cannot", async () => {
     const client = new PGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
-      expect(await migrateStep(db, {}, true)).toEqual([]);
-      await expect(migrateStep(db, {}, false)).rejects.toThrow();
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
+      expect(await migrateStep(db, true)).toEqual([]);
+      await expect(migrateStep(db, false)).rejects.toThrow();
     } finally {
       await client.close();
     }
@@ -643,15 +592,50 @@ describe("migrateStep", () => {
   test("after the migration it marks an installation with nothing to carry, so a connection added later passes the next check", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
-      // An old variable still set gets its key no row.
-      expect(
-        await migrateStep(db, { WORKSPACE_ENFORCE: "fail" }, false),
-      ).toEqual(["Ignored removed settings: WORKSPACE_ENFORCE"]);
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
+      expect(await migrateStep(db, false)).toEqual([]);
       const rows = await db.select().from(schema.installationConfig);
       expect(rows.map(({ key }) => key)).toEqual(["model_rates_carried"]);
       await db.insert(schema.providerConnections).values(litellm);
-      expect(await migrateStep(db, {}, true)).toEqual([]);
+      expect(await migrateStep(db, true)).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("before the migration it names the saved settings that change, and after it the archive settings are one and a longer workspace age is kept", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
+      const store = createPostgresInstallationConfigStore(db);
+      for (const [key, value] of [
+        ["workspace_gc_min_age_sec", 86_400],
+        ["slack_task_reply_wait_sec", 30],
+        ["trace_ingest_request_bytes", { refused_env: "TRACE_INGEST" }],
+        ["session_archive_after_days", 90],
+      ] as const) {
+        await store.importValue(key, value);
+      }
+      const kept = await client.query("SELECT * FROM installation_config");
+      expect(await migrateStep(db, true)).toEqual([
+        "trace_ingest_request_bytes is no longer a setting: an unreadable value becomes 4194304",
+        "workspace_gc_min_age_sec is no longer a setting: 86400 becomes 3600",
+        'session_archive_after_days is no longer a setting: 90 becomes {"session_archiving":{"mode":"count","after_days":90}}',
+      ]);
+      const unchanged = await client.query("SELECT * FROM installation_config");
+      expect(unchanged.rows).toEqual(kept.rows);
+
+      expect(await migrateStep(db, false)).toEqual([]);
+      const source = installationConfigOf(db, { warn: () => {} });
+      expect(await source.get("session_archiving")).toEqual({
+        mode: "count",
+        after_days: 90,
+      });
+      expect(await source.workspaceGcSetAgeSec()).toBe(86_400);
     } finally {
       await client.close();
     }
@@ -660,10 +644,12 @@ describe("migrateStep", () => {
   test("an installation with a priced connection that v0.6.15 never carried stops both before and after the migration", async () => {
     const client = await migratedPGlite();
     try {
-      const db = drizzle(client, { schema }) as unknown as schema.Database;
+      const db = drizzle(client, {
+        schema: tables,
+      }) as unknown as schema.Database;
       await db.insert(schema.providerConnections).values(litellm);
       for (const beforeMigrate of [true, false]) {
-        await expect(migrateStep(db, {}, beforeMigrate)).rejects.toThrow(
+        await expect(migrateStep(db, beforeMigrate)).rejects.toThrow(
           /^Upgrade to v0\.6\.15 first: /,
         );
       }

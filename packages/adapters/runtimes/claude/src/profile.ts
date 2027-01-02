@@ -210,6 +210,17 @@ export function runtimeEnvironment(
     // either would turn off the tool search that keeps the definitions of a
     // session's MCP tools out of its context until asked for.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    // A call auto mode could not check goes to a person here, so the turn it
+    // was made in is no failure; the engine would exit 1 at its end.
+    CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR: "1",
+    // A turn is answered by the model it was given or fails: the engine goes
+    // to another one when a request is flagged or the model is not the
+    // account's to use.
+    CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
+    CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1",
+    // The engine's own default is 64, which one worker's memory was not
+    // sized for.
+    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "20",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
     LANG: host.LANG ?? "en_US.UTF-8",

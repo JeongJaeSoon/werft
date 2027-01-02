@@ -28,6 +28,7 @@ import { putWords } from "../testing/conversation-words.ts";
 import {
   actIn,
   besideAgent,
+  copyOf,
   deletedBy,
   HIDING_CHANNEL,
   type HidingWorld,
@@ -182,7 +183,11 @@ test("a hidden channel's conversation is the owners' who see it, and a 1:1 its p
     "wrong_state",
     "ok",
   ]);
-  expect(await afterHiding(own, other)).toEqual(OUT);
+  expect(await afterHiding(own, other)).toEqual([
+    "not there",
+    "NOT_FOUND",
+    "NOT_FOUND",
+  ]);
   for (const who of [admin, primaryOwner]) {
     // An owner may delete it by its link, so they are told how it stands.
     expect(await afterHiding(own, who)).toEqual([
@@ -191,7 +196,47 @@ test("a hidden channel's conversation is the owners' who see it, and a 1:1 its p
       "conversation_unseen",
     ]);
   }
-  expect(await afterHiding(own, member)).toEqual(["whole", "role", "ok"]);
+  expect(await afterHiding(own, member)).toEqual([
+    "whole",
+    "wrong_state",
+    "ok",
+  ]);
+});
+
+test("one whose deletion is booked is answered as it stands to who would hide it, and named by nothing to who knows only what went on from it", async () => {
+  const { member, admin } = world;
+  const [thread, dm] = [await newThread(), await hidingDm(db, world)];
+  const copy = await copyOf(db, world, thread.sessionId, member);
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, 'private' FROM sessions
+    WHERE id = ${copy}::uuid`);
+  const book = (conversation: string) =>
+    service.delete(admin, { conversation, reason: "personal_data" });
+  const booked = await book(thread.sessionId);
+  const own = await book(dm.sessionId);
+  expect(await service.hide(admin, { conversation: thread.sessionId })).toEqual(
+    booked,
+  );
+  expect(
+    await service.hide(member, { conversation: dm.sessionId }),
+  ).toMatchObject({
+    id: own.id,
+    state: "delete_scheduled",
+    delete_after: own.delete_after,
+  });
+  const refused = await service
+    .hide(member, { conversation: copy })
+    .catch((error: unknown) => error);
+  expect(refused).toMatchObject({
+    code: "REQUEST_STALE",
+    details: {
+      reason_code: "already_hidden",
+      state: "delete_scheduled",
+      delete_after: booked.delete_after,
+    },
+  });
+  expect(Bun.inspect(refused)).not.toContain(booked.id);
 });
 
 test("a conversation is placed by its thread, and its channel named only to who may know the name", async () => {
@@ -213,8 +258,8 @@ test("a conversation is placed by its thread, and its channel named only to who 
   };
   const thread_url = `https://slack.com/archives/${HIDING_CHANNEL}/p${1700010000 + threads}0`;
   expect([await place(world.admin), await place(world.primaryOwner)]).toEqual([
-    { kind: "channel", channel_name: "support", thread_url },
-    { kind: "channel", channel_name: null, thread_url },
+    { kind: "channel", channel_name: "support", thread_url, in_slack: true },
+    { kind: "channel", channel_name: null, thread_url, in_slack: true },
   ]);
 });
 

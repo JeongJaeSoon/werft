@@ -1,4 +1,5 @@
 export * from "@werft-ai/system/canonical-json";
+export * from "./called-model.ts";
 export * from "./conversation-bounds.ts";
 export * from "./conversation-turn-requester.ts";
 export * from "./copied-text.ts";
@@ -20,5 +21,6 @@ export * from "./remember-rule.ts";
 export * from "./runtime-spec.ts";
 export * from "./session-share-scope.ts";
 export * from "./setting-definition.ts";
+export { type SettingId, VALUES } from "./setting-value.ts";
 export * from "./told-error.ts";
 export * from "./workspace-limit.ts";

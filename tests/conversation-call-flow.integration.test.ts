@@ -6,7 +6,6 @@ import {
   conversationCallKeySchema,
   conversationIdSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   budgetAccounts,
   budgetReservations,
@@ -16,6 +15,7 @@ import {
   memberTeams,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -64,7 +64,7 @@ const CONNECTION = "claude";
 const MODEL = "claude-haiku-4-5";
 // The fake answers a request whose prompt says so with this; the rest hang.
 const HANG = "hang";
-const silent = { warn: () => {} };
+const silent = { info: () => {}, warn: () => {} };
 
 integration("conversation call through the egress proxy on PostgreSQL", () => {
   let database: TempDatabase;

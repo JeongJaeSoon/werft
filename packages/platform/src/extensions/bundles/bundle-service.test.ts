@@ -218,6 +218,38 @@ describe("read", () => {
     expect(await service.read(WS_B, digest)).toBeNull();
   });
 
+  test("a command slot is refused as a skill is registered, and a version stored with one is still read and handed out", async () => {
+    const { service } = setup();
+    const files = [
+      file(
+        "skills/acme/SKILL.md",
+        "---\nname: acme\ndescription: Use for acme\n---\n1. Files:\n\n   ```!\n   ls\n   ```\n",
+      ),
+    ];
+    const registering = {
+      principal: principal(WS_A),
+      slug: "acme",
+      files,
+      label: "acme",
+      source: "upload",
+    } as const;
+    expect(await service.register({ ...registering, skill: true })).toEqual({
+      outcome: "rejected",
+      issues: [
+        {
+          path: "skills/acme/SKILL.md",
+          code: "dynamic_context",
+          message: expect.stringContaining("Line 7 "),
+        },
+      ],
+    });
+    const stored = await service.register(registering);
+    if (stored.outcome !== "registered") throw new Error(stored.outcome);
+    const { digest } = stored.bundle;
+    expect((await service.read(WS_A, digest))?.digest).toBe(digest);
+    expect(await service.archive(WS_A, digest)).toBeInstanceOf(Uint8Array);
+  });
+
   test("an object swapped under the digest fails closed", async () => {
     const { service, objects } = setup();
     const result = await register(service, clean());

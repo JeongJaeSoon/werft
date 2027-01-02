@@ -27,6 +27,7 @@ import {
 } from "./slack-permission-press.ts";
 import {
   cardGuard,
+  type OpenWindow,
   type PressApp,
   type Pressed,
   type PressHost,
@@ -170,13 +171,9 @@ export type CutCard = {
 /** [See all] on a card that cut its request, and the window it opens. */
 export function createRequestWindow(
   h: PressHost & {
-    slack: Required<Pick<SlackBotApi, "openView" | "updateView">>;
+    slack: Required<Pick<SlackBotApi, "updateView">>;
     buttonValue(raw: string | undefined): SlackInteractionValue | null;
-    channelLeftFor(
-      agentId: string,
-      app: PressApp,
-      at: PressPlace,
-    ): Promise<boolean>;
+    openWindow: OpenWindow;
     standing: OwnerCardHelpers["standing"];
     /** The request as stored; whoever reads it was admitted first. */
     asked(request: {
@@ -255,15 +252,12 @@ export function createRequestWindow(
       const value = h.buttonValue(press.raw);
       const { triggerId } = press;
       if (value === null || triggerId === undefined) return h.ok("ignored");
-      if (await h.channelLeftFor(agentId, app, at)) {
-        return h.ok("refused:channel_left");
-      }
-      const botToken = await h.botToken(app.workspaceId, app.slackAppId);
-      if (botToken === null) return h.ok("refused:no_bot_token");
-      const { viewId } = await h.slack.openView(botToken, {
+      const opened = await h.openWindow(agentId, app, at, {
         triggerId,
         view: slackHomeNoticeView("en", SLACK_HOME_MESSAGES.en.loading),
       });
+      if (typeof opened === "string") return h.ok(opened);
+      const { viewId, botToken } = opened;
       h.defer(async () => {
         const locale = await h.localeOf(agentId, app, at);
         const pressed = { agentId, ...app, ...at, botToken, locale };

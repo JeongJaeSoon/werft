@@ -41,15 +41,18 @@ import {
 import { claimScope, type WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
+import { EarlierWork } from "./earlier-work.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
-import { agentsMdPreface } from "./instruction-files.ts";
-import { droppedInputLine, harvestsTurn, unsaidOf } from "./memory-folder.ts";
+import { inputWords } from "./input-words.ts";
+import { harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
   parkBlockedNow,
-  parkReadinessOf,
+  parkBlocker,
+  parkDeclineReason,
+  parkForPause,
 } from "./park-readiness.ts";
 import { PendingRequestRegistry } from "./pending-requests.ts";
 import { permissionPolicyDigest } from "./permission-policy.ts";
@@ -67,6 +70,7 @@ import {
   turnStart,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { startTools } from "./tools/session-tools.ts";
 import { LIMIT_CUTS, type TurnLimit } from "./turn-limits.ts";
 import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
@@ -90,8 +94,8 @@ import {
   inputUuid,
   limitTerminal,
   logFinalized,
+  logInterruptStage,
   MEMORY_HARVEST_BUDGET_MS,
-  PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
   type RuntimeWarning,
   releaseReason,
@@ -114,7 +118,7 @@ import {
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
 import { sealBeforeRelease } from "./workspace-reuse.ts";
-import { captureBudgetMs } from "./yield-preflight.ts";
+import { captureBudgetMs, withinCaptureBudget } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
 export {
@@ -191,6 +195,8 @@ export class WorkerHost {
    * release that commits the pause ends the loop.
    */
   private pauseControl: string | undefined;
+  /** The control the last answered poll carried, if any. */
+  private polledControl: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
   /** Set when `earlierDropped` is no longer the gateway's to hand out again. */
@@ -216,6 +222,7 @@ export class WorkerHost {
   private readonly startup: WorkerStartup;
   private readonly approvals: TurnApprovals;
   private readonly owedCapture: OwedCapture;
+  private earlierWork: EarlierWork | undefined;
   private readonly wakeups: WakeupNotices;
 
   constructor(options: WorkerHostOptions) {
@@ -481,6 +488,7 @@ export class WorkerHost {
       onOwnershipLost: (error) => this.lose(describe(error), error),
       onControl: (control, poll) => this.onControl(control, poll),
       onPolled: (control) => {
+        this.polledControl = control?.control_id;
         const turn = this.turn;
         if (turn === undefined) return;
         turn.boundaryStop = askAfterPoll(
@@ -507,6 +515,16 @@ export class WorkerHost {
       requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (...audit) => publisher.audit(...audit),
     });
+    this.earlierWork = new EarlierWork({
+      attemptId: this.scope.attempt_id,
+      engines: this.options.engines,
+      logger: this.logger,
+      publisher,
+      stopWaitMs: this.options.outsideTurnCheckpoint?.stopSignalWaitMs,
+      openTurn: () =>
+        this.turn?.closed === false && !this.turn.cut ? this.turn.turnId : null,
+      sleep: (ms) => this.sleep(ms),
+    });
     this.heartbeat = new Heartbeat({
       gateway: this.options.gateway,
       scope: () => this.scope,
@@ -530,6 +548,11 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
+      onStopWorkOf: (turns) => {
+        if (this.engine !== undefined && this.stopping === undefined) {
+          void this.earlierWork?.stop(this.engine, turns);
+        }
+      },
       transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
@@ -1130,6 +1153,24 @@ export class WorkerHost {
       control_id: control.control_id,
       turn_id: this.turn?.closed === false ? this.turn.turnId : null,
     });
+    void parkForPause({
+      controlId: control.control_id,
+      stands: () =>
+        this.stopping === undefined &&
+        !this.abandonedNow &&
+        this.pauseControl === control.control_id,
+      polled: () => this.polledControl === control.control_id,
+      at: () => ({ run: this.engine, turn: this.turn, pending: this.pending }),
+      requestTimeoutMs: this.options.timeouts.requestTimeoutMs,
+      blocker: (run, turn) => this.parkBlocker(run, turn),
+      blockedNow: (run, turn) => this.parkBlockedNow(run, turn),
+      cut: (run, turn) => this.cutForPark(run, turn, control.control_id),
+      rest: () =>
+        this.untilAbandoned(
+          this.sleep(this.options.timeouts.answerPollIntervalMs),
+        ),
+      logger: this.logger,
+    });
   }
 
   /**
@@ -1367,11 +1408,8 @@ export class WorkerHost {
     this.scope.turn_id = input.turn_id;
     // The same input must carry the same uuid on every delivery: that is what
     // lets the engine deduplicate a turn it already saw after a crash.
-    const uuid = inputUuid(
-      this.scope.session_id,
-      input.turn_id,
-      input.input_id,
-    );
+    const { session_id } = this.scope;
+    const uuid = inputUuid(session_id, input.turn_id, input.input_id);
     const turn = this.beginTurn(input.turn_id, uuid);
     turn.stallAfterSec = input.stall_after_sec;
     turn.refusedCalls = input.refused_calls;
@@ -1385,6 +1423,7 @@ export class WorkerHost {
       turn_id: input.turn_id,
       input_id: input.input_id,
     });
+    startTools(this.options, input.turn_id, this.heartbeat, this.publisher);
     // Watched from before the send: an interrupt that comes while the input
     // is still being checked ends the turn before anything goes out.
     this.pending?.watch(true);
@@ -1399,36 +1438,41 @@ export class WorkerHost {
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const files = await Promise.race([
-        this.options.turnFiles?.take(this.scope, input.files),
+        this.options.turnFiles?.ofInput(this.scope, input),
         turn.settled.then(() => undefined),
         this.abandoned.then(() => undefined),
       ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
-      // A turn without memory is told nothing of its files, their names
-      // included: the lines wait for one that may read them.
-      const off = input.memory_access === "off";
-      const lines = [
-        this.startup.unrestoredLine,
-        off ? undefined : this.unmergedLine,
-        this.wakeups.droppedLine(),
-        this.owedCapture.restartLine(),
-        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
-        this.startup.memoryDirectory === undefined
-          ? undefined
-          : this.options.memory?.folderNotice(),
-        agentsMdPreface(input.preface),
+      const words = inputWords(input, {
+        lines: [
+          this.startup.unrestoredLine,
+          this.wakeups.droppedLine(),
+          this.owedCapture.restartLine(),
+        ],
         files,
-      ].filter((line) => line !== undefined);
-      const message = [...lines, input.message].join("\n\n");
-      const words = { message, note: input.clock_note };
+        restored: this.startup.restoreNotices,
+        unmerged: this.unmergedLine,
+        unsaid,
+        folder:
+          this.startup.memoryDirectory === undefined
+            ? undefined
+            : this.options.memory?.folderNotice(),
+      });
+      await this.untilAbandoned(
+        this.earlierWork?.turnStarts(
+          run,
+          this.owedCapture.lastFinalizedTurnId,
+        ) ?? Promise.resolve(),
+      );
       await this.deliver(run, turn, words, checking);
       if (turn.sent) {
         this.wakeups.lineSent();
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
+        this.startup.restoreNotices = [];
       }
-      const told = turn.sent && !off;
+      const told = turn.sent && input.memory_access !== "off";
       if (told) this.unmergedLine = undefined;
       // Unseen by the engine, and the finalize drops the server's copy: kept
       // for the next turn, or for the release when this attempt ends first.
@@ -1594,7 +1638,7 @@ export class WorkerHost {
   private async deliver(
     run: AgentRun,
     turn: Turn,
-    words: Pick<AgentInput, "message" | "note">,
+    words: Pick<AgentInput, "message" | "note" | "notices">,
     checking: Promise<boolean | undefined>,
   ) {
     const held = await checking;
@@ -1885,12 +1929,19 @@ export class WorkerHost {
             // none. Any other turn fails the worker, and its budget above
             // starts the drain that ends the wait.
             interrupted
-              ? this.withinCaptureBudget(
-                  capturing,
-                  turnId,
-                  interruptTurn,
-                  finishInterruptCapture,
-                )
+              ? withinCaptureBudget(capturing, {
+                  budgetMs: captureBudgetMs(
+                    this.options.timeouts,
+                    this.abandonsAt,
+                  ),
+                  logger: this.logger,
+                  about: {
+                    session_id: this.scope.session_id,
+                    turn_id: turnId,
+                    control_id: interruptTurn?.controlId ?? null,
+                  },
+                  finishCapture: finishInterruptCapture,
+                })
               : capturing,
           );
         } finally {
@@ -2338,28 +2389,11 @@ export class WorkerHost {
       });
       await this.declinePark(
         control.control_id,
-        this.parkDeclineReason(blocked, turn),
+        parkDeclineReason(blocked, turn, this.pending?.takesTimedPark),
       );
       return;
     }
     this.cutForPark(run, turn, control.control_id);
-  }
-
-  private parkDeclineReason(
-    blocked: { lasting: boolean; reason: string },
-    turn: Turn,
-  ): ParkDeclinedRequest["reason"] {
-    if (blocked.reason === NOTHING_WAITING) return "answer_applied";
-    const asked = turn.parkNotNow ?? 0;
-    if (
-      !blocked.lasting &&
-      this.pending?.takesTimedPark === true &&
-      asked < PARK_NOT_NOW_MAX
-    ) {
-      turn.parkNotNow = asked + 1;
-      return "not_now";
-    }
-    return "checkpoint_unavailable";
   }
 
   private async declinePark(
@@ -2439,28 +2473,17 @@ export class WorkerHost {
 
   private parkBlockedNow(run: AgentRun, turn: Turn) {
     const { pending, mirrorError } = this;
-    return parkBlockedNow({ run, turn, pending, mirrorError });
+    const blocked = parkBlockedNow({ run, turn, pending, mirrorError });
+    if (blocked !== undefined || !this.earlierWork?.beingStopped) {
+      return blocked;
+    }
+    // A process still ending would have the park's capture refused.
+    return { lasting: false, reason: "Earlier work is still being stopped" };
   }
 
-  /** parkBlockedNow, then what the checkpoint port knows about the transcript. */
-  private async parkBlocker(
-    run: AgentRun,
-    turn: Turn,
-  ): Promise<{ lasting: boolean; reason: string } | undefined> {
-    const now = this.parkBlockedNow(run, turn);
-    if (now !== undefined) return now;
-    const readiness = parkReadinessOf(run);
-    if (!readiness.ok) return undefined;
-    // A parked finalize needs its checkpoint, which this run would not take.
-    const { effective } = await run.ready();
-    if (!effective.checkpoint) {
-      return { lasting: true, reason: "The run takes no checkpoints" };
-    }
-    const reason = await this.checkpoints.parkBlocked?.(readiness.resume);
-    // The turn may have ended while this looked.
-    return reason === undefined
-      ? this.parkBlockedNow(run, turn)
-      : { lasting: true, reason };
+  private parkBlocker(run: AgentRun, turn: Turn) {
+    const now = () => this.parkBlockedNow(run, turn);
+    return parkBlocker(run, now, this.checkpoints);
   }
 
   /**
@@ -2551,52 +2574,6 @@ export class WorkerHost {
     });
   }
 
-  /**
-   * A capture for an interrupted turn, bounded by a budget of its own that
-   * starts once the engine has stopped: the interrupt's effect is already
-   * recorded (engine_stopped), so the capture no longer shares its grace. One
-   * that fails or runs late counts as no checkpoint; a lease it takes after
-   * that is let go as soon as it arrives, since nothing will commit what it
-   * guards. A drain already under way can only cut it shorter
-   * (untilAbandoned).
-   */
-  private withinCaptureBudget(
-    capturing: Promise<Captured>,
-    turnId: string,
-    turn: Turn | undefined,
-    finishCapture: (fields: Record<string, unknown>) => void,
-  ): Promise<Captured> {
-    const none: Captured = { lease: null, ref: null, failed: true };
-    const tolerant = capturing.then(
-      (captured) => captured,
-      (error: unknown): Captured => {
-        this.logger.warn("worker.checkpoint.failed", {
-          session_id: this.scope.session_id,
-          turn_id: turnId,
-          control_id: turn?.controlId ?? null,
-          reason: describe(error),
-        });
-        return none;
-      },
-    );
-    const budgetMs = captureBudgetMs(this.options.timeouts, this.abandonsAt);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<Captured>((resolve) => {
-      timer = setTimeout(() => {
-        finishCapture({ budget_ms: budgetMs, outcome: "timeout" });
-        this.logger.warn("worker.checkpoint.late", {
-          session_id: this.scope.session_id,
-          turn_id: turnId,
-          control_id: turn?.controlId ?? null,
-          budget_ms: budgetMs,
-        });
-        tolerant.then(({ lease }) => lease?.release());
-        resolve(none);
-      }, budgetMs);
-    });
-    return Promise.race([tolerant, late]).finally(() => clearTimeout(timer));
-  }
-
   private interruptGraceMs(): number {
     return this.options.timeouts.interruptGraceMs ?? INTERRUPT_GRACE_MS;
   }
@@ -2606,17 +2583,8 @@ export class WorkerHost {
     stage: string,
     fields: Record<string, unknown> = {},
   ): void {
-    this.logger.info("worker.turn.interrupt.stage", {
-      ...fields,
-      session_id: this.scope.session_id,
-      turn_id: turn.turnId,
-      control_id: turn.controlId ?? null,
-      stage,
-      elapsed_ms:
-        turn.interruptStartedAt === undefined
-          ? null
-          : Math.round(performance.now() - turn.interruptStartedAt),
-    });
+    const { session_id } = this.scope;
+    logInterruptStage(this.logger, session_id, turn, stage, fields);
   }
 
   /**
@@ -2916,6 +2884,7 @@ export class WorkerHost {
   // Recheck the stop after each wait. A heartbeat, poll or write may learn
   // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.tools?.stop();
     this.options.closeCredentialRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(

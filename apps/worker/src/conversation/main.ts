@@ -5,7 +5,6 @@ import {
   CONVERSATION_RUNTIME_STALE_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
-import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
 import { imageVersion, startProcess } from "@werft-ai/observability";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
@@ -28,11 +27,7 @@ import {
 import { ConversationHost } from "./conversation-host.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import { leaveRuntimeBearer, obtainRuntimeBearer } from "./enrollment.ts";
-import {
-  cgroupMemoryBytes,
-  memoryRoom,
-  TURNS_WHEN_MEMORY_UNKNOWN,
-} from "./memory-room.ts";
+import { cgroupMemoryBytes, memoryRoom } from "./memory-room.ts";
 import { PermitRelay } from "./permit-relay.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
@@ -40,10 +35,7 @@ import { createConversationTurnRunner } from "./turn-runner.ts";
 import { HttpConversationTurnSource } from "./turn-source.ts";
 
 const STOP_SIGNALS = ["SIGTERM", "SIGINT"] as const;
-const ROOM_REASONS = {
-  memory_unknown: `메모리 한도를 읽지 못해 ${TURNS_WHEN_MEMORY_UNKNOWN}`,
-  memory_small: "메모리가 작아 1",
-} as const;
+
 /**
  * The conversation runtime: the worker image started on this entry point
  * instead of the session worker's. One process serves the conversation turns
@@ -63,17 +55,13 @@ export async function main(
     version: imageVersion(environment),
     forward: logLines.forward,
   });
-  const ignored = removedTimerSettingsWarning(environment);
-  if (ignored !== undefined) logger.warn(ignored);
   const room = memoryRoom(await cgroupMemoryBytes());
   logger[room.reason === undefined ? "info" : "warn"](
     "conversation_runtime.turns_at_once",
     {
       turns_at_once: room.turns,
       memory_bytes: room.memoryBytes,
-      ...(room.reason === undefined
-        ? {}
-        : { reason: ROOM_REASONS[room.reason] }),
+      ...(room.reason === undefined ? {} : { reason: room.reason }),
     },
   );
   const relay = new PermitRelay(
@@ -179,7 +167,7 @@ export async function exitCodeOf(
   } catch (error) {
     const refused = error instanceof WorkerGatewayRequestError;
     logger.error("conversation_runtime.exited", {
-      reason: refused ? "영구 오류라 종료" : "오류로 종료",
+      reason: refused ? "gateway_refused" : "error",
       ...(refused ? { status: error.status } : {}),
       error: error instanceof Error ? error : new Error(messageOf(error)),
     });

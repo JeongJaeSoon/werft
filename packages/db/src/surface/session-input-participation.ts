@@ -9,6 +9,7 @@ import {
   turnSources,
 } from "@werft-ai/platform";
 import {
+  anyHeardUnknown,
   directSourceEditedSince,
   floorTopicOf,
   lockedDeletedSource,
@@ -187,7 +188,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     async startSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // A task's first input carries what its conversation turn read; one with
       // no message behind it, the posts its words rest on.
+      const wordsOf =
+        from?.part.wordsOf ?? (readBefore as ReadBefore | undefined)?.wordsOf;
       return {
+        callerUnknown: await anyHeardUnknown(tx, wordsOf ? [wordsOf] : []),
         sources:
           from?.part.sources !== undefined
             ? startsFrom(from.part.sources, restedOn(readBefore))
@@ -235,7 +239,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       if (of === undefined) return;
       const found = await turnsOfRunsReads(tx, of.routines ?? []);
       const turns = [...(of.turns ?? []), ...found];
-      await takeWords(tx, { sessionId }, { ...of, turns });
+      await takeWords(tx, { sessionId, by: "queued" }, { ...of, turns });
     },
 
     async handedOnEnded(tx, from) {

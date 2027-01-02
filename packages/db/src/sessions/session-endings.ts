@@ -2,19 +2,18 @@ import { randomUUID } from "node:crypto";
 import {
   ENDING_TELLS,
   type EndingAskedAs,
-  endingNoticeText,
   GITHUB_MCP_SERVER,
+  type LateWork,
   parseUserId,
   receiptActorSchema,
   relationHolds,
   type SlackNoticeName,
-  slackDateTime,
   TURN_WORKER_GONE_REASON,
   type UnconfirmedWork,
   type UserId,
-  type UserLocale,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
+import type { Notice } from "@werft-ai/contracts/notices";
 import {
   type AnswerMembershipCheck,
   type EndingWork,
@@ -43,7 +42,7 @@ import {
   endedPushesOf,
   pushIdsOfTurn,
 } from "../action/index.ts";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import { listedTo, toolRulesOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -76,19 +75,19 @@ import {
   causeOf,
   type EndingMessages,
   kindsOf,
+  lateWorkOf,
   namedWork,
   unconfirmedOf,
   unconfirmedWorkOf,
 } from "./ending-rows.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { tellsGitHubCallEnd } from "./github-call-ends.ts";
+import { LATE_WORK_OF_TOOL, tellsGitHubCallEnd } from "./github-call-ends.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { silentSince, toldSilent } from "./silent-worker.ts";
-import type { SessionSourceParticipation } from "./source-participation.ts";
 import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
 /**
@@ -116,13 +115,10 @@ export type EndingNotice = {
   /** As `ApprovalWaitNotices.dm` has it; absent for work of no private channel. */
   memberOf?: { agentId: string; channelId: string }[];
   tells: SlackNoticeName;
-  text: (locale: UserLocale) => string;
-  /** Where on GitHub they can look; none for one who cannot see it. */
-  urls: readonly string[];
+  said: Extract<Notice, { kind: "session_ended" }>;
 };
 
 export type SessionEndingParts = OutsideStopParticipation &
-  Pick<SessionSourceParticipation, "servedTitle"> &
   Pick<EndingMessages, "readsExpiredLine"> & {
     /** Read on the pass's own transaction, never a second connection. */
     people(tx: Database): {
@@ -139,6 +135,17 @@ export type SessionEndingParts = OutsideStopParticipation &
      * instead.
      */
     tellAtSave(tx: Database, notice: AtSaveNotice): Promise<boolean>;
+    /** Has what people were told of the ending say how its work came out. */
+    cameOut(
+      tx: Database,
+      endingId: string,
+      /** `tools`: the same, of the outside tools alone. */
+      late: { all: LateWork; tools: LateWork },
+      /** As `EndingNotice` has it; null for who cannot see the session now. */
+      reader: (
+        userId: string,
+      ) => Promise<Pick<EndingNotice, "memberOf"> | null>,
+    ): Promise<void>;
   };
 
 /** What the thread of a session that waits at its last save is told. */
@@ -277,18 +284,25 @@ async function settle(
   }
 
   // Told as unconfirmed from here. What GitHub or the platform's own runner
-  // says after this changes the record alone.
+  // says after this changes the record alone; a call's receipt, what was told.
   const settled = work.map(
     (item): EndingWork =>
       item.outcome === "unread" ? { ...item, outcome: "unknown" } : item,
   );
   const left = unconfirmedOf(settled);
   const tells = ending.toldAt === null && left.length > 0;
+  const toldAt = ending.toldAt ?? (tells ? now : null);
+  const known =
+    ending.toldAt === null
+      ? settled
+      : await withReceipts(tx, parts, ending.receiptId, session, settled);
   await save({
     goneAt,
-    work: settled,
-    toldAt: ending.toldAt ?? (tells ? now : null),
-    nextLookAt: open ? inMs(LOOK_AGAIN_TOLD_MS) : null,
+    work: known,
+    toldAt,
+    nextLookAt:
+      receiptsLookAt(known, toldAt, now) ??
+      (open ? inMs(LOOK_AGAIN_TOLD_MS) : null),
     readDueAt: unread ? (ending.readDueAt ?? now) : null,
   });
   if (!tells || (await hidden(tx, session.id))) return false;
@@ -337,9 +351,23 @@ async function settleAtSave(
       .set(values)
       .where(eq(sessionEndings.receiptId, ending.receiptId));
   };
+  if (ending.toldAt !== null) {
+    const work = await withReceipts(
+      tx,
+      parts,
+      ending.receiptId,
+      session,
+      ending.work ?? [],
+    );
+    await save({
+      work,
+      nextLookAt: receiptsLookAt(work, ending.toldAt, now),
+      readDueAt: null,
+    });
+    return false;
+  }
   if (
     ending.continuedAt !== null ||
-    ending.toldAt !== null ||
     session.admissionState !== "recovery_required"
   ) {
     await save({ nextLookAt: null, readDueAt: null });
@@ -375,7 +403,7 @@ async function settleAtSave(
   await save({
     work: settled,
     toldAt: now,
-    nextLookAt: null,
+    nextLookAt: receiptsLookAt(settled, now, now),
     readDueAt: null,
   });
   if (await hidden(tx, session.id)) return false;
@@ -388,6 +416,111 @@ async function settleAtSave(
     work: await namedWork(tx, left),
   });
   return told || tell(tx, parts, session, ending, left, pushes);
+}
+
+/**
+ * When work told as unconfirmed is next looked at for the receipt of its end,
+ * which the service may still write as long as it has the call in hand.
+ */
+function receiptsLookAt(
+  work: readonly EndingWork[],
+  toldAt: Date | null,
+  now: Date,
+): Date | null {
+  const waits = work.some(
+    (item) =>
+      item.kind === "tool" &&
+      item.requestIds !== undefined &&
+      item.outcome === "unknown",
+  );
+  return waits &&
+    toldAt !== null &&
+    now.getTime() < toldAt.getTime() + ENDING_CONFIRM_MS
+    ? new Date(now.getTime() + LOOK_AGAIN_MS)
+    : null;
+}
+
+/**
+ * The work with the end of each GitHub call whose receipt came after its
+ * people were told, apart from those of its tool that are still unknown, and
+ * what they were told saying so.
+ */
+async function withReceipts(
+  tx: Database,
+  parts: SessionEndingParts,
+  endingId: string,
+  session: SessionRow,
+  work: readonly EndingWork[],
+): Promise<EndingWork[]> {
+  const calls = work.flatMap((item) =>
+    item.kind === "tool" && item.outcome === "unknown"
+      ? (item.requestIds ?? []).map((id) => ({
+          server_id: GITHUB_MCP_SERVER,
+          tool: item.tool,
+          request_id: id,
+        }))
+      : [],
+  );
+  if (calls.length === 0) return [...work];
+  const ended = new Map(
+    rowsOf<{ request_id: string; outcome: "done" | "not_done" }>(
+      await tx.execute(sql`
+        SELECT c.request_id,
+          CASE s.status WHEN 'succeeded' THEN 'done' ELSE 'not_done' END AS outcome
+        FROM jsonb_to_recordset(${JSON.stringify(calls)}::jsonb)
+          AS c(server_id text, tool text, request_id text)
+        JOIN receipts s ON s.request_id = c.request_id
+          AND s.status IN ('succeeded', 'failed')
+          AND s.target_ref->>'session_id' = ${session.id}
+          AND ${tellsGitHubCallEnd}`),
+    ).map(({ request_id, outcome }) => [request_id, outcome]),
+  );
+  if (ended.size === 0) return [...work];
+  const known = work.flatMap((item): EndingWork[] => {
+    if (item.kind !== "tool" || item.outcome !== "unknown") return [item];
+    const { requestIds } = item;
+    if (requestIds === undefined) return [item];
+    return (["done", "not_done", "unknown"] as const).flatMap((outcome) => {
+      const ids = requestIds.filter(
+        (id) => (ended.get(id) ?? "unknown") === outcome,
+      );
+      return ids.length === 0 ? [] : [{ ...item, outcome, requestIds: ids }];
+    });
+  });
+  const all = lateWorkOf(known);
+  const tools = lateWorkOf(known.filter(({ kind }) => kind === "tool"));
+  if (all && tools) {
+    await parts.cameOut(tx, endingId, { all, tools }, (userId) =>
+      readerNow(tx, parts, session, userId),
+    );
+  }
+  return known;
+}
+
+async function readerNow(
+  tx: Database,
+  parts: SessionEndingParts,
+  session: SessionRow,
+  userId: string,
+): Promise<Pick<EndingNotice, "memberOf"> | null> {
+  const { workspaceId } = session;
+  if (workspaceId === null) return null;
+  const [release] = await tx
+    .select({
+      agentId: sql<
+        string | null
+      >`${agentIdOfRelease(sql`${sessions}.agent_release_id`)}`,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, session.id));
+  const { sees, memberOf } = await seesSession(tx, parts.people(tx).members, {
+    session,
+    workspaceId,
+    agentId: release?.agentId ?? null,
+    userId,
+  });
+  if (!sees) return null;
+  return memberOf === undefined ? {} : { memberOf };
 }
 
 async function hidden(tx: Database, sessionId: string): Promise<boolean> {
@@ -491,6 +624,8 @@ type Call = {
   )[];
   /** When it went out, of the only call no receipt says the end of. */
   only_at: Date | string | null;
+  /** The requests of those no receipt says the end of, if all have one. */
+  request_ids: string[] | null;
 };
 
 const OPEN_PULL_REQUEST = "open_pull_request";
@@ -782,10 +917,13 @@ async function unfinishedCalls(
           jsonb_agg(DISTINCT account) AS accounts,
           bool_and(recorded) AS recorded,
           CASE WHEN count(*) FILTER (WHERE NOT recorded) = 1
-            THEN max(created_at) FILTER (WHERE NOT recorded) END AS only_at
+            THEN max(created_at) FILTER (WHERE NOT recorded) END AS only_at,
+          CASE WHEN bool_and(request_id IS NOT NULL)
+            THEN jsonb_agg(request_id) FILTER (WHERE NOT recorded) END AS request_ids
         FROM called GROUP BY server_id, workspace_server_id, tool
       )
-      SELECT server_id, workspace_server_id, tool, accounts, only_at FROM tools
+      SELECT server_id, workspace_server_id, tool, accounts, only_at, request_ids
+      FROM tools
       WHERE NOT recorded AND (
         EXISTS (SELECT 1 FROM streamed c
           WHERE c.in_turn AND c.result_at IS NULL
@@ -803,6 +941,9 @@ async function unfinishedCalls(
       kind: "tool" as const,
       server: github ? "GitHub" : call.server_id,
       tool: call.tool,
+      ...(github &&
+        LATE_WORK_OF_TOOL[call.tool] !== undefined &&
+        call.request_ids !== null && { requestIds: call.request_ids }),
     };
     return asksGitHub &&
       github &&
@@ -952,7 +1093,6 @@ async function tell(
   if (people.size === 0 || workspaceId === null) return false;
   const [facts] = await tx
     .select({
-      agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
       agentId: sql<
         string | null
       >`(SELECT r.agent_id FROM agent_releases r WHERE r.id = ${sessions}.agent_release_id)`,
@@ -1005,15 +1145,6 @@ async function tell(
       agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
-    const [told] = await tx
-      .select({
-        title: sql<string | null>`${parts.servedTitle("sessions", {
-          db: tx,
-          viewer: { userId, apiKeyId: null },
-        })}`,
-      })
-      .from(sessions)
-      .where(eq(sessions.id, session.id));
     const sent =
       agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
@@ -1027,17 +1158,18 @@ async function tell(
             subject,
             ...(memberOf === undefined ? {} : { memberOf }),
             tells: ENDING_TELLS[cause],
-            text: (locale) =>
-              endingNoticeText(locale, {
+            said: {
+              kind: "session_ended",
+              facts: {
                 cause,
                 as,
-                agentName: facts?.agentName ?? "",
-                session: sees ? { title: told?.title ?? null } : null,
-                sessionId: session.id,
-                endedAt: slackDateTime(ending.createdAt),
-                kinds: kindsOf(left),
-              }),
-            urls: sees ? urls : [],
+                agent: { agent: agentId },
+                session: { session: session.id },
+                work: kindsOf(left),
+                urls: sees ? urls : [],
+                at: ending.createdAt.toISOString(),
+              },
+            },
           });
     await note(userId, as, sent === "no_app" ? "inbox" : "slack");
   }

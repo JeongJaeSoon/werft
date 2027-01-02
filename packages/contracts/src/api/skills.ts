@@ -292,8 +292,6 @@ export const skillSchema = z
         "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one an owner approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived.",
     }),
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
-    /** An agent created from now on starts with the skill attached. */
-    default_install: z.boolean(),
     agents: z.array(usingAgentSchema).optional().meta({
       description:
         "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
@@ -301,25 +299,6 @@ export const skillSchema = z
   })
   .strict();
 export type Skill = z.infer<typeof skillSchema>;
-
-export const putSkillDefaultInstallRequestSchema = z
-  .object({ default_install: z.boolean() })
-  .strict();
-export type PutSkillDefaultInstallRequest = z.infer<
-  typeof putSkillDefaultInstallRequestSchema
->;
-
-export const skillDefaultInstallResponseSchema = z
-  .object({
-    name: registeredSkillNameSchema,
-    default_install: z.boolean(),
-    /** Null when the skill already had it. */
-    receipt_id: receiptIdSchema.nullable(),
-  })
-  .strict();
-export type SkillDefaultInstallResponse = z.infer<
-  typeof skillDefaultInstallResponseSchema
->;
 
 export const skillGitRefSchema = z
   .string()

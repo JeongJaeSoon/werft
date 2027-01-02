@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CSRF_HEADER_NAME,
@@ -8,6 +9,7 @@ import {
   type TeamDetail,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { idOf, joinTeam, newTeam, person } from "@werft-ai/db/testing/people";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -19,9 +21,11 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { assembledSource } from "../testing/assembled-source.ts";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { apiRoute, createApiApp } from "./app.ts";
 import { REQUEST_DEADLINE_MS } from "./deadline.ts";
+import type { HandWrittenRouteId } from "./old-routes.ts";
 import { type ApiOperationId, buildOpenApiDocument } from "./openapi.ts";
 import {
   PHOTO_READ_MS,
@@ -39,18 +43,20 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
-    "owners_added.owner_name",
-    "owners_added.by_name",
     "api_keys.created_by_name",
     "awaiting_budget.owners",
+    "departure.by_name",
     "listen_changed.by_name",
     "additional_teams.manager_names",
     "managing_team.manager_names",
-    "primary_owner_given.to_name",
     "progress.waits_on_name",
-    "slack_notices_ended.by_name",
     "owners.display_name",
   ],
+  "a person named inside a notice's sentence, which has an icon and no face": [
+    "person.name",
+    "person.user",
+  ],
+  "a line or a link of a notice": ["lines.label", "links.label", "open.label"],
   "the person whose keys the path asks for": ["member.display_name"],
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
@@ -98,6 +104,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "a team, a workspace or a permission group": [
     "additional_teams.name",
+    "checkInvite.workspace_name",
     "getTeam.name",
     "listMyTeams.name",
     "listTeams.name",
@@ -176,7 +183,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "plugins.name",
     "previous_approved.name",
     "putAgentSkillAttachment.name",
-    "putSkillDefaultInstall.name",
     "putWorkspaceSkillAttachment.name",
     "revertSkill.name",
     "skill_name",
@@ -209,7 +215,6 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   ],
   "an API key or a secret": [
     "api_keys.name",
-    "api_keys_revoked.name",
     "key.name",
     "key_revocation.name",
     "listApiKeys.name",
@@ -367,7 +372,7 @@ describe("each answer that names a person", () => {
       }),
       photoVersions,
       registerRoutes: (router) =>
-        apiRoute(router, operationId, (context) =>
+        apiRoute(router, operationId as HandWrittenRouteId, (context) =>
           context.json(body as object, status as 200),
         ),
     });
@@ -500,7 +505,7 @@ describe("whose photo each reader is given, over the real policy and stores", ()
 
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema }) as unknown as schema.Database;
+    db = drizzle(client, { schema: tables }) as unknown as schema.Database;
     const elsewhere = randomUUID();
     for (const id of [workspaceId, elsewhere]) {
       await db.insert(schema.workspaces).values({ id, slug: id, name: "w" });
@@ -620,8 +625,8 @@ describe("whose photo each reader is given, over the real policy and stores", ()
   });
 });
 
-test("the server hands the photos' versions to its answers", async () => {
-  const source = await Bun.file(new URL("./server.ts", import.meta.url)).text();
+test("the server hands the photos' versions to its answers", () => {
+  const source = assembledSource(join(import.meta.dir, "server.ts"));
   expect(source).toMatch(
     /createApiApp\(\{[^}]*photoVersions: profiles\.photoVersions/,
   );

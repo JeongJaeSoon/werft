@@ -69,9 +69,10 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 1. 元の DB が動いていれば、`SELECT count(*) FROM pending_deletion_records;` が `0` か見ます。違えば object store を戻し、`0` になるまで待ちます。
 2. 元の設置の API、worker、整理のジョブを止めます。この後に元の設置で削除した内容はコピーされません。
 3. 元の bucket を読める状態で復元します。復元が削除の記録を新しい bucket にコピーします。
-4. API のログに、適用できなかった記録がないか見ます。記録の名前と一緒に警告かエラーが出ていれば、その会話が再び見えるかコンソールで確認し、非表示にします。
-5. 非表示の会話の予約した削除を確認します。**復元すると予約が解けることがあり、DB と object store を一緒に戻したなら、取り消した削除が再び実行されることがあります。** プライマリーオーナーが**すべてのセッション > 非表示の会話**で、しないものを取り消し、必要なものを予約し直します。
-6. 削除した Slack アプリを設置し直して使っていたなら、すぐにもう一度インストールします。整理の日が過ぎると、そのアプリの会話が削除されます。アプリが削除されていた時点のバックアップなら、`reconciler` を起動する前にインストールします。
+4. サービスを起動する前に、[日数を数え直すコマンド](#restart-days)を実行します。
+5. API を起動します。API のログに、適用できなかった記録がないか見ます。記録の名前と一緒に警告かエラーが出ていれば、その会話が再び見えるかコンソールで確認し、非表示にします。
+6. 予約した会話の削除を確認します。復元すると予約はすべて解除されます。プライマリーオーナーが**すべてのセッション > 非表示の会話**で残った予約がないか見て、必要な削除を予約し直します。非表示にしていない会話はメニューかリンクで探します。
+7. 削除した Slack アプリを設置し直して使っていたなら、すぐにもう一度インストールします。整理の日が過ぎると、そのアプリの会話が削除されます。アプリが削除されていた時点のバックアップなら、`reconciler` を起動する前にインストールします。
 
 `scripts/restore.sh --help` に `--allow-missing-deletions` がない古い release で復元したなら、この記録はコピーされません。API を起動する前に、新しく上げる release の checkout から自分でコピーします。二つの bucket を読み書きできる AWS の資格情報を先に環境に置きます。
 
@@ -85,6 +86,35 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
 ```
 
 二つのコマンドが出した数が同じなら API を起動します。[モデル呼び出しを移した](/run-server/self-hosting/reference/storage#모델-호출-보관)設置は、移した release かそれより後の release だけで復元します。
+
+### 日数を数え直す [#restart-days]
+
+DB を復元した後、サービスを起動する前に 1 回実行します。スナップショットや時点指定の復元で戻した DB でも、日数を最初から数え直します。
+
+- 削除予定の会話とセッションが、すべてその日から `7` 日を数え直します。プライマリーオーナーに知らせます。
+- バックアップファイルから復元したときと同じです。バックアップの後に取り消した削除は再び削除予定と出るので、**非表示の会話**でもう一度取り消します。
+
+`--dry-run` は、何をいくつ数え直すかを表示するだけです。確認してから、外して実行します。2 回実行しても構いません。実行するたびに `7` 日を数え直します。
+
+```bash
+# Count first, then run it again without --dry-run
+docker compose -p <restored-project> -f infra/compose.yml run --rm -T --no-deps maintenance \
+  bun run apps/control-host/src/cli/restart-cleanup-days.ts --dry-run
+```
+
+Kubernetes では、整理の CronJob のイメージと DB の設定を借りて実行します。`sessionPurge.enabled` をオフにしている場合は、先にオンにします。
+
+```bash
+# Count first, then run it again without --dry-run
+kubectl -n werft create job restart-cleanup-days --from=cronjob/werft-session-purge --dry-run=client -o json \
+  | jq '.spec.template.spec.containers[0].args = ["bun", "run", "apps/control-host/src/cli/restart-cleanup-days.ts", "--dry-run"]' \
+  | kubectl create -f -
+kubectl -n werft wait --for=condition=complete --timeout=5m job/restart-cleanup-days
+kubectl -n werft logs job/restart-cleanup-days
+kubectl -n werft delete job restart-cleanup-days
+```
+
+`unused_sessions` は使わなかったため削除予定のセッション、`booked_deletions` は削除予定の会話の数です。終了コードが `0` でなければ、サービスを起動せずに先にエラーを解決します。
 
 <a id="감사-기록의-사본" />
 
@@ -106,7 +136,7 @@ docker exec "$API_CONTAINER" \
 
 2. 問題がなければ `--dry-run` を外して実行します。
 
-自動の整理も数えるだけにするには、**ワークスペース設定 > 実行環境 > セッションルール**で「保存データの整理: 削除せず数えるだけ」をオンにします。
+自動の整理も数えるだけにするには、**ワークスペース設定 > 実行環境 > セッションルール**で「保存データの整理: 件数の確認のみ」をオンにします。
 
 <a id="확인" />
 
@@ -151,7 +181,9 @@ DB を戻すときは次の順に行います。
 1. 元の DB が動いていれば、[まだ書けていない記録](#백업-뒤에-지운-내용)がないか見ます。
 2. `api`、`slack`、`scheduler`、`reconciler` を `kubectl scale --replicas=0` で落とします。API が動いたまま変えると、削除した内容がしばらく見えることがあります。
 3. RDS を戻し、設置がその DB を指すようにします。
-4. 四つの Deployment を元の数に戻します。API が内容を削除し直すまで、ほかは `Ready` になりません。
+4. [日数を数え直すコマンド](#restart-days)を実行します。
+5. 四つの Deployment を元の数に戻します。API が内容を削除し直すまで、ほかは `Ready` になりません。
+6. 予約した会話の削除を確認します。復元すると予約はすべて解除されます。プライマリーオーナーが**すべてのセッション > 非表示の会話**で残った予約がないか見て、必要な削除を予約し直します。非表示にしていない会話はメニューかリンクで探します。
 
 予定とルールは次のように決めます。
 

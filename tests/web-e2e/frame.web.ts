@@ -712,9 +712,9 @@ describe("one frame on every screen of the menus", () => {
     },
   );
 
-  // Its parts are saved one by one, so a save stands in each and none above.
+  // Its rows are saved one by one, so the page has no save of its own.
   test.each([1440, 820, 390])(
-    "the assistant's settings, with a save by each part, at %d px",
+    "the assistant's settings, with no save for the whole page, at %d px",
     async (width) => {
       const page = await newPage(width);
       await page.goto(`${site.url}${ASSISTANT}`);
@@ -724,11 +724,9 @@ describe("one frame on every screen of the menus", () => {
       expect(
         await page.locator('[data-slot="page-header"] button').count(),
       ).toBe(0);
+      // The model's, whose two fields are sent together.
       expect(
-        await page
-          .locator("form", { hasText: "월 예산 (USD)" })
-          .getByRole("button", { name: "저장", exact: true })
-          .count(),
+        await page.getByRole("button", { name: "저장", exact: true }).count(),
       ).toBe(1);
       await page.context().close();
     },
@@ -768,37 +766,21 @@ describe("one frame on every screen of the menus", () => {
   );
 });
 
-/** Rows and section titles a phone draws unevenly, in words. */
-function uneven(): string[] {
-  const bad: string[] = [];
-  const said = (part: HTMLElement) =>
-    part.innerText.slice(0, 20).replace(/\s+/g, " ");
-  let below = 0;
-  for (const end of document.querySelectorAll<HTMLElement>(
-    "main [data-slot=setting-row-end][data-stack]",
-  )) {
-    const row = end.closest("li") as HTMLElement;
-    const words = row.querySelector("label, span") as HTMLElement;
-    const [out, first, last] = [row, words, end].map((part) =>
-      part.getBoundingClientRect(),
-    ) as [DOMRect, DOMRect, DOMRect];
-    if (last.height < 2 || last.top < first.bottom) continue;
-    below++;
-    const line = Number.parseFloat(getComputedStyle(row).borderBottomWidth);
-    const over = first.top - out.top;
-    const under = out.bottom - line - last.bottom;
-    if (Math.abs(over - under) > 1)
-      bad.push(`${over} over and ${under} under: ${said(row)}`);
-  }
-  for (const title of document.querySelectorAll<HTMLElement>(
-    "main [data-slot=section] :is(h2, h3)",
-  )) {
+/** The section titles drawn here, and those of more than a line. */
+function sectionTitles() {
+  const titles = [
+    ...document.querySelectorAll<HTMLElement>(
+      // A fold's head names what it holds on a line of its own.
+      "main section[aria-labelledby] :is(h2, h3):not(:has([data-slot=fold-head]))",
+    ),
+    // One only a screen reader has is a pixel wide.
+  ].filter((title) => title.checkVisibility() && title.offsetWidth > 1);
+  const long = titles.filter((title) => {
     const lines = new Range();
     lines.selectNodeContents(title);
-    if (new Set([...lines.getClientRects()].map(({ top }) => top)).size > 1)
-      bad.push(`a title of two lines: ${said(title)}`);
-  }
-  return [...bad, `rows of two parts: ${below > 0 ? "some" : "none"}`];
+    return new Set([...lines.getClientRects()].map(({ top }) => top)).size > 1;
+  });
+  return { seen: titles.length, long: long.map((title) => title.innerText) };
 }
 
 const LANGUAGES = [["ko-KR"], ["en-US"], ["ja-JP"]] as const;
@@ -917,25 +899,24 @@ describe("in every language", () => {
   );
 
   test.each(LANGUAGES)(
-    "on a phone in %s a row has as much room under it as over it, and a section's title is one line",
+    "on a phone in %s a section's title is one line",
     async (locale) => {
       const found: string[] = [];
-      let rowsSeen = 0;
+      let titles = 0;
       await spread(
         [...WORKSPACE, ...AGENT_PAGES],
         4,
         async (page, path) => {
           await page.goto(`${site.url}${path}`);
           await settle(page);
-          for (const what of await page.evaluate(uneven))
-            if (what === "rows of two parts: some") rowsSeen++;
-            else if (what !== "rows of two parts: none")
-              found.push(`${path}: ${what}`);
+          const { seen, long } = await page.evaluate(sectionTitles);
+          titles += seen;
+          found.push(...long.map((title) => `${path}: ${title}`));
         },
         () => newPage(390, locale),
       );
       expect(found.sort()).toEqual([]);
-      expect(rowsSeen).toBeGreaterThan(3);
+      expect(titles).toBeGreaterThan(20);
     },
     ALL_SCREENS_MS,
   );

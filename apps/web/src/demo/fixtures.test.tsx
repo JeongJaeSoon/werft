@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  AgentAutoModeAllowRules,
   OverviewResponse,
   UsageBreakdownResponse,
   UsagePeopleResponse,
   UsageSeriesResponse,
   UsageSummaryResponse,
   UsageToolsResponse,
+  WorkspaceAutoModeAllowRules,
 } from "@werft-ai/contracts";
 import { contractValidators } from "@werft-ai/core/schemas";
 import { AGENT_TABS } from "../routes/agent-detail/navigation.ts";
@@ -254,6 +256,20 @@ describe("데모 픽스처", () => {
       expect(await table.findByText(name)).toBeDefined();
   });
 
+  test("워크스페이스 설정의 일반은 데모에서도 에이전트 화면과 같은 허용 규칙을 보인다", async () => {
+    const rules = "auto-mode-allow-rules";
+    const workspace = answer<WorkspaceAutoModeAllowRules>(
+      `/v1/workspaces/00000000-0000-4000-8000-000000000002/${rules}`,
+    );
+    const agent = answer<AgentAutoModeAllowRules>(
+      `/v1/agents/00000000-0000-4000-8000-000200000001/${rules}`,
+    );
+    expect(agent.workspace_rules).toEqual(workspace.rules);
+    renderAt("/settings/workspace", demoRoutes());
+    for (const { text } of workspace.rules)
+      expect(await screen.findByText(text)).toBeDefined();
+  });
+
   test("에이전트의 메뉴와 외부 사이트 접속은 쪽마다 녹화한 GET만 부른다", async () => {
     const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
     const routes = demoRoutes();
@@ -374,7 +390,7 @@ describe("데모 픽스처", () => {
     const { api } = renderAt("/settings/workspace/login", routes);
     await screen.findByRole(
       "heading",
-      { name: "로그인·API 키 유효 기간" },
+      { name: "유효 기간" },
       { timeout: 10000 },
     );
     await untilQuiet(api.calls);

@@ -34,7 +34,6 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { Fragment, useState } from "react";
-import { shownOnly } from "../../api/conversation-lists.ts";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -84,7 +83,6 @@ export const routineRunsQuery = (client: ApiClient, routineId: string) =>
       query.state.data?.pages[0]?.runs.some((run) => run.state === "open")
         ? OPEN_RUN_REFETCH_MS
         : false,
-    retry: false,
   });
 
 export interface StateView {
@@ -242,12 +240,10 @@ export function RoutinesTab({
           params: { path: { id: agentId } },
         }),
       ) as Promise<ListRoutines>,
-    retry: false,
   });
   const rows = list.data?.items ?? [];
   const channelOf = useChannelNames(
     agentId,
-    manages,
     rows.map((row) => row.channel_id),
   );
   const openOf = useOpenProposals(
@@ -335,18 +331,16 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       let cursor: string | null = null;
       do {
         const page: components["schemas"]["ListTaskProposalsResponse"] =
-          shownOnly(
-            await unwrap(
-              client.GET("/v1/task-proposals", {
-                params: {
-                  query: {
-                    agent_id: agentId,
-                    limit: LIST_READ,
-                    ...(cursor === null ? {} : { cursor }),
-                  },
+          await unwrap(
+            client.GET("/v1/task-proposals", {
+              params: {
+                query: {
+                  agent_id: agentId,
+                  limit: LIST_READ,
+                  ...(cursor === null ? {} : { cursor }),
                 },
-              }),
-            ),
+              },
+            }),
           );
         for (const { routine } of page.items) {
           if (routine !== null)
@@ -357,38 +351,33 @@ function useOpenProposals(agentId: string, enabled: boolean) {
       return counts;
     },
     enabled,
-    retry: false,
   });
   return (routineId: string) => open.data?.get(routineId) ?? 0;
 }
 
-/** The channel as the reader is told it; its id until then, null withheld. */
+/**
+ * The channel as the server tells this reader of it, null being one withheld.
+ * Never its id: that says nothing to a person.
+ */
 export function useChannelNames(
   agentId: string,
-  manages: boolean,
   ids: readonly (string | null)[],
 ) {
   const { t } = useI18n();
   const channels = useSlackChannelNames(
     agentId,
     ids.filter((id) => id !== null),
-    manages,
   );
   return (id: string | null) =>
     id === null
       ? t("slack.privateChannel")
-      : (lookedUpText(t, channels.data?.items, id) ?? id);
+      : (lookedUpText(t, channels.data?.items, id) ??
+        t("agent.conversations.place.channel"));
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
   if (row.kind === "look_around") {
-    return t("agent.routines.place.lookAround", {
-      // Its own id is all there is for a reader not told the channel's name.
-      channel:
-        channel === row.channel_id
-          ? t("agent.conversations.place.channel")
-          : channel,
-    });
+    return t("agent.routines.place.lookAround", { channel });
   }
   return row.thread_ts === null
     ? t("agent.routines.place.channel", { channel })

@@ -50,10 +50,10 @@ This checklist is for an installation that uses only an in-house LiteLLM and kee
 | Claude sessions get auto mode decisions | [Below](#auto-mode-check) | `Auto mode server` in `/status` is `Enabled` |
 | Allowed addresses have no LLM service and no `api.github.com` | **Workspace settings > Runtime > Website access** and each agent's [allowed addresses](/agents/network-access) | Neither these addresses nor any `*.` row covering them |
 | Public web reading is off | **Web search & reading** on the same screen | Off for the workspace and every agent |
-| The WebFetch domain check is off | **Check the domain with Anthropic before WebFetch** on the same tab | Off |
-| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Commands run** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
+| The WebFetch domain check is off | **Domain check** on the same tab | Off |
+| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Completed actions** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
 | People see results from their personal account first | Ask for work that needs an MCP server on your personal account, and ask to post it in a channel | [Nothing is in the channel](#personal-mcp-accounts) until you press post |
-| Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING` or `UNKNOWN` |
+| Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING`. For an `UNKNOWN`, see what to do in that table |
 | Worker nodes are safe | [Worker node check](#node-check) | All five items are right |
 
 <Callout type="warn" title="The settings file has the last four characters of keys">
@@ -82,7 +82,7 @@ Claude sessions connected through LiteLLM run in auto mode. To get a decision fo
 
 Without decisions, each tool call is put to a person or refused, and a routine with nobody to answer stops there. This way connects Claude Code straight to LiteLLM, so it does not check the path through Werft's egress proxy.
 
-- **Engine version deadline**: the engine Werft pins is Claude Code `2.1.334`. After `2027-02-16` `18:00` UTC, `2.1.345` or later is required.
+- **Engine version deadline**: the engine Werft pins is Claude Code `2.1.358`. After `2027-02-16` `18:00` UTC, `2.1.345` or later is required, so upgrade a release with an older engine before then.
 
 ## Worker node check [#node-check]
 

@@ -234,7 +234,6 @@ test("a repository names the agents whose settings hold it now, saved on the tab
           workflows: false,
           actions: false,
           checks: false,
-          issues: false,
           review,
         },
         actionsAllow: [],

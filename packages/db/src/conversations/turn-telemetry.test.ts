@@ -9,6 +9,7 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
+import { formatTraceparent } from "@werft-ai/observability";
 import { type ConversationRuntimeToken, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -90,8 +91,9 @@ async function scene() {
       workspace_id: string;
       agent_id: string;
       conversation_id: string;
+      trace_context: string | null;
     }>(
-      "SELECT workspace_id::text, agent_id::text, conversation_id::text FROM conversation_turns WHERE id = $1",
+      "SELECT workspace_id::text, agent_id::text, conversation_id::text, trace_context FROM conversation_turns WHERE id = $1",
       [turnId],
     );
     const row = rows[0];
@@ -100,6 +102,7 @@ async function scene() {
       workspaceId: row.workspace_id,
       agentId: row.agent_id,
       conversationId: row.conversation_id,
+      traceContext: row.trace_context,
     };
   }
 
@@ -151,6 +154,24 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
       leaseExpired: false,
       ...(await rowOf(lease.turnId)),
     });
+  }, 60_000);
+
+  test("the Slack event that asked for the turn is told to its holder alone", async () => {
+    const { client, store, leased } = await scene();
+    const lease = await leased(new Date());
+    const event = formatTraceparent({
+      traceId: randomBytes(16).toString("hex"),
+      spanId: randomBytes(8).toString("hex"),
+      sampled: true,
+    });
+    await client.query(
+      "UPDATE conversation_turns SET trace_context = $2 WHERE id = $1",
+      [lease.turnId, event],
+    );
+    expect(await store.holdOf(lease)).toMatchObject({ traceContext: event });
+    expect(await store.holdOf({ ...lease, runtimeId: runtimeOf() })).toBe(
+      "not_holder",
+    );
   }, 60_000);
 
   test("a lease run out 2 s ago, not yet swept, is lost for 2 s and marked lease_expired", async () => {

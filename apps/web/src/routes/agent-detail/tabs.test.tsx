@@ -1088,7 +1088,6 @@ describe("에이전트 상세 탭", () => {
     report_mode: null,
     ceiling: { actions: ["session.read"], disclosure: "summary" },
     home,
-    memory_write_policy: "deny",
     status: "ready",
     muted: false,
     revision: 0,
@@ -1150,7 +1149,7 @@ describe("에이전트 상세 탭", () => {
           repository_ceiling_unset: false,
           repositories: [],
           features: Object.fromEntries(
-            ["workflows", "actions", "checks", "issues", "review", "merge"].map(
+            ["workflows", "actions", "checks", "review", "merge"].map(
               (feature) => [feature, { available: true, reason: null }],
             ),
           ),
@@ -1546,26 +1545,6 @@ describe("에이전트 상세 탭", () => {
       ["10월 11일 10:01지금 쓰는 설정", "멤버"],
       ["10월 11일 10:00", "멤버"],
     ]);
-  });
-
-  test("이름·활성화 시각이 없는 예전 API 응답이면 지금 설정을 만든 시각과 —로 보이고 깨지지 않는다", async () => {
-    const server = agentServer();
-    await published(server);
-    for (const settings of server.history as Record<string, unknown>[]) {
-      delete settings.label;
-      delete settings.activated_at;
-      delete settings.deactivated_at;
-    }
-    renderAt(
-      `${DETAIL}?tab=release`,
-      { ...meOk, ...server.routes },
-      "ko",
-      "warn",
-    );
-    const table = await screen.findByRole("table");
-    expect(
-      within(table).getAllByRole("row").slice(1).map(historyCells),
-    ).toEqual([["2026-10-11T01:00:00.000Z지금 쓰는 설정", "멤버"]]);
   });
 
   test("변경 이력 구역은 기록 표만 두고, 만든 사람은 멤버 이름으로 쓴다", async () => {

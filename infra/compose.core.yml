@@ -179,27 +179,6 @@ services:
       # POSTGRES_PASSWORD; scripts/local.sh passes test.
       INSTALLATION_PROFILE: ${INSTALLATION_PROFILE:-}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
-      # Nor read by any role: the console holds them. Passed for migrate to
-      # name one still set as ignored; blank is unset.
-      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
-      PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
-      STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
-      SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
-      SESSION_TOKEN_LIMIT: ${SESSION_TOKEN_LIMIT:-}
-      WORKSPACE_ENFORCE: ${WORKSPACE_ENFORCE:-}
-      PROVIDER_MAX_RETRIES: ${PROVIDER_MAX_RETRIES:-}
-      SESSION_ARCHIVE_AFTER_DAYS: ${SESSION_ARCHIVE_AFTER_DAYS:-}
-      SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
-      EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
-      EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
-      WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}
-      EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
-      CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
-      SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
-      # Carried no more, nor read by the proxy: the console's packages
-      # redirect hosts are the list. Passed one release more so migrate
-      # names it as ignored.
-      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
     volumes:
       # From the checkout, over the image's own copies: an upgrade applies this
       # file first and the images role by role, so the role and export key
@@ -256,9 +235,6 @@ services:
       - "host.docker.internal:host-gateway"
     labels:
       werft.egress-proxy: ${EXECUTION_INSTALLATION_ID:-local}
-    # Also unhealthy when /app/src no longer matches what the process loaded
-    # . The image bakes the source in, so this now only fires when
-    # someone mounts a source tree over it and moves that checkout.
     healthcheck:
       test: ["CMD", "bun", "run", "/app/src/healthcheck.ts"]
       interval: 5s
@@ -393,10 +369,11 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      # /v1 takes API keys only; readiness fails on any other value. A member
-      # makes one in the web console under My account > Personal API keys.
-      # /internal routes carry their own worker authentication.
-      AUTH_MODE: ${AUTH_MODE:-api-key}
+      # This release's API does not read it. An API of v0.10.0 or older is not
+      # ready without it, and an upgrade or a rollback can run one under this
+      # file. Drop it once the oldest release an upgrade may start from is
+      # newer than v0.10.0. Not a value to set.
+      AUTH_MODE: api-key
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images

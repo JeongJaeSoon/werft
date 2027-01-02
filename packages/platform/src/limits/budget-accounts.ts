@@ -8,8 +8,7 @@ import type { BudgetAmount } from "./ports/budget-ledger.ts";
 /**
  * The root of the chain a call serves: who started it. A key is the API key
  * that started it, a personal one kept with the person who made it. The root
- * says which line of the agent's budget holds the call (admitsBudgetReserve),
- * never whose account it is.
+ * never says whose account the call is held on.
  */
 export type BudgetRoot =
   | { kind: "user"; userId: string }
@@ -135,65 +134,34 @@ export function agentBudgetOf(stored: BudgetLimit | null): BudgetLimit {
 export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 
 /**
- * The share of a limit, in percent, past which a reserve of root kind `none`
- * (no person and no key behind it) is refused: the agent's own work stops first
- * and leaves the rest of the month to the people and keys the account also
- * serves.
+ * How an agent's budget, as read, stands for its work, whoever it is for:
+ * `takes` it, `stopped` (the month has nothing left for it, which passes), or
+ * `none` (a budget of 0, which only a person raises).
  */
-export const ROOT_NONE_LIMIT_PERCENT = 80;
+export function agentWorkBudget(
+  read: {
+    limit: { costUsd: number };
+    usage: { costUsd: { stopped: boolean } };
+  } | null,
+): "takes" | "stopped" | "none" {
+  if (read === null || read.limit.costUsd === 0) return "none";
+  return read.usage.costUsd.stopped ? "stopped" : "takes";
+}
 
-/**
- * Whether an agent's budget, as read, takes its own work: not once that work
- * has stopped, which a budget of 0 always has. The judgment is the one a
- * reserve of nothing gets, read from the same account.
- */
-export function budgetTakesAgentWork(
+/** Whether it takes work at all. */
+export function budgetTakesWork(
   read: Parameters<typeof agentWorkBudget>[0],
 ): boolean {
   return agentWorkBudget(read) === "takes";
 }
 
 /**
- * Whether it takes work a person asked for: not once the whole of it is used,
- * or a call was refused as larger than what is left.
- */
-export function budgetTakesAskedWork(
-  read: {
-    limit: { costUsd: number };
-    usage: { costUsd: { stopped: boolean }; shortOfPercent: number | null };
-  } | null,
-): boolean {
-  return (
-    read !== null &&
-    read.limit.costUsd > 0 &&
-    !read.usage.costUsd.stopped &&
-    read.usage.shortOfPercent !== 100
-  );
-}
-
-/**
- * How an agent's budget, as read, stands for its own work: `takes` it,
- * `short` (the month's use has stopped that work, which passes), or `none`
- * (a budget of 0, which only a person raises).
- */
-export function agentWorkBudget(
-  read: {
-    limit: { costUsd: number };
-    usage: { costUsd: { agentStopped: boolean } };
-  } | null,
-): "takes" | "short" | "none" {
-  if (read === null || read.limit.costUsd === 0) return "none";
-  return read.usage.costUsd.agentStopped ? "short" : "takes";
-}
-
-/**
  * Whether one more reserve fits. Spent, held (an unknown end included) and the
  * new reserve together must stay under the limit, the predicate the session
  * limits use (limitsReached): a limit is reached once the sum gets to it, so
- * a limit of 0 always is. Root kind `none` is held to
- * ROOT_NONE_LIMIT_PERCENT of it. An agent always has a limit (agentBudgetOf);
- * a call with none is charged to no agent, and there only work nobody asked
- * for is refused.
+ * a limit of 0 always is. An agent always has a limit (agentBudgetOf); a call
+ * with none is charged to no agent, and there only work nobody asked for is
+ * refused.
  */
 export function admitsBudgetReserve(input: {
   rootKind: BudgetRootKind;
@@ -201,25 +169,32 @@ export function admitsBudgetReserve(input: {
   held: BudgetHeld | null;
   reserve: BudgetAmount;
 }): boolean {
-  const { limit, held, reserve } = input;
+  const { limit } = input;
   if (limit === null) return input.rootKind !== "none";
+  return !reachesBudgetShare({ ...input, limit, percent: 100 });
+}
+
+/** Whether spent, held and the reserve together come to `percent` of the limit. */
+export function reachesBudgetShare(input: {
+  limit: BudgetLimit;
+  held: BudgetHeld | null;
+  reserve: BudgetAmount;
+  percent: number;
+}): boolean {
+  const { limit, held, reserve, percent } = input;
   // Summed as integers, micro-USD at the columns' scale, so a sum that
-  // reaches the limit exactly is never read as just under it.
+  // reaches the share exactly is never read as just under it.
   const used = [held?.spent, held?.reserved, reserve].reduce(
     (total, amount) => total + (amount ? BigInt(microsOf(amount.costUsd)) : 0n),
     0n,
   );
-  const percent = BigInt(
-    input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100,
-  );
-  // used / limit < percent / 100, in integers.
-  return used * 100n < BigInt(microsOf(limit.costUsd)) * percent;
+  return used * 100n >= BigInt(microsOf(limit.costUsd)) * BigInt(percent);
 }
 
 /**
  * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), only
  * what running calls hold is in its way (`held`), what the account spent
- * already reaches its line (`spent`), or money is left but less than this
+ * already reaches the limit (`spent`), or money is left but less than this
  * call's reserve (`reserve`). The same sums; it judges nothing
  * admitsBudgetReserve does not. `held` alone passes with no one's help: the
  * calls that hold it end. A reservation of unknown end (`unknownHeld`) has no
@@ -250,22 +225,18 @@ export function budgetRefusalReason(input: {
 }
 
 /**
- * What is left of the budget under the line a call of `rootKind` is held to,
- * in USD: the amount a reserve admitsBudgetReserve refused did not fit in.
- * Null with no budget.
+ * What is left of the budget, in USD: the amount a reserve
+ * admitsBudgetReserve refused did not fit in. Null with no budget.
  */
 export function budgetLeftUsd(input: {
-  rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
 }): number | null {
   if (input.limit === null) return null;
-  const percent = input.rootKind === "none" ? ROOT_NONE_LIMIT_PERCENT : 100;
-  const line = Math.floor((microsOf(input.limit.costUsd) * percent) / 100);
   const used =
     microsOf(input.held?.spent.costUsd ?? 0) +
     microsOf(input.held?.reserved.costUsd ?? 0);
-  return Math.max(0, line - used) / 1_000_000;
+  return Math.max(0, microsOf(input.limit.costUsd) - used) / 1_000_000;
 }
 
 /** A cost at the ledger's scale (six decimals), as an integer. */

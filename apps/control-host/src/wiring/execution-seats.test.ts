@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresUsageReader,
   type Database,
   recordExecutionSeats,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   callerFor,

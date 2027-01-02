@@ -9,6 +9,7 @@ import {
   createProviderExchangeLedger,
   recordEgressAccess,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   admitsReservations,
@@ -51,7 +52,7 @@ import {
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let authorize: (request: Request) => Promise<Response>;
 let settingsCaughtUp: () => Promise<void>;
@@ -61,7 +62,7 @@ beforeEach(async () => {
   settingsCaughtUp = async () => {};
   recordAccess = recordEgressAccess;
   client = await migratedPGlite();
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
     catalog: testCatalog({
@@ -2066,7 +2067,14 @@ describe("egress authorizer: where a redirect or an LFS object is followed", () 
     });
     const exchangeId = crypto.randomUUID();
     await ask(PACKAGES, { headers: { "x-werft-exchange-id": exchangeId } });
-    expect(asked).toMatchObject([{ registry: "npm", exchangeId }]);
+    await ask(
+      { ...PACKAGES, registry: "tools-github" },
+      { headers: { [EGRESS_FEATURES_HEADER]: "tool-files" } },
+    );
+    expect(asked).toMatchObject([
+      { registry: "npm", exchangeId, toolFiles: false },
+      { registry: "tools-github", toolFiles: true },
+    ]);
   });
 
   test("a packages grant and a repository grant name the saved hosts to a proxy that follows only those", async () => {

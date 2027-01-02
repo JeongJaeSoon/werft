@@ -19,6 +19,7 @@ const detail = (runs: readonly object[]) => ({
   routine: {
     id: routineId,
     agent_id: randomUUID(),
+    revision: 1,
     name: "monday pull requests",
     instructions: null,
     schedule: { kind: "daily", time: "09:00" } as const,

@@ -12,8 +12,15 @@ import {
   DialogTitle,
 } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { type Locale, type MessageKey, translate } from "../i18n/i18n.tsx";
+import {
+  changeOf,
+  FORMER_SETTING_NAMES,
+  NO_ROW,
+  PLACED_SETTINGS,
+} from "../menu/setting-places.ts";
 import { assignedAgents } from "../test-support/agent-admins.ts";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { coAdminMe, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
   workAgent,
   workSession,
@@ -369,7 +376,11 @@ describe("menu search: agents and sessions", () => {
     );
     await user.type(input() as HTMLInputElement, "성과");
     await waitFor(() =>
-      expect(found().map(([label]) => label)).toEqual(["성과", "성과 규칙"]),
+      expect(found().map(([label]) => label)).toEqual([
+        "성과",
+        "성과 규칙",
+        "AI 판정 설정",
+      ]),
     );
   });
 
@@ -399,7 +410,7 @@ describe("menu search: a server that answers as the real one", () => {
     await waitFor(() => expect(labelsNow()).toContain("배포 지기"));
     await user.type(input() as HTMLInputElement, "성과");
     // The words are not sent yet: nothing of the rows at rest stays listed.
-    expect(labelsNow()).toEqual(["성과", "성과 규칙"]);
+    expect(labelsNow()).toEqual(["성과", "성과 규칙", "AI 판정 설정"]);
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(history.location.pathname).toBe("/achievements"),
@@ -676,12 +687,17 @@ describe("menu search: a server that answers as the real one", () => {
     await ready();
     const user = await openByRow();
     await user.type(input() as HTMLInputElement, "성과{ArrowDown}");
-    expect(labelsNow()).toEqual(["성과", "성과 규칙"]);
+    expect(labelsNow()).toEqual(["성과", "성과 규칙", "AI 판정 설정"]);
     expect(activeLabel()).toBe("성과 규칙");
     await sleep(SEARCH_SETTLE_MS + 100);
     answer.release();
     await waitFor(() =>
-      expect(labelsNow()).toEqual(["성과 봇", "성과", "성과 규칙"]),
+      expect(labelsNow()).toEqual([
+        "성과 봇",
+        "성과",
+        "성과 규칙",
+        "AI 판정 설정",
+      ]),
     );
     expect(activeLabel()).toBe("성과 규칙");
     await user.keyboard("{Enter}");
@@ -715,7 +731,7 @@ describe("menu search", () => {
     await ready();
     await openByRow();
     expect(input()?.getAttribute("placeholder")).toBe(
-      "에이전트, 세션, 화면 찾기",
+      "에이전트, 세션, 화면, 설정 찾기",
     );
     expect(
       screen.getByRole("dialog", { name: "검색" }).getAttribute("data-slot"),
@@ -809,6 +825,103 @@ describe("menu search", () => {
     await waitFor(() =>
       expect(history.location.href).toBe("/account#api-keys"),
     );
+  });
+
+  describe("the rows of the settings", () => {
+    const rows = PLACED_SETTINGS.filter(({ id }) => !NO_ROW[id]);
+    const open = async (
+      permissions: AuthMeResponse["permissions"],
+      locale: Locale = "ko",
+    ) => {
+      const app = renderAt(
+        "/",
+        { "GET /v1/auth/me": () => json(200, { ...me(), permissions }) },
+        locale,
+      );
+      const user = await setupUser();
+      await screen.findAllByRole("navigation");
+      await user.keyboard("{Meta>}k{/Meta}");
+      await waitFor(() => expect(input() === null).toBe(false));
+      return { ...app, user };
+    };
+    const typed = (word: string) => {
+      fireEvent.change(input() as HTMLInputElement, {
+        target: { value: word },
+      });
+      return found().map(([label]) => label);
+    };
+    const nameOf = (id: string, locale: Locale = "ko") =>
+      translate(locale, `setting.${id}.name` as MessageKey);
+    const everything: AuthMeResponse["permissions"] = [
+      ...me().permissions,
+      "installation.settings.manage",
+      "audit_slack_text.manage",
+      "workspace.emergency_stop",
+    ];
+
+    test.each(["ko", "en", "ja"] as const)(
+      "in %s each is found by its name and by every name it had",
+      async (locale) => {
+        await open(everything, locale);
+        const lost = rows.flatMap(({ id }) =>
+          [
+            nameOf(id, locale),
+            ...(FORMER_SETTING_NAMES[id]?.split(" / ") ?? []),
+          ].flatMap((word) =>
+            typed(word).includes(nameOf(id, locale)) ? [] : [`${id}: ${word}`],
+          ),
+        );
+        expect(lost).toEqual([]);
+      },
+    );
+
+    test.each([
+      ["ko", "안 쓰는 세션 삭제", "미사용 세션 삭제"],
+      ["ja", "使っていないセッションの削除", "未使用セッションの削除"],
+    ] as const)(
+      "in %s the deletion of unused sessions is found by %s and by %s, and shown by the first alone",
+      async (locale, name, former) => {
+        await open(everything, locale);
+        expect(typed(name)).toContain(name);
+        const byFormer = typed(former);
+        expect(byFormer).toContain(name);
+        expect(byFormer).not.toContain(former);
+      },
+    );
+
+    // What the reader may not change is not offered, whoever they are.
+    test.each([
+      ["an owner who is not the primary owner", coAdminMe().permissions],
+      ["a member", memberMe().permissions],
+      [
+        "a member who may change the achievement rules",
+        [...memberMe().permissions, "achievement_rule.manage" as const],
+      ],
+    ])("%s finds only the ones they may change", async (_who, permissions) => {
+      await open(permissions);
+      const wrong = rows.flatMap(({ id, section }) => {
+        // Names alike in two sections are told apart by what stands under them.
+        typed(nameOf(id));
+        const shown = found().some(
+          ([label, under]) =>
+            label === nameOf(id) &&
+            under?.endsWith(`› ${translate("ko", section.title)}`),
+        );
+        return shown === permissions.includes(changeOf(id)) ? [] : [id];
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    test("one opens its row, in the tab it stands under", async () => {
+      const { history, user } = await open(everything);
+      typed("도메인 사전 확인");
+      await user.keyboard("{Enter}");
+      await waitFor(() =>
+        expect(history.location.href).toBe(
+          "/settings/workspace/network-access?tab=web#web_fetch_preflight",
+        ),
+      );
+    });
   });
 
   // The names each renamed screen had before still find it, in every language.
@@ -1017,7 +1130,11 @@ describe("menu search", () => {
     await ready();
     const user = await openByRow();
     await user.type(input() as HTMLInputElement, "성과");
-    expect(found().map(([label]) => label)).toEqual(["성과", "성과 규칙"]);
+    expect(found().map(([label]) => label)).toEqual([
+      "성과",
+      "성과 규칙",
+      "AI 판정 설정",
+    ]);
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() =>
       expect(history.location.pathname).toBe("/achievements/rules"),

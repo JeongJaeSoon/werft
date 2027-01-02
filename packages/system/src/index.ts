@@ -11,6 +11,7 @@ export * from "./secret-filter.ts";
 export * from "./secret-lines.ts";
 export * from "./secret-mask.ts";
 export * from "./secret-mask-aside.ts";
+export * from "./secret-rules-version.ts";
 export * from "./secret-scrubber.ts";
 export * from "./storable-json.ts";
 export * from "./text-language.ts";

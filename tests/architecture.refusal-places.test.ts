@@ -37,6 +37,10 @@ const allowed: Record<string, { count: number; why: string }> = {
     count: 1,
     why: STATE,
   },
+  "apps/web/src/routes/agent-detail/memory-change.tsx": {
+    count: 1,
+    why: IN_PLACE,
+  },
   "apps/web/src/routes/agent-detail/memory-document.tsx": {
     count: 1,
     why: IN_PLACE,
@@ -54,7 +58,7 @@ const allowed: Record<string, { count: number; why: string }> = {
     why: `${IN_PLACE}; ${STATE}`,
   },
   "apps/web/src/routes/hidden-conversation-detail.tsx": {
-    count: 2,
+    count: 1,
     why: STATE,
   },
   "apps/web/src/routes/inbox.tsx": { count: 1, why: READ },
@@ -93,10 +97,6 @@ const allowed: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/workspace-slack.tsx": { count: 1, why: READ },
   "packages/react/src/blocks/session-chat.tsx": { count: 1, why: STATE },
   "packages/react/src/blocks/session-detail.tsx": { count: 1, why: READ },
-  "packages/react/src/components/feedback/api-error-state.tsx": {
-    count: 1,
-    why: READ,
-  },
   "packages/react/src/components/feedback/outcome-line.tsx": {
     count: 2,
     why: "FormError itself and ResultLine",
@@ -108,12 +108,16 @@ const MOVED = "what it was about has changed, and its row goes with the button";
 
 /** Errors a screen says over the page's foot, away from any button. */
 const aside: Record<string, { count: number; why: string }> = {
+  "apps/web/src/components/allow-rules.tsx": {
+    count: 1,
+    why: "a menu's item and a notice's button, which go as they are pressed",
+  },
   "apps/web/src/components/conversation-memory.tsx": {
     count: 1,
     why: CONFIRMED,
   },
   "apps/web/src/components/conversation-menu.tsx": {
-    count: 1,
+    count: 2,
     why: "a menu's item, which goes as the menu closes",
   },
   "apps/web/src/components/hidden-conversation.tsx": {
@@ -135,7 +139,6 @@ const aside: Record<string, { count: number; why: string }> = {
   "apps/web/src/routes/members.tsx": { count: 1, why: CONFIRMED },
   "apps/web/src/routes/ownerless-agents.tsx": { count: 1, why: MOVED },
   "apps/web/src/routes/teams.tsx": { count: 1, why: CONFIRMED },
-  "apps/web/src/routes/unused-sessions.tsx": { count: 1, why: MOVED },
 };
 
 /**

@@ -49,6 +49,27 @@ export const packageAdvisoryList = pgTable(
   ],
 );
 
+// The one list of the tool versions a session may be given, kept as the list
+// above is.
+export const toolVersionList = pgTable(
+  "tool_version_list",
+  {
+    id: boolean().primaryKey().default(true),
+    content: bytea(),
+    sha256: text(),
+    generatedAt: timestamp("generated_at", { withTimezone: true }),
+    triedAt: timestamp("tried_at", { withTimezone: true }),
+    failing: boolean().notNull().default(false),
+  },
+  (table) => [
+    check("tool_version_list_one_row_check", sql`${table.id}`),
+    check(
+      "tool_version_list_content_check",
+      sql`(${table.content} IS NULL) = (${table.sha256} IS NULL) AND (${table.content} IS NULL) = (${table.generatedAt} IS NULL)`,
+    ),
+  ],
+);
+
 // Every version of a public package any session took. Names no session, so
 // it stays as sessions go.
 export const packageVersions = pgTable(

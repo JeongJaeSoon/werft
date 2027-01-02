@@ -10,14 +10,6 @@ import { INSTALLATION_CONFIG } from "./settings.ts";
 
 export * from "./settings.ts";
 
-/** The env variable a key was read from before the console held it. */
-export function installationConfigRemovedEnvOf(
-  key: InstallationConfigKey,
-): string | undefined {
-  const entry = INSTALLATION_CONFIG[key];
-  return "removedEnv" in entry ? entry.removedEnv : undefined;
-}
-
 export type InstallationConfigKey = keyof typeof INSTALLATION_CONFIG;
 
 export const INSTALLATION_CONFIG_KEYS = Object.keys(
@@ -203,6 +195,11 @@ export const updateInstallationConfigRequestSchema = z
       .optional()
       .meta({
         description: `Sent with \`packages_redirect_hosts\`. ${EXPECTED}`,
+      }),
+    expected_session_archiving: rule("session_archiving")
+      .optional()
+      .meta({
+        description: `Sent with \`session_archiving\`. ${EXPECTED}`,
       }),
   })
   .strict();

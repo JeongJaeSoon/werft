@@ -8,8 +8,8 @@ export const agentConversationsKo = {
     "대화 기록은 워크스페이스 오너, 이 에이전트의 관리자와 담당 팀의 사람만 봅니다.",
   "agent.conversations.dm.title": "개인 대화",
   "agent.conversations.dm.hint": "웹과 Slack DM에 함께 적용됩니다.",
-  "agent.conversations.dm.on": "켜짐",
-  "agent.conversations.dm.off": "꺼짐",
+  "agent.conversations.dm.on": "켬",
+  "agent.conversations.dm.off": "끔",
   "agent.conversations.dm.saved": "개인 대화 설정을 저장했습니다.",
   "agent.conversations.loading": "대화를 불러오는 중",
   "agent.conversations.empty": "아직 대화가 없습니다",
@@ -62,7 +62,7 @@ export const agentConversationsKo = {
   "agent.conversations.refusal.budget_zero":
     "월 예산이 없어 모델을 부르지 않음",
   "agent.conversations.refusal.budgetReserve":
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않음",
+    "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았는데, 이번 호출의 최대 예상 비용({cost})이 더 커서 모델을 부르지 않음",
   "agent.conversations.refusal.budgetShort":
     "이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않음",
   "agent.conversations.refusal.budgetHeld":
@@ -271,7 +271,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.refusal.budget_zero":
     "The model wasn't called: the agent has no monthly budget",
   "agent.conversations.refusal.budgetReserve":
-    "The model wasn't called: this call's highest expected cost ({cost}) is more than what is left of the budget ({left})",
+    "The model wasn't called: this call's highest expected cost ({cost}) is more than the {left} left of this month's budget after what is spent and what running calls hold",
   "agent.conversations.refusal.budgetShort":
     "The model wasn't called: a little of this month's budget is left, but too little for one call",
   "agent.conversations.refusal.budgetHeld":
@@ -483,7 +483,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.refusal.budget_zero":
     "月間予算がないため、モデルを呼び出しませんでした",
   "agent.conversations.refusal.budgetReserve":
-    "この呼び出しの最大見込み費用（{cost}）が予算の残り（{left}）より大きいため、モデルを呼び出しませんでした",
+    "今月の予算から、使った金額と実行中の呼び出しが確保した金額を引いた残り（{left}）より、この呼び出しの最大見込み費用（{cost}）が大きいため、モデルを呼び出しませんでした",
   "agent.conversations.refusal.budgetShort":
     "今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした",
   "agent.conversations.refusal.budgetHeld":

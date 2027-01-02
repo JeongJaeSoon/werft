@@ -11,9 +11,8 @@ import {
   SettingRow,
   SettingsSection,
   Switch,
-  Text,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
@@ -22,18 +21,22 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { AllowRules } from "../components/allow-rules.tsx";
+import {
+  allowRulesAbsent,
+  workspaceAllowRulesQuery,
+} from "../components/allow-rules-data.ts";
 import type { Outcome } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { limitsIn } from "../menu/setting-places.ts";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
+import { InstallationRows } from "./limit-row.tsx";
 import { sectionTarget } from "./section-target.ts";
 import { WorkspaceDanger } from "./workspace-danger.tsx";
-import {
-  ceilingAbsent,
-  ceilingQuery,
-  MemoryCeilingSetting,
-} from "./workspace-memory-ceiling.tsx";
+import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
 import { WorkspaceNameRow } from "./workspace-name.tsx";
 
 // GitHub-style settings: one column of sections, each a title over a rule,
@@ -50,9 +53,9 @@ export function WorkspaceSettingsScreen() {
   const { client } = useWerft();
   const manages = useHasPermission("workspace.manage");
   const workspaceId = useMe()?.workspace?.id ?? "";
-  const ceiling = useQuery({
-    ...ceilingQuery(client, workspaceId),
-    enabled: manages,
+  const allowRules = useQuery({
+    ...workspaceAllowRulesQuery(client, workspaceId),
+    enabled: manages && workspaceId !== "",
   });
   if (!manages)
     return (
@@ -68,17 +71,23 @@ export function WorkspaceSettingsScreen() {
           {
             items: [
               { id: "basics", label: t("workspace.basics") },
-              ...(ceilingAbsent(ceiling.error)
+              { id: "memory", label: t("memoryAccess.ceiling.title") },
+              ...(allowRulesAbsent(allowRules.error)
                 ? []
-                : [{ id: "memory", label: t("memoryAccess.ceiling.title") }]),
+                : [{ id: "allow-rules", label: t("allowRules.title") }]),
               { id: "danger", label: t("workspace.danger") },
             ],
           },
         ]}
       >
         <ToastProvider dismissLabel={t("common.dismiss")}>
+          <LandOnHash />
           <Basics />
           <MemoryCeilingSetting />
+          <AllowRules
+            place={{ kind: "workspace", id: workspaceId }}
+            section={sectionTarget("allow-rules")}
+          />
           <WorkspaceDanger />
         </ToastProvider>
       </SectionNavLayout>
@@ -99,13 +108,13 @@ function Basics() {
       rows={
         <>
           <WorkspaceNameRow />
+          <InstallationRows ids={limitsIn("general", "basics")} />
           <SettingRow
-            stackOnPhone
             title={t("workspace.id")}
             description={t("workspace.idHint")}
-            meta={
+            result={
               // Mounted while empty, so the failure put in later is read out.
-              <output className={refused ? "text-description" : "sr-only"}>
+              <output className="block text-description">
                 {refused ? t("apiKeys.copyIdFailed") : null}
               </output>
             }
@@ -136,7 +145,7 @@ function Basics() {
           />
           {transfers ? (
             <SettingRow
-              stackOnPhone
+              opensAll
               title={t("menu.settingsTransfer")}
               description={t("settingsTransfer.rowHint")}
               actions={
@@ -172,8 +181,6 @@ export function WebFetchPreflight({
   const role = useRole();
   const workspaceId = me?.workspace?.id ?? "";
   const enabled = me?.workspace?.settings.web_fetch_preflight ?? false;
-  const hintId = useId();
-  const reasonId = useId();
   const reason = useHasPermission("workspace.manage")
     ? undefined
     : permissionReason(t, "workspace.manage", role);
@@ -207,35 +214,15 @@ export function WebFetchPreflight({
 
   return (
     <SettingRow
-      title={t("workspace.webFetchLabel")}
-      meta={
-        <>
-          <Text as="div" variant="meta" id={hintId}>
-            {t("workspace.webFetchHint")}
-          </Text>
-          {reason === undefined ? null : (
-            <Text as="div" variant="meta" id={reasonId}>
-              {reason}
-            </Text>
-          )}
-        </>
-      }
-      status={
-        <Text
-          as="div"
-          variant="meta"
-          aria-hidden="true"
-          className="min-w-6 text-right"
-        >
-          {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
-        </Text>
-      }
+      id="web_fetch_preflight"
+      title={t("setting.web_fetch_preflight.name")}
+      description={t("workspace.webFetchHint")}
+      locked={reason}
       control={
         <Switch
           checked={enabled}
-          aria-describedby={reason === undefined ? hintId : reasonId}
           aria-disabled={save.isPending || undefined}
-          disabled={reason !== undefined || me?.workspace === undefined}
+          disabled={me?.workspace === undefined}
           onCheckedChange={(next) => save.mutate(next)}
         />
       }

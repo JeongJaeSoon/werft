@@ -96,11 +96,6 @@ import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
 import { registerPasswordResetRoutes } from "./password-reset.ts";
 import {
-  type BookedDeletionsRead,
-  type ReleasedDeletionsRead,
-  readPersonalNotices,
-} from "./personal-notices.ts";
-import {
   addressHeld,
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
@@ -119,10 +114,6 @@ import { registerViewMarkRoutes } from "./view-marks.ts";
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
   identity: IdentityStore;
-  /** Absent: a new primary owner is told of none. */
-  bookedDeletions?: BookedDeletionsRead;
-  /** Absent: the primary owner is told of none let go. */
-  releasedDeletions?: ReleasedDeletionsRead;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
   logger?: StructuredLogger;
@@ -195,6 +186,9 @@ async function sessionManagesSignIn(
 
 const LINK_SESSION_MAX_AGE_MS = LOGIN_LINK_SESSION_MAX_AGE_MINUTES * 60 * 1000;
 
+/** How long the console tells what an upgrade changed about the teams. */
+const UPGRADE_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+
 const INVALID_CREDENTIALS = "Invalid email or password";
 const PASSWORD_RESET_TTL_MS = PASSWORD_RESET_TTL_MINUTES * 60 * 1000;
 // The recovery routes keep no failure window. Their tokens are 256 bits
@@ -235,6 +229,17 @@ export function passwordClosedTo(
   userId: string | null,
 ): Promise<boolean> {
   return closedToPassword(loginSettings, userId, storageMapped);
+}
+
+/** A slug of what a slug can hold of the name, accents dropped. */
+function slugOf(workspaceName: string): string {
+  const words = workspaceName
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return words.join("-").slice(0, 64).replace(/-$/, "") || "workspace";
 }
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
@@ -316,7 +321,7 @@ export function registerPublicAuthRoutes(
         email: normalizeEmail(body.email),
         displayName: body.display_name,
         workspaceId: randomUUID(),
-        workspaceSlug: body.workspace_slug,
+        workspaceSlug: body.workspace_slug ?? slugOf(body.workspace_name),
         workspaceName: body.workspace_name,
         setupTokenHash: tokenHash,
         receiptId: randomUUID(),
@@ -1378,10 +1383,18 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         (action) => permissionEffect(action, sources) === "deny",
       );
       const permissions = permissionsOf(principal.role, primaryOwner, sources);
-      const { given, ...notices } = await readPersonalNotices(deps, session, {
-        primaryOwner,
-        teams: permissions.includes("team.manage"),
-      });
+      // For a notice alone: a read that fails is logged and leaves it out.
+      const managersMadeAt = permissions.includes("team.manage")
+        ? await deps.identity
+            .teamManagersMadeAt(
+              session.workspaceId,
+              new Date(Date.now() - UPGRADE_NOTICE_MS),
+            )
+            .catch((error: unknown) => {
+              deps.logger?.warn("Team manager notice not read", { error });
+              return null;
+            })
+        : null;
       const { subject } = context.get("caller");
       // The same: the reads it explains are each refused on their own.
       const slackAccount = await deps.authorization
@@ -1408,13 +1421,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           display_name: session.displayName,
           locale: session.locale,
           primary_owner: primaryOwner,
-          ...notices,
-          ...(given && {
-            primary_owner_given: {
-              at: given.at.toISOString(),
-              to_name: given.toName,
-              password: given.password,
-            },
+          ...(managersMadeAt && {
+            team_managers_made_at: managersMadeAt.toISOString(),
           }),
           login_session_id: session.sessionId as WebSessionId,
         },

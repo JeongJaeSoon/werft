@@ -16,6 +16,7 @@ import {
 import type {
   StoredMemoryHarvestAnswer,
   StoredSourceSet,
+  UnsavedMemoryReason,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -249,7 +250,8 @@ export const memoryRevisions = pgTable(
     // Of a revision a person made by deleting lines: how many places, and the
     // hash (`removedLineKey`) of every line an earlier revision had and this
     // one has not, so that a session handed one of those cannot write it back.
-    removed: jsonb().$type<{ parts: number; lines: string[] }>(),
+    // Of a revert, the hashes of the lines it took out, with no `parts`.
+    removed: jsonb().$type<{ parts?: number; lines: string[] }>(),
     erasedAt: timestamp("erased_at", { withTimezone: true }),
     // Null too for an erasure carried out again from its deletion record.
     erasedBy: uuid("erased_by").references(() => users.id),
@@ -297,10 +299,6 @@ export const memoryRevisions = pgTable(
       "memory_revisions_reverted_to_check",
       sql`${table.revertedTo} < ${table.revision}`,
     ),
-    // Which revisions a delete mark's place is in.
-    index("memory_revisions_sources_idx")
-      .using("gin", table.sources.op("jsonb_path_ops"))
-      .where(sql`${table.sources} IS NOT NULL`),
   ],
 );
 
@@ -328,6 +326,35 @@ export const memoryMoves = pgTable(
   },
   (table) => [
     index("memory_moves_document_idx").on(table.documentId, table.createdAt),
+  ],
+);
+
+// What the last look through a file's text for secrets found, by the numbers of
+// its lines: never a value, nor anything made of one. It is of `revision`
+// alone, and a file with no row, or whose row is of an earlier revision or of
+// other rules, is looked through next.
+export const memorySecretScans = pgTable(
+  "memory_secret_scans",
+  {
+    documentId: uuid("document_id")
+      .primaryKey()
+      .references(() => memoryDocuments.id, { onDelete: "cascade" }),
+    revision: integer().notNull(),
+    /** `secretRulesVersion`; empty for lines that were only carried along. */
+    rules: text().notNull(),
+    found: integer().array().notNull(),
+    /** Those of its lines somebody was sent a notice of. */
+    told: integer().array().notNull().default(sql`'{}'::integer[]`),
+    /** When it is next looked at whom to tell of what is not told yet. */
+    tellAfter: timestamp("tell_after", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "memory_secret_scans_arrays_check",
+      sql`${oneDimensional(table.found)} AND ${oneDimensional(table.told)}`,
+    ),
   ],
 );
 
@@ -421,6 +448,52 @@ export const memoryDroppedPaths = pgTable(
   ],
 );
 
+// Files a turn of the session handed in that were not saved, until a later
+// turn that reads their folder is told and has gone by. Never a value: `lines`
+// are where a secret stood in what the turn wrote.
+export const memoryUnsavedFiles = pgTable(
+  "memory_unsaved_files",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** As its worker named it; empty for a name that is not to be said. */
+    path: text().notNull(),
+    folderId: uuid("folder_id")
+      .notNull()
+      .references(() => memoryFolders.id, { onDelete: "cascade" }),
+    reason: text().$type<UnsavedMemoryReason>().notNull(),
+    way: text().$type<"merged" | "held_apart">(),
+    lines: integer().array().notNull(),
+    /** The attempt that handed it in. */
+    attemptId: text("attempt_id").notNull(),
+    /** The sequence of the turn that was told. */
+    toldTurn: integer("told_turn"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_unsaved_files_pk",
+      columns: [table.sessionId, table.path],
+    }),
+    index("memory_unsaved_files_folder_idx").on(table.folderId),
+    check(
+      "memory_unsaved_files_reason_check",
+      sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES, "held"])})`,
+    ),
+    check(
+      "memory_unsaved_files_way_check",
+      sql`${table.way} IN ('merged', 'held_apart')`,
+    ),
+    check(
+      "memory_unsaved_files_lines_check",
+      sql`${oneDimensional(table.lines)}`,
+    ),
+  ],
+);
+
 // The sources behind each line of an agent's index file, by the line's hash:
 // a deleted source takes its lines out without taking the whole index.
 export const memoryIndexLines = pgTable(
@@ -443,10 +516,6 @@ export const memoryIndexLines = pgTable(
     check(
       "memory_index_lines_sha256_check",
       sql`${table.lineSha256} ~ ${SHA256_HEX_SQL}`,
-    ),
-    index("memory_index_lines_sources_idx").using(
-      "gin",
-      table.sources.op("jsonb_path_ops"),
     ),
   ],
 );

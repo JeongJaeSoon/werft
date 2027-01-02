@@ -288,11 +288,8 @@ export async function drainSlackOutbox(
     queuedOnly?: boolean;
     /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
     statusesFirst?: boolean;
-    /**
-     * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
-     * read: held rows stay held, none closed on a time nobody chose.
-     */
-    inputHoldMs?: number | null;
+    /** Defaults to `SLACK_INPUT_HOLD_MS`. */
+    inputHoldMs?: number;
     /** The role's, kept across passes; without it, this pass's alone. */
     dmOpenWait?: SlackDmOpenWait;
     /** The same, so a post that throws as it is queued is timed over passes. */
@@ -347,7 +344,8 @@ export async function drainSlackOutbox(
       sources: row.sources ?? null,
       sourcesTurn: row.sourcesTurn ?? null,
     });
-  // A reply Slack may or may not hold, or will never: the thread hears so.
+  // A reply nobody can say Slack holds (`settleUnsureAnswers`), or that it will
+  // never: the thread hears so.
   const noticeUncertain = async (row: SurfaceOutboxLost) => {
     if (row.kind !== "reply" || row.sessionId === null) return;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
@@ -806,20 +804,16 @@ export async function drainSlackOutbox(
     now,
   });
   if (!deps.queuedOnly) {
-    drain.heldClosed =
-      deps.inputHoldMs === null
-        ? 0
-        : await deps.outbox.closeOverdueHeld(
-            deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
-          );
+    drain.heldClosed = await deps.outbox.closeOverdueHeld(
+      deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
+    );
     if (drain.heldClosed > 0) {
       deps.logger.warn(
         "Slack rows held for a web input's post closed unsent; Slack never confirmed the post",
         { count: drain.heldClosed },
       );
     }
-    // Also those a pass marked and died before telling, or told with a failed
-    // enqueue: the notice is the dedupe key's, so it goes once.
+    // The notice is the dedupe key's, so it goes once.
     for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
       try {
         await noticeUncertain(row);
@@ -979,6 +973,7 @@ export async function drainSlackOutbox(
         ...(deps.cardToken === undefined ? {} : { cardToken: deps.cardToken }),
         logger: deps.logger,
         mayTell,
+        mayRead: approvalCalls.mayRead,
         codeChannels: deps.codeChannels,
         forReaders: async (claim) => {
           if (claim.install === undefined) return claim;
@@ -1091,9 +1086,6 @@ export async function drainSlackOutbox(
     }
     const settled = await settle(claim, settleOf(outcome));
     at.step = "settled";
-    if (settled && outcome.kind === "uncertain") {
-      await noticeUncertain(claim);
-    }
     // The channel is gone, or a private one lost the bot: its binding says
     // so, and no row goes there after this one. A DM or a user channel has
     // no binding of its own and is left alone.
@@ -1151,10 +1143,7 @@ export async function drainSlackOutbox(
       }
     }
     try {
-      const settled = await settle(claim, outcome);
-      if (settled && outcome.status === "uncertain") {
-        await noticeUncertain(claim);
-      }
+      await settle(claim, outcome);
     } catch (again) {
       if (deps.storeDown?.(again)) throw again;
       // Its lease ends it: tried again, or `uncertain` (expireSending).

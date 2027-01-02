@@ -106,6 +106,7 @@ import {
   agentSpokeFirstKo,
 } from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
+import { allowRulesEn, allowRulesJa, allowRulesKo } from "./allow-rules.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
@@ -236,6 +237,7 @@ import {
 } from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
+import { settingRowsEn, settingRowsJa, settingRowsKo } from "./setting-rows.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
 import {
   settingsTransferEn,
@@ -280,11 +282,6 @@ import {
   slackApprovalsKo,
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
-import {
-  unusedSessionsEn,
-  unusedSessionsJa,
-  unusedSessionsKo,
-} from "./unused-sessions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -496,16 +493,16 @@ describe("i18n", () => {
     {
       name: "audit retention says the primary owner changes it, in every locale",
       key: "workspace.retentionFoot",
-      ko: "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-      en: "At least 30 days. Only the primary owner can change this.",
-      ja: "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
+      ko: "{min}보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
+      en: "At least {min}. Only the primary owner can change this.",
+      ja: "最短 {min}です。変更できるのはプライマリーオーナーのみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an owner, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 워크스페이스 설정 > 연결 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the address that receives GitHub events in Workspace settings > Connections > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに ワークスペース設定 > 接続 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 오너에게 워크스페이스 설정 > 연결 > GitHub의 '수신 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an owner to clear and save again the Receiving address in Workspace settings > Connections > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。オーナーに ワークスペース設定 > 接続 > GitHub の「受信アドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -658,8 +655,8 @@ describe("i18n", () => {
     ["en", "Settings > Workspace > External addresses"],
     ["en", "Settings > Workspace > Skill library"],
     ["en", "Settings > Workspace > Packages"],
-    ["en", "Settings > Workspace > Unused session cleanup"],
-    ["en", "Workspace > Unused session cleanup turns it off."],
+    ["en", "Settings > Workspace > Delete unused sessions"],
+    ["en", "Workspace > Delete unused sessions turns it off."],
     ["en", "Workspace > Packages lists the worker images."],
     ["en", "Workspace > Packages lists every worker image."],
     ["en", "Settings › Workspace › Execution settings"],
@@ -844,28 +841,13 @@ describe("i18n", () => {
   });
 
   test("every message is written and keeps the Korean variables", () => {
-    // English names the person again, where "them" could be either of two.
-    const again: Record<string, string[]> = {
-      "en shell.adminsAdded.role_change": ["{by}"],
-      "en shell.adminsAdded.you_by_role_change": ["{by}"],
-    };
     for (const locale of LOCALES) {
       for (const [key, text] of Object.entries(ko)) {
         const translated = catalogs[locale][key as keyof typeof ko];
         expect(translated.trim()).not.toBe("");
-        expect(variables(translated)).toEqual(
-          [...variables(text), ...(again[`${locale} ${key}`] ?? [])].sort(),
-        );
+        expect(variables(translated)).toEqual(variables(text));
       }
     }
-    expect(
-      translate("en", "shell.adminsAdded.you_by_role_change", {
-        by: "Park",
-        when: "Dec 27",
-      }),
-    ).toBe(
-      "Park made you an owner on Dec 27. If you didn't expect this, ask Park or another owner.",
-    );
   });
 
   test("English sentences are set apart by a space", () => {
@@ -967,6 +949,7 @@ describe("i18n", () => {
         assistantKo,
         rosterKo,
         executionLimitsKo,
+        settingRowsKo,
         slackApprovalsKo,
         auditExportKo,
         auditLogKo,
@@ -974,8 +957,8 @@ describe("i18n", () => {
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
-        unusedSessionsKo,
         runtimePackagesKo,
+        allowRulesKo,
         apiKeysKo,
         workspaceKo,
         workspaceSlackSystemKo,
@@ -1068,6 +1051,7 @@ describe("i18n", () => {
         assistantJa,
         rosterJa,
         executionLimitsJa,
+        settingRowsJa,
         slackApprovalsJa,
         auditExportJa,
         auditLogJa,
@@ -1075,8 +1059,8 @@ describe("i18n", () => {
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
-        unusedSessionsJa,
         runtimePackagesJa,
+        allowRulesJa,
         apiKeysJa,
         workspaceJa,
         workspaceSlackSystemJa,
@@ -1169,6 +1153,7 @@ describe("i18n", () => {
         assistantEn,
         rosterEn,
         executionLimitsEn,
+        settingRowsEn,
         slackApprovalsEn,
         auditExportEn,
         auditLogEn,
@@ -1176,8 +1161,8 @@ describe("i18n", () => {
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
-        unusedSessionsEn,
         runtimePackagesEn,
+        allowRulesEn,
         apiKeysEn,
         workspaceEn,
         workspaceSlackSystemEn,

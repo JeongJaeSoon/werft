@@ -78,6 +78,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Names, until it is sent.
   slack_member_notices:
     "source_key kind slack_user_id facts slack_ts standing_channel_id error_code",
+  // The start of a conversation's id, never what was said in it.
+  system_notices: "source_key kind facts",
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
@@ -162,6 +164,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   memory_index_lines: "line_sha256 sources",
   // Of the lines deleted from a file it keeps digests alone.
   memory_revisions: "+title +body body_sha256 sources +unmerged removed",
+  memory_secret_scans: "rules",
+  memory_unsaved_files: "-path attempt_id",
 
   // Routines: the draft of one goes with the conversation, the routine stays.
   // A run's findings are emptied as it opens its session or ends, days before.
@@ -171,7 +175,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   person_routine_runs: "state reason",
   person_routines:
     "agent_kind +name +instructions asked_on came_of schedule time_zone state paused_reason",
-  routine_runs: "state reason notice_ts marks unread_targets place_reads",
+  routine_runs:
+    "state reason notice_ts marks unread_targets place_reads update_under_way",
   routines:
     "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id told_updates",
 
@@ -229,6 +234,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
   package_advisory_list: "content sha256 checked_sha256",
+  tool_version_list: "content sha256",
   // Only what a public registry gave under that name: no private package's.
   package_alerts: "registry name version advisory_id",
   package_allowances: "registry name version",
@@ -253,6 +259,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_activation_events: "release_id previous_release_id actor",
   agent_caller_limits:
     "target_kind channel_id tools_deny repositories mcp_servers",
+  auto_mode_allow_rules: "text",
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
@@ -331,7 +338,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
   slack_apps:
-    "app_id client_id redirect_url created_by_token_user signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
+    "app_id client_id redirect_url created_by_token_user created_in_team signing_secret_ref client_secret_ref bot_token_ref events_error events_url manifest_sync_error bot_scopes notice_hold notice_hold_channel_id notice_outbox_key",
   slack_channel_kind_checks: "channel_id",
   slack_channel_lifecycle: "channel_id",
   slack_channel_member_cache: "channel_id member_ids",
@@ -342,7 +349,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_people_kinds: "slack_user_id",
   slack_settings: "events_public_url",
   user_photos: "bytes version",
-  users: "email password_hash display_name",
+  users: "email former_email password_hash display_name",
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
   // The tools here and on the server are what it answers when asked for its

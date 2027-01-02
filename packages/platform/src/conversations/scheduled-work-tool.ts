@@ -21,6 +21,7 @@ import {
   localTime,
   type NamedChannel,
   newRoutineUp,
+  ONE_TIME_BY,
   ownWorkAnswer,
   ROUTINES_READ_SO,
   type RoutineCards,
@@ -58,6 +59,8 @@ export type LookBack = {
   madeBy: string | null;
   /** Null where it may not be told: its turn read another channel. */
   note: string | null;
+  /** The turn that wrote the note. */
+  armedTurnId: string;
   dueAt: Date;
   askedBy: FollowUpAskedBy;
 };
@@ -108,7 +111,9 @@ type Acted =
   | { outcome: "card"; up: ReturnType<typeof cardUp> }
   | {
       outcome: "to_do_themselves";
-      told: NonNullable<ReturnType<typeof ownWorkAnswer>>;
+      told:
+        | NonNullable<ReturnType<typeof ownWorkAnswer>>
+        | (typeof ONE_TIME_BY)["conversation"];
     }
   | { outcome: "not_made"; error: AgentError }
   | { outcome: "refused"; reason: ScheduledWorkRefusal };
@@ -175,6 +180,8 @@ export function createScheduledWorkTool(deps: {
   ): Promise<NamedChannel>;
   /** Whether the person has the assistant to ask instead. */
   hasAssistant(workspaceId: string, userId: string): Promise<boolean>;
+  /** Whether the agent has a Slack app of its own to ask in. */
+  hasSlackApp(workspaceId: string, agentId: string): Promise<boolean>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -257,9 +264,12 @@ export function createScheduledWorkTool(deps: {
       return { outcome: "not_holder" };
     }
     const routineIds = items.filter(toldToMembersAlone).map(({ id }) => id);
+    const turnIds = items.flatMap((work) =>
+      work.kind === "follow_up" && work.note !== null ? [work.armedTurnId] : [],
+    );
     if (
-      routineIds.length > 0 &&
-      !(await deps.store.keepUpdatesTold(turn.turnId, { routineIds }))
+      routineIds.length + turnIds.length > 0 &&
+      !(await deps.store.keepUpdatesTold(turn.turnId, { routineIds, turnIds }))
     ) {
       return { outcome: "not_holder" };
     }
@@ -381,13 +391,18 @@ export function createScheduledWorkTool(deps: {
     const { caller } = asker;
     const own = await deps.timeZoneOf(turn);
     if (channel === undefined) {
+      const { schedule } = routine;
+      if (schedule.kind === "once") {
+        return { outcome: "to_do_themselves", told: ONE_TIME_BY.conversation };
+      }
       const userId = caller?.actor?.userId ?? null;
       const told = ownWorkAnswer(
-        routine,
+        { ...routine, schedule },
         {
           timeZone: own,
           assistant:
             userId !== null && (await deps.hasAssistant(workspaceId, userId)),
+          hasApp: await deps.hasSlackApp(workspaceId, agentId),
         },
         now(),
       );

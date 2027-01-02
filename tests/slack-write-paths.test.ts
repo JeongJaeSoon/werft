@@ -111,7 +111,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/muted-lines.ts`]: 1,
     [`${db}/outside-stop-notices.ts`]: 1,
     [`${db}/repository-docker-notices.ts`]: 1,
-    [`${db}/session-cleanup-notice.ts`]: 2,
+    [`${db}/session-cleanup-notice.ts`]: 1,
     [`${db}/session-signals-notices.ts`]: 1,
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
@@ -174,19 +174,21 @@ test("no words of Werft's put an address in them as it is, but for one beside th
 test("each call that writes in Slack is one of these", () => {
   expect(uses(DIRECT_SLACK_WRITE)).toEqual({
     // Alone to the person who wrote or pressed.
-    [`${host}/slack/main.ts`]: 1,
+    [`${host}/slack/conversation-tasks.ts`]: 1,
     [`${host}/wiring/slack-account-asks.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
     // Windows over the Home tab, to a presser confirmed at the press.
     [`${slack}/slack-home-press.ts`]: 4,
     [`${slack}/slack-emoji-ask.ts`]: 1,
     // The window of an exchange: only the work its presser may see.
-    [`${slack}/slack-handoff-line.ts`]: 3,
+    [`${slack}/slack-handoff-line.ts`]: 2,
     [`${slack}/slack-owner-card.ts`]: 3,
     // The window of a request, to a presser its card would take an answer of.
-    [`${slack}/slack-request-window.ts`]: 3,
+    [`${slack}/slack-request-window.ts`]: 2,
     // The window of a routine draft, to a presser judged as its [Start] is.
-    [`${slack}/slack-routine-proposal-window.ts`]: 3,
+    [`${slack}/slack-routine-proposal-window.ts`]: 2,
+    // The windows the files here fill, with their notes signed.
+    [`${slack}/slack-view-note.ts`]: 2,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what
@@ -201,7 +203,7 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-sent-files.ts`]: 1,
     // Posts already up: a card or a notice once it is over, a pressed button's.
     [`${slack}/slack-card-settle.ts`]: 1,
-    [`${slack}/slack-interactions.ts`]: 5,
+    [`${slack}/slack-interactions.ts`]: 6,
     // One of an emptied session: only how it ended, in fixed words.
     [`${slack}/slack-post-removals.ts`]: 1,
     // A thread's status, claimed as the outbox claims, and that of a message

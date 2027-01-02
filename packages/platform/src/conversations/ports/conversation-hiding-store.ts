@@ -30,6 +30,8 @@ export type HidingPlaceView = {
   kind: "channel" | "private_channel" | "dm" | "routine" | "web";
   channelId: string | null;
   threadTs: string | null;
+  /** Something written in it stands in Slack: a 1:1's may, in no thread. */
+  inSlack: boolean;
 };
 
 export type HidingSession = {
@@ -111,6 +113,8 @@ export type HiddenConversationRow = {
   /** Calling the booked deletion off shows it again as before the booking. */
   returnsWhenCalledOff: boolean;
   nameId: string;
+  /** One session alone, whose deletion Werft booked as nobody used it. */
+  unused: boolean;
   /** Null for one the reader does not see. */
   conversation: HidingConversation | null;
 };
@@ -131,6 +135,8 @@ export type HidingTold = {
     deleteAfter: Date | null;
     /** Calling that off shows it again as before the booking. */
     returnsWhenCalledOff: boolean;
+    /** As in the list: one session alone, which nobody used. */
+    unused: boolean;
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;
@@ -145,24 +151,37 @@ export type HidingAct = HidingReader & {
   reasonWritten: boolean;
 };
 
-/** Why nothing was done; the state is of the hidden conversation. */
+/**
+ * Why nothing was done; the state is the conversation's now, `shown` for one
+ * that someone else brought back first.
+ */
 export type HidingRefused =
   | { outcome: "refused"; refusal: ConversationRefusal }
   | { outcome: "reason_required"; written: boolean }
-  | { outcome: "wrong_state"; state: HiddenConversationState };
+  | { outcome: "wrong_state"; state: HiddenConversationState | "shown" };
 
 export type HideResult = { outcome: "hidden"; hiddenId: string };
+/** It is out of sight already, until its booked deletion, and stays as it is. */
+type HideBooked = {
+  outcome: "booked";
+  hiddenId: string;
+  deleteAfter: Date;
+};
+export type HideOutcome = HideResult | HideBooked | HidingRefused;
 export type HiddenChange = { outcome: "done" } | HidingRefused;
 
+/**
+ * An act on what is as the act would have it is done and changes nothing when
+ * it was the same person who made it so, and `wrong_state` when it was
+ * another: the days of a booked deletion are never counted again by it.
+ */
 export interface ConversationHidingStore {
   preview(input: HidingReader & { ref: HidingRef }): Promise<HidingPreview>;
   /**
    * Hides the conversation with every session opened from it and the copies
    * that go with it (`copyGoesWith`), and stops what runs in them.
    */
-  hide(
-    input: HidingAct & { ref: HidingRef },
-  ): Promise<HideResult | HidingRefused>;
+  hide(input: HidingAct & { ref: HidingRef }): Promise<HideOutcome>;
   /**
    * Brings the conversation back. A copy hidden with it that others bring
    * back stays hidden, as a conversation of its own.
@@ -180,9 +199,9 @@ export interface ConversationHidingStore {
     },
   ): Promise<HideResult | HidingRefused>;
   /**
-   * Calls off a booked deletion whose days are not over; everything it was to
-   * take stays hidden, each to be brought back by whom it is for. A team's
-   * closed talk that the booking put out of sight is as it was before.
+   * Calls off a booked deletion whose days are not over: everything it was to
+   * take is as it was before, in sight or hidden. That of an unused session is
+   * called off by an owner who sees it, or by the person of a 1:1.
    */
   cancelDeletion(
     input: Omit<HidingAct, "reasonWritten"> & { hiddenId: string },

@@ -93,6 +93,8 @@ export const settingsTransferKo = {
   "settingsTransfer.note.widens_access": "외부 사이트 접속을 넓힘",
   "settingsTransfer.zero":
     "{connection} 연결의 {models} 사용은 비용이 $0으로 기록됩니다. 파일에 그렇게 정해져 있습니다.",
+  "settingsTransfer.unusedCost":
+    "{connection} 연결에서 {name} 이름으로 정한 비용은 쓰이지 않아 가져오지 않습니다. 비용은 {model} 이름으로 정합니다.",
   "settingsTransfer.why.different": "이 설치의 것과 다름: {fields}",
   "settingsTransfer.why.kept_key": "같은 이름의 키가 이 설치에 남아 있음",
   "settingsTransfer.why.env_name": "환경 변수 이름을 다른 API 연결이 쓰고 있음",
@@ -170,26 +172,10 @@ export const settingsTransferKo = {
   "settingsTransfer.key.save": "저장",
   "settingsTransfer.key.saving": "저장하는 중…",
   "settingsTransfer.name.audit_retention_days": "감사 기록 표시 기간",
+  // The file says whether they are hidden; the screen's switch shows them.
   "settingsTransfer.name.audit_slack_text_hidden":
     "감사 보기에서 Slack 원문 숨기기",
-  "settingsTransfer.name.github_repository_ceiling":
-    "에이전트가 쓸 수 있는 저장소",
-  "settingsTransfer.name.github_packages_allowlist": "허용한 GitHub Packages",
-  "settingsTransfer.name.pending_request_park_after_sec":
-    "기다리는 질문이 실행 자리를 비우기까지",
-  "settingsTransfer.name.parked_request_ttl_sec":
-    "실행 자리를 비운 질문의 답변 기한",
-  "settingsTransfer.name.slack_events_global_per_minute":
-    "1분에 받는 Slack 이벤트(전체)",
-  "settingsTransfer.name.slack_events_agent_per_minute":
-    "1분에 받는 Slack 이벤트(에이전트마다)",
-  "settingsTransfer.name.slack_events_bot_per_minute":
-    "1분에 받는 다른 봇의 글(에이전트마다)",
-  "settingsTransfer.name.task_proposal_open_sec": "작업 제안을 열어 두는 시간",
-  "settingsTransfer.name.task_proposals_closed_per_pass":
-    "한 번에 닫는 지난 작업 제안",
   "settingsTransfer.name.lifetime": "유효 기간: {kind}",
-  "settingsTransfer.value.count": "{value}개",
   "settingsTransfer.value.installed": "GitHub App이 닿는 모든 저장소",
   "settingsTransfer.value.tools": "허용한 도구: {tools}",
   "settingsTransfer.value.api": "GitHub API 주소: {address}",
@@ -296,6 +282,8 @@ export const settingsTransferEn: Record<
   "settingsTransfer.note.widens_access": "Widens website access",
   "settingsTransfer.zero":
     "Use of {models} on {connection} is recorded at $0, as the file sets it.",
+  "settingsTransfer.unusedCost":
+    "The cost set under the name {name} on {connection} isn't used, so it is not imported. Set the cost under {model}.",
   "settingsTransfer.why.different": "Differs from the one here: {fields}",
   "settingsTransfer.why.kept_key":
     "A key under the same name is still kept here",
@@ -383,25 +371,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.name.audit_retention_days": "Audit log shown period",
   "settingsTransfer.name.audit_slack_text_hidden":
     "Hide Slack text in the audit view",
-  "settingsTransfer.name.github_repository_ceiling":
-    "Repositories agents may use",
-  "settingsTransfer.name.github_packages_allowlist": "Allowed GitHub Packages",
-  "settingsTransfer.name.pending_request_park_after_sec":
-    "Before a waiting question frees its run slot",
-  "settingsTransfer.name.parked_request_ttl_sec":
-    "Time to answer a question that freed its run slot",
-  "settingsTransfer.name.slack_events_global_per_minute":
-    "Slack events a minute (all agents)",
-  "settingsTransfer.name.slack_events_agent_per_minute":
-    "Slack events a minute (each agent)",
-  "settingsTransfer.name.slack_events_bot_per_minute":
-    "Other bots' posts a minute (each agent)",
-  "settingsTransfer.name.task_proposal_open_sec":
-    "How long a task proposal stays open",
-  "settingsTransfer.name.task_proposals_closed_per_pass":
-    "Expired task proposals closed at a time",
   "settingsTransfer.name.lifetime": "Lifetime: {kind}",
-  "settingsTransfer.value.count": "{value}",
   "settingsTransfer.value.installed": "Every repository the GitHub App reaches",
   "settingsTransfer.value.tools": "Allowed tools: {tools}",
   "settingsTransfer.value.api": "GitHub API address: {address}",
@@ -507,6 +477,8 @@ export const settingsTransferJa: Record<
   "settingsTransfer.note.widens_access": "外部サイトへのアクセスが広がる",
   "settingsTransfer.zero":
     "{connection} 接続の {models} の利用は $0 で記録されます。ファイルでそう設定されています。",
+  "settingsTransfer.unusedCost":
+    "{connection} 接続で {name} という名前に設定した費用は使われないため、取り込みません。費用は {model} の名前で設定します。",
   "settingsTransfer.why.different":
     "このインストール環境のものと違う: {fields}",
   "settingsTransfer.why.kept_key": "同じ名前のキーがここに残っている",
@@ -591,24 +563,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.name.audit_retention_days": "監査ログの表示期間",
   "settingsTransfer.name.audit_slack_text_hidden":
     "監査ビューで Slack の原文を隠す",
-  "settingsTransfer.name.github_repository_ceiling":
-    "エージェントが使えるリポジトリ",
-  "settingsTransfer.name.github_packages_allowlist": "許可した GitHub Packages",
-  "settingsTransfer.name.pending_request_park_after_sec":
-    "待っている質問が実行枠を空けるまで",
-  "settingsTransfer.name.parked_request_ttl_sec":
-    "実行枠を空けた質問の回答期限",
-  "settingsTransfer.name.slack_events_global_per_minute":
-    "1分あたりの Slack イベント（全体）",
-  "settingsTransfer.name.slack_events_agent_per_minute":
-    "1分あたりの Slack イベント（エージェントごと）",
-  "settingsTransfer.name.slack_events_bot_per_minute":
-    "1分あたりの他ボットの投稿（エージェントごと）",
-  "settingsTransfer.name.task_proposal_open_sec": "タスク提案を開いておく時間",
-  "settingsTransfer.name.task_proposals_closed_per_pass":
-    "一度に閉じる期限切れのタスク提案",
   "settingsTransfer.name.lifetime": "有効期間: {kind}",
-  "settingsTransfer.value.count": "{value}件",
   "settingsTransfer.value.installed": "GitHub App が届くすべてのリポジトリ",
   "settingsTransfer.value.tools": "許可したツール: {tools}",
   "settingsTransfer.value.api": "GitHub API のアドレス: {address}",

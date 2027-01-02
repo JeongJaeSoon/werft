@@ -64,14 +64,11 @@ const session = {
   status: "running",
   held_since: "2026-10-24T12:28:00.000Z",
 };
-const OLDEST = {
+const FLOW = {
   window_sec: 3600,
   refreshed_at: NOW.toISOString(),
   ended_turns: 42,
   claim_wait_p95_ms: 8200,
-};
-const FLOW = {
-  ...OLDEST,
   history: {
     from: "2026-10-23T12:41:00.000Z",
     minute_sec: 60,
@@ -92,10 +89,10 @@ const FLOW = {
 
 const CARDS = [
   "실행 자리",
-  "줄",
-  "보관 용량",
-  "지금 자리를 쓰는 세션",
-  "에이전트별 지금",
+  "대기열",
+  "저장 용량",
+  "자리 사용 중인 세션",
+  "에이전트별 현황",
 ];
 /** The cards by name, each without the count beside it. */
 const cards = () =>
@@ -129,7 +126,7 @@ const reader = (flow: () => Response) => ({
   "GET /v1/execution-queue": flow,
 });
 
-describe("지금 도는 것", () => {
+describe("실행 현황", () => {
   afterEach(() => {
     setSystemTime();
   });
@@ -158,7 +155,7 @@ describe("지금 도는 것", () => {
     );
     expect(
       screen
-        .getByRole("link", { name: "먼저 내주는 기준 보기" })
+        .getByRole("link", { name: "실행 자리 설정 보기" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/limits");
     expect(
@@ -208,7 +205,7 @@ describe("지금 도는 것", () => {
       "warn",
     );
 
-  test("멤버는 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
+  test("멤버는 세 숫자와 에이전트별 현황만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
     setSystemTime(NOW);
     const known = crypto.randomUUID();
     const { api } = seenByMember({
@@ -235,7 +232,7 @@ describe("지금 도는 것", () => {
     });
     const link = await screen.findByRole("link", { name: "Reviewer" });
     expect(link.getAttribute("href")).toBe(`/agents/${known}`);
-    expect(cards()).toEqual(["에이전트별 지금"]);
+    expect(cards()).toEqual(["에이전트별 현황"]);
     const table = screen.getByRole("table");
     expect(
       within(table)
@@ -289,57 +286,6 @@ describe("지금 도는 것", () => {
     ]);
   });
 
-  test("에이전트별 수를 보내지 않는 옛 api면 멤버에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {
-    setSystemTime(NOW);
-    const { api } = seenByMember(COUNTS);
-    await screen.findByText("1,000+");
-    expect(figures()).toHaveLength(3);
-    expect(figures()[0]?.[0]).toBe("진행 중4");
-    expect(cards()).toEqual([]);
-    expect(screen.queryByText("대기열")).toBeNull();
-    for (const path of ["/v1/limits", "/v1/execution-queue"])
-      expect(api.calls.some((call) => call.path === path)).toBe(false);
-  });
-
-  test("옛 api가 보내지 않는 값의 카드만 빠진다", async () => {
-    setSystemTime(NOW);
-    renderAt(
-      "/operations",
-      reader(() => json(200, OLDEST)),
-      "ko",
-      "warn",
-    );
-    await screen.findByText("95%가 8.2초 안에 시작");
-    expect(cards()).toEqual(["줄", "보관 용량"]);
-  });
-
-  test("에이전트별 세션 수를 보내지 않는 옛 api면 줄이 비어도 일하는 에이전트가 없다고 하지 않는다", async () => {
-    setSystemTime(NOW);
-    const { seat_sessions: _, ...older } = FLOW;
-    renderAt(
-      "/operations",
-      reader(() => json(200, { ...older, agents: [] })),
-      "ko",
-      "warn",
-    );
-    expect(
-      await screen.findByText("지금 줄 선 에이전트가 없습니다."),
-    ).toBeTruthy();
-    expect(screen.queryByText(/일하거나 기다리는 에이전트/)).toBeNull();
-  });
-
-  test("이 읽기가 없던 옛 api(404)면 보관 용량만 남고 실패라고 하지 않는다", async () => {
-    setSystemTime(NOW);
-    renderAt(
-      "/operations",
-      reader(() => apiError(404, "NOT_FOUND", "Not found")),
-      "ko",
-      "warn",
-    );
-    await waitFor(() => expect(cards()).toEqual(["보관 용량"]));
-    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
-  });
-
   test("줄을 읽지 못하면 그렇다고 말하고, 다시 시도하면 카드가 선다", async () => {
     setSystemTime(NOW);
     let fail = true;
@@ -352,7 +298,7 @@ describe("지금 도는 것", () => {
       "warn",
     );
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(cards()).toEqual(["보관 용량"]);
+    expect(cards()).toEqual(["저장 용량"]);
     fail = false;
     await (await setupUser()).click(retry);
     await waitFor(() => expect(cards()).toEqual(CARDS));
@@ -375,7 +321,7 @@ describe("지금 도는 것", () => {
         1,
       ),
     );
-    expect(cards()).toEqual(CARDS.filter((name) => name !== "보관 용량"));
+    expect(cards()).toEqual(CARDS.filter((name) => name !== "저장 용량"));
     expect(screen.queryByText("쓰는 자리 / 전체 자리")).toBeNull();
   });
 

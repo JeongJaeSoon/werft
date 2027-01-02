@@ -25,6 +25,7 @@ import {
   DEFAULT_ATTACH_LIMITS,
   type GitResult,
   GitWorkspace,
+  readCommittedInstructions,
   runGit,
 } from "./workspace.ts";
 
@@ -1085,6 +1086,27 @@ describe("GitWorkspace.committedInstructions", () => {
     return workspace;
   }
 
+  /** No instructions and no error: the reason is what the guide says. */
+  async function refused(workspace: GitWorkspace): Promise<string> {
+    expect(workspace.committedInstructions()).toBeNull();
+    const { signal } = new AbortController();
+    const file = await readCommittedInstructions(
+      (args) =>
+        runGit(args, {
+          cwd: origin,
+          network: null,
+          overrides: [],
+          redact: (text) => text,
+          signal,
+        }),
+      origin,
+      workspace.instructionsCommit() ?? "",
+      ["AGENTS.md", "CLAUDE.md"],
+      signal,
+    );
+    return file.kind === "refused" ? file.reason : file.kind;
+  }
+
   test("reads the file the branch has committed, and none when it has none", async () => {
     expect((await prepared()).committedInstructions()).toBeNull();
     await rm(root, { force: true, recursive: true });
@@ -1170,8 +1192,7 @@ describe("GitWorkspace.committedInstructions", () => {
       "CLAUDE.md": "claude rules\n",
     });
 
-    const workspace = await prepared();
-    expect(() => workspace.committedInstructions()).toThrow("larger than");
+    expect(await refused(await prepared())).toContain("larger than");
   });
 
   test("a committed link to nothing is no instructions", async () => {
@@ -1184,29 +1205,23 @@ describe("GitWorkspace.committedInstructions", () => {
     await writeFile(join(scratch, "outside.md"), "WORKER_SECRET=1\n");
     for (const target of ["../outside.md", join(scratch, "outside.md")]) {
       await publish({}, { "CLAUDE.md": target });
-      const workspace = await prepared();
-      expect(() => workspace.committedInstructions()).toThrow(
-        "Repository instruction file refused: it links outside the repository",
+      expect(await refused(await prepared())).toContain(
+        "it links outside the repository",
       );
     }
   });
 
-  test("refuses a directory, a link loop and a file past the cap — but only when asked", async () => {
+  test("refuses a directory, a link loop and a file past the cap, and the session goes on", async () => {
     await publish({ "CLAUDE.md/inner.md": "x" });
-    const directory = await prepared();
-    expect(() => directory.committedInstructions()).toThrow(
-      "not a regular file",
-    );
+    expect(await refused(await prepared())).toContain("not a regular file");
 
     await publish({}, { "CLAUDE.md": "AGENTS.md", "AGENTS.md": "CLAUDE.md" });
-    const loop = await prepared();
-    expect(() => loop.committedInstructions()).toThrow("too many symlinks");
+    expect(await refused(await prepared())).toContain("too many symlinks");
 
     await publish({
       "CLAUDE.md": "a".repeat(COMMITTED_INSTRUCTIONS_MAX_BYTES + 1),
     });
-    const large = await prepared();
-    expect(() => large.committedInstructions()).toThrow(
+    expect(await refused(await prepared())).toContain(
       `larger than ${COMMITTED_INSTRUCTIONS_MAX_BYTES} bytes`,
     );
   });
@@ -1236,17 +1251,14 @@ describe("GitWorkspace.committedInstructions", () => {
       restore: null,
       signal: new AbortController().signal,
     });
-    expect(() => workspace.committedInstructions()).toThrow(
-      "it links to an overlong path",
-    );
+    expect(await refused(workspace)).toContain("it links to an overlong path");
   });
 
   test("refuses a committed link to a directory without listing it", async () => {
     await publish({ "docs/a.md": "a", "docs/b.md": "b" });
     for (const target of ["docs/", ".", "./"]) {
       await publish({}, { "CLAUDE.md": target });
-      const workspace = await prepared();
-      expect(() => workspace.committedInstructions()).toThrow(
+      expect(await refused(await prepared())).toContain(
         "it is not a regular file",
       );
     }
@@ -1281,9 +1293,7 @@ describe("GitWorkspace.committedInstructions", () => {
         signal: new AbortController().signal,
       }),
     ).toBe("reuse");
-    expect(() => workspace.committedInstructions()).toThrow(
-      "it links to a malformed path",
-    );
+    expect(await refused(workspace)).toContain("it links to a malformed path");
   });
 
   test("a file exactly at the cap is whole", async () => {

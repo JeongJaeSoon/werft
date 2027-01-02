@@ -36,6 +36,7 @@ function thread(
   over: {
     group?: DmThread["group"];
     status?: "running" | "idle";
+    state?: string;
     from?: string[];
   } = {},
 ): DmThread {
@@ -56,6 +57,7 @@ function thread(
       awaiting: [],
       last_turn_cut_off: false,
       closed_unfinished: false,
+      ...(over.state && { state: over.state }),
     },
     from_talk: (over.from ?? []).map((message_id, index) => ({
       turn_id: String(index + 1),
@@ -581,6 +583,75 @@ describe("나와 에이전트의 대화", () => {
   });
 });
 
+describe("이름 옆의 상태", () => {
+  const busy = { waiting: 1, running: 1 };
+  const waiting = thread("묻기", { group: "waiting" });
+  const running = thread("돌기", { group: "working", state: "running" });
+  const background = thread("지켜보기", {
+    group: "working",
+    state: "background",
+  });
+  const resting = thread("쉬기");
+  test.each([
+    [
+      "다른 곳에서 바빠도 스레드가 모두 쉬면 쉬는 중",
+      "idle",
+      busy,
+      [[resting]],
+    ],
+    ["스레드가 없어도 쉬는 중", "idle", busy, [[]]],
+    ["답을 기다리는 스레드가 먼저", "wait", {}, [[waiting, running, resting]]],
+    ["도는 스레드", "run", {}, [[background, running], [resting]]],
+    ["배경 작업뿐이면 배경 작업", "background", {}, [[background], [resting]]],
+    [
+      "배경 작업 뒤에 아직 읽지 않은 도는 스레드",
+      "run",
+      {},
+      [[background], [running, resting]],
+    ],
+    [
+      "긴급 정지가 먼저",
+      "stop",
+      { stopped: true },
+      [[waiting, running, resting]],
+    ],
+    ["예산이 없는 것이 먼저", "budget", {}, [[waiting, running, resting]]],
+  ] as const)("%s", async (_, state, agent, pages) => {
+    const { summary, emergency_stop } = workAgent(AGENT.name, agent);
+    renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer([], []),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            {
+              ...AGENT,
+              summary,
+              emergency_stop,
+              ...(state === "budget" && {
+                awaiting_budget: { owners: ["민지"], more_owners: 0 },
+              }),
+            },
+          ],
+          next_cursor: null,
+        }),
+      [`GET /v1/agents/${AGENT.id}/dm/threads`]: (request: Request) => {
+        const at = Number(new URL(request.url).searchParams.get("cursor") ?? 0);
+        return json(200, {
+          items: pages[at],
+          next_cursor: at + 1 < pages.length ? String(at + 1) : null,
+        });
+      },
+    });
+    await waitFor(() =>
+      expect(
+        document
+          .querySelector("[data-slot=status-text][data-state]")
+          ?.getAttribute("data-state"),
+      ).toBe(state),
+    );
+  });
+});
+
 describe("화면을 연 채로", () => {
   const WAIT = { timeout: DM_REFETCH_MS * 2 };
   const talkPath = `/v1/agents/${AGENT.id}/dm/talk`;
@@ -941,6 +1012,7 @@ describe("화면을 연 채로", () => {
               messages,
               next_cursor: null,
               dm_enabled: true,
+              rollout_on: true,
             }),
           ),
         "GET /v1/console/stream": stream.route,
@@ -1264,7 +1336,11 @@ describe("휴대폰의 머리글", () => {
     expect(details.getAttribute("href")).toBe(
       `/sessions/${work.session?.id}?tab=activity`,
     );
-    expect(within(await line()).queryAllByRole("button")).toHaveLength(0);
+    expect(
+      within(await line())
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["대화 메뉴"]);
 
     const back = async () =>
       fireEvent.click(within(await line()).getByRole("link", { name: "뒤로" }));

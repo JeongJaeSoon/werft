@@ -78,7 +78,7 @@ export function createPostgresToldErrors(db: Database): ToldErrorStore {
       return true;
     },
 
-    async ofAttempt(attemptId, sinceMs) {
+    async ofAttempt(attemptId, sinceMs, max = TOLD_ERRORS_MAX) {
       const rows = await db
         .select()
         .from(toldErrors)
@@ -92,7 +92,7 @@ export function createPostgresToldErrors(db: Database): ToldErrorStore {
           ),
         )
         .orderBy(desc(toldErrors.at))
-        .limit(TOLD_ERRORS_MAX);
+        .limit(max);
       return rows.reverse().map(({ id, error, names }) => ({
         error: { ...error, id: error.id ?? agentErrorIdOf(id) },
         names,

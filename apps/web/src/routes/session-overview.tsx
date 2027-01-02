@@ -47,7 +47,7 @@ const AT_WORK: ReadonlySet<SessionState> = new Set([
   ...ASKING,
 ]);
 
-/** The page's cost: what its rows cost, or null when none says (an older server). */
+/** The page's cost: what its rows cost, or null when none says. */
 export function pageCost(sessions: readonly SessionSummary[]): number | null {
   const costs = sessions.flatMap((session) =>
     session.cost_usd === undefined ? [] : [Number(session.cost_usd)],

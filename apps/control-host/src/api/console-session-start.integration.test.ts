@@ -7,7 +7,6 @@ import {
   createAgentReleaseResponseSchema,
   createSessionResponseSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
@@ -22,6 +21,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createAgentService,
   createApiKeyService,
@@ -490,8 +490,8 @@ integration("starting an agent's session from the console", () => {
     };
     expect(await pinnedOf(await byAgent())).toBe(releaseId);
 
-    // A rule changes what the agent runs; a save of the instructions alone
-    // answers `unchanged` and makes no new settings.
+    // `agents_md` changes what the agent runs; a save of the retired
+    // `instructions` alone answers `unchanged` and makes no new settings.
     const seen = (await (
       await send("GET", `/v1/agents/${agentId}`, asCookie(cookies.owner))
     ).json()) as {
@@ -503,10 +503,7 @@ integration("starting an agent's session from the console", () => {
       `/v1/agents/${agentId}`,
       asCookie(cookies.owner),
       {
-        card: {
-          ...card,
-          rules: [{ id: "r1", text: "시험 빈틈도 요약한다.", source: "user" }],
-        },
+        card: { ...card, agents_md: "시험 빈틈도 요약한다." },
         expected_revisions: {
           behavior_revision: seen.behavior_revision,
           activation_revision: seen.agent.activation_revision,

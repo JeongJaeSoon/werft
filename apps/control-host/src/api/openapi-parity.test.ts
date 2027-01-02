@@ -32,6 +32,7 @@ import type {
   AssistantService,
   AuditLogService,
   AuthorizationPolicy,
+  AutoModeAllowRuleService,
   ConsoleTaskProposalStart,
   ConversationFollowUpService,
   ConversationHidingService,
@@ -77,7 +78,7 @@ import type {
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
-  SessionCleanupAdminService,
+  SessionCleanup,
   SessionOutcomeService,
   SessionOutputService,
   SessionPushList,
@@ -93,6 +94,7 @@ import type {
   SpokeFirstService,
   StoppedWaitService,
   SurfaceBindingService,
+  SystemNoticeService,
   TaskProposalListService,
   TeamService,
   TeamTalkService,
@@ -148,6 +150,7 @@ import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-ale
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
+import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -207,10 +210,10 @@ import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerRestartRoutes } from "./routes/sessions/restart.ts";
-import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerUnusedSessionRoutes } from "./routes/sessions/unused-sessions.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
@@ -239,6 +242,7 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerSystemNoticeRoutes } from "./routes/surface/system-notices.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
@@ -296,7 +300,11 @@ function apiApp() {
         {} as SessionShareService,
         {} as SessionService,
       );
-      registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerUnusedSessionRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as SessionCleanup,
+      );
       registerPackageSecurityRoutes(router, {} as PackageSecurityService);
       registerExecutionRevocationRoutes(
         router,
@@ -355,6 +363,7 @@ function apiApp() {
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerTeamTalkRoutes(router, {} as TeamTalkService);
+      registerSystemNoticeRoutes(router, {} as SystemNoticeService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
@@ -362,6 +371,7 @@ function apiApp() {
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAutoModeAllowRuleRoutes(router, {} as AutoModeAllowRuleService);
       registerAssistantRoutes(router, {} as AssistantService);
       registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
@@ -546,12 +556,16 @@ test("only the documentation UI routes are excluded from OpenAPI", () => {
 
 // This file mounts routes in its own order, so the server's is read from source.
 test("the server mounts the fixed /v1/agents routes before /v1/agents/{id}", async () => {
-  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
-  const fixed = source.indexOf("agentSettings(router);");
-  expect(fixed).toBeGreaterThan(-1);
-  expect(fixed).toBeLessThan(
-    source.indexOf("registerAgentRoutes(router, agents);"),
+  const assembly = (file: string) =>
+    Bun.file(`${import.meta.dir}/assembly/${file}.ts`).text();
+  expect(await assembly("conversations")).toContain("agentSettings(router);");
+  expect(await assembly("agents")).toContain(
+    "registerAgentRoutes(router, agents);",
   );
+  const source = await assembly("routes");
+  const fixed = source.indexOf("conversationsRoutes(router, parts);");
+  expect(fixed).toBeGreaterThan(-1);
+  expect(fixed).toBeLessThan(source.indexOf("agentsRoutes(router, parts);"));
 });
 
 test("the production OpenAPIHono registry contains every declared route", () => {

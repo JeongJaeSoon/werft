@@ -1,6 +1,11 @@
 import { z } from "zod";
-import { channelNameWithheldSchema } from "../agents/surfaces.ts";
+import {
+  CHANNEL_ID_WITHHELD,
+  channelNameWithheldSchema,
+} from "../agents/surfaces.ts";
 import { timestampSchema } from "../shared/index.ts";
+import { settingSchema } from "../shared/setting-schema.ts";
+import { CHECKED_VALUES as VALUES } from "../shared/setting-value-checked.ts";
 
 // What a conversation turn read of its chat's other channels: which channel,
 // how, from when to when and how many posts, or why it was not read. Never
@@ -54,18 +59,11 @@ export type ChannelReadRefusal = (typeof CHANNEL_READ_REFUSAL_VALUES)[number];
 
 /** How far back a channel is read at first, until an owner sets another. */
 export const CHANNEL_HISTORY_DEFAULT_DAYS = 7;
-export const CHANNEL_HISTORY_MAX_DAYS = 90;
+export const CHANNEL_HISTORY_MAX_DAYS = VALUES.channel_history_days.max;
 /** How many posts one read of a channel takes, until an owner sets another. */
 export const CHANNEL_HISTORY_DEFAULT_POSTS = 50;
-export const CHANNEL_HISTORY_MAX_POSTS = 100;
-export const channelHistoryDaysSchema = z
-  .int()
-  .min(1)
-  .max(CHANNEL_HISTORY_MAX_DAYS);
-export const channelHistoryPostsSchema = z
-  .int()
-  .min(1)
-  .max(CHANNEL_HISTORY_MAX_POSTS);
+export const channelHistoryDaysSchema = settingSchema("channel_history_days");
+export const channelHistoryPostsSchema = settingSchema("channel_history_posts");
 
 /**
  * The tools that read the chat's other channels, served by the control host.
@@ -106,6 +104,17 @@ export const answerChannelsReadSchema = z
   })
   .strict();
 export type AnswerChannelsRead = z.infer<typeof answerChannelsReadSchema>;
+
+const toldChannel = {
+  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
+};
+/** The same as one caller is told of them. */
+export const toldChannelsReadSchema = answerChannelsReadSchema.extend({
+  history: z.array(
+    answerChannelsReadSchema.shape.history.element.extend(toldChannel),
+  ),
+  search: z.array(channelReadFromSchema.extend(toldChannel)),
+});
 /** The line names this many channels of each kind, and counts the rest. */
 export const ANSWER_CHANNELS_NAMED = 3;
 

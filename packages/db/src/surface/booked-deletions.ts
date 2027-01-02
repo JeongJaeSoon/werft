@@ -1,50 +1,72 @@
 import { randomUUID } from "node:crypto";
 import { hidingRecordPrefix } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
-import { releaseHiddenDeletions } from "../conversations/index.ts";
+import { eq, sql } from "drizzle-orm";
+import {
+  putOffHiddenDeletions,
+  restartHiddenDeletion,
+} from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { databaseSinceReplay } from "../memory/index.ts";
+import { databaseSinceReplay, markRestored } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
-import { insertSystemReceipt } from "../sessions/index.ts";
+import { workspaces } from "../schema.ts";
+import { insertSystemReceipt, startCleanupOver } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { deletedAfter } from "./conversation-hiding.ts";
 import { enqueueMemberNotice } from "./member-notices.ts";
+import { retimeDeletionNotices } from "./system-notices.ts";
 
 /**
- * Lets go of the booked deletions that may have been called off since, once
- * the recorded deletions are applied and before the database is marked: the
- * conversations stay hidden, and each workspace's primary owner is told once.
- * That is every one in a restored database, and with a server started again
- * those whose hiding has no record in the bucket, whose calling off would have
- * none either. `keys` are the bucket's, none where no store is kept. Answers
- * how many it let go.
+ * Counts the days of booked deletions anew, as one may have been called off
+ * since: once the recorded deletions are applied and before the database is
+ * marked. In a restored database that is every one, of a conversation and of
+ * an unused session, and with a server started again those whose hiding has
+ * no record in the bucket, whose calling off would have none either. Each
+ * workspace's primary owner is told once. `keys` are the bucket's, none where
+ * no store is kept. Answers how many it counts anew.
  */
-export function releaseBookedDeletions(
+export function restartBookedDeletions(
   db: Database,
   keys: readonly string[],
 ): Promise<number> {
   return db.transaction(async (tx) => {
     const since = await databaseSinceReplay(tx);
     if (since === "same") return 0;
-    const booked = rowsOf<{ id: string; hidden_at: Date | string }>(
+    const restored = since === "restored";
+    if (restored) await startCleanupOver(tx);
+    const booked = rowsOf<{
+      id: string;
+      workspace_id: string;
+      hidden_at: Date | string;
+      unused: boolean;
+    }>(
       await tx.execute(sql`
-        SELECT id::text AS id, hidden_at FROM hidden_conversations
-        WHERE state = 'delete_scheduled' ORDER BY id FOR UPDATE`),
+        SELECT id::text AS id, workspace_id::text AS workspace_id, hidden_at,
+          only_session_id IS NOT NULL AS unused
+        FROM hidden_conversations hc
+        WHERE state = 'delete_scheduled'
+          -- One being purged is not put off any more.
+          AND NOT EXISTS (SELECT 1 FROM session_cleanups c
+            WHERE c.session_id = hc.only_session_id AND c.state <> 'deleted')
+        ORDER BY id`),
     );
     if (booked.length === 0) return 0;
-    const kept =
-      since === "restored"
-        ? []
-        : booked.filter(({ hidden_at }) => {
-            const prefix = hidingRecordPrefix(new Date(hidden_at));
-            return keys.some((key) => key.startsWith(prefix));
-          });
     const at = await dbNow(tx);
-    const released = await releaseHiddenDeletions(
-      tx,
-      kept.map(({ id }) => id),
-      at,
-    );
-    for (const { workspaceId, ids } of released) {
+    const kept: string[] = [];
+    const restarted = new Map<string, string[]>();
+    for (const { id, workspace_id, hidden_at, unused } of booked) {
+      const prefix = hidingRecordPrefix(new Date(hidden_at));
+      if (!restored && unused) continue;
+      if (!restored && keys.some((key) => key.startsWith(prefix))) {
+        kept.push(id);
+        continue;
+      }
+      // That of a session stands with its cleanup, started over above.
+      if (!unused) await restartHiddenDeletion(tx, id, deletedAfter(at));
+      restarted.set(workspace_id, [...(restarted.get(workspace_id) ?? []), id]);
+    }
+    await putOffHiddenDeletions(tx, kept, at);
+    await retimeDeletionNotices(tx, [...restarted.values()].flat());
+    for (const [workspaceId, ids] of restarted) {
       const receiptId = randomUUID();
       await insertSystemReceipt(tx, {
         id: receiptId,
@@ -62,21 +84,58 @@ export function releaseBookedDeletions(
         },
         requestId: null,
       });
-      const [owner] = rowsOf<{ id: string | null }>(
-        await tx.execute(sql`
-          SELECT primary_owner_user_id::text AS id FROM workspaces
-          WHERE id = ${workspaceId}::uuid`),
-      );
-      if (owner?.id) {
+      const [workspace] = await tx
+        .select({ owner: workspaces.primaryOwnerUserId })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      const owner = workspace?.owner ?? null;
+      if (owner !== null) {
         await enqueueMemberNotice(tx, {
           workspaceId,
-          userId: owner.id,
+          userId: owner,
           sourceKey: `receipt:${receiptId}`,
           kind: "conversation_deletions_released",
           facts: { count: ids.length },
         });
       }
     }
-    return released.reduce((sum, { ids }) => sum + ids.length, 0);
+    return [...restarted.values()].flat().length;
+  });
+}
+
+/** What counts days in a database, each from a time before its backup. */
+export type DaysCounted = {
+  /** Sessions whose deletion is booked as nobody used them. */
+  unused_sessions: number;
+  /** Conversations whose deletion an owner booked. */
+  booked_deletions: number;
+};
+
+/** What `startDaysOver` would start over. */
+export async function daysCounted(db: Database): Promise<DaysCounted> {
+  const [counted] = rowsOf<DaysCounted>(
+    await db.execute(sql`
+      SELECT
+        (SELECT count(*)::int FROM session_cleanups
+          WHERE state = 'deleted') AS unused_sessions,
+        (SELECT count(*)::int FROM hidden_conversations
+          WHERE state = 'delete_scheduled'
+            AND only_session_id IS NULL) AS booked_deletions`),
+  );
+  return counted as DaysCounted;
+}
+
+/**
+ * What a database loaded from a dump does by itself as the API starts, for one
+ * an operator says is restored: the days of every booked deletion are counted
+ * anew. The API then does so too with what the records bring back. Answers
+ * what was started over.
+ */
+export function startDaysOver(db: Database): Promise<DaysCounted> {
+  return db.transaction(async (tx) => {
+    await markRestored(tx);
+    const counted = await daysCounted(tx);
+    await restartBookedDeletions(tx, []);
+    return counted;
   });
 }

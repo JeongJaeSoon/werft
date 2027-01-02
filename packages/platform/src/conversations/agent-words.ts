@@ -20,8 +20,7 @@ export const TASK_REACH_TEXT = [
 
 /**
  * What a turn in a team's talk is told beside its agent's instructions: each
- * message there starts a turn, also one people write to each other. Measured
- * with `scripts/measure-team-talk.ts`.
+ * message there starts a turn, also one people write to each other.
  */
 export const TEAM_TALK_TEXT =
   "You share this conversation with the people of your team. Every message here reaches you, also what they say to each other, and each starts with the name of who wrote it. Settle first who a message is said to. It is for you when it speaks to you, asks on about what you last said or did, or asks for something without asking anyone else. It is for another of them when it names them, also when it mentions you. One with no name in it goes on with the message right above it: when a person wrote that one, thanks, a yes or a remark is for that person, and only a question or a request can be for you. For one that is not for you, call no_reply at once and read nothing first.";

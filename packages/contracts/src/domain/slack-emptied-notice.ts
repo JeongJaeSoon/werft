@@ -186,7 +186,6 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     budgetReserveUnasked: "unanswered",
     budgetHeldUnasked: "unanswered",
     budgetAlert80: "own",
-    budgetAlert80Short: "own",
     budgetAlert100: "own",
     budgetAlert100Short: "own",
 
@@ -243,7 +242,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     approvalWaitExpired: "expired",
     approvalWaitEnded: "expired",
     approvalWaitCut: "expired",
-    approvalCallOver: "own",
+    approvalCallOver: "over",
 
     "account.stopped": "stopped",
 
@@ -252,7 +251,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     channelNowPublic: "own",
     "memory.moved": "gone",
     agentAccountGuestPaused: "own",
-    agentAccountGuestPausedAdmin: "own",
+    agentAccountGuestPausedAdmin: "gone",
     channelSharedAdmin: "gone",
     listenChanged: "listenChanged",
     listenUndone: "listenUndone",
@@ -280,6 +279,11 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineDraftsDeleted: "own",
     routineBudgetShort: "routineRunSkipped",
     routineBudgetShortOnce: "routineRunSkipped",
+    budgetMissedReminder: "reminderSkipped",
+    budgetMissedOwnReminder: "reminderSkipped",
+    missedReminder: "reminderSkipped",
+    missedRoutineOnce: "routineRunSkipped",
+    missedRoutine: "routineRunSkipped",
     "routine.digest": "gone",
     "schedule.routine_stopped": "routineStopped",
     "schedule.look_back": "followUpCancelled",
@@ -294,11 +298,6 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "wait.resumed": "gone",
     "wait.expired": "waitOver",
     "wait.ended": "waitOver",
-
-    cleanupHiddenTask: "removed",
-    cleanupHiddenSession: "removed",
-    cleanupDeferredTask: "gone",
-    cleanupDeferredSession: "gone",
 
     sessionStopped: "stopped",
     sessionStoppedQueued: "stopped",
@@ -361,6 +360,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "session.seat_stopped": "backgroundStopped",
     "session.settings_kept": "settingsKept",
     "session.runtime_retired": "stopped",
+    "session.worker_outdated": "stopped",
     "repository.base_refused": "stopped",
     "repository.setup_stopped": "setupStopped",
     "repository.docker_on": "gone",

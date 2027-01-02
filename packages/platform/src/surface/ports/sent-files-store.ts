@@ -2,6 +2,7 @@ import type {
   SentFileKept,
   SentFileState,
   SessionId,
+  UncheckedWhy,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxRow } from "../../ports/surface-outbox-store.ts";
 import type { SurfaceToldPlace } from "./told-place.ts";
@@ -14,6 +15,8 @@ export type SentFile = {
   path: string;
   state: SentFileState;
   kept: SentFileKept | null;
+  /** Of an `unchecked` one; null where its worker did not say. */
+  uncheckedWhy: UncheckedWhy | null;
   /** The copy the turn's checkpoint keeps; null until it is known. */
   object: { key: string; version: string | null; sha256: string } | null;
   /** The surface's own id of its copy, nobody's to see yet. */

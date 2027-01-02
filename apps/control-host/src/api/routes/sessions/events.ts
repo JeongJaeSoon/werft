@@ -1,5 +1,4 @@
 import {
-  INSTALLATION_CONFIG,
   lastEventIdHeadersSchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
@@ -16,12 +15,13 @@ import { mapped, requireParams } from "../errors.ts";
 // an event waits whose notice never came: every keepalive reads again.
 export const SSE_KEEPALIVE_MS = 15_000;
 // Per-connection replay page: at most this many rows and, past the first
-// row, at most the installation's `event_replay_batch_bytes` of payload. A
-// page is read and written while its stream holds a place among
-// SSE_CONCURRENT_REPLAYS, and dropped before the place is given back, so
-// replay memory stays within SSE_CONCURRENT_REPLAYS pages however many
-// streams are open. A stream past its place waits for one; none is refused.
+// row, at most SSE_REPLAY_BATCH_BYTES of payload. A page is read and written
+// while its stream holds a place among SSE_CONCURRENT_REPLAYS, and dropped
+// before the place is given back, so replay memory stays within
+// SSE_CONCURRENT_REPLAYS pages however many streams are open. A stream past
+// its place waits for one; none is refused.
 const SSE_REPLAY_BATCH = 100;
+const SSE_REPLAY_BATCH_BYTES = 1024 * 1024;
 const SSE_CONCURRENT_REPLAYS = 32;
 
 // A person keeps this many streams awake. Opening one more puts to rest the
@@ -34,15 +34,8 @@ export interface EventStreamOptions {
   wakeup: SessionEventWakeup;
   keepaliveMs?: number;
   batchSize?: number;
-  /**
-   * The installation's replay page bytes, read when a stream opens: one
-   * that cannot read it is answered a retryable 503. Absent, the key's
-   * default.
-   */
-  replayBatchBytes?: () => Promise<number>;
+  replayBatchBytes?: number;
   concurrentReplays?: number;
-  /** Removed stream settings still set: each named, never its value. */
-  noLongerRead?: readonly string[];
   logger?: Pick<StructuredLogger, "info" | "warn">;
   /**
    * Aborted when the process starts shutting down: every open stream ends
@@ -150,16 +143,11 @@ export function registerEventRoutes(
 ): EventStreamHandle {
   const keepaliveMs = options.keepaliveMs ?? SSE_KEEPALIVE_MS;
   const batchSize = options.batchSize ?? SSE_REPLAY_BATCH;
-  const replayBatchBytes =
-    options.replayBatchBytes ??
-    (async () => INSTALLATION_CONFIG.event_replay_batch_bytes.default);
+  const batchMaxBytes = options.replayBatchBytes ?? SSE_REPLAY_BATCH_BYTES;
   const replays = placesInLine(
     options.concurrentReplays ?? SSE_CONCURRENT_REPLAYS,
   );
   const logger = options.logger ?? createLogger();
-  for (const name of options.noLongerRead ?? []) {
-    logger.warn(`${name} is no longer read; remove it`);
-  }
   let active = 0;
   type OpenStream = { lastSentAt: number; rest: () => void };
   const awakeByPerson = new Map<string, Set<OpenStream>>();
@@ -210,8 +198,6 @@ export function registerEventRoutes(
     const actor = context.get("caller");
     const reauthenticate = context.get("reauthenticate");
     const after = requireLastEventId(context.req.header("Last-Event-ID"));
-    // Blocked or unread, it is the error hook's retryable 503.
-    const batchMaxBytes = await replayBatchBytes();
     // The stream is one request: the first read's allow is its one decision
     // row, and a read after it leaves a row only when it is refused.
     const read = (cursor: string | undefined, again = false) =>

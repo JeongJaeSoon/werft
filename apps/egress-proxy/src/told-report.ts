@@ -216,6 +216,11 @@ export function telling<Server>(
     if (error === undefined && !(response.ok && tell.reached)) return response;
     const url = new URL(request.url);
     const route = routeOf(method, url.pathname, url.search);
+    // A package manager that left no longer wants the package, as npm does
+    // with its look for a newer npm: nothing it installs went unchecked.
+    if (route?.purpose === "packages" && request.signal.aborted) {
+      return response;
+    }
     const token = route && (route.pathToken ?? tokenOf(headers, route.purpose));
     if (!token) return response;
     const names = namesOf(url, method);

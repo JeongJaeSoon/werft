@@ -5,8 +5,7 @@ export {
   agentWorkBudget,
   type BudgetChoice,
   type BudgetRoot,
-  budgetTakesAgentWork,
-  budgetTakesAskedWork,
+  budgetTakesWork,
   microsOf,
 } from "./budget-accounts.ts";
 export {

@@ -56,7 +56,6 @@ export function slackChannelIntroductionMessage(input: {
             teamName: input.publish.team_name,
             locale: input.locale,
           },
-          "channel",
           input.publish.publisher_name,
         );
   const blocks: unknown[] = [

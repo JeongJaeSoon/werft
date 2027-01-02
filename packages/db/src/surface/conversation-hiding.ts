@@ -15,7 +15,6 @@ import {
   type ConversationActor,
   type ConversationHidingStore,
   type ConversationParties,
-  type ConversationReturnRecord,
   type ConversationWithdrawalRecord,
   conversationRefusal,
   copyGoesWith,
@@ -24,6 +23,7 @@ import {
   type DeletionRecords,
   type HiddenChange,
   type HiddenConversationRow,
+  type HideOutcome,
   type HideResult,
   type HidingAct,
   type HidingReader,
@@ -34,9 +34,8 @@ import {
   mayCallOff,
   REQUEST_CANCELLED_BY_HIDING,
   receiptActorOf,
-  type SessionViewer,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   lockPeople,
   lockPrimaryOwner,
@@ -47,13 +46,14 @@ import {
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   cancelFollowUpsOfTopics,
-  clearHiddenDeletion,
-  deleteHiddenConversation,
   dropTopicSummariesOfTopics,
+  dropUnusedDeletions,
   endFloorsOf,
+  hiddenByBooking,
+  hiddenInSlack,
   insertHiddenConversation,
+  keepHiddenApart,
   lockThreadHiding,
-  resumeClosedTalk,
   setHiddenDeletion,
   stopTopicConversationTurns,
   tellTalksOfTopics,
@@ -65,28 +65,25 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { dbNow } from "../db-clock.ts";
-import {
-  claimDeletionRecord,
-  holdDeletionRecord,
-  storePendingRecord,
-} from "../deletion-records.ts";
+import { holdDeletionRecord, storePendingRecord } from "../deletion-records.ts";
 import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
-  bringBack,
   cancelWaitingRequests,
   failForksOf,
   insertPrincipalReceipt,
   lockSessionForControl,
   moveHidden,
   putAway,
+  returnable,
   stopSessionsWork,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cancelWaitsOf } from "../waits/index.ts";
 import type { ChannelOwnersOf } from "./channel-owners.ts";
 import { agentSessionStopParts, cancelPostsOf } from "./channel-stop.ts";
+import { leaveHidden, unhide } from "./hidden-back.ts";
 import { postOfHidden } from "./hidden-threads.ts";
 import {
   tellOfBooking,
@@ -99,13 +96,16 @@ import {
   heldAt,
   holdsAnything,
   leftUnsettled,
+  partiesOf,
   placeOfRef,
   readPlace,
+  readSessionAlone,
   type SeenPlace,
   sessionsOfPlace,
   topicsWithCodeChannelsAt,
 } from "./hiding-places.ts";
 import { giveUpAnswers } from "./m1-judgments.ts";
+import { releaseUnused } from "./unused-deletions.ts";
 
 // Hiding a conversation, bringing it back, and booking its deletion. Nothing
 // of the conversation is written or deleted here but what was still to run.
@@ -113,7 +113,10 @@ import { giveUpAnswers } from "./m1-judgments.ts";
 /** What came of an act, and the records of it still to be written. */
 type Acted<T> = { result: T; records: (DeletionRecord | null)[] };
 
-const DAY_MS = 24 * 60 * 60_000;
+export const deletedAfter = (bookedAt: Date) =>
+  new Date(
+    bookedAt.getTime() + CONVERSATION_DELETE_AFTER_DAYS * 24 * 60 * 60_000,
+  );
 
 /** Kept where nobody is asked why. An earlier release reads it. */
 const NO_REASON = "other" satisfies HiddenConversationReason;
@@ -122,6 +125,8 @@ export type HiddenRow = {
   id: string;
   session_id: string | null;
   topic_id: string | null;
+  /** The session it is of alone, unused for long; the rest is then null. */
+  only_session_id: string | null;
   slack_team_id: string | null;
   slack_channel_id: string | null;
   slack_thread_ts: string | null;
@@ -134,15 +139,58 @@ export type HiddenRow = {
   delete_reason: ConversationDeleteReason | null;
   delete_by_user_id: string | null;
   delete_after: Date | string | null;
+  /** Its deletion is booked, and its days are over. */
+  over: boolean;
   deleted_at: Date | string | null;
+  /** When its deletion was gone over to its end. */
+  cleared_at: Date | string | null;
   deletion_released_at: Date | string | null;
+  /** As its booking left it: null for one of an earlier release. */
+  deletion_hid: boolean | null;
+  /** Calling its deletion off shows it again (hiddenByBooking). */
+  returns: boolean;
+  /** hiddenInSlack */
+  stands_in_slack: boolean;
 };
 
-const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text
-  FROM hidden_conversations hc`;
+/**
+ * What `hc` is: a row of a session alone is as its cleanup has it, and null
+ * once that is none, where the two do not say the same.
+ */
+const STATE = sql`(CASE WHEN hc.only_session_id IS NULL THEN hc.state
+  ELSE (SELECT CASE c.state WHEN 'deleted' THEN 'delete_scheduled'
+      WHEN 'purging' THEN 'deleting' WHEN 'purged' THEN 'deleted' END
+    FROM session_cleanups c WHERE c.session_id = hc.only_session_id) END)`;
+/**
+ * When the booked deletion of `hc` begins: that of a session alone stands with
+ * its cleanup, which the line telling of it may still move.
+ */
+const DELETE_AFTER = sql`(CASE WHEN hc.only_session_id IS NULL
+  THEN hc.delete_after ELSE (SELECT c.purge_after FROM session_cleanups c
+    WHERE c.session_id = hc.only_session_id) END)`;
+const OVER = sql`(${STATE} = 'delete_scheduled' AND CASE
+  WHEN hc.only_session_id IS NULL THEN hc.delete_after <= now()
+  ELSE NOT EXISTS (SELECT 1 FROM session_cleanups c
+    WHERE c.session_id = hc.only_session_id AND ${returnable}) END)`;
 
-const begun = ({ state }: Pick<HiddenRow, "state">) =>
+const HIDDEN_COLUMNS = sql`hc.*, ${STATE} AS state,
+  hc.hidden_at::text AS hidden_at_text, ${DELETE_AFTER} AS delete_after,
+  ${OVER} AS over, ${hiddenByBooking} AS returns,
+  ${hiddenInSlack} AS stands_in_slack`;
+const hiddenRows = (which: SQL, from = sql`hidden_conversations`) =>
+  sql`SELECT ${HIDDEN_COLUMNS} FROM ${from} hc
+    WHERE ${which} AND ${STATE} IS NOT NULL`;
+
+export const begun = ({ state }: Pick<HiddenRow, "state">) =>
   state === "deleting" || state === "deleted";
+
+/** Nobody is shown it any more: its deletion begins, or has. */
+const goneFromSight = (row: Pick<HiddenRow, "state" | "over">) =>
+  row.over || begun(row);
+
+/** What it says of itself to whom it is no longer there to act on. */
+const stateNow = (row: Pick<HiddenRow, "state" | "over">) =>
+  row.over ? ("deleting" as const) : row.state;
 
 export const placeOfHidden = (
   workspaceId: string,
@@ -161,16 +209,31 @@ export const placeOfHidden = (
   sessionId: row.session_id,
 });
 
+/** Holds the place against any other act on it, hidden by now or not. */
+export async function lockPlace(
+  tx: Database,
+  { thread, topicId, sessionId }: HidingPlace,
+): Promise<void> {
+  if (thread !== null) return lockThreadHiding(tx, thread, "exclusive");
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(
+    hashtextextended(${`hidden_place:${topicId ?? sessionId}`}, 0))`);
+}
+
 /** The sessions hidden with the conversation, each by how it was. */
 export const hiddenWith = async (db: Database, hiddenId: string) =>
-  rowsOf<{ id: string; relation: HiddenSessionRelation }>(
+  rowsOf<{ id: string; relation: HiddenSessionRelation; by_deletion: boolean }>(
     await db.execute(sql`
-      SELECT session_id::text AS id, relation FROM hidden_sessions
+      SELECT session_id::text AS id, relation, by_deletion FROM hidden_sessions
       WHERE hidden_id = ${hiddenId}::uuid`),
   );
 
 /** The hidings of the place, of `hc`: one at most whose deletion has not begun. */
-const ofPlace = ({ workspaceId, thread, topicId, sessionId }: HidingPlace) =>
+export const ofPlace = ({
+  workspaceId,
+  thread,
+  topicId,
+  sessionId,
+}: HidingPlace) =>
   sql`hc.workspace_id = ${workspaceId}::uuid
     AND (hc.topic_id = ${topicId}::uuid
       OR (hc.slack_team_id = ${thread?.teamId ?? null}
@@ -196,7 +259,7 @@ async function hidingAt(
   const [row] = rowsOf<HiddenRow & { ended: boolean; far: boolean }>(
     await db.execute(sql`
       SELECT * FROM (
-        SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
+        SELECT ${HIDDEN_COLUMNS},
           hc.state = 'deleted' AND NOT ${holds} AS ended,
           (${at}) IS NOT TRUE AS far, ${holds} AS held
         FROM hidden_conversations hc WHERE (${at}) OR ${holds}
@@ -208,6 +271,40 @@ async function hidingAt(
   return { ...row, far: row.far && row.state !== "deleted" };
 }
 
+/**
+ * The row of the session it was found by, when that alone is to be deleted.
+ * Where its cleanup says so and no row does, one that has the session's id:
+ * there is none to call off by (`idOfRow`).
+ */
+async function unusedAt(
+  db: Database,
+  place: HidingPlace | null,
+): Promise<(HiddenRow & { far: boolean }) | null> {
+  const id = place?.sessionId ?? null;
+  const [row] = rowsOf<HiddenRow>(
+    await db.execute(
+      hiddenRows(
+        sql`true`,
+        sql`(SELECT * FROM hidden_conversations
+            WHERE only_session_id = ${id}::uuid
+          UNION ALL
+          SELECT (jsonb_populate_record(NULL::hidden_conversations,
+            jsonb_build_object('id', c.session_id,
+              'only_session_id', c.session_id, 'state', 'delete_scheduled', 'hidden_at', c.deleted_at,
+              'deletion_hid', true))).*
+          FROM session_cleanups c
+          WHERE c.session_id = ${id}::uuid
+            AND NOT EXISTS (SELECT 1 FROM hidden_conversations
+              WHERE only_session_id = c.session_id))`,
+      ),
+    ),
+  );
+  return row === undefined ? null : { ...row, far: false };
+}
+
+const idOfRow = (row: HiddenRow) =>
+  row.id === row.only_session_id ? null : row.id;
+
 /** The hidings of the place whose deletion was carried out. */
 const deletedAt = async (db: Database, place: HidingPlace) =>
   rowsOf<{ id: string }>(
@@ -216,31 +313,35 @@ const deletedAt = async (db: Database, place: HidingPlace) =>
       WHERE ${ofPlace(place)} AND hc.state = 'deleted' ORDER BY hc.id`),
   ).map(({ id }) => id);
 
-async function hiddenById(
+export async function hiddenById(
   db: Database,
   workspaceId: string,
   hiddenId: string,
 ): Promise<HiddenRow | null> {
   const [row] = rowsOf<HiddenRow>(
-    await db.execute(sql`${HIDDEN_ROW}
-      WHERE hc.id = ${hiddenId}::uuid
+    await db.execute(
+      hiddenRows(sql`hc.id = ${hiddenId}::uuid
         AND hc.workspace_id = ${workspaceId}::uuid`),
+    ),
   );
   return row ?? null;
 }
 
 /** `readPlace` of a hidden conversation, by the sessions hidden with it. */
-const readHidden = async (
+export async function readHidden(
   db: Database,
   { workspaceId, viewer }: Pick<HidingReader, "workspaceId" | "viewer">,
   row: HiddenRow,
-): Promise<SeenPlace | null> =>
-  readPlace(
-    db,
-    placeOfHidden(workspaceId, row),
-    viewer,
-    await hiddenWith(db, row.id),
-  );
+): Promise<SeenPlace | null> {
+  const id = row.only_session_id;
+  if (id !== null) {
+    return readSessionAlone(db, workspaceId, id, viewer, row.stands_in_slack);
+  }
+  return readPlace(db, placeOfHidden(workspaceId, row), viewer, {
+    sessions: await hiddenWith(db, row.id),
+    inSlack: row.stands_in_slack,
+  });
+}
 
 /**
  * What is at the place, hidden or not. One hidden with another conversation is
@@ -289,17 +390,6 @@ type Judged = {
   rights: HidingRights;
 };
 
-const partiesOf = (
-  { between }: Pick<SeenPlace, "between">,
-  channelOwners: ChannelOwners = "unknown",
-): ConversationParties =>
-  between.kind === "team"
-    ? {
-        kind: "team",
-        channelOwners: between.channel === null ? null : channelOwners,
-      }
-    : between;
-
 /** What the person may do to the conversation as `found` has it. */
 function judge(
   reader: Pick<HidingReader, "userId">,
@@ -321,28 +411,17 @@ function judge(
 }
 
 const bookingOf = (row: HiddenRow) =>
-  row.state === "hidden" ? null : { bookedBy: row.delete_by_user_id };
+  row.state === "hidden" || row.only_session_id !== null
+    ? null
+    : { bookedBy: row.delete_by_user_id };
 
 const callableOff = ({ parties, actor }: Judged, row: HiddenRow) =>
   row.state === "delete_scheduled" &&
-  mayCallOff(parties, actor, { bookedBy: row.delete_by_user_id });
-
-/**
- * Whether the booking alone put it out of sight, so that calling it off shows
- * it again: what no owner sees and is no one person's, which nobody could
- * bring back. Of a shared session the time tells it from one hidden before,
- * which an earlier release let an owner do who did not see it.
- */
-const hiddenByBooking = (row: HiddenRow, { between, inTeamTalk }: SeenPlace) =>
-  row.state === "delete_scheduled" &&
-  row.delete_after !== null &&
-  row.hidden_by_user_id !== null &&
-  !row.hider_saw &&
-  (inTeamTalk ||
-    (between.kind === "shared" &&
-      new Date(row.delete_after).getTime() -
-        new Date(row.hidden_at).getTime() ===
-        CONVERSATION_DELETE_AFTER_DAYS * DAY_MS));
+  !row.over &&
+  // Werft booked that of an unused session, so who has it in their list does.
+  (row.only_session_id === null
+    ? mayCallOff(parties, actor, { bookedBy: row.delete_by_user_id })
+    : listsHidden(parties, actor, null));
 
 /**
  * Whether the person may know that it is hidden: it is listed, or theirs to
@@ -360,6 +439,8 @@ type Hiding = {
   place: HidingPlace;
   now: Date;
   attempt: number;
+  /** What was hidden before is booked for deletion, and takes more along. */
+  byDeletion?: boolean;
 };
 
 /**
@@ -367,7 +448,7 @@ type Hiding = {
  * caller holds the thread. `sessionsNow` answers the sessions to hide as they
  * are at each look: one made as the others were stopped is found by the next.
  */
-async function withdraw(
+export async function withdraw(
   tx: Database,
   { id, place, now, attempt }: Hiding,
   row: {
@@ -430,7 +511,7 @@ async function withdraw(
  * Hides with the conversation those of the sessions `sessionsNow` answers that
  * are not yet, once it is hidden itself, and stops what runs in them.
  */
-async function hideAlso(
+export async function hideAlso(
   tx: Database,
   hiding: Hiding,
   sessionsNow: () => Promise<
@@ -449,7 +530,7 @@ async function hideAlso(
 /** Puts the sessions away with the hiding and stops them; answers each. */
 async function stopHidden(
   tx: Database,
-  { id, place, now, attempt }: Hiding,
+  { id, place, now, attempt, byDeletion }: Hiding,
   topicIds: string[],
   sessionsNow: () => Promise<
     readonly { id: string; relation: HiddenSessionRelation }[]
@@ -467,7 +548,10 @@ async function stopHidden(
         sessionId: session.id,
         relation: session.relation,
       })),
+      byDeletion,
     });
+    // One whose own deletion was booked as unused is a person's from here on.
+    await dropUnusedDeletions(tx, sessionIds);
     await stopSessionsWork(
       tx,
       sessionIds,
@@ -535,7 +619,7 @@ export const withdrawalOf = async (
  * handed on, out of the hiding into one of their own, named by the copy's
  * session: they stay hidden, for others to bring back. Answers the new ones.
  */
-async function splitCopies(
+export async function splitCopies(
   tx: Database,
   { workspaceId, viewer }: Pick<HidingReader, "workspaceId" | "viewer">,
   row: HiddenRow,
@@ -570,6 +654,8 @@ async function splitCopies(
         at: now,
       });
       made.push({ hiddenId, sessionIds });
+    } else {
+      await keepHiddenApart(tx, hiddenId);
     }
     await moveHidden(tx, { from: row.id, to: hiddenId, sessionIds });
   }
@@ -577,7 +663,7 @@ async function splitCopies(
 }
 
 /** Whether the copy is of the conversation's kind, whoever sees it. */
-const sameKind =
+export const sameKind =
   (parties: ConversationParties) =>
   (copy: { personal: boolean; personUserId: string | null }) =>
     copyGoesWith(parties, { ...copy, sees: true });
@@ -602,11 +688,36 @@ const leaveReceipt = (
     result,
   });
 
+/**
+ * Whether the person did the last of `operations` to the hidden conversation,
+ * by its receipts since `since`: one pressed again has nothing to say of it.
+ */
+async function wasTheirs(
+  tx: Database,
+  { workspaceId, userId }: Pick<HidingReader, "workspaceId" | "userId">,
+  hiddenId: string,
+  operations: readonly string[],
+  since: Date | string,
+): Promise<boolean> {
+  const [last] = rowsOf<{ theirs: boolean }>(
+    await tx.execute(sql`
+      SELECT coalesce(r.actor ->> 'actor_user_id' = ${userId}, false) AS theirs
+      FROM receipts r
+      WHERE r.owner_id = ${workspaceId}
+        AND r.created_at >= ${new Date(since).toISOString()}::timestamptz
+        AND r.operation = ANY(${`{${operations.join(",")}}`}::text[])
+        AND r.result ->> 'hidden_id' = ${hiddenId}
+      ORDER BY r.created_at DESC LIMIT 1`),
+  );
+  return last?.theirs === true;
+}
+
 const refused = (refusal: HidingRefused): Acted<HidingRefused> => ({
   result: refusal,
   records: [],
 });
 const NOT_THERE = refused({ outcome: "refused", refusal: "not_found" });
+const DONE: Acted<HiddenChange> = { result: { outcome: "done" }, records: [] };
 
 export function createPostgresConversationHiding(
   db: Database,
@@ -696,13 +807,10 @@ export function createPostgresConversationHiding(
       reason: REQUEST_CANCELLED_BY_HIDING,
     });
 
-  /** The record that the conversation is hidden with these sessions. */
+  /** The record that it is hidden with these sessions, or booked for deletion. */
   const recordHiding = async (
     tx: Database,
-    hidden: Omit<
-      Parameters<typeof withdrawalOf>[1],
-      "kind" | "reason" | "deleteReason"
-    >,
+    hidden: Omit<Parameters<typeof withdrawalOf>[1], "kind" | "reason">,
   ) =>
     holdDeletionRecord(
       tx,
@@ -711,7 +819,6 @@ export function createPostgresConversationHiding(
         ...hidden,
         kind: "conversation_hidden",
         reason: NO_REASON,
-        deleteReason: null,
       }),
     );
 
@@ -726,6 +833,7 @@ export function createPostgresConversationHiding(
         recordHiding(tx, {
           at,
           hiddenId,
+          deleteReason: null,
           place: {
             workspaceId,
             thread: null,
@@ -757,8 +865,9 @@ export function createPostgresConversationHiding(
         : new Date(row.deletion_released_at),
     rights: judged.rights,
     callableOff: callableOff(judged, row),
-    returnsWhenCalledOff: hiddenByBooking(row, found),
+    returnsWhenCalledOff: row.returns,
     nameId: found.nameId,
+    unused: row.only_session_id !== null,
     conversation: found.seen ? found.conversation : null,
   });
 
@@ -776,11 +885,13 @@ export function createPostgresConversationHiding(
         await ownersIn(reader, standing, found),
       );
       const known = row !== null && knowsHidden(judged, row);
-      if (known && !row.far) return { outcome: "hidden", hiddenId: row.id };
+      if (known && !row.far && !goneFromSight(row)) {
+        return { outcome: "hidden", hiddenId: row.id };
+      }
       const { rights } = judged;
       if (
         (rights.hide === "not_found" && rights.delete === "not_found") ||
-        (known && begun(row))
+        (known && goneFromSight(row))
       ) {
         return { outcome: "not_found" };
       }
@@ -817,10 +928,8 @@ export function createPostgresConversationHiding(
     async hide({ ref, ...act }) {
       const place = await placeOf(act, ref);
       if (place === null) return NOT_THERE.result;
-      return acted<HideResult | HidingRefused>(async (tx, attempt) => {
-        if (place.thread !== null) {
-          await lockThreadHiding(tx, place.thread, "exclusive");
-        }
+      return acted<HideOutcome>(async (tx, attempt) => {
+        await lockPlace(tx, place);
         const { row, found } = await lookAt(tx, act, place);
         if (found === null) return NOT_THERE;
         const { parties, rights } = judge(
@@ -831,8 +940,29 @@ export function createPostgresConversationHiding(
         if (rights.hide !== null) {
           return refused({ outcome: "refused", refusal: rights.hide });
         }
+        if (
+          row?.state === "delete_scheduled" &&
+          row.delete_after !== null &&
+          !row.over
+        ) {
+          const deleteAfter = new Date(row.delete_after);
+          return {
+            result: { outcome: "booked", hiddenId: row.id, deleteAfter },
+            records: [],
+          };
+        }
+        if (
+          row?.state === "hidden" &&
+          !row.far &&
+          row.hidden_by_user_id === act.userId
+        ) {
+          return {
+            result: { outcome: "hidden", hiddenId: row.id },
+            records: [],
+          };
+        }
         if (row !== null) {
-          return refused({ outcome: "wrong_state", state: row.state });
+          return refused({ outcome: "wrong_state", state: stateNow(row) });
         }
         if (rights.writtenReason && !act.reasonWritten) {
           return refused({ outcome: "reason_required", written: true });
@@ -882,6 +1012,7 @@ export function createPostgresConversationHiding(
             await recordHiding(tx, {
               at: now,
               hiddenId,
+              deleteReason: null,
               place: hidden.place,
               sessions: held,
             }),
@@ -890,9 +1021,28 @@ export function createPostgresConversationHiding(
       });
     },
 
-    restore: ({ hiddenId, ...act }) =>
-      acted<HiddenChange>(async (tx) => {
+    async restore({ hiddenId, ...act }) {
+      const before = await hiddenById(db, act.workspaceId, hiddenId);
+      const at = before && (await readHidden(db, act, before));
+      return acted<HiddenChange>(async (tx) => {
         const row = await lockedHidden(tx, act.workspaceId, hiddenId);
+        // Brought back as this one waited.
+        if (
+          row === null &&
+          before !== null &&
+          at !== null &&
+          judge(act, await standingOf(tx, act), at).rights.hide === null
+        ) {
+          return (await wasTheirs(
+            tx,
+            act,
+            hiddenId,
+            ["restore_conversation", "cancel_conversation_deletion"],
+            before.hidden_at,
+          ))
+            ? DONE
+            : refused({ outcome: "wrong_state", state: "shown" });
+        }
         const found = row && (await readHidden(tx, act, row));
         if (row === null || found === null) return NOT_THERE;
         const judged = judge(act, await standingOf(tx, act), found);
@@ -904,7 +1054,7 @@ export function createPostgresConversationHiding(
           });
         }
         if (row.state !== "hidden") {
-          return refused({ outcome: "wrong_state", state: row.state });
+          return refused({ outcome: "wrong_state", state: stateNow(row) });
         }
         if (rights.writtenReason && !act.reasonWritten) {
           return refused({ outcome: "reason_required", written: true });
@@ -917,11 +1067,7 @@ export function createPostgresConversationHiding(
           (copy) => copyGoesWith(parties, { ...copy, sees: copy.visible }),
           now,
         );
-        await unhide(tx, hiddenId);
-        await tellTalksOfTopics(
-          tx,
-          topicsWithCodeChannelsAt(placeOfHidden(act.workspaceId, row)),
-        );
+        await showHidden(tx, act.workspaceId, row);
         await leaveReceipt(tx, act, "restore_conversation", row.session_id, {
           hidden_id: hiddenId,
           topic_id: row.topic_id,
@@ -940,7 +1086,8 @@ export function createPostgresConversationHiding(
             ...(await recordSplit(tx, act.workspaceId, split, now)),
           ],
         };
-      }),
+      });
+    },
 
     async scheduleDeletion({ ref, reason, ...act }) {
       const { workspaceId, userId } = act;
@@ -954,9 +1101,7 @@ export function createPostgresConversationHiding(
       );
       return acted<HideResult | HidingRefused>(async (tx, attempt) => {
         const standing = await heldStanding(tx, act);
-        if (at.thread !== null) {
-          await lockThreadHiding(tx, at.thread, "exclusive");
-        }
+        await lockPlace(tx, at);
         const { row: seenRow } = await lookAt(tx, act, at);
         // One hidden with another conversation is hidden on its own as well,
         // and nothing of that other is deleted with it.
@@ -975,7 +1120,13 @@ export function createPostgresConversationHiding(
         }
         const under = row ?? seenRow;
         if (under && (row === null ? begun(under) : row.state !== "hidden")) {
-          return refused({ outcome: "wrong_state", state: under.state });
+          const again =
+            row?.state === "delete_scheduled" &&
+            !row.over &&
+            row.delete_by_user_id === userId;
+          return again
+            ? { result: { outcome: "hidden", hiddenId: row.id }, records: [] }
+            : refused({ outcome: "wrong_state", state: stateNow(under) });
         }
         if (rights.writtenReason ? !act.reasonWritten : reason === null) {
           return refused({
@@ -1001,21 +1152,21 @@ export function createPostgresConversationHiding(
                 place,
                 held: await hideAlso(
                   tx,
-                  { id: row.id, place, now, attempt },
+                  { id: row.id, place, now, attempt, byDeletion: true },
                   sessionsNow,
                 ),
               };
         const hiddenId = hiding.id;
         await cancelRequests(tx, act, hiding.held, now);
         const held = await hiddenWith(tx, hiddenId);
-        const after = new Date(
-          now.getTime() + CONVERSATION_DELETE_AFTER_DAYS * DAY_MS,
-        );
+        const after = deletedAfter(now);
+        const deleteReason = reason ?? NO_REASON;
         await setHiddenDeletion(tx, hiddenId, {
           state: "delete_scheduled",
-          reason: reason ?? NO_REASON,
+          reason: deleteReason,
           userId,
           after,
+          hid: row === null,
         });
         await tellOfBooking(tx, {
           workspaceId,
@@ -1049,17 +1200,15 @@ export function createPostgresConversationHiding(
         );
         return {
           result: { outcome: "hidden", hiddenId },
-          records:
-            row !== null && hiding.held.length === 0
-              ? []
-              : [
-                  await recordHiding(tx, {
-                    at: now,
-                    hiddenId,
-                    place: hiding.place,
-                    sessions: held,
-                  }),
-                ],
+          records: [
+            await recordHiding(tx, {
+              at: now,
+              hiddenId,
+              deleteReason,
+              place: hiding.place,
+              sessions: held,
+            }),
+          ],
         };
       });
     },
@@ -1067,22 +1216,57 @@ export function createPostgresConversationHiding(
     async cancelDeletion({ hiddenId, ...act }) {
       const before = await hiddenById(db, act.workspaceId, hiddenId);
       const at = before && (await readHidden(db, act, before));
-      if (at === null) return NOT_THERE.result;
+      if (before === null || at === null) return NOT_THERE.result;
       const owners = await ownersIn(act, await standingOf(db, act), at);
-      return acted<HiddenChange>(async (tx) => {
+      const only = before.only_session_id;
+      return acted<HiddenChange>(async (tx, attempt) => {
         const standing = await heldStanding(tx, act);
+        // Its session before its row, as the cleanup takes them.
+        if (only !== null) {
+          await lockSessionForControl(tx, { sessionId: only, attempt });
+        }
         const row = await lockedHidden(tx, act.workspaceId, hiddenId);
+        const seen = judge(act, standing, at, owners);
+        // Called off as this one waited: whoever did was told of it.
+        if (
+          (row === null || row.state === "hidden") &&
+          callableOff(seen, { ...before, state: "delete_scheduled" })
+        ) {
+          return only === null &&
+            !(await wasTheirs(
+              tx,
+              act,
+              hiddenId,
+              ["cancel_conversation_deletion"],
+              before.hidden_at,
+            ))
+            ? refused({ outcome: "wrong_state", state: row?.state ?? "shown" })
+            : DONE;
+        }
+        if (only !== null && row !== null) {
+          if (!callableOff(seen, { ...row, over: false })) {
+            return refused({
+              outcome: "refused",
+              refusal: seen.rights.delete ?? "not_found",
+            });
+          }
+          const by = {
+            principal: act.principal,
+            userId: act.userId,
+            receiptId: act.receiptId,
+          };
+          return (await releaseUnused(tx, only, by, attempt))
+            ? DONE
+            : refused({ outcome: "wrong_state", state: "deleting" });
+        }
         const found = row && (await readHidden(tx, act, row));
         if (row === null || found === null) return NOT_THERE;
         const judged = judge(act, standing, found, owners);
         const now = await dbNow(tx);
         // Once the days are over it may have begun, and its record be stored.
-        const open =
-          row.state === "delete_scheduled" &&
-          row.delete_after !== null &&
-          new Date(row.delete_after) > now;
+        const open = row.state === "delete_scheduled" && !row.over;
         if (!open && knowsHidden(judged, row)) {
-          return refused({ outcome: "wrong_state", state: row.state });
+          return refused({ outcome: "wrong_state", state: stateNow(row) });
         }
         if (!open || !callableOff(judged, row)) {
           return refused({
@@ -1090,7 +1274,7 @@ export function createPostgresConversationHiding(
             refusal: judged.rights.delete ?? "not_found",
           });
         }
-        const returns = hiddenByBooking(row, found);
+        const { returns } = row;
         await tellOfCancelling(tx, {
           workspaceId: act.workspaceId,
           hiddenId,
@@ -1102,23 +1286,12 @@ export function createPostgresConversationHiding(
           held: await hiddenWith(tx, hiddenId),
           returns,
         });
-        let split: Awaited<ReturnType<typeof splitCopies>> = [];
-        if (returns) {
-          await unhide(tx, hiddenId);
-          await tellTalksOfTopics(
-            tx,
-            topicsWithCodeChannelsAt(placeOfHidden(act.workspaceId, row)),
-          );
-        } else {
-          await clearHiddenDeletion(tx, hiddenId);
-          split = await splitCopies(
-            tx,
-            act,
-            row,
-            sameKind(judged.parties),
-            now,
-          );
-        }
+        await endBooking(tx, act.workspaceId, row);
+        // An earlier release did not say which of them its booking hid.
+        const split =
+          !returns && row.deletion_hid === null
+            ? await splitCopies(tx, act, row, sameKind(judged.parties), now)
+            : [];
         await leaveReceipt(
           tx,
           act,
@@ -1160,23 +1333,25 @@ export function createPostgresConversationHiding(
               WHERE tp.id = hc.topic_id
                 AND c.person_user_id = ${reader.userId}::uuid)
             OR EXISTS (SELECT 1 FROM ${sessions}
-              WHERE ${sessions.id} = hc.session_id
+              WHERE ${sessions.id} IN (hc.session_id, hc.only_session_id)
                 AND ${sessionStarter} = ${reader.userId}::uuid))`;
       // A row the reader may not know of is passed over, so a page is filled
       // from the next ones.
       for (;;) {
         const rows: HiddenRow[] = rowsOf<HiddenRow>(
           await db
-            .execute(sql`${HIDDEN_ROW}
-              WHERE hc.workspace_id = ${reader.workspaceId}::uuid
-                AND hc.state <> 'deleted' ${theirs}
+            .execute(
+              sql`${hiddenRows(sql`hc.workspace_id = ${reader.workspaceId}::uuid
+                AND ${STATE} IN ('hidden', 'delete_scheduled')
+                AND NOT ${OVER} ${theirs}
                 ${
                   after === null
                     ? sql``
                     : sql`AND (hc.hidden_at, hc.id)
                         < (${after.created_at}::timestamptz, ${after.id}::uuid)`
-                }
-              ORDER BY hc.hidden_at DESC, hc.id DESC LIMIT ${limit + 1}`)
+                }`)}
+              ORDER BY hc.hidden_at DESC, hc.id DESC LIMIT ${limit + 1}`,
+            )
             .catch(rethrowCursorCastError),
         );
         const read = await Promise.all(
@@ -1212,6 +1387,7 @@ export function createPostgresConversationHiding(
       const row = await hiddenById(db, reader.workspaceId, hiddenId);
       const found = row && (await readHidden(db, reader, row));
       if (row === null || found === null) return null;
+      if (goneFromSight(row)) return null;
       const standing = await standingOf(db, reader);
       const judged = judge(
         reader,
@@ -1219,16 +1395,23 @@ export function createPostgresConversationHiding(
         found,
         await ownersIn(reader, standing, found),
       );
-      return knowsHidden(judged, row) ? rowOf(row, found, judged) : null;
+      const known =
+        row.only_session_id === null
+          ? knowsHidden(judged, row)
+          : callableOff(judged, row);
+      return known ? rowOf(row, found, judged) : null;
     },
 
     async toldOf({ ref, ...reader }) {
       const none = { mayHide: false, mayDelete: false, hidden: null };
       const place = await placeOf(reader, ref);
       const there = place && (await lookAt(db, reader, place));
-      const row = there?.row ?? null;
+      const row = there?.row ?? (await unusedAt(db, place));
       // One hidden with another conversation comes back with that one.
-      const found = row?.far ? await readHidden(db, reader, row) : there?.found;
+      const found =
+        row && (row.far || row.only_session_id !== null)
+          ? await readHidden(db, reader, row)
+          : there?.found;
       // One of its people, or of a copy hidden with it.
       if (!found?.seen && !found?.conversation.sessions.length) return none;
       const { parties, actor, rights } = judge(
@@ -1251,22 +1434,28 @@ export function createPostgresConversationHiding(
         if (!found.seen || parties.kind !== "personal") return "owner";
         return parties.departed ? "primary_owner" : "person";
       };
+      const booked = row.state === "delete_scheduled" && !row.over;
+      const now = stateNow(row);
+      // A session the booking took along comes back, if not what it is of.
+      const takenAlong =
+        booked &&
+        (await hiddenWith(db, row.id)).some(
+          (held) => held.id === place?.sessionId && held.by_deletion,
+        );
       return {
         ...none,
         hidden: {
-          id: listsHidden(parties, actor, bookingOf(row)) ? row.id : null,
+          id: listsHidden(parties, actor, bookingOf(row)) ? idOfRow(row) : null,
           hiddenAt: new Date(row.hidden_at),
           restoredBy: restoredBy(),
           deleteAfter:
-            row.state === "delete_scheduled" && row.delete_after !== null
+            booked && row.delete_after !== null
               ? new Date(row.delete_after)
               : null,
-          returnsWhenCalledOff: hiddenByBooking(row, found),
-          deletion:
-            row.state === "deleting" || row.state === "deleted"
-              ? row.state
-              : null,
-          inSlack: row.slack_thread_ts !== null,
+          returnsWhenCalledOff: row.returns || takenAlong,
+          unused: row.only_session_id !== null,
+          deletion: now === "deleting" || now === "deleted" ? now : null,
+          inSlack: row.stands_in_slack,
         },
       };
     },
@@ -1288,196 +1477,22 @@ export async function lockedHidden(
   return hiddenById(tx, workspaceId, hiddenId);
 }
 
-async function unhide(tx: Database, hiddenId: string): Promise<void> {
-  await resumeClosedTalk(
-    tx,
-    sql`SELECT hc.topic_id FROM hidden_conversations hc
-      WHERE hc.id = ${hiddenId}::uuid`,
-  );
-  await deleteHiddenConversation(tx, hiddenId);
-  await bringBack(tx, { cause: "person_hid", hiddenId });
-}
-
-/** Why a record of a hiding is not carried out again. */
-export type WithdrawalUnkept =
-  | "other_workspace"
-  | "place_deleted"
-  | "hidden_since";
-
-/**
- * Hides again, in a restored database, what an owner had hidden: by no one,
- * as its record names no one. False when it was already.
- */
-export function hideConversationAgain(
-  db: Database,
-  record: ConversationWithdrawalRecord,
-): Promise<boolean | WithdrawalUnkept> {
-  return transactionWithBindingRetry(db, async (tx, attempt) => {
-    const unkept = await withdrawalUnkept(tx, record);
-    if (unkept !== null) return unkept;
-    if (!(await claimDeletionRecord(tx, record))) return false;
-    await withdrawAgain(tx, record, attempt);
-    return true;
-  });
-}
-
-const placeOfRecord = (record: ConversationWithdrawalRecord): HidingPlace => ({
-  workspaceId: record.workspace_id,
-  thread: record.thread && {
-    teamId: record.thread.team_id,
-    channelId: record.thread.channel_id,
-    threadTs: record.thread.thread_ts,
-  },
-  topicId: record.topic_id,
-  sessionId: record.session_id,
-});
-
-/** What else is hidden at the place the record names. */
-const hiddenBefore = async (
+async function showHidden(
   tx: Database,
-  record: ConversationWithdrawalRecord,
-) =>
-  rowsOf<HiddenRow & { begun: boolean }>(
-    await tx.execute(sql`
-      SELECT hc.*, hc.state IN ('deleting', 'deleted') AS begun
-      FROM hidden_conversations hc
-      WHERE ${ofPlace(placeOfRecord(record))}
-        AND hc.id <> ${record.hidden_id}::uuid`),
-  );
-
-/**
- * Null for a record that can be carried out. Not when a session or the topic
- * it names is another workspace's, nor when a conversation is being deleted at
- * its place that the record does not say was deleted before, or one was hidden
- * there after the record was made: that one stays, and nothing of the record's
- * joins it.
- */
-export async function withdrawalUnkept(
-  tx: Database,
-  record: ConversationWithdrawalRecord,
-): Promise<WithdrawalUnkept | null> {
-  if (await ofOtherWorkspace(tx, record)) return "other_workspace";
-  const others = (await hiddenBefore(tx, record)).filter(
-    ({ id }) => !record.deleted_before.includes(id),
-  );
-  if (others.some(({ begun }) => begun)) return "place_deleted";
-  return others.some(
-    ({ hidden_at }) => new Date(hidden_at) > new Date(record.at),
-  )
-    ? "hidden_since"
-    : null;
-}
-
-async function ofOtherWorkspace(
-  tx: Database,
-  record: ConversationWithdrawalRecord,
-): Promise<boolean> {
-  const ids = record.sessions.map((session) => session.session_id);
-  const found = rowsOf(
-    await tx.execute(sql`
-      SELECT 1 FROM sessions WHERE id = ANY(${`{${ids.join(",")}}`}::uuid[])
-        AND workspace_id <> ${record.workspace_id}::uuid
-      UNION ALL
-      SELECT 1 FROM conversation_topics WHERE id = ${record.topic_id}::uuid
-        AND workspace_id <> ${record.workspace_id}::uuid
-      LIMIT 1`),
-  );
-  return found.length > 0;
-}
-
-/**
- * Leaves the conversation of the record hidden, if it is not by now, with
- * every session the record names: a later one may name more. An
- * earlier hiding of its place had ended by then, so it ends here too, also
- * where no other record says that it did: it was deleted if this one says so,
- * else brought back.
- */
-export async function withdrawAgain(
-  tx: Database,
-  record: ConversationWithdrawalRecord,
-  attempt: number,
+  workspaceId: string,
+  row: HiddenRow,
 ): Promise<void> {
-  const relations = new Map(
-    record.sessions.map((session) => [session.session_id, session.relation]),
-  );
-  // Those of them the backup has.
-  const there = rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      SELECT ${sessions.id}::text AS id FROM ${sessions}
-      WHERE ${sessions.id} = ANY(${`{${[...relations.keys()].join(",")}}`}::uuid[])`),
-  ).map(({ id }) => ({ id, relation: relations.get(id) ?? "own" }));
-  const place = placeOfRecord(record);
-  if (place.thread !== null) {
-    await lockThreadHiding(tx, place.thread, "exclusive");
-  }
-  const now = new Date(record.at);
-  const hiding = { id: record.hidden_id, place, now, attempt };
-  const already = await hiddenById(tx, record.workspace_id, record.hidden_id);
-  if (already !== null) {
-    if (!begun(already)) await hideAlso(tx, hiding, async () => there);
-    return;
-  }
-  for (const before of await hiddenBefore(tx, record)) {
-    if (before.begun) continue;
-    if (record.deleted_before.includes(before.id)) {
-      await setHiddenDeletion(tx, before.id, {
-        state: "deleting",
-        reason: before.delete_reason ?? "other",
-        userId: before.delete_by_user_id,
-        after: now,
-      });
-    } else {
-      await unhide(tx, before.id);
-    }
-  }
-  await withdraw(
+  await unhide(tx, row.id);
+  await tellTalksOfTopics(
     tx,
-    hiding,
-    {
-      reason: record.reason,
-      userId: null,
-      saw: false,
-      sessionId: record.session_id,
-      topicId: record.topic_id,
-    },
-    async () => there,
+    topicsWithCodeChannelsAt(placeOfHidden(workspaceId, row)),
   );
 }
 
-/** Of a restored database's records: no one reads what they were shown. */
-const NOBODY: SessionViewer = {
-  userId: null,
-  apiKeyId: null,
-  keyAgentId: null,
-  agentIds: [],
-  privateChannels: [],
-};
-
-/**
- * Brings back, in a restored database, what a person had, or calls off the
- * deletion an owner had, with the copies split off as they were then.
- */
-export function restoreConversationAgain(
-  db: Database,
-  record: ConversationReturnRecord,
-): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    if (!(await claimDeletionRecord(tx, record))) return false;
-    if (record.kind === "conversation_restored") {
-      await unhide(tx, record.hidden_id);
-    } else {
-      const reader = { workspaceId: record.workspace_id, viewer: NOBODY };
-      const row = await lockedHidden(tx, reader.workspaceId, record.hidden_id);
-      if (row === null || begun(row)) return true;
-      if (row.state === "delete_scheduled") {
-        await clearHiddenDeletion(tx, record.hidden_id);
-      }
-      const found = await readHidden(tx, reader, row);
-      if (found !== null) {
-        const at = new Date(record.at);
-        await splitCopies(tx, reader, row, sameKind(partiesOf(found)), at);
-      }
-    }
-    return true;
-  });
-}
+/** Puts the conversation back to how it was before its deletion was booked. */
+const endBooking = (
+  tx: Database,
+  workspaceId: string,
+  row: HiddenRow,
+): Promise<void> =>
+  row.returns ? showHidden(tx, workspaceId, row) : leaveHidden(tx, row.id);

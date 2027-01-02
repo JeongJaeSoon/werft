@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import type { DemoFixtures } from "../../apps/web/src/demo/fetch.ts";
 import { en } from "../../apps/web/src/i18n/en.ts";
 import {
@@ -18,14 +19,13 @@ import slackNoHome from "./slack-no-home.json" with { type: "json" };
  * the images in baseline/, plus what a picture would not say: no screen
  * scrolls sideways, every settings screen starts its breadcrumb at the same
  * x, and an agent with no Slack home channel shows no channel table and no
- * emergency stop. WEB_SNAPSHOTS_UPDATE=1 writes the taken images under
- * WEB_SNAPSHOTS_OUT/baseline instead of comparing; a reviewer other than the
- * worker who made them checks them before they are committed.
+ * emergency stop. Each image that differs is kept under
+ * WEB_SNAPSHOTS_OUT/actual: the new baseline, once a reviewer other than the
+ * worker who changed the screen has checked it.
  */
 
 const BASELINE = join(import.meta.dir, "baseline");
 const OUT = process.env.WEB_SNAPSHOTS_OUT;
-const UPDATE = process.env.WEB_SNAPSHOTS_UPDATE === "1";
 const AT = Date.parse(DEMO_FIXTURES.recorded_at);
 const AGENT = "00000000-0000-4000-8000-000200000001";
 const TIMEOUT = 300_000;
@@ -106,8 +106,9 @@ async function settle(page: Page, path: string) {
 }
 
 /** The screen once two shots half a second apart are the same. */
-async function stableShot(page: Page, path: string) {
-  const shot = () => page.screenshot({ animations: "disabled", caret: "hide" });
+async function stableShot(page: Page, path: string, part?: Locator) {
+  const shot = () =>
+    (part ?? page).screenshot({ animations: "disabled", caret: "hide" });
   let last = await shot();
   for (let tries = 0; tries < 20; tries += 1) {
     await page.waitForTimeout(500);
@@ -130,10 +131,6 @@ async function compared(
   file: string,
   taken: Buffer,
 ): Promise<string[]> {
-  if (UPDATE) {
-    if (OUT) await write(join(OUT, "baseline", file), taken);
-    return [];
-  }
   const expected = Bun.file(join(BASELINE, file));
   if (!(await expected.exists())) {
     if (OUT) await write(join(OUT, "actual", file), taken);
@@ -212,6 +209,88 @@ for (const locale of LOCALES) {
     );
   }
 }
+
+/** Every kind of a setting's field, as packages/ui's own gallery draws it. */
+test(
+  "each kind of a setting's field is as wide as its kind says, on a PC, a tablet and a phone",
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), "setting-inputs-"));
+    const built = Bun.spawnSync(
+      [
+        ...["bun", "--bun", "vite", "build"],
+        ...["--config", "src/__fixtures__/vite.config.ts"],
+        ...["--outDir", folder, "--emptyOutDir", "--logLevel", "error"],
+      ],
+      { cwd: join(import.meta.dir, "../../packages/ui"), env: Bun.env },
+    );
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const file = Bun.file(join(folder, new URL(request.url).pathname));
+        return (await file.exists())
+          ? new Response(file)
+          : new Response(null, { status: 404 });
+      },
+    });
+    const failures: string[] = [];
+    try {
+      expect([built.exitCode, built.stderr.toString()]).toEqual([0, ""]);
+      for (const [width, full] of [
+        [1440, 448],
+        [820, 448],
+        [390, 358],
+      ] as const) {
+        const page = await frozenPage(site, { locale: "ko-KR", width });
+        try {
+          const path = `http://127.0.0.1:${server.port}/demo.html?only=setting-inputs`;
+          await page.goto(path);
+          const fields = page.locator("[data-slot=setting-inputs]");
+          await fields.waitFor();
+          await page.evaluate(() => document.fonts.ready);
+          const wide = await fields.evaluate((all) =>
+            Object.fromEntries(
+              [...all.querySelectorAll<HTMLElement>("[data-kind]")].map(
+                (field) => [
+                  field.dataset.kind,
+                  field
+                    .querySelector("input, select, textarea")
+                    ?.getBoundingClientRect().width,
+                ],
+              ),
+            ),
+          );
+          const meant = {
+            number: 160,
+            choice: full,
+            text: full,
+            address: full,
+            lines: full,
+            secret: full,
+          };
+          if (!Bun.deepEquals(wide, meant))
+            failures.push(`${width}: ${JSON.stringify(wide)}`);
+          failures.push(
+            ...(await compared(
+              page,
+              `setting-inputs at ${width}`,
+              join("ui", String(width), "setting-inputs.png"),
+              // Of the whole window, one field's width is too small a share.
+              await stableShot(page, path, fields),
+            )),
+          );
+        } finally {
+          await page.context().close();
+        }
+      }
+    } finally {
+      server.stop(true);
+      rmSync(folder, { recursive: true, force: true });
+    }
+    expect(failures).toEqual([]);
+  },
+  TIMEOUT,
+);
 
 /** The first change made in each part of the roles screen. */
 const FIRST_CHANGES: Record<string, (page: Page) => Promise<unknown>> = {
@@ -323,7 +402,6 @@ function withSlack(home: boolean): DemoFixtures {
                     report_mode: null,
                     ceiling: { actions: ["session.read"], disclosure: "none" },
                     home: true,
-                    memory_write_policy: "deny",
                     status: "ready",
                     muted: false,
                     revision: 0,

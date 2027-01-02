@@ -7,7 +7,6 @@ import {
 } from "@werft-ai/chat-slack";
 import { createFakeSlackConfigApi } from "@werft-ai/chat-slack/testing/slack";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agentAdmins,
   agentIdentities,
@@ -25,6 +24,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -432,49 +432,6 @@ integration("Slack apps and the config token on PostgreSQL", () => {
 
   describe("agent apps", () => {
     const store = () => createPostgresSlackAppStore(db, key);
-    test("settings survive a new store and reject another workspace or a demoted actor", async () => {
-      const workspaceId = await workspace();
-      const otherWorkspaceId = await workspace();
-      const agentId = await agent(workspaceId, false);
-      const owner = await person(workspaceId, "owner");
-      // Keeps the workspace with a live owner once `owner` is demoted.
-      await person(workspaceId, "owner");
-      const actor = {
-        principal: owner.principal,
-        action: "binding.manage" as const,
-      };
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: true,
-      });
-      expect(
-        await store().putSettings({
-          workspaceId,
-          agentId,
-          actor,
-          settings: { mention_only: false },
-        }),
-      ).toBe("saved");
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: false,
-      });
-      expect(await store().getSettings(otherWorkspaceId, agentId)).toBeNull();
-      await db
-        .update(memberships)
-        .set({ role: "member" })
-        .where(eq(memberships.userId, owner.userId));
-      expect(
-        await store().putSettings({
-          workspaceId,
-          agentId,
-          actor,
-          settings: { mention_only: true },
-        }),
-      ).toBe("outranked");
-      expect(await store().getSettings(workspaceId, agentId)).toEqual({
-        mention_only: false,
-      });
-    });
-
     describe("allowed bots saved from the console", () => {
       const receiptsOf = (workspaceId: string) =>
         db
@@ -1159,6 +1116,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         slackAppId: begun.app.id,
         created,
         tokenUserId: "U0ISSUER",
+        tokenTeamId: null,
       });
       expect(await store().linkAppClient(workspaceId)).toMatchObject({
         app: { id: begun.app.id, kind: "link", clientId: "1000.9" },

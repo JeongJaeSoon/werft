@@ -41,7 +41,7 @@ import {
   onAsAnother,
   signedInByAnother,
 } from "./company-accounts.ts";
-import { BACK_AS_MEMBER, BLOCK_OFF } from "./member-blocks.ts";
+import { BACK_AS_MEMBER, BLOCK_OFF, replacedIn } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
 import { waysBackIn } from "./sign-in-ways.ts";
@@ -55,6 +55,10 @@ import {
 // What a provider says of an account is kept first (`active`), and acted on
 // after: `acted` is the word that was, so one that failed is taken up again.
 
+type AccountNews = { workspaceId: string; providerId: string; account: string };
+/** `userId`: the member whose address `account` is, or who signs in by it. */
+type MemberAccountNews = AccountNews & { userId: string };
+
 export type DirectoryNewsParts = AccessEndsParts & {
   /** The workspace the installation's providers sign in to; null before setup. */
   ownerWorkspace(db: Database): Promise<string | null>;
@@ -64,7 +68,7 @@ export type DirectoryNewsParts = AccessEndsParts & {
    */
   tellOwnersOfUnmatched(
     tx: Database,
-    news: { workspaceId: string; providerId: string; account: string },
+    news: MemberAccountNews,
     as: "unmatched" | "held_off",
   ): Promise<void>;
   /**
@@ -73,7 +77,7 @@ export type DirectoryNewsParts = AccessEndsParts & {
    */
   tellOwnersOfHeldAddress(
     tx: Database,
-    news: { workspaceId: string; providerId: string; account: string },
+    news: MemberAccountNews,
     as: HeldAs | "primary_owner",
     /** They have no way to sign in and connect it. */
     stuck: boolean,
@@ -105,7 +109,7 @@ const STAYED_OFF: ReadonlySet<HeldAs> = new Set(["renamed", "unnumbered"]);
 export async function tellOfHeldAddress(
   tx: Database,
   userId: string,
-  news: { workspaceId: string; providerId: string; account: string },
+  news: AccountNews,
   as: HeldAs,
   parts: Pick<DirectoryNewsParts, "tellOwnersOfHeldAddress">,
 ): Promise<void> {
@@ -139,7 +143,7 @@ export async function tellOfHeldAddress(
   const way = (await waysBackIn(tx, [{ userId, off }], providerId)).get(userId);
   const told = await parts.tellOwnersOfHeldAddress(
     tx,
-    news,
+    { ...news, userId },
     primary ? "primary_owner" : as,
     // The account of one renamed is theirs once they are on: nothing is to be
     // connected.
@@ -342,11 +346,14 @@ async function membersOf(
         inArray(users.email, row.addresses),
       ),
     );
+  const at = ({ address }: { address: string }) =>
+    row.addresses.indexOf(address);
+  addressed.sort((a, b) => at(a) - at(b));
   const [first] = addressed;
   return {
     by: "address",
     found: addressed.map(({ userId }) => userId),
-    ...(first && addressed.length === 1 && { address: first.address }),
+    ...(first && { address: first.address }),
   };
 }
 
@@ -458,7 +465,7 @@ async function find(
       return userId;
     }
   }
-  if (found.length > 0 && row.deletedAt === null) {
+  if (userId !== undefined && row.deletedAt === null) {
     if (by === "address") {
       // Whoever is off comes back with their address held, whichever way.
       for (const id of [...found].sort()) {
@@ -471,8 +478,9 @@ async function find(
       providerId: row.providerId,
       // The one a member has: a sign-in with it tells of the same.
       account: address ?? row.addresses[0] ?? row.userName,
+      userId,
     };
-    if (found.length > 1 || userId === undefined) {
+    if (found.length > 1) {
       await parts.tellOwnersOfUnmatched(tx, news, "unmatched");
     } else if (!row.active) {
       // Asks them to turn the member off, who may be already.
@@ -546,6 +554,7 @@ async function act(
       await endAccess(tx, person, held, by, parts);
     }
   } else if (
+    (await replacedIn(tx, person.userId)) === null &&
     target?.endedByProviderId === row.providerId &&
     // The provider's id may outlast its word: what keeps them out now decides.
     (target.membershipDisabledAt === null

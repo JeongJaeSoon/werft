@@ -21,7 +21,11 @@ function stage(
     has?: () => boolean;
     held?: TurnFileHeld;
     /** F1 was uploaded in the console. */
-    upload?: { workspaceId: string };
+    upload?: {
+      workspaceId: string;
+      /** An earlier thread handed it over, and keeps it here. */
+      from?: { key: string; version: string | null };
+    };
     /** The store that keeps what could not be read does not answer. */
     noteFails?: boolean;
     /** The session's thread, in place of its messages: null when not read. */
@@ -73,6 +77,7 @@ function stage(
     },
     files: {
       upToTurn: async () => [],
+      erased: async () => [],
       reader: async (session, fileId) =>
         session === SESSION && fileId === "F1" && has()
           ? { ...OWNER, held: options.held ?? null }
@@ -97,8 +102,8 @@ function stage(
         stored.set(key, new Uint8Array(Buffer.concat(parts)));
         return { outcome: "created" } as never;
       },
-      stream: async (key) => {
-        streamed.push(key);
+      stream: async (key, version) => {
+        streamed.push(version === undefined ? key : `${key}@${version}`);
         return (async function* () {
           yield new TextEncoder().encode("uploaded");
         })();
@@ -214,6 +219,18 @@ describe("a file attached to a session's message", () => {
       outcome: "unread",
       reason: "deleted",
     });
+  });
+
+  test("of an earlier thread is copied once from where that keeps it", async () => {
+    const { files, stored, streamed } = stage({
+      upload: { ...OWNER, from: { key: "kept/minutes.md", version: "v1" } },
+    });
+    const key = `sessions/${SESSION}/message-files/F1.bin`;
+    for (let asked = 0; asked < 2; asked += 1) {
+      expect(await files.store(SESSION, "F1")).toMatchObject({ key });
+    }
+    expect(streamed).toEqual(["kept/minutes.md@v1"]);
+    expect([...stored.keys()]).toEqual([key]);
   });
 
   test("before the app may read files is not read, and Slack is not asked", async () => {

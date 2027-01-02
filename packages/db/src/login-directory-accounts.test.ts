@@ -39,6 +39,7 @@ import {
   receipts,
   slackApps,
   slackMemberNotices,
+  systemNotices,
   users,
   webSessions,
   workspaces,
@@ -216,6 +217,19 @@ const waiting = async () =>
 /** Every address told of, whatever was said of it. */
 const heldTold = async () =>
   (await waiting()).flatMap((facts) => APART.flatMap((as) => facts[as]));
+/** Whose each of them is, in the console's list. */
+const heldListed = async () =>
+  (
+    await db
+      .select({ facts: systemNotices.facts })
+      .from(systemNotices)
+      .where(
+        and(
+          eq(systemNotices.userId, idOf(admin)),
+          eq(systemNotices.kind, "company_accounts_off"),
+        ),
+      )
+  ).flatMap(({ facts }) => APART.flatMap((as) => facts[as]));
 const toldAs = async (as: keyof Omit<Facts, "provider_id">) =>
   (await waiting()).flatMap((facts) => facts[as]);
 
@@ -420,7 +434,7 @@ describe("a new account with a member's address", () => {
         d.providerId,
       ]);
       if (access === "in") await press(true);
-      expect(await invited()).toBe("address_stays");
+      expect(await invited()).toBe("created");
     },
   );
 
@@ -548,6 +562,7 @@ describe("the same account", () => {
       const { issuer } = entra ? byItsOwn() : byId();
       const d = await directory(db, key, admin, "scim", issuer);
       const at = await d.add(account({ externalId: id, userName: address }));
+      expect(await signIn(d.provider, "s-1")).toBe("in");
       await place(d, at, { externalId: id, active: false });
       expect(await accessOf(db, w.member)).toBe(OFF);
       await place(d, at, { externalId: id });
@@ -1546,9 +1561,9 @@ describe("what a member with a new company account can do once they are on", () 
     expect(await wayIn()).toBeNull();
     await noPassword();
     expect(await wayIn()).toBe("none");
-    // By their address, as anybody who signs in there first.
+    // Their address lets them in nowhere once they are back.
     const { id, issuer } = await unfollowed();
-    expect(await wayIn()).toBeNull();
+    expect(await wayIn()).toBe("none");
     await signsInAs(w.member, issuer, "o-1");
     expect(await wayIn()).toBeNull();
     await turnsOff(id);
@@ -1593,6 +1608,7 @@ describe("what a member with a new company account can do once they are on", () 
     const again = () =>
       Promise.all([
         db.delete(slackMemberNotices),
+        db.delete(systemNotices),
         db.delete(heldAddressNotices),
       ]);
     const tries = () =>
@@ -1783,7 +1799,6 @@ describe("somebody whom nothing they have lets in", () => {
       await closePasswords();
       if (on) await press(false);
       const before = await accessOf(db, w.member);
-      if (!on) expect((await invites(address)).outcome).toBe("address_stays");
       const { id, outcome } = await invites(ANOTHER);
       expect(outcome).toBe("created");
       expect(await takesByProvider(d, id, ids[1])).toBe("signed_in");
@@ -1821,15 +1836,15 @@ describe("somebody whom nothing they have lets in", () => {
     expect(accepted.outcome).toBe("accepted");
   });
 
-  test("with an account that was found by their address while they were off, only once an owner turned them on", async () => {
+  test("with an account that was found by their address while they were off, before an owner turned them on too", async () => {
     const d = await directory(db, key, admin, "scim");
     await noPassword();
     await press(true);
     await d.add(account({ externalId: "e-1", userName: address }));
     const { id } = await invites(ANOTHER);
-    expect(await takesByProvider(d, id, "e-1")).toBe("listed_as_member");
-    await press(false);
     expect(await takesByProvider(d, id, "e-1")).toBe("signed_in");
+    expect(await signIn(d.provider, "e-1")).toBe("in as another");
+    expect(await accessOf(db, w.member)).toBe("disabled:manager");
   });
 
   test("an owner turned on makes a password by the server operator's link while passwords are open, and connects the new account", async () => {
@@ -1921,8 +1936,6 @@ describe("an account found by a member's address while they were off", () => {
     const said = { externalId: "e-1", userName: "shared", addresses: both };
     const at = await d.add(account(said));
     await d.store.removePerson(d.providerId, at);
-    await press(true);
-    expect(await press(false)).toBe("changed");
     expect(await signIn(d.provider, "e-2")).toBe("in");
   });
 
@@ -2196,12 +2209,19 @@ describe("whoever signs in first with an account that the list has as a member's
       ),
     ),
   )(
-    "%s, while the member %s, joins as nobody new and as them no more than before, invited or not",
+    "%s, while the member %s, joins as them no more than before, and as somebody new only once they are off and it is invited",
     async (_how, _state, kind, service, access) => {
       const by = service();
       const { d, theirs, enters } = await known(kind, by, access);
       const people = await db.$count(users);
       expect(await enters(MOVED)).toBe("listed_as_member");
+      if (access !== "in") {
+        expect(await joinsBy(d, by.as(theirs))).toBe("signed_in");
+        expect(await enters(MOVED)).toBe("in as another");
+        expect(await db.$count(users)).toBe(people + 1);
+        expect(await accessOf(db, w.member)).toBe(access);
+        return;
+      }
       expect(await joinsBy(d, by.as(theirs))).toBe("listed_as_member");
       expect(await enters(MOVED)).toBe("listed_as_member");
       expect(await db.$count(users)).toBe(people);
@@ -2648,11 +2668,11 @@ describe("the primary owner and a new company account", () => {
   });
 
   test("nobody who is off is the primary owner: not turned off by a person or the company, nor given the role", async () => {
+    const d = await directory(db, key, admin, "scim");
+    const at = await d.add(account({ userName: address }));
     await press(true);
     expect(await handOver()).toBe("not_live_admin");
     await press(false);
-    const d = await directory(db, key, admin, "scim");
-    const at = await d.add(account({ userName: address }));
     await makePrimary(db, w.member);
     await d.says(at, false);
     expect(await accessOf(db, w.member)).toBe("blocked:login_provider");
@@ -2769,16 +2789,16 @@ describe("an account that is on again", () => {
       });
       await place(listing, id, { ...said, addresses: [...at[1]] });
       expect(await accessOf(db, w.member)).toBe(OFF);
-      await press(false);
+      const second = await person(db, w.workspaceId, "member");
       const d = await directory(db, key, admin, "google");
-      for (const [i, on] of [
-        [0, true],
-        [0, false],
-        [1, true],
+      for (const [beside, on] of [
+        [before, true],
+        [before, false],
+        [after, true],
       ] as const) {
-        await d.hears(google("1", [...at[i]], on));
+        await d.hears(google("1", [addressOf(second), ...beside], on));
       }
-      expect(await accessOf(db, w.member)).toBe(OFF);
+      expect(await accessOf(db, second)).toBe(OFF);
     },
   );
 
@@ -2871,7 +2891,7 @@ describe("what the owners are told to do", () => {
     }
   });
 
-  test("a notice no owner could be reached with does not count as told", async () => {
+  test("owners with no Slack account are told once, in the console", async () => {
     await noticesOn();
     const links = await db.delete(linkedAccounts).returning();
     const d = await directory(db, key, admin, "scim");
@@ -2880,11 +2900,11 @@ describe("what the owners are told to do", () => {
     const tries = () =>
       d.store.addressHeld({ issuer: d.provider.issuer, address });
     await tries();
-    expect(await db.$count(slackMemberNotices)).toBe(0);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
     await db.insert(linkedAccounts).values(links);
     await tries();
-    await tries();
-    expect(await heldTold()).toEqual([address]);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
+    expect(await heldTold()).toEqual([]);
   });
 });
 
@@ -2941,7 +2961,7 @@ describe("the owners are told of a held address", () => {
     expect(await heldTold()).toEqual([address]);
   });
 
-  test("anew once the member was back by the company's word, or there was no Slack app to tell them by", async () => {
+  test("anew once the member was back by the company's word, in Slack too once there is an app", async () => {
     const d = await directory(db, key, admin, "scim");
     const tries = () =>
       d.store.addressHeld({ issuer: d.provider.issuer, address });
@@ -2950,12 +2970,19 @@ describe("the owners are told of a held address", () => {
     await tries();
     await noticesOn();
     await tries();
-    expect(await heldTold()).toEqual([address]);
+    expect(await heldTold()).toEqual([]);
+    expect(await heldListed()).toEqual([{ holder: idOf(w.member) }]);
+    // Past the time in which news of one provider is gathered.
+    await db
+      .update(systemNotices)
+      .set({ createdAt: sql`now() - interval '1 hour'` });
     await d.says(at, true);
     await d.says(at, false);
     await tries();
     await tries();
-    expect(await heldTold()).toEqual([address, address]);
+    expect(await heldTold()).toEqual([address]);
+    const theirs = { holder: idOf(w.member) };
+    expect(await heldListed()).toEqual([theirs, theirs]);
   });
 });
 

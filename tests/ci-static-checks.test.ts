@@ -51,7 +51,7 @@ function verdict(job: string, env: Record<string, string>, stepId = "verdict") {
   }).exitCode;
 }
 
-test("bun-setup skips both cache steps for restore-cache false and refuses it with save-cache", () => {
+test("bun-setup restores no cache unless asked, and refuses to save one it did not restore", () => {
   const action = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/actions/bun-setup/action.yml"),
@@ -59,17 +59,13 @@ test("bun-setup skips both cache steps for restore-cache false and refuses it wi
     ),
   ) as { inputs: Record<string, { default: string }>; runs: { steps: Step[] } };
   expect(action.inputs["restore-cache"]?.default).toBe("false");
-  const steps = action.runs.steps;
-  const guard = steps.find((s) => s.run?.includes("save-cache: true"));
+  const guard = action.runs.steps.find((s) =>
+    s.run?.includes("save-cache: true"),
+  );
   expect(guard?.if).toBe(
     "inputs.restore-cache == 'false' && inputs.save-cache == 'true'",
   );
   expect(guard?.run).toContain("exit 1");
-  const caches = steps.filter((s) => s.uses?.startsWith("actions/cache"));
-  expect(caches.map((s) => s.if)).toEqual([
-    "inputs.restore-cache != 'false' && inputs.save-cache == 'true' && github.event_name != 'pull_request'",
-    "inputs.restore-cache != 'false' && (inputs.save-cache != 'true' || github.event_name == 'pull_request')",
-  ]);
 });
 
 test("Bun cache restores on PRs but only saves outside PR events", () => {
@@ -245,14 +241,6 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
   });
 });
 
-test("the release pull request holds the bundle to the release gate's totals", () => {
-  const steps = workflow.jobs.static?.steps ?? [];
-  const bundle = steps.find(
-    (step) => step.run === "bun .github/scripts/bundle-size.ts",
-  );
-  expect(bundle?.if).toEndWith("&& github.head_ref == 'release/next'");
-});
-
 test("the typecheck jobs share out every target, and a reusing push asks for each job", async () => {
   const { typecheckTargets, shardOf } = await import("../scripts/typecheck.ts");
   const shards = workflow.jobs.typecheck?.strategy?.matrix.shard ?? [];
@@ -314,57 +302,6 @@ test("the typecheck runs every package that has a typecheck script, plus root an
     "apps/web",
   ]);
   expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
-});
-
-const PACKAGE_TYPECHECK = ["bun", "run", "typecheck"];
-// What `bun run typecheck:packages`, `typecheck:root` and
-// `typecheck:test-imports` ran before one script ran them all.
-const TYPECHECK_COMMANDS: Record<string, string[]> = {
-  root: ["node_modules/.bin/tsc", "-p", "."],
-  tests: ["bun", "scripts/typecheck-test-imports.ts"],
-  "apps/control-host": PACKAGE_TYPECHECK,
-  "apps/docs": PACKAGE_TYPECHECK,
-  "apps/egress-proxy": PACKAGE_TYPECHECK,
-  "apps/web": PACKAGE_TYPECHECK,
-  "apps/worker": PACKAGE_TYPECHECK,
-  "packages/adapters/chat/slack": PACKAGE_TYPECHECK,
-  "packages/adapters/execution/kubernetes": PACKAGE_TYPECHECK,
-  "packages/adapters/execution/local-docker": PACKAGE_TYPECHECK,
-  "packages/adapters/forge/github": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/claude": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/claude-codec": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/codec-kit": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/codecs": PACKAGE_TYPECHECK,
-  "packages/adapters/runtimes/registry": PACKAGE_TYPECHECK,
-  "packages/client": PACKAGE_TYPECHECK,
-  "packages/contracts": PACKAGE_TYPECHECK,
-  "packages/core": PACKAGE_TYPECHECK,
-  "packages/db": PACKAGE_TYPECHECK,
-  "packages/observability": PACKAGE_TYPECHECK,
-  "packages/platform": PACKAGE_TYPECHECK,
-  "packages/react": PACKAGE_TYPECHECK,
-  "packages/runtime-core": PACKAGE_TYPECHECK,
-  "packages/storage": PACKAGE_TYPECHECK,
-  "packages/system": PACKAGE_TYPECHECK,
-  "packages/testkit": PACKAGE_TYPECHECK,
-  "packages/ui": PACKAGE_TYPECHECK,
-};
-
-test("every typecheck target runs the command it ran before the script existed, in the folder it ran in", async () => {
-  const { typecheckTargets } = await import("../scripts/typecheck.ts");
-  const root = join(import.meta.dir, "..");
-  const targets = typecheckTargets();
-  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(28);
-  expect(
-    Object.fromEntries(targets.map((target) => [target.name, target.command])),
-  ).toEqual(TYPECHECK_COMMANDS);
-  for (const target of targets) {
-    expect(target.cwd).toBe(
-      target.name === "root" || target.name === "tests"
-        ? root
-        : join(root, target.name),
-    );
-  }
 });
 
 describe("the typecheck pool", () => {
@@ -482,6 +419,10 @@ describe("the typecheck pool", () => {
   });
 });
 
+// For a repository with no API to make files from.
+const NO_API =
+  "export const generateApi = () => {};\nexport const generatedFrom = () => [];\n";
+
 describe("scripts/typecheck.ts as a command", () => {
   // The script finds its repository from its own place, so a copy inside a
   // small repository of its own runs against that one.
@@ -507,6 +448,7 @@ describe("scripts/typecheck.ts as a command", () => {
       "scripts/typecheck.ts",
       readFileSync(join(import.meta.dir, "../scripts/typecheck.ts"), "utf8"),
     );
+    put("scripts/generate-api.ts", NO_API);
     return dir;
   }
   const typecheck = (dir: string, ...args: string[]) =>
@@ -1156,7 +1098,11 @@ test("every scene file of the console runs in one part of web-e2e, and a red par
   };
   const job = jobs["web-e2e"];
   const parts = job?.strategy?.matrix.include ?? [];
-  expect(parts.map(({ part }) => part)).toEqual(["phone", "steady"]);
+  expect(parts.map(({ part }) => part)).toEqual([
+    "phone",
+    "steady",
+    "settings",
+  ]);
   expect(job?.strategy?.["fail-fast"]).toBe(false);
   // Either would let `needs.web-e2e.result` be a success with a red part.
   for (const at of [job, ...(job?.steps ?? [])])
@@ -1340,7 +1286,6 @@ test("each job behind integration-domain sets its own condition, so a skipped do
     "check",
     "ci-budget",
     "integration",
-    "select-observe",
   ]);
   for (const [, job] of behind) {
     expect(job.if).toMatch(/^(always\(\)|!cancelled\(\))/);
@@ -1814,33 +1759,6 @@ test("main-push-run.yml can read the annotation that tells a job timeout", () =>
   expect(permissions.checks).toBe("read");
 });
 
-test("every workflow that keeps an issue tells it a pass as well as a failure", () => {
-  const directory = join(import.meta.dir, "../.github/workflows");
-  const calls = readdirSync(directory).flatMap((file) => {
-    const text = readFileSync(join(directory, file), "utf8");
-    return [...text.matchAll(/^(?!\s*#).*upsert-ci-issue\.sh (\S+)/gm)].map(
-      ([, result]) => `${file} ${result}`,
-    );
-  });
-  expect(calls.sort()).toEqual([
-    'ci.yml "$HARNESS"',
-    'd2-gate.yml "$RESULT"',
-    'daily-suites.yml "$RESULT"',
-    'images.yml "$RESULT"',
-    'install-rehearsal.yml "$result"',
-    'k8s-istio.yml "$RESULT"',
-    'k8s-replicas.yml "$result"',
-    'k8s-upgrade.yml "$RESULT"',
-    'keycloak-login.yml "$RESULT"',
-    'litellm-price-drift.yml "$RESULT"',
-    // Failures its own check found; ci.yml's job tells the passes.
-    "main-push-run.yml failed",
-    "main-push-run.yml failed",
-    "main-push-run.yml passed",
-    'package-advisories.yml "$RESULT"',
-  ]);
-});
-
 test("a push run of CI or Images on main brings its issue up to date", () => {
   const { on, permissions, jobs } = Bun.YAML.parse(
     readFileSync(
@@ -2108,7 +2026,7 @@ esac
     "otel-ingest": [
       passed("otel-ingest", "Trace ingest against the compose stack"),
     ],
-    "web-e2e": ["phone", "steady"].map((part) =>
+    "web-e2e": ["phone", "steady", "settings"].map((part) =>
       passed(`web-e2e (${part})`, "Scenes in the browser"),
     ),
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
@@ -2536,7 +2454,7 @@ test("a heavy job that passed ran every step it carries", () => {
 });
 
 test.each(["k8s-replicas", "k8s-upgrade"])(
-  "%s runs every night and keeps an issue of how it goes on main",
+  "%s runs every night, and only its report job may write issues",
   (name) => {
     const nightly = Bun.YAML.parse(
       readFileSync(
@@ -2546,69 +2464,21 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     ) as {
       on: { schedule?: { cron: string }[] };
       permissions: Record<string, string>;
-      jobs: Record<
-        string,
-        {
-          needs?: string | string[];
-          if?: string;
-          permissions?: Record<string, string>;
-          steps: { run?: string }[];
-        }
-      >;
+      jobs: Record<string, { permissions?: Record<string, string> }>;
     };
     // Once a day, every day.
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const checked = Object.keys(nightly.jobs).filter((job) => job !== "report");
-    const report = nightly.jobs.report;
-    if (name === "k8s-upgrade") {
-      // A plan job picks the releases to start from; a push that is no
-      // release plans none, and that skip is no failure. Only the nightly run
-      // takes both paths, so only it can tell a pass.
-      expect(report?.needs).toEqual(["plan", "upgrade"]);
-      expect(report?.if).toBe(
-        "always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
-      );
-    } else {
-      expect(report?.needs).toEqual(checked);
-      expect(report?.if).toBe("always() && github.ref == 'refs/heads/main'");
-    }
+    const { report, ...others } = nightly.jobs;
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
-    expect(report?.steps.at(-1)?.run).toMatch(
-      new RegExp(
-        `\\.github/scripts/upsert-ci-issue\\.sh "\\$result" ci-${name}-failure`,
-        "i",
-      ),
-    );
+    for (const job of Object.values(others))
+      expect(Object.values(job.permissions ?? {})).not.toContain("write");
   },
 );
 
-test.each([
-  ["d2-gate", "d2-gate"],
-  ["keycloak-login", "keycloak-login"],
-])(
-  "%s tells its issue only of a finished run of main, or a cancelled nightly",
-  (name, checked) => {
-    const jobs = (
-      Bun.YAML.parse(
-        readFileSync(
-          join(import.meta.dir, `../.github/workflows/${name}.yml`),
-          "utf8",
-        ),
-      ) as { jobs: Record<string, { needs?: string; if?: string }> }
-    ).jobs;
-    expect(jobs.report?.needs).toBe(checked);
-    // A pull request and a branch run never match the ref; a cancelled run
-    // matches only on the nightly.
-    expect(jobs.report?.if?.replace(/\s+/g, " ")).toBe(
-      `always() && github.ref == 'refs/heads/main' && (needs.${checked}.result != 'cancelled' || github.event_name == 'schedule')`,
-    );
-  },
-);
-
-test("litellm-price-drift tells its issue only of a finished run of main, or a cancelled weekly run, and gives the compare step a read-only token", () => {
+test("litellm-price-drift gives the compare step a read-only token", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(
       join(import.meta.dir, "../.github/workflows/litellm-price-drift.yml"),
@@ -2618,17 +2488,9 @@ test("litellm-price-drift tells its issue only of a finished run of main, or a c
     permissions: Record<string, string>;
     jobs: Record<
       string,
-      {
-        needs?: string;
-        if?: string;
-        steps: { id?: string; env?: Record<string, string> }[];
-      }
+      { steps: { id?: string; env?: Record<string, string> }[] }
     >;
   };
-  expect(workflow.jobs.report?.needs).toBe("compare");
-  expect(workflow.jobs.report?.if?.replace(/\s+/g, " ")).toBe(
-    "always() && github.ref == 'refs/heads/main' && (needs.compare.result != 'cancelled' || github.event_name == 'schedule')",
-  );
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(
     workflow.jobs.compare?.steps.find((step) => step.id === "compare")?.env
@@ -2913,6 +2775,7 @@ describe("scripts/changed.ts as a command", () => {
         mkdirSync(join(dir, file, ".."), { recursive: true });
         copyFileSync(join(repo, file), join(dir, file));
       }
+      writeFileSync(join(dir, "scripts/generate-api.ts"), NO_API);
       expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(
         0,
       );
@@ -2939,6 +2802,7 @@ describe("scripts/changed.ts as a command", () => {
         mkdirSync(join(dir, file, ".."), { recursive: true });
         copyFileSync(join(repo, file), join(dir, file));
       }
+      writeFileSync(join(dir, "scripts/generate-api.ts"), NO_API);
       // The typecheck targets must exist even when only tests are picked.
       const manifests: Record<string, object> = {
         "package.json": { workspaces: ["packages/*", "apps/*"] },

@@ -211,6 +211,19 @@ export const RETIRED_PULL_REQUEST_REFUSAL_VALUES = [
   "body_changed",
   "body_unverified",
   "body_too_long",
+  // After a push request's push, which was to open one.
+  "closed_unrecorded",
+  "duplicate_pull_request",
+  "catalog_changed",
+  "target_refused",
+  "github_refused",
+  "agent_deleted",
+  "no_forge",
+  "forge_failed",
+  "lookup_failed",
+  "lease_expired",
+  "intent_invalid",
+  "server_updated",
 ] as const;
 
 /**

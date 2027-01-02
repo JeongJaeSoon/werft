@@ -75,6 +75,7 @@ import {
   type SurfaceInstallStore,
   type SurfaceMemberCheckStore,
   type ThreadFileReader,
+  type ViewNoteSeals,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import {
@@ -742,6 +743,14 @@ export function wireSlackServices(
       );
       return new Set(rows.flatMap(({ channelId }) => channelId ?? []));
     },
+    homeOf: async (workspaceId, agentId) => {
+      const rows = await deps.bindings.list(
+        workspaceId,
+        agentId,
+        SLACK_BINDING_LIST_LIMIT,
+      );
+      return rows.find((row) => row.home)?.channelId ?? null;
+    },
     async notFound(workspaceId, agentId, channelId, askedAt) {
       const rows = await deps.bindings.list(
         workspaceId,
@@ -853,6 +862,8 @@ export interface SlackInteractionsStageDeps {
   signingSecrets: SlackServicesStage["signingSecrets"];
   gate: Param<typeof createSlackInteractionService>["gate"];
   botApi: SlackBotStage["api"];
+  /** Signs what a window notes, and reads only what it signed. */
+  viewSeals: ViewNoteSeals;
   /** Answers whoever pressed on something, seen by them alone. */
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
@@ -936,6 +947,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     },
     answerPress: deps.answerPress,
     threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
+    viewSeals: deps.viewSeals,
     mcpAsks: {
       store: createPostgresMcpAccountAskStore(deps.db),
       carryOut: wireOwnAccountWork({ ...deps, links }),

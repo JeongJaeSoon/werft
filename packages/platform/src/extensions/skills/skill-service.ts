@@ -1,13 +1,11 @@
 import type {
   AgentSkillList,
   PutSkillAttachmentRequest,
-  PutSkillDefaultInstallRequest,
   RegisterSkillRequest,
   RegisterSkillResponse,
   RevertSkillResponse,
   ReviewSkillVersionRequest,
   SkillAttachmentResponse,
-  SkillDefaultInstallResponse,
   SkillGitSource,
   SkillList,
   SkillVersion,
@@ -42,7 +40,6 @@ import type {
   ExtensionBundle,
   ExtensionBundleStore,
 } from "../ports/extension-bundle-store.ts";
-import type { SkillDefaultInstallStore } from "../ports/skill-default-install-store.ts";
 import type { SkillGitSource as GitSourceRow } from "../ports/skill-git-source-store.ts";
 import type { SkillGateFindingRecord } from "../ports/skill-repository-store.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
@@ -311,7 +308,6 @@ export type SkillServiceDeps = {
   repositoryAccess?: RepositoryAccess;
   /** What an upload passes before it is stored and again before it is approved. */
   gate: RepositorySkillGate;
-  defaultInstalls: SkillDefaultInstallStore;
 };
 
 export function createSkillService(deps: SkillServiceDeps) {
@@ -470,13 +466,12 @@ export function createSkillService(deps: SkillServiceDeps) {
         ...workspace(caller),
       });
       const reader = consoleUserOf(caller);
-      const [rows, attachments, sources, ofRepositories, defaults, using] =
+      const [rows, attachments, sources, ofRepositories, using] =
         await Promise.all([
           store.list(caller.ownerId),
           store.listAttachments({ workspaceId: caller.ownerId }),
           deps.gitSources?.(caller.ownerId) ?? Promise.resolve([]),
           store.repositorySkills(caller.ownerId),
-          deps.defaultInstalls.names(caller.ownerId),
           reader && store.agentsUsing(caller.ownerId, reader.id),
         ]);
       const gitByName = new Map(sources.map((one) => [one.name, one]));
@@ -523,39 +518,10 @@ export function createSkillService(deps: SkillServiceDeps) {
                       follows: attached.follows,
                       mode: attached.mode,
                     },
-              default_install: defaults.has(name),
               agents: using?.get(name) ?? [],
             };
           }),
       };
-    },
-
-    /** Whether an agent created from now on starts with the skill. */
-    async putDefaultInstall(
-      caller: Caller,
-      name: string,
-      request: PutSkillDefaultInstallRequest,
-    ): Promise<SkillDefaultInstallResponse> {
-      webUser(caller);
-      await requirePermitted(authorization, caller, "workspace.manage", {
-        ...workspace(caller),
-      });
-      const result = accepted(
-        await deps.defaultInstalls.set({
-          workspaceId: caller.ownerId,
-          name,
-          defaultInstall: request.default_install,
-          principal: caller,
-        }),
-      );
-      switch (result.outcome) {
-        case "saved":
-          return {
-            name,
-            default_install: request.default_install,
-            receipt_id: result.receiptId,
-          };
-      }
     },
 
     async register(

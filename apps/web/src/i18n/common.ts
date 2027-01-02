@@ -13,6 +13,7 @@ export const commonKo = {
   "common.working": "처리하는 중…",
   "common.close": "닫기",
   "common.more": "자세히",
+  "common.see": "{link}에서 확인하세요.",
   "common.dismiss": "알림 닫기",
   "common.reasonMasked": "키처럼 보이는 글자는 가렸습니다.",
   "pagination.label": "페이지 이동",
@@ -51,7 +52,7 @@ export const commonKo = {
   "guard.restricted":
     "워크스페이스 오너가 이 일을 할 권한을 제한했습니다. 필요하면 오너에게 문의하세요.",
   "guard.checking": "권한을 확인하는 중입니다.",
-  "guard.only.primaryOwner": "프라이머리 오너만 바꿀 수 있습니다",
+  "guard.only.primaryOwner": "프라이머리 오너만 바꿀 수 있습니다.",
   "guard.only.owner": "오너만 할 수 있습니다.",
   "guard.only.agentManager": "에이전트 관리자와 오너만 할 수 있습니다.",
   "guard.only.agentTeam":
@@ -73,7 +74,7 @@ export const commonKo = {
   "permission.api_key.manage_own": "개인 키 발급",
   "permission.audit_retention.manage": "감사 기록 표시 기간 변경",
   "permission.login_method.manage": "로그인 방법 변경",
-  "permission.session_cleanup.manage": "세션 자동 정리 기간 변경",
+  "permission.session_cleanup.manage": "안 쓰는 세션 삭제 기간 변경",
   "permission.primary_owner.transfer": "프라이머리 오너 넘기기",
   "permission.workspace.manage": "워크스페이스 설정 변경",
   "permission.installation.settings.manage": "설치 설정 관리",
@@ -98,6 +99,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "common.working": "One moment…",
   "common.close": "Close",
   "common.more": "Details",
+  "common.see": "See {link}.",
   "common.dismiss": "Dismiss notification",
   "common.reasonMasked": "We masked text that looks like a key.",
   "pagination.label": "Pagination",
@@ -137,7 +139,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "guard.restricted":
     "A workspace owner restricted your permission to do this. Ask an owner if you need it.",
   "guard.checking": "Checking permissions.",
-  "guard.only.primaryOwner": "Only the primary owner can change this",
+  "guard.only.primaryOwner": "Only the primary owner can change this.",
   "guard.only.owner": "Only an owner can do this.",
   "guard.only.agentManager": "Only an agent manager or an owner can do this.",
   "guard.only.agentTeam":
@@ -159,7 +161,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.api_key.manage_own": "Personal key",
   "permission.audit_retention.manage": "Audit log shown period",
   "permission.login_method.manage": "Sign-in methods",
-  "permission.session_cleanup.manage": "Session cleanup",
+  "permission.session_cleanup.manage": "Deletion of unused sessions",
   "permission.primary_owner.transfer": "Primary owner transfer",
   "permission.workspace.manage": "Workspace settings",
   "permission.installation.settings.manage": "Installation settings",
@@ -186,6 +188,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "common.working": "処理しています…",
   "common.close": "閉じる",
   "common.more": "詳細",
+  "common.see": "{link}で確認してください。",
   "common.dismiss": "通知を閉じる",
   "common.reasonMasked": "キーのように見える文字は伏せました。",
   "pagination.label": "ページ移動",
@@ -226,7 +229,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "guard.restricted":
     "ワークスペースオーナーがこの操作の権限を制限しています。必要な場合はオーナーにお問い合わせください。",
   "guard.checking": "権限を確認しています。",
-  "guard.only.primaryOwner": "プライマリーオーナーのみ変更できます",
+  "guard.only.primaryOwner": "プライマリーオーナーのみ変更できます。",
   "guard.only.owner": "オーナーのみ操作できます。",
   "guard.only.agentManager": "エージェント管理者とオーナーのみ操作できます。",
   "guard.only.agentTeam":
@@ -248,7 +251,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.api_key.manage_own": "個人キーの発行",
   "permission.audit_retention.manage": "監査ログ表示期間の変更",
   "permission.login_method.manage": "ログイン方法の変更",
-  "permission.session_cleanup.manage": "セッション自動整理期間の変更",
+  "permission.session_cleanup.manage": "使っていないセッションの削除期間の変更",
   "permission.primary_owner.transfer": "プライマリーオーナーの引き継ぎ",
   "permission.workspace.manage": "ワークスペース設定の変更",
   "permission.installation.settings.manage": "インストール設定の管理",

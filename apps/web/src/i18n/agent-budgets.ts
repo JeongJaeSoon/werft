@@ -1,7 +1,7 @@
 /** Every agent's monthly budget: the usage screen's last tab. */
 export const agentBudgetsKo = {
-  "agentBudgets.own.note": "예산의 {percent}%를 넘김",
-  "agentBudgets.stop.note": "예산을 다 썼거나 0",
+  "agentBudgets.near.note": "다 쓰면 모든 일이 멈춤",
+  "agentBudgets.stop.note": "예산이 모자라거나 0",
   "agentBudgets.soon": "이번 달 소진 예상 에이전트",
   "agentBudgets.soon.note": "가장 먼저 {agent}, {date}",
   "agentBudgets.soon.none": "이 속도면 다 쓰는 곳 없음",
@@ -17,15 +17,16 @@ export const agentBudgetsKo = {
   "agentBudgets.runsOut.short": "다 쓰는 날 {date}",
   "agentBudgets.runsOut.never": "이번 달 안에는 다 쓰지 않음",
   "agentBudgets.runsOut.spent": "다 씀",
+  "agentBudgets.runsOut.tooLittle": "남은 예산이 모자람",
   "agentBudgets.empty": "에이전트가 없습니다.",
   "agentBudgets.showAll": "모두 보기 ({count})",
   "agentBudgets.note":
-    "예산을 정하지 않은 에이전트는 움직이지 않습니다. {percent}%를 쓰면 스스로 하는 일이 멈추고, 다 쓰면 다음 달 1일까지 모두 멈춥니다.",
+    "예산을 정하지 않은 에이전트는 움직이지 않습니다. 다 쓰면 다음 달 1일까지 모든 일이 멈춥니다.",
 } as const;
 
 export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.own.note": "Past {percent}% of the budget",
-  "agentBudgets.stop.note": "Budget used up or 0",
+  "agentBudgets.near.note": "All work stops once it is used up",
+  "agentBudgets.stop.note": "Too little budget left, or 0",
   "agentBudgets.soon": "Running out this month",
   "agentBudgets.soon.note": "First {agent}, {date}",
   "agentBudgets.soon.none": "None at this pace",
@@ -41,15 +42,16 @@ export const agentBudgetsEn: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.runsOut.short": "Runs out {date}",
   "agentBudgets.runsOut.never": "Not within this month",
   "agentBudgets.runsOut.spent": "Used up",
+  "agentBudgets.runsOut.tooLittle": "Too little left",
   "agentBudgets.empty": "There are no agents.",
   "agentBudgets.showAll": "Show all ({count})",
   "agentBudgets.note":
-    "An agent with no budget set does not run. At {percent}% its own work stops; once used up, everything stops until the 1st of next month.",
+    "An agent with no budget set does not run. Once the budget is used up, all work stops until the 1st of next month.",
 };
 
 export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
-  "agentBudgets.own.note": "予算の{percent}%超",
-  "agentBudgets.stop.note": "予算を使い切ったか0",
+  "agentBudgets.near.note": "使い切るとすべての作業が停止",
+  "agentBudgets.stop.note": "予算が足りないか0",
   "agentBudgets.soon": "今月中に使い切る見込み",
   "agentBudgets.soon.note": "最初は{agent}、{date}",
   "agentBudgets.soon.none": "このペースなら使い切らない",
@@ -65,8 +67,9 @@ export const agentBudgetsJa: Record<keyof typeof agentBudgetsKo, string> = {
   "agentBudgets.runsOut.short": "使い切る日 {date}",
   "agentBudgets.runsOut.never": "今月中は使い切らない",
   "agentBudgets.runsOut.spent": "使い切り",
+  "agentBudgets.runsOut.tooLittle": "残りの予算が不足",
   "agentBudgets.empty": "エージェントはありません。",
   "agentBudgets.showAll": "すべて表示（{count}）",
   "agentBudgets.note":
-    "予算を設定していないエージェントは動きません。{percent}%を使うと自発的な作業が止まり、使い切ると翌月1日まですべて止まります。",
+    "予算を設定していないエージェントは動きません。使い切ると、翌月1日まですべての作業が止まります。",
 };

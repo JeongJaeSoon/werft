@@ -236,6 +236,7 @@ function server(
           messages: topic,
           next_cursor: null,
           dm_enabled: true,
+          rollout_on: true,
         }),
       );
   }

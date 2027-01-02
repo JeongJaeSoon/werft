@@ -120,15 +120,13 @@ describe("reconciler run", () => {
       applyTaskTimeRules: async (limit) => {
         // Its own cap, not the batch size.
         expect(limit).toBe(50);
-        return { dormant: 3, closed: 2, held: 1 };
+        return 2;
       },
       applySessionCleanup: async () => ({
         periodDays: 30,
-        notified: 4,
+        booked: 4,
         released: 3,
-        deleted: 2,
         closed: 1,
-        deferred: 8,
         held: 5,
         waiting: 6,
         failed: 7,
@@ -186,8 +184,8 @@ describe("reconciler run", () => {
     });
     expect(result.slackMembersPurged).toBe(3);
     expect(result.handOffClosing).toEqual({ filled: 2, cleared: 1 });
-    expect(result.taskTimeRules).toEqual({ dormant: 3, closed: 2, held: 1 });
-    expect(result.sessionCleanup).toMatchObject({ notified: 4, deleted: 2 });
+    expect(result.taskTimeRules).toBe(2);
+    expect(result.sessionCleanup).toMatchObject({ booked: 4, closed: 1 });
     expect(sink.records).toEqual([
       expect.objectContaining({
         level: "info",
@@ -321,9 +319,7 @@ describe("reconciler run", () => {
         message: "Task time rules applied",
         fields: {
           dry_run: false,
-          dormant_count: 3,
           closed_count: 2,
-          held_count: 1,
         },
       }),
       // Counts alone: no session id, title or name.
@@ -333,11 +329,9 @@ describe("reconciler run", () => {
         fields: {
           dry_run: false,
           period_days: 30,
-          notified_count: 4,
+          booked_count: 4,
           released_count: 3,
-          deleted_count: 2,
           closed_count: 1,
-          deferred_count: 8,
           held_count: 5,
           waiting_count: 6,
           failed_count: 7,
@@ -582,7 +576,7 @@ describe("reconciler run", () => {
         purgeAuthAttemptWindows: async () => 0,
         purgeGitHubWebhookDeliveries: async () => 0,
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-        applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+        applyTaskTimeRules: async () => 0,
         applySessionCleanup: async () => null,
         purgeSlackUninstalls: async () => ({
           finished: 0,
@@ -675,7 +669,7 @@ describe("reconciler run", () => {
       purgeAuthAttemptWindows: async () => 0,
       purgeGitHubWebhookDeliveries: async () => 0,
       syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
-      applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
+      applyTaskTimeRules: async () => 0,
       // Not its hour, or off with nothing to see to: no line is logged.
       applySessionCleanup: async () => null,
       purgeSlackUninstalls: async () => ({

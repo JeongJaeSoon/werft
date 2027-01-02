@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as schema from "@werft-ai/db";
 import {
   events,
   fillNeutralFields,
@@ -7,6 +6,7 @@ import {
   sessions,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   fixtureRelease,
   sessionPinColumns,

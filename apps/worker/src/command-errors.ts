@@ -1,12 +1,16 @@
 import type { ToldError, ToldErrorsResponse } from "@werft-ai/contracts";
 import { agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type { EndedCommand } from "@werft-ai/runtime-core";
+import {
+  type Requirement,
+  unsatisfiedRequirements,
+} from "./unsatisfied-requirements.ts";
 
 /** The result of a command waits no longer than this for a word under it. */
 const WAIT_MS = 1_000;
 /** A command's start is counted back from an API that hears of its end late. */
 const SLACK_MS = 2_000;
-/** The newest say it; an install that names more is not read to the end. */
+/** An install that names more is not read to the end. */
 const TOLD_MAX = 10;
 
 export const STOPPED_LINE = "[Werft] While this command ran:";
@@ -44,6 +48,29 @@ function isOf({ error, names: called }: ToldError, said: string): boolean {
   return called.length > 0 && called.every((name) => names(said, name));
 }
 
+/** When it can be had; last of all for one that has no such time. */
+const hadFrom = ({ error }: ToldError): number =>
+  (typeof error.retry_after === "string" && Date.parse(error.retry_after)) ||
+  Number.MAX_VALUE;
+
+/** Of the versions left out that would do, the one that can be had first. */
+function soonestFor(
+  { name, takes }: Requirement,
+  errors: readonly ToldError[],
+): ToldError | undefined {
+  return errors
+    .filter(
+      ({ names: [called, version] }) =>
+        called !== undefined &&
+        version !== undefined &&
+        plain(called) === plain(name) &&
+        takes(version),
+    )
+    .sort((a, b) => hadFrom(a) - hadFrom(b))[0];
+}
+
+const lineOf = ({ error }: ToldError) => agentErrorJson(error);
+
 /**
  * What goes under a command's result: many a client says no more than that it
  * was refused, and the reason is Werft's to give. Said even where the output
@@ -58,13 +85,25 @@ export async function commandErrors(
     read(Math.min(Math.ceil(tookMs) + SLACK_MS, 86_400_000)),
     Bun.sleep(waitMs),
   ]).catch(() => undefined);
+  const errors = told?.errors ?? [];
   const said = plain(`${command}\n${output}`);
-  const lines = new Set(
-    (told?.errors ?? [])
-      .filter((one) => isOf(one, said))
-      .map(({ error }) => agentErrorJson(error)),
+  const wanted = unsatisfiedRequirements(output).flatMap(
+    (requirement) => soonestFor(requirement, errors) ?? [],
   );
-  return lines.size === 0
-    ? undefined
-    : [STOPPED_LINE, ...[...lines].slice(-TOLD_MAX)].join("\n");
+  const lines = [
+    ...new Set(
+      errors
+        .filter((one) => wanted.includes(one) || isOf(one, said))
+        .map(lineOf),
+    ),
+  ];
+  if (lines.length === 0) return undefined;
+  // What a range wanted is kept before the newest of the rest.
+  const first = new Set(wanted.map(lineOf));
+  const kept = [...lines.filter((line) => !first.has(line)), ...first].slice(
+    -TOLD_MAX,
+  );
+  return [STOPPED_LINE, ...lines.filter((line) => kept.includes(line))].join(
+    "\n",
+  );
 }

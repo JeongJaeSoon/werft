@@ -64,6 +64,7 @@ import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
+  CalledModel,
   ModelBillingDialog,
   unlisted,
   zeroedByAdmin,
@@ -560,8 +561,9 @@ function ModelCosts({ item }: { readonly item: SettingsConnection }) {
                     summary={t(modelCostText(entry))}
                   >
                     <ModelId model={entry.model} />
+                    <CalledModel entry={entry} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <Text as="span" variant="meta">
                       {t(modelCostText(entry))}
                     </Text>
@@ -692,7 +694,6 @@ function connectionModelsQuery(
         ),
       ),
     enabled,
-    retry: false,
     staleTime: 0,
     gcTime: 0,
   });

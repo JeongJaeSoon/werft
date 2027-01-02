@@ -40,7 +40,6 @@ function recordOf(
     reportMode: null,
     ceiling: { actions: [], disclosure: "full" },
     home: false,
-    memoryWritePolicy: "deny",
     agentAccount: false,
     agentAccountGuestPausedAt: null,
     sharedTools: false,
@@ -95,7 +94,6 @@ function service(
           reportMode: input.reportMode ?? null,
           ceiling: input.ceiling,
           home: input.home,
-          memoryWritePolicy: "deny",
           agentAccount: input.agentAccount ?? false,
           agentAccountGuestPausedAt: null,
           sharedTools: false,
@@ -142,7 +140,7 @@ function service(
     resolveSlackChannel: async () => null,
     ensureDmBinding: async () => null,
     ensureInvitedChannel: async () => null,
-    setMembership: async () => {},
+    setMembership: async (_id, membership) => membership,
   };
   const bindings = createSurfaceBindingService({
     authorization: {

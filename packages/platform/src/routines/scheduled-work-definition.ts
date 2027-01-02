@@ -45,6 +45,14 @@ export const routineFields = {
   time_zone: z.string().min(1).max(128),
 };
 
+/** Said by the agent: a turn's own words are not kept to be read again. */
+export const askedIn = z
+  .enum(["ko", "en", "ja"])
+  .optional()
+  .describe(
+    "The language of the person's message now, whatever the talk before it was in.",
+  );
+
 /** The Slack channel a routine is to post in, as a person named it. */
 export const routineChannel = z.string().trim().min(1).max(200);
 
@@ -104,7 +112,7 @@ const talkInput = z
     id: z
       .uuid()
       .optional()
-      .describe("As `list` gave it in this turn; left out to list and make."),
+      .describe("As `list` gave it in this turn; left out to list or make."),
     changes: changes
       .optional()
       .describe(
@@ -113,8 +121,9 @@ const talkInput = z
     channel: routineChannel
       .optional()
       .describe("Only to make, when they name one to post it in."),
+    language: askedIn,
   })
-  .transform(({ channel, ...given }, context): TalkWorkArgs => {
+  .transform(({ channel, language, ...given }, context): TalkWorkArgs => {
     if (given.action !== "make") {
       if (channel === undefined) {
         return judged({ ...given, action: given.action }, context);
@@ -141,7 +150,7 @@ const talkInput = z
     }
     return {
       action: "make",
-      routine: { name, instructions, schedule, time_zone },
+      routine: { name, instructions, schedule, time_zone, language },
       channel,
     };
   });
@@ -158,6 +167,7 @@ export type NewScheduledWork = {
   instructions: string;
   schedule: z.infer<typeof schedule>;
   time_zone?: string | undefined;
+  language?: z.infer<typeof askedIn>;
 };
 
 /** One call of it in a one-to-one talk, where new work may be asked for. */
@@ -180,7 +190,7 @@ const DESCRIPTIONS = {
 } as const;
 
 const MAKES =
-  "make is for something new at a set time, even once: `instructions` are its task, in the person's language: what to do then, never when or how often, so that it can be done with no one watching. Its answer is what to tell them.";
+  'make is for something new that repeats, or that is to go to a channel they name: `instructions` are its task, in the person\'s language: what to do then, never when or how often, so that it can be done with no one watching. Its answer is what to tell them: call it each time they ask, also where you told them the same before. One time alone for themselves, such as "tell me again tomorrow", is not for this but for a task: spawn_task.';
 
 /** The tool as a one-to-one talk with an agent has it: `make` too. */
 export const talkWorkTool = <Call>(

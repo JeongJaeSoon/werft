@@ -11,7 +11,6 @@ import {
   listMembersResponseSchema,
   receiptActorSchema,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   createDatabaseIdentityReader,
   createPostgresInviteStore,
@@ -24,6 +23,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -266,6 +266,19 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(stale.status).toBe(410);
     expect((await stale.json()).error.code).toBe("INVITE_EXPIRED");
 
+    // Looking at it does not spend it.
+    const look = (token: string) =>
+      send("POST", "/v1/invites/check", { token }, {});
+    for (let i = 0; i < 2; i += 1) {
+      const seen = await look(second.invite_token);
+      expect(seen.status).toBe(200);
+      expect(await seen.json()).toEqual({
+        workspace_name: "Acme",
+        email_hint: "m***@example.com",
+      });
+    }
+    expect((await look(first.invite_token)).status).toBe(410);
+
     const accepted = await accept(second.invite_token, PASSWORD, "Member");
     expect(accepted.status).toBe(200);
     memberCookie = cookieOf(accepted);
@@ -286,6 +299,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     // The same person can log in on their own afterwards.
     await login("member@example.com");
 
+    expect((await look(second.invite_token)).status).toBe(410);
     const again = await accept(second.invite_token);
     expect(again.status).toBe(409);
     expect((await again.json()).error.code).toBe("INVITE_USED");
@@ -401,7 +415,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     );
   });
 
-  test("a member's address is refused in any case; a disabled membership is invited back", async () => {
+  test("a member's address is refused in any case; a disabled member's starts a new account", async () => {
     const issuedTo = async (email: string) =>
       (await db.select().from(invites).where(eq(invites.email, email))).length;
     const before = await issuedTo("member@example.com");
@@ -423,21 +437,32 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(await issuedTo("member@example.com")).toBe(before);
     expect(await issuedTo("owner@example.com")).toBe(0);
 
-    // The previous test disabled this membership: the invite turns it on.
+    // The previous test disabled this address's member, who stays off.
+    const [earlier] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, "returning@example.com"));
     const back = await invite(ownerCookie, "Returning@Example.com");
     const joined = await accept(back.invite_token);
     expect(joined.status).toBe(200);
-    const rows = await db
-      .select({ disabledAt: memberships.disabledAt })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(
-        and(
-          eq(memberships.workspaceId, workspaceId),
-          eq(users.email, "returning@example.com"),
-        ),
-      );
-    expect(rows).toEqual([{ disabledAt: null }]);
+    const { user_id: joinedId } = acceptInviteResponseSchema.parse(
+      await joined.json(),
+    );
+    const disabledAt = async (userId = "") =>
+      (
+        await db
+          .select({ at: memberships.disabledAt })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              eq(memberships.userId, userId),
+            ),
+          )
+      )[0]?.at;
+    expect(joinedId).not.toBe(earlier?.id ?? "");
+    expect(await disabledAt(joinedId)).toBeNull();
+    expect(await disabledAt(earlier?.id)).toBeInstanceOf(Date);
   });
 
   test("a member is refused every management route", async () => {

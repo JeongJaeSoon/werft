@@ -474,7 +474,9 @@ export function SessionDetail({
     );
     const page =
       hidden &&
-      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+      // What hid it is the host's to say, a session nobody used included.
+      (cleanedUp !== undefined ||
+        notFoundDetails(session.error)?.reason_code === "conversation_hidden")
         ? hidden(words)
         : words;
     return thread ? page : <PageFrame>{page}</PageFrame>;
@@ -531,6 +533,11 @@ export function SessionDetail({
   // answer, unless a request says otherwise; a lapsed request takes none,
   // nor does one a newer session read no longer counts.
   const outdated = !listCurrent && detail.pending_request_count === 0;
+  // A person's pause keeps its requests and takes no answer until the resume;
+  // one Werft made to wait for them is the wait itself.
+  const pausedForGood =
+    detail.admission_state === "paused" &&
+    detail.pause_reason !== "awaiting_input";
   // A credential without sessions:approve answers nothing, whoever holds it.
   const canAnswer = unavailable?.answer === undefined;
   const mine = (outdated || !canAnswer ? [] : requests).filter(
@@ -617,7 +624,12 @@ export function SessionDetail({
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
       showEmpty={false}
-      unavailable={unavailable}
+      held={pausedForGood}
+      unavailable={
+        pausedForGood
+          ? { answer: t("session.answer.paused"), ...unavailable }
+          : unavailable
+      }
       refusal={refusal}
       title={{ id: WAITING_ID, text: t("session.pending") }}
     />

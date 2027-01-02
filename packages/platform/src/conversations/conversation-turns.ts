@@ -677,6 +677,10 @@ export async function endMentionTurns(deps: {
     // whatever key, never turns this into the failure line.
     if (attempt.waitedOut) return giveUp("expired");
     if (attempt.wentOut) return giveUp("failed");
+    // Asked once more in the try itself.
+    if (outcome.outcome === "completed" && outcome.unanswered) {
+      return giveUp("failed");
+    }
     // Looked at while the next try is waited for too: on again before its
     // time, the agent does not take up what it had when it was paused.
     if (attempt.agentInactive) return tellInactive(turnId);
@@ -1245,6 +1249,7 @@ export function createConversationRuntimeTurns(deps: {
       draft_unclear_tasks: draftUnclearTasks,
       reply_calls_asker: replyCallsAsker,
       tasks_keep_times: tasksKeepTimes,
+      answer_expected: answerExpected,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1285,6 +1290,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takes("tasks_keep_times") && tasksKeepTimes !== undefined
         ? { tasks_keep_times: tasksKeepTimes }
+        : {}),
+      ...(takes("answer_expected") && answerExpected !== undefined
+        ? { answer_expected: answerExpected }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn
@@ -1353,12 +1361,6 @@ export function createConversationRuntimeTurns(deps: {
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
       /**
-       * The runtime process's first poll: the runtime before it is gone, so
-       * the turns another runtime holds end before this lease. An older
-       * runtime never says so, and those turns wait out their leases.
-       */
-      firstPoll?: boolean;
-      /**
        * The turn fields the runtime said it reads (`CONVERSATION_TURN_TAKES`);
        * an older runtime says none, and a name not known here is passed over.
        */
@@ -1374,22 +1376,6 @@ export function createConversationRuntimeTurns(deps: {
         turnsAtOnce: input.turnsAtOnce ?? null,
         reportedAt: now(),
       });
-      if (input.firstPoll === true) {
-        const holders = await deps.queue.endHeldByOthers({
-          runtimeId: input.runtimeId,
-          now: now(),
-          ...tokenOf(input),
-        });
-        if (holders.length > 0) {
-          deps.logger?.info(
-            "Turns of a runtime gone ended on a new one's poll",
-            {
-              turns: holders.length,
-              runtime_ids: [...new Set(holders)],
-            },
-          );
-        }
-      }
       const beatsAtOnce =
         input.takes?.includes(
           "beats_at_once" satisfies ConversationTurnTake,

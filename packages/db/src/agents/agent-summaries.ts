@@ -3,6 +3,7 @@ import {
   type AgentChannel,
   type AgentSlackAction,
   type AgentSummary,
+  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { approversOf, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
@@ -33,6 +34,7 @@ import {
   agentReleases,
   agents,
   agentVersions,
+  memberships,
   memberTeams,
   pendingRequests,
   routines,
@@ -44,6 +46,7 @@ import {
 } from "../schema.ts";
 import {
   actionableOfSession,
+  groupApprovalBar,
   parkedGroupWaits,
   sessionCleanedUp,
 } from "../sessions/index.ts";
@@ -328,8 +331,8 @@ export async function agentSummaries(
         inArray(slackApps.agentId, found),
       ),
     );
-  // A hand-made app linked through POST /v1/agents/{id}/identities has no
-  // slack_apps row, so the channel reads the identity. A created app's
+  // A hand-made app an earlier version linked has no slack_apps row, so the
+  // channel reads the identity. A created app's
   // delete revokes its identity; one deleted before that did may still have
   // it active, hence the deleted app check.
   const slackInstalled = new Set(
@@ -395,11 +398,20 @@ export async function agentSummaries(
   // request counts for its requester only, and a private channel's for no
   // one, its members being Slack's to say.
   const parked = new Map<string, Set<string>>();
-  // The role adds nothing: an agent manager may answer wherever a workspace
-  // owner may.
+  // The role names no one more, an agent manager may answer wherever a
+  // workspace owner may, but it may let by who the guest setting would hold.
+  const [standing] = await db
+    .select({ role: memberships.role })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+      ),
+    );
   const viewerAsAdmin = {
     userId,
-    role: "member" as const,
+    role: (standing?.role ?? "member") as WorkspaceRole,
     agentRelation: "team_member" as const,
   };
   // Found first, in a read of their own: in one statement PostgreSQL judges
@@ -433,9 +445,9 @@ export async function agentSummaries(
     ),
   )) {
     if (at.agentId === null) continue;
-    if ((await approversOf(at, [viewerAsAdmin], undefined)).length === 0) {
-      continue;
-    }
+    const barred = await groupApprovalBar(db, { ...at, workspaceId });
+    const may = await approversOf(at, [viewerAsAdmin], undefined, barred);
+    if (may.length === 0) continue;
     const sessionIds = parked.get(at.agentId) ?? new Set<string>();
     sessionIds.add(at.sessionId);
     parked.set(at.agentId, sessionIds);

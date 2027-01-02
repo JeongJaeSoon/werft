@@ -17,9 +17,9 @@ import {
   type SessionId,
   scopesForRole,
   TURN_FILE_MAX_BYTES,
+  type UncheckedWhy,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresAgentEmergencyStopStore,
   createPostgresChannelMemberStore,
@@ -35,6 +35,7 @@ import {
   withSentFiles,
   withUnsentFiles,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";
@@ -393,7 +394,10 @@ const picked = async () =>
   (await client.query("SELECT 1 FROM session_sent_files")).rows.length;
 
 /** What the worker finds in each file, by its path. */
-type Found = Record<string, SentFileFound | "missing" | "too_large">;
+type Found = Record<
+  string,
+  SentFileFound | "missing" | "too_large" | `unchecked:${UncheckedWhy}`
+>;
 
 /**
  * The turn picks the files, ends with an answer queued for its thread, and its
@@ -520,10 +524,14 @@ async function checked(
   const toCheck = saved === undefined ? kept : await gateway.saved(ran, saved);
   await gateway.checked(
     ran,
-    toCheck.map(({ id, path }) => ({
-      id,
-      found: found[path] as SentFileFound,
-    })),
+    toCheck.map(({ id, path }) => {
+      const [what, why] = (found[path] ?? "").split(":");
+      return {
+        id,
+        found: what as SentFileFound,
+        ...(why !== undefined && { why: why as UncheckedWhy }),
+      };
+    }),
   );
 }
 
@@ -778,6 +786,48 @@ describe("files an agent picked for its answer", () => {
       const [, line = "", ...more] = posts();
       expect(more).toEqual([]);
       for (const words of [head, ...why]) expect(line).toContain(words);
+    });
+  }
+
+  for (const [locale, ...why] of [
+    [
+      "ko",
+      "`a.zip`: 암호가 걸려 있어 비밀 값이 있는지 확인하지 못했어요",
+      "`b.zip`: 너무 커서 비밀 값이 있는지 끝까지 확인하지 못했어요",
+      "`c.7z`: 비밀 값이 있는지 확인할 수 없는 형식이에요",
+    ],
+    [
+      "en",
+      "`a.zip`: it has a password, so it could not be checked for secret values",
+      "`b.zip`: it is too large to be fully checked for secret values",
+      "`c.7z`: it is in a format that cannot be checked for secret values",
+    ],
+    [
+      "ja",
+      "`a.zip`: パスワードが付いているため、シークレットの値がないか確認できませんでした",
+      "`b.zip`: 大きすぎるため、シークレットの値がないか最後まで確認できませんでした",
+      "`c.7z`: シークレットの値がないか確認できない形式です",
+    ],
+  ] as const) {
+    test(`that could not be checked are told apart by a password, the size and the form, in ${locale}`, async () => {
+      const at = await work();
+      await answered(
+        at,
+        {
+          "out/a.zip": "unchecked:locked",
+          "out/b.zip": "unchecked:too_large",
+          "out/c.7z": "unchecked:form",
+        },
+        { locale },
+      );
+      await settle();
+      const told = posts()[1] ?? "";
+      for (const words of why) expect(told).toContain(words);
+      expect(await kept(at)).toEqual([
+        { path: "out/a.zip", reason: "unchecked", unchecked_why: "locked" },
+        { path: "out/b.zip", reason: "unchecked", unchecked_why: "too_large" },
+        { path: "out/c.7z", reason: "unchecked", unchecked_why: "form" },
+      ]);
     });
   }
 
@@ -1695,14 +1745,8 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
     expect(await kept(at)).toEqual([]);
   });
 
-  /** The cleanup of sessions long unused tells of the session, then hides it. */
+  /** The cleanup of sessions long unused hides the session, and tells of it. */
   const hide = async () => {
-    const run = async () => {
-      await client.exec(
-        "UPDATE session_cleanup_sweep SET last_run_at = now() - interval '2 hours'",
-      );
-      return createPostgresSessionCleanup(db).apply(30);
-    };
     await client.exec(`
       UPDATE sessions SET admission_state = 'closed', status = 'stopped',
         created_at = now() - interval '41 days',
@@ -1710,18 +1754,13 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
       UPDATE turns SET created_at = now() - interval '40 days',
         started_at = now() - interval '40 days',
         ended_at = now() - interval '40 days'`);
-    expect(await run()).toMatchObject({ notified: 1 });
+    expect(await createPostgresSessionCleanup(db).apply(30)).toMatchObject({
+      booked: 1,
+    });
     await client.exec(
       `UPDATE slack_outbox SET status = 'sent', slack_ts = '1.1'
        WHERE dedupe_key LIKE 'session_cleanup_notice:%'`,
     );
-    await run();
-    await client.exec(
-      `UPDATE session_cleanups SET notified_at = notified_at - interval '8 days',
-         notice_settled_at = notice_settled_at - interval '8 days',
-         delete_after = delete_after - interval '8 days'`,
-    );
-    expect(await run()).toMatchObject({ deleted: 1 });
   };
   const hiding = () => createPostgresConversationHiding(db, "disabled");
   const admin = () => ({
@@ -1758,10 +1797,7 @@ describe("[보안] a stopped or hidden session's files stay out", () => {
         await bring(() => hides(at));
         const before = methods().length;
         await settle();
-        // The cleanup's own line says how it came out where it stands.
-        expect(methods().slice(before)).toEqual(
-          hides === hide ? ["chat.update"] : [],
-        );
+        expect(methods().slice(before)).toEqual([]);
         await nothingOfFiles(at, "no_answer");
       });
     }

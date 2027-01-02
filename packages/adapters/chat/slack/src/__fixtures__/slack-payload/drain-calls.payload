@@ -590,30 +590,6 @@
         "errorCode": "unreadable_answer",
         "status": "uncertain"
       }
-    ],
-    [
-      "enqueue",
-      {
-        "agentId": "agent-1",
-        "appId": "app-1",
-        "body": {
-          "link_url": "https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5",
-          "locale": "en",
-          "tells": "answer.unconfirmed",
-          "text": "We couldn't confirm the answer was sent. Check it on the web"
-        },
-        "channelId": "C0OPS",
-        "dedupeKey": "uncertain:outbox-1",
-        "installationId": "installation-1",
-        "kind": "failure_notice",
-        "sessionId": "019a0000-0000-7000-8000-0000000000a5",
-        "sessionLinkId": null,
-        "sources": null,
-        "sourcesTurn": null,
-        "surfaceUserId": null,
-        "threadTs": "100.000100",
-        "workspaceId": "workspace-1"
-      }
     ]
   ],
   "welcome-text": [

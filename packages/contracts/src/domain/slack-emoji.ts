@@ -172,15 +172,6 @@ export const SLACK_ASK_MENU: Readonly<
   },
 };
 
-/** Told to whoever put the bell on, with a link and nothing of the work. */
-export const SLACK_FINISHED_WORDS: Readonly<
-  Record<UserLocale, { finished: string; link: string }>
-> = {
-  ko: { finished: "부탁한 일이 끝났어요.", link: "결과 보기" },
-  ja: { finished: "依頼した件が終わりました。", link: "結果を見る" },
-  en: { finished: "The work asked for is done.", link: "See the result" },
-};
-
 /** Where the work asked for stands, as the one emoji on the asking message. */
 export const SLACK_STATUS_EMOJI_VALUES = [
   "eyes",

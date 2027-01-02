@@ -381,7 +381,7 @@ describe("비용 추이 카드", () => {
       '[data-slot="bar-chart-plot"] button',
     );
     expect(bars[1]?.getAttribute("aria-label")?.split("\n")[0]).toBe(
-      "10/24 · $40.00 · 아직 세는 중 · 보고 안 된 비용 있음",
+      "10/24 · $40.00 · 집계 중 · 누락된 비용 있음",
     );
   });
 
@@ -454,7 +454,7 @@ describe("비용 추이 카드", () => {
     expect(bars[1]?.getAttribute("data-partial")).toBe("true");
     // One name: no part lines under the total.
     expect(bars[1]?.getAttribute("aria-label")).toBe(
-      "10/24 · $2.00 · 아직 세는 중 · 보고 안 된 비용 있음",
+      "10/24 · $2.00 · 집계 중 · 누락된 비용 있음",
     );
     expect(names()).toEqual([]);
     expect(

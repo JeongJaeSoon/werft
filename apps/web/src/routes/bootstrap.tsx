@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
-import { useWerft } from "@werft-ai/react";
+import { useWerft, VALUES } from "@werft-ai/react";
 import {
   Button,
   buttonVariants,
@@ -19,7 +19,6 @@ import {
   EMAIL_MAX,
   PASSWORD_MIN_LENGTH,
   SETUP_LINK_TTL_HOURS,
-  WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
 import { AuthActions, AuthPage } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -50,35 +49,12 @@ const FIELDS = [
     type: "text",
     autoComplete: "organization",
   },
-  {
-    name: "workspace_slug",
-    label: "bootstrap.workspaceSlug",
-    type: "text",
-    autoComplete: "off",
-  },
 ] as const satisfies readonly {
   name: string;
   label: MessageKey;
   type: string;
   autoComplete: string;
 }[];
-
-/**
- * A URL name (workspace slug), with our sentence in place of the browser's
- * "match the requested format", which cannot say what it is.
- */
-function slugInput(message: string) {
-  return {
-    pattern: "[a-z0-9][a-z0-9\\-]*",
-    maxLength: 64,
-    onInvalid: (event: FormEvent<HTMLInputElement>) => {
-      const input = event.currentTarget;
-      if (input.validity.patternMismatch) input.setCustomValidity(message);
-    },
-    onInput: (event: FormEvent<HTMLInputElement>) =>
-      event.currentTarget.setCustomValidity(""),
-  };
-}
 
 type FieldName = (typeof FIELDS)[number]["name"];
 type Form = Record<FieldName, string>;
@@ -88,7 +64,7 @@ const LENGTHS: Partial<
 > = {
   email: { maxLength: EMAIL_MAX },
   display_name: { maxLength: DISPLAY_NAME_MAX },
-  workspace_name: { maxLength: WORKSPACE_NAME_MAX },
+  workspace_name: { maxLength: VALUES.workspace_name.max },
 };
 
 const EMPTY: Form = {
@@ -96,7 +72,6 @@ const EMPTY: Form = {
   display_name: "",
   password: "",
   workspace_name: "",
-  workspace_slug: "",
 };
 
 /** The token a setup link carries after `#setup=`, or null without one. */
@@ -219,9 +194,7 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
           const hint =
             field.name === "password"
               ? t("bootstrap.passwordHint", { min: PASSWORD_MIN_LENGTH })
-              : field.name === "workspace_slug"
-                ? t("bootstrap.workspaceSlugHint")
-                : null;
+              : null;
           return (
             <Field key={field.name}>
               <FieldLabel>{t(field.label)}</FieldLabel>
@@ -233,9 +206,6 @@ function OwnerForm({ setupToken }: { readonly setupToken: string }) {
                 {...LENGTHS[field.name]}
                 {...(field.name === "password"
                   ? { minLength: PASSWORD_MIN_LENGTH }
-                  : {})}
-                {...(field.name === "workspace_slug"
-                  ? slugInput(t("field.slugFormat"))
                   : {})}
                 value={form[field.name]}
                 onChange={(event) =>

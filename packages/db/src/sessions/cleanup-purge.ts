@@ -5,6 +5,7 @@ import {
   SESSION_PURGE_CLAIM_MS,
   SESSION_PURGE_ROWS_PER_STATEMENT,
   SESSION_PURGES_PER_RUN,
+  SESSIONS_CLEARED_AGAIN_PER_RUN,
   type SessionPurge,
   type SessionPurgeClaim,
   type SessionPurgeRows,
@@ -15,11 +16,11 @@ import { purgeSessionPushes } from "../action/index.ts";
 import { purgeSessionCheckpoints } from "../checkpoints/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { deletionRecordNotWritten } from "../deletion-records.ts";
-import { forgetMountsOf } from "../memory/index.ts";
+import { forgetDroppedPaths, forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionHidingOf } from "./cleanup-hidden.ts";
+import { sessionHiddenByAdmin, sessionHidingOf } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   DENIED_REQUEST_SKELETON,
@@ -36,10 +37,12 @@ import {
 } from "./close-participation.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
+import { purgeMessageFiles } from "./message-files.ts";
 import { recordSessionPurge } from "./purge-again.ts";
 import { removalCause } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { failForksOf } from "./session-forks.ts";
+import { keepUnknownCallers } from "./unknown-callers.ts";
 import { dropWebAddressesOfSession } from "./web-addresses.ts";
 
 /** The receipt of a deleted session purged. */
@@ -52,12 +55,16 @@ export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
  * deleted or emptied.
  */
 export type SessionPurgeParticipation = {
+  /** `SessionCleanupNotices.heard` */
+  heard(tx: Database, sessionId: string): Promise<boolean>;
   /** Before any of the session's content goes, on every try. */
   begin(tx: Database, sessionId: string): Promise<void>;
   clear(
     tx: Database,
     session: { sessionId: string; turnIds: readonly number[] },
   ): Promise<number>;
+  /** Nothing of its content is left. */
+  purged(tx: Database, sessionId: string): Promise<void>;
 };
 
 type Purged = {
@@ -100,7 +107,7 @@ export const PURGED_BY = {
   session_sent_files: "session_id",
   told_errors: "session_id",
   session_file_origins: "session_id",
-  message_files: "session_id",
+  message_files: "here",
   unassigned_sessions: "session_id",
   web_addresses: "here",
   web_read_grants: "session_id",
@@ -122,9 +129,10 @@ export const PURGED_BY = {
   worker_launches: "here",
   executions: "session_id",
   memory_mounts: "memory",
-  push_follow_ups: "action",
-  push_intents: "action",
-  push_requests: "action",
+  // By a trigger, as the cleanup is set to purged.
+  push_follow_ups: "cascade",
+  push_intents: "cascade",
+  push_requests: "cascade",
   session_pushes: "action",
   slack_outbox: "surface",
   task_thread_mirrors: "surface",
@@ -143,6 +151,9 @@ export const PURGED_BY = {
 // as denied by the session, the tool use and this decision.
 const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
   AND tool_use_id IS NOT NULL)`;
+
+/** `c` is purged, and not marked as gone over to its end. */
+const PURGED_BEFORE = sql`(c.state = 'purged' AND c.cleared_at IS NULL)`;
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 
@@ -185,12 +196,15 @@ export function createPostgresSessionPurge(
         state: string;
         due: boolean;
         stale: boolean;
+        hidden: boolean;
         ready: boolean;
       }>(
         await tx.execute(sql`
-          SELECT c.state, c.purge_after <= now() AS due,
+          SELECT c.state,
+            c.purge_after <= now() AND c.slack_notice <> 'pending' AS due,
             coalesce(c.purge_claimed_at <= now() - make_interval(
               secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int), false) AS stale,
+            ${sessionHiddenByAdmin(sql`s.id`)} AS hidden,
             s.admission_state = 'closed'
               AND ${cleanupKeep(close)} = 'none'
               AND (s.workspace_retained_until IS NULL
@@ -206,6 +220,10 @@ export function createPostgresSessionPurge(
         return null;
       }
       if (!takenOver && !row.ready) return "waiting" as const;
+      // The cleanup lets go of one nobody hears of.
+      if (!takenOver && !row.hidden && !(await surface.heard(tx, sessionId))) {
+        return "waiting" as const;
+      }
       const claimed = rowsOf(
         await tx.execute(sql`
           UPDATE session_cleanups c
@@ -231,7 +249,8 @@ export function createPostgresSessionPurge(
         await db.execute(sql`
           SELECT c.session_id AS id FROM session_cleanups c
           WHERE c.state IN ('deleted', 'purging') AND c.purge_after <= now()
-            AND ((c.state = 'deleted' AND NOT ${cleanupLapsed})
+            AND ((c.state = 'deleted' AND c.slack_notice <> 'pending'
+                AND NOT ${cleanupLapsed})
               OR c.purge_claimed_at <= now()
               - make_interval(secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int))
           ORDER BY random() LIMIT ${SESSION_PURGES_PER_RUN}`),
@@ -262,13 +281,15 @@ export function createPostgresSessionPurge(
     async rows(sessionId) {
       const [purging] = rowsOf(
         await db.execute(sql`
-          SELECT 1 FROM session_cleanups
-          WHERE session_id = ${sessionId}::uuid AND state = 'purging'`),
+          SELECT 1 FROM session_cleanups c
+          WHERE session_id = ${sessionId}::uuid
+            AND (state = 'purging' OR ${PURGED_BEFORE})`),
       );
       if (!purging) throw new Error("the session is not being purged");
       await db.transaction(async (tx) => {
         // No copy of it is opened from here on, past what is kept for one.
         await failForksOf(tx, [sessionId]);
+        await keepUnknownCallers(tx, sessionId);
         await surface.begin(tx, sessionId);
       });
       const of = sql`session_id = ${sessionId}::uuid`;
@@ -308,6 +329,7 @@ export function createPostgresSessionPurge(
           OR execution_id IN (SELECT e.id FROM executions e
             WHERE e.session_id = ${sessionId}::uuid)`);
       done.other += await dropWebAddressesOfSession(db, sessionId);
+      done.other += await purgeMessageFiles(db, sessionId);
       for (const [table, by] of Object.entries(PURGED_BY)) {
         if (by === "session_id") {
           done.other += await gone(
@@ -384,7 +406,8 @@ export function createPostgresSessionPurge(
           purged_at: Date | string;
         }>(
           await tx.execute(sql`
-            UPDATE session_cleanups c SET state = 'purged', purged_at = now()
+            UPDATE session_cleanups c SET state = 'purged', purged_at = now(),
+              cleared_at = now()
             WHERE session_id = ${sessionId}::uuid AND state = 'purging'
             RETURNING ${removalCause} AS cause, deleted_at, purged_at`),
         );
@@ -392,6 +415,7 @@ export function createPostgresSessionPurge(
         await tx.execute(sql`
           UPDATE ${sessions} SET ${emptiedColumns(SESSION_SKELETON)}
           WHERE id = ${sessionId}::uuid`);
+        await surface.purged(tx, sessionId);
         await insertSystemReceipt(tx, {
           id: randomUUID(),
           ownerId: session.ownerId,
@@ -422,6 +446,28 @@ export function createPostgresSessionPurge(
           requestId: null,
         });
         return true;
+      });
+    },
+
+    async purgedBefore() {
+      return rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT c.session_id::text AS id FROM session_cleanups c
+          WHERE ${PURGED_BEFORE}
+          ORDER BY random() LIMIT ${SESSIONS_CLEARED_AGAIN_PER_RUN}`),
+      ).map((row) => row.id);
+    },
+
+    async cleared(sessionId) {
+      await db.transaction(async (tx) => {
+        // Gone as a session closes, by a release that knows of them.
+        await forgetDroppedPaths(tx, sessionId);
+        await tx.execute(sql`
+          UPDATE ${sessions} SET ${emptiedColumns(SESSION_SKELETON)}
+          WHERE id = ${sessionId}::uuid`);
+        await tx.execute(sql`
+          UPDATE session_cleanups c SET cleared_at = now()
+          WHERE session_id = ${sessionId}::uuid AND ${PURGED_BEFORE}`);
       });
     },
   };

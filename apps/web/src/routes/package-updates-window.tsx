@@ -12,9 +12,9 @@ import {
   Field,
   FieldDescription,
   FieldLabel,
-  NativeSelect,
   NativeSelectOption,
   RefusalNote,
+  SettingInput,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -171,6 +171,9 @@ function RepositoryFacts({
           ],
         ]}
       />
+      {on && pullRequest ? (
+        <Text variant="sub">{t("packageSecurity.automatic.waits")}</Text>
+      ) : null}
       {on && automatic.left_out > 0 ? (
         <Text variant="sub">
           {t("packageSecurity.leftOut", { count: automatic.left_out })}
@@ -228,7 +231,8 @@ function Advisories({
     <span className="flex items-center gap-1">
       <span className="min-w-0 truncate">
         <OutsideLink href={advisoryUrl(first.id)} title={words}>
-          {words}
+          {/* On a phone the link is a flex box, which cuts only what it holds. */}
+          <span className="truncate">{words}</span>
         </OutsideLink>
       </span>
       {others.length === 0 ? null : (
@@ -342,19 +346,18 @@ function Choice({
   readonly options: readonly (readonly [value: string, label: string])[];
 }) {
   return (
-    <div className="*:data-[slot=native-select-wrapper]:w-full">
-      <NativeSelect
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options.map(([option, text]) => (
-          <NativeSelectOption key={option} value={option}>
-            {text}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </div>
+    <SettingInput
+      kind="choice"
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map(([option, text]) => (
+        <NativeSelectOption key={option} value={option}>
+          {text}
+        </NativeSelectOption>
+      ))}
+    </SettingInput>
   );
 }
 

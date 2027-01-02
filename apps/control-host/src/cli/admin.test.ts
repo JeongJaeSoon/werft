@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import {
   createLogger,
   MemoryLogSink,
@@ -64,6 +64,7 @@ describe("parseBootstrapOwnerArgs", () => {
     [["setup-link", "--email", "a@example.com", "--out", "f"]],
     [["bootstrap-owner", "--out", "f"]],
     [["bootstrap-owner", "--email", "not-an-address", "--out", "f"]],
+    [["bootstrap-owner", "--email", "a@former.invalid", "--out", "f"]],
     [["bootstrap-owner", "--email", "a@example.com"]],
     [["bootstrap-owner", "--email", "a@example.com", "--out", "f", "x"]],
     // No way to hand the command a password.

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, type components, unwrap } from "@werft-ai/client";
 import type { WebSearchDomains } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { useWerft, VALUES } from "@werft-ai/react";
 import {
   Button,
   Field,
@@ -10,11 +10,10 @@ import {
   FieldLabel,
   RadioGroup,
   RadioGroupItem,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Switch,
-  Text,
-  Textarea,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
 import { meQuery, queryKeys } from "../api/queries.ts";
@@ -31,10 +30,11 @@ import {
   SettingsConflict,
 } from "../components/settings-conflict.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
-// The contract's bounds; the web takes contracts as types only.
-export const WEB_SEARCH_DOMAINS_MAX = 100;
+const { max: DOMAINS_MAX } = VALUES.web_search_domains;
+const DOMAINS_ID = "web_search_domains";
 const DOMAIN =
   /^(?=[^/]{1,253}(?:\/|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:\/[^\s?#*]*)?$/;
 
@@ -56,32 +56,6 @@ export function domainsOfText(text: string): string[] {
 }
 
 /**
- * What the switch does and does not cover, and, while it is off, that a new
- * workspace starts so and what turning it on opens.
- */
-function WebSearchNotes({
-  id,
-  off,
-}: {
-  readonly id: string;
-  readonly off: boolean;
-}) {
-  const { t } = useI18n();
-  return (
-    <div id={id} className="flex flex-col gap-1">
-      <Text as="p" variant="meta" className="m-0">
-        {t("workspace.webSearchNote")}
-      </Text>
-      {off ? (
-        <Text as="p" variant="meta" className="m-0">
-          {t("workspace.webSearchOffNote")}
-        </Text>
-      ) : null}
-    </div>
-  );
-}
-
-/**
  * WebSearch for the whole workspace, and the one domain list its searches
  * are held to. Owners only; the switch sends the opposite of what the server
  * last said, as the other switches do. Each is saved without the other.
@@ -100,8 +74,6 @@ export function WebSearchSetting({
   const settings = me?.workspace?.settings;
   const enabled = settings?.web_search ?? false;
   const stored = settings?.web_search_domains ?? null;
-  const notesId = useId();
-  const reasonId = useId();
   const reason = useHasPermission("workspace.manage")
     ? undefined
     : permissionReason(t, "workspace.manage", role);
@@ -141,37 +113,21 @@ export function WebSearchSetting({
 
   return (
     <SettingsSection
+      {...sectionTarget("searching")}
       title={t("workspace.webSearch")}
       rows={
         <SettingRow
-          title={t("workspace.webSearchLabel")}
-          meta={
-            <div className="flex flex-col gap-1">
-              <WebSearchNotes id={notesId} off={!enabled} />
-              {reason === undefined ? null : (
-                <Text as="div" variant="meta" id={reasonId}>
-                  {reason}
-                </Text>
-              )}
-            </div>
-          }
-          status={
-            <Text
-              as="div"
-              variant="meta"
-              aria-hidden="true"
-              className="min-w-6 text-right"
-            >
-              {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
-            </Text>
-          }
+          id="web_search"
+          title={t("setting.web_search.name")}
+          description={t("workspace.webSearchNote")}
+          // That a new workspace starts so, and what turning it on opens.
+          meta={enabled ? undefined : t("workspace.webSearchOffNote")}
+          locked={reason}
           control={
             <Switch
               checked={enabled}
-              aria-label={t("workspace.webSearchLabel")}
-              aria-describedby={`${notesId}${reason === undefined ? "" : ` ${reasonId}`}`}
               aria-disabled={save.isPending || undefined}
-              disabled={reason !== undefined || me?.workspace === undefined}
+              disabled={me?.workspace === undefined}
               onCheckedChange={(next) => save.mutate({ web_search: next })}
             />
           }
@@ -264,9 +220,9 @@ function DomainList({
     const problem =
       domains.length === 0
         ? t("workspace.webSearchDomainsEmpty")
-        : domains.length > WEB_SEARCH_DOMAINS_MAX
+        : domains.length > DOMAINS_MAX
           ? t("workspace.webSearchDomainsTooMany", {
-              max: WEB_SEARCH_DOMAINS_MAX,
+              max: DOMAINS_MAX,
             })
           : bad === undefined
             ? undefined
@@ -277,13 +233,19 @@ function DomainList({
   };
 
   return (
-    <form className="flex w-full flex-col gap-4" onSubmit={submit} noValidate>
+    <form
+      id={DOMAINS_ID}
+      tabIndex={-1}
+      className="flex w-full scroll-mt-4 flex-col gap-4 outline-none"
+      onSubmit={submit}
+      noValidate
+    >
       <Field>
         <p
           className="m-0 font-medium text-control leading-5"
           id={`${id}-title`}
         >
-          {t("workspace.webSearchDomains")}
+          {t("setting.web_search_domains.name")}
         </p>
         <FieldDescription id={`${id}-hint`}>
           {t("workspace.webSearchDomainsHint")}
@@ -314,13 +276,10 @@ function DomainList({
           <FieldLabel htmlFor={`${id}-domains`}>
             {t("workspace.webSearchDomainsLabel")}
           </FieldLabel>
-          <Textarea
+          <SettingInput
+            kind="lines"
             id={`${id}-domains`}
             name="web_search_domains"
-            rows={4}
-            className="max-w-105"
-            spellCheck={false}
-            autoCapitalize="off"
             value={text}
             disabled={disabled}
             aria-invalid={error !== undefined || undefined}

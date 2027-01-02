@@ -84,6 +84,7 @@ async function spent(
   releaseId: string,
   usd: number,
   talk: string,
+  pricedBy: "unknown" | null,
 ) {
   const id = randomUUID();
   const createdAt = new Date("2026-10-06T09:00:00Z");
@@ -120,13 +121,13 @@ async function spent(
       root_kind, requester_user_id, connection_id, path, model, max_tokens,
       max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
       tokens, created_at, started_at, ended_at, conversation_id,
-      call_class, call_key, attempt, conversation_turn_id)
+      call_class, call_key, attempt, conversation_turn_id, reserve_priced_by)
     VALUES (${randomUUID()}, ${ws}, ${agentId},
       convert_to(${randomUUID()}, 'UTF8'), 'user', ${idOf(by)}, 'conn',
       '/v1/messages', ${TEST_MODEL}, 100, 1000, 'settled', ${randomUUID()},
       '2026-10-06T09:01:00Z', '{}'::jsonb, ${talk}, 10,
       '2026-10-06T09:00:00Z', '2026-10-06T09:00:00Z', '2026-10-06T09:00:00Z',
-      ${randomUUID()}, 'm2', ${`${turnId}:m2`}, 1, ${turnId})`);
+      ${randomUUID()}, 'm2', ${`${turnId}:m2`}, 1, ${turnId}, ${pricedBy})`);
 }
 
 beforeAll(async () => {
@@ -156,7 +157,8 @@ beforeAll(async () => {
         .values({ agentId, workspaceId: ws, scope: "private" });
     }
     for (const by of [teammate, outsider]) {
-      await spent(by, agentId, releaseId, usd, talk);
+      const pricedBy = key === "open" ? null : "unknown";
+      await spent(by, agentId, releaseId, usd, talk, pricedBy);
     }
   }
 });
@@ -243,6 +245,10 @@ const named = ({
     breakdown: breakdown.rows.map((group) =>
       row(group.label, group.agent_hidden, group.cost_usd),
     ),
+    unknownPrice: breakdown.rows.map(
+      (group) =>
+        `${group.agent_hidden ? "(hidden)" : group.label} ${group.conversation?.unknown_price_calls?.call_count}`,
+    ),
     series: (series.top ?? []).map((top) =>
       row(top.label, top.kind === "hidden", top.cost_usd),
     ),
@@ -274,6 +280,7 @@ test("one who may use an agent is told its name, one who may not the sum of all 
     conversations: ["Shut too 0.125", "Shut agent 0.5", "Open agent 0.25"],
     achievements: ["Shut too 4", "Shut agent 2", "Open agent 1"],
     breakdown: ["Shut too 4", "Shut agent 2", "Open agent 1"],
+    unknownPrice: ["Shut too 1", "Shut agent 1", "Open agent 0"],
     series: ["Shut too 4.125", "Shut agent 2.5", "Open agent 1.25"],
   });
   expect(named(outside)).toEqual({
@@ -282,6 +289,7 @@ test("one who may use an agent is told its name, one who may not the sum of all 
     conversations: ["(hidden) 0.625", "Open agent 0.25"],
     achievements: ["(hidden) 6", "Open agent 1"],
     breakdown: ["(hidden) 6", "Open agent 1"],
+    unknownPrice: ["(hidden) 2", "Open agent 0"],
     series: ["(hidden) 6.625", "Open agent 1.25"],
   });
   expect(totals(outside)).toEqual(totals(inside));

@@ -113,9 +113,10 @@ export const sessionPushes = pgTable(
 );
 
 // contract: the three tables below are of push approval, which an earlier
-// version had. What they recorded is in `session_pushes`; no code reads them,
-// and only a session's purge writes them, to delete its rows. They can go two
-// releases after the last one that does.
+// version had. What they recorded is in `session_pushes` and in receipts, and
+// no code names them: a trigger (`session_cleanups_purge_old_pushes`) deletes a
+// session's rows once it is purged. They can go two releases after the last
+// one whose code does.
 
 // A Slack push approval's follow-up turn, held while the session had a turn
 // running.

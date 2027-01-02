@@ -10,7 +10,6 @@ import {
   createAuthorizationPolicy,
   createSessionService,
   type IdentityStore,
-  InstallationConfigUnavailableError,
   InvalidCursorError,
   type ReadEventsQuery,
   type ResolvedWebSession,
@@ -19,7 +18,6 @@ import {
   type SessionService,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { errorOf } from "../../../testing/api-error.ts";
 import { hashWebSessionToken } from "../../auth.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import type { SessionEventWakeup } from "../../session-notifier.ts";
@@ -167,9 +165,8 @@ function harness(
   options: {
     keepaliveMs?: number;
     batchSize?: number;
-    replayBatchBytes?: () => Promise<number>;
+    replayBatchBytes?: number;
     concurrentReplays?: number;
-    noLongerRead?: readonly string[];
     stopWaiting?: AbortSignal;
     logger?: {
       info(message: string, fields?: object): void;
@@ -379,7 +376,7 @@ describe("GET /v1/sessions/{id}/events", () => {
       }) as SseEvent;
     const { app, store, wakeup } = harness({
       batchSize: 10,
-      replayBatchBytes: async () => 1_000,
+      replayBatchBytes: 1_000,
     });
     // 5 events of ~410 bytes: pages of 2, never a full row-limit page.
     store.append(big(1), big(2), big(3), big(4), big(5));
@@ -397,46 +394,13 @@ describe("GET /v1/sessions/{id}/events", () => {
     await frames.cancel();
   });
 
-  test("each stream reads the replay page setting when it opens, and pages by it", async () => {
-    let bytes = 1_048_576;
-    let reads = 0;
-    const { app, store } = harness({
-      replayBatchBytes: async () => {
-        reads += 1;
-        return bytes;
-      },
-    });
+  test("a replay page is 1 MiB", async () => {
+    const { app, store } = harness();
     store.append(event(1));
-    const first = new FrameReader(await open(app));
-    expect((await first.next())?.id).toBe("ev_1");
-    bytes = 2_000;
-    const second = new FrameReader(await open(app));
-    expect((await second.next())?.id).toBe("ev_1");
-    expect(reads).toBe(2);
-    expect(store.reads.map((read) => read.maxBytes)).toEqual([
-      1_048_576, 2_000,
-    ]);
-    await first.cancel();
-    await second.cancel();
-  });
-
-  test("while the replay page setting is unavailable a stream is answered a retryable 503 and reads nothing", async () => {
-    const { app, store } = harness({
-      replayBatchBytes: async () => {
-        throw new InstallationConfigUnavailableError(
-          "event_replay_batch_bytes",
-        );
-      },
-    });
-    store.append(event(1));
-    const response = await open(app);
-    expect(response.status).toBe(503);
-    const error = await errorOf(response);
-    expect([error.code, error.retryable]).toEqual([
-      "BACKEND_UNAVAILABLE",
-      true,
-    ]);
-    expect(store.reads).toEqual([]);
+    const frames = new FrameReader(await open(app));
+    expect((await frames.next())?.id).toBe("ev_1");
+    expect(store.reads.map((read) => read.maxBytes)).toEqual([1_048_576]);
+    await frames.cancel();
   });
 
   test("an uppercase session id still wakes on the lowercase NOTIFY", async () => {
@@ -1389,21 +1353,6 @@ describe("GET /v1/sessions/{id}/events", () => {
     // Middleware plus the one check already in flight; a re-armed watchdog
     // would have added several more by now.
     expect(lookups).toBe(2);
-  });
-
-  test("a removed stream count setting still set is named in one warning each, never its value", () => {
-    const warned: unknown[][] = [];
-    harness({
-      noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"],
-      logger: {
-        info() {},
-        warn: (...line: unknown[]) => warned.push(line),
-      },
-    });
-    expect(warned).toEqual([
-      ["SSE_MAX_STREAMS is no longer read; remove it"],
-      ["SSE_MAX_STREAMS_PER_OWNER is no longer read; remove it"],
-    ]);
   });
 
   test("a person's ninth stream opens and the one that sent its last event longest ago rests", async () => {

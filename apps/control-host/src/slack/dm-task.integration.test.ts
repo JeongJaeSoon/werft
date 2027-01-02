@@ -61,6 +61,7 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -90,12 +91,10 @@ import {
   settingsDocument,
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import {
-  slackCatalog,
-  slackConversationTasks,
-  slackMentionTurnEndings,
-  slackSessionHandler,
-} from "./main.ts";
+import { slackCatalog } from "./catalog.ts";
+import { slackConversationTasks } from "./conversation-tasks.ts";
+import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
+import { slackSessionHandler } from "./session-handler.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -155,13 +154,13 @@ function useDatabase(engine: string) {
   beforeEach(async () => {
     if (engine === "PGlite") {
       const client = await migratedPGlite();
-      const pglite = drizzle(client, { schema });
+      const pglite = drizzle(client, { schema: tables });
       db = pglite as unknown as Database;
       close = () => client.close();
     } else {
       const database = await createTempDatabase({ prefix: "slack_session" });
       const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema });
+      db = drizzlePostgres(pool, { schema: tables });
       close = async () => {
         await pool.end();
         await database.drop();
@@ -185,7 +184,6 @@ async function agentInSlack(
     releasedUnder?: (catalog: SessionCatalog) => SessionCatalog;
     activate?: boolean;
     mode?: "off" | "on";
-    mentionOnly?: boolean;
     channelKind?: "public_channel" | "private_channel";
     /** Another app makes another agent in the same Slack team and channel. */
     appId?: string;
@@ -335,13 +333,6 @@ async function agentInSlack(
     ceiling: DEFAULT_SURFACE_CEILING,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
-  // Set after the channel was connected: it covers that channel too.
-  if (options.mentionOnly === false) {
-    await db
-      .update(agents)
-      .set({ slackMentionOnly: false })
-      .where(eq(agents.id, agentId));
-  }
   if (options.rollout !== undefined) {
     await db
       .update(agents)

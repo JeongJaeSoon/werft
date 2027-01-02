@@ -68,8 +68,7 @@ export type Baseline = {
    * file not listed here may not pass 1,500 lines. A file that shrinks has
    * its count lowered here (or its entry deleted at 1,500 or fewer). Product
    * files are the `src` of every workspace package except tests, `*.gen.ts`,
-   * `testing/` helpers, the testkit package, and `openapi.ts`, which grows
-   * with every route it documents.
+   * `testing/` helpers and the testkit package.
    */
   lineCap: Readonly<Record<string, number>>;
   /**
@@ -101,7 +100,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/contracts/src/api/control.ts",
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-service.ts",
     "apps/control-host/src/api/routes/access-control/session-shares.ts -> packages/platform/src/sessions/session-share-service.ts",
-    "apps/control-host/src/api/routes/access-control/teams.ts -> packages/contracts/src/surface/slack/slack-channels.ts",
     "apps/control-host/src/api/routes/agents/dm-settings.ts -> packages/contracts/src/api/dm-settings.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/contracts/src/api/routines.ts",
     "apps/control-host/src/api/routes/agents/routines.ts -> packages/platform/src/routines/routine-service.ts",
@@ -116,7 +114,6 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/routes/extensions/skills/skill-repositories.ts -> packages/contracts/src/api/skill-repositories.ts",
     "apps/control-host/src/api/routes/extensions/skills/skills.ts -> packages/contracts/src/api/skills.ts",
     "apps/control-host/src/api/routes/memory/memory-access.ts -> packages/contracts/src/api/memory-access.ts",
-    "apps/control-host/src/api/routes/memory/memory-refusals.ts -> packages/contracts/src/api/memory-refusals.ts",
     "packages/contracts/src/access-control/linked-accounts.ts -> packages/contracts/src/api/receipt.ts",
     "packages/contracts/src/access-control/session-share-requests.ts -> packages/contracts/src/api/direct-message-writes.ts",
     "packages/contracts/src/access-control/session-shares.ts -> packages/contracts/src/api/event.ts",
@@ -180,7 +177,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/password-reset-verdict.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/receipt-writes.ts",
-    "packages/db/src/access-control/primary-owner.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/conversations/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/routines/schema.ts",
     "packages/db/src/access-control/requester-locks.ts -> packages/db/src/sessions/schema.ts",
@@ -212,12 +208,11 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/workspace-stop.ts -> packages/db/src/sessions/receipt-writes.ts",
     "packages/db/src/access-control/workspace-stop.ts -> packages/db/src/sessions/schema.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/limits/budget-accounts.ts",
+    "packages/db/src/agents/agent-budget.ts -> packages/db/src/limits/budget-turn-call.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/limits/index.ts",
-    "packages/db/src/agents/agent-budget.ts -> packages/db/src/limits/provider-exchanges.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/db/src/sessions/provider-usage.ts",
     "packages/db/src/agents/agent-budget.ts -> packages/platform/src/limits/budget-accounts.ts",
-    "packages/db/src/agents/agent-budget.ts -> packages/platform/src/limits/model-prices.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/contracts/src/worker-protocol/turn-reasons.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/db/src/sessions/emergency-stop.ts",
     "packages/db/src/agents/agent-deletion.ts -> packages/db/src/sessions/index.ts",
@@ -537,7 +532,6 @@ export const baseline: Baseline = {
   slackFiles: [],
   slackExports: {
     "access-control/policy.ts": 2,
-    "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [],
   undeclaredImports: [
@@ -549,9 +543,7 @@ export const baseline: Baseline = {
     "packages/db/src/testing/pglite-release.ts -> @electric-sql/pglite",
   ],
   lineCap: {
-    "apps/control-host/src/api/server.ts": 2635,
     "apps/egress-proxy/src/credential.ts": 2028,
-    "apps/web/src/routes/achievement-rules.tsx": 1785,
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 3344,
@@ -580,8 +572,8 @@ export const baseline: Baseline = {
 
 /**
  * The product files left directly under packages/db/src, which A2 does not
- * read: the package entry, the schema drizzle-kit reads, the path-fixed
- * exports and what they load, the migration tooling, and helpers every domain
+ * read: the package entry, the schema drizzle-kit reads, what the package
+ * exports by path and loads, the migration tooling, and helpers every domain
  * uses. Any other file goes into the domain that owns it. Paths are from the
  * repository root.
  */
@@ -614,133 +606,4 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/statement-rows.ts",
   "packages/db/src/succeeded-receipt.ts",
   "packages/db/src/tx-abort.ts",
-];
-
-/**
- * Files that other things name by path, so a PR may edit them but not move or
- * delete them. A moved file breaks a package
- * `exports` subpath, the test preload, an image-prune keep list, a CLI the
- * deploy files run, or a test that asserts the path. Paths are from the
- * repository root. When a reference itself is updated in the same PR, update
- * this list in that PR too.
- */
-export const pathFixed: readonly string[] = [
-  // package.json `exports` subpaths of the packages the moves touch
-  "packages/db/src/conversations/web-input-texts.ts",
-  "packages/contracts/src/access-control/departed-memory.ts",
-  "packages/contracts/src/access-control/queue-keys.ts",
-  "packages/contracts/src/agents/builtin-mcp.ts",
-  "packages/contracts/src/agents/docker-not-yet.ts",
-  "packages/contracts/src/api/admission-sets.ts",
-  "packages/contracts/src/api/egress-presets.ts",
-  "packages/contracts/src/api/execution-queue.ts",
-  "packages/contracts/src/conversations/follow-up-states.ts",
-  "packages/contracts/src/conversations/follow-ups-api.ts",
-  "packages/contracts/src/conversations/repository-reads.ts",
-  "packages/contracts/src/conversations/task-proposals-api.ts",
-  "packages/contracts/src/waits/watches-api.ts",
-  "packages/contracts/src/domain/conversation-waits.ts",
-  "packages/contracts/src/domain/follow-ups.ts",
-  "packages/contracts/src/domain/session-state.ts",
-  "packages/contracts/src/extensions/mcp/google-drive-mcp.ts",
-  "packages/contracts/src/github/github-rules.ts",
-  "packages/contracts/src/package-security/index.ts",
-  "packages/contracts/src/shared/agent-card.ts",
-  "packages/contracts/src/shared/agent-error.ts",
-  "packages/contracts/src/shared/console-menu.ts",
-  "packages/contracts/src/shared/error-definitions.ts",
-  "packages/contracts/src/shared/execution.ts",
-  "packages/contracts/src/shared/input-rules.ts",
-  "packages/contracts/src/shared/settings.ts",
-  "packages/db/src/migrate.ts",
-  "packages/db/src/migration-journal.ts",
-  "packages/db/src/package-security/index.ts",
-  "packages/db/src/pool.ts",
-  "packages/db/src/sessions/component-addresses.ts",
-  "packages/db/src/sessions/scheduler-wake.ts",
-  "packages/db/src/slack-wake.ts",
-  "packages/db/src/surface/github-work.ts",
-  "packages/db/src/surface/turn-clock.ts",
-  "packages/db/src/testing/archive-bucket.ts",
-  "packages/db/src/testing/asking-session.ts",
-  "packages/db/src/testing/assistant-calls.ts",
-  "packages/db/src/testing/channel-session.ts",
-  "packages/db/src/testing/checkpoints.ts",
-  "packages/db/src/testing/conversation-records.ts",
-  "packages/db/src/testing/conversation-words.ts",
-  "packages/db/src/testing/decision-model.ts",
-  "packages/db/src/testing/egress-entry.ts",
-  "packages/db/src/testing/empty-admin-team.ts",
-  "packages/db/src/testing/fixture-agent.ts",
-  "packages/db/src/testing/fixture-team.ts",
-  "packages/db/src/testing/follow-ups.ts",
-  "packages/db/src/testing/gateway.ts",
-  "packages/db/src/testing/hiding.ts",
-  "packages/db/src/testing/launches.ts",
-  "packages/db/src/testing/linked-slack.ts",
-  "packages/db/src/testing/login-directory.ts",
-  "packages/db/src/testing/login-provider.ts",
-  "packages/db/src/testing/many-threads.ts",
-  "packages/db/src/testing/member-manage-allow.ts",
-  "packages/db/src/testing/people.ts",
-  "packages/db/src/testing/policy.ts",
-  "packages/db/src/testing/retired-catalog.ts",
-  "packages/db/src/testing/routines.ts",
-  "packages/db/src/testing/session-cleanups.ts",
-  "packages/db/src/testing/session-thread.ts",
-  "packages/db/src/testing/slack-acceptance.ts",
-  "packages/db/src/testing/sessions.ts",
-  "packages/db/src/testing/settle-notices.ts",
-  "packages/db/src/testing/setup-link.ts",
-  "packages/db/src/testing/spec-pins.ts",
-  "packages/db/src/testing/team-talk.ts",
-  "packages/db/src/testing/topic-turn-rows.ts",
-  "packages/db/src/testing/turn-permit.ts",
-  "packages/db/src/testing/waits.ts",
-  "packages/db/src/testing/web-address-key.ts",
-  "packages/platform/src/testing/agent-saves.ts",
-  "packages/platform/src/testing/agent-welcomable-contract.ts",
-  "packages/platform/src/testing/approvable-contract.ts",
-  "packages/platform/src/testing/catalog-fakes.ts",
-  "packages/platform/src/testing/channel-joinable-contract.ts",
-  "packages/platform/src/testing/channel-kind-readable-contract.ts",
-  "packages/platform/src/testing/checkpoints.ts",
-  "packages/platform/src/testing/commentable-contract.ts",
-  "packages/platform/src/testing/fake-key-wrapper.ts",
-  "packages/platform/src/testing/conversation-runtime-token-contract.ts",
-  "packages/platform/src/testing/conversation-turn-queue-contract.ts",
-  "packages/platform/src/testing/delivery-contract.ts",
-  "packages/platform/src/testing/execution-backend-contract.ts",
-  "packages/platform/src/testing/forge-contract-subject.ts",
-  "packages/platform/src/testing/github-fakes.ts",
-  "packages/platform/src/testing/notifiable-contract.ts",
-  "packages/platform/src/testing/pull-request-mergeable-contract.ts",
-  "packages/platform/src/testing/pull-request-readable-contract.ts",
-  "packages/platform/src/testing/pull-request-world.ts",
-  "packages/platform/src/testing/pull-request-writable-contract.ts",
-  "packages/platform/src/testing/push-scan.ts",
-  "packages/platform/src/testing/pushable-contract.ts",
-  "packages/platform/src/testing/refusal.ts",
-  "packages/platform/src/testing/repository-readable-contract.ts",
-  "packages/platform/src/testing/reviewable-contract.ts",
-  "packages/platform/src/testing/session-tools.ts",
-  "packages/platform/src/testing/skill-gate.ts",
-  "packages/platform/src/testing/topic-session-checks-contract.ts",
-  "packages/platform/src/testing/workflow-runnable-contract.ts",
-  "packages/platform/src/testing/workspace-mcp-fakes.ts",
-  // bunfig.toml preload
-  "packages/db/src/testing/pglite-release.ts",
-  // tests/integration-jobs.test.ts asserts this exact path
-  "packages/db/src/migrate.integration.test.ts",
-  // entry points named by Dockerfile, compose, Helm, scripts and e2e commands
-  "apps/control-host/src/main.ts",
-  "apps/control-host/src/api/route-error-coverage.ts",
-  "apps/control-host/src/cli/checkpoint-gc.ts",
-  "apps/control-host/src/cli/demo-accounts.ts",
-  "apps/control-host/src/cli/demo-data.ts",
-  "apps/control-host/src/cli/forget-lost-checkpoints.ts",
-  "apps/control-host/src/cli/session-archive.ts",
-  "apps/control-host/src/cli/session-purge.ts",
-  "apps/control-host/src/cli/settings.ts",
-  "apps/control-host/src/cli/upgrade-check.ts",
 ];

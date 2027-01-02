@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   CONVERSATION_DELETE_AFTER_DAYS,
@@ -37,6 +37,7 @@ import {
   counted,
   hiddenConversationsKey,
   hiddenRefusalKey,
+  JustBooked,
   oneHiddenQuery,
   REFUSED,
   ReasonChoice,
@@ -71,7 +72,6 @@ function useNamed(name: string) {
         }),
       ) as Promise<PreviewConversationHidingResponse>,
     enabled: name !== "",
-    retry: false,
     // What there is to delete is read again for each deletion.
     staleTime: 0,
     gcTime: 0,
@@ -118,8 +118,9 @@ function useNamed(name: string) {
 }
 
 /**
- * Books the deletion of one conversation, hidden already or not. What is so
- * for this one is said in the open; what is so for each is under a fold.
+ * Books the deletion of one conversation, hidden already or not. Until when it
+ * can be cancelled, what other sessions and the agent's memory keep, and what
+ * is so for this one alone are said in the open; the rest is under a fold.
  */
 export function DeleteConversationDialog({
   conversation: name,
@@ -149,15 +150,18 @@ export function DeleteConversationDialog({
   const justification = written.trim();
   const [missing, setMissing] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
-  const refused = (error: ApiError) => setFailed(hiddenRefusalKey(error));
+  const refused = (error: ApiError) =>
+    setFailed(hiddenRefusalKey(error, "delete"));
   useEffect(() => {
     if (failed) failure.current?.focus();
   }, [failed]);
-  const inDays = (
-    iso = new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000).toISOString(),
-  ) => formatTableDateTime(iso, locale, { now: Date.now() });
+  const inDays = () =>
+    new Date(Date.now() + DELETE_AFTER_DAYS * 86_400_000).toISOString();
 
-  const hide = useHide({ onError: refused, onHidden: onClose });
+  const hide = useHide({
+    onError: (error) => setFailed(hiddenRefusalKey(error)),
+    onHidden: onClose,
+  });
   const book = useMutation<
     HiddenConversationView,
     ApiError,
@@ -170,19 +174,9 @@ export function DeleteConversationDialog({
     onSuccess: async ({ id, delete_after }) => {
       await leave?.();
       onClose();
-      notify(
-        <span className="flex flex-col items-start gap-1">
-          {t("hiddenConversations.booked", {
-            at: inDays(delete_after ?? undefined),
-          })}
-          <TextLink asChild underline="always">
-            <Link to="/sessions/hidden/$id" params={{ id }}>
-              {t("hiddenConversations.gone.open")}
-            </Link>
-          </TextLink>
-        </span>,
-        { press: true },
-      );
+      notify(<JustBooked id={id} at={delete_after ?? inDays()} />, {
+        press: true,
+      });
       void reread();
     },
     onError: refused,
@@ -222,7 +216,13 @@ export function DeleteConversationDialog({
         if (!open && !busy) onClose();
       }}
       title={t("hiddenConversations.delete")}
-      consequence={over ? null : t("hiddenConversations.deleteBody")}
+      consequence={
+        over
+          ? null
+          : t("hiddenConversations.deleteBody", {
+              at: formatTableDateTime(inDays(), locale, { now: Date.now() }),
+            })
+      }
       confirmLabel={t(
         over ? "common.close" : "hiddenConversations.deleteAction",
       )}
@@ -271,6 +271,11 @@ export function DeleteConversationDialog({
           {found.refusal ? null : (
             <>
               <OfThisOne conversation={conversation} />
+              <Text>{t("hiddenConversations.copiedStays")}</Text>
+              {/* Cut at its corners, it would give its height away in a long window. */}
+              <RowList variant="joined" className="shrink-0">
+                <ConversationMemoryRow conversation={name} />
+              </RowList>
               {found.writes ? (
                 <WrittenReason
                   value={written}
@@ -297,9 +302,9 @@ export function DeleteConversationDialog({
               <Fold label={t("hiddenConversations.lostAndStays")}>
                 <div className="flex flex-col gap-4">
                   <Lost conversation={conversation} names={names} />
-                  <Stays name={name} conversation={conversation} />
+                  <Stays conversation={conversation} />
                   <Text variant="meta">
-                    {t("hiddenConversations.when", { at: inDays() })}{" "}
+                    {t("hiddenConversations.when")}{" "}
                     {t(
                       archive && archive.reason !== "object_store_disabled"
                         ? "hiddenConversations.backupDeletes"
@@ -422,10 +427,12 @@ function Lost({
   return (
     <Part title={t("hiddenConversations.lost")}>
       <SettingRow
+        danger
         title={t("hiddenConversations.lostWords")}
         description={t("hiddenConversations.lostWordsHint")}
       />
       <SettingRow
+        danger
         title={
           sessions.length > 0
             ? counted(t, "hiddenConversations.lostSessions", sessions.length)
@@ -456,10 +463,8 @@ function Lost({
 }
 
 function Stays({
-  name,
   conversation,
 }: {
-  readonly name: string;
   readonly conversation: HidingConversationView | null;
 }) {
   const { t, locale } = useI18n();
@@ -470,12 +475,13 @@ function Stays({
           staysRows(t, conversation)
         ) : (
           <SettingRow
+            danger
             title={t("hiddenConversations.slack")}
             description={t("hiddenConversations.slackUnseenHint")}
           />
         )}
-        <ConversationMemoryRow conversation={name} />
         <SettingRow
+          danger
           title={t("hiddenConversations.copied")}
           description={t("hiddenConversations.copiedHint")}
         />

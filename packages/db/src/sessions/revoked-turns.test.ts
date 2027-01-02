@@ -1,6 +1,5 @@
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -11,11 +10,12 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
   AgentUsageScope,
+  HeartbeatResponse,
   NextInputResponse,
   SaveCause,
   SessionShareScope,
 } from "@werft-ai/contracts";
-import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
+import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -24,7 +24,6 @@ import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
 import { createPostgresInviteStore } from "../access-control/invites.ts";
 import { createPostgresLinkedAccountStore } from "../access-control/linked-accounts.ts";
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
-import { createPostgresSlackGuestSetting } from "../access-control/workspace-settings.ts";
 import {
   createPostgresManagingTeamStore,
   createPostgresSessionReader,
@@ -72,10 +71,6 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(() => client.close());
-
-afterEach(() => {
-  guestUse.open = false;
-});
 
 beforeEach(async () => {
   workspaceId = randomUUID();
@@ -163,6 +158,12 @@ async function running(by: Caller) {
     }),
   );
   polls.set(sessionId, () => gateway.nextInput(worker.principal, worker.scope));
+  beats.set(sessionId, () =>
+    gateway.heartbeat(worker.token, {
+      ...worker.scope,
+      attempt_state: "running",
+    }),
+  );
   return sessionId;
 }
 
@@ -173,6 +174,8 @@ const ends = new Map<
 >();
 /** And asks for the next one. */
 const polls = new Map<string, () => Promise<NextInputResponse>>();
+/** And says it is there. */
+const beats = new Map<string, () => Promise<HeartbeatResponse>>();
 /** And says why it could not save. */
 const saves = new Map<
   string,
@@ -575,6 +578,75 @@ describe("a worker whose asker may not ask any more", () => {
     expect(await mayCall(sessionId)).toBe(true);
     await ends.get(sessionId)?.(null, 2);
     expect(await mayCall(sessionId)).toBe(false);
+    expect(await poll(sessionId)).toMatchObject(STOP);
+  });
+
+  const stops = async (sessionId: string) =>
+    (await beats.get(sessionId)?.())?.stop_work_of;
+
+  test.each(["running", "needs_input"])(
+    "[보안] is told on its next beat to stop what they left running, while another person's turn is %s",
+    async (status) => {
+      const sessionId = await running(member);
+      // The second turn, ended too, is one of the person who still may ask.
+      for (const turn of [2, 3]) {
+        await ends.get(sessionId)?.(null, turn - 1);
+        await followUp(sessionId, admin);
+        expect((await poll(sessionId)).input?.turn_id).toBe(String(turn));
+      }
+      await db
+        .update(turns)
+        .set({ status })
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 3)));
+      expect(await stops(sessionId)).toBeUndefined();
+
+      await use("private");
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      // Said again with every beat: one answer may not reach it.
+      expect(await stops(sessionId)).toEqual(["1"]);
+      expect(await stops(sessionId)).toEqual(["1"]);
+      expect(await stoppedIn(sessionId)).toEqual([]);
+
+      await use("workspace");
+      await interruptRevokedTurns(db, workspaceId);
+      expect(await stops(sessionId)).toBeUndefined();
+      await ends.get(sessionId)?.(null, 3);
+      await followUp(sessionId, member);
+      expect((await poll(sessionId)).input?.turn_id).toBe("4");
+    },
+  );
+
+  test.each(["routine", "agent", "slack_bot"])(
+    "is told to leave what a turn of a %s left running, whoever could not ask",
+    async (requesterKind) => {
+      const sessionId = await running(member);
+      for (const turn of [2, 3]) {
+        await ends.get(sessionId)?.(null, turn - 1);
+        await followUp(sessionId, admin);
+        expect((await poll(sessionId)).input?.turn_id).toBe(String(turn));
+      }
+      await db
+        .update(turns)
+        .set({
+          requesterKind,
+          requesterId: randomUUID(),
+          actorId: null,
+          requesterAuth: null,
+        })
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+
+      await use("private");
+      expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+      expect(await stops(sessionId)).toEqual(["1"]);
+    },
+  );
+
+  test("is told to stop nothing by a beat once no turn is open: its poll says it", async () => {
+    const sessionId = await running(member);
+    await ends.get(sessionId)?.(null);
+    await use("private");
+    await interruptRevokedTurns(db, workspaceId);
+    expect(await stops(sessionId)).toBeUndefined();
     expect(await poll(sessionId)).toMatchObject(STOP);
   });
 
@@ -999,22 +1071,6 @@ const takings: Record<string, () => Promise<Taking>> = {
         });
         expect(unlinked.outcome).toBe("unlinked");
       },
-    };
-  },
-  "Slack guests no longer let in": async () => {
-    guestUse.open = true;
-    const guests = (via: Database, enabled: boolean) =>
-      createPostgresSlackGuestSetting(via).setSlackGuestEnabled({
-        workspaceId,
-        actorUserId: idOf(admin),
-        enabled,
-      });
-    await guests(db, true);
-    const other = await person(db, workspaceId, "member");
-    return {
-      lost: (await linkedTurn(member, "guest")).sessionId,
-      kept: (await linkedTurn(other, "member")).sessionId,
-      take: async (via) => expect(await guests(via, false)).toBe(true),
     };
   },
 };

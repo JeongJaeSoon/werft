@@ -61,21 +61,6 @@ export function approvalWaitSaid(
 }
 
 /**
- * The direct message calling one person to a request, with when the request
- * lapses and nothing of the work itself.
- */
-export const approvalCallDmSaid = (
-  locale: UserLocale,
-  expiresAt: Date,
-): SlackSaid => ({
-  tells: "approvalCallDm",
-  text: SLACK_NOTICE_MESSAGES[locale].approvalCallDm.replaceAll(
-    "{time}",
-    slackDateTime(expiresAt),
-  ),
-});
-
-/**
  * What the thread's line adds of the people it calls who are not in its
  * channel: told in a direct message (`dm`), or for its people to invite.
  */
@@ -91,11 +76,12 @@ export function approvalCallAbsentText(
 
 /**
  * The line told in the thread of a session long unused: how many whole days
- * it went unused and the earliest it is deleted, as a Slack date.
+ * it went unused and until when a post there keeps it, as a Slack date. `own`
+ * is a 1:1, whose person may hide it themselves.
  */
 export function cleanupNoticeSaid(
   locale: UserLocale,
-  input: { task: boolean; idleDays: number; deleteAfter: Date },
+  input: { own: boolean; idleDays: number; deleteAfter: Date },
 ): SlackSaid {
   if (!Number.isSafeInteger(input.idleDays) || input.idleDays < 1) {
     throw new RangeError("idleDays must be a whole number of days, 1 or more");
@@ -103,7 +89,7 @@ export function cleanupNoticeSaid(
   if (Number.isNaN(input.deleteAfter.getTime())) {
     throw new RangeError("deleteAfter must be a valid date");
   }
-  const tells = input.task ? "cleanupNoticeTask" : "cleanupNoticeSession";
+  const tells = input.own ? "cleanupNoticeOwn" : "cleanupNoticeSession";
   return {
     tells,
     text: SLACK_NOTICE_MESSAGES[locale][tells]

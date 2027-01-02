@@ -43,6 +43,7 @@ import {
   turnRowPlace,
 } from "@werft-ai/db";
 import { createPostgresWorkTakeOver } from "@werft-ai/db/github-work";
+import * as tables from "@werft-ai/db/schema";
 import { answerAs } from "@werft-ai/db/testing/asking-session";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -155,7 +156,6 @@ const settings = (
     workflows: false,
     actions: false,
     checks: false,
-    issues: false,
     review: false,
     ...features,
   },
@@ -181,7 +181,7 @@ const unusedServices = {
 };
 
 let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+let db: PgliteDatabase<typeof tables>;
 let serve: (request: Request) => Promise<Response>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let opens: Array<{ actor: PushActor; sessionId: string }>;
@@ -196,7 +196,7 @@ let realServices:
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  db = drizzle(client, { schema });
+  db = drizzle(client, { schema: tables });
   opens = [];
   clones = [];
   realServices = null;
@@ -227,6 +227,7 @@ beforeEach(async () => {
       },
       waitEndTextOf: async () => "",
       waitTimeZoneOf: async () => null,
+      timeZoneOfCall: async () => null,
       waitTimeTextOf: () => "",
       waitReadErrorOf: () => null,
       consoleOrigin: null,
@@ -2358,7 +2359,6 @@ describe("the built-in github MCP server by who asked for the attempt's turns", 
       workflows: true,
       actions: true,
       checks: true,
-      issues: true,
       review: true,
     };
     const world = await asked("guest");

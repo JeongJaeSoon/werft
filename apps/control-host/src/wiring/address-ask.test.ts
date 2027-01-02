@@ -13,7 +13,6 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { agentError, readAgentError } from "@werft-ai/contracts/agent-error";
-import * as schema from "@werft-ai/db";
 import {
   createPostgresAccessEnds,
   createPostgresDecisionLog,
@@ -25,6 +24,7 @@ import {
   createPostgresWorkStore,
   type Database,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { allowFor } from "@werft-ai/db/testing/member-manage-allow";

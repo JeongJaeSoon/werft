@@ -32,6 +32,7 @@ import {
 import { mint } from "@werft-ai/system";
 import {
   manifestSyncErrorOf,
+  requireTokenTeam,
   SLACK_MANIFEST_CHECK_STALE_MS,
   type SlackAppService,
 } from "./slack-app-service.ts";
@@ -192,6 +193,7 @@ export function createSlackSystemAppService(deps: {
     };
     const app = (await apps.linkAppClient(workspaceId))?.app;
     if (!app?.appId) return made();
+    requireTokenTeam(app, (await tokens.describe(workspaceId)).issuer);
     const { appId, createdByTokenUser: maker } = app;
     const naming = await apps.linkAppNaming(workspaceId);
     if (naming === null) throw NOT_FOUND();

@@ -20,7 +20,9 @@ import {
   parseJsonBody,
   type StoragePressure,
 } from "../../app.ts";
+import { workerCallsOf } from "../../rate-limit.ts";
 import { RequestTracing } from "../../request-tracing.ts";
+import { rateLimited } from "../errors.ts";
 
 const WORKER_ROUTE_PREFIX = "/worker";
 type Routes = typeof WORKER_PROTOCOL_ROUTES;
@@ -67,7 +69,27 @@ export function registerWorkerRoutes(
     logger: Pick<StructuredLogger, "info">;
     pressure?: StoragePressure;
   },
+  calls = workerCallsOf(),
 ) {
+  // Before the token is read from storage, so calls past the pace cost none.
+  // A beat is never held back: the lease rests on it.
+  router.use(`${WORKER_ROUTE_PREFIX}/*`, async (context, next) => {
+    const token = bearerToken(context.req.header("Authorization"));
+    if (
+      token !== null &&
+      !context.req.path.endsWith(`${WORKER_ROUTE_PREFIX}/heartbeat`)
+    ) {
+      const admitted = calls(token);
+      if (!admitted.ok) {
+        throw rateLimited(
+          admitted.retryAfter * 1_000,
+          "This session's worker is calling too often",
+        );
+      }
+    }
+    await next();
+  });
+
   // The pool refused a request nobody waits on any more: its caller hung up
   // while the call stood in line. Not a storage outage, so no 503 and no
   // 5xx; any other failure, or one with the caller still there, is one.
@@ -235,6 +257,9 @@ export function registerWorkerRoutes(
   );
   call("/attached-environment", (principal, body) =>
     gateway.attachedEnvironment(principal, body),
+  );
+  call("/allow-rules", (principal, body) =>
+    gateway.allowRules(principal, body),
   );
   call("/private-repositories", (principal, body) =>
     gateway.privateRepositories(principal, body),

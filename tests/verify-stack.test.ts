@@ -1,44 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   appendFile,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 // @ts-expect-error plain .mjs in scripts/verify
 import { parseRunState } from "../scripts/verify/run-state.mjs";
 
 /**
- * The verify-werft skill's up.sh and its address pool check against
- * a stand-in for docker: what the daemon reports as its pools and networks.
+ * The verify-werft skill's up.sh against a stand-in for docker that refuses
+ * every call.
  */
 
 const scripts = join(import.meta.dir, "..", "scripts/verify");
 
-// OrbStack's shape: every pool a single /24.
-const orbstackPools = (n: number) => [
-  ...Array.from({ length: n }, (_, i) => ({
-    Base: `192.168.${100 + i}.0/24`,
-    Size: 24,
-  })),
-  { Base: "fd07:b51a:cc66:d000::/56", Size: 64 },
-];
-
-const network = (
-  name: string,
-  subnets: string[],
-  labels: Record<string, string> = {},
-) => ({
-  Name: name,
-  Labels: labels,
-  IPAM: { Config: subnets.map((Subnet) => ({ Subnet })) },
-});
-
-describe("verify-werft up.sh and address-pool.sh", () => {
+describe("verify-werft up.sh", () => {
   let dir: string;
 
   beforeEach(async () => {
@@ -49,14 +32,6 @@ describe("verify-werft up.sh and address-pool.sh", () => {
       `#!/bin/sh
 echo "$*" >> "${dir}/docker-calls"
 case "$*" in
-  "info --format {{json .DefaultAddressPools}}") echo "$STUB_POOLS" ;;
-  "network ls -q") [ -z "$STUB_IDS" ] || echo "$STUB_IDS" ;;
-  "network inspect "*)
-    # STUB_INSPECT_FAILS: how many inspects fail first, as when a network goes.
-    n=$(cat "${dir}/inspects" 2>/dev/null || echo 0)
-    echo $((n + 1)) > "${dir}/inspects"
-    [ "$n" -ge "\${STUB_INSPECT_FAILS:-0}" ] || exit 1
-    echo "$STUB_NETWORKS" ;;
   "version "*) echo "$EXECUTION_SLOT_LIMIT" >> "${dir}/slot-limits"; exit 1 ;;
   *) exit 1 ;;
 esac
@@ -69,13 +44,8 @@ esac
     await rm(dir, { force: true, recursive: true });
   });
 
-  async function run(
-    script: string,
-    args: string[],
-    stub: { pools: unknown; networks: ReturnType<typeof network>[] },
-    env: Record<string, string> = {},
-  ) {
-    const handle = Bun.spawn(["bash", join(scripts, script), ...args], {
+  async function up(env: Record<string, string> = {}) {
+    const handle = Bun.spawn(["bash", join(scripts, "up.sh")], {
       env: {
         ...process.env,
         PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
@@ -84,9 +54,6 @@ esac
         VERIFY_DEMO_ACCOUNTS: "",
         VERIFY_CONSOLE_PORT: "",
         VERIFY_STATE_VARS: "",
-        STUB_POOLS: JSON.stringify(stub.pools),
-        STUB_IDS: stub.networks.map((_, i) => `id${i}`).join("\n"),
-        STUB_NETWORKS: JSON.stringify(stub.networks),
         ...env,
       },
       stderr: "pipe",
@@ -110,189 +77,9 @@ esac
 
   const runs = async () => readdir(join(dir, "runs")).catch(() => []);
 
-  const busy = [
-    network("bridge", ["192.168.100.0/24"]),
-    network("verify-ap-a_default", ["192.168.101.0/24"], {
-      "com.docker.compose.project": "verify-ap-a",
-    }),
-    ...[102, 103, 104].map((octet) =>
-      network(
-        `ap-net-verify-ap-a-exec-${octet}-g1`,
-        [`192.168.${octet}.0/24`],
-        {
-          "werft.installation": "verify-ap-a",
-        },
-      ),
-    ),
-    network("kind", ["fc00:f853:ccd:e793::/64", "192.168.105.0/24"]),
-    network("outside", ["10.9.0.0/24"]),
-    network("host", []),
-  ];
-
-  test("both scripts parse as bash", () => {
-    for (const script of ["up.sh", "address-pool.sh"]) {
-      expect(
-        Bun.spawnSync(["bash", "-n", join(scripts, script)]).exitCode,
-      ).toBe(0);
-    }
-  });
-
-  test("a pool with room passes and says how much is left", async () => {
-    const { exitCode, stderr } = await run("address-pool.sh", ["4"], {
-      pools: orbstackPools(10),
-      networks: busy,
-    });
-
-    expect(exitCode).toBe(0);
-    expect(stderr).toContain("4 free of 10, 4 needed");
-  });
-
-  test("a short pool fails with the counts and the networks by project or installation, reading only", async () => {
-    const { exitCode, stderr } = await run("address-pool.sh", ["5"], {
-      pools: orbstackPools(10),
-      networks: busy,
-    });
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain(
-      "Docker's address pools are short: 4 free of 10, 5 needed",
-    );
-    expect(stderr).toContain("  4\tverify-ap-a\n");
-    expect(stderr).toContain("  1\tbridge\n");
-    expect(stderr).toContain("  1\tkind\n");
-    expect(stderr).not.toContain("outside");
-    expect(await dockerCalls()).toEqual([
-      "info --format {{json .DefaultAddressPools}}",
-      "network ls -q",
-      `network inspect ${busy.map((_, i) => `id${i}`).join(" ")}`,
-    ]);
-  });
-
-  test("a pool wider than its size holds 2^(size - prefix) networks", async () => {
-    const pools = [
-      { Base: "172.17.0.0/16", Size: 16 },
-      { Base: "192.168.0.0/16", Size: 20 },
-    ];
-    const networks = [
-      network("bridge", ["172.17.0.0/16"]),
-      network("a_default", ["192.168.0.0/20"]),
-      // A subnet given by hand, wider than the pool's size: two entries.
-      network("wide", ["192.168.32.0/19"]),
-    ];
-
-    expect(
-      (await run("address-pool.sh", ["13"], { pools, networks })).stderr,
-    ).toContain("13 free of 17, 13 needed");
-    expect(
-      (await run("address-pool.sh", ["14"], { pools, networks })).exitCode,
-    ).toBe(1);
-  });
-
-  test("a pool entry is taken once however many subnets share it, and every entry a wide subnet covers", async () => {
-    const pools = [{ Base: "192.168.0.0/16", Size: 24 }];
-    const halves = [
-      network("a", ["192.168.0.0/25"], {
-        "com.docker.compose.project": "p",
-      }),
-      network("b", ["192.168.0.128/25"], {
-        "com.docker.compose.project": "p",
-      }),
-    ];
-    const short = await run("address-pool.sh", ["256"], {
-      pools,
-      networks: halves,
-    });
-    expect(short.stderr).toContain("255 free of 256, 256 needed");
-    expect(short.stderr).toContain("  1\tp\n");
-
-    const covering = await run("address-pool.sh", ["1"], {
-      pools,
-      networks: [network("all", ["192.168.0.0/15"])],
-    });
-    expect(covering.exitCode).toBe(1);
-    expect(covering.stderr).toContain("0 free of 256, 1 needed");
-  });
-
-  test("a daemon that reports no pool is checked against Docker's built-in ones", async () => {
-    const networks = [
-      network("bridge", ["172.17.0.0/16"]),
-      network("a_default", ["192.168.0.0/20"]),
-    ];
-
-    for (const pools of [null, []]) {
-      const { exitCode, stderr } = await run("address-pool.sh", ["29"], {
-        pools,
-        networks,
-      });
-      expect(exitCode).toBe(0);
-      expect(stderr).toContain("29 free of 31, 29 needed");
-    }
-  });
-
-  test("IPv6 pools alone leave no room", async () => {
-    const { exitCode, stderr } = await run("address-pool.sh", ["1"], {
-      pools: [{ Base: "fd07:b51a:cc66:d000::/56", Size: 64 }],
-      networks: [],
-    });
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("0 free of 0, 1 needed");
-  });
-
-  test("a network gone between the listing and the inspect is read again", async () => {
-    const { exitCode, stderr } = await run(
-      "address-pool.sh",
-      ["4"],
-      { pools: orbstackPools(10), networks: busy },
-      { STUB_INSPECT_FAILS: "1" },
-    );
-
-    expect(exitCode).toBe(0);
-    expect(stderr).toContain("4 free of 10, 4 needed");
-  });
-
-  test("Docker that cannot be read is not a short pool, for up.sh either", async () => {
-    const stub = { pools: orbstackPools(10), networks: busy };
-    const pool = await run("address-pool.sh", ["4"], stub, {
-      STUB_INSPECT_FAILS: "2",
-    });
-    expect(pool.exitCode).toBe(2);
-    expect(pool.stderr).toContain(
-      "cannot read Docker's networks; the pool was not checked",
-    );
-
-    const up = await run("up.sh", [], stub, { STUB_INSPECT_FAILS: "4" });
-    expect(up.exitCode).toBe(1);
-    expect(up.stderr).toContain("check that Docker answers");
-    expect(up.stderr).not.toContain("down a stack you started");
-    expect(await runs()).toEqual([]);
-  });
-
-  test("up.sh stops on a short pool before the run directory or any compose call", async () => {
-    const { exitCode, stderr } = await run(
-      "up.sh",
-      [],
-      { pools: orbstackPools(6), networks: busy },
-      { VERIFY_SLOT_LIMIT: "2" },
-    );
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("0 free of 6, 3 needed");
-    expect(stderr).toContain("nothing was started");
-    expect(await runs()).toEqual([]);
-    expect(
-      (await dockerCalls()).some((call) => call.startsWith("compose")),
-    ).toBe(false);
-  });
-
   test("up.sh refuses a slot limit that is not a positive integer without asking docker", async () => {
     for (const value of ["0", "-1", "two", "08", "10000"]) {
-      const { exitCode, stderr } = await run(
-        "up.sh",
-        [],
-        { pools: orbstackPools(30), networks: [] },
-        { VERIFY_SLOT_LIMIT: value },
-      );
+      const { exitCode, stderr } = await up({ VERIFY_SLOT_LIMIT: value });
 
       expect(exitCode).toBe(1);
       expect(stderr).toContain("VERIFY_SLOT_LIMIT must be a positive integer");
@@ -319,12 +106,7 @@ esac
         }),
       ),
     ]) {
-      const { exitCode, stderr } = await run(
-        "up.sh",
-        [],
-        { pools: orbstackPools(30), networks: [] },
-        env,
-      );
+      const { exitCode, stderr } = await up(env);
 
       expect(exitCode).toBe(1);
       expect(stderr).toContain(Object.keys(env)[0] ?? "");
@@ -338,7 +120,7 @@ esac
   });
 
   test("up.sh limits the memory of the run's fake-messages", async () => {
-    await run("up.sh", [], { pools: orbstackPools(30), networks: [] });
+    await up();
     const [id] = await runs();
     const ports = await Bun.file(
       join(dir, "runs", id ?? "", "ports.yml"),
@@ -355,7 +137,7 @@ esac
     // the run by then stays, because the teardown that follows fails too.
     const written = async (env: Record<string, string>) => {
       await rm(join(dir, "runs"), { force: true, recursive: true });
-      await run("up.sh", [], { pools: orbstackPools(30), networks: [] }, env);
+      await up(env);
       const [id] = await runs();
       expect(id).toBeDefined();
       return join(dir, "runs", id ?? "");
@@ -416,35 +198,17 @@ esac
     ]) {
       // The stand-in refuses `docker version`: local.sh stops at its first
       // docker call, which records the limit it was given.
-      const { exitCode } = await run(
-        "up.sh",
-        [],
-        { pools: orbstackPools(30), networks: [] },
-        {
-          VERIFY_SLOT_LIMIT: String(slots),
-          VERIFY_DEMO_ACCOUNTS: String(demo),
-          EXECUTION_SLOT_LIMIT: "10",
-        },
-      );
+      const { exitCode } = await up({
+        VERIFY_SLOT_LIMIT: String(slots),
+        VERIFY_DEMO_ACCOUNTS: String(demo),
+        EXECUTION_SLOT_LIMIT: "10",
+      });
       expect(exitCode).not.toBe(0);
     }
 
     expect(await Bun.file(join(dir, "slot-limits")).text()).toBe(
       "3\n7\n5\n5\n",
     );
-  });
-
-  test("up.sh checks the pool for the slots the demo data gets", async () => {
-    const { exitCode, stderr } = await run(
-      "up.sh",
-      [],
-      { pools: orbstackPools(7), networks: [] },
-      { VERIFY_DEMO_ACCOUNTS: "1" },
-    );
-
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("7 free of 7, 8 needed");
-    expect(await runs()).toEqual([]);
   });
 });
 describe("verify-werft run-urls.mjs and lib.sh's ap_urls", () => {
@@ -655,28 +419,26 @@ esac
   });
 });
 
-describe("verify scripts refuse the 4620 demo stack and werft-fresh", () => {
-  const demoId = "20261031-094644-90075";
+describe("verify scripts refuse what this machine's keep list names", () => {
+  const demoId = "20260101-000000-90";
   const demo = `verify-ap-${demoId}`;
   const otherId = "20261201-000000-1";
-  const staleProject = "verify-ap-20200101-000000-1";
-  const refusal = "is the 4620 demo stack or werft-fresh";
+  const refusal = "is on this machine's keep list";
   let dir: string;
+  let keepList: string;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "verify-protected-"));
     await mkdir(join(dir, "bin"));
-    // Lists the demo and one stale run, each with a volume old enough for the
-    // janitor; every other call answers with nothing.
+    // exec() makes this directory the scripts' home.
+    await mkdir(join(dir, ".config", "werft-verify"), { recursive: true });
+    keepList = join(dir, ".config", "werft-verify", "keep");
+    // The last line has no newline: it counts all the same.
+    await writeFile(keepList, `# kept stacks\n\n  ${demoId}  \nkept-machine`);
     await writeFile(
       join(dir, "bin", "docker"),
       `#!/bin/sh
 echo "$*" >> "${dir}/docker-calls"
-case "$*" in
-  "ps -a --format "* | "volume ls --format "*) printf '%s %s\\n' ${demo} ${demo} ${staleProject} ${staleProject} ;;
-  "volume ls -q --filter label=com.docker.compose.project="*) all="$*"; echo "\${all##*=}_postgres-data" ;;
-  "volume inspect --format "*) echo 2020-01-01T00:00:00+09:00 ;;
-esac
 `,
       { mode: 0o755 },
     );
@@ -743,15 +505,15 @@ esac
       demo,
       demoId,
       join(dir, "no-state", demoId),
-      "werft-fresh",
+      "kept-machine",
       await runNaming(demoId, demo, demo),
       await runNaming("20261201-000000-2", demo, own),
       await runNaming("20261201-000000-3", own, demo),
-      await runNaming("20261201-000000-4", "werft-fresh", "werft-fresh"),
+      await runNaming("20261201-000000-4", "kept-machine", "kept-machine"),
       // Quoting the file's text does not hide what a shell reads from it.
       await runNaming(
         "20261201-000000-5",
-        "verify-ap-20261031-094644-'90075'",
+        "verify-ap-20260101-000000-'90'",
         own,
       ),
     ];
@@ -809,7 +571,7 @@ esac
     for (const [project, installation] of [
       [demo, demo],
       [`verify-ap-${otherId}`, demo],
-      ["werft-fresh", "werft-fresh"],
+      ["kept-machine", "kept-machine"],
     ] as const) {
       const run = await runNaming(otherId, project, installation);
       const { exitCode, stderr, calls } = await exec([
@@ -831,7 +593,7 @@ esac
   });
 
   test("up.sh takes neither name as an argument", async () => {
-    for (const arg of [demo, demoId, "werft-fresh"]) {
+    for (const arg of [demo, demoId, "kept-machine"]) {
       const { exitCode, stderr, calls } = await exec([
         "bash",
         join(scripts, "up.sh"),
@@ -859,25 +621,8 @@ esac
       expect(stderr).toContain(`VERIFY_STATE_VARS cannot set ${name}`);
       expect(calls).toEqual([]);
       expect(await Bun.file(join(dir, "runs")).exists()).toBe(false);
-      expect(await readdir(dir)).toEqual(["bin"]);
+      expect((await readdir(dir)).sort()).toEqual([".config", "bin"]);
     }
-  });
-
-  test("janitor.sh --apply deletes a stale run and leaves a stopped demo", async () => {
-    const { exitCode, stdout, calls } = await exec([
-      "bash",
-      join(scripts, "janitor.sh"),
-      "--apply",
-    ]);
-
-    expect(exitCode).toBe(0);
-    expect(stdout).toContain(
-      `skip  ${demo}  (the 4620 demo stack, never a target)`,
-    );
-    expect(calls.filter((call) => call.startsWith("volume rm"))).toEqual([
-      `volume rm ${staleProject}_postgres-data`,
-    ]);
-    expect(calls.filter((call) => call.includes(demoId))).toEqual([]);
   });
 
   test("teardown_guard refuses the demo even when run id, project and installation agree", async () => {
@@ -895,10 +640,122 @@ esac
     expect((await guard(demoId)).exitCode).toBe(1);
   });
 
+  // Whether the shell scripts and the .mjs helpers each let a run through.
+  const passes = async (id: string) => {
+    const shells = ["bash", ...(Bun.which("zsh") ? ["zsh"] : [])];
+    const commands = [
+      ...shells.map((shell) => [
+        shell,
+        "-c",
+        '. "$1/protected.sh" && ! verify_protected "$2"',
+        shell,
+        scripts,
+        id,
+      ]),
+      [
+        "node",
+        "--input-type=module",
+        "-e",
+        "const [dir, id] = process.argv.slice(1); (await import(dir + '/run-state.mjs')).refuseProtected({ COMPOSE_PROJECT_NAME: id })",
+        scripts,
+        id,
+      ],
+    ];
+    const answers = await Promise.all(
+      commands.map(async (command) => (await exec(command)).exitCode === 0),
+    );
+    // They read one list and must agree.
+    expect(new Set(answers).size).toBe(1);
+    return answers[0];
+  };
+  const folder = () => dirname(keepList);
+
+  test.each([
+    ["no list", () => rm(keepList)],
+    ["no folder", () => rm(folder(), { recursive: true })],
+  ])("with %s nothing is protected", async (_, remove) => {
+    expect(await passes(otherId)).toBe(true);
+    expect(await passes(demoId)).toBe(false);
+    await remove();
+    expect(await passes(demoId)).toBe(true);
+  });
+
+  test.each([
+    [
+      "a folder in the list's place",
+      async () => {
+        await rm(keepList);
+        await mkdir(keepList);
+      },
+    ],
+    [
+      "a list linked to nothing",
+      async () => {
+        await rm(keepList);
+        await symlink(join(dir, "gone"), keepList);
+      },
+    ],
+    [
+      "a folder linked to nothing",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await symlink(join(dir, "gone"), folder());
+      },
+    ],
+    [
+      "a file in the folder's place",
+      async () => {
+        await rm(folder(), { recursive: true });
+        await writeFile(folder(), "");
+      },
+    ],
+  ])("%s protects every run", async (_, breakIt) => {
+    await breakIt();
+    expect(await passes(otherId)).toBe(false);
+  });
+
+  // Root enters and reads anything.
+  test.skipIf(process.getuid?.() === 0)(
+    "a folder that cannot be entered, or a list that cannot be read, protects every run",
+    async () => {
+      for (const path of [keepList, folder(), dirname(folder())]) {
+        await chmod(path, 0o000);
+        try {
+          expect(await passes(otherId)).toBe(false);
+        } finally {
+          await chmod(path, 0o700);
+        }
+      }
+    },
+  );
+
+  test("a list with CRLF line ends names the same stacks", async () => {
+    await writeFile(
+      keepList,
+      `# kept stacks\r\n\r\n${demoId} \r\nkept-machine`,
+    );
+    expect(await passes(demo)).toBe(false);
+    expect(await passes("kept-machine")).toBe(false);
+    expect(await passes(otherId)).toBe(true);
+  });
+
+  test.each(["down.sh", "rm-volumes.sh"])(
+    "%s says when this machine has no keep list",
+    async (script) => {
+      const note = "this machine has no keep list";
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      const command = ["bash", join(scripts, script), run];
+      expect((await exec(command)).stderr).not.toContain(note);
+      await rm(keepList);
+      expect((await exec(command)).stderr).toContain(note);
+    },
+  );
+
   test("run-urls.mjs judges the state a shell reads, whatever its quoting", async () => {
     const run = await runNaming(
       otherId,
-      "verify-ap-20261031-094644-'90075'",
+      "verify-ap-20260101-000000-'90'",
       `verify-ap-${otherId}`,
     );
     const { exitCode, stderr, calls } = await exec([
@@ -926,7 +783,7 @@ esac
         ...args,
       ]);
 
-    for (const name of [demo, "werft-fresh"]) {
+    for (const name of [demo, "kept-machine"]) {
       const { exitCode, stderr, calls } = await compose(
         "-p",
         name,
@@ -970,7 +827,7 @@ esac
       for (const exported of [
         `COMPOSE_PROJECT_NAME=${demo}`,
         `EXECUTION_INSTALLATION_ID=${demo}`,
-        "DOCKER_CONTEXT=werft-fresh",
+        "DOCKER_CONTEXT=kept-machine",
       ]) {
         const { exitCode, stderr, calls } = await exec([
           "bash",
@@ -996,7 +853,7 @@ esac
       const run = await runNaming(otherId, own, own);
       await appendFile(
         join(run, "state.env"),
-        `export ${variable}=werft-fresh\n`,
+        `export ${variable}=kept-machine\n`,
       );
       for (const command of [
         ["bash", join(scripts, "down.sh"), run],
@@ -1019,15 +876,13 @@ esac
       const run = await runNaming(otherId, own, own);
       for (const command of [
         ["bash", join(scripts, "up.sh")],
-        ["bash", join(scripts, "address-pool.sh"), "4"],
-        ["bash", join(scripts, "janitor.sh"), "--apply"],
         ["bash", join(scripts, "down.sh"), run],
         ["bash", join(scripts, "rm-volumes.sh"), run],
         ["node", join(scripts, "web-user.mjs"), run, "bootstrap", "owner"],
         ["node", join(scripts, "run-urls.mjs"), run],
       ]) {
         const { exitCode, stderr, calls } = await exec(command, {
-          [variable]: "werft-fresh",
+          [variable]: "kept-machine",
         });
         expect(exitCode).not.toBe(0);
         expect(stderr).toContain(refusal);
@@ -1066,7 +921,7 @@ esac
   });
 
   test("browser.mjs stop refuses a protected run whose state file is gone", async () => {
-    for (const name of [demoId, "werft-fresh"]) {
+    for (const name of [demoId, "kept-machine"]) {
       const run = join(dir, "runs", name);
       await mkdir(join(run, "browser", "profile"), { recursive: true });
       const { exitCode, stderr } = await exec([

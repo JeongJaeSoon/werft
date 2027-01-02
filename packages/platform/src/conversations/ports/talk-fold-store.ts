@@ -42,6 +42,11 @@ export type TalkMessage = {
     elsewhere: boolean;
     held: AnswerHeld;
   } | null;
+  /**
+   * It was answered, by an answer whose sources are too many to be told, or of a
+   * turn that had heard of work one not known to be a member called for.
+   */
+  answerUntold?: boolean;
 };
 
 /** A thread of a talk's conversation, as the agent is told of it. */
@@ -53,13 +58,22 @@ export type TalkThread = {
   status: string;
   /** The start of what its work last came to. */
   result: string | null;
+  /** What a result came from that is there, and may not be told. */
+  untold?: SourceKey[];
   at: Date;
   /** What both came from. */
   sources: SourceKey[];
   /** What the title alone tells of, once the result is left out. */
   titleSources: SourceKey[];
+  /** A person gave it its name: else its name was made of what it says. */
+  namedByPerson?: boolean;
   /** What its work says stays its person's. */
   staysPrivate: boolean;
+  /**
+   * One not known to be a member called for work in it, or for work that it
+   * heard of elsewhere. Absent where nobody did.
+   */
+  unknownCaller?: "called" | "heard";
 };
 
 /** A stretch of a talk in the agent's own words. */

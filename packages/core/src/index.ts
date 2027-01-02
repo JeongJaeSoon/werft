@@ -92,7 +92,6 @@ export {
   usableAgentsQuery,
   usageAgentCostsQuery,
   viewerQuery,
-  waitingSessionsByQuery,
   waitingSessionsQuery,
   withQueryScope,
   workspacePermissionsQuery,

@@ -626,11 +626,17 @@ export const conversationRuntimeTurnSchema = z
      */
     reply_calls_asker: z.literal(true).optional(),
     /**
-     * A task of this turn sets reminders and drafts routines for its person:
-     * the assistant's. Only in a turn handed to a runtime that said it takes
+     * A task of this turn sets reminders for its person, and drafts routines
+     * where no tool of the turn is for them: in a one-to-one talk. Only in a turn handed to a runtime that said it takes
      * the field (`takes`).
      */
     tasks_keep_times: z.literal(true).optional(),
+    /**
+     * A person called the agent and sees how the turn ends: one that stays
+     * quiet says why, or is asked once more. Only in a turn handed to a
+     * runtime that said it takes the field (`takes`).
+     */
+    answer_expected: z.literal(true).optional(),
     /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
@@ -690,6 +696,7 @@ export const CONVERSATION_TURN_TAKES = [
   "draft_unclear_tasks",
   "reply_calls_asker",
   "tasks_keep_times",
+  "answer_expected",
   "instructions_notice",
   "instructions_bytes",
   "beats_at_once",
@@ -724,6 +731,11 @@ export const conversationTurnResultSchema = z.discriminatedUnion("outcome", [
       text: z.string().max(CONVERSATION_TURN_TEXT_MAX),
       /** The decision the server accepted in the turn; absent, it made none. */
       decision: conversationDecisionSchema.optional(),
+      /**
+       * Asked once more, it still left the person without an answer: it is not
+       * tried again. Only of a turn with `answer_expected`.
+       */
+      unanswered: z.literal(true).optional(),
     })
     .strict(),
   z
@@ -761,12 +773,6 @@ export const conversationNextTurnRequestSchema = z
      * this field sends none, and is given none past the first four.
      */
     known_decision_tools: z.array(z.string().min(1).max(64)).max(32).optional(),
-    /**
-     * Sent by a runtime process until its first answer: the runtime before
-     * it is gone, and the turns another runtime holds end before this lease.
-     * A runtime older than this field sends none, and waits those out.
-     */
-    first_poll: z.boolean().optional(),
     /**
      * The turn fields past the first release's that the runtime reads
      * (`CONVERSATION_TURN_TAKES`), by name; a runtime older than this field

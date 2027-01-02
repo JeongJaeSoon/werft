@@ -9,6 +9,11 @@ export interface WorkerSessionFiles {
   /** Those of the session's messages up to `turn`; its own are marked. */
   upToTurn(sessionId: SessionId, turn: number): Promise<TurnFile[]>;
   /**
+   * The sha256 of each file the session, or one its workspace came from, was
+   * handed from an earlier thread that was deleted since.
+   */
+  erased(sessionId: SessionId): Promise<string[]>;
+  /**
    * Keeps the digest of each stored file that has none kept yet, once a
    * message it is attached to asks for a turn: a worker that has the file may
    * copy it without asking for it again. Fails while one cannot be read; after

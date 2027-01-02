@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 
 import {
@@ -120,16 +119,6 @@ describe("workerConfigFromEnv", () => {
     });
   });
 
-  test.each(["5", "0"])(
-    "a turn tool call count of %j from an earlier scheduler changes nothing and stops nothing",
-    (value) => {
-      const earlier = { ...launched, WORKER_MAX_TURN_TOOL_CALLS: value };
-      expect(workerConfigFromEnv(earlier)).toEqual(
-        workerConfigFromEnv(launched),
-      );
-    },
-  );
-
   test("the 120 s stop grace leaves a drain longer than a p90 turn", () => {
     const { drainTimeoutMs } = workerConfigFromEnv({
       ...launched,
@@ -216,14 +205,5 @@ describe("workerConfigFromEnv", () => {
     expect(WORKER_TIMEOUTS.nextInputWaitMs).toBeLessThan(
       WORKER_TIMEOUTS.requestTimeoutMs,
     );
-  });
-
-  test("the removed timer settings are ignored, however they are set", () => {
-    const set = Object.fromEntries(
-      REMOVED_TIMER_SETTINGS.map((name) => [name, "0"]),
-    );
-    expect(
-      workerConfigFromEnv({ ...launched, ...set } as WorkerEnvironment),
-    ).toEqual(workerConfigFromEnv(launched));
   });
 });

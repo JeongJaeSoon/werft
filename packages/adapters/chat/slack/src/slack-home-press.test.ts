@@ -264,6 +264,7 @@ function harness(
           user: { id: PERSON },
           trigger_id: "trigger-2",
           view: {
+            id: "V1",
             callback_id: "home.unlink",
             private_metadata: metadata,
             state: { values: {} },

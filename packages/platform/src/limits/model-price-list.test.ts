@@ -67,6 +67,15 @@ describe("listModelPrices", () => {
     expect(offRates([own as ModelPrice], book)).toEqual([]);
   });
 
+  test("an operator's rates under a name that reaches another model price nothing, and are not listed", () => {
+    const own = { input: 3, output: 6, setAt: "" };
+    expect(
+      listModelPrices([
+        { connection: "relay", rates: { "werft-test-model[1m]": own } },
+      ]),
+    ).toEqual(rows);
+  });
+
   test("a Claude card lists its cache writes, speed and region multiples", () => {
     expect(row("claude-opus-5-5")).toEqual({
       model: "claude-opus-5-5",

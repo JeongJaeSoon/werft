@@ -7,6 +7,14 @@ import {
   workspaceSettingsSchema,
 } from "@werft-ai/contracts";
 import {
+  type NumberValue,
+  type SettingId,
+  type SettingValue,
+  type SettingValueKind,
+  UNITS,
+  VALUES,
+} from "@werft-ai/contracts/setting-value";
+import {
   githubPackagesSettings,
   githubWebhookSettings,
   githubWorkspaceSettings,
@@ -134,13 +142,64 @@ const moveNameOf = ({ move }: (typeof SETTINGS)[number]) =>
         .map((why) => `\`${why}\``)
         .join(", ")}`;
 
+const KIND_NAME: Record<SettingValueKind | "list", string> = {
+  number: "숫자",
+  switch: "켜고 끄기",
+  choice: "하나 고르기",
+  zone: "시간대",
+  text: "짧은 글",
+  address: "주소",
+  lines: "여러 줄",
+  secret: "비밀 값",
+  state: "지금 상태",
+  group: "묶음",
+  screen: "자기 화면",
+  list: "목록",
+};
+
+/** A number in the largest unit it is whole in: 604800 seconds is "7 day". */
+const inUnit = (of: NumberValue["of"], value: number) => {
+  if (value === Number.MAX_SAFE_INTEGER) return "한도 없음";
+  const [unit, size] = Object.entries(UNITS[of])
+    .reverse()
+    .find(([, one]) => value === 0 || value % one === 0) ?? ["", 1];
+  return `${value / size} ${unit}`;
+};
+
+const rangeOf = (rule: SettingValue): string => {
+  if (rule.kind === "choice")
+    return rule.values.map((value) => `\`${value}\``).join(", ");
+  if (rule.kind === "text") return `${rule.max}자까지`;
+  if (rule.kind === "lines") return `${rule.max}줄까지`;
+  if (rule.kind === "group")
+    return Object.entries(rule.fields ?? {})
+      .map(([field, value]) => `\`${field}\`: ${rangeOf(value)}`)
+      .join("<br>");
+  if (rule.kind !== "number") return KIND_NAME[rule.kind];
+  const from = `${inUnit(rule.of, rule.min)}${rule.aboveMin ? " 초과" : ""}`;
+  return [
+    rule.max === Number.POSITIVE_INFINITY
+      ? `${from}부터`
+      : `${from} ~ ${inUnit(rule.of, rule.max)}`,
+    ...(rule.zero ? ["0"] : []),
+    ...(rule.empty ? ["비움"] : []),
+  ].join(", ");
+};
+
+const valueCells = (id: string) => {
+  const rule: SettingValue | undefined = VALUES[id as SettingId];
+  if (rule === undefined) return `${KIND_NAME.list} | `;
+  const range = rangeOf(rule);
+  return `${KIND_NAME[rule.kind]} | ${range === KIND_NAME[rule.kind] ? "" : range}`;
+};
+
 const settingsTable = () =>
   [
-    "| id | 저장 | 바꾸는 권한 | 효력 | 감사 기록 | 파일로 옮김 |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| id | 종류 | 범위와 단위 | 저장 | 바꾸는 권한 | 효력 | 감사 기록 | 파일로 옮김 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...SETTINGS.map(
       (it) =>
-        `| \`${it.id}\` | \`${storeNameOf(it)}\` | \`${it.change}\` | \`${it.applies}\` | ${it.receipt === null ? "없음" : `\`${it.receipt}\``} | ${moveNameOf(it)} |`,
+        `| \`${it.id}\` | ${valueCells(it.id)} | \`${storeNameOf(it)}\` | \`${it.change}\` | \`${it.applies}\` | ${it.receipt === null ? "없음" : `\`${it.receipt}\``} | ${moveNameOf(it)} |`,
     ),
   ].join("\n");
 

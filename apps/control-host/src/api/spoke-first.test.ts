@@ -21,6 +21,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
@@ -241,7 +242,7 @@ describe("how often an agent spoke first, over the real policy", () => {
 
   beforeAll(async () => {
     pool = await migratedPGlite();
-    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    db = drizzle(pool, { schema: tables }) as unknown as schema.Database;
     const membership = async (question: { userId: string }) =>
       inChannel.has(question.userId)
         ? ("member" as const)

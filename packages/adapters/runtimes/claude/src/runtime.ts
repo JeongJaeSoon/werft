@@ -17,20 +17,17 @@ import {
   allowCoversFolder,
   CONVERSATION_TOOL_SERVER,
   dependsOnFolder,
-  THREAD_POST_REQUEST_TOOL,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
 import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import type {
   EndedCommand,
+  RepositoryGuide,
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
-import {
-  type PLATFORM_AUTO_MODE,
-  privateRepositoriesHook,
-} from "./auto-mode.ts";
-import { backgroundNote } from "./background-note.ts";
+import { liveAutoMode, type PLATFORM_AUTO_MODE } from "./auto-mode.ts";
+import { backgroundNote, TOLD_TOO_EARLY } from "./background-note.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -70,7 +67,12 @@ import {
   relayedToolDescriptions,
   unlistedServers,
 } from "./remote-mcp.ts";
-import { resumeNotice, systemPromptAppend } from "./repository-instructions.ts";
+import { firstInputHooks, guideHooks } from "./repository-guides.ts";
+import {
+  resumeNotice,
+  resumeTexts,
+  systemPromptAppend,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { GO_ON_AFTER_A_RULE, ruleRefusalNote } from "./rule-refusals.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
@@ -162,10 +164,14 @@ export function devModsDenyRules(
  * followed.
  */
 export function writeEngineSettings(
-  config: Pick<ClaudeRuntimeConfig, "claudeConfigDir" | "home">,
+  config: Pick<
+    ClaudeRuntimeConfig,
+    "claudeConfigDir" | "commandsFile" | "home"
+  >,
   settings: Record<string, unknown>,
 ): string {
   const path = engineSettingsPath(config);
+  const { commandsFile } = config;
   const shell = shellEnvironmentPaths(config);
   const permissions = (settings.permissions ?? {}) as { deny?: string[] };
   const file = {
@@ -175,9 +181,12 @@ export function writeEngineSettings(
       ...permissions,
       deny: [
         ...(permissions.deny ?? []),
-        ...[path, shell.loader, shell.values].flatMap((file) =>
-          settingsFileDenyRules(file, config.home),
-        ),
+        ...[
+          path,
+          shell.loader,
+          shell.values,
+          ...(commandsFile === undefined ? [] : [commandsFile]),
+        ].flatMap((file) => settingsFileDenyRules(file, config.home)),
         ...devModsDenyRules(config),
       ],
     },
@@ -265,6 +274,9 @@ const CLASSIFIER_ALLOW_REASON =
 // for its registration.
 const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
 
+// The engine's own is a minute, which a host's precheck may take by itself.
+const PRE_TOOL_HOOK_TIMEOUT_SEC = 3 * 60;
+
 // How long a refusal set aside for a park is held for the interrupt that
 // cuts its turn; past it the refusal goes to the model as the engine gave it.
 const PARK_CUT_HOLD_MS = 10_000;
@@ -312,6 +324,7 @@ export class ClaudeSdkRuntime {
         ? config
         : { ...config, sessionStore: mirror.watch(config.sessionStore) },
     );
+    const guides = hooks.repositoryGuides?.();
     const input = new InputStream(resumeNotice(config));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
@@ -322,6 +335,7 @@ export class ClaudeSdkRuntime {
       abortController,
       this.processObserver,
       this.toolDecisions,
+      guides,
     );
     if (hooks.onMcpAsk !== undefined) {
       askThrough(launched.mcpServers, {
@@ -358,25 +372,54 @@ export class ClaudeSdkRuntime {
         hooks: [attachedValuesHook(hooks.repositoryEnvironments, shell.attach)],
       });
     }
+    if (hooks.repositoryGuides !== undefined && guides !== undefined) {
+      const later = guideHooks(hooks.repositoryGuides, guides, ATTACH_TOOL);
+      options.hooks?.PostToolUse?.push(later.PostToolUse);
+      options.hooks = {
+        ...options.hooks,
+        SessionStart: [later.SessionStart],
+        SubagentStart: [later.SubagentStart],
+      };
+    }
+    const resumed = firstInputHooks(resumeTexts(config, guides));
+    options.hooks = {
+      ...options.hooks,
+      UserPromptSubmit: [
+        ...(options.hooks?.UserPromptSubmit ?? []),
+        ...(resumed.hooks.length > 0 ? [resumed] : []),
+        input.notices.matcher,
+      ],
+    };
     const { autoMode } = options.settings as {
       autoMode?: typeof PLATFORM_AUTO_MODE;
     };
-    if (hooks.privateRepositories !== undefined && autoMode !== undefined) {
-      const tell = privateRepositoriesHook(
+    const { allowRules, privateRepositories } = hooks;
+    if ((allowRules ?? privateRepositories) && autoMode !== undefined) {
+      const { ask, deny } = workspaceRules(launched.cwd, { auto: true });
+      const live = liveAutoMode(
         autoMode,
-        RULES_SIZE - rulesSize(workspaceRules(launched.cwd, { auto: true })),
-        hooks.privateRepositories,
+        RULES_SIZE -
+          rulesSize(
+            { ask, deny: [...deny, ...(launched.disallowedTools ?? [])] },
+            autoMode,
+            launched,
+          ),
+        { allowRules, privateRepositories },
         (told) => sdkQuery.applyFlagSettings({ autoMode: told }),
+        {
+          allowRules: hooks.allowRulesLeftOut,
+          privateRepositories: hooks.privateRepositoriesLeftOut,
+        },
       );
       options.hooks = {
         ...options.hooks,
         UserPromptSubmit: [
           ...(options.hooks?.UserPromptSubmit ?? []),
-          { hooks: [tell] },
+          { hooks: [live.asInputStarts] },
         ],
         PostToolUse: [
           ...(options.hooks?.PostToolUse ?? []),
-          { matcher: ATTACH_TOOL, hooks: [tell] },
+          { matcher: ATTACH_TOOL, hooks: [live.afterAttach] },
         ],
       };
     }
@@ -510,6 +553,7 @@ export function buildSdkOptions(
   abortController = new AbortController(),
   processObserver?: RuntimeProcessObserver,
   toolDecisions?: ToolDecisionObserver,
+  guides?: readonly RepositoryGuide[],
 ): Options {
   const decisions = new ToolDecisions(toolDecisions);
   const trustedTools = new Set(config.trustedTools ?? []);
@@ -549,6 +593,10 @@ export function buildSdkOptions(
   const unattended = bypass || config.permissionMode === "auto";
   const settings = {
     attribution: ENGINE_ATTRIBUTION_OFF,
+    // A repository's settings could name models for the engine to go to.
+    fallbackModel: [],
+    // A skill is text: a command in its body never runs because it was called.
+    disableSkillShellExecution: true,
     ...(config.responseLanguage === undefined
       ? {}
       : { language: ENGINE_LANGUAGE_NAMES[config.responseLanguage] }),
@@ -567,8 +615,6 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
-      // Only a session attached to a thread has the tool that posts there.
-      attached: config.tools.includes(THREAD_POST_REQUEST_TOOL),
       allowedTools: ruleAllowed,
       ...(werftResources.length === 0
         ? {}
@@ -580,8 +626,11 @@ export function buildSdkOptions(
     config.permissionMode === "auto" && "permissions" in settings
       ? settings.permissions
       : undefined;
+  const autoMode = "autoMode" in settings ? settings.autoMode : undefined;
   const rulesNotLoaded =
-    judgedRules !== undefined && rulesSize(judgedRules) > RULES_SIZE;
+    judgedRules !== undefined &&
+    autoMode !== undefined &&
+    rulesSize(judgedRules, autoMode, config) > RULES_SIZE;
   // Rules of any length fit the settings, but not one argument on Linux.
   const asArgument = (rule: string) => !rulesNotLoaded && isShellRule(rule);
   const disallowed = [
@@ -637,6 +686,12 @@ export function buildSdkOptions(
     const under = [
       note === undefined ? undefined : approverNote(note),
       preflight,
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === PROGRESS_TOOL &&
+      recordOf(input.tool_input).tell_now === true &&
+      ledger.pendingUuids().length > 0
+        ? TOLD_TOO_EARLY
+        : undefined,
       input.tool_name === "Bash"
         ? await hooks.commandEnded?.(endedCommand(input)).catch(() => undefined)
         : input.hook_event_name === "PostToolUse"
@@ -943,6 +998,7 @@ export function buildSdkOptions(
     hooks: {
       PreToolUse: [
         {
+          timeout: PRE_TOOL_HOOK_TIMEOUT_SEC,
           hooks: [
             async (input) => {
               if (!("tool_use_id" in input)) return {};
@@ -1162,7 +1218,7 @@ export function buildSdkOptions(
     systemPrompt: {
       type: "preset",
       preset: "claude_code",
-      append: systemPromptAppend(config),
+      append: systemPromptAppend(config, guides),
       snapshot: true,
     },
     // The built-in set only; an MCP server's tools come with the server and

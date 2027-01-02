@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiName } from "../domain/api-name.ts";
+import { lateWorkSchema } from "../domain/late-work.ts";
 import {
   ENDING_ASKED_AS_VALUES,
   ENDING_CAUSE_VALUES,
@@ -68,7 +69,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -289,6 +290,9 @@ export const endingNoticeItemSchema = z.object({
   ended_at: timestampSchema,
   // For an owner who cannot see the session; else empty.
   work_kinds: z.array(z.enum(UNCONFIRMED_WORK_KIND_VALUES)),
+  // What was confirmed since; absent before any was, and for an owner who
+  // cannot see the session.
+  late_work: lateWorkSchema.optional(),
   // Of `saves_failing` in a session the caller sees: whether a push to GitHub
   // can keep the work. Absent from an older server.
   pushable: z.boolean().optional(),

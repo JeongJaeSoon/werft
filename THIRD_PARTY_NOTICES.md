@@ -62,6 +62,18 @@
 - **라이선스.** Go는 BSD-3-Clause다. 저작권 표시와 전문은 이미지 안 `/usr/local/go/LICENSE`에, 특허 허락은 `/usr/local/go/PATENTS`에 있다. Go 프로젝트가 https://go.dev/dl/ 에 배포한 것(sha256 고정)이고, `api`·`doc`·`test` 폴더만 뺐다.
 - **대응 소스.** 표준 라이브러리와 도구의 소스가 이미지 안 `/usr/local/go/src`에 함께 있다. 전체 소스는 https://github.com/golang/go/tree/go1.27.5 이다.
 
+### mise 2026.12.21 (worker, `/usr/local/lib/werft/mise`)
+
+- **라이선스.** mise는 MIT다. 저작권 표시와 전문은 이미지 안 `/usr/local/share/doc/mise/LICENSE`에 있다. mise 프로젝트가 https://github.com/jdx/mise/releases/tag/v2026.12.21 에 배포한 실행 파일(sha256 고정)이며 고치지 않았다.
+- **정적으로 링크된 Rust 코드.** https://github.com/jdx/mise/blob/v2026.12.21/Cargo.lock 에 적힌 crate를 링크한다. 각 crate의 라이선스는 그 crate의 소스에 있다.
+- **대응 소스.** https://github.com/jdx/mise/tree/v2026.12.21
+
+### ripgrep 16.0.0 (worker, `/usr/local/bin/rg`)
+
+- **라이선스.** ripgrep은 MIT 또는 Unlicense다. 저작권 표시와 전문은 이미지 안 `/usr/local/share/doc/ripgrep/`에 있다. ripgrep 프로젝트가 https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0 에 배포한 실행 파일(sha256 고정)이며 고치지 않았다.
+- **정적으로 링크된 코드.** musl(MIT)과 https://github.com/BurntSushi/ripgrep/blob/16.0.0/Cargo.lock 에 적힌 crate를 링크한다. 각 crate의 라이선스는 그 crate의 소스에 있다.
+- **대응 소스.** https://github.com/BurntSushi/ripgrep/tree/16.0.0
+
 ### Sarasa UI J 1.0.44 (worker, `/usr/share/fonts/truetype/sarasa`)
 
 - **라이선스.** SIL Open Font License 1.1이다. Copyright (c) 2015-2025, Renzhi Li (aka. Belleve Invis). Portions Copyright (c) 2016 The Inter Project Authors. Portions Copyright (c) 2014-2021 Adobe Systems Incorporated, with Reserved Font Name 'Source'. Portions Copyright (c) 2012 Google Inc. 저작권 표시와 전문은 이미지 안 `/usr/local/share/doc/sarasa/LICENSE`(https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE)에 있다. 이 라이선스는 다른 소프트웨어와 함께 나눠 주는 것을 허락하고, 이 글꼴로 만든 문서에는 조건을 걸지 않으므로 PDF에 글꼴을 넣어도 된다. 글꼴만 따로 파는 것은 허락하지 않는다.
@@ -74,17 +86,17 @@
 
 ### Claude Code 실행 파일 (worker)
 
-- **권리와 조건.** `@anthropic-ai/claude-agent-sdk@0.3.334`과 그 플랫폼 빌드가 싣는 `claude` 실행 파일은 오픈소스가 아니다. © Anthropic PBC. All rights reserved. 이용 조건은 Anthropic Commercial Terms of Service(https://www.anthropic.com/legal/commercial-terms)와 Claude Code 법률 고지(https://code.claude.com/docs/en/legal-and-compliance)를 따른다.
+- **권리와 조건.** `@anthropic-ai/claude-agent-sdk@0.3.358`과 그 플랫폼 빌드가 싣는 `claude` 실행 파일은 오픈소스가 아니다. © Anthropic PBC. All rights reserved. 이용 조건은 Anthropic Commercial Terms of Service(https://www.anthropic.com/legal/commercial-terms)와 Claude Code 법률 고지(https://code.claude.com/docs/en/legal-and-compliance)를 따른다.
 - **싣는 방식.** Anthropic이 npm에 게시한 실행 파일을 수정하지 않고 그대로 싣는다. musl 빌드만 이미지에서 뺀다.
-- **내장 런타임.** 이 실행 파일은 Bun 1.4.6 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 `Bun v<버전>` 표시로 이 버전을 확인한다.
+- **내장 런타임.** 이 실행 파일은 Bun 1.5.0 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 `Bun v<버전>` 표시로 이 버전을 확인한다.
 
 ## 배포 조건이 붙은 구성요소
 
 허용 목록(MIT·Apache-2.0·BSD 계열·ISC 등) 밖의 라이선스다. 각각 스크립트의 `REVIEWED`에 검토 사유가 있다.
 
-- `@anthropic-ai/claude-agent-sdk@0.3.334` (SEE LICENSE IN README.md): Anthropic 독점 소프트웨어다(패키지 LICENSE.md: © Anthropic PBC. All rights reserved). Anthropic Commercial Terms와 Claude Code를 제품에 싣는 조건을 따른다(위 "Claude Code 실행 파일" 절). worker 이미지에만 들어간다.
-- `@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.334` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
-- `@anthropic-ai/claude-agent-sdk-linux-x64@0.3.334` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
+- `@anthropic-ai/claude-agent-sdk@0.3.358` (SEE LICENSE IN README.md): Anthropic 독점 소프트웨어다(패키지 LICENSE.md: © Anthropic PBC. All rights reserved). Anthropic Commercial Terms와 Claude Code를 제품에 싣는 조건을 따른다(위 "Claude Code 실행 파일" 절). worker 이미지에만 들어간다.
+- `@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.358` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
+- `@anthropic-ai/claude-agent-sdk-linux-x64@0.3.358` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
 
 Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "NOTICE 전문"에 옮긴다.
 
@@ -93,9 +105,9 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | 패키지 | 버전 | 라이선스 | 이미지 |
 |---|---|---|---|
 | @94soon/secret-filter | 0.4.0 | MIT | control-host, worker, egress-proxy |
-| @anthropic-ai/claude-agent-sdk | 0.3.334 | SEE LICENSE IN README.md | worker |
-| @anthropic-ai/claude-agent-sdk-linux-arm64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
-| @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
+| @anthropic-ai/claude-agent-sdk | 0.3.358 | SEE LICENSE IN README.md | worker |
+| @anthropic-ai/claude-agent-sdk-linux-arm64 | 0.3.358 | SEE LICENSE IN LICENSE.md | worker |
+| @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.358 | SEE LICENSE IN LICENSE.md | worker |
 | @anthropic-ai/sdk | 0.125.0 | MIT | worker |
 | @asteasolutions/zod-to-openapi | 9.1.0 | MIT | control-host |
 | @aws-sdk/checksums | 3.1001.0 | Apache-2.0 | control-host, worker |
@@ -440,6 +452,10 @@ SOFTWARE.
 - `MAL-`: OpenSSF Malicious Packages, Apache-2.0, https://github.com/ossf/malicious-packages
 - `GHSA-`: GitHub Advisory Database, CC BY 4.0(https://creativecommons.org/licenses/by/4.0/), https://github.com/github/advisory-database
 - OSV가 함께 싣는 PyPI Advisory Database(https://github.com/pypa/advisory-database)와 Go Vulnerability Database(https://github.com/golang/vulndb)도 CC BY 4.0이다.
+
+### 도구 버전 목록 (`tool-versions-v1.gz`, control-host와 egress-proxy)
+
+세션이 저장소에 적힌 버전대로 쓸 수 있는 도구의 버전, 파일 이름, sha256, 공개된 때의 목록이다. nodejs.org와 각 도구의 GitHub 릴리스가 공개한 값만 뽑아 만들고, 도구의 파일은 담지 않는다. 이미지에 들어가고, 설치한 Werft가 6시간마다 새것을 받는다.
 
 ## 로고와 상표
 

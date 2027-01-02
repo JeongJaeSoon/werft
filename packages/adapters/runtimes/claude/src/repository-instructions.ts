@@ -1,6 +1,11 @@
-import type { InstructionPart } from "@werft-ai/runtime-core";
+import type { InstructionPart, RepositoryGuide } from "@werft-ai/runtime-core";
 
 import type { ClaudeRuntimeConfig } from "./config.ts";
+import {
+  guidesPrompt,
+  guidesResumed,
+  HOOK_TEXT_MAX,
+} from "./repository-guides.ts";
 
 /** How an instruction part reads in the appended prompt: as it is. */
 export function instructionText(part: InstructionPart): string {
@@ -123,8 +128,12 @@ export function systemPromptAppend(
     | "responseLanguage"
   > &
     Partial<Pick<ClaudeRuntimeConfig, "tools">>,
+  guides: readonly RepositoryGuide[] = [],
 ): string {
-  const instructions = config.repositoryClaudeMd?.contents ?? null;
+  // A guide of the session's own repository holds the same text.
+  const instructions = guides.some(({ own }) => own)
+    ? null
+    : (config.repositoryClaudeMd?.contents ?? null);
   const shell = config.tools?.includes("Bash") === true;
   const github =
     config.mcpServers !== undefined &&
@@ -145,30 +154,49 @@ export function systemPromptAppend(
     instructions === null || instructions.trim() === ""
       ? undefined
       : `Contents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\n${instructions}`,
+    guidesPrompt(guides),
   ]
     .filter((part) => part !== undefined)
     .join("\n\n");
 }
 
 /**
- * What a resume puts ahead of its first input. The engine replays the system
- * prompt it recorded, so what may differ from it comes with word that it wins:
- * the answer language, always, as nothing here knows the recorded one, and an
- * instruction file that changed.
+ * What a resume puts ahead of its first input, in the person's message: the
+ * answer language, as the engine replays the system prompt it recorded and
+ * nothing here knows what that says. Werft's own words alone; a repository's
+ * go by `resumeTexts`.
  */
 export function resumeNotice(
-  config: Parameters<typeof instructionsChangedNotice>[0] &
+  config: Pick<ClaudeRuntimeConfig, "mode"> &
     Parameters<typeof answerLanguage>[0],
 ): string | undefined {
   const language =
     config.mode === "resume" ? answerLanguage(config) : undefined;
-  const parts = [
-    instructionsChangedNotice(config),
-    language === undefined
+  return language === undefined
+    ? undefined
+    : `The language to answer in, as it is set now. This replaces what you were told about it before:\n\n${language}`;
+}
+
+/**
+ * What a resume says of the repositories, for `firstInputHooks`: their guides,
+ * always, for the same reason, and an instruction file that changed.
+ */
+export function resumeTexts(
+  config: Parameters<typeof instructionsChangedNotice>[0],
+  guides?: readonly RepositoryGuide[],
+): (string | undefined)[] {
+  if (config.mode !== "resume") return [];
+  // A guide of the session's own repository holds the same text.
+  const own = guides?.some((guide) => guide.own) === true;
+  const told =
+    guides === undefined
       ? undefined
-      : `The language to answer in, as it is set now. This replaces what you were told about it before:\n\n${language}`,
-  ].filter((part): part is string => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join("\n\n");
+      : guidesResumed(guides, own && config.instructionsChanged === true);
+  return [
+    own ? undefined : instructionsChangedNotice(config),
+    told?.instructions,
+    told?.skills,
+  ];
 }
 
 export function instructionsChangedNotice(
@@ -187,7 +215,11 @@ export function instructionsChangedNotice(
   const instructions = config.repositoryClaudeMd.contents ?? "";
   const file =
     "The instruction file (AGENTS.md, else CLAUDE.md) of the repository you are working in";
-  return instructions.trim() === ""
-    ? `${file} was removed. Disregard the one you were given before.`
-    : `${file} changed. This version replaces the one you were given before:\n\n${instructions}`;
+  if (instructions.trim() === "") {
+    return `${file} was removed. Disregard the one you were given before.`;
+  }
+  const whole = `${file} changed. This version replaces the one you were given before:\n\n${instructions}`;
+  return whole.length <= HOOK_TEXT_MAX
+    ? whole
+    : `${file} changed, and is too long to show here (${instructions.length} characters). Disregard the one you were given before, and read the file to the end before you work in that repository.`;
 }

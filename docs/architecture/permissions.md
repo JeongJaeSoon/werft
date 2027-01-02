@@ -378,6 +378,8 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | `arm_wait`, `hand_off_work` | 세션 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 |
 | ┗ 위와 같음 | 대화 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | 조건부 | — | — |
 | `create_agent`, `update_agent`, `save_agent_settings`, `create_agent_release`, `activate_agent`, `delete_agent`, `set_agent_managing_team`, `keep_agent_api_keys`, `set_agent_budget_limit`, `set_agent_usage`, `set_agent_caller_limits`, `add_agent_manager`, `remove_agent_manager`, `add_additional_team`, `remove_additional_team`, `assign_agent_manager`, `link_agent_identity`, `revoke_agent_identity`, `start_slack_app_approval`, `approve_slack_app`, `set_agent_github`, `set_agent_mcp`, `set_agent_workspace_mcp`, `set_agent_workspace_mcp_tools`, `set_agent_web_search`, `set_agent_public_web_read`, `set_agent_routine_digest`, `set_agent_channel_search`, `set_agent_memory_access`, `set_agent_dm_enabled`, `set_slack_allowed_bots`, `set_conversation_rollout`, `set_agent_proactive`, `emergency_stop_agent`, `reenable_agent`, `revert_memory_file`, `purge_memory_file`, `release_memory_file`, `move_memory_file`, `move_memory_file_back`, `edit_memory_file`, `delete_memory_file_lines`, `erase_memory_revision`, `delete_memory_again`, `cancel_follow_up`, `cancel_wait` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| `add_auto_mode_allow_rule`, `edit_auto_mode_allow_rule`, `delete_auto_mode_allow_rule` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
+| ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
 | `set_surface_binding`, `request_surface_binding`, `resolve_surface_binding`, `emergency_stop_surface_binding` | 채널 연결 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | `delete_slack_app`, `recheck_slack_app_delete`, `recreate_slack_app` | 에이전트 | 예 | 예 | 예 | 예 | — | 결과만 | — | — |
 | ┗ 위와 같음 | 워크스페이스 | 예 | 예 | — | — | — | 결과만 | — | — |
@@ -483,7 +485,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 ## Slack 게스트
 
-이 판에서 Slack 게스트는 에이전트를 쓸 수 없다. 여닫는 자리는 platform의 `guest-use.ts` 하나다. 닫혀 있는 동안 워크스페이스에 저장된 `slack_guest_enabled`는 무엇이든 꺼짐으로 읽히고, 켜는 요청은 422로 거절된다. 저장된 값은 지우지 않으며, 끄는 요청도 값이 없던 워크스페이스에 새 값을 만들지 않는다. 환경 변수로 여는 길은 없다. `tests/architecture.guest-use.test.ts`가 이 자리를 지킨다.
+이 판에서 Slack 게스트는 에이전트를 쓸 수 없다. 여닫는 자리는 platform의 `guest-use.ts` 하나다. 닫혀 있는 동안 워크스페이스에 저장된 `slack_guest_enabled`는 무엇이든 꺼짐으로 읽히고, 그 값을 바꾸는 API는 없다. 저장된 값은 지우지 않는다. 환경 변수로 여는 길은 없다. `tests/architecture.guest-use.test.ts`가 이 자리를 지킨다.
 
 채널에 게스트가 있는지를 보는 확인(소개 글, 먼저 하는 제안, 다른 채널의 내용)은 이 자리와 무관하게 돈다.
 

@@ -18,19 +18,6 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
     --mount=type=bind,source=packages,target=/src/packages \
   cd /src && find apps packages -name package.json -exec cp --parents '{}' /app/ \;
 
-FROM ${BUN_IMAGE} AS web
-WORKDIR /app
-COPY --from=manifests /app/ ./
-RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
-  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
-COPY apps/web ./apps/web
-COPY packages ./packages
-COPY assets/branding/favicon ./assets/branding/favicon
-RUN bun run --cwd apps/web build \
-  && test -f apps/web/dist/index.html \
-  && test -f apps/web/dist/werft-face-32.png \
-  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
-
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
 COPY --from=manifests /app/ ./
@@ -46,6 +33,24 @@ COPY docs/api/index.html docs/api/scalar.js ./docs/api/
 # The API sends these to Slack: the icons of the workspace's own app and of the
 # assistant's.
 COPY assets/branding/werft-face-512.png assets/branding/assistant-512.png ./assets/branding/
+
+# What the console checks answers with, made from the API's definitions.
+FROM deps AS api-schemas
+RUN bun apps/control-host/scripts/generate-openapi.ts
+
+FROM ${BUN_IMAGE} AS web
+WORKDIR /app
+COPY --from=manifests /app/ ./
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
+COPY apps/web ./apps/web
+COPY packages ./packages
+COPY --from=api-schemas /app/packages/core/src/schemas/responses.gen.ts ./packages/core/src/schemas/
+COPY assets/branding/favicon ./assets/branding/favicon
+RUN bun run --cwd apps/web build \
+  && test -f apps/web/dist/index.html \
+  && test -f apps/web/dist/werft-face-32.png \
+  && ls apps/web/dist/assets/*.js.gz apps/web/dist/assets/*.css.gz
 
 # What is published: deps without test sources, testkit, the demo tools, the
 # other apps' source and packages nothing loads (scripts/image-prune.sh).
@@ -78,9 +83,9 @@ RUN install -d -o 1000 -g 1000 -m 0700 /run/werft/audit-export
 # test lists every path that user can write.
 COPY --from=pruned /app /app
 COPY --from=web /app/apps/web/dist /app/apps/web/dist
-# The package advisory list too, when the build was given one: see
-# apps/egress-proxy/Dockerfile.
-COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] ./
+# The lists of package advisories and of tool versions too, when the build was
+# given them: see apps/egress-proxy/Dockerfile.
+COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] tool-versions-v1.g[z] ./
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \
@@ -90,7 +95,7 @@ ENV NODE_ENV=production
 ENV WEB_DIST_DIR=/app/apps/web/dist
 # The Werft version this image is (a release tag or a commit), which the
 # built-in `werft` MCP server answers as and pins its docs links to. images.yml
-# passes it; a local build leaves it empty (0.0.0-unknown). The docs it
+# and scripts/local.sh pass it; empty is 0.0.0-unknown. The docs it
 # answers from are apps/docs/content, copied with apps above; the smoke test
 # checks they are there.
 ARG WERFT_VERSION=

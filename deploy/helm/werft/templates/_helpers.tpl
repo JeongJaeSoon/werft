@@ -198,15 +198,6 @@ spec:
       ports:
         - {protocol: TCP, port: 3128}
         - {protocol: TCP, port: 3129}
-    {{- if and .Values.networkPolicy.worker.allowDirectGateway (not $.docker) }}
-    - to:
-        - podSelector:
-            matchLabels:
-              {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
-          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
-      ports:
-        - {protocol: TCP, port: 3200}
-    {{- end }}
 {{- end }}
 {{- end -}}
 
@@ -258,12 +249,9 @@ render all take one way.
 {{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
 {{- $api := include "ap.apiHost" . }}
 {{- $targets := list (list "proxy" (include "ap.proxyHost" .) 3128) (list "api" $api 3000) (list "authorizer" (printf "%s-authorizer" $api) 3100) }}
-{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
 {{- $targets = append $targets (list "internal" (include "ap.apiInternalHost" .) 3200) }}
-{{- end }}
 {{- $proxy := "" }}
 {{- $closed := list }}
-{{- /* Docker sessions never reach the internal port directly, whatever allowDirectGateway opens to workers. */}}
 {{- $services := list (printf "internal=%s:3200" (include "ap.apiInternalHost" .)) }}
 {{- range $targets }}
 {{- $service := index . 1 }}
@@ -570,101 +558,6 @@ docker sessions' namespace while docker is on.
 {{- $own := get (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL" | toString -}}
 - name: TRACE_INGEST_URL
   value: {{ $own | default (printf "http://%s:%d" (include "ap.apiInternalHost" .) (int .Values.config.tracing.ingestPort)) | quote }}
-{{- end -}}
-
-{{/*
-The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
-by the env names earlier releases read, where ignoring one would change
-security, data or cost. No role reads them now: the migrate Job only names
-one still set as ignored.
-*/}}
-{{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS PACKAGES_MIN_RELEASE_AGE_DAYS
-{{- end -}}
-
-{{/* config.limits as a role reads them: the carried settings left out. */}}
-{{- define "ap.limitsEnv" -}}
-{{- $carried := splitList " " (include "ap.carriedSettingNames" .) -}}
-{{- range $name, $value := .Values.config.limits }}
-{{- if not (has $name $carried) }}
-- name: {{ $name | quote }}
-  value: {{ $value | toString | quote }}
-{{- end }}
-{{- end }}
-{{- end -}}
-
-{{/*
-The carried settings where earlier releases took them from, in the order
-the reading role's env let win: for the provider retries and the workspace
-TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
-workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
-worker idle time the same and then worker.idleTimeoutSeconds, for the
-Slack link closing the slack role's (slack.extraEnv, then
-config.limits), for the reconciler dry run reconciler.extraEnv alone,
-for the rest the api's (api.extraEnv, then config.limits, then
-api.workspaceEnforce), and for the archive settings
-sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
-checkpointGc.dryRun alone, which were all their CronJobs read. Not merge:
-it takes a 0 for unset and lets a later source win.
-*/}}
-{{- define "ap.carriedSettingsEnv" -}}
-{{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
-{{- with .Values.api.workspaceEnforce }}
-{{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
-{{- end }}
-{{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
-{{- $gcAgeSources := $schedulerSources -}}
-{{- $workspace := (.Values.worker | default dict).workspace | default dict -}}
-{{- if and (hasKey $workspace "gcMinAgeSec") (not (kindIs "invalid" $workspace.gcMinAgeSec)) }}
-{{- $gcAgeSources = append $gcAgeSources (dict "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" $workspace.gcMinAgeSec) -}}
-{{- end }}
-{{- $idleSources := $schedulerSources -}}
-{{- $worker := .Values.worker | default dict -}}
-{{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
-{{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
-{{- end }}
-{{- $slackSources := list ((.Values.slack | default dict).extraEnv | default dict) (.Values.config.limits | default dict) -}}
-{{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
-{{- $checkpointGc := dict -}}
-{{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
-{{- if and (hasKey $checkpointGcValues "dryRun") (not (kindIs "invalid" $checkpointGcValues.dryRun)) }}
-{{- $_ := set $checkpointGc "CHECKPOINT_GC_DRY_RUN" $checkpointGcValues.dryRun -}}
-{{- end }}
-{{- $archive := dict -}}
-{{- $archiveValues := .Values.sessionArchive | default dict -}}
-{{- if hasKey $archiveValues "afterDays" }}
-{{- $_ := set $archive "SESSION_ARCHIVE_AFTER_DAYS" $archiveValues.afterDays -}}
-{{- end }}
-{{- if hasKey $archiveValues "dryRun" }}
-{{- $_ := set $archive "SESSION_ARCHIVE_DRY_RUN" $archiveValues.dryRun -}}
-{{- end }}
-{{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
-{{- $sources := $apiSources }}
-{{- $ttl := or (hasPrefix "EXECUTION_WORKSPACE_" $name) (eq $name "WORKER_IDLE_TIMEOUT_SEC") }}
-{{- if eq $name "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" }}
-{{- $sources = $gcAgeSources }}
-{{- else if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
-{{- $sources = $idleSources }}
-{{- else if or $ttl (eq $name "PROVIDER_MAX_RETRIES") }}
-{{- $sources = $schedulerSources }}
-{{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
-{{- $sources = list $archive }}
-{{- else if eq $name "CHECKPOINT_GC_DRY_RUN" }}
-{{- $sources = list $checkpointGc }}
-{{- else if eq $name "RECONCILER_DRY_RUN" }}
-{{- $sources = $reconcilerSources }}
-{{- else if eq $name "SLACK_ROLE_CLOSE_LINKS" }}
-{{- $sources = $slackSources }}
-{{- end }}
-{{- $found := false }}
-{{- range $source := $sources }}
-{{- if and (not $found) (hasKey $source $name) }}
-{{- $found = true }}
-- name: {{ $name | quote }}
-  value: {{ index $source $name | toString | quote }}
-{{- end }}
-{{- end }}
-{{- end }}
 {{- end -}}
 
 {{/*

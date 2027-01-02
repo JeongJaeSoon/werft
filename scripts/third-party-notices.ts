@@ -141,7 +141,7 @@ export const BUN_BUILDS: Record<
  * pair is read and added.
  */
 export const CLAUDE_CODE_BUN: Record<string, string> = {
-  "0.3.334": "1.4.6",
+  "0.3.358": "1.5.0",
 };
 
 const AGENT_SDK = "@anthropic-ai/claude-agent-sdk";
@@ -167,6 +167,10 @@ export const NODE_VERSION = "26.15.1";
 export const NODE_NPM_VERSION = "11.21.3";
 /** The Go toolchain the worker image carries: the git-lfs one, same pins. */
 export const WORKER_GO = "1.27.5";
+/** The mise release that installs the tool versions a repository names. */
+export const MISE_VERSION = "2026.12.21";
+/** The ripgrep release the worker image carries for sessions. */
+export const RIPGREP_VERSION = "16.0.0";
 
 /** The Sarasa Gothic release whose UI J fonts the worker image carries. */
 export const SARASA_VERSION = "1.0.44";
@@ -669,6 +673,18 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     `- **라이선스.** Go는 BSD-3-Clause다. 저작권 표시와 전문은 이미지 안 \`/usr/local/go/LICENSE\`에, 특허 허락은 \`/usr/local/go/PATENTS\`에 있다. Go 프로젝트가 https://go.dev/dl/ 에 배포한 것(sha256 고정)이고, \`api\`·\`doc\`·\`test\` 폴더만 뺐다.`,
     `- **대응 소스.** 표준 라이브러리와 도구의 소스가 이미지 안 \`/usr/local/go/src\`에 함께 있다. 전체 소스는 https://github.com/golang/go/tree/go${WORKER_GO} 이다.`,
     "",
+    `### mise ${MISE_VERSION} (worker, \`/usr/local/lib/werft/mise\`)`,
+    "",
+    `- **라이선스.** mise는 MIT다. 저작권 표시와 전문은 이미지 안 \`/usr/local/share/doc/mise/LICENSE\`에 있다. mise 프로젝트가 https://github.com/jdx/mise/releases/tag/v${MISE_VERSION} 에 배포한 실행 파일(sha256 고정)이며 고치지 않았다.`,
+    `- **정적으로 링크된 Rust 코드.** https://github.com/jdx/mise/blob/v${MISE_VERSION}/Cargo.lock 에 적힌 crate를 링크한다. 각 crate의 라이선스는 그 crate의 소스에 있다.`,
+    `- **대응 소스.** https://github.com/jdx/mise/tree/v${MISE_VERSION}`,
+    "",
+    `### ripgrep ${RIPGREP_VERSION} (worker, \`/usr/local/bin/rg\`)`,
+    "",
+    `- **라이선스.** ripgrep은 MIT 또는 Unlicense다. 저작권 표시와 전문은 이미지 안 \`/usr/local/share/doc/ripgrep/\`에 있다. ripgrep 프로젝트가 https://github.com/BurntSushi/ripgrep/releases/tag/${RIPGREP_VERSION} 에 배포한 실행 파일(sha256 고정)이며 고치지 않았다.`,
+    `- **정적으로 링크된 코드.** musl(MIT)과 https://github.com/BurntSushi/ripgrep/blob/${RIPGREP_VERSION}/Cargo.lock 에 적힌 crate를 링크한다. 각 crate의 라이선스는 그 crate의 소스에 있다.`,
+    `- **대응 소스.** https://github.com/BurntSushi/ripgrep/tree/${RIPGREP_VERSION}`,
+    "",
     `### Sarasa UI J ${SARASA_VERSION} (worker, \`/usr/share/fonts/truetype/sarasa\`)`,
     "",
     `- **라이선스.** SIL Open Font License 1.1이다. Copyright (c) 2015-2025, Renzhi Li (aka. Belleve Invis). Portions Copyright (c) 2016 The Inter Project Authors. Portions Copyright (c) 2014-2021 Adobe Systems Incorporated, with Reserved Font Name 'Source'. Portions Copyright (c) 2012 Google Inc. 저작권 표시와 전문은 이미지 안 \`/usr/local/share/doc/sarasa/LICENSE\`(https://github.com/be5invis/Sarasa-Gothic/blob/v${SARASA_VERSION}/LICENSE)에 있다. 이 라이선스는 다른 소프트웨어와 함께 나눠 주는 것을 허락하고, 이 글꼴로 만든 문서에는 조건을 걸지 않으므로 PDF에 글꼴을 넣어도 된다. 글꼴만 따로 파는 것은 허락하지 않는다.`,
@@ -793,6 +809,10 @@ const DERIVED_DATA = [
   "- `MAL-`: OpenSSF Malicious Packages, Apache-2.0, https://github.com/ossf/malicious-packages",
   "- `GHSA-`: GitHub Advisory Database, CC BY 4.0(https://creativecommons.org/licenses/by/4.0/), https://github.com/github/advisory-database",
   "- OSV가 함께 싣는 PyPI Advisory Database(https://github.com/pypa/advisory-database)와 Go Vulnerability Database(https://github.com/golang/vulndb)도 CC BY 4.0이다.",
+  "",
+  "### 도구 버전 목록 (`tool-versions-v1.gz`, control-host와 egress-proxy)",
+  "",
+  "세션이 저장소에 적힌 버전대로 쓸 수 있는 도구의 버전, 파일 이름, sha256, 공개된 때의 목록이다. nodejs.org와 각 도구의 GitHub 릴리스가 공개한 값만 뽑아 만들고, 도구의 파일은 담지 않는다. 이미지에 들어가고, 설치한 Werft가 6시간마다 새것을 받는다.",
   "",
 ];
 

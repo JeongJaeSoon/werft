@@ -9,26 +9,22 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
-  APP_NAV_BESIDE,
   Button,
   ConfirmDialog,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
   RowList,
   RowListItem,
   SettingRow,
-  Sheet,
-  SheetContent,
   Skeleton,
   Text,
-  useMediaQuery,
 } from "@werft-ai/ui";
-import { ArrowRight, ChevronRight, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, ChevronRight, TriangleAlert } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
@@ -52,6 +48,7 @@ import {
   folderText,
   sameFolder,
 } from "./memory-folder-words.ts";
+import { MemoryWindow } from "./memory-window.tsx";
 
 type Deleted = DeleteMemoryFilesResponse["files"];
 
@@ -92,55 +89,21 @@ export function MoveFiles({
   ...props
 }: MoveProps & { readonly returnFocus: (event: Event) => void }) {
   const { t } = useI18n();
-  const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [busy, setBusy] = useState(false);
   const [only] = props.files;
-  const title =
-    props.files.length === 1 && only
-      ? t("agent.memory.files.moveOne", { name: nameOf(only) })
-      : t("agent.memory.files.moveMany", { count: props.files.length });
-  const onOpenChange = (open: boolean) => {
-    if (!open && !busy) props.onClose();
-  };
-  const form = <MoveForm {...props} onBusy={setBusy} />;
-  if (phone) {
-    return (
-      <Sheet open onOpenChange={onOpenChange}>
-        <SheetContent
-          title={title}
-          closeLabel={t("common.close")}
-          closeButton={false}
-          onCloseAutoFocus={returnFocus}
-        >
-          {form}
-        </SheetContent>
-      </Sheet>
-    );
-  }
   return (
-    <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent
-        aria-describedby={undefined}
-        onCloseAutoFocus={returnFocus}
-        className="max-h-[calc(100dvh-var(--werft-space-10))] gap-3 overflow-y-auto p-6 sm:max-w-160"
-      >
-        <div className="flex min-w-0 items-start justify-between gap-3">
-          <DialogTitle className="min-w-0 wrap-anywhere">{title}</DialogTitle>
-          <DialogClose asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="-my-2 -mr-2"
-              aria-label={t("common.close")}
-            >
-              <X aria-hidden="true" />
-            </Button>
-          </DialogClose>
-        </div>
-        {form}
-      </DialogContent>
-    </Dialog>
+    <MemoryWindow
+      title={
+        props.files.length === 1 && only
+          ? t("agent.memory.files.moveOne", { name: nameOf(only) })
+          : t("agent.memory.files.moveMany", { count: props.files.length })
+      }
+      closable={!busy}
+      onClose={props.onClose}
+      returnFocus={returnFocus}
+    >
+      <MoveForm {...props} onBusy={setBusy} />
+    </MemoryWindow>
   );
 }
 
@@ -340,12 +303,17 @@ function Destinations({
       >
         <RowList variant="joined">
           {rows.map(({ key, name, line }) => (
-            <SettingRow
-              key={key}
-              title={name}
-              description={line}
-              control={<RadioGroupItem value={key} />}
-            />
+            <RowListItem key={key}>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel className="wrap-anywhere">{name}</FieldLabel>
+                  <FieldDescription className="wrap-anywhere">
+                    {line}
+                  </FieldDescription>
+                </FieldContent>
+                <RadioGroupItem value={key} />
+              </Field>
+            </RowListItem>
           ))}
         </RowList>
       </RadioGroup>
@@ -447,6 +415,7 @@ function Hearers({
         {groups.map(({ folder, count }) => (
           <SettingRow
             key={folder?.id ?? ""}
+            danger
             title={
               <>
                 {folder === null
@@ -458,8 +427,8 @@ function Hearers({
               </>
             }
             {...(groups.length === 1 ? { description: difference } : {})}
-            actions={
-              <span className="flex items-center gap-1 whitespace-nowrap text-control text-muted-foreground tabular-nums">
+            status={
+              <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
                 {folder !== null && folder.people_count === null ? null : (
                   <>
                     {t("agent.memory.files.people", {

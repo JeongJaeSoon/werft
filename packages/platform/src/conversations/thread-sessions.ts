@@ -11,6 +11,7 @@ import {
   type ThreadGoneOn,
 } from "../sessions/index.ts";
 import type {
+  InputFiles,
   ToldChannels,
   WokenBy,
 } from "../sessions/ports/session-unit-of-work.ts";
@@ -64,6 +65,8 @@ export type ThreadOpening = {
   closedToGuests?: ToldChannels;
   /** As `AcceptSessionInput.foundBySearch`. */
   foundBySearch?: AnswerChannelsRead;
+  /** As `AcceptSessionInput.files`; those of a post come with the post. */
+  files?: InputFiles;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
@@ -155,6 +158,7 @@ const startOf = (
   ...(opening.staysPrivate && { staysPrivate: true }),
   ...(opening.closedToGuests && { closedToGuests: opening.closedToGuests }),
   ...(opening.foundBySearch && { foundBySearch: opening.foundBySearch }),
+  ...(opening.files && { files: opening.files }),
   ...(opening.parent && {
     parentConversationId: opening.parent.conversationId,
     ...(opening.parent.placeObserved && {

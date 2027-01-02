@@ -9,6 +9,7 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -24,7 +25,7 @@ import { PasswordChecks } from "./password-checks.ts";
  */
 describe("PasswordChecks on Postgres", () => {
   let client: PGlite;
-  let db: PgliteDatabase<typeof schema>;
+  let db: PgliteDatabase<typeof tables>;
   let sink: MemoryLogSink;
   const secret = randomBytes(32);
   const known = "known@example.com";
@@ -64,7 +65,7 @@ describe("PasswordChecks on Postgres", () => {
 
   beforeAll(async () => {
     client = await migratedPGlite();
-    db = drizzle(client, { schema });
+    db = drizzle(client, { schema: tables });
     userId = randomUUID();
     workspaceId = randomUUID();
     await db.insert(schema.users).values({

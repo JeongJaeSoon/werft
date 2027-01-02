@@ -8,6 +8,7 @@ import type { AgentRun } from "./agent-run.ts";
 import type { TranscriptMirror } from "./checkpoint-manifest.ts";
 import type { RuntimeDescriptor } from "./descriptor.ts";
 import type { GitEnvironment } from "./git-environment.ts";
+import type { RepositoryGuide } from "./repository-guide.ts";
 import type { ToolDecisionObserver } from "./tool-decision.ts";
 
 export type AgentInput = {
@@ -18,6 +19,12 @@ export type AgentInput = {
    * from it: a message that calls a skill by name still calls it.
    */
   note?: string | undefined;
+  /**
+   * The platform's own words on the session as this input starts that hold
+   * names a repository, or a command of the session, can have given. They go
+   * as the engine's context and never in the sender's message.
+   */
+  notices?: readonly string[];
   /**
    * Named texts that go with the message, after it and in this order, as
    * material for the engine to read and not as the sender's words. They are
@@ -108,6 +115,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    * process or the other processes it starts.
    */
   shellEnvironment?: Readonly<Record<string, string>>;
+  /**
+   * A shell file read before each of those commands, for as long as it is
+   * there: the worker rewrites it while the engine runs.
+   */
+  commandsFile?: string;
   /**
    * The claim's egress trace ID, put into the engine's proxy variables as
    * their userinfo (`proxyUrlWithTraceId`). Read from the claim at every
@@ -373,16 +385,32 @@ export type RuntimeStart = {
    */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
   /**
+   * The guides of the repositories the session has now, its own first: asked
+   * as the run starts, after the agent attached one and when the conversation
+   * was compacted. Absent, the model is told of none.
+   */
+  repositoryGuides?: () => readonly RepositoryGuide[];
+  /**
    * Asked as each tool call ends: what the platform has for the model to read
    * beside that call's result, each given once. Absent, never anything.
    */
   takeNotes?: () => readonly string[];
+  /**
+   * Asked as each input starts: what owners wrote that auto mode may allow,
+   * to be handed to it word for word. Absent, or while it cannot be read,
+   * nothing is.
+   */
+  allowRules?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not handed over, when that changes. */
+  allowRulesLeftOut?: (count: number) => void;
   /**
    * Asked as each input starts and after the agent attached a repository: the
    * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
    * judges a call takes any other for public. Absent, all are.
    */
   privateRepositories?: () => Promise<readonly string[]>;
+  /** How many of those had no room and were not named, when that changes. */
+  privateRepositoriesLeftOut?: (count: number) => void;
 };
 
 export type RepositoryEnvironment = {

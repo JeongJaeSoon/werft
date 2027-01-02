@@ -43,6 +43,8 @@ export const permissionsKo = {
   "permissions.deleteReview": "변경을 검토하고 저장해야 적용됩니다.",
   "permissions.freed": "막아 둔 일이 다시 될 수 있습니다: {list}",
   "permissions.reach": "바로 적용되는 곳: 팀 {teams}개, 사람 {people}명",
+  "permissions.teamPerson":
+    "지금 이 팀에 있는 1명이 이 권한을 받습니다: {names}",
   "permissions.teamPeople":
     "지금 이 팀에 있는 {count}명이 이 권한을 받습니다: {names}",
   "permissions.teamEmpty":
@@ -214,7 +216,6 @@ export const permissionsKo = {
   "permission.session.workspace_list": "관리용 세션 목록 보기",
   "permission.audit_target.list": "감사 보기 대상 찾기",
   "permission.audit_slack_text.manage": "감사 보기의 Slack 원문 가림 변경",
-  "permission.session.cleanup_restore": "정리된 세션 다시 보이기",
   "permission.conversation.hide": "대화 숨기기와 다시 보이기",
   "permission.conversation.delete": "대화 삭제",
   "permission.session.execution_revoke": "세션 실행 막기",
@@ -280,7 +281,9 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "It takes effect once you review the changes and save.",
   "permissions.freed":
     "Denied until now, and possible again if other roles allow it: {list}",
-  "permissions.reach": "Applies at once to {teams} teams and {people} people",
+  "permissions.reach": "Applies at once. Teams: {teams}. People: {people}",
+  "permissions.teamPerson":
+    "The 1 person in this team now gets these permissions: {names}",
   "permissions.teamPeople":
     "The {count} people in this team now get these permissions: {names}",
   "permissions.teamEmpty":
@@ -453,7 +456,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permission.session.workspace_list": "List sessions for administration",
   "permission.audit_target.list": "Find what Audit view can open",
   "permission.audit_slack_text.manage": "Hide Slack text in Audit view",
-  "permission.session.cleanup_restore": "Show a cleaned-up session again",
   "permission.conversation.hide": "Hide conversations and show them again",
   "permission.conversation.delete": "Delete conversations",
   "permission.session.execution_revoke": "Stop a session from running",
@@ -519,6 +521,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.freed":
     "拒否していた操作が再びできるようになる場合があります: {list}",
   "permissions.reach": "すぐに適用される対象: チーム {teams}件、{people}人",
+  "permissions.teamPerson":
+    "現在このチームにいる1人がこの権限を受け取ります: {names}",
   "permissions.teamPeople":
     "現在このチームにいる{count}人がこの権限を受け取ります: {names}",
   "permissions.teamEmpty":
@@ -690,7 +694,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permission.session.workspace_list": "管理用のセッション一覧",
   "permission.audit_target.list": "監査閲覧で開ける対象の検索",
   "permission.audit_slack_text.manage": "監査閲覧での Slack 本文の非表示設定",
-  "permission.session.cleanup_restore": "整理済みセッションの再表示",
   "permission.conversation.hide": "会話の非表示と再表示",
   "permission.conversation.delete": "会話の削除",
   "permission.session.execution_revoke": "セッション実行の停止",

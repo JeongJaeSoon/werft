@@ -45,6 +45,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { replyLate } from "../surface/index.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
+import { hiddenInSlack } from "./hidden-conversation-rows.ts";
 import {
   hidesTopic,
   topicHidden,
@@ -671,7 +672,7 @@ export async function hiddenTopics(
       SELECT tp.id, tp.created_at, h.hidden_at, h.deletion, h.in_slack
       FROM conversation_topics tp
       CROSS JOIN LATERAL (
-        SELECT hc.hidden_at, hc.slack_thread_ts IS NOT NULL AS in_slack,
+        SELECT hc.hidden_at, ${hiddenInSlack} AS in_slack,
           CASE WHEN hc.state IN ('deleting', 'deleted') THEN hc.state END
             AS deletion
         FROM hidden_conversations hc WHERE ${hidesTopic}

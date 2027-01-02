@@ -16,8 +16,9 @@ import {
   FieldError,
   FieldLabel,
   FormActions,
-  Input,
+  RowAction,
   RowListItem,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -94,7 +95,6 @@ export function SlackEventsSetting({
     queryKey: settingsKey(client),
     queryFn: () =>
       unwrap(client.GET("/v1/slack-settings")) as Promise<SlackSettings>,
-    retry: false,
   });
   const saved = read.data?.events_public_url ?? null;
   const [draft, setDraft] = useState("");
@@ -259,15 +259,13 @@ export function SlackEventsSetting({
   const form = (
     <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
       <Field>
-        <FieldLabel>{t("workspace.eventsLabel")}</FieldLabel>
-        <Input
+        <FieldLabel>{t("setting.slack_events_address.name")}</FieldLabel>
+        <SettingInput
+          kind="address"
           ref={inputRef}
-          className="font-mono"
           name="events_public_url"
-          type="url"
           inputMode="url"
           autoComplete="off"
-          spellCheck={false}
           placeholder="https://events.example.com"
           value={draft}
           aria-invalid={shownError !== null || undefined}
@@ -336,35 +334,31 @@ export function SlackEventsSetting({
           <RowListItem>{form}</RowListItem>
         ) : (
           <SettingRow
-            title={t("workspace.eventsLabel")}
-            stackOnPhone
-            description={t("workspace.eventsScope")}
-            meta={
+            id="slack_events_address"
+            title={t("setting.slack_events_address.name")}
+            description={
               saved !== null ? (
                 <Code>{saved}</Code>
               ) : computed === null ? (
-                <Text as="span" variant="meta">
-                  {t("workspace.eventsComputedNone")}
-                </Text>
-              ) : null
+                t("workspace.eventsComputedNone")
+              ) : undefined
+            }
+            meta={t("workspace.eventsScope")}
+            status={
+              saved === null && computed !== null
+                ? t("workspace.eventsConsole")
+                : undefined
             }
             actions={
-              <>
-                {saved === null && computed !== null ? (
-                  <Text as="span" variant="sub">
-                    {t("workspace.eventsConsole")}
-                  </Text>
-                ) : null}
-                <Button
-                  ref={changeRef}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditing(true)}
-                >
-                  {t("workspace.eventsChange")}
-                </Button>
-              </>
+              <RowAction
+                ref={changeRef}
+                aria-label={t("limits.changeOf", {
+                  name: t("setting.slack_events_address.name"),
+                })}
+                onClick={() => setEditing(true)}
+              >
+                {t("workspace.eventsChange")}
+              </RowAction>
             }
           />
         )

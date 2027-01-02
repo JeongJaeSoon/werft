@@ -31,8 +31,10 @@ export {
 } from "./budget-accounts.ts";
 export {
   agentBudgetAlertsOf,
+  endPassedBudgetStops,
   standingAgentBudgetAlerts,
 } from "./budget-alerts.ts";
+export { connectionRatesColumn, modelPriceOf } from "./budget-turn-call.ts";
 export {
   callOfExchangeIn,
   closeTurnCalls,
@@ -68,7 +70,6 @@ export {
   conversationCallLineFacts,
 } from "./provider-call-grade.ts";
 export {
-  connectionRatesColumn,
   type EndedAttemptExchange,
   endedAttemptExchanges,
   lockProviderExchange,

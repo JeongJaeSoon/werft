@@ -182,7 +182,6 @@ async function mention(
       }),
       findPendingApproval: async () => null,
     },
-    settings: { getSettings: async () => null },
     audience: {
       unheardReason: async () => null,
       channelSharing: async () => null,

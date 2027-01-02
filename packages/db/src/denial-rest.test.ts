@@ -744,7 +744,7 @@ test("what came does not keep the workspace volume of a session at rest", async 
   await confirmExecutionGone(db, worker.executionId);
   await db
     .update(sessions)
-    .set({ updatedAt: sql`now() - interval '2 days'` })
+    .set({ restedAt: sql`now() - interval '2 days'` })
     .where(eq(sessions.id, worker.sessionId));
   const reclaimable = () =>
     detachedReclaimable(db, worker.sessionId, new Date(), 24 * 60 * 60 * 1_000);

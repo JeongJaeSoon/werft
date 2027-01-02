@@ -27,6 +27,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
 import { agentSpokeFirstEn } from "./agent-spoke-first.ts";
 import { agentUsageEn } from "./agent-usage.ts";
+import { allowRulesEn } from "./allow-rules.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { assistantEn } from "./assistant.ts";
 import { auditExportEn } from "./audit-export.ts";
@@ -75,6 +76,7 @@ import { sessionCarryEn } from "./session-carry.ts";
 import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
+import { settingRowsEn } from "./setting-rows.ts";
 import { settingsEn } from "./settings.ts";
 import { settingsTransferEn } from "./settings-transfer.ts";
 import { sharedChannelsEn } from "./shared-channels.ts";
@@ -87,7 +89,6 @@ import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
-import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -108,7 +109,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an owner to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in the address for Slack notifications under {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}.",
+    "No https address is known for Slack to send events to. Ask an owner to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an owner fill in “{setting.slack_events_address.name}” under {menu.workspaceSettings} > {menu.group.connections} > {menu.slack}.",
   "slack.error.creating":
     "The app is being created. Refresh in a moment to see how it went.",
   "slack.error.notInstalled":
@@ -150,9 +151,9 @@ export const slackEn = {
   "slack.channelsLocked.title":
     "Channels can't be picked until Slack checks the Request URL",
   "slack.channelsLocked.bodyRecheck":
-    "No invite, mention, DM or channel events arrive until Slack has checked this app's Request URL. Recheck only sends the current URL to Slack again, and Slack may not check an unchanged URL again. If it stays unchecked, press Verify (or Retry) on the app's Event Subscriptions page. This notice goes away on its own once Slack checks.",
+    "First, open this app in Slack. Any event Slack sends confirms the URL right away, and this notice goes away on its own. Recheck only sends the current URL to Slack again, and Slack may not check an unchanged URL again. If nothing changes, someone who can open this app's settings in Slack has to press Verify (or Retry) under Event Subscriptions.",
   "slack.channelsLocked.body":
-    "No invite, mention, DM or channel events arrive until Slack has checked this app's Request URL. Press Verify (or Retry) on the app's Event Subscriptions page. This notice goes away on its own once Slack checks.",
+    "First, open this app in Slack. Any event Slack sends confirms the URL right away, and this notice goes away on its own. If nothing changes, someone who can open this app's settings in Slack has to press Verify (or Retry) under Event Subscriptions.",
   "slack.channelsLocked.open": "Open Event Subscriptions",
   "slack.eventsUrl.title": "Events Request URL",
   "slack.eventsUrl.hint":
@@ -167,7 +168,7 @@ export const slackEn = {
   "slack.eventsUrl.reinstall":
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
   "slack.eventsUrl.sent":
-    "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, press Retry on the app's Event Subscriptions page.",
+    "The Request URL was sent to Slack again. Slack may not check an unchanged URL again. If it keeps waiting, open this app in Slack.",
   "slack.manifestSync.needed": "Update needed",
   "slack.manifestSync.config_token_inactive":
     "The App Configuration Token is not active, so Werft could not check or update this app's Slack settings. It may not receive newly added events. Enter the token again, then press Recheck.",
@@ -183,6 +184,15 @@ export const slackEn = {
   "slack.issuerChanged.title": "Made by another Slack user",
   "slack.issuerChanged.body":
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
+  "slack.teamChanged.title": "Made in another Slack workspace",
+  "slack.teamChanged.installed":
+    "This app keeps working as it is. But it was made in Slack workspace {from}, and the App Configuration Token is now {to}'s, so the app can't be reinstalled or have its settings changed. If you need to, have a workspace owner register a token of {from} again. To move to {to}, delete the app and create it again. Once deleted, the agent can't answer in Slack until the new app is installed.",
+  "slack.teamChanged.notInstalled":
+    "This app was made in Slack workspace {from}, but the App Configuration Token is now {to}'s, so it can't be installed. Once a workspace owner registers a token of {from} again, you can install this app. To install in {to}, delete the app and create it again.",
+  "slack.teamChanged.delete":
+    "The current App Configuration Token may not be able to delete this app, which is in Slack workspace {from}. If so, it stays there: delete it yourself in Slack's app management page (api.slack.com/apps).",
+  "slack.error.teamChanged":
+    "The install was not started: the app was made in Slack workspace {from}, but the App Configuration Token is now {to}'s. An app already installed keeps working. Install after a workspace owner registers a token of {from} again, or, to install in {to}, delete the app and create it again.",
   "slack.settingsUnavailable.title": "Sessions can't start from Slack",
   "slack.settingsUnavailable.body":
     "The current settings' model connection ({settings}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. Under {menu.instructions}, choose a connection and model you can use and save, and new settings are made.",
@@ -272,7 +282,6 @@ export const slackEn = {
   "slack.report.per_step": "A new post per step",
   "slack.report.default": "Default",
   "slack.report.defaultNow": "Now: {mode}",
-  "slack.reportOf": "Reports in {channel}",
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
@@ -290,7 +299,6 @@ export const slackEn = {
   "slack.agentAccount.guestUnknown":
     "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
   "slack.agentAccount.pausedShort": "Paused",
-  "slack.agentAccount.pausedOf": "Paused: see why in {channel}",
   "slack.agentAccount.paused":
     "Paused: a guest or someone from another organization joined",
   "slack.agentAccount.pausedAt":
@@ -388,6 +396,7 @@ export const slackEn = {
   "slack.channelId": "Channel ID: {id}",
   "slack.privateChannel": "Private channel",
   "slack.archivedChannel": "#{name} (archived)",
+  "slack.archivedPrivateChannel": "Private channel (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
   "slack.public": "Public",
@@ -418,7 +427,6 @@ export const slackEn = {
   "slack.botIdInvalid": "Enter a Slack user ID that starts with U or W.",
   "slack.search": "Find channels",
   "slack.privateInvite": "/invite required",
-  "slack.joinTroubleOf": "{state}: see why in {channel}",
   "slack.joinFailed": "Join failed",
   "slack.joinFailedWhy":
     "The channel is archived, or a workspace policy kept the bot out.",
@@ -539,6 +547,7 @@ export const en: Record<MessageKey, string> = {
   ...assistantEn,
   ...rosterEn,
   ...executionLimitsEn,
+  ...settingRowsEn,
   ...budgetZeroEn,
   ...slackApprovalsEn,
   ...auditExportEn,
@@ -549,9 +558,9 @@ export const en: Record<MessageKey, string> = {
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionEmergencyStopEn,
-  ...unusedSessionsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,
+  ...allowRulesEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceGeneralEn,

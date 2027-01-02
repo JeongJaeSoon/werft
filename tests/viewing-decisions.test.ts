@@ -50,6 +50,7 @@ const READS: Record<string, readonly Call[] | string> = {
     [`${DB}/waits/wait-list.ts`, "sessionVisibleTo("],
     [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
   ],
+  "/v1/notices": [[`${DB}/surface/notices-now.ts`, "sessionShownTo("]],
   "/v1/agents": [[`${DB}/agents/agent-summaries.ts`, "sessionVisibleTo("]],
   "/v1/agents/{id}/departed-requester-sessions": [
     [`${DB}/access-control/members.ts`, "sessionVisibleTo("],
@@ -159,9 +160,6 @@ const READS: Record<string, readonly Call[] | string> = {
     [`${PLATFORM}/sessions/session-reads.ts`, "readsReceipt("],
     [`${PLATFORM}/sessions/receipt-readers.ts`, '"session.read"'],
     [`${PLATFORM}/sessions/receipt-readers.ts`, '"conversation.view"'],
-  ],
-  "/v1/workspace/session-cleanups": [
-    [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
   ],
   "/v1/workspace/package-security/updates": [
     [`${DB}/package-security/repository-updates.ts`, "shownTo("],

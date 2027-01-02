@@ -63,6 +63,8 @@ import { reasonCode } from "../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { LandOnHash } from "./agent-detail/placement.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 type Category = NonNullable<AuditReadRequest["justification_category"]>;
 
@@ -635,7 +637,6 @@ function Reading({
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
   const pages = read.data?.pages ?? [];
   return (
@@ -794,7 +795,6 @@ function ToolBodies({
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: false,
   });
   return (
     <details
@@ -890,8 +890,7 @@ function SessionPage({
       {first && page.turns.items.length > 0 ? (
         <Text variant="meta">{t("auditView.answerNote")}</Text>
       ) : null}
-      {page.turns.items.map(({ tools = [], ...turn }) => (
-        // An api before this field sends no `tools`.
+      {page.turns.items.map(({ tools, ...turn }) => (
         <article key={turn.turn_id} className={CARD}>
           <Text variant="meta">{formatTimestamp(turn.created_at, locale)}</Text>
           <Block label={t("auditView.instruction")} author={turn.author_kind}>
@@ -917,8 +916,7 @@ function SessionPage({
           ) : null}
           {turn.answer ? (
             <Block label={t("auditView.answer")}>{turn.answer}</Block>
-          ) : turn.answer_archived === undefined ? null : (
-            // An api before the field cannot tell a moved answer from none.
+          ) : (
             <Block label={t("auditView.answer")}>
               {t(
                 turn.answer_archived
@@ -1063,33 +1061,31 @@ function SlackSetting() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
     onSettled: () => setAsking(false),
   });
-  const label = t("auditView.slack");
   return (
     <SettingsSection
+      {...sectionTarget("audit-view")}
       title={t("auditView.settings")}
       rows={
         <>
+          <LandOnHash />
           <SettingRow
-            title={label}
+            id="audit_slack_text_hidden"
+            title={t("setting.audit_slack_text_hidden.name")}
             description={t("auditView.slackHint")}
-            status={
-              <Text variant="meta">
-                {t(shown ? "auditView.slackShown" : "auditView.slackHidden")}
-              </Text>
-            }
             control={
               <Switch
                 checked={shown}
-                aria-label={label}
                 aria-disabled={save.isPending || undefined}
                 disabled={workspace === undefined}
                 onCheckedChange={() => setAsking(true)}
               />
             }
+            result={
+              save.error ? (
+                <RefusalNote>{t(errorKey(save.error.code))}</RefusalNote>
+              ) : undefined
+            }
           />
-          {save.error ? (
-            <RefusalNote>{t(errorKey(save.error.code))}</RefusalNote>
-          ) : null}
           <ConfirmDialog
             open={asking}
             onOpenChange={setAsking}

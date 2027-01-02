@@ -66,11 +66,11 @@ import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
   SLACK_TASK_REPLY_RECHECK_MS,
+  SLACK_TASK_REPLY_WAIT_MS,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
   slackInboundLastTry,
-  slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
@@ -89,6 +89,7 @@ import {
   agentListFor,
   beforeApproval,
   leftToBots,
+  writerOf,
 } from "./slack-post-facts.ts";
 import {
   filesFrom,
@@ -344,16 +345,7 @@ export function createSlackSessionHandler(
       const judged =
         handling.kind === "table" ? handling.handling : handling.shadow;
       const holds = judged === "buffer_m1" || (engaged && judged === "m1");
-      if (handling.kind === "current_path") {
-        if (!holds) return "current_path";
-        const currentPathTakes =
-          judged === "buffer_m1" &&
-          live.mode === "on" &&
-          event.thread_ts === undefined &&
-          (await deps.settings.getSettings(agent.workspaceId, agent.agentId))
-            ?.mention_only === false;
-        if (currentPathTakes) return "current_path";
-      }
+      if (handling.kind === "current_path" && !holds) return "current_path";
       if (!holds) {
         deps.logger.info("Slack message not held for the judgment", {
           ...ids,
@@ -768,7 +760,7 @@ export function createSlackSessionHandler(
         deps.logger.info("Slack reply in a muted thread not judged", ids);
         return null;
       }
-      const waitMs = slackTaskReplyWaitMs(deps, work === "open", ids);
+      const waitMs = deps.taskReplyWaitMs ?? SLACK_TASK_REPLY_WAIT_MS;
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
       // Work stopped or paused takes no reply, so M1 is asked of none not
@@ -1829,6 +1821,12 @@ export function createSlackSessionHandler(
         found.openedByTs === event.ts ? {} : await replyJudgment(),
       );
     }
+    // The post that bound work begun elsewhere to this thread: the turn that
+    // took it handed its words on, so a retry has nothing left to start.
+    if (sessionId !== null && found?.openedByTs === event.ts) {
+      deps.logger.info("Slack post handed on to its thread's work; ended", ids);
+      return;
+    }
     if (event.answered && (await threadMuted(deps, here, route))) {
       deps.logger.info("Slack answer in a muted thread; ended", ids);
       return;
@@ -1842,7 +1840,6 @@ export function createSlackSessionHandler(
       threadTs,
       surfaceRef,
       ts: event.ts,
-      batchTs: (batch?.posts ?? []).map((p) => p.ts),
       slackUserId: event.user,
       fromBot,
     });
@@ -1971,21 +1968,7 @@ export function createSlackSessionHandler(
           agent.installationId,
           event.channel,
         );
-    // Unless the agent waits for a mention, a channel in use takes a
-    // person's top-level message unmentioned, never a reply in a thread the
-    // agent is not part of.
-    if (
-      found === null &&
-      !mentioned &&
-      !dm &&
-      !(
-        binding?.mode === "on" &&
-        event.thread_ts === undefined &&
-        (await deps.settings.getSettings(agent.workspaceId, agent.agentId))
-          ?.mention_only === false
-      )
-    )
-      return;
+    if (found === null && !mentioned && !dm) return;
     const reader = event.user;
     const opening = {
       ...writtenAt,
@@ -2005,18 +1988,10 @@ export function createSlackSessionHandler(
     if (botToken === null) {
       throw new Error("The Slack app has no bot token stored");
     }
-    const user = await deps.slack
-      .userInfo(botToken, event.user)
-      .catch(async (error: unknown) => {
-        if (!fromBot) await tellAuthorUnconfirmed(event.user);
-        throw error;
-      });
-    // Slack still lists a deactivated account: nothing starts from what it
-    // posts, a task it left among them, and nobody is there to be told.
-    if (user.deleted === true || (fromBot && user.is_bot !== true)) {
-      deps.logger.info("Slack account is gone or no bot; post ignored", ids);
-      return;
-    }
+    const user = await writerOf(deps, botToken, event.user, fromBot, ids, () =>
+      tellAuthorUnconfirmed(event.user),
+    );
+    if (user === null) return;
     const dayLine = (
       message: SlackNoticeMessage,
       how: DayLineHow,

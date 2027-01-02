@@ -197,6 +197,27 @@ describe("code in an answer", () => {
     return found;
   };
 
+  test("folds lines of plain words, and keeps those of code, a drawing and columns", () => {
+    const scrolls = (text: string, language?: string) => {
+      const { container, unmount } = draw(
+        <CodeBox text={text} language={language} />,
+      );
+      const pre = container.querySelector("pre");
+      const found = [
+        pre?.tabIndex === 0,
+        /overflow-x/.test(`${pre?.className}`),
+      ];
+      unmount();
+      return found;
+    };
+    const words = "매일 오전 9시에 어제 들어온 문의를 세 줄로 정리해 주세요.";
+    expect(scrolls(words)).toEqual([false, false]);
+    expect(scrolls(words, "text")).toEqual([false, false]);
+    expect(scrolls("const a = 1;", "ts")).toEqual([true, true]);
+    expect(scrolls("┌──┐\n└──┘")).toEqual([true, true]);
+    expect(scrolls("name    count\nkim     3")).toEqual([true, true]);
+  });
+
   test("is coloured by the language written on it, and is the text to the letter", () => {
     const markup = `<b class="a">&amp; "글"</b>\n<script>alert('1')</script>`;
     expect(drawn(markup, "html")).toEqual({

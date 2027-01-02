@@ -13,7 +13,6 @@ import {
   ALLOWED_BY_PUBLIC_WEB_READ,
   DEFAULT_USER_LOCALE,
   EGRESS_PURPOSE_VALUES,
-  endingNoticeText,
   type HandoffId,
   parseSessionId,
   RECEIPT_OPERATION_VALUES,
@@ -31,6 +30,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
   type EgressPurpose,
+  type SurfaceOutboxBody,
   THREAD_POST_TOOL,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -119,7 +119,9 @@ import { ENDING_CONFIRM_MS } from "./sessions/session-endings.ts";
 import type { SessionThreadNotices } from "./sessions/thread-notices.ts";
 import { unsavedAtPoll } from "./sessions/unsaved-leave.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
+import { withNoticeNow } from "./surface/person-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { slackRequestMarksDue } from "./surface/slack-request-marks.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
@@ -247,8 +249,9 @@ async function world(): Promise<World> {
 const slackIdOf = (caller: Caller) =>
   `U${idOf(caller).slice(0, 8).toUpperCase()}`;
 
-const linkSlack = (w: World, caller: Caller) =>
-  db.insert(linkedAccounts).values({
+/** Their account in the team, which Slack last said is a member's. */
+async function linkSlack(w: World, caller: Caller) {
+  await db.insert(linkedAccounts).values({
     id: randomUUID(),
     workspaceId: w.workspaceId,
     userId: idOf(caller),
@@ -258,6 +261,13 @@ const linkSlack = (w: World, caller: Caller) =>
     verifiedVia: "slack_oidc",
     verifiedAt: new Date(),
   });
+  await db.insert(slackPeopleKinds).values({
+    installationId: w.installationId,
+    slackUserId: slackIdOf(caller),
+    kind: "member",
+    seenAt: new Date(),
+  });
+}
 
 /** They are no longer a member of the workspace. */
 const leaves = (w: World, caller: Caller) =>
@@ -603,6 +613,16 @@ const dmsOf = (w: World) =>
     )
     .orderBy(asc(slackOutbox.channelId));
 
+/** What the first of them says as it goes out, in the facts it is drawn from. */
+async function saidNow(w: World) {
+  const [dm] = await dmsOf(w);
+  if (!dm?.installationId) throw new Error("no direct message");
+  const { installationId, workspaceId } = dm;
+  const body = dm.body as SurfaceOutboxBody;
+  const row = { installationId, workspaceId, sessionId: dm.sessionId, body };
+  return (await withNoticeNow(db, row)).body;
+}
+
 const told = (receiptId: string) =>
   db
     .select({
@@ -808,15 +828,20 @@ for (const way of ["terminate", "close"] as const) {
         status: "pending",
         body: {
           approver_as: "requester",
-          text: endingNoticeText("en", {
-            cause: "closed",
-            as: "requester",
-            agentName: "builder",
-            session: { title: "Fix the build" },
-            sessionId: s.sessionId,
-            endedAt: "",
-            kinds: [],
-          }),
+          // For a release that draws no notice: it names no title.
+          text: expect.not.stringContaining("Fix the build"),
+          person_notice: {
+            to: idOf(w.requester),
+            said: {
+              kind: "session_ended",
+              facts: {
+                cause: "closed",
+                as: "requester",
+                session: { session: s.sessionId },
+                work: ["tool"],
+              },
+            },
+          },
         },
       });
       expect(await told(receiptId)).toEqual([
@@ -1235,16 +1260,18 @@ describe("who is told", () => {
       expect(more).toEqual([]);
       // A row that names no session goes out with no link to it.
       expect(dm?.sessionId).toBeNull();
-      expect(dm?.body).toEqual({
-        tells: expect.any(String),
-        text: [
-          "A session of builder was closed. The work in progress may already have taken effect outside. I could not confirm whether it finished.",
+      const { text, person_notice: notice } = await saidNow(w);
+      expect(text).toBe(
+        [
+          "A session was closed",
+          "Agent: builder",
           `Time: ${slackDateTime(createdAt)}`,
-          "Work in progress: Call to an outside tool, Request to an outside address",
-          "You cannot see this session, so nothing else of it is here.",
+          "Was doing: Outside tool call, Request to an outside address",
+          "Its work may already have reached outside services. We could not confirm whether it finished. You cannot see this session, so nothing else of it is here.",
         ].join("\n"),
-        locale: "en",
-        approver_as: "agent_admin",
+      );
+      expect(notice?.said).toMatchObject({
+        facts: { session: { title: null, opens: false }, urls: [] },
       });
       // The session's own read, should they come by its address.
       expect(
@@ -1385,9 +1412,25 @@ describe("who is told", () => {
     await pass();
     const [dm] = await dmsOf(w);
     expect(dm?.sessionId).toBe(s.sessionId);
-    expect((dm?.body as { text: string }).text).toStartWith(
-      "A session of builder was closed: Fix the build\n",
+    expect((await saidNow(w)).text).toStartWith(
+      "A session was closed\nSession: Fix the build\nAgent: builder\n",
     );
+  });
+
+  test("[보안] the title is left out until Slack has said that the reader is a member, and nothing says they cannot see the session", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    await db
+      .delete(slackPeopleKinds)
+      .where(eq(slackPeopleKinds.installationId, w.installationId));
+    const s = await working(w);
+    await called(s, await trackerServer(w), "create_issue");
+    await end(s, "terminate");
+    await pass();
+    const { text } = await saidNow(w);
+    expect(text).toStartWith("A session was closed\nAgent: builder\n");
+    expect(text).not.toContain("cannot see");
+    expect(text).not.toContain("no longer see");
   });
 
   test("[보안] whoever asked, with a routine's name as the session's title only inside its agent", async () => {
@@ -1403,8 +1446,7 @@ describe("who is told", () => {
       await called(s, await trackerServer(w), "create_issue");
       await end(s, "terminate");
       await pass();
-      const [dm] = await dmsOf(w);
-      return (dm?.body as { text: string }).text.split("\n")[0];
+      return (await saidNow(w)).text;
     };
     expect(await textOf(true)).toContain("Fix the build");
     expect(await textOf(false)).not.toContain("Fix the build");
@@ -1539,6 +1581,139 @@ describe("who is told", () => {
     expect(await inbox(w, w.requester)).toEqual([]);
   });
 
+  test.each([
+    ["done", "The PR was merged.", undefined],
+    ["not_done", "The PR was not merged.", { status: 405 }],
+  ] as const)(
+    "how a GitHub call of a closed session came out, once its receipt does, where they were told it was unconfirmed: %s",
+    async (result, said, failed) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      const id = randomUUID();
+      await called(s, GITHUB, "merge_pull_request", id);
+      await end(s, "terminate");
+      expect(await pass()).toBe(1);
+      const unsure = "We could not confirm whether it finished.";
+      const dm = async () => (await dmsOf(w))[0]?.body.text;
+      expect(await dm()).toContain(unsure);
+      await wrote(s, "merge_pull_request", id, failed);
+      expect(await pass()).toBe(0);
+      expect(await dm()).toContain(said);
+      expect(await dm()).not.toContain(unsure);
+      // As it is drawn again, of the session it names.
+      expect((await saidNow(w)).person_notice?.said).toMatchObject({
+        facts: {
+          session: { opens: true },
+          late: { came_out: [{ work: "merge", result }], left: false },
+        },
+      });
+      expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+
+      await db
+        .update(slackOutbox)
+        .set({ status: "failed" })
+        .where(eq(slackOutbox.agentId, w.agentId));
+      expect(await inbox(w, w.requester)).toMatchObject([
+        { late: { came_out: [{ work: "merge", result }], left: false } },
+      ]);
+    },
+  );
+
+  test("[보안] nothing of how it came out, when they cannot see the session", async () => {
+    const w = await world();
+    await linkSlack(w, w.requester);
+    const s = await working(w);
+    await inPrivateChannel(s, []);
+    const id = randomUUID();
+    await called(s, GITHUB, "merge_pull_request", id);
+    await end(s, "terminate");
+    await pass();
+    const dm = async () => (await dmsOf(w))[0];
+    const before = await dm();
+    expect(before?.sessionId).toBeNull();
+    await wrote(s, "merge_pull_request", id);
+    await pass();
+    expect(await unconfirmedWorkOf(db, s.sessionId)).toEqual([]);
+    expect((await dm())?.body).toEqual(before?.body);
+    await db
+      .update(slackOutbox)
+      .set({ status: "failed" })
+      .where(eq(slackOutbox.agentId, w.agentId));
+    const [notice] = await inbox(w, w.requester);
+    expect(notice?.session).toBeNull();
+    expect(notice?.late).toBeUndefined();
+  });
+
+  const memberList = (s: Working, set: { memberIds?: []; fetchedAt: Date }) =>
+    db
+      .update(slackChannelMemberCache)
+      .set(set)
+      .where(eq(slackChannelMemberCache.installationId, s.installationId));
+  test.each<[string, boolean, (s: Working) => Promise<unknown>]>([
+    ["they are in its private channel", true, async () => {}],
+    [
+      "they are in its channel, private since they were told",
+      true,
+      (s) =>
+        db
+          .update(slackOutbox)
+          .set({ body: sql`${slackOutbox.body} - 'member_of'` })
+          .where(eq(slackOutbox.agentId, s.agentId)),
+    ],
+    // The row alone: the redraw asks Slack before its post changes.
+    [
+      "the list of its private channel is old",
+      true,
+      (s) => memberList(s, { fetchedAt: new Date(0) }),
+    ],
+    [
+      "they left its private channel",
+      false,
+      (s) => memberList(s, { memberIds: [], fetchedAt: new Date() }),
+    ],
+    [
+      "it was shared with others alone",
+      false,
+      async (s) => {
+        await db.insert(sessionShares).values({
+          sessionId: s.sessionId,
+          ownerId: s.workspaceId,
+          workspaceId: s.workspaceId,
+          scope: "people",
+        });
+        await db
+          .update(sessions)
+          .set({ createdByUserId: null })
+          .where(eq(sessions.id, s.sessionId));
+      },
+    ],
+    ["their account was disabled", false, (s) => leaves(s, s.requester)],
+  ])(
+    "how it came out in the direct message they have, while they see the session: %s",
+    async (_, sees, meanwhile) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await inPrivateChannel(s, [slackIdOf(w.requester)]);
+      const id = randomUUID();
+      await called(s, GITHUB, "merge_pull_request", id);
+      await end(s, "terminate");
+      expect(await pass()).toBe(1);
+      const [before] = await dmsOf(w);
+      expect(before?.body.member_of).toMatchObject({
+        channels: [{ channel_id: "C0PRIVATE" }],
+      });
+      await meanwhile(s);
+      await wrote(s, "merge_pull_request", id);
+      await pass();
+      const [after] = await dmsOf(w);
+      if (!sees) return expect(after?.body).toEqual(before?.body);
+      expect(after?.body.text).toContain("The PR was merged.");
+      expect(after?.body.member_of).toEqual(before?.body.member_of);
+    },
+  );
+
   test("nobody, of a session an owner hid", async () => {
     const w = await world();
     await linkSlack(w, w.requester);
@@ -1578,17 +1753,12 @@ describe("who is told", () => {
     await pass();
     const [dm] = await dmsOf(w);
     expect(dm?.sessionId).toBeNull();
-    expect((dm?.body as { text: string }).text).toBe(
-      endingNoticeText("en", {
-        cause: "closed",
-        as: "requester",
-        agentName: "builder",
-        session: null,
-        sessionId: s.sessionId,
-        endedAt: "",
-        kinds: [],
-      }),
-    );
+    const going = await saidNow(w);
+    expect(going.person_notice?.said).toMatchObject({
+      kind: "session_ended",
+      facts: { agent: { name: "builder" }, session: { opens: false } },
+    });
+    expect(JSON.stringify([dm?.body, going])).not.toContain("Fix the build");
     await db
       .update(slackOutbox)
       .set({ status: "failed" })
@@ -1698,17 +1868,14 @@ describe("who is told", () => {
         sessionId: s.sessionId,
         body: { tells: "ending.unconfirmed" },
       });
-      expect(dm?.body.text).toBe(
-        endingNoticeText("en", {
+      expect((await saidNow(w)).person_notice?.said).toMatchObject({
+        kind: "session_ended",
+        facts: {
           cause: "handed_unconfirmed",
           as: "requester",
-          agentName: "builder",
-          session: { title: "Fix the build" },
-          sessionId: s.sessionId,
-          endedAt: "",
-          kinds: [],
-        }),
-      );
+          session: { title: "Fix the build", opens: true },
+        },
+      });
       expect(await standing(s)).toEqual(before);
     });
 
@@ -2240,15 +2407,7 @@ describe("a turn its worker ended on a request that expired", () => {
     expect(await lines(w)).toEqual([
       {
         to: slackIdOf(w.requester),
-        text: endingNoticeText(DEFAULT_USER_LOCALE, {
-          cause: "wait_expired",
-          as: "requester",
-          agentName: "builder",
-          session: null,
-          sessionId: s.sessionId,
-          endedAt: "",
-          kinds: [],
-        }),
+        text: expect.not.stringMatching(/Fix the build|create_issue/),
       },
     ]);
     // The others' line in the thread is not theirs to miss.
@@ -3249,13 +3408,27 @@ describe("a session cut off after its last save", () => {
       await db
         .insert(slackPeopleReads)
         .values({ installationId: s.installationId, readAt: at });
-      await db.insert(slackPeopleKinds).values({
-        installationId: s.installationId,
-        slackUserId: slackIdOf(s.requester),
-        kind,
-        seenAt: at,
-      });
+      await db
+        .update(slackPeopleKinds)
+        .set({ kind, seenAt: at })
+        .where(
+          and(
+            eq(slackPeopleKinds.installationId, s.installationId),
+            eq(slackPeopleKinds.slackUserId, slackIdOf(s.requester)),
+          ),
+        );
     }
+    /** The turn came of a Slack message. */
+    const saidInSlack = (s: Working, sequence: string, ts: string) =>
+      db
+        .update(turns)
+        .set({ slackMessage: sql`${JSON.stringify({ ts })}::jsonb` })
+        .where(
+          and(
+            eq(turns.sessionId, s.sessionId),
+            eq(turns.sequence, Number(sequence)),
+          ),
+        );
     /** A thread session cut off in a push nobody could confirm. */
     async function inThreadCut(before: (s: Working) => Promise<unknown>) {
       const w = await world();
@@ -3280,6 +3453,206 @@ describe("a session cut off after its last save", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain("agent/fix");
       expect(dms).toEqual([]);
+    });
+
+    test.each([
+      ["completed", "finished", "white_check_mark"],
+      ["failed", "broke_off", "warning"],
+    ] as const)(
+      "and the line, with the emoji on the message that asked, follows a person's words to how they came out: %s",
+      async (status, cameTo, emoji) => {
+        const { w, s } = await inThreadCut(async (cutOff) => {
+          const ts = "1700000000.000100";
+          await saidInSlack(cutOff, cutOff.sequence, ts);
+          const at = { agentId: cutOff.agentId, teamId: cutOff.team, ts };
+          await db.insert(schema.conversationEngagements).values({
+            ...at,
+            sessionId: cutOff.sessionId,
+            workspaceId: cutOff.workspaceId,
+            channelId: "C0PRIVATE",
+            kind: "mention",
+          });
+          await db.insert(schema.slackRequestMarks).values({
+            ...at,
+            workspaceId: cutOff.workspaceId,
+            installationId: cutOff.installationId,
+            channelId: "C0PRIVATE",
+            askTs: ts,
+          });
+        });
+        await db
+          .update(slackOutbox)
+          .set({ status: "sent", slackTs: "101.1" })
+          .where(eq(slackOutbox.agentId, w.agentId));
+        const now = async () => {
+          const [row] = await db
+            .select({ id: slackOutbox.id })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.agentId, w.agentId));
+          const line = await createPostgresSlackOutboxStore(db).cards?.standing(
+            {
+              id: row?.id ?? "",
+            } as never,
+          );
+          const mark = (await slackRequestMarksDue(db, 100)).find(
+            ({ agentId }) => agentId === w.agentId,
+          );
+          return [line?.standing, mark?.wanted];
+        };
+        expect(await now()).toEqual(["up", "warning"]);
+        await says(s, "go on");
+        await saidInSlack(s, "3", "1700000000.000200");
+        expect(await now()).toEqual(["went_on", "eyes"]);
+        const next = await nextWorker(s);
+        await finalizeTurn(next.gateway, next.worker, "3", null, status);
+        expect(await now()).toEqual([cameTo, emoji]);
+      },
+    );
+
+    describe("and says how a GitHub call came out once its receipt does", () => {
+      /** Cut off in the calls, its thread told that nobody could confirm them. */
+      const toldOf = (...tools: GitHubWrite[]) => toldAskedAt(HERE, ...tools);
+      async function toldAskedAt(
+        from: { channel_id: string; ts: string; thread_ts: string | null },
+        ...tools: GitHubWrite[]
+      ) {
+        const w = await world();
+        await linkSlack(w, w.requester);
+        const s = await savedOnce(w);
+        await inPrivateChannel(s, [slackIdOf(w.requester)]);
+        await inThread(s);
+        await db
+          .update(turns)
+          .set({ slackMessage: sql`${JSON.stringify(from)}::jsonb` })
+          .where(eq(turns.id, s.turnId));
+        const calls = tools.map((tool) => ({ tool, id: randomUUID() }));
+        for (const { tool, id } of calls) await called(s, GITHUB, tool, id);
+        await cut(s);
+        expect(await pass()).toBe(1);
+        // Slack has the line, and a redraw has shown it since.
+        await db
+          .update(slackOutbox)
+          .set({
+            status: "sent",
+            slackTs: "101.1",
+            settleRendered: "said:save.waits",
+          })
+          .where(eq(slackOutbox.agentId, w.agentId));
+        const lines = async () => {
+          const [text, ...others] = await threadLines(w);
+          expect(others).toHaveLength(0);
+          return text?.split("\n").slice(0, -1);
+        };
+        expect(await lines()).toEqual([UNSURE]);
+        const ends = (at: number, failed?: Record<string, unknown>) => {
+          const call = calls[at];
+          if (call === undefined) throw new Error("no such call");
+          const end = GITHUB_TOOL_END_RECEIPTS[call.tool];
+          return wrote(s, end, call.id, failed);
+        };
+        /** Whether its post is to be drawn again. */
+        const owed = async () => {
+          const { cards } = createPostgresSlackOutboxStore(db);
+          await cards?.markDue();
+          const [row] = await db
+            .select({ state: slackOutbox.settleState })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.agentId, w.agentId));
+          return row?.state === "due";
+        };
+        return { w, s, lines, ends, owed };
+      }
+      type GitHubWrite = keyof typeof GITHUB_TOOL_END_RECEIPTS;
+      const HERE = { channel_id: "C0PRIVATE", ts: "100.9", thread_ts: "100.1" };
+      const UNSURE =
+        "I was cut off while using an outside tool. I couldn't confirm whether that work was done.";
+      const COMMENTED =
+        "I was cut off while posting a GitHub comment. The comment was posted.";
+      const MERGED = "I was cut off while merging the PR. The PR was merged.";
+      const NOT_MERGED =
+        "I was cut off while merging the PR. The PR was not merged.";
+
+      test.each([
+        ["comment_pull_request", COMMENTED],
+        ["merge_pull_request", MERGED],
+        [
+          "dispatch_workflow",
+          "I was cut off while starting a workflow. The run was started.",
+        ],
+      ] as const)(
+        "%s was done: the same line, and still only a person's message takes the work on",
+        async (tool, said) => {
+          const { s, lines, ends, owed } = await toldOf(tool);
+          const before = await turnsOf(s);
+          expect(await owed()).toBe(false);
+          await ends(0);
+          expect(await pass()).toBe(0);
+          expect(await lines()).toEqual([said]);
+          expect(await owed()).toBe(true);
+          expect(await readable(s)).toMatchObject({
+            waits: true,
+            unconfirmed_work: [],
+          });
+          expect(await turnsOf(s)).toEqual(before);
+          expect(await wanted(s)).toBe(false);
+        },
+      );
+
+      const ROOT = { channel_id: "C0PRIVATE", ts: "100.1", thread_ts: null };
+      const OTHER_THREAD = { ...HERE, thread_ts: "99.1" };
+      test.each([
+        ["in the thread's first message", ROOT, null, MERGED],
+        ["in the channel's other thread", OTHER_THREAD, null, UNSURE],
+        [
+          "in another channel",
+          { ...HERE, channel_id: "C0OTHER" },
+          null,
+          UNSURE,
+        ],
+        ["elsewhere, a guest in it", OTHER_THREAD, "guest", UNSURE],
+        ["elsewhere, its members alone in it", OTHER_THREAD, "member", MERGED],
+      ] as const)(
+        "with the kind of work where only members read, or it was asked for; else as an outside tool's: %s",
+        async (_, from, company, said) => {
+          const { s, lines, ends, owed } = await toldAskedAt(
+            from,
+            "merge_pull_request",
+          );
+          if (company !== null) await companyAlone(s, company);
+          await ends(0);
+          await pass();
+          expect(await lines()).toEqual([said]);
+          expect(await owed()).toBe(said === MERGED);
+        },
+      );
+
+      test("though a person took the work on meanwhile", async () => {
+        const { s, lines, ends } = await toldOf("merge_pull_request");
+        await says(s, "go on");
+        await ends(0);
+        await pass();
+        expect(await lines()).toEqual([MERGED]);
+      });
+
+      test("one by one, with what is still unknown said so to the last", async () => {
+        const { lines, ends } = await toldOf(
+          "merge_pull_request",
+          "merge_pull_request",
+          "comment_pull_request",
+        );
+        // GitHub gave no answer to this one: it may have been done.
+        await ends(0, { status: null, unanswered: true });
+        await pass();
+        expect(await lines()).toEqual([UNSURE]);
+        await ends(1, { status: 405 });
+        await pass();
+        expect(await lines()).toEqual([NOT_MERGED, UNSURE]);
+        await ends(2);
+        await pass();
+        const all = (await lines()) ?? [];
+        expect(all.at(-1)).toBe(UNSURE);
+        expect([...all].sort()).toEqual([NOT_MERGED, COMMENTED, UNSURE].sort());
+      });
     });
 
     test.each([

@@ -7,6 +7,7 @@ import {
   CSRF_HEADER_VALUE,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -33,6 +34,11 @@ import {
 const ROUTES: Record<string, "404" | "itself"> = {
   "DELETE /v1/agents/{id}": "404",
   "DELETE /v1/agents/{id}/additional-teams/{team_id}": "404",
+  "DELETE /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": "404",
+  "GET /v1/agents/{id}/auto-mode-allow-rules": "404",
+  "GET /v1/agents/{id}/auto-mode-allow-rules/changes": "404",
+  "PATCH /v1/agents/{id}/auto-mode-allow-rules/{rule_id}": "404",
+  "POST /v1/agents/{id}/auto-mode-allow-rules": "404",
   "DELETE /v1/agents/{id}/managers/{user_id}": "404",
   "DELETE /v1/agents/{id}/api-connections/{connection_id}": "404",
   "DELETE /v1/agents/{id}/identities/{identity_id}": "404",
@@ -78,6 +84,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/memory-access": "404",
   "GET /v1/agents/{id}/memory/files": "404",
   "GET /v1/agents/{id}/memory/files/{document_id}": "404",
+  "GET /v1/agents/{id}/memory/files/{document_id}/changes/{revision}": "404",
   "GET /v1/agents/{id}/memory/held": "404",
   "GET /v1/agents/{id}/memory/held/{document_id}/{revision}": "404",
   "GET /v1/agents/{id}/memory/index": "404",
@@ -93,7 +100,6 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/slack/app": "404",
   "GET /v1/agents/{id}/slack/app/bots": "404",
   "GET /v1/agents/{id}/slack/app/manifest": "404",
-  "GET /v1/agents/{id}/slack/app/settings": "404",
   "GET /v1/agents/{id}/slack/channels": "404",
   "GET /v1/agents/{id}/slack/conversation": "404",
   "GET /v1/agents/{id}/slack/instructions-head": "404",
@@ -118,7 +124,6 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/emergency-stop": "404",
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": "404",
   "POST /v1/agents/{id}/github/repositories": "404",
-  "POST /v1/agents/{id}/identities": "404",
   "POST /v1/agents/{id}/managing-team/review": "404",
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect": "404",
   "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete":
@@ -129,6 +134,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/memory/files/move": "404",
   "POST /v1/agents/{id}/memory/files/move-back": "404",
   "POST /v1/agents/{id}/memory/files/preview": "404",
+  "POST /v1/agents/{id}/memory/files/{document_id}/changes/{revision}/revert":
+    "404",
   "POST /v1/agents/{id}/memory/files/{document_id}/delete-lines": "404",
   "POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase": "404",
   "POST /v1/agents/{id}/reenable": "404",
@@ -169,7 +176,6 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PUT /v1/agents/{id}/skills/{name}": "404",
   "PUT /v1/agents/{id}/slack-bindings": "404",
   "PUT /v1/agents/{id}/slack/app/bots": "404",
-  "PUT /v1/agents/{id}/slack/app/settings": "404",
   "PUT /v1/agents/{id}/slack/proactive": "404",
   "PUT /v1/agents/{id}/usage": "404",
   "PUT /v1/agents/{id}/web-search": "404",
@@ -230,7 +236,7 @@ const ask = async (
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as schema.Database;
+  const db = drizzle(client, { schema: tables }) as unknown as schema.Database;
   await db
     .insert(schema.workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
@@ -355,8 +361,10 @@ describe("an agent the caller may not see", () => {
       "deleteMemoryFiles",
       "editMemoryFile",
       "getMemoryFile",
+      "getMemoryFileChange",
       "listMemoryFiles",
       "previewMemoryFiles",
+      "revertMemoryFile",
     ]);
   });
 
@@ -390,15 +398,15 @@ describe("an agent the caller may not see", () => {
 });
 
 // The routes are mounted here by hand, so the server's order is read from
-// source.
+// source: every feature's are mounted by a function of its own name.
 test("the server asks before any agent route", async () => {
-  const source = await Bun.file(`${import.meta.dir}/server.ts`).text();
+  const source = await Bun.file(`${import.meta.dir}/assembly/routes.ts`).text();
   const gate = source.indexOf("refuseUnseenAgents(router, authorization, ");
   expect(gate).toBeGreaterThan(-1);
   const before = source.slice(
-    source.indexOf("registerRoutes: (router) => {"),
+    source.indexOf("export function registerRoutes("),
     gate,
   );
-  expect(before).not.toMatch(/\bregister\w+Routes\w*\(/);
-  expect(before).not.toContain("agentSettings(router)");
+  expect(before).not.toMatch(/Routes\(router/);
+  expect(source.slice(gate)).toMatch(/\bagentsRoutes\(router/);
 });

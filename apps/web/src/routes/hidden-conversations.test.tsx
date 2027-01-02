@@ -10,6 +10,10 @@ import {
   type PreviewConversationHidingResponse,
 } from "@werft-ai/contracts";
 import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
+import {
+  hiddenConversationsEn,
+  hiddenConversationsJa,
+} from "../i18n/hidden-conversations.ts";
 import { agentListItem } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -54,17 +58,16 @@ const who = (primary_owner: boolean): Record<string, () => Response> => ({
       ] satisfies AuthMeResponse["permissions"],
     });
   },
-  "GET /v1/workspace/session-cleanups": () =>
-    json(200, {
-      counts: { notified: 0, deleted: 0, purging: 0, purged: 0, deferred: 0 },
-      items: [],
-      next_cursor: null,
-    }),
 });
 const OWNER = who(false);
 const PRIMARY = who(true);
 const MEMBER = { "GET /v1/auth/me": () => json(200, memberMe()) };
 
+const THREAD = {
+  kind: "channel",
+  channel_name: "support",
+  thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
+} as const;
 const conversationOf = (
   fields: Partial<HidingConversationView> = {},
 ): HidingConversationView => {
@@ -72,11 +75,7 @@ const conversationOf = (
   return {
     session_id: id,
     topic_id: null,
-    place: {
-      kind: "channel",
-      channel_name: "support",
-      thread_url: "https://slack.com/archives/C0SUPPORT/p1700010000000100",
-    },
+    place: THREAD,
     title: null,
     agent_id: AGENT.id,
     requested_by_user_id: PEOPLE.junu.id as UserId,
@@ -135,6 +134,19 @@ const bookedOf = (
     restorable: false,
     deletable: false,
     deletion_cancellable: true,
+    ...fields,
+  });
+
+/** A session alone that nobody used. */
+const unusedOf = (
+  fields: Partial<HiddenConversationView> = {},
+): HiddenConversationView =>
+  bookedOf({
+    hidden_by_user_id: null,
+    delete_reason: null,
+    delete_by_user_id: null,
+    returns_when_cancelled: true,
+    unused: true,
     ...fields,
   });
 
@@ -232,7 +244,7 @@ describe("링크로 삭제", () => {
     const user = await setupUser();
     await user.click(await button("링크로 삭제"));
     const box = await screen.findByRole("textbox", {
-      name: "Slack 메시지 링크, 세션 주소, 세션 ID",
+      name: "대화 링크, Slack 메시지 링크, 세션 ID",
     });
     const find = await button("찾기");
     expect(await whyNot(user, find)).toBe("링크나 세션 ID를 넣으세요.");
@@ -240,7 +252,7 @@ describe("링크로 삭제", () => {
     await user.click(find);
     await waitFor(() =>
       expect(document.querySelector("[data-refusal-note]")?.textContent).toBe(
-        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요.",
+        "맞는 대화를 찾지 못했습니다. 받은 링크 전체를 넣었는지 확인하세요. 그래도 찾지 못하면 대화한 사람에게 그 대화에서 [링크 복사]를 눌러 보내 달라고 하세요.",
       ),
     );
     expect(box.getAttribute("aria-invalid")).toBe("true");
@@ -254,6 +266,24 @@ describe("링크로 삭제", () => {
     await user.click(await button("취소"));
     await waitFor(() => expect(history.location.pathname).toBe(PAGE));
   });
+
+  test.each([
+    ["en", /ask the person to press \[Copy link\] in that conversation/],
+    ["ja", /会話した人に、その会話で［リンクをコピー］を押して送るよう/],
+  ] as const)(
+    "대화를 가리키지 않는 주소면 본인에게 링크를 받으라고 말한다(%s)",
+    async (locale, words) => {
+      renderAt(
+        deletionOf(`https://werft.example.invalid/dm/${AGENT.id}`),
+        {
+          ...server(OWNER),
+          [PREVIEW]: () => apiError(404, "NOT_FOUND", "none"),
+        },
+        locale,
+      );
+      await screen.findByText(words);
+    },
+  );
 });
 
 describe("숨긴 대화 목록", () => {
@@ -275,10 +305,13 @@ describe("숨긴 대화 목록", () => {
     };
     await screen.findAllByText(AGENT.name);
     const row = await cells("볼 수 없는 대화");
-    expect(row.slice(1)).toEqual(["—", "삭제 예정 · 1월 2일", "삭제 취소"]);
-    expect(row[0]).toBe("볼 수 없는 대화삭제 예정 · 1월 2일");
+    expect(row[2]).toMatch(
+      /^삭제 예정 · .*1월 2일 .*\d:\d\d까지 취소할 수 있음$/,
+    );
+    expect(row.slice(1)).toEqual(["—", row[2] as string, "삭제 취소"]);
+    expect(row[0]).toBe(`볼 수 없는 대화${row[2]}`);
     const shown = await cells("#support의 스레드");
-    expect(shown.slice(1)).toEqual([AGENT.name, "삭제 예정 · 1월 2일", ""]);
+    expect(shown.slice(1)).toEqual([AGENT.name, row[2] as string, ""]);
     cleanup();
     // The rest is behind the row.
     renderAt(
@@ -303,6 +336,49 @@ describe("숨긴 대화 목록", () => {
     const [, row] = within(table).getAllByRole("row");
     expect(row?.textContent).toMatch(/숨김 · 12월 10일/);
     expect(within(row as HTMLElement).getAllByRole("button")).toHaveLength(1);
+  });
+
+  test.each([
+    ["ko", /^삭제 예정 · .*까지 취소할 수 있음$/, "삭제 취소"],
+    ["en", /^Going to be deleted · can be cancelled until /, "Cancel deletion"],
+    ["ja", /^削除予定 · .* まで取り消し可能$/, "削除を取り消す"],
+  ] as const)(
+    "오래 쓰지 않은 세션도 같은 표에 있고, 그 줄에서 삭제를 취소한다(%s)",
+    async (locale, status, undo) => {
+      let rows = [unusedOf()];
+      const [{ id }] = rows as [HiddenConversationView];
+      const app = renderAt(
+        PAGE,
+        {
+          ...server(MEMBER, () => rows),
+          [`DELETE ${LIST}/${id}/deletion`]: () => {
+            rows = [];
+            return new Response(null, { status: 204 });
+          },
+        },
+        locale,
+      );
+      const user = await setupUser();
+      const table = within(await screen.findByRole("table"));
+      table.getByText(status, { selector: "td" });
+      const [act, ...more] = table.getAllByRole("button");
+      expect([act?.textContent, more]).toEqual([undo, []]);
+      await user.click(act as HTMLElement);
+      await gone(() => screen.queryByRole("table"));
+      expect(sent(app)).toEqual([["DELETE", `${LIST}/${id}/deletion`, null]]);
+      expect(
+        screen.getByRole("main").textContent?.match(/곧|soon|まもなく/),
+      ).toBeNull();
+    },
+  );
+
+  test("전에 쓰던 주소는 이 탭을 연다", async () => {
+    const { history } = renderAt(
+      "/sessions/cleanups?tab=deleted",
+      server(OWNER, () => [unusedOf()]),
+    );
+    await screen.findByRole("table");
+    expect(history.location.pathname).toBe(PAGE);
   });
 
   test("멤버는 자기 대화를 찾아 다시 보이게 하고, 그러면 줄이 사라진다", async () => {
@@ -421,9 +497,6 @@ describe("삭제하는 창", () => {
     });
     const user = await setupUser();
     await screen.findByText("환불 문의");
-    screen.getByText(
-      "바로 사라지고, 7일 뒤 내용이 지워집니다. 그 전에는 취소할 수 있습니다.",
-    );
     const book = await button("삭제");
     await user.click(book);
     expect(await beside()).toBe("이유를 고르세요.");
@@ -435,7 +508,7 @@ describe("삭제하는 창", () => {
     await gone(() => document.querySelector("[data-refusal-note]"));
     await user.click(book);
     const words = await screen.findByText(
-      /^1월 2일 .*에 대화의 글을 삭제합니다$/,
+      /^삭제 예정입니다\. .*1월 2일 .*까지 취소할 수 있습니다\.$/,
     );
     expect(
       within(words.closest("output") as HTMLElement)
@@ -447,6 +520,65 @@ describe("삭제하는 창", () => {
       ["POST", DELETIONS, { conversation: name, reason: "requested" }],
     ]);
   });
+
+  test.each([
+    [
+      "ko",
+      /^.*\d+월 \d+일 .*\d:\d\d까지 취소할 수 있습니다\. 그 뒤 하루 안에 대화의 글과 세션, 파일이 지워지고 되돌릴 수 없습니다\.$/,
+      "다른 세션이 이미 읽어 간 글은 남습니다.",
+      "대화를 숨기거나 삭제해도 기억은 그대로 남고, 에이전트가 계속 씁니다. 남으면 안 되는 것이 있으면 기억에서 따로 삭제하세요.",
+      "기억 보기",
+      "삭제되는 것과 남는 것",
+    ],
+    [
+      "en",
+      /^You can cancel until .*\d:\d\d.*\. Within a day after that, the conversation's messages, sessions and files are deleted, and this cannot be undone\.$/,
+      "Messages another session has already read stay.",
+      hiddenConversationsEn["hiddenConversations.memoryHint"],
+      hiddenConversationsEn["hiddenConversations.memoryOpen"],
+      "What is deleted and what stays",
+    ],
+    [
+      "ja",
+      /^.*\d:\d\d まで取り消せます。その後 1 日以内に会話のメッセージ、セッション、ファイルが削除され、元に戻せません。$/,
+      "ほかのセッションがすでに読んだメッセージは残ります。",
+      hiddenConversationsJa["hiddenConversations.memoryHint"],
+      hiddenConversationsJa["hiddenConversations.memoryOpen"],
+      "削除されるものと残るもの",
+    ],
+  ] as const)(
+    "취소할 수 있는 마지막 시각을 먼저 적고, 읽어 간 글과 기억이 남는다는 말은 접지 않는다(%s)",
+    async (locale, first, read, memory, open, fold) => {
+      for (const conversation of [conversationOf(), null]) {
+        renderAt(
+          deletionOf(crypto.randomUUID()),
+          shownServer(OWNER, conversation),
+          locale,
+        );
+        const dialog = await screen.findByRole("alertdialog");
+        const words = await within(dialog).findByText(first);
+        const folded = (await within(dialog).findByText(fold)).closest(
+          "details",
+        );
+        const shown = [
+          words,
+          within(dialog).getByText(read),
+          within(dialog).getByText(memory),
+          within(dialog).getByRole("button", { name: open }),
+        ];
+        expect(folded === null).toBe(false);
+        for (const [index, element] of shown.entries()) {
+          expect(folded?.contains(element)).toBe(false);
+          const next = shown[index + 1] ?? (folded as HTMLElement);
+          expect(
+            element.compareDocumentPosition(next) &
+              Node.DOCUMENT_POSITION_FOLLOWING,
+          ).toBeTruthy();
+        }
+        cleanup();
+      }
+    },
+  );
 
   test("숨긴 대화의 화면에서도 같은 창이 그 자리에 열리고, 제목이 아니라 장소로 부른다", async () => {
     const title = `환불 문의 ${crypto.randomUUID()}`;
@@ -490,6 +622,9 @@ describe("삭제하는 창", () => {
       "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
     );
     screen.getByText(/^볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지/);
+    screen.getByText(
+      "있으면 그대로 남습니다. 부탁한 사람에게 Slack에서 직접 삭제해 달라고 하세요.",
+    );
     await button("기억 보기");
     await button("삭제");
     const said = screen.getByRole("alertdialog").textContent;
@@ -522,6 +657,35 @@ describe("삭제하는 창", () => {
       cleanup();
     }
   });
+
+  test.each([
+    ["ko", "삭제되는 것과 남는 것", "남는 항목", "Slack에 올라간 글"],
+    ["en", "What is deleted and what stays", "Kept", "Messages in Slack"],
+    [
+      "ja",
+      "削除されるものと残るもの",
+      "残る項目",
+      "Slack に投稿されたメッセージ",
+    ],
+  ] as const)(
+    "Slack에 글이 있는 1:1에서만 그 글이 남는다고 말한다(%s)",
+    async (locale, fold, stays, words) => {
+      for (const in_slack of [true, false]) {
+        const conversation = conversationOf({
+          place: { kind: "dm", channel_name: null, thread_url: null, in_slack },
+        });
+        renderAt(
+          deletionOf(conversation.session_id as string),
+          shownServer(OWNER, conversation),
+          locale,
+        );
+        await (await setupUser()).click(await screen.findByText(fold));
+        screen.getByText(stays);
+        expect(screen.queryByText(words) !== null).toBe(in_slack);
+        cleanup();
+      }
+    },
+  );
 
   test.each([
     ["channel", true],
@@ -651,6 +815,31 @@ describe("삭제하는 창", () => {
     expect(history.location.pathname).toBe(`${PAGE}/new`);
   });
 
+  test.each([
+    ["delete_scheduled", /^다른 사람이 이미 삭제했습니다\. 지금은 삭제 예정/],
+    ["deleting", "취소할 수 있는 시각이 지나 되돌릴 수 없습니다."],
+    ["deleted", "취소할 수 있는 시각이 지나 되돌릴 수 없습니다."],
+  ] as const)(
+    "다른 사람이 먼저 삭제했으면 지금 상태를 말한다(%s)",
+    async (state, words) => {
+      const conversation = conversationOf();
+      renderAt(deletionOf(conversation.session_id as string), {
+        ...shownServer(OWNER, conversation),
+        [`POST ${DELETIONS}`]: () =>
+          apiError(409, "REQUEST_STALE", "moved", false, {
+            reason_code: "wrong_state",
+            state,
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("radio", { name: "개인정보가 들어감" }),
+      );
+      await user.click(await button("삭제"));
+      within(await screen.findByRole("alert")).getByText(words);
+    },
+  );
+
   test("[보안] 멤버에게는 없는 화면이다", async () => {
     const { api } = renderAt(
       deletionOf(crypto.randomUUID()),
@@ -663,11 +852,15 @@ describe("삭제하는 창", () => {
   test.each([
     ["다시 삭제된다고", null, /백업을 복원해도 다시 삭제됩니다\./],
     [
-      "되살아날 수 있다고",
+      "돌아올 수 있다고",
       "object_store_disabled",
-      /되돌릴 수 없습니다\. 백업을 복원하면 되살아날 수 있습니다\. 그때는 다시 삭제하세요\./,
+      /백업을 복원하면 대화가 돌아올 수 있습니다\. 그때는 다시 삭제하세요\./,
     ],
-    ["되살아날 수 있다고", "unread", /백업을 복원하면 되살아날 수 있습니다\./],
+    [
+      "돌아올 수 있다고",
+      "unread",
+      /백업을 복원하면 대화가 돌아올 수 있습니다\./,
+    ],
   ] as const)(
     "백업을 복원하면 %s 말한다(파일 저장소: %p)",
     async (_, reason, said) => {
@@ -723,6 +916,7 @@ describe("기억 보기", () => {
     revision: 2,
     name: "환불 규칙",
     description: null,
+    secret_lines: [],
     first_written_at: AT,
     written_at: AT,
     agent: { id: AGENT.id, name: AGENT.name },
@@ -837,6 +1031,45 @@ describe("숨긴 한 대화", () => {
     await button("대화 삭제");
   });
 
+  test.each([
+    ["ko", "링크 복사"],
+    ["en", "Copy link"],
+    ["ja", "リンクをコピー"],
+  ] as const)(
+    "자기 1:1이면 숨긴 뒤에도 그 링크를 복사한다(%s)",
+    async (locale, name) => {
+      const topic_id = crypto.randomUUID();
+      const conversation = conversationOf({
+        topic_id: topic_id as HidingConversationView["topic_id"],
+        place: { kind: "dm", channel_name: null, thread_url: null },
+      });
+      renderAt(
+        one,
+        oneServer(MEMBER, () => ({ ...row, conversation })),
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await button(name));
+      expect(await navigator.clipboard.readText()).toBe(
+        `${window.location.origin}/dm/${AGENT.id}?topic=${topic_id}`,
+      );
+      for (const other of [
+        // A channel's, and one that is being deleted.
+        { ...row, conversation: { ...conversation, place: THREAD } },
+        { ...row, conversation, state: "deleting" as const },
+      ]) {
+        cleanup();
+        renderAt(
+          one,
+          oneServer(MEMBER, () => other),
+          locale,
+        );
+        await screen.findAllByText(short(row.name_id));
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+    },
+  );
+
   test("멤버는 자기 대화를 다시 보이게 할 수만 있고, 예약된 삭제는 오너가 취소할 수 있다고 본다", async () => {
     renderAt(
       one,
@@ -853,7 +1086,7 @@ describe("숨긴 한 대화", () => {
         deletion_cancellable: false,
       })),
     );
-    await screen.findByText(/^그 전에는 오너가 취소할 수 있습니다\./);
+    await screen.findByText(/^취소는 오너가 합니다\./);
     await screen.findByText(/^최민서 · .*12월 26일/);
     screen.getByText("삭제하는 이유");
     for (const name of ["다시 보이기", "삭제 취소"])
@@ -893,10 +1126,10 @@ describe("숨긴 한 대화", () => {
       [`DELETE ${DELETION}`]: () => new Response(null, { status: 204 }),
     });
     const user = await setupUser();
-    await screen.findByText(/취소하면 예약하기 전으로 돌아갑니다\.$/);
+    await screen.findByText(/취소하면 삭제하기 전으로 돌아갑니다\.$/);
     await user.click(await button("삭제 취소"));
     await screen.findByText(
-      "삭제를 취소했습니다. 대화는 예약하기 전으로 돌아갔습니다.",
+      "삭제를 취소했습니다. 삭제 예정이 되기 전으로 돌아갔습니다.",
     );
     expect(app.history.location.pathname).toBe(PAGE);
     cleanup();
@@ -905,8 +1138,60 @@ describe("숨긴 한 대화", () => {
       oneServer(MEMBER, () => ({ ...returning, deletion_cancellable: false })),
     );
     await screen.findByText(
-      "그 전에는 오너가 취소할 수 있습니다. 취소하면 예약하기 전으로 돌아갑니다.",
+      "취소는 오너가 합니다. 취소하면 삭제하기 전으로 돌아갑니다.",
     );
+  });
+
+  test.each([
+    ["shown", "이미 삭제가 취소되었습니다."],
+    ["hidden", "이미 삭제가 취소되었습니다."],
+    ["deleting", "취소할 수 있는 시각이 지나 되돌릴 수 없습니다."],
+  ] as const)(
+    "취소하지 못하면 지금 상태를 말한다(%s)",
+    async (state, words) => {
+      renderAt(one, {
+        ...oneServer(PRIMARY, () => booked),
+        [`DELETE ${DELETION}`]: () =>
+          apiError(409, "REQUEST_STALE", "x", false, { state }),
+      });
+      await (await setupUser()).click(await button("삭제 취소"));
+      await screen.findByText(words);
+    },
+  );
+
+  test.each([
+    ["shown", "다른 사람이 이미 다시 보이게 했습니다."],
+    ["delete_scheduled", "이미 삭제 예정인 대화입니다."],
+    // One this screen does not know of.
+    ["moved", /^그 사이 이 대화의 상태가 바뀌었습니다\./],
+  ] as const)(
+    "다시 보이게 하지 못하면 지금 상태를 말한다(%s)",
+    async (state, words) => {
+      renderAt(one, {
+        ...oneServer(PRIMARY, () => row),
+        [`POST ${LIST}/${row.id}/restore`]: () =>
+          apiError(409, "REQUEST_STALE", "x", false, { state }),
+      });
+      const user = await setupUser();
+      await user.click(await button("다시 보이기"));
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.click(dialog.getByRole("button", { name: "다시 보이기" }));
+      await screen.findByText(words);
+    },
+  );
+
+  test("오래 쓰지 않은 세션이면 나눈 글은 남는다고 말하고, 누가 왜 삭제했는지는 없다", async () => {
+    const unused = unusedOf({ id: row.id });
+    renderAt(
+      one,
+      oneServer(MEMBER, () => unused),
+    );
+    await screen.findByText(
+      "오래 쓰지 않은 세션입니다. 그 뒤 하루 안에 이 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글은 그대로 남습니다. 취소하면 쓰지 않은 기간을 처음부터 다시 셉니다.",
+    );
+    await button("삭제 취소");
+    expect(screen.queryByText("삭제한 사람") === null).toBe(true);
+    expect(screen.queryByText("삭제하는 이유") === null).toBe(true);
   });
 
   test("[삭제 취소]가 거절되고 다시 읽으니 예약이 없어도 이유는 화면에 남는다", async () => {
@@ -925,7 +1210,7 @@ describe("숨긴 한 대화", () => {
   });
 
   test.each([
-    ["삭제하는 중이면 그렇다고", "deleting", null, /^삭제하는 중$/],
+    ["지우는 중이면 삭제했다고", "deleting", null, /^삭제된 대화입니다$/],
     [
       "삭제한 뒤에는 언제 삭제했는지",
       "deleted",
@@ -933,7 +1218,7 @@ describe("숨긴 한 대화", () => {
       /^1월 2일 .*에 삭제했습니다$/,
     ],
   ] as const)(
-    "%s 말하고, 읽거나 되살리는 길이 없다",
+    "%s 말하고, 읽거나 되돌리는 길이 없다",
     async (_, state, deleted_at, said) => {
       renderAt(
         one,
@@ -953,19 +1238,14 @@ describe("숨긴 한 대화", () => {
     },
   );
 
-  test("예약이 풀린 대화는 목록과 그 화면에서 알 수 있고, 다시 예약할 수 있다", async () => {
+  test("전에 삭제 예정에서 풀렸던 대화는 여느 숨긴 대화와 같다", async () => {
     const released = { ...row, deletion_released_at: LATER };
-    renderAt(
-      PAGE,
-      oneServer(PRIMARY, () => released),
-    );
-    await screen.findByText("삭제 예약 풀림");
-    cleanup();
     renderAt(
       one,
       oneServer(PRIMARY, () => released),
     );
-    await screen.findByText(/^1월 2일 .*에 삭제 예약이 풀렸습니다$/);
     await button("대화 삭제");
+    await button("다시 보이기");
+    expect(screen.getByRole("main").textContent).not.toMatch(/1월 2일|풀/);
   });
 });

@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { WEB_SESSION_COOKIE_NAME } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
@@ -55,7 +56,7 @@ let app: ReturnType<typeof createApiApp>;
 
 beforeAll(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as Database;
+  const db = drizzle(client, { schema: tables }) as unknown as Database;
   const { releaseId } = await workspaceRelease(db, { workspaceId });
   const [agent] = await db
     .select({ id: schema.agents.id, team: schema.agents.managingTeamId })
@@ -113,13 +114,20 @@ beforeAll(async () => {
     `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, created_by_user_id, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', $4, ${sessionPinSqlValues()})`,
     [sessionId, workspaceId, releaseId, starter],
   );
-  for (const payload of [
+  // A turn of the agent's own work, which the last refusal is on.
+  const { rows: turns } = await client.query<{ id: string }>(
+    `INSERT INTO turns (session_id, sequence, message, status, requester_kind, requester_id)
+     VALUES ($1, 2, 'look', 'failed', 'routine', $2) RETURNING id`,
+    [sessionId, randomUUID()],
+  );
+  for (const { turn, ...payload } of [
     // As an image before this one wrote it: the amount in the words too.
     {
       message: `This call's highest expected cost ($2.74) goes past what is left of the budget, so the model was not called`,
       reserve_cost_usd: COST,
     },
     {
+      turn: turns[0]?.id,
       message: "short",
       budget_short: "true",
       reserve_cost_usd: COST,
@@ -127,9 +135,10 @@ beforeAll(async () => {
     },
   ]) {
     await client.query(
-      "INSERT INTO events (session_id, type, payload) VALUES ($1, 'error', $2::jsonb)",
+      "INSERT INTO events (session_id, turn_id, type, payload) VALUES ($1, $2, 'error', $3::jsonb)",
       [
         sessionId,
+        turn ?? null,
         JSON.stringify({
           code: "BUDGET_EXCEEDED",
           budget_owner: "agent",
@@ -250,7 +259,12 @@ test.each(readers)(
       reason: expect.any(String),
       budget_owner: "agent",
       budget_short: true,
-      ...(sees ? { budget_reserve_cost_usd: COST, budget_left_usd: LEFT } : {}),
+      ...(sees
+        ? {
+            budget_reserve_cost_usd: COST,
+            budget_left_usd: LEFT,
+          }
+        : {}),
     });
   },
 );
@@ -454,7 +468,9 @@ describe("the state of a person's own account", () => {
     return {
       turns: [
         await json(`/v1/sessions/${sessionId}/turns/1`),
-        (await json(`/v1/sessions/${sessionId}/turns`)).items[0],
+        (await json(`/v1/sessions/${sessionId}/turns`)).items.find(
+          ({ turn_id }: { turn_id: string }) => turn_id === "1",
+        ),
       ],
       unused: await json(`/v1/receipts/${unused}`),
       refused: await json(`/v1/receipts/${refused}`),

@@ -8,8 +8,8 @@ const WHOSE: Readonly<Record<BudgetOwnerKind, string>> = {
 
 /**
  * A session's attention after a budget account refused one of its calls.
- * With `reserveCostUsd` only the call's reserve took the account over its
- * line, and the attention says so, with the amounts only when `seesAmounts`:
+ * With `reserveCostUsd` only the call's reserve took the account over the
+ * budget, and the attention says so, with the amounts only when `seesAmounts`:
  * the reader may read the agent's budget. `timeZone` is where its month
  * lifts, and `liftsOn` the day there; a refusal kept with none says nothing
  * of it.

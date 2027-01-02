@@ -6,7 +6,6 @@ import {
   type AgentStatus,
   type AgentVersion,
   agentIdSchema,
-  agentReleaseIdSchema,
   agentReleaseSchema,
   behaviorKey,
   parseAgentId,
@@ -230,8 +229,7 @@ function releaseOf(
   if (read.success) return read.data;
   return {
     unreadable: {
-      // The primary key every build writes; one that fails is not a row to name.
-      id: agentReleaseIdSchema.parse(row.id),
+      id: row.id,
       reason_code: read.error.issues.every(
         (issue) => issue.path[0] === "policy_pins",
       )
@@ -767,7 +765,6 @@ export function createPostgresAgentStore(
         const defaults = await installDefaultsForNewAgent(tx, {
           workspaceId: input.workspaceId,
           agentId,
-          createdBy: input.createdBy,
         });
         await writeReceipt(tx, input.principal, {
           operation: "create_agent",
@@ -778,7 +775,6 @@ export function createPostgresAgentStore(
             monthly_budget_usd: budgetUsd,
             packages_enabled: packagesEnabled,
             memory_access: input.memoryAccess ?? "read_write",
-            default_skills: defaults.skills,
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },
         });

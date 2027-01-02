@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { useReveal } from "../components/advanced.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonRefusal } from "../components/refusal.ts";
@@ -70,7 +71,6 @@ export function InspectedHttps() {
   const status = useQuery({
     queryKey: scopedKey(client, "egress-ca"),
     queryFn: () => unwrap(client.GET(PATH)),
-    retry: false,
   });
   const rotate = useScreenWrite(
     (api, variables: { mode: Mode; done: MessageKey }) =>
@@ -99,6 +99,8 @@ export function InspectedHttps() {
       },
     },
   );
+  // A new certificate waits for a person to switch to it, or none was read.
+  useReveal(status.isError || Boolean(status.data?.waiting));
   const title = t("networkAccess.ca.title");
   const description = t("networkAccess.ca.description");
 

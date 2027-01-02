@@ -45,12 +45,3 @@ export type HiddenConversationState =
 export const CONVERSATION_DELETION_VALUES = ["deleting", "deleted"] as const;
 export type ConversationDeletion =
   (typeof CONVERSATION_DELETION_VALUES)[number];
-
-export const CONVERSATION_HIDE_REQUEST_STATE_VALUES = [
-  "waiting",
-  "hidden",
-  "refused",
-  "cancelled",
-] as const;
-export type ConversationHideRequestState =
-  (typeof CONVERSATION_HIDE_REQUEST_STATE_VALUES)[number];

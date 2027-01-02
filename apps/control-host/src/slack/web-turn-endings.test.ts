@@ -11,6 +11,7 @@ import {
   TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import * as tables from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { newAdmin } from "@werft-ai/db/testing/people";
 import {
@@ -44,7 +45,10 @@ import {
 } from "../api/egress/egress-authorizer.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
-import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
+import {
+  slackMentionTurnEndings,
+  taskProposalOpenForMs,
+} from "./mention-turn-endings.ts";
 
 // Built here so no literal reads as a credential.
 const AUTHORIZER_BEARER = crypto.randomUUID();
@@ -76,7 +80,7 @@ const secretKey = SecretKey.fromHex(
 beforeAll(async () => {
   client = await migratedPGlite();
   await client.exec("SET session_replication_role = replica");
-  db = drizzle(client, { schema }) as unknown as schema.Database;
+  db = drizzle(client, { schema: tables }) as unknown as schema.Database;
 });
 
 afterAll(async () => {
@@ -417,6 +421,32 @@ test("a web DM try with no runtime waits 2 min in its queue, as a mention's: not
   const ended = [{ state: "no_decision", queue: "ended", marked: true }];
   expect(await at(120_001)).toEqual(ended);
   expect(await at(3_600_000)).toEqual(ended);
+  expect(slack).toEqual([]);
+});
+
+test("a web input left unanswered when its turn was asked once more is not tried again, and its person reads that it could not be answered", async () => {
+  const asked = await world();
+  const clock = new Date(Date.now() + 24 * 60 * 60_000);
+  const { queue, webTurns, pass, slack } = harness(() => clock);
+  await webTurns.start(asked);
+  const leased = await queue.lease({
+    runtimeId,
+    now: clock,
+    leaseMs: CONVERSATION_TURN_LEASE_MS,
+  });
+  if (leased === null) throw new Error("not leased");
+  expect(leased.answer_expected).toBe(true);
+  await queue.report({
+    turnId: leased.turn_id,
+    leaseId: leased.lease_id,
+    runtimeId,
+    result: { outcome: "completed", text: "", unanswered: true },
+    now: clock,
+  });
+  await pass();
+  expect(await triesOf(asked.agentId)).toMatchObject([
+    { state: "no_decision", marked: true },
+  ]);
   expect(slack).toEqual([]);
 });
 

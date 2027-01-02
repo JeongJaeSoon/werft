@@ -224,7 +224,7 @@ describe("baseline ratchet", () => {
     const files = (pairs: string[], fetches: Record<string, number>) => {
       writeFileSync(
         join(repo, "tests/architecture.baseline.ts"),
-        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)}, lineCap: {} };\nexport const pathFixed = ["x", "y"];`,
+        `export const baseline = { kielToWacheImports: ${JSON.stringify(pairs)}, directFetch: ${JSON.stringify(fetches)}, lineCap: {} };\nexport const dbRootFiles = ["x", "y"];`,
       );
     };
     const ratchet = (base: string) => {
@@ -257,7 +257,7 @@ describe("baseline ratchet", () => {
       expect(grew.out).toContain(
         "::error::baseline.directFetch: 1 -> 2. A baseline never grows",
       );
-      expect(grew.out).not.toContain("pathFixed");
+      expect(grew.out).not.toContain("dbRootFiles");
 
       change(["k -> w", "k -> v"], {});
       const moved = ratchet(base);
@@ -269,6 +269,23 @@ describe("baseline ratchet", () => {
 
       change([], {});
       expect(ratchet(base)).toMatchObject({ code: 0 });
+
+      // A new API whose handler checks its own request: its id joins the list.
+      const old = "apps/control-host/src/api/old-routes.ts";
+      mkdirSync(join(repo, old, ".."), { recursive: true });
+      const oldRoutes = (...ids: string[]) =>
+        writeFileSync(
+          join(repo, old),
+          `export const OLD_ROUTES = ${JSON.stringify(ids)} as const;`,
+        );
+      oldRoutes("listA");
+      change([], {});
+      const before = git("rev-parse", "HEAD");
+      oldRoutes("listA", "listB");
+      change([], {});
+      const added = ratchet(before);
+      expect(added.code).toBe(1);
+      expect(added.out).toContain("::error::OLD_ROUTES: 1 -> 2.");
 
       const absent = ratchet("0".repeat(40));
       expect(absent.code).toBe(1);

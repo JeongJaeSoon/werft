@@ -31,7 +31,6 @@ export const installationConfigQuery = (client: ApiClient) =>
       unwrap(
         client.GET("/v1/installation-config"),
       ) as Promise<InstallationConfig>,
-    retry: false,
     refetchInterval: ({ state }) => {
       const copy = state.data?.audit_export;
       return copy?.state === "waiting" && copy.checked_at === null
@@ -39,6 +38,10 @@ export const installationConfigQuery = (client: ApiClient) =>
         : false;
     },
   });
+
+/** The copy is on and is not being made. */
+export const auditExportWarns = ({ state }: AuditExportStatus) =>
+  state !== "off" && state !== "unavailable" && state !== "running";
 
 /** How the copy of the audit log stands; nothing while it is off. */
 export function AuditExportLine({

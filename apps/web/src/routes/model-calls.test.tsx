@@ -276,7 +276,7 @@ describe("모델 호출 탭", () => {
       expect(keys()).toEqual([
         "중앙값0.9초",
         "95%가 이 안에2.0초",
-        "걸린 시간 중앙값1.9초",
+        "소요 시간 중앙값1.9초",
       ]),
     );
     expect(asked(shown, "/duration")).toHaveLength(1);
@@ -307,7 +307,7 @@ describe("모델 호출 탭", () => {
     at();
     await list();
     const filter = await screen.findByRole("complementary", { name: "필터" });
-    await within(filter).findByText("하던 일");
+    await within(filter).findByText("용도");
     expect(within(filter).queryByText("에이전트")).toBeNull();
     expect(within(filter).queryByText("연결")).toBeNull();
     cleanup();
@@ -442,6 +442,59 @@ describe("모델 호출 탭", () => {
     await waitFor(() =>
       expect(asked(next, "").at(-1)?.getAll("result")).toEqual([]),
     );
+  });
+
+  test("글자를 이어 치면 앞의 찾기를 끊고, 늦게 온 앞의 답은 새 답을 덮지 않는다", async () => {
+    const [first, second] = CALLS;
+    if (!first || !second) throw new Error("no call");
+    const early: { path: string; signal: AbortSignal; answer: () => void }[] =
+      [];
+    const held =
+      (path: string, now: () => Response, late: () => Response) =>
+      (request: Request): Response | Promise<Response> => {
+        if (new URL(request.url).searchParams.get("q") !== "결제") return now();
+        const { promise, resolve } = Promise.withResolvers<Response>();
+        early.push({
+          path,
+          signal: request.signal,
+          answer: () => resolve(late()),
+        });
+        return promise;
+      };
+    const spells = () => json(200, { spells: [] });
+    at("", {
+      [BASE]: held(
+        "",
+        () => json(200, page([second])),
+        () => json(200, page([first, second])),
+      ),
+      [`${BASE}/summary`]: held(
+        "/summary",
+        () => json(200, summary()),
+        () => json(200, EMPTY),
+      ),
+      [`${BASE}/busy`]: held("/busy", spells, spells),
+    });
+    const user = await setupUser();
+    const box = await screen.findByRole("searchbox", { name: /찾기/ });
+    await user.type(box, "결제");
+    const paths = ["", "/busy", "/summary"];
+    await waitFor(() =>
+      expect(early.map(({ path }) => path).sort()).toEqual(paths),
+    );
+    expect(early.some(({ signal }) => signal.aborted)).toBe(false);
+    await user.type(box, " 모듈");
+    await waitFor(() =>
+      expect(early.every(({ signal }) => signal.aborted)).toBe(true),
+    );
+    await findFigure("66.7%");
+    for (const { answer } of early) answer();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(early).toHaveLength(paths.length);
+    expect(
+      within(await list()).getAllByRole("button", { name: /호출 열기$/ }),
+    ).toHaveLength(2);
+    expect(figureTexts()).toContain("66.7%");
   });
 
   test("번호를 붙여 넣으면 기간과 필터에 상관없이 찾고, Enter가 하나뿐인 호출을 연다", async () => {
@@ -637,7 +690,7 @@ describe("모델 호출 탭", () => {
         }),
     });
     const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
-    const heading = { name: "이 호출이 부른 도구" };
+    const heading = { name: "사용한 도구" };
     await within(dialog).findByRole("heading", heading);
     expect(
       within(dialog)
@@ -792,6 +845,7 @@ describe("모델 호출 탭", () => {
               managing_team_id: crypto.randomUUID(),
               managing_team_name: "플랫폼 팀",
               status: "active",
+              agent_account_public_channels: false,
               active_settings_id: null,
               activation_revision: -1,
               packages_enabled: false,
@@ -809,7 +863,7 @@ describe("모델 호출 탭", () => {
       memberMe(),
     );
     const user = await setupUser();
-    await user.click(await screen.findByText("맡은 에이전트"));
+    await user.click(await screen.findByText("내 담당 에이전트"));
     await waitFor(() =>
       expect(asked(manager, "/summary").at(-1)?.get("scope")).toBe("all"),
     );
@@ -883,7 +937,7 @@ describe("모델 호출 탭", () => {
     };
   };
   const dayField = () =>
-    screen.findByLabelText<HTMLInputElement>("하루 고르기 (UTC)");
+    screen.findByLabelText<HTMLInputElement>("날짜 선택 (UTC)");
 
   test("30일보다 오래된 날을 고르면 그날의 그래프와 목록이 나오고, 기간을 고르면 돌아온다", async () => {
     const shown = at("", oldRoutes([oldCall()]));

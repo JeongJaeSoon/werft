@@ -8,7 +8,6 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresRoutineStore,
-  createPostgresSessionCleanupAdmin,
   createPostgresSessionFleet,
   createPostgresSessionReader,
 } from "../index.ts";
@@ -293,19 +292,6 @@ async function listed(viewer: SessionViewer): Promise<string[]> {
   }
   // Lists that keep an unseen session's row name only the seen ones.
   const all = sessionOf.size;
-  const cleanups = await createPostgresSessionCleanupAdmin(db).list({
-    workspaceId: ws,
-    viewer,
-    list: "notified",
-    cursor: undefined,
-    limit: all,
-  });
-  expect(cleanups.items).toHaveLength(all);
-  expect(
-    named(
-      cleanups.items.flatMap((item) => (item.title ? [item.sessionId] : [])),
-    ),
-  ).toEqual(named(ids));
   const { runs } = await createPostgresRoutineStore(db).runPage(routineId, {
     viewer,
     size: all,

@@ -1,5 +1,5 @@
 // The Slack role's chat adapters: the inbound handler chain and the outbound
-// delivery. The role's drain loop and its stores stay in slack/main.ts.
+// delivery. The role's drain loop and its stores stay in slack/pass/.
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
@@ -78,7 +78,6 @@ export interface SlackInboundDeps {
     "agents" | "logger" | "next"
   >;
   cards: Pick<SurfaceCardSettleStore, "markChoiceCardsDueIn"> | undefined;
-  settings: Param<typeof createSlackSessionHandler>["settings"];
   sessionLinks: SessionLinkStore;
   conversations: ConversationStore;
   sessions: Pick<
@@ -113,11 +112,8 @@ export interface SlackInboundDeps {
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
   codeChannels: { store: CodeChannelStore; gate: CodeChannelGate };
-  /**
-   * How long a reply of work going on waits for its judgment; null while its
-   * setting cannot be read.
-   */
-  taskReplyWaitMs?: number | null;
+  /** How long a reply of work going on waits for its judgment. */
+  taskReplyWaitMs?: number;
   closeLinks?: boolean;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
@@ -159,7 +155,6 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     agents: deps.identities,
     links: deps.links,
     bindings: deps.bindings,
-    settings: deps.settings,
     sessionLinks: deps.sessionLinks,
     threadConversations: deps.threadConversations,
     threadSessions,

@@ -8,7 +8,7 @@
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin-moved-calls [<backup>/objects]
  *   bun run scripts/lib/checkpoint-pins-cli.ts lost-files
  *   bun run scripts/lib/checkpoint-pins-cli.ts give-up-lost-files <list>
- *   bun run scripts/lib/checkpoint-pins-cli.ts restart-cleanups
+ *   bun run scripts/lib/checkpoint-pins-cli.ts leave-to-purge
  *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]
  *
  * --read names the file verify-rows.ts kept its reads in: what it holds and
@@ -20,7 +20,6 @@
  * when capture or a repin refuses, 5 when a plan check fails.
  */
 
-import * as schema from "@werft-ai/db";
 import {
   createPostgresCatalogRepositoryStore,
   createPostgresCheckpointStore,
@@ -29,6 +28,7 @@ import {
   LOST_VERSION,
 } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
+import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
@@ -60,6 +60,7 @@ import {
   claimedSessionOf,
   describeMismatches,
   type ImageRuntime,
+  LEAVE_TO_PURGE_SQL,
   MODEL_CALL_ARCHIVE_ROWS_SQL,
   manifestBindingProblem,
   parseImageRuntime,
@@ -68,7 +69,6 @@ import {
   planProblems,
   planRepin,
   planRuntime,
-  RESTORED_CLEANUPS_SQL,
   type RepinnedArchive,
   readIfPresent,
   recordRepinned,
@@ -121,13 +121,13 @@ if (
     (command === "give-up-lost-files" &&
       objectsDir &&
       imageName === undefined) ||
-    (command === "restart-cleanups" && objectsDir === undefined) ||
+    (command === "leave-to-purge" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === undefined) ||
     (command === "plans" && objectsDir === "--image" && imageName)
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | repin-moved-calls [<objects-dir>] | lost-files | give-up-lost-files <list> | restart-cleanups | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | repin-moved-calls [<objects-dir>] | lost-files | give-up-lost-files <list> | leave-to-purge | plans [--image <worker image> [--record | --restorable-runtimes <file>]] [--read <read-file>]",
   );
   process.exit(2);
 }
@@ -923,8 +923,8 @@ try {
     for (const row of (await movedFiles()).lost) console.log(lostLine(row));
   } else if (command === "give-up-lost-files") {
     await giveUpLostFiles(objectsDir as string);
-  } else if (command === "restart-cleanups") {
-    console.log((await pool.query(RESTORED_CLEANUPS_SQL)).rowCount);
+  } else if (command === "leave-to-purge") {
+    console.log((await pool.query(LEAVE_TO_PURGE_SQL)).rowCount);
   } else if ((await plans(image)) > 0) exitCode = EXIT_VERIFY_FAILED;
 } catch (error) {
   if (error instanceof CheckpointPinError) {

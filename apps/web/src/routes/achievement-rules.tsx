@@ -4,9 +4,6 @@ import type {
   AchievementCategory,
   AchievementCategoryChangeResponse,
   AchievementEvidenceKind,
-  AchievementJudgeChangeResponse,
-  AchievementJudgeResponse,
-  AchievementJudgeSettings,
   AchievementRule,
   AchievementRuleChangeResponse,
   AchievementRuleJudge,
@@ -14,24 +11,22 @@ import type {
   AchievementTypeChangeResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
   buttonVariants,
   Code,
-  cn,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DisabledReason,
   Field,
   FieldDescription,
   FieldLabel,
   FieldLegend,
   FieldSet,
+  focusBack,
   formatTimestamp,
   Input,
   NativeSelect,
@@ -40,7 +35,9 @@ import {
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
+  RowAction,
   RowList,
+  SettingInput,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -60,18 +57,15 @@ import {
   useState,
 } from "react";
 import { memberSummariesQuery, scopedKey } from "../api/queries.ts";
-import {
-  permissionReason,
-  useHasPermission,
-  useMe,
-  useRole,
-} from "../auth/guard.tsx";
+import { permissionReason, useHasPermission, useRole } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { RevisionDiff } from "../components/revision-diff.tsx";
 import { SettingsConflict } from "../components/settings-conflict.tsx";
-import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import { ToastProvider } from "../components/toast.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
+import { JUDGE_SECTION, JudgeCard } from "./achievement-judge.tsx";
 import {
   ACHIEVEMENT_CATEGORY_NAME_MAX,
   ACHIEVEMENT_RULE_DEFINITION_MAX,
@@ -80,18 +74,17 @@ import {
   ACHIEVEMENT_TYPE_NAME_MAX,
   changeRefusal,
   inUse,
-  type JudgeDraft,
-  judgeChange,
-  judgeDraft,
-  judgeInRange,
   type Limit,
   pickableTypes,
   ruleChanged,
+  typeFields,
+  typeName,
   typeWithheld,
 } from "./achievement-rule-checks.ts";
 import { PhoneRuleActions, RuleActions } from "./achievement-rules-actions.tsx";
 import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
+import { LandOnHash } from "./agent-detail/placement.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,
@@ -99,7 +92,6 @@ import {
   useDecisionModelSetup,
 } from "./decision-model.tsx";
 import { sectionTarget } from "./section-target.ts";
-import { EstimatedCalls } from "./session-achievements.tsx";
 
 const EVIDENCE_KINDS: readonly AchievementEvidenceKind[] = [
   "github_pull_request",
@@ -112,19 +104,13 @@ const NEEDS_REVIEW: ReadonlySet<AchievementEvidenceKind> = new Set([
   "out_file",
   "conversation",
 ]);
-const BUILTIN_FIELDS = {
-  pull_request: "achievementRules.fields.pull_request",
-  code_review: "achievementRules.fields.code_review",
-  document: "achievementRules.fields.document",
-} as const;
 const NEW_TYPE = "__new_type__";
 const EDITOR_ID = "achievement-rule-editor";
 const SMALL_BUTTON = buttonVariants({ variant: "outline", size: "sm" });
 const ADD_CATEGORY_ID = "achievement-category-add";
-const NUMBER_INPUT = "w-22";
 /** Each section's id, which the list beside the page jumps to. */
 const SECTION = {
-  judge: "achievement-judge",
+  judge: JUDGE_SECTION,
   categories: "achievement-categories",
   types: "achievement-types",
   rules: "achievement-rules",
@@ -170,6 +156,16 @@ function useInvalidate() {
 
 /** The workspace's achievement rules: judging, categories, types and rules. */
 export function AchievementRulesScreen() {
+  const { t } = useI18n();
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <AchievementRules />
+      <LandOnHash />
+    </ToastProvider>
+  );
+}
+
+function AchievementRules() {
   const { t } = useI18n();
   const role = useRole();
   const reason: Reason = useHasPermission("achievement_rule.manage")
@@ -245,7 +241,7 @@ export function AchievementRulesScreen() {
                 },
               ]}
             >
-              <JudgeCard reason={writeReason} onOutcome={setOutcome} />
+              <JudgeCard reason={writeReason} />
               {failed ? (
                 <div>
                   <LoadFailure
@@ -374,248 +370,6 @@ function MetaLine({
   );
 }
 
-function JudgeCard({
-  reason,
-  onOutcome,
-}: {
-  readonly reason: Reason;
-  readonly onOutcome: (outcome: Outcome | null) => void;
-}) {
-  const { t, locale } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const role = useRole();
-  const format = OPERATIONS_MESSAGES[locale].format;
-  const workspaceId = useMe()?.workspace?.id ?? "";
-  const key = scopedKey(client, "achievement-judge");
-  const judge = useAchievementJudge();
-  const today = useUsage("1");
-  const month = useUsage("month");
-  const settings = judge.data?.achievement_judge;
-  const connections = judge.data?.connections ?? [];
-  // What was changed here; the rest follows the server's values as they refresh.
-  const [draft, setDraft] = useState<Partial<JudgeDraft>>({});
-  const form = settings ? { ...judgeDraft(settings), ...draft } : null;
-  const set = (patch: Partial<JudgeDraft>) => setDraft({ ...draft, ...patch });
-  const formId = useId();
-
-  const save = useMutation<
-    AchievementJudgeChangeResponse,
-    ApiError,
-    Partial<AchievementJudgeSettings>
-  >({
-    mutationFn: (body) =>
-      unwrap(
-        client.PUT("/v1/workspaces/{id}/achievement-judge", {
-          params: { path: { id: workspaceId } },
-          body,
-        }),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: ({ achievement_judge }) => {
-      queryClient.setQueryData<AchievementJudgeResponse>(key, (old) => ({
-        achievement_judge,
-        connections: old?.connections ?? [],
-      }));
-      setDraft({});
-      onOutcome({ kind: "notice", text: t("achievementRules.judge.saved") });
-    },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: changeRefusal(t, error, role),
-      }),
-  });
-
-  if (judge.isError) {
-    return (
-      <div>
-        <LoadFailure error={judge.error} onRetry={() => void judge.refetch()} />
-      </div>
-    );
-  }
-  if (!settings || !form)
-    return <Skeleton height="16rem" label={t("status.loading.title")} />;
-  const locked = reason !== undefined || save.isPending;
-  const usd = (figures: typeof today) =>
-    figures.data ? format.usd(figures.data.judge_cost_usd) : "—";
-  const withheld =
-    reason ??
-    (judgeInRange(form) ? undefined : t("achievementRules.judge.outOfRange"));
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending || withheld !== undefined) return;
-    const body = judgeChange(settings, form);
-    if (Object.keys(body).length > 0) save.mutate(body);
-  };
-  return (
-    <RulesSection
-      id={SECTION.judge}
-      title={t("achievementRules.judge.title")}
-      description={t("achievementRules.judge.description")}
-      actions={
-        <ReasonButton
-          type="submit"
-          form={formId}
-          className={buttonVariants({ size: "sm" })}
-          reason={withheld}
-          aria-disabled={save.isPending || undefined}
-        >
-          {t("achievementRules.save")}
-        </ReasonButton>
-      }
-      foot={
-        today.readable && month.readable ? (
-          <Text as="span" variant="meta">
-            {t("achievementRules.judge.cost", {
-              today: usd(today),
-              budget: format.usd(settings.daily_budget_usd),
-              month: usd(month),
-            })}
-            <EstimatedCalls count={month.data?.judge_estimated_call_count} />
-          </Text>
-        ) : null
-      }
-    >
-      <form id={formId} noValidate onSubmit={submit}>
-        <RowList variant="joined">
-          <SettingRow
-            title={t("achievementRules.judge.judge")}
-            description={t("achievementRules.judge.judgeHint")}
-            stackOnPhone
-            control={
-              <NativeSelect
-                value={form.connection}
-                disabled={locked}
-                onChange={(event) => set({ connection: event.target.value })}
-              >
-                <NativeSelectOption value="">
-                  {t("achievementRules.judge.noConnection")}
-                </NativeSelectOption>
-                {connections.map((id) => (
-                  <NativeSelectOption key={id} value={id}>
-                    {id}
-                  </NativeSelectOption>
-                ))}
-                {/* Named before it was disabled: kept so a save keeps it. */}
-                {settings.connection_id === null ||
-                connections.includes(settings.connection_id) ? null : (
-                  <NativeSelectOption value={settings.connection_id}>
-                    {t("achievementRules.judge.unavailable", {
-                      id: settings.connection_id,
-                    })}
-                  </NativeSelectOption>
-                )}
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.onEvidence")}
-            description={t("achievementRules.judge.onEvidenceHint")}
-            control={
-              <Switch
-                checked={form.on_evidence}
-                disabled={locked}
-                onCheckedChange={(on) => set({ on_evidence: on })}
-              />
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.everyTurns")}
-            // Before the switch, and on a phone too, unlike a row's status.
-            actions={
-              <Input
-                type="number"
-                inputMode="numeric"
-                className={cn(NUMBER_INPUT, "-order-1")}
-                min={5}
-                max={100}
-                step={1}
-                aria-label={t("achievementRules.judge.turns")}
-                value={form.turns}
-                disabled={locked || !form.turnsOn}
-                onChange={(event) => set({ turns: event.target.value })}
-              />
-            }
-            control={
-              <Switch
-                checked={form.turnsOn}
-                disabled={locked}
-                onCheckedChange={(on) => set({ turnsOn: on })}
-              />
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.onIdle")}
-            description={t("achievementRules.judge.onIdleHint")}
-            control={
-              <Switch
-                checked={form.on_idle}
-                disabled={locked}
-                onCheckedChange={(on) => set({ on_idle: on })}
-              />
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.transcript")}
-            description={t("achievementRules.judge.transcriptHint")}
-            stackOnPhone
-            control={
-              <NativeSelect
-                value={form.transcript}
-                disabled={locked}
-                onChange={(event) =>
-                  set({
-                    transcript: event.target.value as JudgeDraft["transcript"],
-                  })
-                }
-              >
-                <NativeSelectOption value="none">
-                  {t("achievementRules.judge.transcriptNone")}
-                </NativeSelectOption>
-                <NativeSelectOption value="recent">
-                  {t("achievementRules.judge.transcriptRecent")}
-                </NativeSelectOption>
-              </NativeSelect>
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.dailyBudget")}
-            description={t("achievementRules.judge.dailyBudgetHint")}
-            control={
-              <Input
-                type="number"
-                inputMode="decimal"
-                className={NUMBER_INPUT}
-                min={0}
-                step="any"
-                value={form.budget}
-                disabled={locked}
-                onChange={(event) => set({ budget: event.target.value })}
-              />
-            }
-          />
-          <SettingRow
-            title={t("achievementRules.judge.maxPerSession")}
-            control={
-              <Input
-                type="number"
-                inputMode="numeric"
-                className={NUMBER_INPUT}
-                min={1}
-                step={1}
-                value={form.perSession}
-                disabled={locked}
-                onChange={(event) => set({ perSession: event.target.value })}
-              />
-            }
-          />
-        </RowList>
-      </form>
-    </RulesSection>
-  );
-}
-
 type Change<V> = {
   readonly mutate: (value: V) => void;
   readonly isPending: boolean;
@@ -650,19 +404,6 @@ function useChange<V, R>(
     isPending: change.isPending,
     error,
     reset: () => setError(null),
-  };
-}
-
-/**
- * Hands focus back to what opened a dialog once it closes; the dialogs here
- * have no Radix trigger to return to.
- */
-function returnFocusTo(target: () => HTMLElement | null) {
-  return (event: Event) => {
-    const element = target();
-    if (!element) return;
-    event.preventDefault();
-    element.focus();
   };
 }
 
@@ -749,7 +490,9 @@ function CategoriesCard({
             if (!next) setDialog(null);
           }}
         >
-          <DialogContent onCloseAutoFocus={returnFocusTo(() => opener.current)}>
+          <DialogContent
+            onCloseAutoFocus={(event) => focusBack(opener.current)(event)}
+          >
             <CategoryForm
               category={dialog === "new" ? undefined : dialog}
               others={shown
@@ -893,13 +636,6 @@ function CategoryForm({
   );
 }
 
-function typeFields(t: Translate, type: AchievementType): string {
-  if (type.builtin && type.key in BUILTIN_FIELDS) {
-    return t(BUILTIN_FIELDS[type.key as keyof typeof BUILTIN_FIELDS]);
-  }
-  return t("achievementRules.fields.custom");
-}
-
 function TypesCard({
   types,
   rules,
@@ -943,7 +679,7 @@ function TypesCard({
         return (
           <SettingRow
             key={type.id}
-            title={<RowName>{type.name}</RowName>}
+            title={<RowName>{typeName(t, type)}</RowName>}
             badge={
               type.builtin ? (
                 <Badge variant="gray">
@@ -1027,7 +763,9 @@ function TypeDialog({
         if (!next) onClose();
       }}
     >
-      <DialogContent onCloseAutoFocus={returnFocusTo(returnFocus)}>
+      <DialogContent
+        onCloseAutoFocus={(event) => focusBack(returnFocus())(event)}
+      >
         <TypeForm
           type={type}
           types={types}
@@ -1222,24 +960,12 @@ function RulesCard({
           : undefined;
   const row = (rule: AchievementRule) => {
     const withheld = reason === undefined ? cannotUse(rule) : undefined;
-    const useOf = t("achievementRules.rules.useOf", { title: rule.title });
     const type = typeOf.get(rule.type_id);
     const count = counts.get(rule.family_id);
     return (
       <SettingRow
         key={rule.family_id}
-        title={
-          // The title opens the editor; the switch carries its own name.
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto min-w-0 shrink whitespace-normal p-0 text-left [overflow-wrap:anywhere]"
-            aria-controls={EDITOR_ID}
-            onClick={() => onEdit(rule.family_id)}
-          >
-            {rule.title}
-          </Button>
-        }
+        title={rule.title}
         badge={
           <>
             <Badge variant="gray">
@@ -1280,24 +1006,31 @@ function RulesCard({
             ]}
           />
         }
+        locked={reason ?? withheld}
+        control={
+          <Switch
+            aria-label={t("achievementRules.rules.useOf", {
+              title: rule.title,
+            })}
+            checked={withheld === undefined && rule.disabled_at === null}
+            aria-disabled={toggle.isPending || undefined}
+            onCheckedChange={(on) => {
+              if (!toggle.isPending) {
+                toggle.mutate({ familyId: rule.family_id, on });
+              }
+            }}
+          />
+        }
+        // A rule that may not be turned on is put right in its editor.
+        actionsStay
         actions={
-          withheld === undefined ? (
-            <Switch
-              aria-label={useOf}
-              checked={rule.disabled_at === null}
-              disabled={reason !== undefined}
-              aria-disabled={toggle.isPending || undefined}
-              onCheckedChange={(on) => {
-                if (!toggle.isPending) {
-                  toggle.mutate({ familyId: rule.family_id, on });
-                }
-              }}
-            />
-          ) : (
-            <DisabledReason reason={withheld} label={useOf}>
-              <Switch aria-label={useOf} checked={false} disabled />
-            </DisabledReason>
-          )
+          <RowAction
+            aria-label={t("limits.changeOf", { name: rule.title })}
+            aria-controls={EDITOR_ID}
+            onClick={() => onEdit(rule.family_id)}
+          >
+            {t("limits.change")}
+          </RowAction>
         }
       />
     );
@@ -1600,32 +1333,31 @@ function RuleEditor({
             <FieldLabel htmlFor={ids.type}>
               {t("achievementRules.edit.type")}
             </FieldLabel>
-            <div className="max-w-85 *:w-full max-md:max-w-none">
-              <NativeSelect
-                id={ids.type}
-                value={draft.type_id}
-                disabled={locked}
-                onChange={(event) => {
-                  if (event.target.value === NEW_TYPE) setMakingType(true);
-                  else set({ type_id: event.target.value });
-                }}
-              >
-                {pickable.map((option) => (
-                  <NativeSelectOption key={option.id} value={option.id}>
-                    {t("achievementRules.edit.typeOption", {
-                      key: option.key,
-                      name: option.name,
-                      evidence: t(
-                        `achievementRules.evidence.${option.evidence_kind}`,
-                      ),
-                    })}
-                  </NativeSelectOption>
-                ))}
-                <NativeSelectOption value={NEW_TYPE}>
-                  {t("achievementRules.edit.newType")}
+            <SettingInput
+              kind="choice"
+              id={ids.type}
+              value={draft.type_id}
+              disabled={locked}
+              onChange={(event) => {
+                if (event.target.value === NEW_TYPE) setMakingType(true);
+                else set({ type_id: event.target.value });
+              }}
+            >
+              {pickable.map((option) => (
+                <NativeSelectOption key={option.id} value={option.id}>
+                  {t("achievementRules.edit.typeOption", {
+                    key: option.key,
+                    name: typeName(t, option),
+                    evidence: t(
+                      `achievementRules.evidence.${option.evidence_kind}`,
+                    ),
+                  })}
                 </NativeSelectOption>
-              </NativeSelect>
-            </div>
+              ))}
+              <NativeSelectOption value={NEW_TYPE}>
+                {t("achievementRules.edit.newType")}
+              </NativeSelectOption>
+            </SettingInput>
             <FieldDescription>
               {t("achievementRules.edit.typeHint", { fields })}
               {pullRequest && !type?.builtin

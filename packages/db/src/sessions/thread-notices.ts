@@ -20,6 +20,7 @@ import type {
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
+import type { BackgroundLost } from "./background-news.ts";
 
 /** What stopped, for the event and the notice. */
 export type ModelCut = {
@@ -35,7 +36,7 @@ export type ModelCut = {
 /**
  * The lines the session runtime has a session's thread told, in the caller's
  * transaction so each commits with what it tells. The surface that holds the
- * thread writes them (packages/db/src/index.ts puts them in); each enqueue
+ * thread writes them (packages/db/src/entry/ puts them in); each enqueue
  * returns the rows it wrote, 0 or 1, and a session with no thread gets none.
  */
 export type SessionThreadNotices = {
@@ -89,6 +90,11 @@ export type SessionThreadNotices = {
   enqueueRuntimeRetiredNotices(
     tx: Database,
     input: { sessionId: string; checkpointRevision: number },
+  ): Promise<number>;
+  /** `since`: when the wait for a worker that can take it on began. */
+  enqueueWorkerOutdatedNotices(
+    tx: Database,
+    input: { sessionId: string; since: Date },
   ): Promise<number>;
   enqueueReleaseUnappliedNotices(
     tx: Database,
@@ -164,6 +170,11 @@ export type SessionThreadNotices = {
   enqueueSeatStopNotices(
     tx: Database,
     input: { sessionId: string; attemptId: string },
+  ): Promise<number>;
+  /** Calls who asked, unless the thread's own posts say that it stopped. */
+  enqueueBackgroundLostNotice(
+    tx: Database,
+    input: BackgroundLost & { sessionId: string },
   ): Promise<number>;
   enqueueCheckpointStashNotices(
     tx: Database,

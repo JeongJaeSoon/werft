@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import { createPostgresSlackOutboxStore } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { drizzle } from "drizzle-orm/pglite";

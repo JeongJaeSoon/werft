@@ -316,8 +316,9 @@ export function createSlackArchivedCheck(deps: {
 
 /**
  * Joins a live channel binding's channel and records what Slack said on
- * the binding. Null, and nothing recorded, for the DM row, a binding that
- * is off, an app with no bot token, or a Slack that did not answer.
+ * the binding, and hands back what the binding holds then. Null, and nothing
+ * recorded, for the DM row, a binding that is off, an app with no bot token,
+ * or a Slack that did not answer.
  */
 export function createSlackChannelJoiner(deps: {
   bindings: Pick<
@@ -380,7 +381,8 @@ export function createSlackChannelJoiner(deps: {
       (binding.membership?.state !== membership.state ||
         binding.membership.error !== membership.error)
     ) {
-      await deps.bindings.setMembership(
+      // An invite or a leave recorded meanwhile stands, and is the answer.
+      return deps.bindings.setMembership(
         binding.id,
         membership,
         binding.membership,

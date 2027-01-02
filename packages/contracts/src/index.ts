@@ -16,10 +16,12 @@ export * from "./shared/approval-fields.ts";
 export * from "./surface/index.ts";
 // Not through domain/index.ts: it loads shared/, which loads that.
 export * from "./domain/conversation-refusals.ts";
+export * from "./worker-protocol/call-pace.ts";
 export * from "./worker-protocol/conversation-runtime.ts";
 export * from "./worker-protocol/decision-words.ts";
 export * from "./worker-protocol/index.ts";
 export * from "./worker-protocol/private-repositories.ts";
+export * from "./worker-protocol/allow-rules.ts";
 export * from "./waits/wait-words.ts";
 export * from "./handoffs/handoff-words.ts";
 export * from "./handoffs/session-handoffs.ts";

@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import { isFormerEmail, type WorkspaceRole } from "@werft-ai/contracts";
 import {
   managesMembers,
   type Principal,
@@ -20,7 +20,7 @@ import { DB_NOW } from "../db-clock.ts";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { invites, memberships, users, workspaces } from "../schema.ts";
-import { companyAccountOff } from "./company-accounts.ts";
+import { inviteeOff } from "./company-accounts.ts";
 
 /**
  * The actor's user row, before any membership: accepting takes it in that
@@ -132,11 +132,12 @@ export async function lockPeople(
  * send it, its address none the company turned off. Taken with the invite
  * locked, before anything is written: a disable or a demotion of the sender
  * waits for the accept or is seen here. The rows go in user_id order, as those
- * take them.
+ * take them, `also` among them.
  */
 export async function lockInviteParties(
   tx: Database,
   invite: { id: string; workspaceId: string; email: string; invitedBy: string },
+  also: string | null = null,
 ) {
   const accounts = await tx
     .select({
@@ -146,7 +147,12 @@ export async function lockInviteParties(
       disabledAt: users.disabledAt,
     })
     .from(users)
-    .where(or(eq(users.id, invite.invitedBy), eq(users.email, invite.email)))
+    .where(
+      or(
+        inArray(users.id, [invite.invitedBy, ...(also === null ? [] : [also])]),
+        eq(users.email, invite.email),
+      ),
+    )
     .orderBy(asc(users.id))
     .for("update");
   const members = await tx
@@ -168,11 +174,13 @@ export async function lockInviteParties(
     .orderBy(asc(memberships.userId))
     .for("update");
   const account = accounts.find((row) => row.email === invite.email);
+  const membership = members.find((row) => row.userId === account?.id);
   const sender = members.find((row) => row.userId === invite.invitedBy);
   return {
     account,
-    membership: members.find((row) => row.userId === account?.id),
+    membership,
     live:
+      !isFormerEmail(invite.email) &&
       sender?.disabledAt === null &&
       managesMembers(sender.role) &&
       accounts.some(
@@ -182,10 +190,10 @@ export async function lockInviteParties(
         invites,
         and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)),
       )) > 0 &&
-      (await companyAccountOff(tx, {
-        userId: account?.id,
+      !(await inviteeOff(tx, {
         address: invite.email,
-      })) === null,
+        memberId: membership?.disabledAt === null ? account?.id : undefined,
+      })),
   };
 }
 
@@ -199,9 +207,10 @@ export async function inviteStands(
 ): Promise<boolean> {
   const { role } = await readRole(db, invite.workspaceId, invite.invitedBy);
   return (
+    !isFormerEmail(invite.email) &&
     role !== null &&
     managesMembers(role) &&
-    (await companyAccountOff(db, { address: invite.email })) === null
+    !(await inviteeOff(db, { address: invite.email }))
   );
 }
 

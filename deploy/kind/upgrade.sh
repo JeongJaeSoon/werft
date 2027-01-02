@@ -25,6 +25,10 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. It ends with a helm rollback to the
 #                        release, which must answer on the upgraded database.
+#                        Where the two run other engine builds, this checkout's
+#                        package names the release's as a release does, and
+#                        after the rollback a session this checkout sealed waits
+#                        in recovery_required while one the release sealed runs.
 #                        Where a migration the release lacks says the servers
 #                        stop first (tests/compat/upgrade-order.ts), they are
 #                        scaled to none before the control plane's upgrade, with
@@ -57,8 +61,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 export CLUSTER_NAME="${CLUSTER_NAME:-werft-upgrade}"
 export KIND_MODEL=fake
-# The teardown deletes what this run installed; on OrbStack's shared cluster
-# that is a namespace the run does not own.
+# The teardown deletes the cluster this run installed on.
 if [ "${CLUSTER_PROVIDER:-kind}" != kind ]; then
   echo "upgrade.sh runs on kind only, not CLUSTER_PROVIDER=${CLUSTER_PROVIDER}" >&2
   exit 1
@@ -499,7 +502,15 @@ if [ -n "$FROM_RELEASE" ]; then
   # release image, newer than the installed one.
   rm -rf "$work/target"
   cp -R "$root/deploy/helm/werft" "$work/target"
-  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(runtime_of "${image_repo}-worker:dev")" \
+  # Of another engine build than the release's, it names that one, as images.yml
+  # has a release do (.github/scripts/restorable-runtimes.sh): S2 is to resume
+  # on it from what that build sealed.
+  runtime_new="$(runtime_of "${image_repo}-worker:dev" | jq -c --argjson old "$(env_of scheduler WORKER_IMAGES)" '
+    ($old[0].runtime | {sdkVersion, cliVersion}) as $build
+    | if {sdkVersion, cliVersion} == $build then . else .restorableRuntimes = [$build] end')"
+  engine_moved="$(jq 'has("restorableRuntimes")' <<<"$runtime_new")"
+  echo "this checkout runs another engine build than ${FROM_RELEASE}: ${engine_moved}"
+  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$runtime_new" \
     >"$work/target/files/release-images.json"
   cat "$work/target/files/release-images.json"
   # The values of the installation: what up.sh gave, never the release's own.
@@ -586,6 +597,22 @@ if [ -n "$FROM_RELEASE" ]; then
       and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
+  # A session nobody used for long, out of sight and to be deleted in five days.
+  s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
+  wait_turn "$s_unused" 1
+  pause_session "$s_unused"
+  turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
+    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    FROM sessions WHERE id = '${s_unused}'"
+  # unused_booked <when>: it is booked still, and nobody is shown it.
+  unused_booked() {
+    local booked shown
+    booked="$(turn_sql "SELECT c.state || ' ' || h.state FROM session_cleanups c JOIN hidden_conversations h ON h.only_session_id = c.session_id WHERE c.session_id = '${s_unused}'")"
+    [ "$booked" = "deleted delete_scheduled" ] || fail "the unused session is '${booked}' $1"
+    shown="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${API_PORT}/v1/sessions/${s_unused}" -H @"$auth")"
+    [ "$shown" = 404 ] || fail "the unused session answers ${shown} $1"
+    echo "the unused session is booked and out of sight $1"
+  }
   old_reads "$work/old-${FROM_RELEASE}.json"
   echo "model calls of ${old_day}: $(jq -sc '.[1].items | length' "$work/old-${FROM_RELEASE}.json")"
   kind_dm_agent "$API_PORT"
@@ -597,6 +624,11 @@ if [ -n "$FROM_RELEASE" ]; then
   checked="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo") | not)][0].id')"
   console PATCH "/v1/agents/${checked}" '{"packages_enabled":false}' >/dev/null
   console POST "/v1/workspaces/$(jq -r .workspace_id <<<"$downloads")/new-agent-packages" '{"new_agent_packages":false}' >/dev/null
+  # An owner's own values of settings the upgrade fixes or merges, where
+  # FROM_RELEASE still has them.
+  retired_before="$(console GET /v1/installation-config | jq -c 'has("workspace_gc_min_age_sec")')"
+  [ "$retired_before" = false ] ||
+    console PATCH /v1/installation-config '{"workspace_gc_min_age_sec":86400,"session_archive_after_days":90,"session_archive_dry_run":true}' >/dev/null
   packages_before="$(agent_packages)"
   echo "public package downloads on ${FROM_RELEASE}: ${packages_before}"
   jq -e '[.[]] | sort == [false, true]' <<<"$packages_before" >/dev/null || fail "not one agent with downloads off and one with them on"
@@ -971,13 +1003,25 @@ if [ -n "$FROM_RELEASE" ]; then
     fail "the default changed an agent that existed: $(agent_packages)"
   pass
 
+  if [ "$retired_before" = true ]; then
+    step "the values of settings that are gone are carried"
+    kept="$(turn_sql "SELECT value #>> '{}' FROM installation_config WHERE key = 'workspace_gc_min_age_sec'")"
+    [ "$kept" = 86400 ] || fail "workspaces ${FROM_RELEASE} made are kept by '${kept}', not 86400 s"
+    carried="$(console GET /v1/installation-config | jq -c '{archiving: .session_archiving.value, gone: (has("workspace_gc_min_age_sec") or has("session_archive_dry_run"))}')"
+    [ "$carried" = '{"archiving":{"mode":"count","after_days":90},"gone":false}' ] ||
+      fail "the archive settings came over as ${carried}"
+    pass
+  fi
+
   # The chart's own job moves the old calls out of the database, and every read
   # answers as before.
   step "old model calls move to the bucket and read the same"
   # Their idle workers hold memory the job and the rollback's surge Pods need.
   pause_session "$s2"
   pause_session "$s5"
-  console PATCH /v1/installation-config '{"session_archive_after_days":30,"session_archive_dry_run":false}' >/dev/null
+  archiving="$(console GET /v1/installation-config | jq -c '.session_archiving.value')"
+  console PATCH /v1/installation-config \
+    "{\"session_archiving\":{\"mode\":\"move\",\"after_days\":30},\"expected_session_archiving\":${archiving}}" >/dev/null
   # The reconciler adds a day up and counts it again before it may move.
   for _ in $(seq 1 60); do
     [ "$(turn_sql "SELECT checked FROM model_call_added_days WHERE day = '${old_day}'")" != t ] || break
@@ -993,11 +1037,16 @@ if [ -n "$FROM_RELEASE" ]; then
   diff "$work/old-in-database.json" "$work/old-moved.json" || fail "the calls of ${old_day} read otherwise once moved"
   pass
 
+  unused_booked "after the upgrade"
+
   # The database stays as this checkout's migrate left it: a rollback runs no
   # hook, so the release's roles must start on it as it is, or, where they had
   # to stop for a migration, as the guide's SQL leaves it.
   step "helm rollback to ${FROM_RELEASE}"
-  checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
+  checkpoint_of() { get "/v1/sessions/$1" | jq '.durability.checkpoint_revision'; }
+  s1_checkpoint="$(checkpoint_of "$s1")"
+  s2_checkpoint="$(checkpoint_of "$s2")"
+  event_ids "$s1" >"$work/ids-s1-rollback"
   event_ids "$s2" >"$work/ids-s2-rollback"
   rows_before="$(rows)"
   # The docs' direct check, since no hook judges a rollback.
@@ -1008,8 +1057,14 @@ if [ -n "$FROM_RELEASE" ]; then
     WORKER_IMAGES="$old_workers" \
     bun run apps/control-host/src/cli/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
   echo "direct check before the rollback: ${direct}"
-  echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
-    fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
+  if [ "$engine_moved" = true ]; then
+    # What this checkout's worker sealed, the release's cannot resume.
+    jq -e --arg a "$s2" --arg b "$s5" '.verdict == "refused" and ([.affected[].sessionId] | sort) == ([$a, $b] | sort)' <<<"$direct" >/dev/null ||
+      fail "the direct check from this checkout to ${FROM_RELEASE} did not name S2 and ${s5} alone"
+  else
+    echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
+      fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
+  fi
   hook_uids() { k get "job/${fullname}-upgrade-check" "job/${fullname}-migrate" -o jsonpath='{.items[*].metadata.uid}'; }
   hooks_before="$(hook_uids)"
   if [ -n "$stops_first" ]; then
@@ -1040,17 +1095,40 @@ if [ -n "$FROM_RELEASE" ]; then
   echo "${FROM_RELEASE} tells the moved calls of ${old_day} as it did before the upgrade"
 
   old_worker="$(jq -r '.[0].image' <<<"$old_workers")"
+  # resume <sid>: asks for it, and prints the receipt's id.
+  resume() {
+    post "/v1/sessions/$1/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/$1" | jq .revision)" '{expected_revision: $r}')" | jq -r .receipt_id
+  }
+  # runs_on_release <name> <sid> <checkpoint> <turn>: it resumes from that
+  # checkpoint, and runs that turn on the release's worker.
+  runs_on_release() {
+    local name="$1" sid="$2" checkpoint="$3" turn="$4" receipt
+    receipt="$(resume "$sid")"
+    settle_receipt "$receipt" resume
+    wait_session "active" '.admission_state == "active"' "$sid"
+    [ "$(get "/v1/receipts/${receipt}" | jq '.result.checkpoint_revision')" = "$checkpoint" ] ||
+      fail "${name} did not resume from the checkpoint it paused at"
+    post "/v1/sessions/${sid}/messages" "$(jq -nc --arg m "GATE-SPEC {\"id\":\"rollback-${name}\",\"steps\":[],\"final\":\"rollback turn done\"}" '{message: $m}')" >/dev/null
+    wait_turn "$sid" "$turn"
+    [ "$(pod_image "$sid")" = "$old_worker" ] || fail "${name} runs $(pod_image "$sid"), not ${FROM_RELEASE}'s worker"
+    pause_session "$sid"
+  }
+  prefix_kept "$s1" "$work/ids-s1-rollback"
   prefix_kept "$s2" "$work/ids-s2-rollback"
-  resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
-  settle_receipt "$(jq -r .receipt_id <<<"$resumed")" resume
-  wait_session "active" '.admission_state == "active"' "$s2"
-  [ "$(get "/v1/receipts/$(jq -r .receipt_id <<<"$resumed")" | jq '.result.checkpoint_revision')" = "$checkpoint_rollback" ] ||
-    fail "S2 did not resume from the checkpoint it paused at on this checkout"
-  post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"rollback-fourth","steps":[],"final":"turn four done"}' '{message: $m}')" >/dev/null
-  wait_turn "$s2" 4
-  [ "$(pod_image "$s2")" = "$old_worker" ] || fail "S2 runs $(pod_image "$s2"), not ${FROM_RELEASE}'s worker"
-  echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
-  pause_session "$s2"
+  if [ "$engine_moved" = true ]; then
+    resume "$s2" >/dev/null
+    wait_session "waiting for its recovery" '.admission_state == "recovery_required"' "$s2"
+    held="$(turn_sql "SELECT restore_failure_reason FROM sessions WHERE id = '${s2}'")"
+    [ "$held" = incompatible_checkpoint ] || fail "S2 waits for its recovery for '${held}'"
+    [ "$(checkpoint_of "$s2")" = "$s2_checkpoint" ] || fail "S2 no longer has the checkpoint it paused at"
+    [ -z "$(worker_pods "$s2")" ] || fail "S2 waits for its recovery and has a worker Pod"
+    echo "S2, which ended its last turn on this checkout's engine, waits in recovery_required with its checkpoint"
+    runs_on_release S1 "$s1" "$s1_checkpoint" "$((s1_turn + 1))"
+    echo "S1 resumed from ${FROM_RELEASE}'s own checkpoint and ran turn $((s1_turn + 1)) on its worker"
+  else
+    runs_on_release S2 "$s2" "$s2_checkpoint" 4
+    echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
+  fi
   s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
   wait_turn "$s6" 1
   [ "$(pod_image "$s6")" = "$old_worker" ] || fail "a new session runs $(pod_image "$s6"), not ${FROM_RELEASE}'s worker"
@@ -1067,6 +1145,23 @@ if [ -n "$FROM_RELEASE" ]; then
   done
   [ "$replies" = 1 ] || fail "a DM sent after the rollback has ${replies} answers, not one"
   echo "a DM sent after the rollback was answered by ${FROM_RELEASE}"
+  pass
+
+  # The api looks at every booked deletion as it starts on a database server
+  # that was started again. Its volume outlasts the container alone.
+  step "${FROM_RELEASE} starts once the database server was started again"
+  server_since="$(turn_sql 'SELECT pg_postmaster_start_time()')"
+  k exec deploy/postgres -- sh -c 'kill -INT "$(head -n 1 /var/lib/postgresql/data/postmaster.pid)"'
+  for _ in $(seq 1 60); do
+    sleep 2
+    server_now="$(turn_sql 'SELECT pg_postmaster_start_time()' 2>/dev/null || true)"
+    [ -z "$server_now" ] || [ "$server_now" = "$server_since" ] || break
+  done
+  [ -n "$server_now" ] && [ "$server_now" != "$server_since" ] || fail "the database server was not started again"
+  k rollout restart "deploy/${fullname}-api"
+  k rollout status "deploy/${fullname}-api" --timeout=600s || fail "${FROM_RELEASE}'s api is not ready on the database started again"
+  open_api
+  unused_booked "after the rollback and the database server's start"
   pass
   exit 0
 fi

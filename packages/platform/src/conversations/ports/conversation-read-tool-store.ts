@@ -297,14 +297,19 @@ export interface ConversationReadToolStore {
     answersOf?: readonly ConversationTurnId[],
   ): Promise<boolean>;
   /**
-   * Keeps that the turn is given these posts of the agent's, or told of these
-   * routines, before it is: it holds what who wrote them does of a package
-   * update. The posts themselves are not kept. False when it is no longer
-   * running.
+   * Keeps that the turn is given these posts of the agent's, words these
+   * sessions or turns wrote, or told of these routines, before it is: it has
+   * heard what they have, and holds what they do of a package update. The
+   * posts themselves are not kept. False when it is no longer running.
    */
   keepUpdatesTold(
     turnId: ConversationTurnId,
-    from: { posts?: readonly PostPlace[]; routineIds?: readonly string[] },
+    from: {
+      posts?: readonly PostPlace[];
+      routineIds?: readonly string[];
+      sessionIds?: readonly string[];
+      turnIds?: readonly string[];
+    },
   ): Promise<boolean>;
   /** Whether the turn's sources overflowed. */
   readTooMuch(turnId: ConversationTurnId): Promise<boolean>;
@@ -367,6 +372,12 @@ export interface ConversationReadToolStore {
     sameThread: boolean;
     ended: boolean;
   } | null>;
+  /** Those of them that are of the turn's own thread and go on. */
+  goesOnHere(input: {
+    turn: ConversationToolTurn;
+    viewer: SessionViewer | null;
+    askers?: readonly SessionViewer[];
+  }): Promise<{ id: string; startedAt: Date }[]>;
   /**
    * Whether the turn's message is the next one of the same person in the
    * thread after they were asked whether to stop that session.

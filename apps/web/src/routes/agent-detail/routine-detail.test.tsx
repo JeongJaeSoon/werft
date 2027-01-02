@@ -992,6 +992,68 @@ const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
 const watching = (over: Partial<Routine> = {}) =>
   routine({ kind: "look_around", sources: [], ...over });
 
+test.each([
+  [
+    "ko",
+    "먼저 연 업데이트 PR이 아직 열려 있어 새로 열지 않음",
+    "다른 세션이 업데이트하는 중이라 새로 열지 않음",
+    "바뀐 게 없어 열지 않음",
+  ],
+  [
+    "en",
+    "An earlier update pull request is still open, not started",
+    "Another session was already updating, not started",
+    "Nothing changed, not started",
+  ],
+  [
+    "ja",
+    "先に開いた更新の PR がまだ開いているため実行せず",
+    "別のセッションが更新中のため実行せず",
+    "変更がないため実行せず",
+  ],
+] as const)(
+  "%s: a run skipped for an update open already says so, with its pull request where the reader may see it; nothing to update is said apart",
+  async (locale, pullRequest, session, nothing) => {
+    const line = routine();
+    const skipped = (update_under_way?: Run["update_under_way"]) =>
+      run({
+        state: "skipped",
+        reason: "unchanged",
+        ...(update_under_way !== undefined && { update_under_way }),
+      });
+    const url = "https://example.com/pull/77";
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        skipped({ by: "pull_request", pull_request: { number: 77, url } }),
+        skipped({ by: "pull_request", pull_request: null }),
+        skipped({ by: "session", pull_request: null }),
+        skipped(null),
+        // From a server older than the field.
+        skipped(),
+      ]),
+      locale,
+    );
+    const rows = await bodyRows(await screen.findByRole("table"), 5);
+    expect(rows.map((row) => stateOf(row).text)).toEqual([
+      pullRequest,
+      pullRequest,
+      session,
+      nothing,
+      nothing,
+    ]);
+    expect(
+      rows.map((row) =>
+        row.querySelector("[data-slot=row-lines] a")?.getAttribute("href"),
+      ),
+    ).toEqual([url, undefined, undefined, undefined, undefined]);
+    // Withheld, neither its number nor its repository is on the screen.
+    expect(
+      rows.map((row) => /77|example\.com/.test(row.textContent ?? "")),
+    ).toEqual([true, false, false, false, false]);
+  },
+);
+
 describe("둘러보기 회차의 결과와 이번 달", () => {
   test("a run says what its proposals came to, and those that never went up only when there are some; from a server without the counts it says it ended", async () => {
     const line = watching();
@@ -1504,7 +1566,7 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(await box(/#product/));
     expect(dialog.textContent).toContain(joins);
     expect(dialog.textContent).toContain(
-      "다른 채널을 고르면 제안은 홈 채널 C0DEPLOY에 올라갑니다.",
+      "다른 채널을 고르면 제안은 홈 채널 Slack 채널에 올라갑니다.",
     );
     expect(dialog.textContent).not.toContain("이전 검색 결과");
     expect(api.calls.some((call) => call.path === PUT)).toBe(false);
@@ -1889,6 +1951,17 @@ describe("둘러보기의 열린 제안", () => {
   });
   const listing = (items: unknown[], next_cursor: string | null = null) =>
     json(200, { items, next_cursor });
+  /** What the server answers each of the two questions. */
+  const opens = (open: () => unknown[], unposted: unknown[] = []) => ({
+    [`GET ${PROPOSALS}`]: (request: Request) =>
+      listing(
+        new URL(request.url).searchParams.get("unposted") === "true"
+          ? unposted
+          : open(),
+      ),
+  });
+  const both = (open: unknown[], unposted: unknown[]) =>
+    opens(() => open, unposted);
   const section = async () =>
     (await screen.findByRole("region", {
       name: "대기 중인 제안",
@@ -1898,21 +1971,11 @@ describe("둘러보기의 열린 제안", () => {
       "li",
     ) as HTMLElement;
 
-  test("lists this routine's alone, oldest first, each with its words and times, without one an older server withholds, and reads once more soon", async () => {
+  test("lists this routine's alone, oldest first, each with its words and times, and reads once more soon", async () => {
     const line = watching();
     const { api, services } = renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () =>
-        listing([
-          proposal(),
-          proposal({
-            opened_at: "2026-12-17T03:00:00.000Z",
-            title: null,
-            goal: null,
-            done_when: null,
-            withheld: true,
-          }),
-        ]),
+      ...opens(() => [proposal()]),
     });
     const list = await section();
     expect(list.querySelector("[data-slot=item-count]")?.textContent).toBe("1");
@@ -1944,21 +2007,11 @@ describe("둘러보기의 열린 제안", () => {
       `?routine_id=${line.id}`,
       `?routine_id=${line.id}&unposted=true`,
     ]);
-    // What a server that does not know the question lists is not taken for one.
     expect(
       screen.queryByRole("region", { name: "게시 실패한 제안" }) === null,
     ).toBe(true);
   });
 
-  /** What the server answers each of the two questions. */
-  const both = (open: unknown[], unposted: unknown[]) => ({
-    [`GET ${PROPOSALS}`]: (request: Request) =>
-      listing(
-        new URL(request.url).searchParams.get("unposted") === "true"
-          ? unposted
-          : open,
-      ),
-  });
   const LOOKED = [
     { channel_id: "C0SUPPORT", name: "support" },
     { channel_id: "C0GONE", name: null },
@@ -2125,7 +2178,7 @@ describe("둘러보기의 열린 제안", () => {
         detailOf(line, [
           run({ proposals: made(started ? { started: 1 } : { open: 1 }) }),
         ]),
-      [`GET ${PROPOSALS}`]: () => listing(started ? [] : [item]),
+      ...opens(() => (started ? [] : [item])),
       [`POST ${START}`]: () => {
         presses += 1;
         if (presses === 1) return apiError(500, "INTERNAL", "boom", true);
@@ -2166,7 +2219,7 @@ describe("둘러보기의 열린 제안", () => {
     const item = proposal();
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => listing([item]),
+      ...opens(() => [item]),
       [`POST /v1/agents/${AGENT_ID}/task-proposals/${item.id}/start`]: () =>
         apiError(403, "FORBIDDEN", "forbidden", false, {
           reason_code: "conversation_withheld",
@@ -2188,7 +2241,7 @@ describe("둘러보기의 열린 제안", () => {
     let skipped = false;
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => listing(skipped ? [kept] : [gone, kept]),
+      ...opens(() => (skipped ? [kept] : [gone, kept])),
       [`POST ${PROPOSALS}/${gone.id}/skip`]: async () => {
         await answer.promise;
         skipped = true;

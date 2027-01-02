@@ -147,6 +147,8 @@ const HAND_WRITTEN = [
   "function conversation_topics_keep_floor() trigger language plpgsql volatility=v parallel=u body md5 3959754aaedc754ed50d05e65f9f6c51",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
+  // A booked deletion called off leaves nothing for the next one.
+  "function hidden_conversations_end_booking() trigger language plpgsql volatility=v parallel=u body md5 c965a57144854b3d5b9330d45dd719de",
   // 0634: an inbound event row changes once, to how it ended.
   "function inbound_events_settle_once() trigger language plpgsql volatility=v parallel=u body md5 b8119fa46401f7e43eced61a86712379",
   // 0410: the two procfs files that list the database server's addresses,
@@ -182,6 +184,8 @@ const HAND_WRITTEN = [
   "function sessions_pin_required() trigger language plpgsql volatility=v parallel=u body md5 8c7a7d0511d31a3e8cb3167922d9b680",
   // 0273: entering paused stamps the workspace TTL's clock, leaving clears it.
   "function sessions_track_paused_at() trigger language plpgsql volatility=v parallel=u body md5 b076ce49aab13242b12bab969eadca0e",
+  // 20270101190504: left with no worker stamps the workspace TTL's clock, having one clears it.
+  "function sessions_track_rested_at() trigger language plpgsql volatility=v parallel=u body md5 389e2811a65b7af48f55f2f45c038ae4",
   // 20261226050124: takes the old figures of a corrected usage row back off its session.
   "function sessions_uncount_provider_tokens() trigger language plpgsql volatility=v parallel=u body md5 4b8b873b9efedd07a067ef3ee8908323",
   // A session start an earlier control-host writes keeps only the tools the rules allow.
@@ -277,6 +281,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER hidden_conversations_end_booking BEFORE UPDATE OF state ON public.hidden_conversations FOR EACH ROW WHEN (((old.state = 'delete_scheduled'::text) AND (new.state = 'hidden'::text))) EXECUTE FUNCTION hidden_conversations_end_booking() enabled=O",
   "trigger CREATE TRIGGER inbound_events_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER inbound_events_settle_once BEFORE UPDATE ON public.inbound_events FOR EACH ROW EXECUTE FUNCTION inbound_events_settle_once() enabled=O",
   "trigger CREATE TRIGGER launch_plans_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
@@ -298,6 +303,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER sessions_pin_required_insert BEFORE INSERT ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_pin_required_update BEFORE UPDATE OF status, model, agent_release_id, runtime_spec, spec_source, spec_source_digest, spec_digest ON public.sessions FOR EACH ROW WHEN (((new.status <> ALL (ARRAY['failed'::session_status, 'stopped'::session_status])) AND ((new.agent_release_id IS NULL) OR (new.runtime_spec IS NULL) OR ((new.runtime_spec ->> 'model'::text) IS DISTINCT FROM new.model)))) EXECUTE FUNCTION sessions_pin_required() enabled=O",
   "trigger CREATE TRIGGER sessions_track_paused_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN ((old.admission_state IS DISTINCT FROM new.admission_state)) EXECUTE FUNCTION sessions_track_paused_at() enabled=O",
+  "trigger CREATE TRIGGER sessions_track_rested_at BEFORE UPDATE ON public.sessions FOR EACH ROW WHEN (((old.admission_state IS DISTINCT FROM new.admission_state) OR (old.execution_id IS DISTINCT FROM new.execution_id) OR (old.pod_id IS DISTINCT FROM new.pod_id))) EXECUTE FUNCTION sessions_track_rested_at() enabled=O",
   "trigger CREATE TRIGGER sessions_workspace_mcp_tool_rules BEFORE INSERT OR UPDATE OF workspace_mcp_start ON public.sessions FOR EACH ROW WHEN ((new.workspace_mcp_start IS NOT NULL)) EXECUTE FUNCTION sessions_workspace_mcp_tool_rules() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_change AFTER UPDATE OF role, disabled_at ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'owner'::text) OR (new.disabled_at IS NOT NULL)))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
   "trigger CREATE TRIGGER setup_link_epoch_on_membership_delete AFTER DELETE ON public.memberships FOR EACH ROW WHEN (((old.role = 'owner'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION setup_link_epoch_bump() enabled=O",
@@ -332,6 +338,10 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER session_outcomes_to_pull_requests AFTER INSERT ON public.session_outcomes FOR EACH ROW WHEN ((new.type = 'github_pull_request'::text)) EXECUTE FUNCTION pull_requests_follow_outcome() enabled=O",
   "trigger CREATE TRIGGER skill_git_sources_from_repository BEFORE INSERT OR UPDATE ON public.skill_git_sources FOR EACH ROW EXECUTE FUNCTION skill_git_sources_follow_repository() enabled=O",
   "trigger CREATE TRIGGER skill_repositories_move_sources AFTER UPDATE OF connection_id, installation_id, access ON public.skill_repositories FOR EACH ROW WHEN (((NOT (new.removed_at IS DISTINCT FROM old.removed_at)) AND (((new.connection_id IS DISTINCT FROM old.connection_id) OR (new.installation_id IS DISTINCT FROM old.installation_id)) OR (new.access IS DISTINCT FROM old.access)))) EXECUTE FUNCTION skill_repositories_move_sources() enabled=O",
+  // A purged session's rows of push approval, whose tables no code names. They
+  // go with those tables.
+  "function session_cleanups_purge_old_pushes() trigger language plpgsql volatility=v parallel=u body md5 98efd81f361a0e65e81f9843359124d8",
+  "trigger CREATE TRIGGER session_cleanups_purge_old_pushes AFTER UPDATE OF state ON public.session_cleanups FOR EACH ROW WHEN (((new.state = 'purged'::text) AND (old.state <> 'purged'::text))) EXECUTE FUNCTION session_cleanups_purge_old_pushes() enabled=O",
 ];
 
 // Sorted as readCatalog returns its lines.

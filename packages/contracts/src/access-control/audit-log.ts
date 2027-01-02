@@ -5,7 +5,6 @@ import {
   photoUrlSchema,
   timestampSchema,
 } from "../shared/index.ts";
-import { principalKindSchema } from "./authorization.ts";
 
 export const AUDIT_EVENT_KIND_VALUES = ["decision", "receipt"] as const;
 export const auditEventKindSchema = z.enum(AUDIT_EVENT_KIND_VALUES);
@@ -21,7 +20,10 @@ export const auditEventSchema = z
     request_id: z.string().nullable(),
     actor: z
       .object({
-        principal_kind: principalKindSchema.nullable(),
+        principal_kind: z.string().nullable().meta({
+          description:
+            "What asked: `user`, `api_key` or `installation`. A later version may store others; each is given as it is stored.",
+        }),
         principal_id: z.string().nullable(),
         user_id: z.string().nullable(),
         agent_id: z.string().nullable(),
@@ -138,6 +140,10 @@ export const auditEventSchema = z
     automatic: z.literal(true).optional().meta({
       description:
         "Only on a receipt of what the platform did by itself, with no one asking, such as revoking a token or reading a skill repository after a push or once a day. `actor` holds nothing then. Absent from a server older than the field, and from a row that does not tell who asked. What a check of a skill repository wrote because a person asked for the check has that person as `actor.user_id`, with no principal.",
+    }),
+    operator: z.literal(true).optional().meta({
+      description:
+        "Only on a receipt of a command run on the server, such as making a link that sets a password, and of what that link was used for. `actor` holds nothing then: the command does not know who ran it. Absent from a server older than the field.",
     }),
     cause: z
       .object({

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AllowRulesRequest,
   type AttachedEnvironmentRequest,
   type ClaimEngineTelemetry,
   type McpConfirmRequest,
@@ -592,7 +593,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
-  test("the engine asks for an attached repository's values, and for the private repositories, under the turn it runs", async () => {
+  test("the engine asks for an attached repository's values, the private repositories and the owners' allow rules under the turn it runs", async () => {
     const run = new ScriptedRun();
     const gateway = new FakeWorkerGateway();
     const asked: unknown[] = [];
@@ -602,6 +603,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       answer = [
         await launched?.repositoryEnvironments?.(),
         await launched?.privateRepositories?.(),
+        await launched?.allowRules?.(),
       ];
       finish(run, sent);
     };
@@ -618,6 +620,10 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         privateRepositories: async (request: PrivateRepositoriesRequest) => {
           asked.push(request);
           return { repositories: ["github.com/acme/api"] };
+        },
+        allowRules: async (request: AllowRulesRequest) => {
+          asked.push(request);
+          return { rules: [" Deploys to staging are allowed. "] };
         },
       }),
       runtimes: {
@@ -636,9 +642,68 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     expect(answer).toEqual([
       [{ repositoryId: "api", values: { STAGE: "test" } }],
       ["github.com/acme/api"],
+      [" Deploys to staging are allowed. "],
     ]);
     const underTurn = expect.objectContaining({ turn_id: turnId });
-    expect(asked).toEqual([underTurn, underTurn]);
+    expect(asked).toEqual([underTurn, underTurn, underTurn]);
+  });
+
+  test("the owners' allow rules and the private repositories that had no room are a line of the log each, which has their number and none of their words", async () => {
+    const run = new ScriptedRun();
+    const gateway = new FakeWorkerGateway();
+    const rules = ["Deploys to staging are allowed.", "Previews may go."];
+    const repositories = ["github.com/acme/api"];
+    const lines: string[] = [];
+    let launched: RuntimeLaunch | undefined;
+    run.onSend = async (sent) => {
+      await launched?.allowRules?.();
+      launched?.allowRulesLeftOut?.(2);
+      // They have room again.
+      launched?.allowRulesLeftOut?.(0);
+      await launched?.privateRepositories?.();
+      launched?.privateRepositoriesLeftOut?.(3);
+      finish(run, sent);
+    };
+    const worker = new WorkerHost({
+      checkpoints: unwiredCheckpoints,
+      execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+      gateway: Object.assign(gateway, {
+        allowRules: async () => ({ rules }),
+        privateRepositories: async () => ({ repositories }),
+      }),
+      logger: createConsoleLogger({
+        format: "json",
+        write: (line) => lines.push(line),
+      }),
+      runtimes: {
+        launcherFor: () => ({
+          start: (launch) => {
+            launched = launch;
+            return run;
+          },
+        }),
+      },
+      timeouts,
+      workspace: noWorkspace,
+    });
+    gateway.enqueue("hello");
+    await worker.runLoop();
+    const told = lines.filter((line) => line.includes("left_out"));
+    expect(told.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({
+        level: "warn",
+        event: "worker.allow_rules.left_out",
+        fields: { left_out: 2, reason: "no_room" },
+      }),
+      expect.objectContaining({
+        level: "warn",
+        event: "worker.private_repositories.left_out",
+        fields: { left_out: 3, reason: "no_room" },
+      }),
+    ]);
+    for (const words of [...rules, ...repositories]) {
+      expect(lines.join()).not.toContain(words);
+    }
   });
 
   test("hands the engine routes to the claim's repositories and their Go modules before the run starts; a failed or empty route write is only logged and names no Go module", async () => {

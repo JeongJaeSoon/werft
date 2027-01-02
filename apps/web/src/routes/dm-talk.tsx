@@ -41,7 +41,10 @@ import {
 import { Fragment, type ReactNode } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { HiddenTopicText } from "../components/own-conversation-hiding.tsx";
+import {
+  HiddenTopicText,
+  topicLink,
+} from "../components/own-conversation-hiding.tsx";
 import { reasonKey } from "../components/refusal.ts";
 import { SessionStateText } from "../components/session-state.tsx";
 import { useNotify } from "../components/toast.tsx";
@@ -561,7 +564,11 @@ export function TalkFeed({
       )
       .map((topic) => (
         <li key={`h-${topic.topic_id}`} className="text-center">
-          <HiddenTopicText {...topic} />
+          <HiddenTopicText
+            link={topicLink(agent.id, topic.topic_id)}
+            deletion={topic.deletion}
+            in_slack={topic.in_slack}
+          />
         </li>
       ));
   return (

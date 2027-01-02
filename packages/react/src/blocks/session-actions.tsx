@@ -37,11 +37,9 @@ import {
 import { useAttachments } from "../attachments.ts";
 import {
   ApprovalCard,
-  ApprovalRow,
   Composer,
   filesUnavailable,
   QuestionCard,
-  shortSessionId,
   useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
@@ -87,7 +85,6 @@ import {
 import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
 import { unopenedOf, unopenedWords } from "./session-unopened.ts";
-import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
 /**
@@ -114,12 +111,10 @@ export interface SessionActionProps {
 }
 
 /**
- * A permission request as the full card, as one line of a list, or as a
- * list line under its session's name (`heading`), the answer at its end.
- * `composer` shows the requests, questions too, one at a time in one box on
- * the session's message box.
+ * A permission request as the full card. `composer` shows the requests,
+ * questions too, one at a time in one box on the session's message box.
  */
-export type ApprovalLayout = "card" | "row" | "summary" | "composer";
+export type ApprovalLayout = "card" | "composer";
 
 // The run an answer started is over; "the session continues" no longer holds.
 const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
@@ -342,16 +337,13 @@ export function PendingAnswers({
   subject,
   answerable = true,
   layout = "card",
-  framedQuestions = true,
-  heading,
-  meta,
-  announceSent = true,
   status,
   continueIn = "session",
   title,
   typed = false,
   joined = true,
   among,
+  held = false,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -367,14 +359,6 @@ export function PendingAnswers({
   readonly subject?: ReactNode;
   /** How a permission request is drawn; a question is always a card. */
   readonly layout?: ApprovalLayout | undefined;
-  /** False in a box that says itself whose answer is waited for. */
-  readonly framedQuestions?: boolean;
-  /** The session as the summary layout's first line names it. */
-  readonly heading?: ReactNode;
-  /** The summary layout's second line for a request, such as its wait. */
-  readonly meta?: ((request: PendingRequest) => ReactNode) | undefined;
-  /** False when the host says an answer went, as the inbox's heading does. */
-  readonly announceSent?: boolean;
   /**
    * Where the work goes on once a parked group lapses: the Slack thread a
    * session asked from Slack has, or else its session.
@@ -396,9 +380,10 @@ export function PendingAnswers({
   readonly joined?: boolean;
   /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
   readonly among?: RequestView | undefined;
+  /** The session waits for a resume, so no time to answer by is told. */
+  readonly held?: boolean;
 }) {
   const { t, locale } = useBlockText();
-  const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
   const ownView = useRequestView(
@@ -407,10 +392,6 @@ export function PendingAnswers({
   );
   const view = among ?? ownView;
   const [titleHeld, setTitleHeld] = useState(false);
-  const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
-  const short = shortSessionId(sessionId);
-  // A summary line always names its session, given a heading or not.
-  const lineHeading = heading ?? subject ?? short;
   const answer = useAnswer(sessionId);
   const waiting = useSlowPending(answer.isPending);
   const refused = useRefusal(refusal);
@@ -436,22 +417,6 @@ export function PendingAnswers({
     items.every((request) => reasonFor(request) !== undefined)
       ? (unavailable?.answer ?? notAnswerer)
       : undefined;
-  // A list line has no room above it; why the reader may not answer joins
-  // the line instead.
-  const metaFor = (request: PendingRequest) => {
-    const lead = meta?.(request);
-    const why = reasonFor(request);
-    if (why === undefined) return lead;
-    return lead === undefined ? (
-      why
-    ) : (
-      <>
-        {lead}
-        <span aria-hidden="true"> · </span>
-        {why}
-      </>
-    );
-  };
   const busyId = answer.isPending ? answer.variables?.request_id : undefined;
   const listRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
@@ -528,16 +493,9 @@ export function PendingAnswers({
             ?.closest("[data-slot=chat-foot]")
             ?.querySelector<HTMLElement>("textarea:not(:disabled)")
         : null) ??
-      (announceSent
-        ? noticeRef.current
-        : // The notice line stays empty when the host announces the answer
-          // elsewhere; only lapsed requests are left, so their visible
-          // expiry notice takes the keyboard.
-          Array.from(
-            root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
-          ).find((notice) => notice.closest("[hidden]") === null));
+      noticeRef.current;
     next?.focus();
-  }, [items, announceSent, busyId, going, stacked]);
+  }, [items, busyId, going, stacked]);
 
   // The keyboard goes back to a refused answer's card, where its refusal is.
   useLayoutEffect(() => {
@@ -606,8 +564,7 @@ export function PendingAnswers({
                 listed,
                 text: t("session.answer.sent"),
               }
-            : // Shown whether or not the host announces a sent answer.
-              {
+            : {
                 kind: "error",
                 requestId: body.request_id,
                 listed,
@@ -644,7 +601,7 @@ export function PendingAnswers({
       : t("session.pending.expires", { at });
   const waited = (minutes: number) => waitedWords(t, minutes);
   // A parked group expires together, at its earliest.
-  const parkedUntil = items
+  const parkedUntil = (held ? [] : items)
     .filter((request) => request.state === "parked" && !request.expired)
     .map((request) => request.expires_at)
     .sort()[0];
@@ -667,12 +624,8 @@ export function PendingAnswers({
       : carriesOn(request)
         ? t("session.pending.parkExpired", { continue: goOn })
         : t("session.pending.parkExpiredHeld");
-  const question = (
-    request: Extract<PendingRequest, { kind: "question" }>,
-    variant: "card" | "plain",
-  ) => (
+  const question = (request: Extract<PendingRequest, { kind: "question" }>) => (
     <QuestionCard
-      variant={variant}
       request={request}
       locale={locale}
       pending={busyId === request.request_id}
@@ -756,14 +709,14 @@ export function PendingAnswers({
   );
   // What holds for the whole list; in a shared card, while it is in view.
   const listNote = (text: string | undefined) =>
-    text === undefined || summary || (among && !inView) ? null : (
+    text === undefined || (among && !inView) ? null : (
       <Reason text={text} padded={among !== undefined} />
     );
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
     (outcome.kind === "notice"
-      ? announceSent && !passed
+      ? !passed
       : !drawnItems.some(
           (request) =>
             request !== goingHidden && request.request_id === outcome.requestId,
@@ -773,7 +726,7 @@ export function PendingAnswers({
     <div
       ref={listRef}
       data-slot="pending-answers"
-      className={cn("flex flex-col", summary || among ? null : "gap-2")}
+      className={cn("flex flex-col", among ? null : "gap-2")}
     >
       <OutcomeLine
         ref={noticeRef}
@@ -785,20 +738,15 @@ export function PendingAnswers({
               ? { kind: "notice", text: t("session.wait.queued") }
               : null
         }
-        // In a list line an empty notice must not open a gap.
-        className={
-          summary
-            ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
-            : // The row that went says it was answered; the words are for whom
-              // cannot see that, and for the keyboard when it lands here.
-              cn(
-                among && IN_CARD,
-                stacked &&
-                  shownHere &&
-                  outcome?.kind === "notice" &&
-                  "not-focus:sr-only",
-              )
-        }
+        // The row that went says it was answered; the words are for whom
+        // cannot see that, and for the keyboard when it lands here.
+        className={cn(
+          among && IN_CARD,
+          stacked &&
+            shownHere &&
+            outcome?.kind === "notice" &&
+            "not-focus:sr-only",
+        )}
       />
       <output className="sr-only">
         {arrived === undefined
@@ -835,12 +783,7 @@ export function PendingAnswers({
           </RequestStack>
         )
       ) : (
-        <ul
-          className={cn(
-            "m-0 flex list-none flex-col p-0",
-            summary ? "divide-y" : "gap-2",
-          )}
-        >
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {drawnItems.map((request) => (
             <li
               key={request.request_id}
@@ -848,7 +791,6 @@ export function PendingAnswers({
               hidden={request === going}
             >
               {reason !== undefined ||
-              summary ||
               reasonFor(request) === undefined ? null : (
                 <p className="m-0 mb-2 text-muted-foreground text-body">
                   {notAnswerer}
@@ -859,12 +801,9 @@ export function PendingAnswers({
                 // Its server's options stand behind the row's allow.
                 stackedRow(request)
               ) : request.kind === "permission" ? (
-                <Approval
+                <ApprovalCard
                   request={request}
                   subject={subject}
-                  {...(summary
-                    ? { heading: lineHeading, meta: metaFor(request) }
-                    : undefined)}
                   locale={locale}
                   pending={busyId === request.request_id}
                   disabled={
@@ -884,37 +823,17 @@ export function PendingAnswers({
                     waited,
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
-                    allowName: (tool) =>
-                      t("session.answer.allowFor", { tool, session: short }),
-                    denyName: (tool) =>
-                      t("session.answer.denyFor", { tool, session: short }),
                   }}
                   onAllow={() => allow(request)()}
                   onDeny={deny(request)}
                 />
-              ) : summary ? (
-                <SummaryQuestion
-                  request={request}
-                  heading={lineHeading}
-                  badge={t("session.pending.question")}
-                  meta={metaFor(request)}
-                  messages={{
-                    open: t("session.answer.open"),
-                    expires: expiresFor(request)(
-                      formatTimestamp(request.expires_at, locale),
-                    ),
-                    expired: expiredFor(request),
-                  }}
-                >
-                  {question(request, "plain")}
-                </SummaryQuestion>
               ) : (
                 <>
                   {subject === undefined ? null : (
                     // QuestionCard has no title-line slot yet.
                     <p className="m-0 mb-2 text-caption">{subject}</p>
                   )}
-                  {question(request, framedQuestions ? "card" : "plain")}
+                  {question(request)}
                 </>
               )}
             </li>

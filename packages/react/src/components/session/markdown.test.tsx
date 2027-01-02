@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { presentTurnEvent, type TurnEventMessage } from "@werft-ai/contracts";
 
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 
@@ -10,8 +9,6 @@ const { Markdown } = await import("./markdown.tsx");
 const { markdownPieces, markdownPlainText, FOLD_AT } = await import(
   "./markdown-text.ts"
 );
-const { StageIndicator } = await import("./stage-indicator.tsx");
-const { Timeline } = await import("./timeline.tsx");
 
 const FOLD = { more: "더 보기", less: "접기" };
 
@@ -321,56 +318,43 @@ describe("markdownPieces", () => {
       expect(lines).toContain(piece.from);
     }
   });
-});
 
-describe("타임라인과 한 줄 미리보기", () => {
-  const formatMessage = ({ key }: TurnEventMessage) => key;
-  const MESSAGES = {
-    label: "events",
-    empty: "no events",
-    connecting: "connecting",
-    closed: "closed",
-    turn: (turnId: string) => `turn ${turnId}`,
-    more: "더 보기",
-    less: "접기",
-  };
-  const presented = (text: string) =>
-    presentTurnEvent({ event: "assistant", data: { text } });
-
-  test("응답 항목이 Markdown으로 그려지고 200자를 넘어도 …로 잘리지 않는다", () => {
-    const text = `**굵게** ${"가".repeat(400)}\n\n- 목록`;
-    const { container } = render(
-      <Timeline
-        entries={[
-          {
-            id: "e1",
-            occurredAt: "2026-10-21T01:00:00.000Z",
-            turnId: "t1",
-            presentation: presented(text),
-          },
-        ]}
-        formatMessage={formatMessage}
-        messages={MESSAGES}
-      />,
-    );
-    expect(container.querySelector("li strong")?.textContent).toBe("굵게");
-    expect(container.querySelector("li ul li")?.textContent).toBe("목록");
-    expect(container.textContent).toContain("가".repeat(400));
-    expect(container.textContent).not.toContain("…");
-    expect(container.textContent).not.toContain("**");
-  });
-
-  test("StageIndicator는 Markdown 기호를 벗긴 글자를 한 줄로 보인다", () => {
-    const { container } = render(
-      <StageIndicator
-        presentation={presented(`**werft-sandbox:** ${"가".repeat(300)}`)}
-        formatMessage={formatMessage}
-        emptyLabel="대기"
-      />,
-    );
-    const shown = container.textContent ?? "";
-    expect(shown).toContain("werft-sandbox:");
-    expect(shown).not.toContain("**");
-    expect(shown.endsWith("…")).toBe(true);
+  test("mark는 그 줄이 든 제목, 문단, 항목, 표의 행, 코드의 끝에 한 번 그린다", () => {
+    const text = [
+      "# 제목", // 1
+      "",
+      "문단", // 3
+      "",
+      "- 첫째", // 5
+      "  - 안의 것", // 6
+      "- 둘째", // 7
+      "",
+      "| 이름 | 값 |", // 9
+      "| --- | --- |",
+      "| a | b |", // 11
+      "",
+      "```", // 13
+      "code", // 14
+      "```",
+    ].join("\n");
+    for (const line of [1, 3, 5, 6, 7, 11, 14]) {
+      const { container, unmount } = render(
+        <Markdown
+          text={text}
+          mark={(from, to) =>
+            from <= line && line <= to ? <i data-mark={line} /> : null
+          }
+        />,
+      );
+      const marks = container.querySelectorAll("[data-mark]");
+      expect([line, marks.length]).toEqual([line, 1]);
+      expect(marks[0]?.parentElement?.textContent).toContain(
+        text
+          .split("\n")
+          [line - 1]?.match(/[가-힣 ]+$|code|b/)?.[0]
+          ?.trim(),
+      );
+      unmount();
+    }
   });
 });

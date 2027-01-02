@@ -122,6 +122,32 @@ describe("단가 없는 모델", () => {
     );
   });
 
+  test("다른 모델을 부르는 이름은 그 모델로 한 번만 보이고, 그 이름을 쓰는 에이전트와 함께 그 모델의 단가를 받는다", async () => {
+    const { api } = open(() =>
+      connection([
+        { ...entry("qwen3-coder", false), called_model: "qwen3-base" },
+        entry("qwen3-base", false),
+      ]),
+    );
+    const table = await screen.findByRole("table", { name: TITLE });
+    await waitFor(() => expect(table.textContent).toContain("사내 도우미"));
+    expect(within(table).getAllByRole("button")).toHaveLength(1);
+    const user = await setupUser();
+    await user.click(within(table).getByRole("button", { name: /qwen3-base/ }));
+    const dialog = await screen.findByRole("dialog", { name: "qwen3-base" });
+    const [input, output] = within(dialog).getAllByRole("textbox");
+    await user.type(input as HTMLElement, "0.5");
+    await user.type(output as HTMLElement, "2");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => call.body),
+      ).toMatchObject([{ model: "qwen3-base" }]),
+    );
+  });
+
   test("[보안] 창을 연 뒤 다른 곳에서 넣은 단가 위에는 저장하지 않고 알리고, 불러오면 지금 값을 보인 채 넣던 글로 저장한다", async () => {
     const theirs = {
       ...entry("qwen3-coder", false),

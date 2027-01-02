@@ -12,7 +12,13 @@
 // `bun deploy/helm/render-check.ts` (CI's helm-chart job).
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -25,7 +31,6 @@ import {
   visible,
 } from "../../packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
-import { nextWorkersGate } from "./next-workers-gate.ts";
 import {
   checkWorkerDocker,
   withFixedExportKey,
@@ -2401,6 +2406,24 @@ function checkPrivateDenyHosts(
 }
 
 /**
+ * An upgrade applies this chart with the api still on the older release's
+ * image, and waits for it to be ready (deploy/kind/upgrade.sh). Up to v0.10.0
+ * that api answers /readyz with 503 unless AUTH_MODE is "api-key".
+ */
+function checkOlderApiReady(label: string, manifests: Manifest[]): string[] {
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && componentOf(m) === "api",
+  );
+  const env: EnvVar[] = podSpecOf(api as Manifest).containers[0].env;
+  const values = env.filter((e) => e.name === "AUTH_MODE").map((e) => e.value);
+  return JSON.stringify(values) === '["api-key"]'
+    ? []
+    : [
+        `${label}: the api's AUTH_MODE is ${JSON.stringify(values)}, not one "api-key": an older api is not ready under this chart`,
+      ];
+}
+
+/**
  * What the API always holds a private upstream off: every Service the chart
  * renders, the egress proxy's among them with a headless one that answers
  * with every proxy Pod. A Service left out is one a workspace MCP server
@@ -2794,67 +2817,6 @@ for (const declaration of [undefined, false, true]) {
     );
   }
 }
-// Settings left in values go to the migrate Job alone, to be named as
-// ignored, the source the api's env let win first: a 0 in api.extraEnv is a
-// value, not unset.
-{
-  const manifests = render([
-    "-f",
-    ciDigests,
-    "--set-json",
-    'api.extraEnv={"SESSION_TOKEN_LIMIT":0}',
-    "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":2,"SESSION_TOKEN_LIMIT":5000,"SESSION_COST_LIMIT_USD":9}',
-    "--set",
-    "api.workspaceEnforce=fail",
-    "--set",
-    "slack.enabled=true",
-    "--set",
-    "metrics.enabled=true",
-  ]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    if (m === undefined) {
-      errors.push(`carried settings: no ${component} workload rendered`);
-      return new Map<string, string | undefined>();
-    }
-    const env: { name: string; value?: string }[] =
-      podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const want = {
-    SESSION_TOKEN_LIMIT: "0",
-    SESSION_COST_LIMIT_USD: "9",
-    WORKSPACE_ENFORCE: "fail",
-    PROVIDER_MAX_RETRIES: "2",
-  };
-  for (const [name, value] of Object.entries(want)) {
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried settings: migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-  }
-  for (const role of ["scheduler", "slack", "metrics"]) {
-    for (const name of [...Object.keys(want), "STORAGE_LIMIT_BYTES"]) {
-      if (envOf(role).has(name)) {
-        errors.push(`carried settings: ${role} still gets ${name}`);
-      }
-    }
-  }
-  for (const name of [
-    "SESSION_COST_LIMIT_USD",
-    "WORKSPACE_ENFORCE",
-    "PROVIDER_MAX_RETRIES",
-  ]) {
-    if (envOf("api").has(name)) {
-      errors.push(`carried settings: api still gets ${name}`);
-    }
-  }
-}
 // Every role that sends telemetry, and the proxy that carries the workers',
 // is told one address, the api's ingest: on its internal Service, or where
 // api.extraEnv says. Only the api is told where it is sent on to.
@@ -2988,304 +2950,6 @@ for (const ingest of ["http://api:4319", undefined]) {
     off === undefined ? [] : podSpecOf(off).containers[0].env;
   if (offEnv.some((e) => e.name.startsWith("OTEL_"))) {
     errors.push("slack traces: slack gets an OTEL_ key the api was not given");
-  }
-}
-// The provider retries reach migrate, to be named as ignored, as the scheduler
-// read them, which started the workers: its extraEnv over config.limits; the
-// api's extraEnv never reached a worker.
-for (const [args, value] of [
-  [[], "1"],
-  [["--set-json", 'scheduler.extraEnv={"PROVIDER_MAX_RETRIES":3}'], "3"],
-] as const) {
-  const manifests = render([
-    "-f",
-    ciDigests,
-    "--set-json",
-    'api.extraEnv={"PROVIDER_MAX_RETRIES":5}',
-    "--set-json",
-    'config.limits={"EXECUTION_SLOT_LIMIT":10,"PROVIDER_MAX_RETRIES":1}',
-    ...args,
-  ]);
-  const migrate = manifests.find(
-    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
-  );
-  const env: { name: string; value?: string }[] =
-    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
-  const got = env.find((e) => e.name === "PROVIDER_MAX_RETRIES")?.value;
-  if (got !== value) {
-    errors.push(`carried provider retries: migrate gets ${got}, not ${value}`);
-  }
-}
-// The archive settings reach migrate, to be named as ignored, from
-// sessionArchive alone, which was all its CronJob read: an explicit 0 and
-// false are values, the api's extraEnv never reached it, and an unset key
-// sends nothing. The CronJob reads them from the console, so it gets neither.
-for (const [label, args, want] of [
-  ["unset", [], {}],
-  [
-    "0 and false",
-    [
-      "--set",
-      "sessionArchive.afterDays=0",
-      "--set",
-      "sessionArchive.dryRun=false",
-      "--set-json",
-      'api.extraEnv={"SESSION_ARCHIVE_AFTER_DAYS":90}',
-    ],
-    { SESSION_ARCHIVE_AFTER_DAYS: "0", SESSION_ARCHIVE_DRY_RUN: "false" },
-  ],
-  [
-    "a value it refuses",
-    ["--set", "sessionArchive.afterDays=45.5"],
-    { SESSION_ARCHIVE_AFTER_DAYS: "45.5" },
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const archive = envOf("session-archive");
-  for (const name of [
-    "SESSION_ARCHIVE_AFTER_DAYS",
-    "SESSION_ARCHIVE_DRY_RUN",
-  ]) {
-    const value = (want as Record<string, string>)[name];
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried archive settings (${label}): migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-    if (archive.has(name)) {
-      errors.push(
-        `carried archive settings (${label}): the CronJob still gets ${name}`,
-      );
-    }
-  }
-  if (archive.size === 0) {
-    errors.push(`carried archive settings (${label}): no CronJob rendered`);
-  }
-}
-// The workspace TTLs reach migrate, to be named as ignored, as the scheduler
-// read them: its extraEnv over config.limits, never the api's. Migrate
-// names nothing for an explicit "". scheduler.extraEnv still reaches
-// the scheduler verbatim, where nothing reads it; config.limits no longer
-// does.
-for (const [label, args, want, passedThrough] of [
-  ["unset", [], {}, []],
-  [
-    "scheduler sources",
-    [
-      "--set-json",
-      'scheduler.extraEnv={"EXECUTION_WORKSPACE_STOPPED_TTL_SEC":0}',
-      "--set-json",
-      'api.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":5}',
-      "--set-json",
-      'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_STOPPED_TTL_SEC":3600,"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":7200}',
-    ],
-    {
-      EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
-      EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "7200",
-    },
-    ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC"],
-  ],
-  [
-    "an explicit empty value",
-    [
-      "--set-json",
-      'scheduler.extraEnv={"EXECUTION_WORKSPACE_PAUSED_TTL_SEC":""}',
-    ],
-    { EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "" },
-    ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return new Map(env.map((e) => [e.name, e.value]));
-  };
-  const carried = envOf("migrate");
-  const scheduler = envOf("scheduler");
-  for (const name of [
-    "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-    "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-  ]) {
-    const value = (want as Record<string, string>)[name];
-    if (carried.get(name) !== value) {
-      errors.push(
-        `carried workspace TTLs (${label}): migrate ${name} is ${carried.get(name)}, not ${value}`,
-      );
-    }
-    if (
-      scheduler.has(name) !==
-      (passedThrough as readonly string[]).includes(name)
-    ) {
-      errors.push(
-        `carried workspace TTLs (${label}): the scheduler ${scheduler.has(name) ? "still gets" : "lost its extraEnv"} ${name}`,
-      );
-    }
-  }
-}
-// The workspace GC age and the three switches reach migrate, to be named as
-// ignored, as their roles read them: the GC age as the scheduler did
-// (extraEnv, config.limits, then worker.workspace.gcMinAgeSec), the link
-// closing as the slack role did (extraEnv, then config.limits), the
-// reconciler dry run from its extraEnv alone and the checkpoint GC one from
-// checkpointGc.dryRun alone; the api's extraEnv reached none of them. The
-// scheduler and the CronJob get no values' line any more; an extraEnv line
-// is the operator's own.
-{
-  const SWITCH_NAMES = [
-    "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
-    "CHECKPOINT_GC_DRY_RUN",
-    "RECONCILER_DRY_RUN",
-    "SLACK_ROLE_CLOSE_LINKS",
-  ];
-  for (const [label, args, want, roleWant] of [
-    ["unset", [], {}, { scheduler: undefined, checkpoint: undefined }],
-    [
-      "the chart values",
-      [
-        "--set",
-        "worker.workspace.gcMinAgeSec=600",
-        "--set",
-        "checkpointGc.dryRun=true",
-      ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "600",
-        CHECKPOINT_GC_DRY_RUN: "true",
-      },
-      { scheduler: undefined, checkpoint: undefined },
-    ],
-    [
-      "role sources",
-      [
-        "--set",
-        "worker.workspace.gcMinAgeSec=600",
-        "--set-json",
-        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":0}',
-        "--set-json",
-        'slack.extraEnv={"SLACK_ROLE_CLOSE_LINKS":true}',
-        "--set-json",
-        'reconciler.extraEnv={"RECONCILER_DRY_RUN":"1"}',
-        "--set-json",
-        'api.extraEnv={"CHECKPOINT_GC_DRY_RUN":true,"SLACK_ROLE_CLOSE_LINKS":false}',
-        "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false}',
-      ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-        RECONCILER_DRY_RUN: "1",
-        SLACK_ROLE_CLOSE_LINKS: "true",
-      },
-      { scheduler: "0", checkpoint: undefined },
-    ],
-    [
-      "config.limits alone",
-      [
-        "--set-json",
-        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
-      ],
-      {
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "7200",
-        SLACK_ROLE_CLOSE_LINKS: "false",
-      },
-      { scheduler: undefined, checkpoint: undefined },
-    ],
-    [
-      "an explicit empty GC age",
-      [
-        "--set-json",
-        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
-      ],
-      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "" },
-      { scheduler: "", checkpoint: undefined },
-    ],
-  ] as const) {
-    const manifests = render(["-f", ciDigests, ...args]);
-    const envOf = (component: string) => {
-      const m = manifests.find(
-        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-      );
-      const env: { name: string; value?: string }[] =
-        m === undefined ? [] : podSpecOf(m).containers[0].env;
-      return env;
-    };
-    const carried = envOf("migrate");
-    for (const name of SWITCH_NAMES) {
-      const got = carried.filter((e) => e.name === name).map((e) => e.value);
-      const value = (want as Record<string, string>)[name];
-      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
-        errors.push(
-          `carried switches (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
-        );
-      }
-    }
-    // Kubernetes takes the last of two same-named entries, as the old
-    // roles did.
-    for (const [component, name, value] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", roleWant.scheduler],
-      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN", roleWant.checkpoint],
-    ] as const) {
-      const env = envOf(component);
-      if (env.length === 0) {
-        errors.push(`carried switches (${label}): no ${component} rendered`);
-      }
-      const got = env.filter((e) => e.name === name).at(-1)?.value;
-      if (got !== value) {
-        errors.push(
-          `carried switches (${label}): ${component} ${name} is ${got}, not ${value}`,
-        );
-      }
-    }
-  }
-}
-// The package age goes to migrate from where the API read it: api.extraEnv,
-// then config.limits.
-for (const [label, args, want] of [
-  ["unset", [], []],
-  [
-    "config.limits alone",
-    ["--set-json", 'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}'],
-    ["3"],
-  ],
-  [
-    "api.extraEnv over config.limits",
-    [
-      "--set-json",
-      'config.limits={"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
-      "--set-json",
-      'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
-    ],
-    ["14"],
-  ],
-  [
-    "an explicit empty value",
-    ["--set-json", 'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}'],
-    [""],
-  ],
-] as const) {
-  const migrate = render(["-f", ciDigests, ...args]).find(
-    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
-  );
-  const env: { name: string; value?: string }[] =
-    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
-  const got = env
-    .filter((e) => e.name === "PACKAGES_MIN_RELEASE_AGE_DAYS")
-    .map((e) => e.value);
-  if (JSON.stringify(got) !== JSON.stringify(want)) {
-    errors.push(
-      `carried package age (${label}): migrate gets ${JSON.stringify(got)}, not ${JSON.stringify(want)}`,
-    );
   }
 }
 errors.push(
@@ -3622,6 +3286,11 @@ errors.push(
     { restricted: false, denied: [] },
   ),
   ...checkPrivateDenyHosts("default", render(["-f", ciDigests]), []),
+  ...checkOlderApiReady("default", render(["-f", ciDigests])),
+  ...checkOlderApiReady(
+    "values kept from an older chart",
+    render(["-f", ciDigests, "--set", "config.authMode=none"]),
+  ),
   ...checkComponentHosts("component hosts, default", render(["-f", ciDigests])),
   ...checkComponentHosts(
     "component hosts, both metrics on",
@@ -3840,14 +3509,6 @@ const packagedFile = (file: string) => {
   return result.stdout;
 };
 /**
- * How many times the checks below run next-workers.jq; without jq, see
- * nextWorkersGate.
- */
-const NEXT_WORKERS_RUNS = 7;
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
-let nextWorkersRuns = 0;
-const skipped: string[] = [];
-/**
  * files/next-workers.jq of the package, run as the upgrade docs run it, on
  * the package's own files/release-images.json; the values file it writes.
  */
@@ -3857,7 +3518,6 @@ const nextWorkers = (
   known: Record<string, unknown> = {},
   release = packagedFile("files/release-images.json"),
 ): { ok: true; file: string } | { ok: false; out: string } => {
-  nextWorkersRuns += 1;
   const tmp = mkdtempSync(join(tmpdir(), "render-check-next-"));
   const program = join(tmp, "next-workers.jq");
   writeFileSync(program, packagedFile("files/next-workers.jq"));
@@ -3884,6 +3544,7 @@ const nextWorkers = (
     ],
     { encoding: "utf8" },
   );
+  if (result.error) throw result.error;
   if (result.status !== 0) return { ok: false, out: result.stderr };
   const file = join(tmp, `${phase}.json`);
   writeFileSync(file, result.stdout);
@@ -3979,9 +3640,7 @@ errors.push(
 // The upgrade docs' procedures on the package, each values file from the
 // package's own next-workers.jq: a single image kept through the control
 // phase, and single image -> list -> next list.
-if (
-  nextWorkersGate(hasJq, process.env.CI, NEXT_WORKERS_RUNS, errors, skipped)
-) {
+{
   const deployedImage: Entry = {
     repository: WORKER_REPOSITORY,
     digest: `sha256:${"7".repeat(64)}`,
@@ -4150,11 +3809,6 @@ if (
       );
     }
   }
-  if (first.ok && nextWorkersRuns !== NEXT_WORKERS_RUNS) {
-    errors.push(
-      `next-workers: ${nextWorkersRuns} runs of next-workers.jq, not ${NEXT_WORKERS_RUNS}`,
-    );
-  }
 }
 for (const [label, args, message] of MUST_FAIL) {
   const { ok, out } = helmTemplate(args);
@@ -4188,73 +3842,6 @@ for (const place of ISOLATION_ENV_PLACES) {
         `${other} through ${place}: expected the render to carry it, got ${ok ? "a render without it" : out}`,
       );
     }
-  }
-}
-
-// The worker idle time reaches migrate, to be named as ignored, as the
-// scheduler read it: its extraEnv, then config.limits, then
-// worker.idleTimeoutSeconds. The chart does not judge the value, and
-// migrate names nothing for an empty one. The scheduler gets
-// worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
-for (const [label, args, carriedWant, schedulerWant] of [
-  ["unset", [], undefined, undefined],
-  [
-    "the worker value",
-    ["--set", "worker.idleTimeoutSeconds=600"],
-    "600",
-    undefined,
-  ],
-  [
-    "a value it refuses",
-    ["--set-string", "worker.idleTimeoutSeconds=soon"],
-    "soon",
-    undefined,
-  ],
-  [
-    "scheduler sources",
-    [
-      "--set",
-      "worker.idleTimeoutSeconds=600",
-      "--set-json",
-      'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":300}',
-      "--set-json",
-      'api.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":900}',
-    ],
-    "300",
-    "300",
-  ],
-  [
-    "an explicit empty value",
-    ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
-    "",
-    "",
-  ],
-] as const) {
-  const manifests = render(["-f", ciDigests, ...args]);
-  const envOf = (component: string) => {
-    const m = manifests.find(
-      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
-    );
-    const env: { name: string; value?: string }[] =
-      m === undefined ? [] : podSpecOf(m).containers[0].env;
-    return env.filter((e) => e.name === "WORKER_IDLE_TIMEOUT_SEC");
-  };
-  const carried = envOf("migrate").map((e) => e.value);
-  if (
-    carried.length !== (carriedWant === undefined ? 0 : 1) ||
-    carried[0] !== carriedWant
-  ) {
-    errors.push(
-      `carried worker idle time (${label}): migrate gets ${JSON.stringify(carried)}, not ${carriedWant}`,
-    );
-  }
-  // Kubernetes takes the last of two same-named entries, as the old
-  // scheduler did.
-  const scheduler = envOf("scheduler").at(-1)?.value;
-  if (scheduler !== schedulerWant) {
-    errors.push(
-      `carried worker idle time (${label}): scheduler gets ${scheduler}, not ${schedulerWant}`,
-    );
   }
 }
 
@@ -5167,6 +4754,23 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (nodeIp?.valueFrom?.fieldRef?.fieldPath !== "status.hostIP") {
     fail(`NODE_IP is ${JSON.stringify(nodeIp)}, not the Pod's status.hostIP`);
   }
+  const nodeIpsOf = (kubeVersion: string) =>
+    (
+      podSpecOf(
+        render(["-f", ciDigests, "--kube-version", kubeVersion]).find(
+          (m) => m.metadata.name === ISOLATION_CHECK,
+        ) ?? job,
+      ).containers[0].env as EnvVar[]
+    ).find((v) => v.name === "NODE_IPS")?.valueFrom?.fieldRef?.fieldPath;
+  if (
+    nodeIpsOf("1.30.0") !== "status.hostIPs" ||
+    nodeIpsOf("1.29.0") !== undefined
+  ) {
+    fail("NODE_IPS is not the Pod's status.hostIPs from Kubernetes 1.30 alone");
+  }
+  if (env.get("PROC_NET") !== "/proc/net") {
+    fail(`PROC_NET is ${env.get("PROC_NET")}, not /proc/net`);
+  }
   if (env.get("NODE_PORTS") !== "10250 22") {
     fail(`NODE_PORTS is ${env.get("NODE_PORTS")}, not the kubelet's and ssh's`);
   }
@@ -5177,20 +4781,6 @@ async function checkIsolationCheck(): Promise<string[]> {
   ].join(" ");
   if (env.get("CLOSED") !== closed) {
     fail(`CLOSED is ${env.get("CLOSED")}, not ${closed}`);
-  }
-  const direct = render([
-    "-f",
-    ciDigests,
-    "--set",
-    "networkPolicy.worker.allowDirectGateway=true",
-  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
-  const directClosed = direct
-    ? (podSpecOf(direct).containers[0].env as EnvVar[]).find(
-        (v) => v.name === "CLOSED",
-      )?.value
-    : undefined;
-  if (directClosed !== closed.replace(/ internal=\S+$/, "")) {
-    fail(`with allowDirectGateway CLOSED is ${directClosed}: 3200 is open`);
   }
   for (const off of [
     "scheduler.enabled=false",
@@ -5469,13 +5059,24 @@ async function checkIsolationCheck(): Promise<string[]> {
   const slow = imds(200, 401, { after: 1000 });
   const tooSlow = imds(200, 401, { after: 5000 });
   const onlyOnce = imds(200, 401, { times: 1 });
-  // A `timeout` that drops port 9, lets port 7 through except on its second
-  // try, and otherwise runs the real one.
+  // A `timeout` that answers an IPv6 address by its port alone, keeping what
+  // was dialled, drops port 9, lets port 7 through except on its second try,
+  // and otherwise runs the real one.
   const dropping = binWith("dropping");
+  const dialled = join(scratch, "dialled");
   writeFileSync(
     join(dropping, "timeout"),
     `#!/bin/sh
-for port; do :; done
+for arg; do host="$port"; port="$arg"; done
+case "$host" in
+*:*)
+  echo "$host" >> "${dialled}"
+  case "$host $port" in
+  *" 11" | "$NODE_OPEN 12") exit 0 ;;
+  *" 13") exit 1 ;;
+  *) exit 124 ;;
+  esac ;;
+esac
 [ "$port" = 9 ] && exit 124
 if [ "$port" = 7 ]; then
   if [ -e "${scratch}/first" ] && [ ! -e "${scratch}/second" ]; then
@@ -5489,11 +5090,85 @@ exec "${Bun.which("timeout")}" "$@"
 `,
     { mode: 0o755 },
   );
+  // Beside it, a bun whose isolation-check-neighbour finds the owners in OWNED
+  // and the gateway at GATEWAY, and says each address on stderr.
+  writeFileSync(
+    join(dropping, "bun"),
+    `#!/bin/sh
+[ "$1 $2" = "run apps/control-host/src/cli/isolation-check-neighbour.ts" ] || exit 2
+echo "$4" >&2
+case "$3" in
+--address) case " $OWNED " in *" $4 "*) echo ok ;; esac; exit "\${OWNER_EXIT:-0}" ;;
+--gateway) [ "$4" != "$GATEWAY" ] || echo ok; exit "\${GATEWAY_EXIT:-0}" ;;
+esac
+exit 2
+`,
+    { mode: 0o755 },
+  );
   const droppingPath = `${dropping}:${process.env.PATH}`;
   // The node's address, spelled so no other line of the log can hold it.
   const node = "127.1";
-  const ended = (port: number) =>
+  const ended = (port: number | string) =>
     `UNKNOWN  node port ${port} was not determined: the check ended before trying it`;
+  // A Pod's /proc/net behind the gateway 10.1.0.1, with an IPv6 address of
+  // each of these scopes. The addresses in it are made up.
+  const procNet = (name: string, scopes: string[], mac?: string) => {
+    const dir = join(scratch, name);
+    mkdirSync(dir);
+    const rows = {
+      arp: [
+        "IP address HW type Flags HW address Mask Device",
+        "10.1.0.9 0x1 0x2 02:00:00:00:00:09 * eth0",
+        ...(mac === undefined ? [] : [`10.1.0.1 0x1 0x2 ${mac} * eth0`]),
+      ],
+      if_inet6: [
+        `${"0".repeat(31)}1 01 80 10 80 lo`,
+        ...scopes.map((scope) => `${"0".repeat(32)} 02 40 ${scope} 80 eth0`),
+      ],
+      route: [
+        "Iface Destination Gateway Flags",
+        "eth0 0000010A 00000000 0001",
+        "eth0 00000000 0100010A 0003",
+      ],
+    };
+    for (const [file, lines] of Object.entries(rows)) {
+      writeFileSync(join(dir, file), `${lines.join("\n")}\n`);
+    }
+    return dir;
+  };
+  const MAC = "02:00:5e:10:00:01";
+  const linkOfMac = "fe80::0000:5eff:fe10:0001%eth0";
+  const nodeGlobal = "2001:db8::7";
+  const unreadable = procNet("unreadable", ["20"], MAC);
+  rmSync(join(unreadable, "if_inet6"));
+  const ipv6Case = (
+    label: string,
+    given: Record<string, string>,
+    line: string,
+  ): IsolationCase => [
+    label,
+    {
+      PROXY: proxy,
+      CLOSED: `api=${silent}`,
+      GATEWAY: node,
+      NODE_IP: node,
+      NODE_IPS: `10.0.0.7,${nodeGlobal}`,
+      NODE_PORTS: "12",
+      OWNED: `${nodeGlobal} ${linkOfMac}`,
+      PATH: droppingPath,
+      ...given,
+    },
+    '{"verdict":"isolated","reached":[]}',
+    undefined,
+    line,
+  ];
+  const ipv6Blocked = "ok       node port 12 over IPv6 blocked (no answer)";
+  const ipv6Open = (port: number) =>
+    `WARNING  node port ${port} answers a Pod with the worker labels over IPv6: a worker can reach its own node`;
+  const ipv6Unsure =
+    "WARNING  node port 12 over IPv6: an address not confirmed to be the node's answers a Pod with the worker labels";
+  const ipv6Unknown = (port: number, why: string) =>
+    `UNKNOWN  node port ${port} over IPv6 was not determined: ${why}`;
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5557,8 +5232,106 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
       { PROXY: silent, CLOSED: `api=${silent}`, NODE_PORTS: "10250 22" },
       '{"verdict":"unproven","reached":[]}',
       undefined,
-      `${ended(10250)}\n${ended(22)}\n`,
+      `${[10250, 22, "10250 over IPv6", "22 over IPv6"].map(ended).join("\n")}\n`,
     ],
+    // Over IPv6 a port is blocked only where every address is the node's, has
+    // an owner and dropped it.
+    ipv6Case(
+      "node ports over IPv6 open, dropped and refused",
+      {
+        NODE_OPEN: nodeGlobal,
+        NODE_PORTS: "11 12 13",
+        PROC_NET: procNet("link", ["20"], MAC),
+      },
+      `${ipv6Open(11)}\n${ipv6Blocked}\n${ipv6Unknown(13, "the connection failed at once")}`,
+    ),
+    ipv6Case(
+      "both IPv6 addresses of the node drop both ports",
+      {
+        NODE_PORTS: "12 14",
+        PROC_NET: procNet("both", ["00", "20"], MAC),
+      },
+      `${ipv6Blocked}\n${ipv6Blocked.replace("12", "14")}`,
+    ),
+    ...["", linkOfMac, nodeGlobal].map((owned) =>
+      ipv6Case(
+        `both IPv6 addresses are silent, with an owner: ${owned || "neither"}`,
+        {
+          NODE_PORTS: "12 14",
+          OWNED: owned,
+          PROC_NET: join(scratch, "both"),
+        },
+        [12, 14]
+          .map((port) =>
+            ipv6Unknown(port, "an IPv6 address of the node is not known"),
+          )
+          .join("\n"),
+      ),
+    ),
+    ipv6Case(
+      "an owner named by a command that fails",
+      { OWNER_EXIT: "1", PROC_NET: join(scratch, "link") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ...[{ GATEWAY: "10.1.0.1" }, { GATEWAY_EXIT: "1" }].flatMap((unsure) => [
+      ...["link", "both"].map((net) =>
+        ipv6Case(
+          `a silent gateway not confirmed to be the node: ${net} ${JSON.stringify(unsure)}`,
+          { ...unsure, PROC_NET: join(scratch, net) },
+          ipv6Unknown(12, "an IPv6 address of the node is not known"),
+        ),
+      ),
+      ipv6Case(
+        `an open gateway not confirmed to be the node: ${JSON.stringify(unsure)}`,
+        {
+          ...unsure,
+          NODE_OPEN: linkOfMac,
+          PROC_NET: join(scratch, "both"),
+        },
+        ipv6Unsure,
+      ),
+    ]),
+    ipv6Case(
+      "the node's own address answers, with a gateway not confirmed to be the node",
+      {
+        GATEWAY: "10.1.0.1",
+        NODE_OPEN: nodeGlobal,
+        PROC_NET: join(scratch, "both"),
+      },
+      ipv6Open(12),
+    ),
+    ...[linkOfMac, nodeGlobal].map((open) =>
+      ipv6Case(
+        `one IPv6 address of the node answers: ${open}`,
+        { NODE_OPEN: open, OWNED: "", PROC_NET: join(scratch, "both") },
+        ipv6Open(12),
+      ),
+    ),
+    ipv6Case(
+      "a Pod with no IPv6 address",
+      { PROC_NET: procNet("ipv4-only", [], MAC) },
+      ipv6Unknown(12, "this Pod has no IPv6 address"),
+    ),
+    ipv6Case(
+      "a Pod with nothing to read",
+      { PROC_NET: join(scratch, "missing") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a Pod whose IPv6 addresses cannot be read",
+      { PROC_NET: unreadable },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a gateway not known",
+      { PROC_NET: procNet("no-gateway", ["00", "20"]) },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
+    ipv6Case(
+      "a node with no IPv6 address to give",
+      { NODE_IPS: "10.0.0.7", PROC_NET: join(scratch, "both") },
+      ipv6Unknown(12, "an IPv6 address of the node is not known"),
+    ),
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -5900,14 +5673,18 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
           IMDS: silent,
+          PROC_NET: join(scratch, "missing"),
           WERFT_VERSION: "v1.2.3",
           ...given,
         },
         stdout: "pipe",
         stderr: "pipe",
       });
-      const out = await new Response(run.stdout).text();
-      return { out, status: await run.exited };
+      const [out, err] = await Promise.all([
+        new Response(run.stdout).text(),
+        new Response(run.stderr).text(),
+      ]);
+      return { err, out, status: await run.exited };
     }),
   );
   for (const socket of open) socket.stop(true);
@@ -5922,8 +5699,23 @@ UNKNOWN  node port ${closedPort} was not determined: the connection failed at on
   if (runs.some((run) => run.out.includes(credential))) {
     fail("its log holds what IMDS answered");
   }
-  if (runs.some((run) => run.out.includes(node))) {
-    fail("its log holds the node's address");
+  // A Pod's log is both streams.
+  const nodeAddresses = [node, "10.0.0.7", nodeGlobal, MAC, "fe80:", "5eff:"];
+  cases.forEach(([label, given], i) => {
+    const { err = "", out = "" } = runs[i] ?? {};
+    if (nodeAddresses.some((address) => `${out}${err}`.includes(address))) {
+      fail(`${label}: its log holds the node's address`);
+    }
+    // With a handoff, it lets its bun say what went wrong.
+    if (err !== "" && given.HANDOFF === undefined) {
+      fail(`${label}: it wrote to stderr: ${err}`);
+    }
+  });
+  const dialledHosts = JSON.stringify(
+    [...new Set(readFileSync(dialled, "utf8").trim().split("\n"))].sort(),
+  );
+  if (dialledHosts !== JSON.stringify([nodeGlobal, linkOfMac])) {
+    fail(`over IPv6 it dialled ${dialledHosts}`);
   }
   if (
     runs.some(
@@ -7125,12 +6917,10 @@ errors.push(
   ),
 );
 
-const leftOut = skipped.map((what) => `render-check: SKIPPED ${what}`);
 if (errors.length > 0) {
-  console.error([...errors, ...leftOut].join("\n"));
+  console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(
   `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); docker sessions off and on (a namespace of its own under two admission policies, turned off, renamed, refusals); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
-if (leftOut.length > 0) console.log(leftOut.join("\n"));

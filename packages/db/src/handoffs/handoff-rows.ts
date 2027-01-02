@@ -13,7 +13,7 @@ import {
   type TextAuthor,
   textAuthorsOf,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNull, lte, max, or } from "drizzle-orm";
+import { and, desc, eq, isNull, lte, max, or } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, turns } from "../schema.ts";
@@ -206,17 +206,6 @@ export async function readByGiver(
         sources: giver.sources as HandoffMessageRow["sources"],
         textAuthors: onceEachAuthor(giver.textAuthors),
       };
-}
-
-export async function messagesOf(
-  tx: Database,
-  handoffId: HandoffId,
-): Promise<HandoffMessageRow[]> {
-  return tx
-    .select()
-    .from(handoffMessages)
-    .where(eq(handoffMessages.handoffId, handoffId))
-    .orderBy(asc(handoffMessages.sequence));
 }
 
 /** Whether the writing is there already: its turn ran again. */

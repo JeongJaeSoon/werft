@@ -47,13 +47,8 @@ const absent = (found: Element | null | undefined) =>
 const AT = "2026-12-09T05:00:00.000Z";
 const LATER = "2026-12-09T05:00:09.000Z";
 
-function agent(name: string, dm: boolean | null): AgentListItem {
-  const item = agentListItem({ name, dm_enabled: dm ?? true });
-  if (dm !== null) return item;
-  // An older server's row, from before the setting.
-  const { dm_enabled: _left, ...older } = item;
-  return older as AgentListItem;
-}
+const agent = (name: string, dm_enabled: boolean): AgentListItem =>
+  agentListItem({ name, dm_enabled });
 
 function turn(over: Partial<DmTurn> = {}): DmTurn {
   return dmTurnSchema.parse({
@@ -137,6 +132,7 @@ function topicRead(
     messages,
     next_cursor: null,
     dm_enabled: true,
+    rollout_on: true,
     ...over,
   });
 }
@@ -544,7 +540,7 @@ describe("웹 DM 화면", () => {
     const link = await screen.findByRole("link", { name: "예산 바꾸기" });
     expect(link.getAttribute("href")?.endsWith("tab=budget")).toBe(true);
     expect(link.closest("[data-outcome]")?.textContent).toBe(
-      "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
+      "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 이 에이전트의 월 예산을 올리면 이어서 쓸 수 있습니다. 예산 바꾸기",
     );
   });
 
@@ -582,7 +578,7 @@ describe("웹 DM 화면", () => {
             }),
           ],
         }),
-        "이번 호출의 최대 예상 비용($2.87)이 남은 예산($0.99)보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
+        "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 $0.99 남았습니다. 이번 호출의 최대 예상 비용($2.87)이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요. 예산 보기",
         true,
       ],
       [
@@ -972,6 +968,7 @@ describe("웹 DM 화면", () => {
       ],
       next_cursor: null,
       dm_enabled: true,
+      rollout_on: true,
     };
     renderAt(
       `/dm/${reviewer.id}?topic=${id}`,

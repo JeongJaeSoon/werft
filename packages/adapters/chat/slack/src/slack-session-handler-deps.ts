@@ -11,7 +11,6 @@ import type {
   SessionLinkStore,
   SessionService,
   SessionStop,
-  SurfaceAppLookup,
   SurfaceBindingLookup,
   SurfaceChannelLifecycle,
   SurfaceExternalShares,
@@ -37,8 +36,6 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   bindings: SurfaceBindingLookup &
     Pick<SurfaceChannelLifecycle, "channelKindChanged"> &
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
-  /** Whether the agent waits for a mention in every channel in use. */
-  settings: Pick<SurfaceAppLookup, "getSettings">;
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
@@ -61,9 +58,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   boundReplies: BoundReplyStore;
   /**
    * How long a reply of work going on waits for M1's judgment before the
-   * work takes it anyway; null while unread (`slackTaskReplyWaitMs`).
+   * work takes it anyway; `SLACK_TASK_REPLY_WAIT_MS` unset.
    */
-  taskReplyWaitMs?: number | null;
+  taskReplyWaitMs?: number;
   /**
    * False when the thread of work that ended by itself keeps it
    * (`slack_close_links` off): a mention there is told so, not held.

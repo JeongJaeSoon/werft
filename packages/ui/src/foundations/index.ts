@@ -1,3 +1,4 @@
+export { writeClipboard } from "./clipboard.ts";
 export { cn } from "./cn.ts";
 export { formatBytes } from "./format-bytes.ts";
 export {
@@ -23,7 +24,8 @@ export {
 export {
   PHONE_QUERY,
   type PhoneWindow,
-  TABLET_QUERY,
+  TABLE_LINES_QUERY,
+  WIDE_TABLE_LINES_QUERY,
   type WindowHistory,
   WindowHistoryContext,
 } from "./phone-window.ts";

@@ -8,6 +8,7 @@
 admin.ts
 login-recovery.ts
 master-key-rewrap.ts
+restart-cleanup-days.ts
 settings.ts
 
 # Run by the install: migrate, maintenance and chart jobs, scripts/local.sh
@@ -15,6 +16,7 @@ checkpoint-gc.ts
 cut-turn-retry-since.ts
 forget-lost-checkpoints.ts
 isolation-check-due.ts
+isolation-check-neighbour.ts
 isolation-check-targets.ts
 isolation-check-vm.ts
 session-archive.ts

@@ -41,7 +41,6 @@ export const CARD: z.infer<typeof agentCardRequestSchema> = {
   language: "ko",
   model: "claude-sonnet-5",
   capabilities: { mcp: null },
-  rules: [],
 };
 
 const sha = (n: number) => n.toString(16).padStart(64, "0");
@@ -75,6 +74,7 @@ export function agentListItem(
     managing_team_id: crypto.randomUUID(),
     managing_team_name: "플랫폼팀",
     status: "active",
+    agent_account_public_channels: false,
     active_settings_id: crypto.randomUUID(),
     activation_revision: 1,
     packages_enabled: false,
@@ -260,6 +260,7 @@ export function agentServer({
         packages_enabled: packagesEnabled,
         security_level: "standard",
         docker_policy: "repository",
+        agent_account_public_channels: false,
         dm_enabled: dmEnabled,
         without_manager: ownerlessSince !== undefined,
         without_manager_since: ownerlessSince ?? null,
@@ -291,6 +292,10 @@ export function agentServer({
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
     [`GET ${path}/channel-search`]: () =>
       json(200, { channel_search_off: false, workspace_channel_search: true }),
+    [`GET ${path}/memory/refusals`]: () =>
+      json(200, { items: [], next_cursor: null }),
+    [`GET ${path}/memory/held`]: () =>
+      json(200, { items: [], next_cursor: null }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
         ...TEAM,

@@ -40,7 +40,6 @@ import {
   isNull,
   lt,
   max,
-  ne,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -57,11 +56,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
 import { keepAskedAddresses } from "./assistant-words.ts";
-import {
-  leaseHeldUnder,
-  leaseSucceededBy,
-  runtimeTokenStands,
-} from "./runtime-tokens.ts";
+import { leaseHeldUnder, runtimeTokenStands } from "./runtime-tokens.ts";
 import { tellTalkOfTurn } from "./talk-notices.ts";
 import { headStartEnds, topicHolder } from "./topic-holder.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
@@ -1338,26 +1333,6 @@ export function createPostgresConversationTurnQueue(
         }
         return null;
       });
-    },
-
-    async endHeldByOthers({ runtimeId, now, token }) {
-      const others = and(
-        ne(queue.runtimeId, runtimeId),
-        leaseSucceededBy(sql`${queue.runtimeTokenId}`, token),
-      ) as SQL;
-      const held = await db
-        .selectDistinct({ topicId: queue.topicId })
-        .from(queue)
-        .where(and(eq(queue.state, "leased"), others));
-      const holders: string[] = [];
-      for (const { topicId } of held) {
-        await inQueue(async (tx) => {
-          await lockTopic(tx, topicId);
-          const expired = await expireLeased(tx, topicId, now, others);
-          holders.push(...expired.flatMap((row) => row.runtimeId ?? []));
-        });
-      }
-      return holders;
     },
 
     endHeldByTokenIn,

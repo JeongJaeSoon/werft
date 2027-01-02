@@ -11,10 +11,10 @@ import { installationHostsRefusal } from "../extensions/ports/installation-hosts
 import type { SettingsDocumentStore } from "./ports/settings-document-store.ts";
 import type { EndpointNetwork } from "./settings-console-service.ts";
 import {
+  importedCosts,
   parseSettingsDocument,
   SettingsDocumentError,
   type SettingsEntries,
-  zeroedModelsOfAdd,
 } from "./settings-document.ts";
 
 const OUTRANKED = () =>
@@ -155,12 +155,6 @@ export function createSettingsDocumentService(deps: {
       if (result.outcome === "applied" && result.add.length > 0) {
         await deps.reread();
       }
-      const zeroed = Object.fromEntries(
-        result.add.flatMap((add) => {
-          const models = zeroedModelsOfAdd(add);
-          return models.length === 0 ? [] : [[add.id, models]];
-        }),
-      );
       return {
         outcome: result.outcome,
         added: result.add.map((add) => `${add.kind}:${add.id}`),
@@ -168,9 +162,7 @@ export function createSettingsDocumentService(deps: {
         inactive: result.inactive,
         needs_value: result.needs_value,
         receipt_ids: result.receipt_ids,
-        ...(Object.keys(zeroed).length === 0
-          ? {}
-          : { warning: "paid_model_zeroed" as const, zeroed_models: zeroed }),
+        ...importedCosts(result.add),
       };
     },
   };

@@ -1,4 +1,15 @@
 {
+  "/getting-started/quickstart": {
+    "anchors": {
+      "/getting-started/quickstart#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ",
+        "read-next",
+        "次に読む"
+      ]
+    }
+  },
   "/integrations/slack-console": "/integrations/slack",
   "/approvals/receipt": "/integrations/github-work#receipts",
   "/getting-started/client": {
@@ -1817,6 +1828,13 @@
   },
   "/integrations/github": {
     "anchors": {
+      "/integrations/github#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ",
+        "read-next",
+        "次に読む"
+      ],
       "/integrations/github-work#hand-over": [
         "사용자가-할-일",
         "what-the-user-does",
@@ -2001,6 +2019,11 @@
   },
   "/roles-and-permissions": {
     "anchors": {
+      "/roles-and-permissions#다음에-읽을-곳": [
+        "次に読むページ",
+        "read-next",
+        "次に読む"
+      ],
       "/roles-and-permissions#all-actions": [
         "아직-쓰지-않는-동작",
         "actions-not-in-use-yet",
@@ -2108,6 +2131,13 @@
   },
   "/agents/create": {
     "anchors": {
+      "/agents/create#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ",
+        "read-next",
+        "次に読む"
+      ],
       "/agents/create#save-settings": [
         "설정-저장하기와-지금-설정으로-쓰기",
         "목록과-상태-확인",
@@ -2253,6 +2283,13 @@
   },
   "/api-keys": {
     "anchors": {
+      "/api-keys#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ",
+        "read-next",
+        "次に読む"
+      ],
       "/api-keys#issue-an-api-key": [
         "3-http-api로-키-확인하기",
         "3-verify-a-key-with-the-http-api",
@@ -2292,6 +2329,11 @@
   },
   "/integrations/google-drive": {
     "anchors": {
+      "/integrations/google-drive#다음에-읽을-곳": [
+        "次に読むページ",
+        "read-next",
+        "次に読む"
+      ],
       "/integrations/google-drive#where-files-go": [
         "파일-주고받기",
         "send-and-receive-files",
@@ -2496,6 +2538,11 @@
   "/run-server/dev-server": {
     "to": "/getting-started/quickstart",
     "anchors": {
+      "/getting-started/quickstart#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ"
+      ],
       "/getting-started/quickstart#prerequisites": [
         "준비물",
         "prerequisites",
@@ -2526,5 +2573,18 @@
         "うまくいかないとき"
       ]
     }
-  }
+  },
+  "/reference/http-api/owner/previewConversationHiding": "/reference/http-api/sessions/previewConversationHiding",
+  "/reference/http-api/owner/listHiddenConversations": "/reference/http-api/sessions/listHiddenConversations",
+  "/reference/http-api/owner/getHiddenConversation": "/reference/http-api/sessions/getHiddenConversation",
+  "/reference/http-api/owner/hideConversation": "/reference/http-api/sessions/hideConversation",
+  "/reference/http-api/owner/restoreHiddenConversation": "/reference/http-api/sessions/restoreHiddenConversation",
+  "/reference/http-api/owner/scheduleConversationDeletion": "/reference/http-api/owner/deleteConversation",
+  "/reference/http-api/owner/listConversationHideRequests": "/hidden-conversations#who",
+  "/reference/http-api/owner/refuseConversationHideRequest": "/hidden-conversations#who",
+  "/reference/http-api/sessions/requestConversationHiding": "/hidden-conversations#who",
+  "/reference/http-api/sessions/withdrawConversationHideRequest": "/hidden-conversations#who",
+  "/reference/http-api/agents/getSlackNotice": "/reference/http-api/agents/getSlackConversation",
+  "/reference/http-api/agents/setConversationRollout": "/reference/http-api/agents/setSlackConversationRollout",
+  "/reference/http-api/workspace-settings/putSlackAppSecret": "/integrations/slack"
 }

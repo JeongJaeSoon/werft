@@ -1,11 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { MemberAccessNotice, MemberNotice } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import {
+  type MemberAccessNotice,
+  type MemberNotice,
+  noticeOf,
+} from "@werft-ai/platform";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { HeldAs } from "../access-control/index.ts";
+import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { slackMemberNotices } from "../schema.ts";
+import { slackMemberNotices, systemNotices } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { enqueueMemberNotice, noticeReaches } from "./member-notices.ts";
+import { enqueueMemberNotice } from "./member-notices.ts";
+import { byIdAlone } from "./notices-now.ts";
 
 type Company = Extract<MemberNotice, { kind: "company_accounts_off" }>["facts"];
 
@@ -52,12 +58,30 @@ export async function tellOwnersOfAccess(
   const owners = await ownersBeside(tx, workspaceId, userId);
   if (providerId !== null) {
     const name = owners[0]?.member_name ?? "";
-    await gather(tx, workspaceId, providerId, owners, {
-      disabled: notice.how === "disabled" ? [name] : [],
-      blocked: notice.how === "blocked" ? [name] : [],
-      invites: notice.how === "disabled" ? notice.invites : 0,
-      agents: notice.how === "disabled" ? notice.agents : [],
-    });
+    await gather(
+      tx,
+      workspaceId,
+      providerId,
+      owners,
+      notice.how === "disabled"
+        ? {
+            disabled: [name],
+            disabled_ids: [userId],
+            invites: notice.invites,
+            agents: notice.agents,
+            agent_ids: notice.agent_ids ?? [],
+          }
+        : notice.how === "blocked"
+          ? {
+              blocked: [name],
+              blocked_ids: [userId],
+              ...(notice.primary_owner && {
+                blocked_primary_owner: name,
+                blocked_primary_owner_id: userId,
+              }),
+            }
+          : {},
+    );
     return;
   }
   const sourceKey = `member_access:${randomUUID()}`;
@@ -67,12 +91,17 @@ export async function tellOwnersOfAccess(
       userId: owner.id,
       sourceKey,
       kind: "member_access_ended",
-      facts: { ...notice, member_name: owner.member_name },
+      facts: { ...notice, member_name: owner.member_name, member_id: userId },
     });
   }
 }
 
-type AccountNews = { workspaceId: string; providerId: string; account: string };
+type AccountNews = {
+  workspaceId: string;
+  providerId: string;
+  account: string;
+  userId: string;
+};
 
 /** Tells the owners of an account that could not be said to be a member's. */
 export async function tellOwnersOfUnmatched(
@@ -83,30 +112,27 @@ export async function tellOwnersOfUnmatched(
   const owners = await ownersBeside(tx, news.workspaceId, null);
   await gather(tx, news.workspaceId, news.providerId, owners, {
     [as]: [news.account],
+    address_ids: { [news.account]: news.userId },
   });
 }
 
 /**
  * Tells the owners of an account that is not taken for the member's who has
- * the address; false when none of them can be reached.
+ * the address; false when the workspace has none.
  */
 export async function tellOwnersOfHeldAddress(
   tx: Database,
-  { workspaceId, providerId, account }: AccountNews,
+  { workspaceId, providerId, account, userId }: AccountNews,
   as: HeldAs | "primary_owner",
   stuck: boolean,
 ): Promise<boolean> {
-  const reached: { id: string }[] = [];
-  // Only those: whoever is refused may try as often as they like, and each
-  // notice that is skipped leaves a row.
-  for (const owner of await ownersBeside(tx, workspaceId, null)) {
-    if (await noticeReaches(tx, workspaceId, owner.id)) reached.push(owner);
-  }
-  await gather(tx, workspaceId, providerId, reached, {
+  const owners = await ownersBeside(tx, workspaceId, null);
+  await gather(tx, workspaceId, providerId, owners, {
     [as]: [account],
     stuck: stuck ? [account] : [],
+    address_ids: { [account]: userId },
   });
-  return reached.length > 0;
+  return owners.length > 0;
 }
 
 /** Tells the owners a provider's accounts have not been read since `since`. */
@@ -148,6 +174,10 @@ const NO_NEWS: News = {
   stuck: [],
   invites: 0,
   agents: [],
+  disabled_ids: [],
+  blocked_ids: [],
+  agent_ids: [],
+  address_ids: {},
 };
 
 /** Adds the news to what is still to be told of the provider, or starts it. */
@@ -164,53 +194,102 @@ async function gather(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`company_accounts:${providerId}`}))`,
   );
-  for (const owner of owners) {
+  const notice = {
+    kind: "company_accounts_off",
+    facts: { provider_id: providerId, provider_name, ...news },
+  } as const;
+  const key = `company_accounts:${providerId}:`;
+  for (const { id: userId } of owners) {
     const [waiting] = await tx
-      .select({ id: slackMemberNotices.id, facts: slackMemberNotices.facts })
+      .select({
+        id: slackMemberNotices.id,
+        sourceKey: slackMemberNotices.sourceKey,
+        facts: slackMemberNotices.facts,
+      })
       .from(slackMemberNotices)
       .where(
         and(
           eq(slackMemberNotices.workspaceId, workspaceId),
-          eq(slackMemberNotices.userId, owner.id),
-          eq(slackMemberNotices.kind, "company_accounts_off"),
+          eq(slackMemberNotices.userId, userId),
+          eq(slackMemberNotices.kind, notice.kind),
           eq(slackMemberNotices.status, "pending"),
           sql`${slackMemberNotices.facts} ->> 'provider_id' = ${providerId}`,
         ),
       )
       .for("update");
-    if (waiting === undefined) {
+    // One nobody is sent in Slack gathers as long in the console's list.
+    const [listed] = await tx
+      .select({ id: systemNotices.id, facts: systemNotices.facts })
+      .from(systemNotices)
+      .where(
+        and(
+          eq(systemNotices.workspaceId, workspaceId),
+          eq(systemNotices.userId, userId),
+          eq(systemNotices.kind, notice.kind),
+          waiting === undefined
+            ? sql`starts_with(${systemNotices.sourceKey}, ${key})
+                AND ${systemNotices.createdAt} > ${fromDbNow(-GATHERED_MS)}`
+            : eq(systemNotices.sourceKey, waiting.sourceKey),
+        ),
+      )
+      .orderBy(desc(systemNotices.createdAt))
+      .limit(1);
+    if (waiting === undefined && listed === undefined) {
       await enqueueMemberNotice(tx, {
+        ...notice,
         workspaceId,
-        userId: owner.id,
-        sourceKey: `company_accounts:${randomUUID()}`,
-        kind: "company_accounts_off",
-        facts: { provider_id: providerId, provider_name, ...news },
+        userId,
+        sourceKey: `${key}${randomUUID()}`,
         delayMs: GATHERED_MS,
       });
       continue;
     }
-    const facts = waiting.facts as Company;
-    await tx
-      .update(slackMemberNotices)
-      .set({
-        facts: {
-          ...facts,
-          disabled: [...facts.disabled, ...news.disabled],
-          blocked: [...facts.blocked, ...news.blocked],
-          unmatched: [...facts.unmatched, ...news.unmatched],
-          held: [...facts.held, ...news.held],
-          held_off: [...facts.held_off, ...news.held_off],
-          unlinked: [...facts.unlinked, ...news.unlinked],
-          unlinked_off: [...facts.unlinked_off, ...news.unlinked_off],
-          primary_owner: [...facts.primary_owner, ...news.primary_owner],
-          sign_in_changed: [...facts.sign_in_changed, ...news.sign_in_changed],
-          renamed: [...facts.renamed, ...news.renamed],
-          unnumbered: [...facts.unnumbered, ...news.unnumbered],
-          stuck: [...facts.stuck, ...news.stuck],
-          agents: [...facts.agents, ...news.agents],
-          invites: facts.invites + news.invites,
-        } satisfies Company,
-      })
-      .where(eq(slackMemberNotices.id, waiting.id));
+    if (listed !== undefined) {
+      await tx
+        .update(systemNotices)
+        .set({
+          facts: joined(listed.facts, byIdAlone(noticeOf(notice)).facts),
+          readAt: null,
+        })
+        .where(eq(systemNotices.id, listed.id));
+    }
+    if (waiting !== undefined) {
+      const facts = joined(numbered(waiting.facts as Company), notice.facts);
+      await tx
+        .update(slackMemberNotices)
+        .set({ facts })
+        .where(eq(slackMemberNotices.id, waiting.id));
+    }
   }
+}
+
+/** One an earlier release began has names alone: the next ids keep their place. */
+const numbered = (facts: Company): Company => ({
+  ...facts,
+  disabled_ids: facts.disabled_ids ?? facts.disabled.map(() => ""),
+  blocked_ids: facts.blocked_ids ?? facts.blocked.map(() => ""),
+  agent_ids: facts.agent_ids ?? facts.agents.map(() => ""),
+  address_ids: facts.address_ids ?? {},
+});
+
+const isLookup = (one: unknown): one is object =>
+  typeof one === "object" && one !== null && !Array.isArray(one);
+
+/** Every list, lookup and count with the other's too; anything else as last told. */
+function joined(
+  told: Record<string, unknown>,
+  more: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries({ ...told, ...more }).map(([key, last]) => {
+      const [one, other] = [told[key], more[key]];
+      if (Array.isArray(one) && Array.isArray(other)) {
+        return [key, [...one, ...other]];
+      }
+      if (isLookup(one) && isLookup(other)) return [key, { ...one, ...other }];
+      return typeof one === "number" && typeof other === "number"
+        ? [key, one + other]
+        : [key, last];
+    }),
+  );
 }

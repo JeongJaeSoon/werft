@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   json,
@@ -38,6 +38,15 @@ const renderAt: typeof harness.renderAt = (path, routes, locale) =>
       "GET /v1/workspace/mcp-servers": () => json(200, { items: [] }),
       [`GET ${TOKEN}`]: () => json(200, REGISTERED_TOKEN),
       [`GET ${APPS}`]: () => json(200, { items: [] }),
+      [`GET /v1/workspaces/${WORKSPACE_ID}/slack/system-app`]: () =>
+        json(200, {
+          state: "not_installed",
+          install: null,
+          recipients: null,
+          last_notice: null,
+          reaches_you: false,
+          config_token: "active",
+        }),
       "GET /v1/slack-settings": () =>
         json(200, {
           events_public_url: null,
@@ -58,7 +67,9 @@ const openRetention = async (user: Awaited<ReturnType<typeof setupUser>>) => {
   await user.click(
     await screen.findByRole("button", { name: "표시 기간 변경" }),
   );
-  return (await screen.findByLabelText("표시 기간(일)")) as HTMLInputElement;
+  return (await screen.findByRole("spinbutton", {
+    name: "표시 기간",
+  })) as HTMLInputElement;
 };
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const TOKEN = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
@@ -124,7 +135,7 @@ const savedPreflight = (enabled: boolean) => ({
   web_fetch_preflight: enabled,
   receipt_id: "019a0000-0000-7000-8000-00000000f001",
 });
-const PREFLIGHT_SWITCH = { name: "WebFetch 전에 Anthropic에 도메인 확인하기" };
+const PREFLIGHT_SWITCH = { name: "도메인 사전 확인" };
 // The Slack card with no token and no app yet.
 const START = "아직 등록된 토큰이 없습니다";
 /** A working token's row has this one button. */
@@ -168,10 +179,9 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     const input = await openRetention(user);
     expect(input.value).toBe("90");
-    expect(
-      document.getElementById(input.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.");
+    expect(reasonOf(input)).toContain(
+      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
+    );
     await user.clear(input);
     await user.type(input, "180");
     await user.click(retentionSave());
@@ -185,11 +195,9 @@ describe("워크스페이스 설정", () => {
   });
 
   for (const [typed, reason] of [
-    [
-      "29",
-      "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
-    ],
-    ["90.5", "표시 기간은 소수 없이 일 단위의 정수로 정하세요."],
+    ["29", "30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다."],
+    ["90.5", "30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다."],
+    ["99999", "30일부터 3,650일까지 적으세요. 1일 단위까지 적을 수 있습니다."],
   ] as const)
     test(`${typed}일은 서버에 보내지 않고 그 이유를 보인다`, async () => {
       const { api } = renderAt(AUDIT_LOG, {
@@ -206,33 +214,6 @@ describe("워크스페이스 설정", () => {
       expect(api.calls.filter((c) => c.method === "POST")).toEqual([]);
     });
 
-  test("화면의 최소·최대치는 계약의 값과 같다", async () => {
-    const contract = await import("@werft-ai/contracts");
-    const { AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS } = await import(
-      "./audit-retention.tsx"
-    );
-    expect([AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS]).toEqual([
-      contract.AUDIT_RETENTION_MIN_DAYS,
-      contract.AUDIT_RETENTION_MAX_DAYS,
-    ]);
-  });
-
-  test("최대치를 넘기면 최대치를 넘겼다고 알린다", async () => {
-    renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`POST ${RETENTION}`]: () =>
-        apiError(400, "BAD_REQUEST", "Invalid request body"),
-    });
-    const user = await setupUser();
-    const input = await openRetention(user);
-    await user.clear(input);
-    await user.type(input, "99999");
-    await user.click(retentionSave());
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록 화면에는 최대 3650일까지 보여 줄 수 있습니다. 3650일 이하로 정하세요.",
-    );
-  });
-
   test("서버가 403이면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
     renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -243,7 +224,7 @@ describe("워크스페이스 설정", () => {
     await openRetention(user);
     await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "프라이머리 오너만 바꿀 수 있습니다",
+      "프라이머리 오너만 바꿀 수 있습니다.",
     );
   });
 
@@ -315,7 +296,7 @@ describe("워크스페이스 설정", () => {
       document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
         ?.textContent,
     ).toBe(
-      "기본은 꺼짐입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
+      "기본은 끔입니다. 켜면 WebFetch가 주소를 읽기 전에 api.anthropic.com에 호스트 이름을 묻고, worker가 그 주소에 닿아야 합니다. 모델 연결이 Anthropic이 아니거나 이 주소를 막은 설치에서는 켜면 WebFetch가 실패합니다.",
     );
     const user = await setupUser();
     await user.click(toggle);
@@ -357,10 +338,10 @@ describe("워크스페이스 설정", () => {
       },
     });
     const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
+      name: "웹 검색",
     });
     const toggle = within(region).getByRole("switch", {
-      name: "세션에서 웹 검색 쓰기",
+      name: "웹 검색 사용",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     const described = () =>
@@ -410,7 +391,7 @@ describe("워크스페이스 설정", () => {
         }),
     });
     const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
+      name: "웹 검색",
     });
     expect(region.textContent).toContain(
       "모델 회사가 검색해 결과만 돌려줍니다.",
@@ -445,7 +426,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
+      name: "웹 검색",
     });
     expect(region.textContent).toContain(
       "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
@@ -525,7 +506,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const region = await screen.findByRole("region", {
-      name: "웹 검색(WebSearch)",
+      name: "웹 검색",
     });
     const user = await setupUser();
     const field = within(region).getByRole("textbox", { name: "도메인" });
@@ -1555,7 +1536,7 @@ describe("워크스페이스 설정", () => {
     // The fold has only the other limit on reading channels.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["채널", "기능", "고급 한 번에 읽는 글 수"]);
+    ).toEqual(["채널", "기능", "고급 채널 읽기 범위"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);

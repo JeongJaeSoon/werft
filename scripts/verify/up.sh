@@ -2,7 +2,8 @@
 # Start a verification stack of its own: scripts/local.sh up --fake-model
 # under a fresh compose project, with every host port ephemeral (loopback)
 # and the first owner's setup link. Prints the run directory on stdout
-# and the run id on stderr; every later step names that run.
+# and the run id on stderr; every later step names that run. Run it by its
+# path, so that bash reads it, not as `zsh up.sh` or `sh up.sh`.
 #
 #   up.sh                      new project verify-ap-<run id>
 #   up.sh infra/compose.x.yml  the same, with opt-in overlays on top
@@ -11,18 +12,14 @@
 #   VERIFY_CONSOLE_PORT=41234 up.sh  the API and console on that loopback port, not an ephemeral one
 #   VERIFY_STATE_VARS="A B" up.sh  keep these exported variables in the run's state: an overlay
 #                              that requires them needs them in every later compose call, down included
-#
-# Each worker takes a network, and so an address pool entry, of its own, so
-# the stack holds at most slots + 1 networks; up.sh stops before anything
-# exists when Docker's pools cannot fit that.
 set -euo pipefail
 
 # shellcheck disable=SC1091
 . "$(dirname "$0")/protected.sh"
 for arg in "$@"; do
-  ! verify_protected "$arg" || { echo "up.sh: '$arg' is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
+  ! verify_protected "$arg" || { echo "up.sh: '$arg' is on this machine's keep list; nothing was started" >&2; exit 1; }
 done
-! verify_protected_docker || { echo "up.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
+! verify_protected_docker || { echo "up.sh: DOCKER_CONTEXT or DOCKER_HOST is on this machine's keep list; nothing was started" >&2; exit 1; }
 
 demo=${VERIFY_DEMO_ACCOUNTS:-0}
 # The demo data ends with six sessions holding a worker and stops a seventh;
@@ -59,14 +56,6 @@ for name in ${VERIFY_STATE_VARS:-}; do
     *[!A-Za-z0-9_.:/@%+=,-]*) echo "up.sh: VERIFY_STATE_VARS: the value of $name has a character the state file does not carry (letters, digits and _.:/@%+=,- only)" >&2; exit 1 ;;
   esac
 done
-"$(dirname "$0")/address-pool.sh" "$((slots + 1))" || {
-  if [ "$?" = 1 ]; then
-    echo "up.sh: nothing was started; down a stack you started, or start with a smaller VERIFY_SLOT_LIMIT" >&2
-  else
-    echo "up.sh: nothing was started; check that Docker answers, then run up.sh again" >&2
-  fi
-  exit 1
-}
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 root=${VERIFY_AP_ROOT:-$(t=${TMPDIR:-/tmp}; echo "${t%/}")/verify-werft}
@@ -75,6 +64,8 @@ run="$root/$run_id"
 project="verify-ap-$(echo "$run_id" | tr -cd 'a-z0-9-')"
 mkdir -p "$run/evidence"
 chmod 700 "$run"
+# stack-cleanup mounts it for the keep list (protected.sh).
+mkdir -p ~/.config/werft-verify
 
 # The same overrides as tests/e2e/compose.yml: ephemeral loopback ports, so
 # this stack never fights another one (this machine's 3000 may be taken);

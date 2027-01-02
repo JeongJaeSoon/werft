@@ -7,10 +7,10 @@ import {
 } from "@werft-ai/client";
 import {
   authMeResponseSchema,
-  bootstrapRequestSchema,
   AGENT_DESCRIPTION_MAX_LENGTH as CONTRACT_AGENT_DESCRIPTION_MAX_LENGTH,
   API_KEY_APPLY_GRACE_DAYS as CONTRACT_API_KEY_APPLY_GRACE_DAYS,
   API_KEY_NAME_MAX as CONTRACT_API_KEY_NAME_MAX,
+  AUTO_MODE_ALLOW_RULE_LIMITS as CONTRACT_AUTO_MODE_ALLOW_RULE_LIMITS,
   DISPLAY_NAME_MAX as CONTRACT_DISPLAY_NAME_MAX,
   CSRF_HEADER_NAME as CONTRACT_HEADER_NAME,
   CSRF_HEADER_VALUE as CONTRACT_HEADER_VALUE,
@@ -27,8 +27,6 @@ import {
   TIME_ZONE_HEADER as CONTRACT_TIME_ZONE_HEADER,
   WORKSPACE_MCP_RESERVED_NAMES as CONTRACT_WORKSPACE_MCP_RESERVED_NAMES,
   CONVERSATION_TURN_TEXT_MAX,
-  CREDENTIAL_LIFETIME_MAX_DAYS,
-  CREDENTIAL_LIFETIME_MIN_DAYS,
   emailSchema,
   githubAppIdSchema,
   inviteTokenSchema,
@@ -41,7 +39,7 @@ import {
   AGENT_DESCRIPTION_MAX_LENGTH,
   API_KEY_APPLY_GRACE_DAYS,
   API_KEY_NAME_MAX,
-  CREDENTIAL_LIFETIME_DAYS,
+  AUTO_MODE_ALLOW_RULE_LIMITS,
   DISPLAY_NAME_MAX,
   DM_TEXT_MAX,
   EMAIL_MAX,
@@ -63,7 +61,6 @@ import {
   SESSION_TITLE_MAX_GRAPHEMES,
   SETUP_LINK_TTL_HOURS,
   WORKSPACE_MCP_RESERVED_NAMES,
-  WORKSPACE_NAME_MAX,
 } from "../auth/limits.ts";
 import { apiError, fakeApi, json, me } from "../test-support/fake-api.ts";
 import { createApiClient, TIME_ZONE_HEADER } from "./client.ts";
@@ -75,10 +72,9 @@ describe("API client", () => {
     expect(PASSWORD_MIN_LENGTH).toBe(CONTRACT_PASSWORD_MIN_LENGTH);
     expect(DISPLAY_NAME_MAX).toBe(CONTRACT_DISPLAY_NAME_MAX);
     expect(API_KEY_NAME_MAX).toBe(CONTRACT_API_KEY_NAME_MAX);
-    expect(CREDENTIAL_LIFETIME_DAYS).toEqual({
-      min: CREDENTIAL_LIFETIME_MIN_DAYS,
-      max: CREDENTIAL_LIFETIME_MAX_DAYS,
-    });
+    expect(AUTO_MODE_ALLOW_RULE_LIMITS).toEqual(
+      CONTRACT_AUTO_MODE_ALLOW_RULE_LIMITS,
+    );
     expect(API_KEY_APPLY_GRACE_DAYS).toBe(CONTRACT_API_KEY_APPLY_GRACE_DAYS);
     expect(AGENT_DESCRIPTION_MAX_LENGTH).toBe(
       CONTRACT_AGENT_DESCRIPTION_MAX_LENGTH,
@@ -102,11 +98,7 @@ describe("API client", () => {
   });
 
   test("the copied form rules accept and refuse what the contract does", () => {
-    const bootstrap = bootstrapRequestSchema.shape;
     expect(EMAIL_MAX).toBe(emailSchema.maxLength ?? Number.NaN);
-    expect(WORKSPACE_NAME_MAX).toBe(
-      bootstrap.workspace_name.maxLength ?? Number.NaN,
-    );
     expect(SETUP_LINK_TTL_HOURS).toBe(CONTRACT_SETUP_LINK_TTL_HOURS);
     expect(MESSAGE_MAX_BYTES).toBe(CONTRACT_MESSAGE_MAX_BYTES);
     expect(DM_TEXT_MAX).toBe(CONVERSATION_TURN_TEXT_MAX);

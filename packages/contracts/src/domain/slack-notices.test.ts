@@ -32,13 +32,13 @@ const deny = (reason_code: AuthorizationReason) => ({
 
 test("a full installation's notice asks an owner to raise the setting by its name", () => {
   expect(SLACK_NOTICE_MESSAGES.ko.storageLimit).toContain(
-    "오너에게 ‘받은 메시지 보관 용량’을 늘려",
+    "오너에게 ‘메시지 저장 용량’을 늘려",
   );
   expect(SLACK_NOTICE_MESSAGES.en.storageLimit).toContain(
-    "Ask an owner to raise “Space for received messages”",
+    "Ask an owner to raise “Message storage”",
   );
   expect(SLACK_NOTICE_MESSAGES.ja.storageLimit).toContain(
-    "オーナーに「受け取ったメッセージの保存容量」を増やすよう",
+    "オーナーに「メッセージの保存容量」を増やすよう",
   );
 });
 
@@ -386,11 +386,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("an agent's own turn's says a mention makes it a person's request", () => {
+  test("an agent's own turn's says that it did not answer, and when it lifts: a mention would be refused too", () => {
     expect(reserve(true, true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
+      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
+      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
@@ -402,11 +402,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("and on an agent's own turn, that it could not answer and that a mention makes it a person's request", () => {
+  test("and on an agent's own turn, that it could not answer", () => {
     expect(reserve(true, true, true)).toEqual({
-      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
+      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Try again once that work ends",
+      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。その作業が終わってから、もう一度お試しください",
     });
   });
 
@@ -500,47 +500,40 @@ describe("cleanupNoticeSaid", () => {
   const deleteAfter = new Date("2026-12-20T09:30:41.500Z");
   const date =
     "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
-  const WORK_FILES = {
-    ko: "작업 공간의 파일",
-    ja: "作業スペースのファイル",
-    en: "the files in its workspace",
-  } as const;
 
   for (const locale of USER_LOCALE_VALUES) {
     const m = SLACK_NOTICE_MESSAGES[locale];
 
-    test(`${locale}: a task and any other session are told their unused days and the earliest deletion as a Slack date`, () => {
-      const task = cleanupNoticeText(locale, {
-        task: true,
-        idleDays: 23,
-        deleteAfter,
-      });
-      const other = cleanupNoticeText(locale, {
-        task: false,
-        idleDays: 3643,
-        deleteAfter,
-      });
-      expect(task).toBe(
-        m.cleanupNoticeTask.replace("{days}", "23").replace("{time}", date),
-      );
-      expect(other).toBe(
-        m.cleanupNoticeSession
-          .replace("{days}", "3643")
-          .replace("{time}", date),
-      );
-      expect(task).not.toBe(
-        cleanupNoticeText(locale, { task: false, idleDays: 23, deleteAfter }),
-      );
-      for (const said of [task, other]) {
-        expect(said.replace(date, "")).not.toMatch(/\{(days|time)\}|<!date/);
+    test(`${locale}: the thread is told the unused days and the last moment to call it off, and who can keep it for good`, () => {
+      const said = (own: boolean, idleDays: number) =>
+        cleanupNoticeText(locale, { own, idleDays, deleteAfter });
+      const filled = (text: string, days: string) =>
+        text.replace("{days}", days).replace("{time}", date);
+      expect(said(true, 60)).toBe(filled(m.cleanupNoticeOwn, "60"));
+      expect(said(false, 3650)).toBe(filled(m.cleanupNoticeSession, "3650"));
+      expect(said(true, 60)).not.toBe(said(false, 60));
+      for (const text of [said(true, 60), said(false, 60)]) {
+        expect(text.replace(date, "")).not.toMatch(/\{(days|time)\}|<!date/);
       }
     });
-
-    test(`${locale}: the line says the work area's files go too`, () => {
-      expect(m.cleanupNoticeTask).toContain(WORK_FILES[locale]);
-      expect(m.cleanupNoticeSession).toContain(WORK_FILES[locale]);
-    });
   }
+
+  test("the words of the two kinds", () => {
+    const own = (locale: "ko" | "en" | "ja") =>
+      SLACK_NOTICE_MESSAGES[locale].cleanupNoticeOwn;
+    const team = (locale: "ko" | "en" | "ja") =>
+      SLACK_NOTICE_MESSAGES[locale].cleanupNoticeSession;
+    expect(own("ko")).toBe(
+      "{days}일 동안 쓰지 않아 이 세션의 기록과 파일이 지워질 예정입니다. {time} 전에 이 스레드에 글을 쓰면 취소됩니다. 계속 남겨 두려면 콘솔에서 이 대화를 숨기세요. 지금까지 나눈 글은 그대로 남습니다.",
+    );
+    expect(team("ko")).toContain(
+      "계속 남겨 두려면 오너가 콘솔에서 이 대화를 숨기면 됩니다.",
+    );
+    expect(own("en")).toContain("hide this conversation in the console");
+    expect(team("en")).toContain("an owner can hide this conversation");
+    expect(own("ja")).toContain("コンソールでこの会話を非表示にしてください");
+    expect(team("ja")).toContain("オーナーがコンソールで");
+  });
 
   test("a day count that is not a whole number of days, or a date that is not one, is refused", () => {
     for (const idleDays of [
@@ -551,67 +544,16 @@ describe("cleanupNoticeSaid", () => {
       Number.POSITIVE_INFINITY,
     ]) {
       expect(() =>
-        cleanupNoticeText("ko", { task: true, idleDays, deleteAfter }),
+        cleanupNoticeText("ko", { own: true, idleDays, deleteAfter }),
       ).toThrow(RangeError);
     }
     expect(() =>
       cleanupNoticeText("ko", {
-        task: true,
+        own: true,
         idleDays: 23,
         deleteAfter: new Date(Number.NaN),
       }),
     ).toThrow(RangeError);
-  });
-});
-
-describe("the line in a hidden session's thread", () => {
-  const purgeAfter = new Date("2026-12-20T09:30:41.500Z");
-  const date =
-    "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
-
-  // Anyone's post in the thread may bring it, so it says only that the
-  // session was hidden and until when it may be shown again.
-  test("says the session was hidden and the last moment it may be shown again, and nothing of the session", () => {
-    const said = (message: "cleanupHiddenTask" | "cleanupHiddenSession") =>
-      USER_LOCALE_VALUES.map((locale) =>
-        slackNoticeText(locale, { message, time: purgeAfter }),
-      );
-    expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 다시 보이게 할 수 있어요.`,
-      `この作業セッションは長く使われなかったため非表示になりました。${date}までオーナーが再表示できます。`,
-      `This task session was hidden after going unused. An owner can show it again until ${date}.`,
-    ]);
-    expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 다시 보이게 할 수 있어요.`,
-      `このセッションは長く使われなかったため非表示になりました。${date}までオーナーが再表示できます。`,
-      `This session was hidden after going unused. An owner can show it again until ${date}.`,
-    ]);
-  });
-
-  test("a time that is no date is refused", () => {
-    expect(() =>
-      slackNoticeText("ko", {
-        message: "cleanupHiddenTask",
-        time: new Date(Number.NaN),
-      }),
-    ).toThrow(RangeError);
-  });
-});
-
-describe("the line of a session whose cleanup was put off", () => {
-  test("says a decision is still open and the cleanup was put off, in every locale, and nothing of the decision", () => {
-    const said = (key: "cleanupDeferredTask" | "cleanupDeferredSession") =>
-      USER_LOCALE_VALUES.map((locale) => SLACK_NOTICE_MESSAGES[locale][key]);
-    expect(said("cleanupDeferredTask")).toEqual([
-      "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
-      "この作業セッションには決めることが残っているため、整理を延期しました。",
-      "This task session still has something to decide, so its cleanup was put off.",
-    ]);
-    expect(said("cleanupDeferredSession")).toEqual([
-      "이 세션은 정할 일이 남아 정리를 미뤘어요.",
-      "このセッションには決めることが残っているため、整理を延期しました。",
-      "This session still has something to decide, so its cleanup was put off.",
-    ]);
   });
 });
 
@@ -706,8 +648,6 @@ describe("routineNoticeText", () => {
     run_token_max: { kind: "run_token_max", tokens: 2_000_000 },
     server_down: { kind: "server_down", name, count: 4 },
     drafts_deleted: { kind: "drafts_deleted" },
-    budget_short: { kind: "budget_short", name, once: false },
-    budget_short_once: { kind: "budget_short", name, once: true },
   };
 
   test.each([
@@ -736,10 +676,6 @@ describe("routineNoticeText", () => {
           "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
         drafts_deleted:
           "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
-        budget_short:
-          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
-        budget_short_once:
-          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
       },
     ],
     [
@@ -767,10 +703,6 @@ describe("routineNoticeText", () => {
           "サーバーが止まっていた間に、ルーティン「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
         drafts_deleted:
           "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
-        budget_short:
-          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。予算が使えるようになった後の回から再び実行します。ワークスペースオーナーが予算を上げると使えるようになります。",
-        budget_short_once:
-          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。1回だけの実行なので、もう実行されません。",
       },
     ],
     [
@@ -798,10 +730,6 @@ describe("routineNoticeText", () => {
           "4 runs of the routine '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
         drafts_deleted:
           "A message was deleted, so the routine drafts made from it were deleted too.",
-        budget_short:
-          "The budget ran short, so a run of the routine '월요일 PR 정리' did not go through. It runs again once the budget has room, which it does when a workspace owner raises it.",
-        budget_short_once:
-          "The budget ran short, so the routine '월요일 PR 정리' did not run. It was a one-time run, so it will not run again.",
       },
     ],
   ] as const)("%s: each line reads as written", (locale, expected) => {

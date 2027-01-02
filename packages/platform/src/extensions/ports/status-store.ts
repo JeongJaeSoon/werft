@@ -155,11 +155,14 @@ export type StatusApproval = {
   who: readonly AgentWho[];
 };
 
+/** Who wrote words that are told: a session, or a turn of a conversation. */
+export type WordsWriter = { sessionId: string } | { turnId: string };
+
 export type StatusWait = {
   for: string;
   /** What it waits on, such as `acme/api#12` or an MCP server's name. */
   on: string | null;
-  note: string | null;
+  note: { text: string; by: WordsWriter } | null;
   state: string;
   since: Date;
   until: Date;

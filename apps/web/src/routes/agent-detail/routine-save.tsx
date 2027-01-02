@@ -26,7 +26,7 @@ const savedMeanwhile = (error: ApiError) =>
  */
 export function useRoutineSave<Written>(
   routine: Routine,
-  put: (revision: number | undefined, written: Written) => Promise<unknown>,
+  put: (revision: number, written: Written) => Promise<unknown>,
   onSaved: () => void,
 ) {
   const { t, locale } = useI18n();

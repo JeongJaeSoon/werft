@@ -59,10 +59,12 @@ import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
+import type { RepositoryGuides } from "./repository-guides.ts";
 import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
+import type { SessionTools } from "./tools/session-tools.ts";
 import type { TurnLimit } from "./turn-limits.ts";
 import type { TurnPhases } from "./turn-phases.ts";
 import type { StallWatch } from "./turn-stall.ts";
@@ -120,8 +122,12 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
   repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
+  repositoryGuides?: RuntimeStart["repositoryGuides"];
   takeNotes?: RuntimeStart["takeNotes"];
+  allowRules?: RuntimeStart["allowRules"];
+  allowRulesLeftOut?: RuntimeStart["allowRulesLeftOut"];
   privateRepositories?: RuntimeStart["privateRepositories"];
+  privateRepositoriesLeftOut?: RuntimeStart["privateRepositoriesLeftOut"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };
@@ -225,6 +231,10 @@ export type WorkerHostOptions = {
     claim: BootstrapClaimResponse,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  /** Absent, the engine is told of no repository's own skills. */
+  guides?: RepositoryGuides;
+  /** Absent, every command runs with the image's own tools. */
+  tools?: SessionTools;
   /**
    * The agent's memory folder, on a claim that carries `agent_memory`.
    * `mount` lays it out before the engine starts and answers the directory
@@ -256,6 +266,14 @@ export type WorkerHostOptions = {
     take(
       scope: WorkerScope,
       files: readonly TurnFile[] | undefined,
+    ): Promise<string | undefined>;
+    /** `take` for a turn's input, once what it says is erased is gone. */
+    ofInput(
+      scope: WorkerScope,
+      input: {
+        files?: readonly TurnFile[] | undefined;
+        erased_files?: readonly string[] | undefined;
+      },
     ): Promise<string | undefined>;
   };
   /**
@@ -360,6 +378,27 @@ export function logFinalized(
         `The turn failed: ${reason ?? "no reason given"}`,
       ),
     }),
+  });
+}
+
+/** Logs how far the interrupt of `turn` has come, and how long it took. */
+export function logInterruptStage(
+  logger: WorkerLogger,
+  sessionId: string,
+  turn: Turn,
+  stage: string,
+  fields: Record<string, unknown>,
+): void {
+  logger.info("worker.turn.interrupt.stage", {
+    ...fields,
+    session_id: sessionId,
+    turn_id: turn.turnId,
+    control_id: turn.controlId ?? null,
+    stage,
+    elapsed_ms:
+      turn.interruptStartedAt === undefined
+        ? null
+        : Math.round(performance.now() - turn.interruptStartedAt),
   });
 }
 
@@ -630,9 +669,6 @@ export const PACKAGE_RELEASE_MS = 2_000;
 export const RELEASE_RESERVE_MS = 2_000;
 /** The default for `timeouts.toolUseFrameWaitMs`. */
 export const TOOL_USE_FRAME_WAIT_MS = 10_000;
-// A park blocked by something that passes (a tool still running) is asked
-// again a minute later, this many times; then the turn waits live.
-export const PARK_NOT_NOW_MAX = 5;
 /**
  * The most an approval-wait checkpoint may take once its lease is held. Past
  * it the request is registered without one, and a crash leaves the turn unknown

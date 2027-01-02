@@ -346,18 +346,6 @@ describe("kubernetesConfigFromEnv", () => {
     },
   );
 
-  test.each(["5", "0"])(
-    "a removed turn tool call count of %j changes nothing and stops nothing",
-    (value) => {
-      expect(
-        kubernetesConfigFromEnv(
-          { ...BASE, WORKER_MAX_TURN_TOOL_CALLS: value },
-          () => "agents",
-        ),
-      ).toEqual(kubernetesConfigFromEnv(BASE, () => "agents"));
-    },
-  );
-
   test.each(["600", "59", "soon"])(
     "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
     (value) => {

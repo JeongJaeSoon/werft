@@ -20,7 +20,6 @@ import {
   type SessionId,
   SLACK_SURFACE_ACTION_VALUES,
 } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
 import {
   agents,
   codeChannels,
@@ -42,6 +41,7 @@ import {
   surfaceBindings,
   turns,
 } from "@werft-ai/db";
+import * as schema from "@werft-ai/db/schema";
 import { moveToChannel } from "@werft-ai/db/testing/channel-session";
 import {
   fixtureTeam,

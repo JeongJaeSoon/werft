@@ -418,7 +418,6 @@ function ShareWindow({
     enabled: open,
     staleTime: 0,
     gcTime: 0,
-    retry: false,
   });
   return (
     <ChoiceWindow

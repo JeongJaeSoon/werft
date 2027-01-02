@@ -110,13 +110,13 @@ describe("QueueLineCard", () => {
       />,
     );
     expect(pairs(view.container)).toEqual([
-      ["줄에서 기다린 시간", "95%가 8.2초 안에 시작"],
-      ["끝난 일", "41개"],
-      ["자리 수의 바탕", "서버 메모리로 계산"],
+      ["대기 시간", "95%가 8.2초 안에 시작"],
+      ["완료한 작업", "41개"],
+      ["자리 수 기준", "서버 메모리로 계산"],
     ]);
     expect(view.getByText("지난 1시간의 값입니다.")).toBeTruthy();
     expect(
-      view.getByRole("link", { name: "먼저 내주는 기준 보기" }),
+      view.getByRole("link", { name: "실행 자리 설정 보기" }),
     ).toBeTruthy();
   });
 
@@ -128,26 +128,17 @@ describe("QueueLineCard", () => {
       />,
     );
     expect(pairs(view.container).slice(0, 2)).toEqual([
-      ["줄에서 기다린 시간", "시작한 일 없음"],
-      ["끝난 일", "없음"],
+      ["대기 시간", "시작한 일 없음"],
+      ["완료한 작업", "없음"],
     ]);
   });
 
-  test("limits that could not be read, or are older, leave their row out", () => {
-    const older = {
-      ...LIMITS,
-      limits: { ...LIMITS.limits, execution_seats_basis: undefined },
-    } as unknown as InstallationLimitsResponse;
-    for (const limits of [null, older]) {
-      const view = withPlatform(
-        <QueueLineCard flow={flow()} limits={limits} />,
-      );
-      expect(pairs(view.container).map(([label]) => label)).toEqual([
-        "줄에서 기다린 시간",
-        "끝난 일",
-      ]);
-      view.unmount();
-    }
+  test("limits that could not be read leave their row out", () => {
+    const view = withPlatform(<QueueLineCard flow={flow()} limits={null} />);
+    expect(pairs(view.container).map(([label]) => label)).toEqual([
+      "대기 시간",
+      "완료한 작업",
+    ]);
   });
 });
 
@@ -227,7 +218,7 @@ describe("StorageCard", () => {
     const view = withPlatform(<StorageCard limits={LIMITS} />);
     expect(view.container.textContent).toContain("393 MB / 1 GB");
     expect(pairs(view.container)).toEqual([["결과물", "1.2 GB"]]);
-    expect(view.getByRole("meter", { name: "입력 보관 사용률" })).toBeTruthy();
+    expect(view.getByRole("meter", { name: "입력 파일 사용률" })).toBeTruthy();
     view.unmount();
     const short = withPlatform(
       <StorageCard
@@ -258,13 +249,9 @@ describe("AgentsNowCard", () => {
       model_line: null,
       ...over,
     }) as ExecutionQueueAgent;
-  const card = (
-    agents: readonly ExecutionQueueAgent[] | undefined,
-    counted = true,
-  ) => (
+  const card = (agents: readonly ExecutionQueueAgent[] | undefined) => (
     <AgentsNowCard
       agents={agents}
-      counted={counted}
       agentLink={(id, link) => (
         <a href={`/agents/${id}`} className={link.className}>
           {link.children}
@@ -307,7 +294,7 @@ describe("AgentsNowCard", () => {
     const heads = (view: ReturnType<typeof withPlatform>) =>
       view.getAllByRole("columnheader").map((head) => head.textContent);
     const quiet = withPlatform(card([agent("Reviewer"), agent("Triage")]));
-    expect(heads(quiet)).not.toContain("줄 섬");
+    expect(heads(quiet)).not.toContain("대기 중");
     quiet.unmount();
     const waiting = withPlatform(
       card([
@@ -315,41 +302,16 @@ describe("AgentsNowCard", () => {
         agent("Triage", { model_line: { waiting: 1, oldest_wait_sec: 4 } }),
       ]),
     );
-    expect(heads(waiting)).toContain("줄 섬");
+    expect(heads(waiting)).toContain("대기 중");
   });
 
-  test("an api that sends no counts reads as unknown, not zero", () => {
-    const view = withPlatform(
-      card(
-        [
-          agent("Triage", {
-            sessions: undefined,
-            seat_line: { waiting: 1, oldest_wait_sec: 4 },
-          }),
-        ],
-        false,
-      ),
-    );
-    expect(rows(view.container)[0]?.slice(1, 4)).toEqual([
-      "모름",
-      "모름",
-      "모름",
-    ]);
-    expect(
-      view.container.querySelector('[data-slot="table-summary"]')?.textContent,
-    ).toContain("쉬는 중 모름");
-  });
-
-  test("says nothing runs or waits, or of an api without counts that nothing waits, in every language", () => {
-    for (const [locale, words, counted] of [
-      ["ko", "지금 일하거나 기다리는 에이전트가 없습니다.", true],
-      ["en", "No agent is working or waiting now.", true],
-      ["ja", "現在動いている、または待機中のエージェントはありません。", true],
-      ["ko", "지금 줄 선 에이전트가 없습니다.", false],
-      ["en", "No agent is in line now.", false],
-      ["ja", "現在列に並んでいるエージェントはありません。", false],
+  test("says nothing runs or waits, in every language", () => {
+    for (const [locale, words] of [
+      ["ko", "지금 일하거나 기다리는 에이전트가 없습니다."],
+      ["en", "No agent is working or waiting now."],
+      ["ja", "現在動いている、または待機中のエージェントはありません。"],
     ] as const) {
-      const view = withPlatform(card([], counted), locale);
+      const view = withPlatform(card([]), locale);
       const table = view.getByRole("table");
       expect(within(table).getByText(words)).toBeTruthy();
       expect(table.getAttribute("aria-busy")).toBe("false");

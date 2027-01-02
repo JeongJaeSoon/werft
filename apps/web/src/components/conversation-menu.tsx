@@ -12,6 +12,7 @@ import {
   RowMenuItem,
   Skeleton,
   Text,
+  writeClipboard,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
@@ -22,7 +23,6 @@ import {
   useHide,
   useRereadHidden,
 } from "./hidden-conversation.tsx";
-import { DELETION } from "./own-conversation-hiding.tsx";
 import { useNotify } from "./toast.tsx";
 
 /** Items of a ⋯ menu, and the window one of them opens. */
@@ -108,30 +108,48 @@ export function useConversationActs(
   };
 }
 
-/** The ⋯ of a talk's or a thread's title line; none where neither is allowed. */
+/**
+ * The ⋯ of a talk's or a thread's title line. Its link is there for anyone: an
+ * owner who sees neither finds the conversation by it.
+ */
 export function ConversationMenu({
   conversation,
+  link,
   leave,
 }: {
   readonly conversation: string;
+  readonly link: string;
   readonly leave?: () => unknown;
 }) {
   const { t } = useI18n();
+  const notify = useNotify();
   const { items, adminItems, dialog } = useConversationActs(conversation, {
     ...(leave ? { leave } : {}),
   });
   return (
     <>
-      {items || adminItems ? (
-        <RowMenu label={t("hiddenConversations.menu")}>
-          {(close) => (
-            <>
-              {items?.(close)}
-              {adminItems?.(close)}
-            </>
-          )}
-        </RowMenu>
-      ) : null}
+      <RowMenu label={t("hiddenConversations.menu")}>
+        {(close) => (
+          <>
+            <RowMenuItem
+              onSelect={() => {
+                close()?.focus();
+                writeClipboard(link).then((copied) =>
+                  copied
+                    ? notify(t("hiddenConversations.linkCopied"))
+                    : notify(t("hiddenConversations.copyLinkFailed"), {
+                        tone: "error",
+                      }),
+                );
+              }}
+            >
+              {t("hiddenConversations.copyLink")}
+            </RowMenuItem>
+            {items?.(close)}
+            {adminItems?.(close)}
+          </>
+        )}
+      </RowMenu>
       {dialog}
     </>
   );
@@ -201,7 +219,7 @@ function AlreadyHidden({
   const notify = useNotify();
   const reread = useRereadHidden();
   const words = hidden.deletion
-    ? t(DELETION[hidden.deletion].title)
+    ? t("hiddenConversations.gone.deletedTitle")
     : hidden.delete_after
       ? t("hiddenConversations.menuBooked", {
           at: formatTableDateTime(hidden.delete_after, locale, {

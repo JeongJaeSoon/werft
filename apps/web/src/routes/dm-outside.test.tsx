@@ -135,6 +135,7 @@ function server(
           messages: [],
           next_cursor: null,
           dm_enabled: true,
+          rollout_on: true,
         }),
       ),
     [`GET /v1/sessions/${WORK}`]: () =>
