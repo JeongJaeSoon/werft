@@ -239,6 +239,7 @@ export function createEnvironmentScreen(deps: {
           commands: await proposed(key, pullRequest.branch),
         },
         agents,
+        can_prepare: row?.packages ?? false,
         can_manage: canManage,
       };
     },

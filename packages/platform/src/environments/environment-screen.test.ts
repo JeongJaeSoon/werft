@@ -284,8 +284,26 @@ describe("how an environment stands", () => {
       "unused",
       undefined,
     );
-    expect(view).toMatchObject({ state: "none", commands: [], latest: null });
+    expect(view).toMatchObject({
+      state: "none",
+      commands: [],
+      latest: null,
+      can_prepare: false,
+    });
   });
+
+  test.each([true, false])(
+    "whether anything is prepared is told as it is: %p",
+    async (packages) => {
+      const latest = build({ state: "failed" });
+      const view = await screen({ row: row({ latest, packages }) }).get(
+        person("owner"),
+        "web",
+        undefined,
+      );
+      expect([view.state, view.can_prepare]).toEqual(["failed", packages]);
+    },
+  );
 });
 
 describe("who sees and does what", () => {

@@ -48,7 +48,7 @@ export const repositoryEnvironmentsApi = defineApi({
     path: PATH,
     summary: "One repository's environment",
     description:
-      "The setup commands of `.werft/config.yaml` on the registered branch that are prepared ahead (those with no `when`), the tool versions, the last preparation and what the next session starts from. `starts_from` is null where the next session installs from scratch. A preparation that stopped to make room for a session is not in `latest`. `hosts` are the addresses outside the public package registries its commands asked for. `session` and `pull_request` are of the session that looks for the commands, and null where the caller may not see it. `agents` are those the caller may use that use the repository. `can_manage` says whether the caller may prepare it again and read its log; `log_end` is null for the others. 404 for a repository that is not in the list. API keys are refused.",
+      "The setup commands of `.werft/config.yaml` on the registered branch that are prepared ahead (those with no `when`), the tool versions, the last preparation and what the next session starts from. `starts_from` is null where the next session installs from scratch. A preparation that stopped to make room for a session is not in `latest`. `hosts` are the addresses outside the public package registries its commands asked for. `session` and `pull_request` are of the session that looks for the commands, and null where the caller may not see it. `agents` are those the caller may use that use the repository. `can_prepare` is false while no agent that uses the repository may take public packages: nothing is prepared then. `can_manage` says whether the caller may prepare it again and read its log; `log_end` is null for the others. 404 for a repository that is not in the list. API keys are refused.",
     success: {
       status: 200,
       schema: repositoryEnvironmentSchema,
@@ -74,6 +74,7 @@ export const repositoryEnvironmentsApi = defineApi({
         session: null,
         pull_request: null,
         agents: [{ id: AGENT, name: "Backend" }],
+        can_prepare: true,
         can_manage: true,
       },
     },

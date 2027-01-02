@@ -223,6 +223,8 @@ function Environment({
   const [asking, setAsking] = useState(false);
   const { state, commands, tools, latest, session, pull_request } = data;
   const failed = state === "failed";
+  // One that downloads from elsewhere is prepared only when asked.
+  const byTime = data.can_prepare && state !== "outside";
   const ask = (variant: "default" | "outline") =>
     data.agents.length === 0 ? null : (
       <Button
@@ -296,10 +298,10 @@ function Environment({
   else
     body = (
       <>
-        {state === "secret" ? null : (
+        {state === "secret" || !(byTime || latest) ? null : (
           <SettingsSection
             title={t("repoEnv.title")}
-            description={t("repoEnv.when")}
+            description={byTime ? t("repoEnv.when") : undefined}
             rows={
               latest && (
                 <LastSetup data={data} latest={latest} agentId={agentId} />
@@ -470,14 +472,16 @@ function LastSetup({
               >
                 {t("repoEnv.log")}
               </RowAction>
-              <RowAction
-                aria-disabled={again.isPending || undefined}
-                onClick={() => {
-                  if (!again.isPending) again.mutate();
-                }}
-              >
-                {t("repoEnv.again")}
-              </RowAction>
+              {data.can_prepare ? (
+                <RowAction
+                  aria-disabled={again.isPending || undefined}
+                  onClick={() => {
+                    if (!again.isPending) again.mutate();
+                  }}
+                >
+                  {t("repoEnv.again")}
+                </RowAction>
+              ) : null}
             </>
           ) : undefined
         }

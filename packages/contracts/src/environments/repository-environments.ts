@@ -104,6 +104,8 @@ export const repositoryEnvironmentSchema = z.object({
     .nullable(),
   /** Those the caller may ask. */
   agents: z.array(z.object({ id: agentIdSchema, name: z.string() })),
+  /** Whether anything is prepared: not while no agent of it takes packages. */
+  can_prepare: z.boolean(),
   /** Whether the caller may prepare it again and read the log. */
   can_manage: z.boolean(),
 });

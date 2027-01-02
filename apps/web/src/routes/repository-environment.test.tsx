@@ -45,6 +45,7 @@ const environment = (
   session: null,
   pull_request: null,
   agents: [{ id: AGENT_ID, name: "리뷰 도우미" }],
+  can_prepare: true,
   can_manage: true,
   ...over,
 });
@@ -178,6 +179,57 @@ describe("how a repository stands", () => {
       /막힌 것: left .+\(.+\), right 2\.0\.0 \(.+\)/,
     );
     expect(section.textContent).toMatch(/12월 12일.*에 다시 준비합니다\./);
+  });
+
+  describe.each([
+    ["ko", "7일마다", "다시 준비하기"],
+    ["en", "every 7 days", "Set up again"],
+    ["ja", "7 日ごと", "準備し直す"],
+  ] as const)("when it is prepared again (%s)", (locale, words, again) => {
+    test.each([
+      ["ready", {}, true, true],
+      ["failed", {}, true, true],
+      ["none", { latest: null }, true, false],
+      ["outside", {}, false, true],
+      ["secret", {}, false, false],
+      // No agent that uses it takes public packages.
+      ["ready", { can_prepare: false }, false, false],
+      ["failed", { can_prepare: false }, false, false],
+      ["outside", { can_prepare: false }, false, false],
+      ["none", { can_prepare: false }, false, false],
+    ] as const)("%s %j", async (state, over, byTime, asked) => {
+      renderAt(OF_AGENT, routes(environment({ ...over, state })), locale);
+      await head();
+      expect([
+        document.body.textContent?.includes(words),
+        button(again) !== null,
+      ]).toEqual([byTime, asked]);
+    });
+  });
+
+  test.each([
+    ["secret", {}],
+    ["none", { can_prepare: false, latest: null }],
+  ] as const)(
+    "%s %j has commands to show, and no preparation",
+    async (state, over) => {
+      renderAt(OF_AGENT, routes(environment({ ...over, state })));
+      await head();
+      const titles = screen
+        .getAllByRole("heading", { level: 2 })
+        .map(({ textContent }) => textContent);
+      expect(titles).toEqual(["준비 명령", "도구 버전"]);
+      expect(button("로그 보기")).toBeNull();
+    },
+  );
+
+  test("one nothing is prepared for still shows the last log", async () => {
+    renderAt(
+      OF_AGENT,
+      routes(environment({ state: "failed", can_prepare: false })),
+    );
+    await head();
+    expect(button("로그 보기")).not.toBeNull();
   });
 
   test("a suggestion shows its commands and leads to its pull request", async () => {

@@ -73,6 +73,18 @@ test("an agent's list has its own repositories alone", async () => {
   expect(await theirs(randomUUID())).toEqual([]);
 });
 
+test("an agent of it that takes public packages is known of", async () => {
+  const packages = [];
+  for (const packagesEnabled of [false, true]) {
+    await db
+      .update(schema.agents)
+      .set({ packagesEnabled })
+      .where(eq(schema.agents.id, world.agentId));
+    packages.push((await read())[0]?.packages);
+  }
+  expect(packages).toEqual([false, true]);
+});
+
 test("one start holds it, and lets go with its session", async () => {
   expect(await store.hold(key())).toBe(true);
   expect(await store.hold(key())).toBe(false);
