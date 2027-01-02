@@ -7,7 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   CODE_CHANNEL_AUDIENCE_CODE,
-  type CodeChannelAudience,
+  type CodeChannelRowAudience,
   codeChannelKeys,
   type SurfaceOutboxClaim,
   type SurfaceOutboxEntry,
@@ -23,7 +23,7 @@ import { drainSlackOutbox } from "./slack-outbox.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 const ID = codeChannelId(randomUUID());
-const AUDIENCE: CodeChannelAudience = {
+const AUDIENCE: CodeChannelRowAudience = {
   id: ID,
   workspaceId: "ws-1",
   agentId: "agent-1",
