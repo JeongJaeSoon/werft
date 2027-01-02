@@ -959,9 +959,8 @@ function versionUnknownHere(
  *
  * With several API replicas, the one that answers could fail a session
  * another would run. So only a host that has read the database's settings
- * generation gives up; any other answers "nothing to claim" and writes
- * nothing, leaving the existing failure count as the net. A blocked ceiling
- * is the exception: its row says the same to every replica.
+ * generation gives up, and one that cannot read the connection's credential
+ * only once a launch has ended with no replica claiming the session.
  *
  * A model that left its connection's list is the one cause that keeps what
  * was queued: listing it again is all the session needs, and its next input
@@ -1002,7 +1001,8 @@ async function giveUpOnCatalogMismatch(
     // session during a rolling upgrade, not a catalog mismatch: it is left
     // for a replica that runs it.
     versionUnknownHere(session, runnable) ||
-    input.unsettledConnectionIds.has(specConnectionId(session) ?? "") ||
+    (launch.launchFailureCount === 0 &&
+      input.unsettledConnectionIds.has(specConnectionId(session) ?? "")) ||
     (session.repositoryId !== null &&
       input.unsettledRepositoryIds.has(session.repositoryId))
   ) {
