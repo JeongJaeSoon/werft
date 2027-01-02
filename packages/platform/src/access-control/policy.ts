@@ -1033,7 +1033,9 @@ export function createAuthorizationPolicy(
         return ["role", scopes];
       }
       const standing = () => outsiderOf(reading, surface);
-      if (await closedToOutsiders(action, standing)) return ["role", scopes];
+      if (await closedToOutsiders(action, principal.role, standing)) {
+        return ["role", scopes];
+      }
     } else if (scope === undefined || !scopes.includes(scope)) {
       return ["role", scopes];
     } else if (

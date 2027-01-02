@@ -12,6 +12,8 @@ export const accessLogKo = {
   "accessLog.everyAgent": "모든 에이전트",
   "accessLog.find": "주소로 찾기",
   "accessLog.empty": "찾는 주소가 없습니다.",
+  "accessLog.membersOnly":
+    "워크스페이스 멤버만 볼 수 있습니다. Slack 게스트나 다른 조직 사람이면 워크스페이스 오너에게 물어보세요.",
   "accessLog.column.result": "결과",
   "accessLog.column.last": "마지막 (UTC)",
   "accessLog.column.todo": "할 일",
@@ -60,6 +62,8 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.everyAgent": "All agents",
   "accessLog.find": "Find an address",
   "accessLog.empty": "No address matches.",
+  "accessLog.membersOnly":
+    "Only members of the workspace can see this. If you are a Slack guest or from another organization, ask a workspace owner.",
   "accessLog.column.result": "Result",
   "accessLog.column.last": "Last (UTC)",
   "accessLog.column.todo": "Action",
@@ -108,6 +112,8 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.everyAgent": "すべてのエージェント",
   "accessLog.find": "アドレスで検索",
   "accessLog.empty": "該当するアドレスはありません。",
+  "accessLog.membersOnly":
+    "見られるのはワークスペースのメンバーだけです。Slack のゲストやほかの組織の方は、ワークスペースオーナーに確認してください。",
   "accessLog.column.result": "結果",
   "accessLog.column.last": "最後 (UTC)",
   "accessLog.column.todo": "操作",

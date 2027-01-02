@@ -91,6 +91,9 @@ export const EGRESS_DESTINATION_MANAGERS =
 export const SINCE_PRESENT_TEAM =
   "Of an agent that changed its managing team, anyone but the workspace's owners reads only what came since the present team has it.";
 
+export const ADDRESSES_TO_MEMBERS =
+  "A guest and a person from another organization is 403 too, a manager of the agent among them, unless they own the workspace.";
+
 export const SKILL_MANAGERS = "Owners signed in to the console as a person.";
 
 export const EXAMPLE_SKILL_VERSION_ID = "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20";
