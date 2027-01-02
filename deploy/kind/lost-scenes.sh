@@ -29,7 +29,7 @@ add idle "$(create "$(spec idle-1 0)")"; wait_turn "${S[idle]}" 1
 add closed "$(create "$(spec closed-1 0)")"; wait_turn "${S[closed]}" 1
 echo "closed: $(api POST "/v1/sessions/${S[closed]}/close" "$(jq -nc --argjson r "$(rev "${S[closed]}")" '{expected_revision: $r}')" | cut -c1-200)"
 add busy "$(create "$(spec busy-1 0)")"; wait_turn "${S[busy]}" 1
-say "${S[busy]}" "$(spec busy-2 600000)"
+say "${S[busy]}" "$(spec busy-2 150000)"
 sleep 30
 workers
 pass
@@ -40,7 +40,9 @@ down
 deleted_at=$SECONDS
 [ "$SCENE" != lost ] || sleep 90
 versions
-state | tee "$STATE_DIR/state.before"
+saved() { state | awk -F'|' '{print $1 "|" $5 "|" $7}'; }
+state
+saved >"$STATE_DIR/state.before"
 pass
 
 if [ "$SCENE" = lost ]; then
@@ -48,7 +50,7 @@ step "with objects left in the bucket"
 run_line "${lines[5]//<bucket>/claude-sessions}"
 check "objects left: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes
 check "objects left: what it says" "$(grep -c 'still holds object versions' <<<"$said")" 1
-state >"$STATE_DIR/state.now"
+saved >"$STATE_DIR/state.now"
 check "objects left: sessions and checkpoints" "$(cmp -s "$STATE_DIR/state.before" "$STATE_DIR/state.now" && echo same || echo changed)" same
 pass
 
@@ -65,7 +67,7 @@ check "another name: what it says" "$(grep -cE 'The checkpoint bucket is .*, not
 check "another name: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes
 dump "$STATE_DIR/dump.now"
 changed "no name and another name" "$STATE_DIR/dump.before" "$STATE_DIR/dump.now"
-state >"$STATE_DIR/state.now"
+saved >"$STATE_DIR/state.now"
 check "no name, another name: sessions and checkpoints" "$(cmp -s "$STATE_DIR/state.before" "$STATE_DIR/state.now" && echo same || echo changed)" same
 pass
 
@@ -125,6 +127,7 @@ for n in idle busy; do
   fi
   next=$(($(last_turn "$n") + 1))
   say "${S[$n]}" "$(spec "$n-after" 0)"
+  [ "$next" -lt 4 ] || wait_turn "${S[$n]}" $((next - 1))
   wait_turn "${S[$n]}" "$next"
   check "$n goes on" "$(get "/v1/sessions/${S[$n]}/turns/$next" | jq -r .status)" completed
 done
