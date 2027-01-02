@@ -191,6 +191,26 @@ test("the active settings and the draft are in the answer however old they are, 
   expect(read.versions).toHaveLength(52);
 });
 
+test("settings whose id this build cannot read are named as stored, and the page after them still reads", async () => {
+  const id = "x".repeat(200);
+  await db.execute(sql`
+    INSERT INTO agent_releases
+    SELECT (jsonb_populate_record(r, jsonb_build_object(
+      'id', ${id}::text, 'created_at', r.created_at + interval '1 day'))).*
+    FROM agent_releases r WHERE r.id = ${releaseIds.at(-1)}`);
+  const { settingsHistory } = createPostgresAgentHistory(db);
+  const page = await settingsHistory(workspaceId, agentId, { limit: 1 });
+  expect(page).toMatchObject({
+    items: [],
+    unreadable_settings: [{ id, reason_code: "row_unreadable" }],
+  });
+  const next = await settingsHistory(workspaceId, agentId, {
+    limit: 1,
+    cursor: page?.next_cursor ?? "",
+  });
+  expect(ids(next?.items ?? [])).toEqual(releaseIds.slice(-1));
+});
+
 test("another workspace's agent and a deleted one have no pages, and a cursor of another list is refused", async () => {
   const history = createPostgresAgentHistory(db);
   const reads = [history.versions, history.settingsHistory];

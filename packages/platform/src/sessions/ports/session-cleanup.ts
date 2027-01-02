@@ -1,47 +1,71 @@
-/** Days from a session's notice settling to the earliest it is deleted. */
-export const SESSION_CLEANUP_NOTICE_DAYS = 7;
-/** Days a deleted session is kept whole, restorable, before it is purged. */
+/** Days from the notice that an unused session is to be deleted to when it is. */
 export const SESSION_CLEANUP_RESTORE_DAYS = 7;
 /** How often the cleanup runs, across every replica. */
 export const SESSION_CLEANUP_RUN_EVERY_MS = 60 * 60 * 1000;
 /**
- * The most sessions one run tells, and the most it deletes; the rest stay
- * due for a later run. A starting value, not measured yet.
+ * The most sessions one run books the deletion of; the rest stay due for a
+ * later run. A starting value, not measured yet.
  */
 export const SESSION_CLEANUPS_PER_RUN = 200;
 
 /**
- * What one run of the cleanup did: sessions told, notices let go, sessions
- * deleted (hidden, kept whole), deleted ones closed as their restore days ran
- * out, deleted ones put back as those days ran out with a push request or a
- * recovery decision still open, ones due but left because their workspace
- * holds work no checkpoint covers, ones due but kept by what they wait on,
- * and ones that failed.
+ * What one run of the cleanup did: sessions whose deletion it booked, bookings
+ * it let go of (a recovery decision still open as their days ran out, a
+ * line an emergency stop kept from its thread, or nobody left to hear of it),
+ * ones it closed as their days
+ * ran out, ones due but left because nobody would hear of it or their
+ * workspace holds work no checkpoint
+ * covers, ones due but kept by what they wait on, and ones that failed.
  */
 export type SessionCleanupApplied = {
   periodDays: number;
-  notified: number;
+  booked: number;
   released: number;
-  deleted: number;
   closed: number;
-  deferred: number;
   held: number;
   waiting: number;
   failed: number;
 };
 
+/** What was done with the sessions whose days ran out. */
+export type SessionCleanupClosed = Pick<
+  SessionCleanupApplied,
+  "released" | "closed" | "held" | "waiting" | "failed"
+>;
+
+/** The sessions of a workspace a period would delete, and those booked. */
+export type UnusedSessionsCounted = {
+  due: number;
+  /** There are more than `due`. */
+  more: boolean;
+  booked: number;
+};
+
 export interface SessionCleanup {
   /**
-   * One run on the installation's period in days (0 is off): settles the
-   * notices whose line went or failed, lets go the notices of sessions used
-   * again or no longer due, tells the sessions that came due, deletes the
-   * ones whose notice days ran out, and puts back or closes the deleted ones
-   * whose restore days ran out. Null when another replica ran within the hour, or when it
-   * is off with nothing told or deleted to see to. `onFailure` hears each
-   * session's error; the run goes on to the next.
+   * One run on the installation's period in days (0 is off): books the
+   * deletion of the sessions that came due, each hidden and its thread told
+   * from then on, starts the days of those whose line went or failed, and
+   * closes or lets go the ones whose days ran out. Null when another replica
+   * ran within the hour, or when it is off with nothing booked to see to.
+   * `onFailure` hears each session's error; the run goes on to the next.
    */
   apply(
     periodDays: number,
     onFailure?: (error: unknown) => void,
   ): Promise<SessionCleanupApplied | null>;
+  /**
+   * Closes or lets go every session whose days ran out, as `apply` does, and
+   * whatever the period is now: for the purge, which takes closed ones alone.
+   */
+  closeDue(onFailure?: (error: unknown) => void): Promise<SessionCleanupClosed>;
+  /**
+   * Counts the sessions whose deletion the next runs would book if
+   * `periodDays` were the period now, up to `atMost`.
+   */
+  unused(ask: {
+    workspaceId: string;
+    periodDays: number;
+    atMost: number;
+  }): Promise<UnusedSessionsCounted>;
 }

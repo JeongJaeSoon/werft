@@ -1,4 +1,3 @@
-import type { GitHubRepositoryId } from "@werft-ai/contracts";
 import { type BundleManifest, extensionSourceOf } from "@werft-ai/platform";
 import { inArray } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
@@ -13,7 +12,9 @@ import { gitVersionOf } from "../skills/skill-git-sources.ts";
 export async function pinnedPluginSourcesOf(
   tx: Database,
   ids: readonly string[],
-): Promise<Map<string, { slug: string; source: GitHubRepositoryId | null }>> {
+): Promise<
+  Map<string, { slug: string; source: ReturnType<typeof extensionSourceOf> }>
+> {
   if (ids.length === 0) return new Map();
   const rows = await tx
     .select({

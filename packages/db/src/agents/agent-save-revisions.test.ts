@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { agentCardRequestSchema } from "@werft-ai/contracts";
+import { agentCardRequestSchema, agentDetailSchema } from "@werft-ai/contracts";
 import {
   type AgentService,
   type Caller,
@@ -14,7 +14,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { workspaces } from "../schema.ts";
+import { agentReleases, agents, workspaces } from "../schema.ts";
 import { joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   TEST_CONNECTION_ID,
@@ -28,13 +28,14 @@ import { createPostgresAgentStore } from "./agents.ts";
 // whether it was made on that save, with a connection to run on or without.
 
 let client: PGlite;
+let db: Database;
 let service: AgentService;
 let owner: Caller;
 let team: string;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  const db = drizzle(client, { schema }) as unknown as Database;
+  db = drizzle(client, { schema }) as unknown as Database;
   service = createAgentService({
     authorization: createAuthorizationPolicy({
       identity: createDatabaseIdentityReader(db),
@@ -106,3 +107,30 @@ for (const [named, connection] of [
     await save("made on the first", await read());
     expect(await cards()).toContain("made on the first");
   });
+
+test("saved settings whose id is longer than any this build makes are named as unreadable, and the agent still opens", async () => {
+  const { agent } = await service.createAgent(owner, {
+    slug: "helper",
+    name: "helper",
+    card: card("as made"),
+    managing_team_id: team,
+    connection_id: TEST_CONNECTION_ID,
+  });
+  const [made] = await db.select().from(agentReleases);
+  if (!made) throw new Error("no settings saved");
+  const id = "f".repeat(300);
+  await db.insert(agentReleases).values({ ...made, id });
+  const detail = await service.getAgent(owner, agent.id);
+  expect(detail.unreadable_settings).toEqual([
+    { id, reason_code: "row_unreadable" },
+  ]);
+  expect(detail.settings_history.map((release) => release.id)).toEqual([
+    made.id,
+  ]);
+  // What the route answers with, also once they are the agent's active ones.
+  expect(agentDetailSchema.safeParse(detail).error).toBeUndefined();
+  await db.update(agents).set({ activeReleaseId: id });
+  const active = await service.getAgent(owner, agent.id);
+  expect(active.agent.active_settings_id).toBe(id);
+  expect(agentDetailSchema.safeParse(active).error).toBeUndefined();
+});

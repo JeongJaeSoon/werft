@@ -353,18 +353,20 @@ manifest "$restored" "$session" "$revision" >"$out/manifest-restored.json"
 
 # A day counted before the backup, as a snapshot brings it back, and the
 # command as the docs give it: the base file alone, before any service starts.
+# The session is resumed below, so the row goes again.
 psql_in "$restored" -c "INSERT INTO session_cleanups (session_id, workspace_id,
-    state, notice_id, period_days, last_used_at, notified_at, slack_notice)
-  SELECT id, workspace_id, 'notified', gen_random_uuid(), 30, now(), now(), 'no_thread'
+    state, notice_id, period_days, last_used_at, notified_at, slack_notice, deleted_at, purge_after)
+  SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now(), now(), 'no_thread', now(), now()
   FROM sessions WHERE id = '${session}'" </dev/null >/dev/null
 restart_days() {
   docker compose -p "$restored" -f infra/compose.yml run --rm -T --no-deps maintenance \
     bun run apps/control-host/src/cli/restart-cleanup-days.ts "$@" </dev/null 2>>"$out/restart-days.log" \
     || { cat "$out/restart-days.log" >&2; fail "restart-cleanup-days $*"; }
 }
-same "days to start over" '["would_start_over",1,0,0]' "$(restart_days --dry-run | jq -c '[.[]]')"
-same "days started over" '["started_over",1,0,0]' "$(restart_days | jq -c '[.[]]')"
-same "days left to start over" '["would_start_over",0,0,0]' "$(restart_days --dry-run | jq -c '[.[]]')"
+same "days to start over" '["would_start_over",1,0]' "$(restart_days --dry-run | jq -c '[.[]]')"
+same "days started over" '["started_over",1,0]' "$(restart_days | jq -c '[.[]]')"
+same "days given anew" "7" "$(psql_in "$restored" -qAtc "DELETE FROM session_cleanups
+  WHERE session_id = '${session}' RETURNING round(extract(epoch FROM purge_after - now()) / 86400)" </dev/null)"
 
 echo restored >"$out/phase"
 store_before="$(dst ps -q localstack)"

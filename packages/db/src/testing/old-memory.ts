@@ -6,7 +6,6 @@ import type { MemoryFileStore } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/index.ts";
 import { sortMemory } from "../conversations/sort-memory.ts";
-import { createPostgresSessionPurge } from "../index.ts";
 import { folderOfDocument, sha256 } from "../memory/folder.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -17,6 +16,9 @@ import {
   sessionShares,
   slackApps,
 } from "../schema.ts";
+import { createPostgresSessionPurge } from "../sessions/cleanup-purge.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 import { teamPerson } from "./people.ts";
 import { seedSessionCleanup } from "./session-cleanups.ts";
@@ -159,7 +161,13 @@ export async function oldMemoryScene(client: PGlite, db: Database) {
       state: "deleted",
       purgeAfter: new Date(0),
     });
-    const job = createPostgresSessionPurge(db, "disabled");
+    // Who hears of it is not what these tests are of (unused-heard.test.ts).
+    const job = createPostgresSessionPurge(
+      db,
+      "disabled",
+      slackSessionCloseParticipation,
+      { ...slackSessionPurgeParticipation, heard: async () => true },
+    );
     const { claimed } = await job.claim();
     for (const claim of claimed) {
       await job.finish(claim, {

@@ -61,8 +61,8 @@ const ko = {
   // Such a person asked for another turn of the same work; never says who.
   workspaceToolsEarlierRequester:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
-  // Once in a thread an owner hid, to whoever writes there next: why is not
-  // said, since all in the thread read it.
+  // Once in a thread that is hidden or deleted, to whoever writes there next:
+  // why is not said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
 } as const;
 

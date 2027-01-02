@@ -131,9 +131,9 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     });
     const user = await setupUser();
     await user.click(await sessionCommand("대화 숨기기"));
-    const said = (await screen.findByText(/12월 20일.*삭제/)).closest(
-      "output",
-    ) as HTMLElement;
+    const said = (
+      await screen.findByText(/^삭제 예정입니다.*12월 20일/)
+    ).closest("output") as HTMLElement;
     expect(
       within(said)
         .getByRole("link", { name: "숨긴 대화에서 보기" })
@@ -187,13 +187,14 @@ describe("세션 머리의 [⋯] 메뉴", () => {
 
 describe("숨긴 세션의 옛 링크", () => {
   const id = crypto.randomUUID();
-  const open = (hidden: Partial<Hidden> | null) =>
+  const open = (
+    hidden: Partial<Hidden> | null,
+    details: unknown = { reason_code: "conversation_hidden" },
+  ) =>
     renderAt(`/sessions/${id}`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       [`GET /v1/sessions/${id}`]: () =>
-        apiError(404, "NOT_FOUND", "Session not found", false, {
-          reason_code: "conversation_hidden",
-        }),
+        apiError(404, "NOT_FOUND", "Session not found", false, details),
       [HIDING]: told({
         hidden: hidden && {
           id: null,
@@ -207,7 +208,7 @@ describe("숨긴 세션의 옛 링크", () => {
       }),
     });
 
-  test("되살릴 수 있는 사람에게는 되살리는 화면으로 가는 길이 있다", async () => {
+  test("다시 보이게 할 수 있는 사람에게는 그 화면으로 가는 길이 있다", async () => {
     const hiddenId = crypto.randomUUID();
     open({ id: hiddenId, restored_by: "you", in_slack: true });
     const title = await screen.findByRole("heading", {
@@ -235,7 +236,7 @@ describe("숨긴 세션의 옛 링크", () => {
       "다시 보아야 하면 프라이머리 오너에게 이 세션 ID를 알려 주세요.",
     ],
   ] as const)(
-    "다른 사람에게는 되살릴 수 있는 사람만 알린다(%s)",
+    "다른 사람에게는 다시 보이게 할 수 있는 사람만 알린다(%s)",
     async (restored_by, words) => {
       open({ restored_by });
       await screen.findByText(words);
@@ -249,26 +250,59 @@ describe("숨긴 세션의 옛 링크", () => {
   test("삭제가 예약되었으면 삭제 예정이라고 하고, 언제인지와 오너가 취소할 수 있음을 말한다", async () => {
     open({ restored_by: "you", delete_after: "2099-01-02T03:00:00.000Z" });
     await screen.findByRole("heading", { name: "삭제 예정인 대화입니다" });
-    screen.getByText(/^1월 2일 .*에 대화의 글을 삭제합니다$/);
-    screen.getByText(/^그 전에는 오너가 취소할 수 있습니다\./);
+    screen.getByText(
+      /^삭제 예정입니다\. .*1월 2일 .*까지 취소할 수 있습니다\.$/,
+    );
+    screen.getByText(/^취소는 오너가 합니다\./);
     cleanup();
     open({
       delete_after: "2099-01-02T03:00:00.000Z",
       returns_when_cancelled: true,
     });
-    await screen.findByText(/취소하면 예약하기 전으로 돌아갑니다\.$/);
+    await screen.findByText(/취소하면 삭제하기 전으로 돌아갑니다\.$/);
+  });
+
+  test("오래 쓰지 않아 삭제 예정이면 그렇다고 하고, 취소하는 곳으로 가는 길이 있다", async () => {
+    const hiddenId = crypto.randomUUID();
+    open(
+      {
+        id: hiddenId,
+        restored_by: "you",
+        delete_after: "2099-01-02T03:00:00.000Z",
+        returns_when_cancelled: true,
+        unused: true,
+      },
+      { reason_code: "cleaned_up", cleaned_up_at: LATER },
+    );
+    await screen.findByRole("heading", { name: "삭제 예정인 세션입니다" });
+    screen.getByText(/까지 취소할 수 있습니다\.$/);
+    screen.getByText(
+      /^오래 쓰지 않은 세션입니다\. .*나눈 글은 그대로 남습니다\./,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "숨긴 대화에서 보기" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/hidden/${hiddenId}`);
+  });
+
+  test("무엇 때문인지 서버가 말하지 않으면 언제부터인지만 적는다", async () => {
+    open(null, { reason_code: "cleaned_up", cleaned_up_at: LATER });
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /^이 세션은 .*\d\d:\d\d부터 볼 수 없습니다\.$/,
+    );
   });
 
   test.each([
     ["deleted", true, "삭제된 대화입니다"],
     ["deleted", false, "삭제된 대화입니다"],
-    ["deleting", true, "삭제하는 중인 대화입니다"],
+    ["deleting", true, "삭제된 대화입니다"],
   ] as const)(
-    "삭제했거나 삭제하는 중이면 되살릴 수 없다고 말하고, Slack의 글은 있을 때만 말한다 (%#)",
+    "삭제했거나 삭제하는 중이면 되돌릴 수 없다고 말하고, Slack의 글은 있을 때만 말한다 (%#)",
     async (deletion, in_slack, name) => {
       open({ deletion, in_slack });
       await screen.findByRole("heading", { name });
-      screen.getByText(/^이 대화의 내용은 삭제.*되살릴 수 없습니다\.$/);
+      screen.getByText(/^이 대화의 내용은 삭제.*되돌릴 수 없습니다\.$/);
       expect(screen.queryByText(/^Slack에 쓴 글은 남아/) === null).toBe(
         !in_slack,
       );
@@ -277,7 +311,7 @@ describe("숨긴 세션의 옛 링크", () => {
     },
   );
 
-  test("그 사이 되살렸거나 볼 수 없게 되었으면 찾을 수 없다고만 말한다", async () => {
+  test("그 사이 다시 보이게 했거나 볼 수 없게 되었으면 찾을 수 없다고만 말한다", async () => {
     open(null);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "이 세션을 찾을 수 없습니다.",
@@ -512,7 +546,7 @@ describe("나와 에이전트의 대화", () => {
     expect(lines[0]).toBe(
       "여기 있던 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 숨긴 대화에서 보기 링크 복사",
     );
-    expect(lines[1]).toBe("여기 있던 대화는 삭제되어 되살릴 수 없습니다.");
+    expect(lines[1]).toBe("여기 있던 대화는 삭제되어 되돌릴 수 없습니다.");
     expect(lines.some((line) => line.includes("지금 뭐 하고 있어?"))).toBe(
       true,
     );

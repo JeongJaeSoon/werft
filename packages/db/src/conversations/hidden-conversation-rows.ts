@@ -5,8 +5,10 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 
-// The writes of a hiding, for the module that hides a conversation with its
-// sessions.
+// Every write of `hidden_conversations`, which says of a conversation, or of
+// one session alone, that it is hidden, to be deleted, being deleted or
+// deleted. The caller holds its place, and each write names the states it
+// moves it from: one that another act moved meanwhile is left as that left it.
 
 /**
  * Whether something written in the topic stands in Slack: a message taken
@@ -55,7 +57,8 @@ export async function deleteHiddenConversation(
   hiddenId: string,
 ): Promise<void> {
   await tx.execute(sql`
-    DELETE FROM hidden_conversations WHERE id = ${hiddenId}::uuid`);
+    DELETE FROM hidden_conversations
+    WHERE id = ${hiddenId}::uuid AND state IN ('hidden', 'delete_scheduled')`);
 }
 
 /** Books its deletion for `after`; one under way has begun by then. */
@@ -78,7 +81,8 @@ export async function setHiddenDeletion(
       delete_by_user_id = ${deletion.userId}::uuid,
       delete_after = ${deletion.after.toISOString()}::timestamptz,
       deletion_hid = ${deletion.hid ?? null}
-    WHERE id = ${hiddenId}::uuid`);
+    WHERE id = ${hiddenId}::uuid AND state <> 'deleted'
+      ${deletion.state === "delete_scheduled" ? sql`AND state = 'hidden'` : sql``}`);
 }
 
 /**
@@ -102,20 +106,19 @@ export const hiddenByBooking = sql`(hc.state = 'delete_scheduled'
           AND (later.result ->> 'scheduled_at')::timestamptz > hc.hidden_at))))`;
 
 /**
- * Leaves it hidden alone: with `releasedAt` by Werft itself, at that time.
+ * Leaves it hidden alone.
  * What its booking hid is forgotten by the database as it does, so that the
  * next booking is not told by this one (hidden_conversations_end_booking).
  */
 export async function clearHiddenDeletion(
   tx: Database,
   hiddenId: string,
-  releasedAt: Date | null,
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
       delete_by_user_id = NULL, delete_after = NULL,
-      deletion_released_at = ${releasedAt?.toISOString() ?? null}::timestamptz
-    WHERE id = ${hiddenId}::uuid`);
+      deletion_released_at = NULL
+    WHERE id = ${hiddenId}::uuid AND state = 'delete_scheduled'`);
 }
 
 /** Something else hides it from here on, whatever its booked deletion did. */
@@ -125,6 +128,18 @@ export async function keepHiddenApart(
 ): Promise<void> {
   await tx.execute(sql`
     UPDATE hidden_conversations SET deletion_hid = false
+    WHERE id = ${hiddenId}::uuid AND state = 'delete_scheduled'`);
+}
+
+/** Counts the days of the booked deletion anew, to end at `after`. */
+export async function restartHiddenDeletion(
+  tx: Database,
+  hiddenId: string,
+  after: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations
+    SET delete_after = ${after.toISOString()}::timestamptz
     WHERE id = ${hiddenId}::uuid AND state = 'delete_scheduled'`);
 }
 
@@ -158,8 +173,97 @@ export async function advanceHiddenDeletion(
   state: "deleting" | "deleted",
   at: Date,
 ): Promise<void> {
+  const deletedAt =
+    state === "deleted" ? sql`${at.toISOString()}::timestamptz` : sql`NULL`;
   await tx.execute(sql`
     UPDATE hidden_conversations SET state = ${state},
-      deleted_at = ${state === "deleted" ? at.toISOString() : null}::timestamptz
-    WHERE id = ${hiddenId}::uuid`);
+      deleted_at = ${deletedAt}, cleared_at = ${deletedAt}
+    WHERE id = ${hiddenId}::uuid
+      AND state = ${state === "deleted" ? "deleting" : "delete_scheduled"}`);
+}
+
+/** `hc` is deleted, and not marked as gone over to its end. */
+export const deletedBefore = sql`(hc.state = 'deleted'
+  AND hc.only_session_id IS NULL AND hc.cleared_at IS NULL)`;
+
+/** One of them is gone over to its end. */
+export const markCleared = (tx: Database, hiddenId: string): Promise<unknown> =>
+  tx.execute(sql`
+    UPDATE hidden_conversations hc SET cleared_at = now()
+    WHERE hc.id = ${hiddenId}::uuid AND ${deletedBefore}`);
+
+const idsOf = (sessionIds: readonly string[]) =>
+  sql`ANY(${`{${sessionIds.join(",")}}`}::uuid[])`;
+
+// The sessions `which` picks of those whose deletion is booked for being
+// unused, `c`, and that no person hid: each has a row of its own alone.
+const bookUnused = (tx: Database, which: SQL) =>
+  tx.execute(sql`
+    INSERT INTO hidden_conversations (id, workspace_id, only_session_id, state,
+      reason, hider_saw, hidden_at, deletion_hid)
+    SELECT gen_random_uuid(), s.workspace_id, s.id, 'delete_scheduled',
+      'other', false, c.deleted_at, true
+    FROM session_cleanups c JOIN sessions s ON s.id = c.session_id
+    WHERE c.state = 'deleted' AND s.workspace_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM hidden_sessions h
+        WHERE h.session_id = c.session_id) AND ${which}
+    ON CONFLICT DO NOTHING`);
+
+export const insertUnusedDeletion = (
+  tx: Database,
+  sessionId: string,
+): Promise<unknown> => bookUnused(tx, sql`c.session_id = ${sessionId}::uuid`);
+
+/**
+ * The sessions are in use again, or hidden by a person from here on; one whose
+ * days are over is booked still, and keeps its row.
+ */
+export async function dropUnusedDeletions(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  if (sessionIds.length === 0) return;
+  await tx.execute(sql`
+    DELETE FROM hidden_conversations
+    WHERE only_session_id = ${idsOf(sessionIds)}
+      AND state = 'delete_scheduled'
+      AND NOT EXISTS (SELECT 1 FROM session_cleanups c
+        WHERE c.session_id = only_session_id AND c.state = 'deleted')`);
+}
+
+/** Moves the deletion of a session alone on, as its purge goes. */
+export const advanceUnusedDeletion = (
+  tx: Database,
+  sessionId: string,
+  state: "deleting" | "deleted",
+): Promise<unknown> =>
+  tx.execute(
+    state === "deleting"
+      ? sql`UPDATE hidden_conversations SET state = 'deleting'
+          WHERE only_session_id = ${sessionId}::uuid
+            AND state = 'delete_scheduled'`
+      : sql`UPDATE hidden_conversations
+          SET state = 'deleted', deleted_at = now(), cleared_at = now()
+          WHERE only_session_id = ${sessionId}::uuid AND state = 'deleting'`,
+  );
+
+/**
+ * Makes the rows of sessions alone say what their cleanup says, where a release
+ * before this one has run since and moved that alone: booked ones have theirs,
+ * ones brought back none, and purged ones are deleted.
+ */
+export async function matchUnusedDeletions(tx: Database): Promise<void> {
+  await bookUnused(tx, sql`true`);
+  await tx.execute(sql`
+    DELETE FROM hidden_conversations hc
+    WHERE hc.only_session_id IS NOT NULL AND hc.state = 'delete_scheduled'
+      AND NOT EXISTS (SELECT 1 FROM session_cleanups c
+        WHERE c.session_id = hc.only_session_id
+          AND c.state IN ('deleted', 'purging', 'purged'))`);
+  await tx.execute(sql`
+    UPDATE hidden_conversations hc
+    SET state = 'deleted', deleted_at = c.purged_at
+    FROM session_cleanups c
+    WHERE c.session_id = hc.only_session_id AND c.state = 'purged'
+      AND hc.state IN ('delete_scheduled', 'deleting')`);
 }

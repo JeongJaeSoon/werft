@@ -198,14 +198,14 @@ export const settingRowsKo = {
   "setting.audit_export_enabled.detail":
     "저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
   "setting.audit_export_enabled.refused": "감사 기록의 사본을 만들지 않습니다.",
-  "setting.session_cleanup_after_days.name": "미사용 세션 삭제",
+  "setting.session_cleanup_after_days.name": "안 쓰는 세션 삭제",
   "setting.session_cleanup_after_days.hint":
-    "7일 전에 알린 뒤 숨기고, 숨긴 뒤 7일 동안 다시 보이게 하지 않으면 삭제합니다.",
+    "이 기간 동안 쓰지 않은 세션을 삭제합니다. 7일 안에 취소할 수 있습니다.",
   "setting.session_cleanup_after_days.detail":
-    "이 기간 동안 쓰지 않은 세션을 숨깁니다. 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다. 숨긴 세션은 7일 동안 워크스페이스 오너가 다시 보이게 할 수 있고, 그 뒤 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다. 감사 기록은 남습니다. 비용 기록과 PR 목록은 남습니다. 저장하면 다음 정리부터 적용됩니다.",
+    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다.",
   "setting.session_cleanup_after_days.zero": "삭제하지 않음",
   "setting.session_cleanup_after_days.refused":
-    "정리가 아무 세션도 알리거나 숨기지 않습니다.",
+    "안 쓰는 세션을 삭제하지 않습니다.",
   "setting.slack_close_links.name": "종료된 세션의 Slack 연결 해제",
   "setting.slack_close_links.hint":
     "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
@@ -453,12 +453,11 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_export_enabled.refused": "no copy of the audit log is made.",
   "setting.session_cleanup_after_days.name": "Delete unused sessions",
   "setting.session_cleanup_after_days.hint":
-    "Announced 7 days before it is hidden, and deleted unless shown again within 7 days.",
+    "Deletes sessions unused for this long. That can be cancelled within 7 days.",
   "setting.session_cleanup_after_days.detail":
-    "Sessions unused for this long are hidden. The Slack thread and the list of hidden conversations say so 7 days before. A workspace owner can show a hidden session again for 7 days; after that its conversation, saved copies and workspace files are deleted for good. Audit records stay. Cost records and the pull request list stay. A save applies from the next cleanup.",
+    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day.",
   "setting.session_cleanup_after_days.zero": "Not deleted",
-  "setting.session_cleanup_after_days.refused":
-    "the cleanup neither announces nor hides any session.",
+  "setting.session_cleanup_after_days.refused": "no unused session is deleted.",
   "setting.slack_close_links.name": "Unlink ended sessions from Slack",
   "setting.slack_close_links.hint":
     "Calling again in the thread starts a new session.",
@@ -705,14 +704,14 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_export_enabled.detail":
     "保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
   "setting.audit_export_enabled.refused": "監査記録のコピーを作りません。",
-  "setting.session_cleanup_after_days.name": "未使用セッションの削除",
+  "setting.session_cleanup_after_days.name": "使っていないセッションの削除",
   "setting.session_cleanup_after_days.hint":
-    "7日前に知らせてから非表示にし、7日以内に再表示しなければ削除します。",
+    "この期間使われていないセッションを削除します。7日以内なら取り消せます。",
   "setting.session_cleanup_after_days.detail":
-    "この期間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。非表示のセッションは7日間ワークスペースオーナーが再表示でき、その後は会話の記録、保存データ、作業スペースのファイルを完全に削除します。監査記録は残ります。コストの記録と PR の一覧は残ります。保存すると次の整理から適用されます。",
+    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。",
   "setting.session_cleanup_after_days.zero": "削除しない",
   "setting.session_cleanup_after_days.refused":
-    "整理はどのセッションもお知らせせず、非表示にもしません。",
+    "使っていないセッションを削除しません。",
   "setting.slack_close_links.name": "終了したセッションの Slack 連携を解除",
   "setting.slack_close_links.hint":
     "そのスレッドで再び呼ぶと新しいセッションになります。",

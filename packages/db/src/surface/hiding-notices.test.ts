@@ -5,6 +5,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -41,7 +42,7 @@ import {
   shareWith,
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
-import { releaseBookedDeletions } from "./booked-deletions.ts";
+import { restartBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
 import { createPostgresMemberNoticeStore } from "./member-notices.ts";
 import {
@@ -600,14 +601,30 @@ test("a closed team's talk is named as one on the web, and its people are told i
   ]);
 });
 
-test("the primary owner alone is told once of the booked deletions let go", async () => {
+test("the primary owner alone is told once of the booked deletions counted anew", async () => {
   await db.execute(sql`DELETE FROM hidden_conversations`);
   for (let one = 0; one < 2; one += 1) {
     await book((await hidingThread(db, world, ts())).sessionId);
   }
   await db.execute(sql`DELETE FROM slack_member_notices`);
-  expect(await releaseBookedDeletions(db, [])).toBe(2);
-  expect(await releaseBookedDeletions(db, [])).toBe(0);
+  await db.execute(sql`
+    UPDATE hidden_conversations SET delete_after = now() + interval '2 days'`);
+  expect(await restartBookedDeletions(db, [])).toBe(2);
+  // What the console lists of each says the day it is carried out now.
+  const days = rowsOf<{ kind: string; right: boolean }>(
+    await db.execute(sql`
+      SELECT n.kind, bool_and((n.facts ->> 'at')::timestamptz = h.delete_after
+        AND h.delete_after > now() + interval '6 days') AS right
+      FROM system_notices n JOIN hidden_conversations h
+        ON h.id::text = split_part(n.source_key, ':', 2)
+      GROUP BY n.kind ORDER BY n.kind`),
+  );
+  expect(days).toEqual([
+    { kind: "conversation_deletion", right: true },
+    { kind: "your_conversation_deletion", right: true },
+  ]);
+  await markDeletionsReplayed(db, await servedBy(db));
+  expect(await restartBookedDeletions(db, [])).toBe(0);
   expect(await told()).toEqual({
     Owner: [["conversation_deletions_released", { count: 2 }]],
   });

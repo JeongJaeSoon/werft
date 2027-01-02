@@ -5,7 +5,7 @@ import type { DeliveredInput } from "./ports/worker-unit-of-work.ts";
 
 type TurnTold = Pick<
   NonNullable<NextInputResponse["input"]>,
-  "files" | "clock_note" | "memory_access" | "memory_folder"
+  "files" | "erased_files" | "clock_note" | "memory_access" | "memory_folder"
 >;
 
 /** What is settled before a turn is handed out: a failure leaves it in line. */
@@ -32,13 +32,15 @@ export async function turnTold(
   sessionId: string,
   input: DeliveredInput,
 ): Promise<TurnTold> {
-  const [files, clock] = await Promise.all([
+  const [files, erased, clock] = await Promise.all([
     deps.sessionFiles?.upToTurn(sessionId as SessionId, Number(input.turnId)),
+    deps.sessionFiles?.erased(sessionId as SessionId),
     deps.clockNote?.(sessionId, input.turnId),
   ]);
   return {
     ...memoryOnWire(input),
     ...(files?.length ? { files } : {}),
+    ...(erased?.length ? { erased_files: erased } : {}),
     ...(clock === undefined ? {} : { clock_note: clock }),
   };
 }

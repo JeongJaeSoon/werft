@@ -64,8 +64,7 @@ export const workspaces = pgTable("workspaces", {
   // The one owner who may read others' conversations for audit. Constraint
   // triggers hold them a live owner of this workspace.
   primaryOwnerUserId: uuid("primary_owner_user_id").references(() => users.id),
-  // The booked deletions Werft itself last let go (releaseBookedDeletions).
-  // What is shown again leaves no row that says so.
+  // No longer written or read; kept for a release before this one.
   deletionsReleased: integer("deletions_released"),
   deletionsReleasedAt: timestamp("deletions_released_at", {
     withTimezone: true,

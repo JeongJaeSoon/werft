@@ -500,47 +500,40 @@ describe("cleanupNoticeSaid", () => {
   const deleteAfter = new Date("2026-12-20T09:30:41.500Z");
   const date =
     "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
-  const WORK_FILES = {
-    ko: "작업 공간의 파일",
-    ja: "作業スペースのファイル",
-    en: "the files in its workspace",
-  } as const;
 
   for (const locale of USER_LOCALE_VALUES) {
     const m = SLACK_NOTICE_MESSAGES[locale];
 
-    test(`${locale}: a task and any other session are told their unused days and the earliest deletion as a Slack date`, () => {
-      const task = cleanupNoticeText(locale, {
-        task: true,
-        idleDays: 23,
-        deleteAfter,
-      });
-      const other = cleanupNoticeText(locale, {
-        task: false,
-        idleDays: 3643,
-        deleteAfter,
-      });
-      expect(task).toBe(
-        m.cleanupNoticeTask.replace("{days}", "23").replace("{time}", date),
-      );
-      expect(other).toBe(
-        m.cleanupNoticeSession
-          .replace("{days}", "3643")
-          .replace("{time}", date),
-      );
-      expect(task).not.toBe(
-        cleanupNoticeText(locale, { task: false, idleDays: 23, deleteAfter }),
-      );
-      for (const said of [task, other]) {
-        expect(said.replace(date, "")).not.toMatch(/\{(days|time)\}|<!date/);
+    test(`${locale}: the thread is told the unused days and the last moment to call it off, and who can keep it for good`, () => {
+      const said = (own: boolean, idleDays: number) =>
+        cleanupNoticeText(locale, { own, idleDays, deleteAfter });
+      const filled = (text: string, days: string) =>
+        text.replace("{days}", days).replace("{time}", date);
+      expect(said(true, 60)).toBe(filled(m.cleanupNoticeOwn, "60"));
+      expect(said(false, 3650)).toBe(filled(m.cleanupNoticeSession, "3650"));
+      expect(said(true, 60)).not.toBe(said(false, 60));
+      for (const text of [said(true, 60), said(false, 60)]) {
+        expect(text.replace(date, "")).not.toMatch(/\{(days|time)\}|<!date/);
       }
     });
-
-    test(`${locale}: the line says the work area's files go too`, () => {
-      expect(m.cleanupNoticeTask).toContain(WORK_FILES[locale]);
-      expect(m.cleanupNoticeSession).toContain(WORK_FILES[locale]);
-    });
   }
+
+  test("the words of the two kinds", () => {
+    const own = (locale: "ko" | "en" | "ja") =>
+      SLACK_NOTICE_MESSAGES[locale].cleanupNoticeOwn;
+    const team = (locale: "ko" | "en" | "ja") =>
+      SLACK_NOTICE_MESSAGES[locale].cleanupNoticeSession;
+    expect(own("ko")).toBe(
+      "{days}일 동안 쓰지 않아 이 세션의 기록과 파일이 지워질 예정입니다. {time} 전에 이 스레드에 글을 쓰면 취소됩니다. 계속 남겨 두려면 콘솔에서 이 대화를 숨기세요. 지금까지 나눈 글은 그대로 남습니다.",
+    );
+    expect(team("ko")).toContain(
+      "계속 남겨 두려면 오너가 콘솔에서 이 대화를 숨기면 됩니다.",
+    );
+    expect(own("en")).toContain("hide this conversation in the console");
+    expect(team("en")).toContain("an owner can hide this conversation");
+    expect(own("ja")).toContain("コンソールでこの会話を非表示にしてください");
+    expect(team("ja")).toContain("オーナーがコンソールで");
+  });
 
   test("a day count that is not a whole number of days, or a date that is not one, is refused", () => {
     for (const idleDays of [
@@ -551,67 +544,16 @@ describe("cleanupNoticeSaid", () => {
       Number.POSITIVE_INFINITY,
     ]) {
       expect(() =>
-        cleanupNoticeText("ko", { task: true, idleDays, deleteAfter }),
+        cleanupNoticeText("ko", { own: true, idleDays, deleteAfter }),
       ).toThrow(RangeError);
     }
     expect(() =>
       cleanupNoticeText("ko", {
-        task: true,
+        own: true,
         idleDays: 23,
         deleteAfter: new Date(Number.NaN),
       }),
     ).toThrow(RangeError);
-  });
-});
-
-describe("the line in a hidden session's thread", () => {
-  const purgeAfter = new Date("2026-12-20T09:30:41.500Z");
-  const date =
-    "<!date^1797759041^{date_short_pretty} {time}|2026-12-20 09:30 UTC>";
-
-  // Anyone's post in the thread may bring it, so it says only that the
-  // session was hidden and until when it may be shown again.
-  test("says the session was hidden and the last moment it may be shown again, and nothing of the session", () => {
-    const said = (message: "cleanupHiddenTask" | "cleanupHiddenSession") =>
-      USER_LOCALE_VALUES.map((locale) =>
-        slackNoticeText(locale, { message, time: purgeAfter }),
-      );
-    expect(said("cleanupHiddenTask")).toEqual([
-      `이 작업 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 다시 보이게 할 수 있어요.`,
-      `この作業セッションは長く使われなかったため非表示になりました。${date}までオーナーが再表示できます。`,
-      `This task session was hidden after going unused. An owner can show it again until ${date}.`,
-    ]);
-    expect(said("cleanupHiddenSession")).toEqual([
-      `이 세션은 오래 쓰지 않아 숨겼어요. ${date}까지는 오너가 다시 보이게 할 수 있어요.`,
-      `このセッションは長く使われなかったため非表示になりました。${date}までオーナーが再表示できます。`,
-      `This session was hidden after going unused. An owner can show it again until ${date}.`,
-    ]);
-  });
-
-  test("a time that is no date is refused", () => {
-    expect(() =>
-      slackNoticeText("ko", {
-        message: "cleanupHiddenTask",
-        time: new Date(Number.NaN),
-      }),
-    ).toThrow(RangeError);
-  });
-});
-
-describe("the line of a session whose cleanup was put off", () => {
-  test("says a decision is still open and the cleanup was put off, in every locale, and nothing of the decision", () => {
-    const said = (key: "cleanupDeferredTask" | "cleanupDeferredSession") =>
-      USER_LOCALE_VALUES.map((locale) => SLACK_NOTICE_MESSAGES[locale][key]);
-    expect(said("cleanupDeferredTask")).toEqual([
-      "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
-      "この作業セッションには決めることが残っているため、整理を延期しました。",
-      "This task session still has something to decide, so its cleanup was put off.",
-    ]);
-    expect(said("cleanupDeferredSession")).toEqual([
-      "이 세션은 정할 일이 남아 정리를 미뤘어요.",
-      "このセッションには決めることが残っているため、整理を延期しました。",
-      "This session still has something to decide, so its cleanup was put off.",
-    ]);
   });
 });
 

@@ -442,28 +442,28 @@ export const CONVERSATION_NOTICES = {
     app: "werft",
     old: ["conversation_deletions_released"],
     about: say(
-      "대화 삭제 예약이 자동으로 취소됨",
-      "Scheduled deletions are cancelled automatically",
-      "会話の削除予約が自動的に取り消された",
+      "백업에서 복원해 대화 삭제까지 7일을 다시 셈",
+      "The 7 days before a deletion start over after a restore from a backup",
+      "バックアップからの復元で、会話の削除までの 7 日を数え直した",
     ),
     web: "tab",
     band: true,
     view: ({ count }) => ({
-      icon: "undo-2",
+      icon: "clock",
       title: say(
-        `대화 ${count}개의 삭제 예약이 자동으로 취소되었습니다`,
+        `삭제 예정인 대화 ${count}개의 7일을 처음부터 다시 셉니다`,
         count === 1
-          ? "1 scheduled deletion was cancelled automatically"
-          : `${count} scheduled deletions were cancelled automatically`,
-        `会話 ${count} 件の削除予約が自動的に取り消されました`,
+          ? "The 7 days before 1 scheduled deletion started over"
+          : `The 7 days before ${count} scheduled deletions started over`,
+        `削除予定の会話 ${count} 件の 7 日を最初から数え直します`,
       ),
       lines: [],
       note: say(
-        "대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다. 삭제가 필요하면 다시 예약하세요.",
+        "데이터베이스가 백업에서 복원된 것 같습니다. 전에 취소한 삭제가 있으면 숨긴 대화에서 다시 취소하세요.",
         count === 1
-          ? "The conversation was not deleted and is back to how it was before. Schedule it again if you still want it deleted."
-          : "The conversations were not deleted and are back to how they were before. Schedule them again if you still want them deleted.",
-        "会話は削除されず、予約する前の状態に戻りました。削除が必要なら、もう一度予約してください。",
+          ? "The database seems to have been restored from a backup. If you had cancelled this deletion, cancel it again under Hidden conversations."
+          : "The database seems to have been restored from a backup. If you had cancelled any of these deletions, cancel them again under Hidden conversations.",
+        "データベースがバックアップから復元されたようです。以前に取り消した削除があれば、「非表示の会話」でもう一度取り消してください。",
       ),
       open: {
         label: say(
@@ -475,17 +475,17 @@ export const CONVERSATION_NOTICES = {
       },
       row: {
         short: say(
-          "삭제 예약 자동 취소",
-          "Deletions cancelled",
-          "削除予約の自動取り消し",
+          "삭제까지 7일 다시 셈",
+          "7 days started over",
+          "削除までの 7 日の数え直し",
         ),
         who: null,
         fact: say(
-          `대화 ${count}개, 예약하기 전으로 돌아감`,
+          `대화 ${count}개, 백업에서 복원한 뒤`,
           count === 1
-            ? "1 conversation, back to how it was before"
-            : `${count} conversations, back to how they were before`,
-          `会話 ${count} 件、予約前の状態に戻った`,
+            ? "1 conversation, after a restore from a backup"
+            : `${count} conversations, after a restore from a backup`,
+          `会話 ${count} 件、バックアップからの復元後`,
         ),
       },
     }),

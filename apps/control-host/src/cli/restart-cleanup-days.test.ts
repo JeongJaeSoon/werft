@@ -29,8 +29,7 @@ describe("restart-cleanup-days", () => {
     try {
       const db = drizzle(client);
       const none = {
-        sessions_told: 0,
-        sessions_hidden: 0,
+        unused_sessions: 0,
         booked_deletions: 0,
       };
       const line = async (argv: string[]) => {

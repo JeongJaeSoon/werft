@@ -2,7 +2,6 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentIdSchema,
-  agentReleaseIdSchema,
   agentReleaseSchema,
   type ListAgentVersionsResponse,
   PAGE_LIMIT_DEFAULT,
@@ -28,6 +27,7 @@ import {
   decodeEventCursor,
   encodeCreatedAtCursor,
   encodeEventCursor,
+  isStoredText,
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -175,8 +175,7 @@ function releaseOf(
   if (read.success) return read.data;
   return {
     unreadable: {
-      // The primary key every build writes; one that fails is not a row to name.
-      id: agentReleaseIdSchema.parse(row.id),
+      id: row.id,
       reason_code: read.error.issues.every(
         (issue) => issue.path[0] === "policy_pins",
       )
@@ -225,9 +224,7 @@ async function releasePage(
   { cursor, limit }: PaginationQuery,
 ): Promise<{ read: ReadRelease[]; next_cursor: string | null }> {
   const before =
-    cursor === undefined
-      ? null
-      : decodeCreatedAtCursor(cursor, agentReleaseIdSchema);
+    cursor === undefined ? null : decodeCreatedAtCursor(cursor, isStoredText);
   const rows = await readReleases(
     db,
     and(

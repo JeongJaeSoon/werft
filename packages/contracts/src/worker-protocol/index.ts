@@ -98,6 +98,7 @@ import {
   sessionFileAnswerSchema,
   sessionFileRequestSchema,
   turnFileSchema,
+  turnInputFilesFields,
 } from "./turn-files.ts";
 import {
   TURN_BUDGET_EXCEEDED_REASON,
@@ -694,10 +695,7 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
-      // The files attached to the session's messages so far, this turn's
-      // marked. A worker older than the field drops it, and the turn runs
-      // with the names its message says alone.
-      files: z.array(turnFileSchema).min(1).optional(),
+      ...turnInputFilesFields,
     })
     .nullable(),
   lease_expires_at: timestampSchema,
