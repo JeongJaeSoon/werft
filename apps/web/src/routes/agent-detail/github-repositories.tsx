@@ -368,7 +368,9 @@ export function RepositoryList({
                     key={row.anchor}
                   >
                     <TableCell className="whitespace-normal py-2">
-                      <div className="flex min-w-0 flex-col gap-1">
+                      {/* 12px or more over the name, for its 44px under a finger: with the
+                          row's 8px on a phone, the cell's 7.5px on a tablet. */}
+                      <div className="flex min-w-0 flex-col gap-1 max-md:py-1 md:max-lg:py-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           {environment ? (
                             <Link
