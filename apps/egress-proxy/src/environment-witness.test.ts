@@ -122,8 +122,14 @@ test("the forward port notes an address off the lists, with or without a trace i
     proxy: `http://127.0.0.1:${proxy.port}`,
   });
   expect(answer.status).toBe(403);
+  // Where Go's files are is open to the packages route's redirect alone.
+  const go = await fetch(
+    "http://storage.googleapis.com/proxy-golang-org-prod/a1-x.zip",
+    { proxy: `http://127.0.0.1:${proxy.port}` },
+  );
+  expect(go.status).toBe(403);
   expect(refusals.of("127.0.0.1", 10, 0)).toMatchObject({
-    hosts: ["files.example"],
+    hosts: ["files.example", "storage.googleapis.com"],
   });
 });
 

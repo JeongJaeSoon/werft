@@ -129,7 +129,7 @@ API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` �
 | したいこと | 設定 |
 | --- | --- |
 | IRSA のような AWS の既定の資格情報を使う | `AWS_ACCESS_KEY_ID` と `AWS_SECRET_ACCESS_KEY` を両方外します。chart は `secrets.objectStoreKeys: false` |
-| versioning のない bucket を使う | `CHECKPOINT_OBJECT_PROTECTION=unversioned`（既定は `locked`）。legal hold、checkpoint の整理、セッションイベントの保管が動かず、破損は復元のときに初めて分かります |
+| versioning のない bucket を使う | `CHECKPOINT_OBJECT_PROTECTION=unversioned`（既定は `locked`）。legal hold、checkpoint の整理、セッションイベントの保管が動かず、破損は復元のときに初めて分かります。[前もって準備した環境](/sessions/repository-config#prepared)を削除できるように、`environments/` にだけ `s3:DeleteObject` を与えます |
 | 暗号化が `AES256` でなくても起動する | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | object store を使わない | `CHECKPOINT_OBJECT_STORE=disabled`。checkpoint を保存できません |
 
