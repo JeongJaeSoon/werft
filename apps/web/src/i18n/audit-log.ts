@@ -44,6 +44,7 @@ export const auditLogKo = {
   "auditLog.column.outcome": "결과",
   "auditLog.detail": "기록 상세",
   "auditLog.why": "거절한 까닭",
+  "auditLog.errorCode": "오류 코드",
   "auditLog.package": "패키지",
   "auditLog.packageRefusal.known_malware": "악성으로 알려진 패키지",
   "auditLog.packageRefusal.release_too_new": "출시 7일 미만",
@@ -131,6 +132,8 @@ export const auditLogKo = {
   "auditLog.refusal.emergency_login": "비상 로그인",
   "auditLog.refusal.primary_owner": "프라이머리 오너",
   "auditLog.refusal.scope_not_grantable": "자기에게 없는 권한을 키에 주려 함",
+  "auditLog.refusal.self_review":
+    "자기가 등록한 스킬을 스스로 검토하거나 사용 종료하려 함",
   "auditLog.refusal.access_policy_denied": "접근 규칙이 막음",
   "auditLog.refusal.access_policy_unavailable": "접근 규칙을 읽지 못함",
   "auditLog.refusal.requester_unresolved": "요청한 사람을 확인하지 못함",
@@ -227,6 +230,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.column.outcome": "Result",
   "auditLog.detail": "Record details",
   "auditLog.why": "Why it was refused",
+  "auditLog.errorCode": "Error code",
   "auditLog.package": "Package",
   "auditLog.packageRefusal.known_malware": "Known malware",
   "auditLog.packageRefusal.release_too_new": "Released less than 7 days ago",
@@ -322,6 +326,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.primary_owner": "The primary owner",
   "auditLog.refusal.scope_not_grantable":
     "The key would get a permission its maker lacks",
+  "auditLog.refusal.self_review":
+    "Tried to review or retire a skill they registered",
   "auditLog.refusal.access_policy_denied": "Denied by an access rule",
   "auditLog.refusal.access_policy_unavailable":
     "The access rules could not be read",
@@ -422,6 +428,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.column.outcome": "結果",
   "auditLog.detail": "記録の詳細",
   "auditLog.why": "拒否の理由",
+  "auditLog.errorCode": "エラーコード",
   "auditLog.package": "パッケージ",
   "auditLog.packageRefusal.known_malware": "既知の悪性パッケージ",
   "auditLog.packageRefusal.release_too_new": "公開から7日未満",
@@ -513,6 +520,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.primary_owner": "プライマリーオーナー",
   "auditLog.refusal.scope_not_grantable":
     "自分にない権限をキーに付与しようとした",
+  "auditLog.refusal.self_review":
+    "自分が登録したスキルを自分でレビューまたは利用終了しようとした",
   "auditLog.refusal.access_policy_denied": "アクセスルールによる拒否",
   "auditLog.refusal.access_policy_unavailable": "アクセスルールを読み取れない",
   "auditLog.refusal.requester_unresolved": "依頼者を確認できない",

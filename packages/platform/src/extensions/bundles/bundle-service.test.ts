@@ -55,6 +55,7 @@ function fakeStore() {
       return principal.ownerId === DENIED ? "outranked" : "ok";
     },
     async recordRefusal() {},
+    async keepDecision() {},
     async register(input): Promise<RegisterExtensionBundleResult> {
       const existing = rows.find(
         (r) => r.workspaceId === input.workspaceId && r.digest === input.digest,
@@ -143,7 +144,20 @@ describe("register", () => {
     expect(key).toBe(`workspaces/${WS_A}/bundles/${result.bundle.digest}.tar`);
     expect(objects.keys()).toEqual([key]);
     expect(rows).toHaveLength(1);
-    expect((await objects.get(key))?.byteLength).toBe(result.bundle.sizeBytes);
+  });
+
+  test("the version's size is its files' added up, not the archive's", async () => {
+    const { service, objects } = setup();
+    const result = await register(service, clean());
+    if (result.outcome !== "registered") throw new Error(result.outcome);
+    const { digest, sizeBytes } = result.bundle;
+    const files = (await service.read(WS_A, digest))?.files ?? [];
+    expect(files.length).toBeGreaterThan(1);
+    expect(sizeBytes).toBe(
+      files.reduce((sum, { bytes }) => sum + bytes.byteLength, 0),
+    );
+    const tar = await objects.get(bundleObjectKey(WS_A, digest));
+    expect(tar?.byteLength).toBeGreaterThan(sizeBytes);
   });
 
   test.each([

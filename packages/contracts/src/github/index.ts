@@ -1,5 +1,4 @@
 export * from "./github-app.ts";
-export * from "./github-packages.ts";
 export * from "./github-repository.ts";
 // Only the names the root already held. The rest of github-rules.ts is read
 // by path: core re-exports it for the web console, agents.ts imports it.

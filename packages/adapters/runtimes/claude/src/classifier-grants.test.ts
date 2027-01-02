@@ -96,15 +96,26 @@ describe("an allow carried from a parked turn", () => {
     expect(grants.reserve(key, "toolu_3", HERE)).toBe(false);
   });
 
-  test("is not handed to a call with other arguments, another tool's, or a subagent's", () => {
+  test("is not handed to a call with other arguments or another tool's", () => {
     const { grants } = carried();
     for (const other of [
       grants.keyOf("Bash", { command: "ls -a" }, undefined),
       grants.keyOf("Read", INPUT, undefined),
-      grants.keyOf("Bash", INPUT, "agent-1"),
+      grants.keyOf("Read", INPUT, "agent-1"),
     ]) {
       if (other === null) throw new Error("no key");
       expect(grants.reserve(other, "toolu_1", HERE)).toBe(false);
+    }
+  });
+
+  test("is handed once to the same call of whichever agent makes it first: the turn a subagent asked in is over", () => {
+    const { grants, key } = carried();
+    const woken = grants.keyOf("Bash", INPUT, "agent-1");
+    if (woken === null) throw new Error("no key");
+    expect(grants.reserve(woken, "toolu_1", HERE)).toBe(true);
+    expect(grants.take("toolu_1", woken)).toBe(CARRIED);
+    for (const next of [woken, key]) {
+      expect(grants.reserve(next, "toolu_2", HERE)).toBe(false);
     }
   });
 

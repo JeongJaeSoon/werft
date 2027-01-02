@@ -278,6 +278,16 @@ export const agentInstalledGitHubRepositorySchema = z.object({
   repository: z.string().min(1).optional(),
   /** Hand it back to keep a catalog repository; null until a pick makes one. */
   ref: repositoryRefSchema.nullable().optional(),
+  /**
+   * The catalog repository that has this name and is another one on GitHub:
+   * deleted and made again, or renamed since. A pick names it in `replaces`.
+   */
+  name_held_by: repositoryRefSchema.nullable().optional(),
+  /**
+   * GitHub's number of that one is not known: a pick in its place takes it out
+   * of every agent, whatever the installation sees.
+   */
+  name_holder_unnumbered: z.boolean().optional(),
 });
 
 /** One repository of the merged list: the catalog's and the page's. */
@@ -311,6 +321,11 @@ export const pickAgentGitHubRepositoryRequestSchema = z
   .object({
     installation_id: z.number().int().positive(),
     github_repository_id: z.number().int().positive(),
+    /**
+     * The page's `name_held_by`, once a person chose this repository in the
+     * place of the one that had its name.
+     */
+    replaces: repositoryRefSchema.optional(),
   })
   .strict();
 

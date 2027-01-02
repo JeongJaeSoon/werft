@@ -75,6 +75,7 @@
 | `github_setup_skipped` | 지금 상태 |  | `workspaces.settings` | `workspace.manage` | `now` | `set_github_setup_skipped` | × `state` |
 | `audit_retention_days` | 숫자 | 30 day ~ 3650 day | `workspaces.settings` | `audit_retention.manage` | `now` | `set_audit_retention` | ○ |
 | `audit_slack_text_hidden` | 켜고 끄기 |  | `workspaces.settings` | `audit_slack_text.manage` | `now` | `set_audit_slack_text` | ○ |
+| `output_retention_days` | 숫자 | 7 day, 30 day, 90 day, 비움 | `workspaces.settings` | `session_cleanup.manage` | `now` | `set_output_retention` | ○ |
 | `achievement_judge` | 묶음 | `connection_id`: 200자까지<br>`threshold`: 0 ratio ~ 1 ratio<br>`on_evidence`: 켜고 끄기<br>`every_n_turns`: 5 turn ~ 100 turn, 비움<br>`on_idle`: 켜고 끄기<br>`transcript`: `none`, `recent`<br>`daily_budget_usd`: 0 usd부터<br>`max_per_session`: 1 times부터 | `workspaces.settings` | `achievement_rule.manage` | `next_run` | `set_achievement_judge` | ○ |
 | `kill_switch` | 지금 상태 |  | `workspaces.settings` | `workspace.emergency_stop` | `now` | `emergency_stop_workspace` | × `state` |
 | `slack_guest_enabled` | 켜고 끄기 |  | `workspaces.settings` | `workspace.manage` | `now` | 없음 | × `retired` |
@@ -86,8 +87,6 @@
 | `memory_ceiling` | 하나 고르기 | `off`, `read_only`, `read_write` | `memory_workspace_settings` | `workspace.manage` | `next_turn` | `set_memory_ceiling` | ○ |
 | `github_ceiling` | 묶음 |  | `github_workspace_settings` | `workspace.manage` | `next_call` | `set_github_ceiling` | ○ |
 | `github_repository_ceiling` | 자기 화면 |  | `github_workspace_settings` | `workspace.manage` | `next_call` | `set_github_ceiling` | ○ |
-| `github_packages_allowlist` | 여러 줄 | 200줄까지 | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_allowlist` | ○ |
-| `github_packages_token` | 비밀 값 |  | `github_packages_settings` | `workspace.manage` | `next_call` | `set_github_packages_token` | × `secret` |
 | `github_oauth_client_secret` | 비밀 값 |  | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `secret` |
 | `github_user_link_app` | 자기 화면 |  | `github_workspace_settings` | `workspace.manage` | `now` | `set_github_app` | × `this_installation` |
 | `github_webhook_address` | 주소 |  | `github_webhook_settings` | `installation.settings.manage` | `now` | `update_github_webhook_settings` | × `this_installation` |
@@ -100,6 +99,7 @@
 | `storage_limit_bytes` | 숫자 | 1 byte ~ 한도 없음 | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_cost_limit_usd` | 숫자 | 0 usd 초과 ~ 1000000 usd | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `session_token_limit` | 숫자 | 1 token ~ 한도 없음, 0 | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
+| `session_title_by_model` | 켜고 끄기 |  | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `workspace_enforce` | 하나 고르기 | `warn`, `fail`, `off` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `provider_max_retries` | 숫자 | 0 times ~ 10 times | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `worker_idle_sec` | 숫자 | 1 min ~ 2 hour | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |

@@ -5,6 +5,7 @@ import { imageVersion, startProcess } from "@werft-ai/observability";
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
 import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
+import { podTokenAt } from "./launch-proof.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import { SecretScrubber, scrubbingLogger } from "./secret-scrubber.ts";
 import { createWorkerLogLines } from "./telemetry/log-lines.ts";
@@ -123,8 +124,12 @@ export function exitCodeFor(summary: WorkerRunSummary): number {
 export function uncaughtLog(
   environment: NodeJS.ProcessEnv,
   host: () => Pick<WorkerHost, "secrets"> | undefined,
+  podTokenPath?: string,
 ): NonNullable<Parameters<typeof startProcess>[1]> {
-  const nonce = new SecretScrubber([environment.WORKER_BOOTSTRAP_NONCE]);
+  const atStart = new SecretScrubber(
+    [environment.WORKER_BOOTSTRAP_NONCE],
+    podTokenAt(podTokenPath),
+  );
   const logger = scrubbingLogger(
     createConsoleLogger({
       level: environment.LOG_LEVEL,
@@ -132,7 +137,7 @@ export function uncaughtLog(
       version: imageVersion(environment),
       write: (line) => console.error(line),
     }),
-    () => host()?.secrets ?? nonce,
+    () => host()?.secrets ?? atStart,
   );
   return (message, { event, error }) => logger.error(event, { message, error });
 }

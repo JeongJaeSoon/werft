@@ -599,6 +599,8 @@ describe("the agent's repositories read as owner/repo", () => {
         private: true,
         catalog_id: "widget",
         ref: repositoryRefOf("widget"),
+        name_held_by: null,
+        name_holder_unnumbered: false,
       },
       {
         github_repository_id: 77,
@@ -608,6 +610,8 @@ describe("the agent's repositories read as owner/repo", () => {
         private: false,
         catalog_id: null,
         ref: null,
+        name_held_by: null,
+        name_holder_unnumbered: false,
       },
     ]);
     expect(
@@ -650,6 +654,12 @@ describe("the agent's repositories read as owner/repo", () => {
         ref: repositoryRefOf("old"),
       },
     ]);
+    // The page says which one has the name, and that its number is not known.
+    expect(page.repositories[0]).toMatchObject({
+      ref: repositoryRefOf("old"),
+      name_held_by: repositoryRefOf("widget"),
+      name_holder_unnumbered: true,
+    });
   });
 
   test("a row with an App of its own and the page's entry for the same GitHub id are one line", async () => {
@@ -713,6 +723,8 @@ describe("the agent's repositories read as owner/repo", () => {
     const page = await agentPage();
     // Row `widget` is GitHub repository 5; the page's `acme/widget` is 8.
     expect(page.repositories[0]?.ref).toBeNull();
+    expect(page.repositories[0]?.name_held_by).toBe(repositoryRefOf("widget"));
+    expect(page.repositories[0]?.name_holder_unnumbered).toBe(false);
     expect(
       (page.all_repositories ?? []).map((entry) => entry.github_repository_id),
     ).toEqual([8, 5]);
@@ -728,6 +740,166 @@ const reasonOf = async (promise: Promise<unknown>) => {
     return (error.details as { reason_code?: string } | undefined)?.reason_code;
   }
 };
+
+describe("picking a repository in the place of the one that had its name", () => {
+  const replacing = (
+    /** What GitHub answers for the one before, number 5. */
+    before: () => GitHubInstallationRepository | null,
+    replaces = repositoryRefOf("widget"),
+    row: CatalogRepositoryRow = ROW,
+  ) => {
+    const made = serviceWith(
+      {
+        async repositoryById(_app, _installation, id) {
+          return id === 5 ? before() : repository(8, "widget");
+        },
+        async installationFor() {
+          return { id: INSTALLATION, permissions: {} };
+        },
+      },
+      apps,
+      null,
+      [row],
+    );
+    const body = {
+      installation_id: INSTALLATION,
+      github_repository_id: 8,
+      replaces,
+    };
+    return {
+      ...made,
+      replacesOf: async () =>
+        (await made.service.selection(caller, AGENT, body)).replaces,
+      pickIt: () => made.service.pick(caller, AGENT, async () => body),
+    };
+  };
+
+  test("the one before keeps the name GitHub has for it now, or none when it is gone", async () => {
+    expect(await replacing(() => null).replacesOf()).toEqual({
+      id: "widget",
+      now: null,
+    });
+    expect(
+      await replacing(() => repository(5, "widget-v1")).replacesOf(),
+    ).toEqual({
+      id: "widget",
+      now: {
+        owner: "acme",
+        name: "widget-v1",
+        url: "https://github.com/acme/widget-v1.git",
+      },
+    });
+    // A row never tied to a number has nothing to be looked up by.
+    const untied = { ...ROW, github_repository_id: null };
+    expect(
+      await replacing(
+        () => repository(5, "widget-v1"),
+        undefined,
+        untied,
+      ).replacesOf(),
+    ).toEqual({ id: "widget", now: null });
+    // GitHub names both alike: nothing says which one has the name.
+    expect(
+      await replacing(() => repository(5, "Widget")).replacesOf(),
+    ).toBeUndefined();
+  });
+
+  test("a third repository whose name that one has now is followed by what GitHub calls it, unless it is gone or has it still", async () => {
+    const row = (id: string, github_repository_id: number | null) => ({
+      ...ROW,
+      id,
+      name: id,
+      github_repository_id,
+    });
+    const rows = [
+      row("old-name", 8),
+      ROW,
+      row("third", 6),
+      row("fourth", 7),
+      row("unnumbered", null),
+    ];
+    const next = async (names: Record<number, string>) => {
+      const asked: number[] = [];
+      const { service } = serviceWith(
+        {
+          async repositoryById(_app, _installation, id) {
+            asked.push(id);
+            const name = { 8: "widget", ...names }[id];
+            return name === undefined ? null : repository(id, name);
+          },
+          async installationFor() {
+            return { id: INSTALLATION, permissions: {} };
+          },
+        },
+        apps,
+        null,
+        rows,
+      );
+      const { replaces } = await service.selection(caller, AGENT, {
+        installation_id: INSTALLATION,
+        github_repository_id: 8,
+        replaces: repositoryRefOf("widget"),
+      });
+      return {
+        asked: asked.slice(1),
+        names: [
+          replaces?.now,
+          ...(replaces?.next ?? []).map(({ now }) => now),
+        ].map((now) => now?.name),
+      };
+    };
+    // Two that swapped names ask of no third.
+    expect(await next({ 5: "old-name" })).toEqual({
+      asked: [5],
+      names: ["old-name"],
+    });
+    // Around all four.
+    expect(await next({ 5: "third", 6: "fourth", 7: "old-name" })).toEqual({
+      asked: [5, 6, 7],
+      names: ["third", "fourth", "old-name"],
+    });
+    expect(await next({ 5: "third" })).toEqual({
+      asked: [5, 6],
+      names: ["third"],
+    });
+    expect(await next({ 5: "unnumbered" })).toEqual({
+      asked: [5],
+      names: ["unnumbered"],
+    });
+    expect(await next({ 5: "third", 6: "third" })).toEqual({
+      asked: [5, 6],
+      names: ["third"],
+    });
+  });
+
+  test.each([
+    ["no answer", new GitHubAppCheckError("github_unreachable")],
+    ["a timeout", new DOMException("timed out", "TimeoutError")],
+    ["a rate limit", new GitHubAppCheckError("github_rejected", 429)],
+    ["a refusal", new GitHubAppCheckError("github_rejected", 403)],
+    ["an outage", new GitHubAppCheckError("github_unreachable", 502)],
+  ])(
+    "the one before is not taken out on %s, and the pick is asked for again",
+    async (_, thrown) => {
+      const unknown = replacing(() => {
+        throw thrown;
+      });
+      expect((await failed(unknown.pickIt())).code).toBe("GITHUB_UNAVAILABLE");
+      expect(unknown.resolved).toEqual([]);
+    },
+  );
+
+  test("the answer names no agent, nor how many are left without it", async () => {
+    const answer = await replacing(() => null).pickIt();
+    expect(Object.keys(answer).sort()).toEqual(["catalog_id", "receipt_id"]);
+  });
+
+  test("nothing is changed for a ref that names nothing", async () => {
+    const unnamed = replacing(() => null, "r1.");
+    expect(await reasonOf(unnamed.pickIt())).toBe("invalid_ref");
+    expect(unnamed.resolved).toEqual([]);
+  });
+});
 
 describe("picking a GitHub App repository for an agent", () => {
   test("a public repository the installation does not cover reads by id but is refused", async () => {
@@ -862,6 +1034,9 @@ const byApp = {
   },
   async installationFor(app: { id: string }) {
     return app.id === "author-b" ? { id: INSTALLATION, permissions: {} } : null;
+  },
+  async branchExists(app: { id: string }) {
+    return app.id === "author-b" ? true : null;
   },
 } as unknown as Partial<GitHubAppDirectory>;
 

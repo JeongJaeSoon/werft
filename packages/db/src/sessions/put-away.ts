@@ -269,7 +269,8 @@ type BackRow = {
  * row, null when it is no longer to be brought back: while its days are not
  * over by `userId`, null for one Werft does not know or for itself, or once
  * they are by the cleanup, for the decision `deferred` names, as SQL over the
- * session `s`. One `unheard` of is brought back at any time.
+ * session `s`. One `unheard` of, or `notDue` by the period now, is brought back
+ * at any time before its purge begins.
  */
 export function bringBack(tx: Database, act: BackFromPerson): Promise<null>;
 export function bringBack(
@@ -278,6 +279,7 @@ export function bringBack(
     | { userId: string | null }
     | { deferred: SQL }
     | { unheard: true }
+    | { notDue: true }
   ),
 ): Promise<BackRow | null>;
 export async function bringBack(
@@ -288,6 +290,7 @@ export async function bringBack(
         | { userId: string | null }
         | { deferred: SQL }
         | { unheard: true }
+        | { notDue: true }
       )),
 ): Promise<BackRow | null> {
   if (act.cause === "person_hid") {
@@ -304,17 +307,22 @@ export async function bringBack(
   const due =
     "userId" in act
       ? returnable
-      : "unheard" in act
-        ? sql`true`
-        : sql`c.purge_after <= now() AND d.reason IS NOT NULL`;
+      : "deferred" in act
+        ? sql`c.purge_after <= now() AND d.reason IS NOT NULL`
+        : sql`true`;
+  // One not due any more is let go of where a person hid it, and stays hidden.
+  const inSight =
+    "notDue" in act
+      ? sql`true`
+      : sql`NOT EXISTS (
+          SELECT 1 FROM hidden_sessions hs WHERE hs.session_id = s.id)`;
   const [row] = rowsOf<BackRow>(
     await tx.execute(sql`
       UPDATE session_cleanups c SET state = 'restored', restored_at = now(),
         restored_by_user_id = ${by.user}, deferred_reason = d.reason,
         deferred_at = CASE WHEN d.reason IS NOT NULL THEN now() END
       FROM (SELECT s.id, ${by.open} AS reason FROM sessions s
-        WHERE s.id = ${act.sessionId}::uuid AND NOT EXISTS (
-          SELECT 1 FROM hidden_sessions hs WHERE hs.session_id = s.id)) d
+        WHERE s.id = ${act.sessionId}::uuid AND ${inSight}) d
       WHERE c.session_id = d.id AND c.state = 'deleted' AND ${due}
       RETURNING c.restored_at, c.deleted_at, c.deferred_reason`),
   );

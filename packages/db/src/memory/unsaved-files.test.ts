@@ -388,12 +388,14 @@ test("the worker's next input has it ahead of the message, and a refusal starts 
   });
   expect(await waiting()).toBe(before);
   const second = (await gateway.nextInput(principal, scope)).input;
-  expect(second?.message).toStartWith(
+  expect(second?.memory_unsaved).toStartWith(
     "These memory files you wrote or changed in an earlier turn were not saved",
   );
-  expect(second?.message).toContain(
+  expect(second?.memory_unsaved).toContain(
     `- ${first.memory_folder}/key.md: it has what looks like a password`,
   );
+  expect(JSON.stringify(second)).not.toContain(value);
+  // The names are the session's own: none is in what a person is heard to say.
   expect(second?.message).toEndWith("did you remember it?");
-  expect(second?.message).not.toContain(value);
+  expect(second?.message).not.toContain("key.md");
 });

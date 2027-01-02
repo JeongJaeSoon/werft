@@ -22,6 +22,7 @@ import {
   budgetExceeded,
   type ChangedOutput,
   type CheckpointChanges,
+  type CheckpointOutputObject,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -43,6 +44,7 @@ import {
   type FailResumeResult,
   type FinalizeInput,
   type FinalizeResult,
+  leftUnclaimed,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -119,7 +121,6 @@ import {
 import {
   approvalCheckpoints,
   attempts,
-  checkpointOutputs,
   checkpoints,
   events,
   executions,
@@ -232,6 +233,7 @@ import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryColumns, memoryHandedTo } from "./memory-turns.ts";
 import { queueHead } from "./next-turn.ts";
+import { recordCheckpointOutputs } from "./output-expiry.ts";
 import { parkAndRedraw, parkSession, recordParked } from "./park-and-redraw.ts";
 import { endExpiredWait, settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -533,8 +535,6 @@ async function probeFinalize(
  * The first commit since start_fresh that takes the transcript past the
  * warning threshold says so on the event stream, once.
  */
-const OUTPUT_ROWS_PER_INSERT = 5_000;
-
 export async function advanceCheckpointPointer(
   tx: Database,
   input: {
@@ -549,7 +549,7 @@ export async function advanceCheckpointPointer(
     runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
-    outputs?: readonly { key: string; bytes: number }[];
+    outputs?: readonly CheckpointOutputObject[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null | undefined;
     changedOutputs?: readonly ChangedOutput[] | undefined;
@@ -597,21 +597,14 @@ export async function advanceCheckpointPointer(
     remoteBaseCommit: input.remoteBaseCommit ?? null,
     remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
-  // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
-  // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
-  const outputs = input.outputs ?? [];
-  for (let start = 0; start < outputs.length; start += OUTPUT_ROWS_PER_INSERT) {
-    await tx.insert(checkpointOutputs).values(
-      outputs
-        .slice(start, start + OUTPUT_ROWS_PER_INSERT)
-        .map(({ key, bytes }) => ({
-          sessionId: input.fence.sessionId,
-          revision: input.checkpoint.revision,
-          objectKey: key,
-          bytes,
-        })),
-    );
-  }
+  const { manifest_ref: manifestRef } = input.checkpoint;
+  await recordCheckpointOutputs(tx, {
+    sessionId: input.fence.sessionId,
+    workspaceId: input.session.workspaceId,
+    revision: input.checkpoint.revision,
+    collectedUnder: manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1),
+    outputs: input.outputs ?? [],
+  });
   const row = { sessionId: input.fence.sessionId, revision: next };
   await insertCheckpointFileChanges(tx, row, input.changes, parentRevision);
   if (
@@ -953,11 +946,9 @@ function versionUnknownHere(
  * else — the session bound, paused, spent, awaiting its restore backoff, or the
  * launch already asked to go — is left to the ordinary "nothing to claim".
  *
- * With several API replicas, the one that answers could fail a session
- * another would run. So only a host that has read the database's settings
- * generation gives up; any other answers "nothing to claim" and writes
- * nothing, leaving the existing failure count as the net. A blocked ceiling
- * is the exception: its row says the same to every replica.
+ * With several API replicas, the one that answers could fail a session another
+ * would run. So only a host that has read the database's settings generation
+ * gives up, and one that cannot read the credential only if `leftUnclaimed`.
  *
  * A model that left its connection's list is the one cause that keeps what
  * was queued: listing it again is all the session needs, and its next input
@@ -998,7 +989,8 @@ async function giveUpOnCatalogMismatch(
     // session during a rolling upgrade, not a catalog mismatch: it is left
     // for a replica that runs it.
     versionUnknownHere(session, runnable) ||
-    input.unsettledConnectionIds.has(specConnectionId(session) ?? "") ||
+    (!leftUnclaimed(launch.lastLaunchError) &&
+      input.unsettledConnectionIds.has(specConnectionId(session) ?? "")) ||
     (session.repositoryId !== null &&
       input.unsettledRepositoryIds.has(session.repositoryId))
   ) {
@@ -1941,7 +1933,7 @@ export function createPostgresWorkerUnitOfWork(
         if (handoff === "other_memory") {
           return { ...none, draining: true as const };
         }
-        const { delivered, memory, preface } = handoff;
+        const { delivered, memory, told } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered);
@@ -2016,7 +2008,7 @@ export function createPostgresWorkerUnitOfWork(
             traceContext: turn.traceContext,
             ...(redelivery ? {} : { queuedAt: turn.createdAt }),
             ...(await memoryHandedTo(tx, turn, memory)),
-            ...(preface === undefined ? {} : { preface }),
+            ...told,
             refusedCalls: await standingRefusals(tx, turn),
           },
         };

@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import { type turns, users, workerLaunches } from "../schema.ts";
+import { turnAnsweredUnsaved } from "./answered-cut-turn.ts";
 import { cutRequestTrace } from "./cut-turn-trace.ts";
 import { standingFactsOfTurn } from "./standing-facts.ts";
 import {
@@ -111,10 +112,9 @@ export async function summarizeTurn(
   checkpointRevision: number | null,
   agentId: string | null,
 ): Promise<TurnRecord> {
-  const reachedOutside =
-    row.status === "failed" &&
-    isCutOffTurnReason(row.terminalReason) &&
-    (await cutRequestTrace(db, row)) !== null;
+  const cut = row.status === "failed" && isCutOffTurnReason(row.terminalReason);
+  const reachedOutside = cut && (await cutRequestTrace(db, row)) !== null;
+  const answerNotSaved = cut && (await turnAnsweredUnsaved(db, row));
   const status = turnStatusSchema.parse(
     publicStatus(row.status, awaitingInput),
   );
@@ -172,6 +172,7 @@ export async function summarizeTurn(
       ? { runs_again_turn_id: String(row.prependedTurn) }
       : {}),
     ...(reachedOutside ? { may_have_reached_outside: true } : {}),
+    ...(answerNotSaved ? { answer_not_saved: true as const } : {}),
     checkpoint_revision: checkpointRevision,
     created_at: row.createdAt.toISOString(),
     started_at: row.startedAt?.toISOString() ?? null,

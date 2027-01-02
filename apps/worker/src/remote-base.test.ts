@@ -8,6 +8,7 @@ import { isolatedGit } from "@werft-ai/testkit/git";
 import { startGitHttpServer } from "@werft-ai/testkit/git-http";
 import {
   fetchObjects,
+  fetchRemoteBases,
   goneFromRemote,
   objectsFailure,
   RemoteBaseUnreachable,
@@ -75,6 +76,53 @@ test("a server that gives no commit by its id still holds one below the branch's
   const unknown = "a".repeat(40);
   expect(await gone(tip, below)).toEqual([]);
   expect(await gone(tip, unknown)).toEqual([unknown]);
+});
+
+test("an attached repository is fetched whole beside one that leaves out old contents and shares its history", async () => {
+  await using stack = new AsyncDisposableStack();
+  const server = await startGitHttpServer();
+  stack.defer(() => server.stop());
+  const git = isolatedGit(() => into);
+  const work = join(into, "work");
+  await git(into, "init", "--quiet", "--initial-branch=main", work);
+  const commits: string[] = [];
+  for (const text of ["one", "two", "three"]) {
+    await writeFile(join(work, "a.txt"), text);
+    await git(work, "add", "a.txt");
+    await git(work, "commit", "--quiet", "-m", text);
+    commits.push((await git(work, "rev-parse", "HEAD")).trim());
+  }
+  const [, second = "", third = ""] = commits;
+  const baseOf = async (name: string, commit: string) => {
+    const served = join(server.root, `${name}.git`);
+    await git(into, "clone", "--quiet", "--bare", work, served);
+    await git(served, "config", "uploadpack.allowFilter", "true");
+    const access: RepositoryAccess = {
+      repository: { url: `${server.origin}/${name}.git` },
+      repositoryTransport: null,
+    };
+    return { access, commits: [commit] };
+  };
+  const target = join(into, "target.git");
+  await git(into, "init", "--quiet", "--bare", target);
+  const own = await baseOf("own", third);
+  const fork = await baseOf("fork", second);
+  const missingOf = async (commit: string) =>
+    (
+      await git(target, "rev-list", "--objects", "--missing=print", commit)
+    ).match(/^\?/gm)?.length ?? 0;
+
+  await fetchRemoteBases(
+    [
+      { ...own, contentsOnDemand: true },
+      { ...fork, access: { ...fork.access, attachedId: "fork" } },
+    ],
+    target,
+    new AbortController().signal,
+  );
+
+  expect(await missingOf(second)).toBe(0);
+  expect(await missingOf(third)).toBe(0);
 });
 
 describe("contents downloaded by their ids", () => {

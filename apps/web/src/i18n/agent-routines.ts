@@ -193,6 +193,8 @@ export const agentRoutinesKo = {
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
     "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.",
+  "agent.routines.run.answerNotSaved":
+    "답은 나왔지만 작업 기록을 저장하지 못했습니다. 바뀐 파일은 남지 않았을 수 있습니다.",
   "agent.routines.run.pausedForTokens":
     "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
@@ -535,6 +537,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Paused to wait for an approval or an answer. It goes on once an agent manager answers.",
   "agent.routines.run.skippedBehindInput":
     "At that time the session was paused to wait for an approval or an answer.",
+  "agent.routines.run.answerNotSaved":
+    "It answered, but its work could not be saved. Files it changed may be gone.",
   "agent.routines.run.pausedForTokens":
     "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
@@ -879,6 +883,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":
     "そのとき、セッションは承認または回答を待って止まっていました。",
+  "agent.routines.run.answerNotSaved":
+    "回答は出ましたが、作業の記録を保存できませんでした。変更したファイルは残っていない可能性があります。",
   "agent.routines.run.pausedForTokens":
     "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",

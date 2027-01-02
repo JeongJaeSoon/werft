@@ -126,6 +126,39 @@ describe("a refusal by an API connection", () => {
     });
   });
 
+  test("[보안] the key an answer is read for is the key itself too, whatever it was sent in", async () => {
+    const key = `key/${crypto.randomUUID()}`;
+    const pair = Buffer.from(`werft:${key}`).toString("base64");
+    for (const [authorization, held] of [
+      [`Bearer ${key}`, [key]],
+      [`Basic ${pair}`, [pair, key]],
+    ] as const) {
+      answer = () =>
+        Response.json({ decision: "allow", headers: { authorization } });
+      const reply = await requests(
+        {
+          token: crypto.randomUUID(),
+          client: "10.0.0.2",
+          exchangeId: crypto.randomUUID(),
+          request: {
+            host: "gems.example.com",
+            port: 443,
+            methods: ["GET"],
+            path: "/x",
+            rawPath: "/x",
+          },
+          head: "GET /x HTTP/1.1\r\nhost: gems.example.com\r\n\r\n",
+        },
+        ["authorization"],
+      );
+      if (reply.kind !== "send") throw new Error("it was not sent");
+      expect(reply.head).toContain(`authorization: ${authorization}\r\n`);
+      expect(new Set(reply.secrets)).toEqual(
+        new Set(held.flatMap((text) => [text, encodeURIComponent(text)])),
+      );
+    }
+  });
+
   test.each([
     ["does not answer", () => new Response(null, { status: 500 })],
     [

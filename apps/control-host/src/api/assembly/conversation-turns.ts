@@ -6,6 +6,7 @@ import {
 import { createConversationRuntimeTurns } from "@werft-ai/platform";
 import { wireConversationReads } from "../../wiring/conversation-repository-reads.ts";
 import { wireTalkFolding } from "../../wiring/talk-folding.ts";
+import { turnPickUpCheck } from "../../wiring/turn-pick-up-check.ts";
 import { startAgentMemory } from "../agent-memory.ts";
 import { turnHandOut } from "../gateway-wiring.ts";
 import type { Access } from "./access.ts";
@@ -60,6 +61,8 @@ export function wireConversationTurns(
     logger,
     heartbeatDb,
     conversationTurnNotifier,
+    consoleOrigin,
+    authorization,
   } = parts;
   const conversationCallStore = createPostgresConversationCalls(db);
   const turnQueueOn = (on: typeof db) =>
@@ -96,6 +99,12 @@ export function wireConversationTurns(
     beats: turnQueueOn(heartbeatDb),
     memory: agentMemory.conversationFolders,
     earlierReads: conversationReadToolStore.earlierReads,
+    pickUpCheck: turnPickUpCheck({
+      ...slackReads,
+      slack: slackBotApi,
+      consoleOrigin,
+      authorization,
+    }),
     wakeup: conversationTurnNotifier,
     ...turnHandOut(conversationCallStore, fold),
     everyTurnTools: conversationReads.everyTurnTools,

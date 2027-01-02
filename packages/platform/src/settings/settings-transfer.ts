@@ -120,7 +120,7 @@ export function readSettingsFile(
         field,
       );
     }
-    values.set(id, inFile(definition, read.data));
+    values.set(id, read.data);
   }
   return {
     lists: new Map(
@@ -131,10 +131,6 @@ export function readSettingsFile(
     source: document,
   };
 }
-
-/** The part of a value a file carries. */
-const inFile = (definition: SettingDefinition, value: unknown): unknown =>
-  definition.inFile === undefined ? value : definition.inFile(value as never);
 
 /** What is saved here, or the default; one this version cannot read as it is. */
 function valueNow(definition: SettingDefinition, now: SettingsNow): unknown {
@@ -252,11 +248,9 @@ export function planSettingsTransfer(
       address: null,
       value,
       // Only to one who may see it.
-      ...(may(definition.read ?? definition.change)
-        ? { now: inFile(definition, current) }
-        : {}),
+      ...(may(definition.read ?? definition.change) ? { now: current } : {}),
     };
-    if (same(inFile(definition, current), value)) {
+    if (same(current, value)) {
       keep.push({ ...line, inactive: false });
       continue;
     }
@@ -340,7 +334,7 @@ export function settingsFileOf(
     [...definitions.values.values()]
       .filter(may)
       .flatMap((definition) => {
-        const value = inFile(definition, valueNow(definition, now));
+        const value = valueNow(definition, now);
         // One this version cannot read is not written as if it could be.
         return definition.schema.safeParse(value).success &&
           !same(value, definition.default)

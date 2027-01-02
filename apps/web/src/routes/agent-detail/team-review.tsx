@@ -293,7 +293,7 @@ async function register(
         hosts: secret.hosts,
         fields: secret.fields.flatMap(
           ({ placement, param_name, ...field }): NewField[] =>
-            placement === "bearer"
+            placement === "bearer" || placement === "basic_password"
               ? [{ ...field, placement }]
               : placement === "header" && param_name !== null
                 ? [{ ...field, placement, param_name }]

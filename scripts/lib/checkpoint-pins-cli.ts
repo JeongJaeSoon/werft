@@ -30,6 +30,7 @@ import {
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
+import type { CheckpointStore } from "@werft-ai/platform";
 import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
@@ -58,6 +59,7 @@ import {
   captureCheckpointObjects,
   carryUnrestorableManifests,
   claimedSessionOf,
+  DELETED_OUTPUTS_SQL,
   describeMismatches,
   type ImageRuntime,
   LEAVE_TO_PURGE_SQL,
@@ -172,14 +174,28 @@ async function readRows(): Promise<CheckpointRow[]> {
   }));
 }
 
+/** Whether the database, of an earlier release maybe, has the table. */
+async function hasTable(name: string): Promise<boolean> {
+  const { rows } = await pool.query<{ there: boolean }>(
+    "SELECT to_regclass($1) IS NOT NULL AS there",
+    [name],
+  );
+  return rows[0]?.there === true;
+}
+
+async function readDeletedOutputs(): Promise<ReadonlySet<string>> {
+  if (!(await hasTable("checkpoint_output_expiries"))) return new Set();
+  const { rows } = await pool.query<{ object_key: string }>(
+    DELETED_OUTPUTS_SQL,
+  );
+  return new Set(rows.map((row) => row.object_key));
+}
+
 async function readArchiveRows(): Promise<ArchiveRow[]> {
   const { rows: sessions } = await pool.query<ArchiveRow>(
     SESSION_ARCHIVE_ROWS_SQL,
   );
-  const { rows: found } = await pool.query<{ there: boolean }>(
-    "SELECT to_regclass('model_call_archives') IS NOT NULL AS there",
-  );
-  if (!found[0]?.there) return sessions;
+  if (!(await hasTable("model_call_archives"))) return sessions;
   const { rows: calls } = await pool.query<ArchiveRow>(
     MODEL_CALL_ARCHIVE_ROWS_SQL,
   );
@@ -193,11 +209,20 @@ async function readUnrestorable(): Promise<Set<string>> {
   return new Set(rows.map((row) => row.session_id));
 }
 
+function warnOfLostOutputs(step: string, keys: readonly string[]) {
+  for (const key of keys) {
+    console.error(
+      `${step}: warning — output file ${key} is not in the store; nobody can download it, and its session restores without it`,
+    );
+  }
+}
+
 async function capture(dir: string) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
-  const { replaced } = await captureCheckpointObjects({
+  const { lostOutputs, replaced } = await captureCheckpointObjects({
     codecs,
+    deletedOutputs: await readDeletedOutputs(),
     objects,
     objectsDir: dir,
     rows,
@@ -212,6 +237,7 @@ async function capture(dir: string) {
       `capture: warning — ${key} now holds the bytes its row pinned; the bucket's current object differs or is gone`,
     );
   }
+  warnOfLostOutputs("capture", lostOutputs);
   console.log(
     JSON.stringify({
       checkpoints: rows.length,
@@ -239,8 +265,10 @@ async function repin(dir: string, recorded: string | undefined) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
   const unrestorable = await readUnrestorable();
+  const deletedOutputs = await readDeletedOutputs();
   const planned = await planRepin({
     codecs,
+    deletedOutputs,
     objects,
     objectsDir: dir,
     ...(recorded === undefined ? {} : { recorded }),
@@ -252,8 +280,11 @@ async function repin(dir: string, recorded: string | undefined) {
     rows: archiveRows,
     unrestorable,
   });
+  warnOfLostOutputs("repin", [
+    ...new Set(planned.flatMap(({ lostOutputs }) => [...lostOutputs])),
+  ]);
   if (recorded !== undefined) await recordRepinned(recorded, planned);
-  const repinned = await applyRepin({ objects, planned });
+  const repinned = await applyRepin({ deletedOutputs, objects, planned });
   await applyArchiveRepin({ objects, planned: archives });
   await carryUnrestorableManifests({
     objects,
@@ -429,12 +460,20 @@ async function plans(
     fail(`bucket ${bucket}: ${(error as Error).message}`);
     return failed;
   }
+  // An upgrade asks this of a database its migrations have not reached: one
+  // without the table has deleted no output for its age.
+  const store: CheckpointStore = createPostgresCheckpointStore(
+    drizzle(pool, { schema }),
+  );
+  if (!(await hasTable("checkpoint_output_expiries"))) {
+    delete store.endedOutputs;
+  }
   // createApiCheckpoints' own wiring, with the service itself in hand.
   const service = createApiCheckpointService({
     codecs: API_CHECKPOINT_CODECS,
     objectProtection: config.protection,
     objects,
-    store: createPostgresCheckpointStore(drizzle(pool, { schema })),
+    store,
     withheld: createWithheldFilesReader(drizzle(pool, { schema })),
   });
   const { rows: pointers } = await pool.query<
@@ -572,6 +611,7 @@ async function plans(
       : await ReadObjects.open(readFileName, () =>
           listVersions(client, bucket),
         );
+  const deletedOutputs = await readDeletedOutputs();
   const judged = await severalAtOnce("plans", pointers, async (pointer) => {
     const lines: string[] = [];
     const fail = (message: string) => {
@@ -704,6 +744,7 @@ async function plans(
       plan,
       claudeCheckpointCodec.decode(manifestBytes),
       manifestBytes,
+      deletedOutputs,
     );
     problems.push(...(await planProblems(objects, pinned, read)));
     if (problems.length === 0) {

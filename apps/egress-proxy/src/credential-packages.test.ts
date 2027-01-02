@@ -24,9 +24,6 @@ describe("routeOf: packages", () => {
     expect(routeOf("GET", "/packages/npm/@types%2fnode", "")?.path).toBe(
       "/@types/node",
     );
-    expect(routeOf("GET", "/packages/github-npm/@o%2fpkg", "")?.path).toBe(
-      "/@o%2fpkg",
-    );
     expect(routeOf("GET", "/packages/npm/a%2F%2Fb", "")).toBeNull();
     expect(
       routeOf("GET", "/packages/rubygems/gems/a%252D1.gem", ""),
@@ -607,7 +604,7 @@ describe("the packages route", () => {
     expect(registry.seen.map((seen) => seen.method)).toEqual(["GET", "HEAD"]);
   });
 
-  test("a GitHub registry is asked with its path and query, and gets the granted credential alone", async () => {
+  test("a registry is asked with its path and query, and gets the granted credential alone", async () => {
     const bot = "fake-bot-credential-for-tests";
     const registry = upstream(
       () => new Response(`index for ${bot}`, { status: 200 }),
@@ -617,15 +614,15 @@ describe("the packages route", () => {
     ]);
     const { server } = proxy(auth.url, registry.port);
     const response = await fetch(
-      `http://127.0.0.1:${server.port}/packages/github-rubygems/acme/api/v1/dependencies?gems=acme-auth`,
+      `http://127.0.0.1:${server.port}/packages/rubygems/api/v1/dependencies?gems=acme-auth`,
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(auth.asked).toEqual([
       {
         token: PACKAGES_TOKEN,
         purpose: "packages",
-        registry: "github-rubygems",
-        path: "/acme/api/v1/dependencies?gems=acme-auth",
+        registry: "rubygems",
+        path: "/api/v1/dependencies?gems=acme-auth",
       },
     ]);
     expect(registry.seen[0]?.headers.authorization).toBe(`Bearer ${bot}`);

@@ -60,13 +60,10 @@ const POLL_INTERVAL_MS = 100;
 // line. The server binds PORT=0 so the OS hands it a free port: a port picked
 // here (it was pid-derived) can already be held on a shared runner, and the
 // bind then fails. `port` resolves undefined if stdout ends first.
-// `catalogLoaded` resolves on the first session catalog read, which the
-// server finishes after it listens: false if stdout ends first.
 function serverStdout(stream: ReadableStream<Uint8Array>): {
   text: Promise<string>;
   port: Promise<number | undefined>;
   internalPort: Promise<number | undefined>;
-  catalogLoaded: Promise<boolean>;
   waitingForDatabase: Promise<boolean>;
 } {
   let found: (port: number | undefined) => void = () => {};
@@ -76,10 +73,6 @@ function serverStdout(stream: ReadableStream<Uint8Array>): {
   });
   const port = new Promise<number | undefined>((resolve) => {
     found = resolve;
-  });
-  let loaded: (loaded: boolean) => void = () => {};
-  const catalogLoaded = new Promise<boolean>((resolve) => {
-    loaded = resolve;
   });
   let waiting: (waiting: boolean) => void = () => {};
   // The first line that says the start waits for the database: false if
@@ -100,7 +93,6 @@ function serverStdout(stream: ReadableStream<Uint8Array>): {
       ) {
         const line = all.slice(scanned, newline);
         scanned = newline + 1;
-        if (line.includes('"Session catalog loaded"')) loaded(true);
         if (line.includes('"Waiting for the database before starting"')) {
           waiting(true);
         }
@@ -115,11 +107,10 @@ function serverStdout(stream: ReadableStream<Uint8Array>): {
     }
     found(undefined);
     foundInternal(undefined);
-    loaded(false);
     waiting(false);
     return all + decoder.decode();
   })();
-  return { text, port, internalPort, catalogLoaded, waitingForDatabase };
+  return { text, port, internalPort, waitingForDatabase };
 }
 
 // Waits for the server to report its port, then polls `path` on it until the
@@ -464,15 +455,8 @@ integration("API server on PostgreSQL", () => {
         });
         expect(forged.status).toBe(401);
 
-        // The server listens before its first catalog read; a session asked for
-        // in between finds no connection.
-        expect(
-          await Promise.race([
-            stdout.catalogLoaded,
-            Bun.sleep(SERVER_START_DEADLINE_MS).then(() => false),
-          ]),
-        ).toBe(true);
-
+        // The server listens before its first catalog read: what follows is
+        // asked at once, and waits for it.
         const call = (
           key: string,
           method: string,

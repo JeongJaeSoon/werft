@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   EgressRequestLine,
   EgressRequestUnseen,
@@ -36,6 +36,7 @@ import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { AddressesToMembers } from "./access-log.tsx";
 import { type Secret, secretAddress, secretName } from "./secrets-data.ts";
 import { dayText } from "./secrets-table.tsx";
 
@@ -173,6 +174,13 @@ export function SecretRequests({
     placeholderData: keepPreviousData,
   });
   const title = t("secrets.requests.title");
+  if (isApiError(lines.error, "FORBIDDEN")) {
+    return (
+      <SettingsSection title={title}>
+        <AddressesToMembers />
+      </SettingsSection>
+    );
+  }
   const items = lines.data?.pages.flatMap((page) => page.items) ?? [];
   const first = lines.data?.pages[0];
   // The agents' own are not in the workspace's list: those the page names too.

@@ -17,6 +17,15 @@ export async function mayLackContents(gitDirectory: string): Promise<boolean> {
 }
 
 /**
+ * The config of one fetch of `url` that leaves out the contents of files.
+ * `--filter` would do so too, and write the address down in the repository.
+ */
+export const withoutContents = (url: string): Array<[string, string]> => [
+  [`remote.${url}.promisor`, "true"],
+  [`remote.${url}.partialclonefilter`, "blob:none"],
+];
+
+/**
  * Has git ask origin for contents that are missing, and bring all of what is
  * new with every later fetch: only contents origin had at the clone are ever
  * missing then, so the claim's repository has them wherever the session points

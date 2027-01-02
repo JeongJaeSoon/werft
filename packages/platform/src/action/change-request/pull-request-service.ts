@@ -70,6 +70,7 @@ import { createAdminClose } from "./pull-request-admin-close.ts";
 import {
   createPullRequestBodyBuilder,
   type PullRequestBodyDeps,
+  type WrittenBody,
 } from "./pull-request-body.ts";
 import { readablePullRequestText, readRecorded } from "./pull-request-read.ts";
 import { withPullRequestTail } from "./pull-request-tail.ts";
@@ -638,7 +639,7 @@ export function createPullRequestService(
           body.title ?? `Agent session ${sessionId}`,
           redact,
         );
-        const written = await bodyFor(forge, source, body, tail);
+        const written = (await bodyFor(forge, source, body, tail))();
         // An open one found, or GitHub answering a racing one with 422, is a
         // pull request the platform did not make: the outcome is adopted.
         const found = before ?? (await forge.findPullRequestForBranch(head));
@@ -774,10 +775,11 @@ export function createPullRequestService(
       if (body.state !== undefined && read.mergedAt !== null) {
         return await refuse("pull_request_merged", { state: read.state });
       }
-      // A title or a state alone leaves the body; content writes it whole.
+      // A title or a state alone leaves the body.
       const rewrites = body.body !== undefined || hasStructuredFields(body);
       let after: ForgePullRequest;
-      let written: Awaited<ReturnType<typeof bodyFor>> | undefined;
+      let edit: ((held: string) => string) | undefined;
+      let written = null as WrittenBody | null;
       try {
         if (rewrites) {
           const source = await sourceAt(
@@ -786,10 +788,20 @@ export function createPullRequestService(
             read.head,
             read.headSha,
           );
-          written = await bodyFor(forge, source, body, await tailFor(source));
+          const write = await bodyFor(
+            forge,
+            source,
+            body,
+            await tailFor(source),
+          );
+          edit = (held) => {
+            written = write(held);
+            // Before the one write, so a title or a state is not changed alone.
+            if (written.refusal !== undefined) throw new Error(written.refusal);
+            return written.body;
+          };
         }
         await call.recheck();
-        const content = written?.body;
         after = await forge.updatePullRequest(
           number,
           {
@@ -798,9 +810,12 @@ export function createPullRequestService(
               : { title: cleanTitle(body.title, redact) }),
             ...(body.state === undefined ? {} : { state: body.state }),
           },
-          content === undefined ? undefined : () => content,
+          edit,
         );
       } catch (error) {
+        if (written?.refusal !== undefined) {
+          return await refuse(written.refusal);
+        }
         if (error instanceof GitHubGateError) {
           return await refusedByGate(error, refuse);
         }

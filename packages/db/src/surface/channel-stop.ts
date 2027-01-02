@@ -8,6 +8,8 @@ import {
 } from "@werft-ai/contracts";
 import {
   type EmergencyStopCounts,
+  type Principal,
+  REQUEST_CANCELLED_BY_AGENT_STOP,
   surfaceOutboxSaid,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -32,6 +34,7 @@ import {
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  cancelWaitingRequests,
   cutTurnsOf,
   expression,
   type SessionStopParticipation,
@@ -186,6 +189,8 @@ export async function lockStopScope(
  * - Each running conversation turn there ends without a decision: its
  *   permit takes no more provider calls and its lease is ended, so no
  *   decision it reaches is recorded.
+ * - Each approval and question those sessions wait on is cancelled, answered
+ *   or not: a resume after the stop carries none of them on.
  * - Each open wait of those sessions and threads is held, and goes on only
  *   when a person asks for more there (holdWaitsOfStop).
  * - Each answer it was about to give there is given up: a reply waiting for
@@ -199,7 +204,7 @@ export async function lockStopScope(
 export async function stopChannelWork(
   tx: Database,
   place: ChannelWorkPlace,
-  input: { now: Date; attempt: number },
+  input: { now: Date; attempt: number; principal: Principal },
 ): Promise<EmergencyStopCounts> {
   const team = installationTeam(place.installationId);
   const open = stoppableSessions(place.workspaceId);
@@ -231,12 +236,19 @@ export async function stopChannelWork(
       ${open.select}
         AND ${uuidIn(open.handedFrom, held)}`),
   ).map((row) => row.id);
+  const sessionIds = [...new Set([...held, ...handed])];
   const stopped = await stopSessionsWork(
     tx,
-    [...new Set([...held, ...handed])],
+    sessionIds,
     input,
     slackSessionStopParticipation,
   );
+  await cancelWaitingRequests(tx, {
+    sessionIds,
+    now: input.now,
+    principal: input.principal,
+    reason: REQUEST_CANCELLED_BY_AGENT_STOP,
+  });
   const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
   counts.turns += await holdWaitsOfStop(
     tx,

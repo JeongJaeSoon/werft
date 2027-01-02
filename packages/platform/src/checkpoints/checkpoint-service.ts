@@ -26,7 +26,6 @@ import {
   MAX_WORKSPACE_BUNDLE_CHAIN,
   storedOutputs,
   TRANSCRIPT_LIMITS,
-  transcriptGenerationOf,
   transcriptParts,
   transcriptSizeProblem,
   untrackedFiles,
@@ -41,7 +40,13 @@ import {
   type RecordedChanges,
   recordedChanges,
 } from "./checkpoint-changes.ts";
-import { checkpointOutputs } from "./checkpoint-outputs.ts";
+import {
+  checkpointOutputs,
+  deletedForAge,
+  endedDigests,
+  mayBeMissing,
+  outputPathsProblem,
+} from "./checkpoint-outputs.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
 import {
   bundleVerdictKey,
@@ -49,15 +54,18 @@ import {
   checkpointWorkspaceBytes,
   engineOf,
   inBatches,
-  keepSet,
   own,
-  parentOf,
   readBounded,
   readGate,
   runtimeProblem,
   sha256,
   withoutVersions,
 } from "./checkpoint-support.ts";
+import {
+  type CommittedReads,
+  lostTranscriptPart,
+  strayTranscriptPart,
+} from "./checkpoint-transcripts.ts";
 import type {
   CheckpointFence,
   CheckpointPointer,
@@ -78,7 +86,7 @@ export type CheckpointRequest = {
 };
 
 export type CheckpointRequestDecision =
-  | { status: "ready"; request: CheckpointRequest }
+  | { endedOutputs?: string[]; request: CheckpointRequest; status: "ready" }
   | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
 
 export type ManifestVerdict =
@@ -362,13 +370,6 @@ const PUBLISH_ID = /^[0-9a-f]{32}$/;
 function newPublishId(): string {
   return randomUUID().replaceAll("-", "");
 }
-
-type CommittedReads = {
-  pointer(): Promise<CheckpointPointer | null>;
-  manifest(
-    checkpoint: CheckpointPointer,
-  ): Promise<CheckpointManifest | undefined>;
-};
 
 /**
  * One `protectedCommits` call's object reads, shared by the revisions it
@@ -813,18 +814,8 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         `manifest references ${stray.key}, which is not under this publish's ${publish}`,
       );
     }
-    const outputPathProblem = workspacePathsProblem(
-      (manifest.outputs ?? []).map((output) => output.path),
-    );
-    if (outputPathProblem !== undefined) {
-      return refused(`manifest lists outputs unsafely: ${outputPathProblem}`);
-    }
-    const outsideOut = (manifest.outputs ?? []).find(
-      (output) => !output.path.startsWith("out/"),
-    );
-    if (outsideOut !== undefined) {
-      return refused(`manifest lists output ${outsideOut.path} outside out/`);
-    }
+    const outputProblem = outputPathsProblem(manifest.outputs);
+    if (outputProblem !== undefined) return refused(outputProblem);
     // The key says where the object is stored; `path` says where restoring
     // writes it. A safe key with a climbing path lands outside the workspace,
     // so both are checked, and here rather than in whatever later unpacks it.
@@ -857,6 +848,14 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         `manifest restores untracked files unsafely: ${pathProblem}`,
       );
     }
+    const isDeleted = deletedForAge(store, sessionId, outputs);
+    const stores = (ref: ObjectRef) => confined && !outsidePublish(ref);
+    const missing = (ref: ObjectRef) =>
+      mayBeMissing(ref, outputs, stores)
+        ? undefined
+        : broken(
+            `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
+          );
     // Bounded, because with eager mirroring a long session accumulates
     // thousands of parts and firing a request per part at once turns a valid
     // checkpoint into a throttled one.
@@ -867,13 +866,10 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         shared?.heldSkipped.add(token);
         return undefined;
       }
+      if (await isDeleted(ref)) return undefined;
       const head = await (shared?.head(ref.key, ref.version) ??
         objects.head(ref.key, ref.version));
-      if (head === undefined) {
-        return broken(
-          `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
-        );
-      }
+      if (head === undefined) return missing(ref);
       if (head.bytes !== ref.bytes) {
         return broken(
           `manifest object ${ref.key} is ${head.bytes} bytes, not ${ref.bytes}`,
@@ -887,11 +883,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           shared?.digest(ref.key, ref.version, ref.bytes) ??
           digestObject(objects, ref.key, ref.version, ref.bytes),
       );
-      if (body === undefined) {
-        return broken(
-          `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
-        );
-      }
+      if (body === undefined) return missing(ref);
       if (body.status === "over") {
         return broken(
           `manifest object ${ref.key} delivered more than the ${ref.bytes} bytes it was stored with`,
@@ -1573,6 +1565,18 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
       ),
     });
     if (verdict.status === "rejected") return verdict;
+    const candidate = {
+      fence: input.fence,
+      manifest: verdict.manifest,
+      prefix: sessionObjectPrefix(sessionId),
+      reads,
+      revision: input.checkpoint.revision,
+    };
+    const lost = await lostTranscriptPart(
+      { maxListBytes: maxManifestBytes, objects, store },
+      candidate,
+    );
+    if (lost !== undefined) return { status: "rejected", reason: lost };
     const recorded = await recordedChanges(
       changes,
       verdict.manifest,
@@ -1582,10 +1586,8 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     const verified = { ...verdict, ...recorded };
     if (protection === "locked") {
       const stray = await strayTranscriptPart(
-        verdict.manifest,
-        input.fence,
-        input.checkpoint.revision,
-        reads,
+        { maxRestoreFallbacks, store },
+        candidate,
       );
       if (stray !== undefined) return { status: "rejected", reason: stray };
       await holdAll(pinned.unheld());
@@ -1649,79 +1651,6 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     return builtOn.version === manifest.version
       ? undefined
       : `workspace bundle builds on revision ${previous}'s bundles, which a version ${builtOn.version} manifest wrote, in a version ${manifest.version} one`;
-  }
-
-  /**
-   * Finalize only, and only in `locked`, where garbage collection runs
-   * a transcript part the finalizing attempt's generation did not
-   * write must be one the checkpoint the candidate builds on names, by the
-   * same version rule collection keeps it by. That checkpoint is the pointer
-   * — the candidate commits only as the revision after it — or, for an
-   * attempt a fallback restored, the pointer's parent; a locked restore
-   * falls back no further. A worker inherits parts only from what it
-   * restored, and every commit of its own carries them on, so a legitimate
-   * candidate never trips this.
-   *
-   * This is the fence between finalize and collection. Collection takes a
-   * part only when its generation is below the session's and no retained
-   * checkpoint names it. A part of the attempt's own generation is out of its
-   * reach while the attempt can still commit. Any other part a committable
-   * candidate names is named by a checkpoint collection keeps: the pointer it
-   * read, and its parent, or — for a pointer committed after that read —
-   * one of those, by the same rule applied to every commit in between.
-   * Without it a worker could name an old part collection had just given
-   * up, have it held, see the hold released and the version deleted, and
-   * still win the CAS.
-   *
-   * A pointer already past the candidate's parent needs no check: the CAS
-   * refuses the candidate, and the pointer never moves back.
-   */
-  async function strayTranscriptPart(
-    manifest: CheckpointManifest,
-    fence: CheckpointFence,
-    revision: number,
-    reads: CommittedReads,
-  ): Promise<string | undefined> {
-    const prefix = sessionObjectPrefix(fence.sessionId);
-    const foreign = transcriptParts(manifest.transcripts).filter((ref) => {
-      // A key outside the mirror's generation directories is nothing
-      // collection reaches, so there is no race to fence.
-      const generation = transcriptGenerationOf(ref.key, prefix);
-      return (
-        generation !== undefined && generation !== fence.executionGeneration
-      );
-    });
-    if (foreign.length === 0) return undefined;
-    const pointer = await reads.pointer();
-    if (pointer !== null && pointer.revision > revision - 1) return undefined;
-    const base = keepSet();
-    const outside = () => foreign.find((ref) => !base.has(ref));
-    if (pointer?.revision === revision - 1) {
-      const manifestOfPointer = await reads.manifest(pointer);
-      if (manifestOfPointer !== undefined) {
-        base.addManifest(pointer, manifestOfPointer);
-      }
-      const parent = parentOf(pointer);
-      if (
-        outside() !== undefined &&
-        parent !== null &&
-        maxRestoreFallbacks > 0
-      ) {
-        const [row] = await store.listCheckpoints(fence.sessionId, {
-          belowRevision: parent + 1,
-          limit: 1,
-        });
-        const manifestOfParent =
-          row?.revision === parent ? await reads.manifest(row) : undefined;
-        if (row !== undefined && manifestOfParent !== undefined) {
-          base.addManifest(row, manifestOfParent);
-        }
-      }
-    }
-    const stray = outside();
-    return stray === undefined
-      ? undefined
-      : `manifest names transcript part ${stray.key}${versionSuffix(stray.version)}, which generation ${fence.executionGeneration} did not write and the checkpoint it builds on does not name`;
   }
 
   /**
@@ -1901,7 +1830,6 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     rememberedVerdicts,
     spoolRoot,
     store,
-    strayTranscriptPart,
     transcriptLimits,
     unbuiltChain,
     unchanged,
@@ -1964,8 +1892,11 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
           ? await store.readPointer(input.sessionId)
           : input.pointer;
       const revision = (pointer?.revision ?? -1) + 1;
+      const latest = async () =>
+        pointer === null ? undefined : committedManifest(pointer);
       return {
         status: "ready",
+        ...(await endedDigests(store, input.sessionId, latest)),
         request: {
           manifestRef: manifestRefFor(
             input.sessionId,

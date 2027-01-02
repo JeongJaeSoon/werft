@@ -1,5 +1,6 @@
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -17,7 +18,9 @@ import {
 } from "@werft-ai/contracts";
 import {
   createPostgresDecisionLog,
+  createPostgresEgressAccessRead,
   createPostgresEgressAllowRequestStore,
+  createPostgresEgressDenialRead,
   createPostgresEgressLogRead,
   createPostgresLinkedSlackAccountStore,
   createPostgresSlackOutboxStore,
@@ -37,7 +40,9 @@ import {
   type AuthorizationPolicy,
   type Caller,
   callerFor,
+  createEgressAccessReadService,
   createEgressAllowRequestService,
+  createEgressDenialReadService,
   createEgressLogReadService,
   SessionServiceError,
   storedStandingOf,
@@ -373,6 +378,102 @@ describe("who is shown what a turn was refused", () => {
     );
     expect(await refusal(read(personal))).toBe("FORBIDDEN");
   });
+});
+
+describe("the access log and the list of requests, for an agent's own who are no member", () => {
+  const PLACES = [
+    "the agent's log",
+    "its reached lines",
+    "its refused lines",
+    "the agent's reached addresses",
+    "the session's reached addresses",
+    "the agent's refused addresses",
+    "the session's refused destinations",
+    "the agent's requests with a secret",
+    "their file",
+    "the agent's requests to allow",
+  ];
+  /** Whether each of PLACES opens to them. */
+  const opens = async (who: Who) => {
+    const caller = people[who];
+    const limit = 50;
+    const accesses = createEgressAccessReadService({
+      authorization,
+      store: createPostgresEgressAccessRead(db),
+    });
+    const denials = createEgressDenialReadService({
+      authorization,
+      store: createPostgresEgressDenialRead(db),
+    });
+    const codes = await Promise.all(
+      [
+        log.listAgentEgressLog(caller, agentId, { limit }),
+        log.listAgentEgressLog(caller, agentId, { limit, result: "reached" }),
+        log.listAgentEgressLog(caller, agentId, { limit, result: "denied" }),
+        accesses.listAgentEgressAccesses(caller, agentId, { limit }),
+        accesses.listSessionEgressAccesses(caller, sessionId, { limit }),
+        denials.listAgentEgressDenials(caller, agentId, { limit }),
+        denials.listSessionEgressDenials(caller, sessionId, { limit }),
+        accesses.listAgentEgressRequests(caller, agentId, { limit }),
+        accesses.exportEgressRequests(caller, agentId, {}).next(),
+        requests.listOfAgent(caller, agentId, { limit }),
+      ].map(refusal),
+    );
+    // No place says more than that it is not theirs to read.
+    expect(
+      codes.filter((code) => code !== null && code !== "FORBIDDEN"),
+    ).toEqual([]);
+    return PLACES.filter((_, at) => codes[at] === null);
+  };
+
+  beforeEach(async () => {
+    await refusedTurn("manager", 1);
+    guestsUse = true;
+  });
+  afterEach(() => {
+    guestsUse = false;
+  });
+
+  test.each(["manager", "teammate"] as const)(
+    "[보안] the %s reads every one as a member, and none as a guest or another organization's",
+    async (who) => {
+      expect(await opens(who)).toEqual(PLACES);
+      for (const kind of ["guest", "external"]) {
+        await slackSays(who, kind);
+        expect(await opens(who), kind).toEqual([]);
+      }
+    },
+  );
+
+  test("[보안] the manager is judged as under the answers, where what they are cannot be told too", async () => {
+    for (const kind of ["member", "guest", "external", null]) {
+      if (kind === null) await client.exec("DELETE FROM slack_people_kinds");
+      else await slackSays("manager", kind);
+      const under = (await seen("manager")).length > 0;
+      expect((await opens("manager")).length > 0, `${kind}`).toBe(under);
+    }
+  });
+
+  test.each(["guest", "external"])(
+    "[보안] an owner who is a %s reads both and decides, and is shown nothing under the answers",
+    async (kind) => {
+      const { request } = await ask("manager");
+      await slackSays("owner", kind);
+      expect(await opens("owner")).toEqual(PLACES);
+      const everyones = { limit: 50, state: "open" } as const;
+      expect((await requests.list(people.owner, everyones)).open_count).toBe(1);
+      const line = (
+        await log.listWorkspaceEgressLog(people.owner, { limit: 50 })
+      ).items[0];
+      expect(line).toMatchObject({ host: HOST, action: "allow" });
+      expect(await seen("owner")).toEqual([]);
+      const returned = await requests.decide(people.owner, request.id, {
+        decision: "return",
+        reason: "not needed",
+      });
+      expect(returned.state).toBe("returned");
+    },
+  );
 });
 
 describe("asking for it over the whole API app, of an agent the asker is not shown", () => {

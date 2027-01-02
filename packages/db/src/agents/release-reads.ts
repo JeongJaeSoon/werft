@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents } from "../schema.ts";
-import { type ReadRelease, readable, readReleases } from "./agents.ts";
+import { type ReadRelease, readable, readReleases } from "./agent-history.ts";
 
 const newer = alias(agentReleases, "newer");
 

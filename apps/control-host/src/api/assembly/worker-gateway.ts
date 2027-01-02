@@ -23,6 +23,7 @@ import {
   installedGatewayRuntimes,
   restorableRuntimesFromEnv,
 } from "../catalog-config.ts";
+import { sessionTitleUrl } from "../egress/egress-authorizer.ts";
 import {
   egressTrustSource,
   workerAnswerLogs,
@@ -32,6 +33,7 @@ import {
 import { oneHostOutbound } from "../outbound-http.ts";
 import { packagesMinReleaseAgeDaysOf } from "../packages-config.ts";
 import { startSessionNotifier } from "../session-notifier.ts";
+import { workerPodEnrollment } from "../worker-pods.ts";
 import type { Access } from "./access.ts";
 import type { Achievements } from "./achievements.ts";
 import type { Catalog } from "./catalog.ts";
@@ -96,13 +98,12 @@ export function wireWorkerGateway(
     connectionNetwork,
     installationHosts,
     hostsHealth,
+    proxyAddresses,
     githubMcpGrantKey,
     pushes,
     werftMcpGrantKey,
     werftMcp,
     installationConfig,
-    githubPackagesStore,
-    githubPackagesConfig,
     achievements,
     judgeConnections,
     catalogRegistry,
@@ -112,9 +113,10 @@ export function wireWorkerGateway(
     counters,
   } = parts;
   const titleStore = createPostgresSessionTitleStore(db);
-  if (judgeEgressUrl === null) {
+  const titleEgressUrl = sessionTitleUrl(judgeEgressUrl, proxyAddresses);
+  if (titleEgressUrl === null) {
     logger.info(
-      "Generated session titles are off (SESSION_TITLE_EGRESS_URL unset)",
+      "No model names a session: neither SESSION_TITLE_EGRESS_URL nor INSTALLATION_PROXY_ADDRESSES_URL is set",
       {},
     );
   }
@@ -127,6 +129,7 @@ export function wireWorkerGateway(
     wakeup: notifier,
     holdUntil: waitWorkerHold(db),
     telemetry,
+    pods: workerPodEnrollment({ db, logger, environment: process.env }),
     egressTrust: egressTrustSource(db, secretKey, logger),
     authorization,
     catalog,
@@ -206,10 +209,6 @@ export function wireWorkerGateway(
     packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
     packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
     recordEgressAccess: (access) => recordEgressAccess(db, access),
-    githubPackages: {
-      store: githubPackagesStore,
-      upstreams: githubPackagesConfig.upstreams,
-    },
     judgments: {
       store: achievements.egress,
       upstream: judgeConnections.upstream,
@@ -217,7 +216,7 @@ export function wireWorkerGateway(
     },
     settingsCaughtUp: () => catalogRegistry.caughtUp(),
     meteredCalls: conversationCallGates(conversationCallStore),
-    ...(judgeEgressUrl === null
+    ...(titleEgressUrl === null
       ? {}
       : {
           titles: {
@@ -225,8 +224,9 @@ export function wireWorkerGateway(
             titler: createSessionTitler({
               store: titleStore,
               catalog,
-              egressUrl: judgeEgressUrl,
-              http: oneHostOutbound(judgeEgressUrl, { private: true }),
+              egressUrl: titleEgressUrl,
+              http: oneHostOutbound(titleEgressUrl, { private: true }),
+              enabled: () => installationConfig.get("session_title_by_model"),
               onError: (error, context) =>
                 logger.warn(
                   "Session title not generated; the derived one stays",

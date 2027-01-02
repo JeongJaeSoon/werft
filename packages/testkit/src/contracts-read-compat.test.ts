@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import * as contracts from "@werft-ai/contracts";
 import {
   API_ERROR_CODE_VALUES,
-  agentGitHubInputSchema,
   agentGitHubSettingsInputSchema,
   agentSummarySchema,
   apiErrorResponseReadSchema,
@@ -172,7 +171,6 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     read: storedAgentGitHubSchema,
     row: PIN,
     extraAt: [{ path: ["features"], kept: false, value: fc.boolean() }],
-    write: agentGitHubInputSchema,
   },
   {
     name: "receipt read",

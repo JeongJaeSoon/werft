@@ -136,7 +136,7 @@ export function createWorkerSentFiles(deps: {
         const at =
           outputs === null
             ? "unchecked"
-            : output === undefined
+            : output === undefined || "expired" in output
               ? "missing"
               : "omitted" in output
                 ? "too_large"

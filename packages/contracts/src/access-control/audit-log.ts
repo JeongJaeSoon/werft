@@ -61,7 +61,7 @@ export const auditEventSchema = z
     }),
     reason_code: z.string().nullable().meta({
       description:
-        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing.",
+        "A decision's reason, or the `error.code` of a receipt that did not succeed, as GET /v1/receipts/{id} has it beside its message (null from a server older than that). Null on every other receipt. Two values are no error's code: `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one, and `said_by_person` on a push whose answer never came: the actor looked at GitHub and said how it ended, and pushed nothing.",
     }),
     // Optional, so a newer client still reads an older server.
     justification: z.string().nullable().optional().meta({
@@ -169,7 +169,7 @@ export const auditEventSchema = z
       .optional()
       .meta({
         description:
-          "Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
+          "Only on an ordinary allow or a refusal of a read (`GET`): the row stands for every such read by the same person, the same way (a sign-in, or one API key), of the same target, answered for the same reason, within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
       }),
   })
   .strict();

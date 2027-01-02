@@ -19,13 +19,19 @@ export type DecisionEntry = {
 /**
  * Whether the log counts the entry on the row its hour already keeps of the
  * same read, instead of adding a row: an ordinary allow of an action or a
- * request that changes nothing. Every other decision is a row of its own.
+ * request that changes nothing, or a refusal of a request that changes
+ * nothing. A refused request that may have changed something is a row of its
+ * own, also where the action it was refused is a read, and so is every other
+ * decision.
  */
-export function countedRead({ request, ordinary }: DecisionEntry): boolean {
-  return (
-    ordinary === true &&
-    (readOnlyAction(request.action) || request.subject.read_only === true)
-  );
+export function countedRead({
+  request,
+  decision,
+  ordinary,
+}: DecisionEntry): boolean {
+  const reads = request.subject.read_only === true;
+  if (decision.outcome === "deny") return reads;
+  return ordinary === true && (reads || readOnlyAction(request.action));
 }
 
 export interface DecisionLog {

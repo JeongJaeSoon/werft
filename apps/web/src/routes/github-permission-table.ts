@@ -189,8 +189,8 @@ export function featureMark(
     : null;
 }
 
-/** The App's page under its owner, where its permissions are set. */
-export function permissionsUrl(
+/** The App's settings under its owner; null while the owner is not known. */
+export function appSettingsUrl(
   connection: Pick<NamedConnection, "owner" | "html_url">,
 ): string | null {
   const slug = new URL(connection.html_url).pathname
@@ -199,6 +199,14 @@ export function permissionsUrl(
     .at(-1);
   if (!connection.owner || !slug) return null;
   return connection.owner.type === "organization"
-    ? `https://github.com/organizations/${connection.owner.login}/settings/apps/${slug}/permissions`
-    : `https://github.com/settings/apps/${slug}/permissions`;
+    ? `https://github.com/organizations/${connection.owner.login}/settings/apps/${slug}`
+    : `https://github.com/settings/apps/${slug}`;
+}
+
+/** Where the App's permissions are set. */
+export function permissionsUrl(
+  connection: Pick<NamedConnection, "owner" | "html_url">,
+): string | null {
+  const settings = appSettingsUrl(connection);
+  return settings && `${settings}/permissions`;
 }

@@ -14,7 +14,7 @@ import {
   workspaceVolumePrefixFor,
 } from "./backend.ts";
 import type { LocalDockerBackendConfig } from "./config.ts";
-import { DockerClient } from "./docker-client.ts";
+import { DEFAULT_DOCKER_API_VERSION, DockerClient } from "./docker-client.ts";
 import {
   OFF_QUOTA,
   removeInstallation,
@@ -72,7 +72,7 @@ integration("LocalDockerBackend against a real daemon", () => {
   const client = new DockerClient(dockerHost);
   const installationId = `it-${crypto.randomUUID().slice(0, 8)}`;
   const backendConfig = (): LocalDockerBackendConfig => ({
-    apiVersion: "v1.44",
+    apiVersion: DEFAULT_DOCKER_API_VERSION,
     command: ["sleep", "600"],
     dockerHost,
     egressCredentialPort: 3129,
@@ -187,6 +187,10 @@ integration("LocalDockerBackend against a real daemon", () => {
     const host = inspected.HostConfig as Record<string, unknown>;
     expect(host.ReadonlyRootfs).toBe(true);
     expect(host.Memory).toBe(RESOURCES.memoryBytes);
+    expect(host.MemorySwap).toBe(RESOURCES.memoryBytes);
+    expect(host.Ulimits).toEqual([
+      { Hard: 65_536, Name: "nofile", Soft: 65_536 },
+    ]);
     expect(host.PidsLimit).toBe(RESOURCES.pidsLimit);
     expect(host.NanoCpus).toBe(500_000_000);
     expect(host.LogConfig).toEqual({

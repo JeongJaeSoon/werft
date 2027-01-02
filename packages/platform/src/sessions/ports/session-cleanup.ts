@@ -11,11 +11,11 @@ export const SESSION_CLEANUPS_PER_RUN = 200;
 /**
  * What one run of the cleanup did: sessions whose deletion it booked, bookings
  * it let go of (a recovery decision still open as their days ran out, a
- * line an emergency stop kept from its thread, or nobody left to hear of it),
- * ones it closed as their days
- * ran out, ones due but left because nobody would hear of it or their
- * workspace holds work no checkpoint
- * covers, ones due but kept by what they wait on, and ones that failed.
+ * line an emergency stop kept from its thread, nobody left to hear of it, or a
+ * period turned off or made longer), ones it closed as their days ran out,
+ * ones due but left because nobody would hear of it or their workspace holds
+ * work no checkpoint covers, ones due but kept by what they wait on, and ones
+ * that failed.
  */
 export type SessionCleanupApplied = {
   periodDays: number;
@@ -43,7 +43,8 @@ export type UnusedSessionsCounted = {
 
 export interface SessionCleanup {
   /**
-   * One run on the installation's period in days (0 is off): books the
+   * One run on the installation's period in days (0 is off): lets go the
+   * bookings that period would not make, whose purge has not begun, books the
    * deletion of the sessions that came due, each hidden and its thread told
    * from then on, starts the days of those whose line went or failed, and
    * closes or lets go the ones whose days ran out. Null when another replica
@@ -55,10 +56,14 @@ export interface SessionCleanup {
     onFailure?: (error: unknown) => void,
   ): Promise<SessionCleanupApplied | null>;
   /**
-   * Closes or lets go every session whose days ran out, as `apply` does, and
-   * whatever the period is now: for the purge, which takes closed ones alone.
+   * Lets go the bookings the period now would not make, then closes or lets go
+   * every session whose days ran out, as `apply` does: for the purge, which
+   * takes closed ones alone.
    */
-  closeDue(onFailure?: (error: unknown) => void): Promise<SessionCleanupClosed>;
+  closeDue(
+    periodDays: number,
+    onFailure?: (error: unknown) => void,
+  ): Promise<SessionCleanupClosed>;
   /**
    * Counts the sessions whose deletion the next runs would book if
    * `periodDays` were the period now, up to `atMost`.

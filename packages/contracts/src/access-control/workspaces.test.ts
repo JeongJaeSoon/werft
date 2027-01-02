@@ -23,6 +23,7 @@ import {
   inviteSchema,
   memberViewSchema,
   normalizeEmail,
+  outputRetentionRequestSchema,
   PASSWORD_MIN_LENGTH,
   storedWorkspaceSettingsSchema,
   updateMemberRequestSchema,
@@ -138,6 +139,7 @@ describe("workspace", () => {
       daily_cost_limit_usd: null,
       idle_pause_minutes: 30,
       audit_retention_days: 90,
+      output_retention_days: null,
       audit_slack_text_hidden: false,
       slack_guest_enabled: false,
       web_fetch_preflight: false,
@@ -219,10 +221,20 @@ describe("workspace", () => {
     ).toBe(false);
   });
 
+  test("keeps outputs for one of three periods, or for good", () => {
+    const days = (value: unknown) =>
+      outputRetentionRequestSchema.safeParse({ output_retention_days: value })
+        .success;
+    for (const value of [null, 7, 30, 90]) expect(days(value)).toBe(true);
+    for (const value of [1, 8, 60, 365, 0, -7, 7.5, "30", undefined])
+      expect(days(value), String(value)).toBe(false);
+  });
+
   test("a known key with a bad value is refused by the read and the write alike", () => {
     for (const bad of [
       { idle_pause_minutes: 0 },
       { audit_retention_days: 29 },
+      { output_retention_days: 60 },
       { achievement_judge: { threshold: 2 } },
     ]) {
       expect(storedWorkspaceSettingsSchema.safeParse(bad).success).toBe(false);

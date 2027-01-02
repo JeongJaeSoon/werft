@@ -93,6 +93,12 @@ export interface CheckpointStore {
    */
   listPinnedCommits(sessionId: string, limit: number): Promise<string[]>;
   /**
+   * The keys of the session's outputs past their end, which nobody is given
+   * any more: true for one whose object is deleted or being deleted, which a
+   * checkpoint that names it does without. A store without it ends none.
+   */
+  endedOutputs?(sessionId: string): Promise<ReadonlyMap<string, boolean>>;
+  /**
    * The workspace bundle verifications that passed and were recorded for
    * these revisions, as `recordBundleVerdict` keyed them. A store offers
    * all three verdict methods or none; without them nothing is remembered.

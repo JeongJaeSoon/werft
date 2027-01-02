@@ -1162,7 +1162,10 @@ integration("extension bundles on PostgreSQL", () => {
           .update(sessions)
           .set({ status })
           .where(eq(sessions.id, accepted.response.session_id));
-        expect(await archive(running.id)).toEqual({ outcome: "in_use" });
+        expect(await archive(running.id)).toEqual({
+          outcome: "in_use",
+          sessions: 1,
+        });
       }
       await db
         .update(sessions)
@@ -1242,13 +1245,13 @@ integration("extension bundles on PostgreSQL", () => {
       expect(await currentOf(workspaceId, "research")).toEqual([]);
     });
 
-    test("revert steps the current version down one approved version at a time, skipping the archived", async () => {
+    test("revert makes an earlier approved version current, and never an archived one", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
       const owner = await person(workspaceId, "owner");
       const admin = await person(workspaceId, "owner");
       const member = await person(workspaceId, "member");
-      const versions = [];
+      const versions: ReturnType<typeof bundleOf>[] = [];
       for (const body of ["one\n", "two\n", "three\n", "four\n"]) {
         const version = bundleOf(
           await registerSkill(service, owner, "research", body),
@@ -1271,24 +1274,27 @@ integration("extension bundles on PostgreSQL", () => {
         outcome: "current",
       });
       expect((await archive(versions[1]?.id ?? "")).outcome).toBe("archived");
-      const revert = (by: Caller = admin) =>
+      const revert = (from: number, to: number, by: Caller = admin) =>
         store.revert({
           receiptId: randomUUID(),
           workspaceId,
           name: "research",
+          bundleId: versions[to - 1]?.id ?? "",
+          seenBundleId: versions[from - 1]?.id ?? "",
           principal: by,
         });
-      expect(await revert(member)).toEqual({ outcome: "outranked" });
-      expect(await revert()).toMatchObject({
+      expect(await revert(4, 3, member)).toEqual({ outcome: "outranked" });
+      expect(await revert(4, 2)).toEqual({ outcome: "archived" });
+      expect(await revert(4, 3)).toMatchObject({
         outcome: "reverted",
         from: { version: 4, current: false },
         to: { version: 3, current: true },
       });
-      expect(await revert()).toMatchObject({
+      expect(await revert(3, 1)).toMatchObject({
         from: { version: 3 },
         to: { version: 1 },
       });
-      expect(await revert()).toEqual({ outcome: "no_previous_version" });
+      expect(await revert(3, 4)).toEqual({ outcome: "moved" });
       expect(await currentOf(workspaceId, "research")).toEqual([1]);
       const reverts = await receiptsOf(workspaceId, "revert_extension");
       expect(reverts).toHaveLength(2);
@@ -1311,6 +1317,8 @@ integration("extension bundles on PostgreSQL", () => {
           receiptId: randomUUID(),
           workspaceId,
           name: "missing",
+          bundleId: versions[0]?.id ?? "",
+          seenBundleId: versions[0]?.id ?? "",
           principal: admin,
         }),
       ).toEqual({ outcome: "not_found" });
@@ -1389,12 +1397,12 @@ integration("extension bundles on PostgreSQL", () => {
       expect(v4.review).toBe("pending");
     });
 
-    test("revert still picks only an approved version, never a superseded one", async () => {
+    test("revert takes only an approved version, never a superseded one", async () => {
       const { service, store } = build();
       const workspaceId = await workspace();
       const owner = await person(workspaceId, "owner");
       const admin = await person(workspaceId, "owner");
-      const [v1, , v3] = [
+      const [v1, v2, v3] = [
         bundleOf(await registerSkill(service, owner, "research", "one\n")),
         bundleOf(await registerSkill(service, owner, "research", "two\n")),
         bundleOf(await registerSkill(service, owner, "research", "three\n")),
@@ -1409,19 +1417,21 @@ integration("extension bundles on PostgreSQL", () => {
       expect((await reviewsOf(workspaceId, "research"))[1]?.review).toBe(
         "superseded",
       );
-      const revert = () =>
+      const revert = (bundleId: string) =>
         store.revert({
           receiptId: randomUUID(),
           workspaceId,
           name: "research",
+          bundleId,
+          seenBundleId: v3.id,
           principal: admin,
         });
-      expect(await revert()).toMatchObject({
+      expect(await revert(v2.id)).toEqual({ outcome: "not_approved" });
+      expect(await revert(v1.id)).toMatchObject({
         outcome: "reverted",
         from: { version: 3 },
         to: { id: v1.id, version: 1, current: true },
       });
-      expect(await revert()).toEqual({ outcome: "no_previous_version" });
       const [reverted] = await receiptsOf(workspaceId, "revert_extension");
       expect(reverted?.result).not.toHaveProperty("superseded");
       expect((await reviewsOf(workspaceId, "research"))[1]?.review).toBe(
@@ -1456,6 +1466,8 @@ integration("extension bundles on PostgreSQL", () => {
           receiptId: randomUUID(),
           workspaceId,
           name: "research",
+          bundleId: v2.id,
+          seenBundleId: v3.id,
           principal: admin,
         }),
       ).toMatchObject({ outcome: "reverted", to: { id: v2.id, version: 2 } });

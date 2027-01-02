@@ -217,6 +217,12 @@ export type ConversationTurnEndReason =
   (typeof CONVERSATION_TURN_END_REASON_VALUES)[number];
 
 /**
+ * The detail of an `engine_failed` turn whose answer the model provider's
+ * content filter stopped: the same request is stopped again.
+ */
+export const CONVERSATION_TURN_OUTPUT_BLOCKED = "output_blocked";
+
+/**
  * The one decision a conversation turn ends with. `propose_task` is an agent's
  * own turn's alone: it proposes a task in the thread and starts none.
  * `propose_routine` is a person's turn's in a Slack channel: it posts the

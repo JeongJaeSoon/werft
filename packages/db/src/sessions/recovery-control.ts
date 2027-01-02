@@ -48,6 +48,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { settleCancelledTurns } from "./cancelled-turns.ts";
 import { closedSession } from "./closed-session.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
@@ -323,31 +324,7 @@ export async function cancelQueuedInput(
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });
-  if (cancelled.length === 0) return cancelled;
-  // Their threads' status is the Slack role's to set back.
-  await wakeSlack(tx, "turn_ended");
-  await tx.delete(queueMessages).where(
-    inArray(
-      queueMessages.turnId,
-      cancelled.map((turn) => turn.id),
-    ),
-  );
-  // `result` stays for the same reason as in terminate: a retry of the
-  // original request replays its acceptance from it.
-  await tx
-    .update(receipts)
-    .set({ status: "failed", error: input.error, updatedAt: input.now })
-    .where(
-      and(
-        inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
-        eq(receipts.status, "accepted"),
-        sql`${receipts.targetRef}->>'session_id' = ${input.sessionId}`,
-        inArray(
-          sql`${receipts.targetRef}->>'turn_id'`,
-          cancelled.map((turn) => String(turn.sequence)),
-        ),
-      ),
-    );
+  await settleCancelledTurns(tx, { ...input, cancelled });
   return cancelled;
 }
 

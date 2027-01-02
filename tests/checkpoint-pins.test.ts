@@ -18,6 +18,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import {
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
@@ -27,8 +28,13 @@ import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
   LOST_VERSION,
+  listSlotHoldingWorkerSessions,
+  listUnreleasedLaunchImages,
+  listUpgradeSessions,
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
+import { migrate } from "@werft-ai/db/migrate";
+import { savedInstallationConfig } from "@werft-ai/db/retired-config";
 import * as schema from "@werft-ai/db/schema";
 import {
   SESSION_PIN_SQL_COLUMNS,
@@ -74,6 +80,7 @@ import {
   imageClaimFingerprint,
   imageRuntimeOf,
 } from "../apps/worker/src/image-runtime.ts";
+import { migrationsThrough } from "../packages/db/src/testing/migrations-through.ts";
 import {
   type ArchiveRow,
   alternateDigests,
@@ -86,6 +93,7 @@ import {
   captureCheckpointObjects,
   carryUnrestorableManifests,
   claimedSessionOf,
+  DELETED_OUTPUTS_SQL,
   describeMismatches,
   LEAVE_TO_PURGE_SQL,
   legacyConfigKey,
@@ -331,12 +339,15 @@ async function restorePlan(
   seeded: Seeded,
   runtime = seeded.manifest.runtime,
   alternateProfileSha256s?: readonly string[],
+  deletedOutputs: ReadonlySet<string> = new Set(),
 ) {
   const service = createCheckpointService({
     codecs,
     objectProtection: "locked",
     objects,
     store: {
+      endedOutputs: async () =>
+        new Map([...deletedOutputs].map((key) => [key, true])),
       listCheckpoints: async () => [],
       readPointer: async () => pointer,
     },
@@ -903,6 +914,178 @@ describe("backup → restore re-pin", () => {
     });
   });
 
+  test("an output deleted for its age is neither captured, re-pinned nor checked, and the checkpoint is whole without it", async () => {
+    await withDir(async (dir) => {
+      const source = createMemoryCheckpointObjectStore({ versioned: true });
+      const seeded = await seed(source, [], undefined, undefined, [
+        { path: "out/old.md", text: "# old" },
+        { path: "out/new.md", text: "# new" },
+      ]);
+      const [old, kept] = storedOutputs(seeded.manifest.outputs);
+      if (old?.version === undefined || kept === undefined) {
+        throw new Error("no stored outputs");
+      }
+      source.purgeVersion(old.key, old.version);
+      const deletedOutputs = new Set([old.key]);
+      const backup = {
+        codecs,
+        objects: source,
+        objectsDir: dir,
+        rows: [seeded.row],
+      };
+      await syncDown(source, dir);
+      // Not known to be deleted, it is said to be missing.
+      expect((await captureCheckpointObjects(backup)).lostOutputs).toEqual([
+        old.key,
+      ]);
+      expect(
+        (await captureCheckpointObjects({ ...backup, deletedOutputs }))
+          .lostOutputs,
+      ).toEqual([]);
+
+      const restored = await restoredBucket();
+      await syncUp(dir, restored, new Set([seeded.row.manifestRef]));
+      const restore = { ...backup, objects: restored };
+      const planned = await planRepin({ ...restore, deletedOutputs });
+      const [row] = await applyRepin({
+        deletedOutputs,
+        objects: restored,
+        planned,
+      });
+      const bytes = await restored.get(
+        seeded.row.manifestRef,
+        row?.manifestVersion,
+      );
+      if (row === undefined || bytes === undefined) throw new Error("no row");
+      const manifest = claudeCheckpointCodec.decode(bytes);
+      // Its name and size are still listed.
+      expect(storedOutputs(manifest.outputs)[0]).toEqual(old);
+      expect(refsOf(manifest, deletedOutputs).map(({ key }) => key)).toContain(
+        kept.key,
+      );
+
+      const verified = {
+        objects: restored,
+        read: ReadObjects.none(),
+        rows: parseRows(
+          `${row.sessionId}|${row.revision}|${seeded.row.manifestRef}|${row.manifestSha256}|${row.manifestVersion}|t|1`,
+        ),
+      };
+      expect((await verifyRows(verified)).lines).toEqual([
+        expect.stringMatching(/^PASS /),
+        expect.stringContaining(old.key),
+      ]);
+      expect((await verifyRows({ ...verified, deletedOutputs })).lines).toEqual(
+        [expect.stringMatching(/^PASS /)],
+      );
+
+      const result = await restorePlan(
+        restored,
+        pointerOf({ ...seeded.row, ...row }),
+        seeded,
+        undefined,
+        undefined,
+        deletedOutputs,
+      );
+      if (result.status !== "ready") throw new Error(result.status);
+      expect(
+        await planProblems(
+          restored,
+          pinnedObjectsOf(result.plan, manifest, bytes, deletedOutputs),
+        ),
+      ).toEqual([]);
+    });
+    expect(await verifyRestoreVariable("DELETED_OUTPUTS")).toBe(
+      DELETED_OUTPUTS_SQL,
+    );
+  });
+
+  test("a backup without an output the store had lost is restored whole, one that carried it and lost it on the way is refused", async () => {
+    await withDir(async (dir) => {
+      const source = createMemoryCheckpointObjectStore({ versioned: true });
+      const seeded = await seed(source, [], undefined, undefined, [
+        { path: "out/report.md", text: "# report" },
+      ]);
+      const [report] = storedOutputs(seeded.manifest.outputs);
+      if (report?.version === undefined) throw new Error("no stored output");
+      const rows = [seeded.row];
+      const backup = { codecs, objectsDir: dir, rows };
+      await syncDown(source, dir);
+      const leftBehind = await restoredBucket();
+      const manifests = new Set([seeded.row.manifestRef]);
+      await syncUp(dir, leftBehind, new Set([...manifests, report.key]));
+      await expect(
+        planRepin({ ...backup, objects: leftBehind }),
+      ).rejects.toThrow(report.key);
+
+      await rm(join(dir, report.key));
+      source.purgeVersion(report.key, report.version);
+      await captureCheckpointObjects({ ...backup, objects: source });
+      const restored = await restoredBucket();
+      await syncUp(dir, restored, manifests);
+      const planned = await planRepin({ ...backup, objects: restored });
+      expect(planned.map(({ lostOutputs }) => [...lostOutputs])).toEqual([
+        [report.key],
+      ]);
+      const [row] = await applyRepin({ objects: restored, planned });
+      if (row === undefined) throw new Error("no row");
+      const bytes = await restored.get(
+        seeded.row.manifestRef,
+        row.manifestVersion,
+      );
+      if (bytes === undefined) throw new Error("no manifest");
+      const result = await restorePlan(
+        restored,
+        pointerOf({ ...seeded.row, ...row }),
+        seeded,
+      );
+      if (result.status !== "ready") throw new Error(result.status);
+      expect(result.plan.fallback).toBeUndefined();
+      expect(
+        await planProblems(
+          restored,
+          pinnedObjectsOf(
+            result.plan,
+            claudeCheckpointCodec.decode(bytes),
+            bytes,
+          ),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  test("a backup counts the outputs marked deleted since a minute before its dump", async () => {
+    const script = await readFile(
+      join(import.meta.dir, "../scripts/backup.sh"),
+      "utf8",
+    );
+    const query =
+      /"(SELECT count\(DISTINCT [^"]+ FROM checkpoint_output_expiries [^"]+)"/
+        .exec(script)?.[1]
+        ?.replace("$DUMP_AT", "2026-01-01 00:00:00+00");
+    if (query === undefined) throw new Error("backup.sh has no such query");
+    const client = await migratedPGlite();
+    try {
+      const id = randomUUID();
+      await closedSession(client, id, 0);
+      const ended = (key: string, path: string, deletedAt: string | null) =>
+        client.query(
+          `INSERT INTO checkpoint_output_expiries (session_id, object_key, path_sha256, expires_at, deleted_at)
+           VALUES ($1, $2, $3, '2025-12-01', $4)`,
+          [id, key, path, deletedAt],
+        );
+      await ended("waiting", "a", null);
+      await ended("before", "a", "2025-12-31 23:58:59+00");
+      expect((await client.query(query)).rows).toEqual([{ count: 0 }]);
+      await ended("just-before", "a", "2025-12-31 23:59:01+00");
+      await ended("during", "a", "2026-01-01 00:00:05+00");
+      await ended("during", "b", "2026-01-01 00:00:05+00");
+      expect((await client.query(query)).rows).toEqual([{ count: 2 }]);
+    } finally {
+      await client.close();
+    }
+  });
+
   test("verify-restore's plan check reads back and holds a stored output like a transcript part", async () => {
     await withDir(async (dir) => {
       const source = createMemoryCheckpointObjectStore({ versioned: true });
@@ -948,10 +1131,9 @@ describe("backup → restore re-pin", () => {
         `${stored.key} version ${stored.version} is not held`,
       ]);
 
+      // Gone, it is no fault of the plan: nothing restores from it.
       restored.purgeVersion(stored.key, stored.version);
-      expect(await planProblems(restored, pinned)).toEqual([
-        `${stored.key} version ${stored.version} does not read back`,
-      ]);
+      expect(await planProblems(restored, pinned)).toEqual([]);
     });
   });
 
@@ -1017,7 +1199,11 @@ describe("backup → restore re-pin", () => {
         });
         // The plan step of verify-restore.sh is handed the same read file,
         // and asks nothing of an object the rows step noted as read.
-        result = { lines, plan: await planProblems(store, pinned, read) };
+        const outputs = new Set<ObjectRef>(storedOutputs(manifest.outputs));
+        const planned = pinned.map((ref) =>
+          outputs.has(ref) ? { ...ref, output: true as const } : ref,
+        );
+        result = { lines, plan: await planProblems(store, planned, read) };
       });
       return { ...result, manifest };
     }
@@ -1088,8 +1274,8 @@ describe("backup → restore re-pin", () => {
       ]);
     });
 
-    test("fails on a stored output that is gone", async () => {
-      const { lines, manifest } = await judged({
+    test("notes a stored output that is gone, and passes, its plan too", async () => {
+      const { lines, manifest, plan } = await judged({
         spoil: (store, manifest) => {
           const { key, version } = outputOf(manifest);
           store.releaseHold(key, version);
@@ -1097,8 +1283,48 @@ describe("backup → restore re-pin", () => {
         },
       });
       expect(lines).toEqual([
-        expect.stringContaining(`object missing ${outputOf(manifest).key}`),
+        expect.stringMatching(/^PASS /),
+        expect.stringMatching(
+          new RegExp(`^NOTE .*output ${outputOf(manifest).key} is not in`),
+        ),
       ]);
+      expect(plan).toEqual([]);
+    });
+
+    test("fails on a stored output that is there but not as the manifest says", async () => {
+      for (const [stated, problem] of [
+        [{ bytes: 1_000 }, /^FAIL .* part: \d+ bytes, manifest says 1000 /],
+        [{ sha256: "0".repeat(64) }, /^FAIL .* part: sha256 .* != /],
+      ] as const) {
+        const { lines } = await judged({
+          sealed: (manifest) => {
+            const { key } = outputOf(manifest);
+            return claudeCheckpointCodec.encode({
+              ...manifest,
+              outputs: (manifest.outputs ?? []).map((output) =>
+                "key" in output && output.key === key
+                  ? { ...output, ...stated }
+                  : output,
+              ),
+            }).bytes;
+          },
+        });
+        expect(lines).toEqual([expect.stringMatching(problem)]);
+      }
+    });
+
+    test("fails on a file of the workspace that is gone", async () => {
+      const { lines, manifest, plan } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = noteOf(manifest);
+          store.releaseHold(key, version);
+          store.purgeVersion(key, version);
+        },
+      });
+      const { key } = noteOf(manifest);
+      expect(lines).toEqual([expect.stringContaining(`FAIL`)]);
+      expect(lines[0]).toContain(`object missing ${key}`);
+      expect(plan).toHaveLength(1);
     });
 
     test("fails on the manifest of another session or another revision", async () => {
@@ -2497,11 +2723,17 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       createStorageS3Client: () => bucketClient,
       createCheckpointObjectStore: () => wired().objects,
     }));
-    // The catalog is the installation's settings; what the scenario's
-    // sessions are pinned to is not under test.
+    // The catalog is the installation's settings. They are read as the script
+    // reads them; what the scenario's sessions are pinned to is not under test.
     mock.module(CATALOG_CONFIG, () => ({
       ...original(CATALOG_CONFIG),
-      databaseCatalog: async () => testCatalog({ repositories: {} }),
+      databaseCatalog: async (options: unknown) => {
+        const read = original(CATALOG_CONFIG)?.databaseCatalog as (
+          options: unknown,
+        ) => Promise<unknown>;
+        await read(options);
+        return testCatalog({ repositories: {} });
+      },
     }));
   });
 
@@ -3359,6 +3591,113 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         expect(refused.stderr.join("\n")).toContain(
           "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
         );
+      } finally {
+        await w.pg.close();
+      }
+    });
+  });
+
+  // An upgrade checks before it migrates: this release's code reads the
+  // database an earlier one left. Whatever a later migration adds is missing
+  // from the oldest of these too, so a read of it on this path fails here.
+  describe.each([
+    ["v0.8.0", "20261229051054_session_file_origins"],
+    ["v0.10.0", "20261231104153_unused_tables_and_columns_go"],
+    ["this release", null],
+  ] as const)("on the schema of %s", (_, lastMigration) => {
+    let pg: PGlite;
+    let objects: MemoryCheckpointObjectStore;
+    let goesOn: string;
+    let cannot: string;
+
+    beforeAll(async () => {
+      if (lastMigration === null) pg = await migratedPGlite();
+      else {
+        const folder = migrationsThrough(lastMigration);
+        try {
+          pg = new PGlite();
+          await migrate(drizzle(pg), { migrationsFolder: folder });
+        } finally {
+          await rm(folder, { recursive: true, force: true });
+        }
+      }
+      objects = createMemoryCheckpointObjectStore({ versioned: true });
+      const { profileSha256 } = imageClaimFingerprint(
+        sessionClaim(claimedSessionOf(pinnedRow(randomUUID())), catalog),
+      );
+      const withOutput = async (profile: string | undefined) => {
+        const { row } = await seed(objects, [], undefined, profile, [
+          { path: "out/report.md", text: "# report" },
+        ]);
+        await pg.query(
+          `INSERT INTO sessions (id, owner_id, status, admission_state, checkpoint_revision, repository_mode, ${SESSION_PIN_SQL_COLUMNS})
+           VALUES ($1, 'owner-cli', 'stopped', 'closed', $2, 'none', ${sessionPinSqlValues()})`,
+          [row.sessionId, row.revision],
+        );
+        await pg.query(
+          `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version, versions_held)
+           VALUES ($1, $2, $3, $4, $5, true)`,
+          [
+            row.sessionId,
+            row.revision,
+            row.manifestRef,
+            row.manifestSha256,
+            row.manifestVersion,
+          ],
+        );
+        return row.sessionId;
+      };
+      goesOn = await withOutput(profileSha256);
+      // Sealed under a profile the image does not compute.
+      cannot = await withOutput(undefined);
+      for (const { key, version } of await objects.listVersions("")) {
+        await objects.hold?.(key, version);
+      }
+    }, 120_000);
+
+    afterAll(() => pg?.close());
+
+    test("the upgrade gate passes a session with output files and still stops one the image cannot resume", async () => {
+      const run = await runCli(
+        ["plans", "--image", IMAGE],
+        { pg, objects },
+        { docker: true },
+      );
+      expect(
+        run.stdout.filter((line) => line.startsWith(`PASS ${goesOn}@0 plan`)),
+      ).toHaveLength(1);
+      expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([
+        expect.stringContaining(
+          `${cannot}@0 plan: incompatible with the target image`,
+        ),
+      ]);
+      expect(run.exitCode).toBe(5);
+    });
+
+    test("the check before a Helm upgrade reads the sessions and the saved settings", async () => {
+      const db = drizzle(pg, { schema });
+      expect(
+        (await listUpgradeSessions(db)).map(({ sessionId }) => sessionId),
+      ).toEqual([goesOn, cannot].sort());
+      expect(await listUnreleasedLaunchImages(db)).toEqual([]);
+      expect(await listSlotHoldingWorkerSessions(db)).toEqual([]);
+      expect(await savedInstallationConfig(db)).toBeObject();
+    });
+  });
+
+  test("output expiries that are there and cannot be read stop the upgrade gate", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        expect((await runCli(["repin", dir], w)).exitCode).toBe(0);
+        await w.pg.exec(
+          "ALTER TABLE checkpoint_output_expiries RENAME COLUMN object_key TO other_key",
+        );
+        const run = await runCli(["plans", "--image", IMAGE], w, {
+          docker: true,
+        });
+        expect(run.exitCode).toBe(1);
+        expect(run.stdout.join("\n")).not.toContain(`PASS ${w.live}`);
       } finally {
         await w.pg.close();
       }

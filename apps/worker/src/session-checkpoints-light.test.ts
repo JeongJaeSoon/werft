@@ -25,6 +25,7 @@ import type {
   CheckpointRef,
   CheckpointRequest,
   CheckpointRequestResponse,
+  HistoryFetchRequest,
   RestorePlanResponse,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
@@ -122,6 +123,8 @@ let remoteWaits: RemoteWaits | undefined;
 let silent = false;
 /** How long the remote takes to answer each request. */
 let slowedMs = 0;
+/** How long history is fetched before the server is told, when not the default. */
+let toldMs: number | undefined;
 
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
 const served = () =>
@@ -182,6 +185,7 @@ beforeEach(async () => {
   remoteWaits = undefined;
   silent = false;
   slowedMs = 0;
+  toldMs = undefined;
   await git(
     scratch,
     "init",
@@ -216,6 +220,13 @@ const descriptor = (): WorkspaceDescriptor => ({
 });
 
 class Gateway extends FakeWorkerGateway {
+  readonly historyFetches: HistoryFetchRequest[] = [];
+
+  historyFetch = async (request: HistoryFetchRequest) => {
+    this.historyFetches.push(request);
+    return {};
+  };
+
   constructor(
     private readonly light: boolean,
     private readonly planned?: () => RestorePlanResponse,
@@ -286,6 +297,7 @@ function worker(
       },
     }),
     ...(remoteWaits && { remoteWaits }),
+    ...(toldMs !== undefined && { historyFetchToldMs: toldMs }),
     instructionsCommit: () => preparer.instructionsCommit(),
     clonedCommit: () => preparer.clonedCommit(),
     // As the worker has it: a restore reads the branch as it is now.
@@ -1452,6 +1464,84 @@ describe("a sealed volume of a repository session", () => {
     expect(plan.mode).toBe("resume");
     expect(existsSync(join(workspace, "kept.log"))).toBe(false);
     expect(logged).toContainEqual(declinedFor("error"));
+  });
+});
+
+describe("a restore that is long at fetching history", () => {
+  const long = async () => {
+    const from = await session(everyKindOfChange);
+    slowedMs = 200;
+    toldMs = 100;
+    return from;
+  };
+  const told = ({ historyFetches }: Gateway) =>
+    historyFetches.map(({ fetching }) => fetching);
+
+  // Each asks the remote what it still has before it fetches.
+  test.each([
+    ["beside the tree", async () => {}, 2],
+    [
+      "once the tree went, the volume too small for both",
+      async () => {
+        fullOnAsk = 2;
+      },
+      3,
+    ],
+    [
+      "as a fresh clone",
+      () => rewriteRemote({ "untouched.txt": "rewritten\n" }),
+      2,
+    ],
+  ])(
+    "tells the server when that began and when it ended: %s",
+    async (_name, arrange, fetches) => {
+      const from = await long();
+      const next = await replacement(from);
+      await arrange();
+
+      await next.restore();
+
+      expect(await read("edited.txt")).toBe("staged\n");
+      expect(told(next.gateway)).toEqual(
+        Array.from({ length: fetches }, () => [true, false]).flat(),
+      );
+      // Which repository it is, is nobody's to read there.
+      expect(JSON.stringify(next.gateway.historyFetches)).not.toContain(
+        "origin.git",
+      );
+    },
+  );
+
+  test("says nothing of one that is over soon", async () => {
+    const from = await session(everyKindOfChange);
+    const next = await replacement(from);
+
+    await next.restore();
+
+    expect(told(next.gateway)).toEqual([]);
+  });
+
+  test("does not leave it said where the remote refuses", async () => {
+    const from = await long();
+    const next = await replacement(from);
+    granted = 0;
+
+    const failed = await next.restore().catch((error) => error);
+
+    expect(releaseReason(failed)).toBe("remote_base_refused");
+    expect(told(next.gateway)).toEqual([true, false]);
+  });
+
+  test("restores all the same under a server that knows no such call", async () => {
+    const from = await long();
+    const next = await replacement(from);
+    next.gateway.historyFetch = async () => {
+      throw new Error("404 page not found");
+    };
+
+    await next.restore();
+
+    expect(await read("edited.txt")).toBe("staged\n");
   });
 });
 

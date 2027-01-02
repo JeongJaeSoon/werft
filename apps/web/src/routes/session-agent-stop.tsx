@@ -77,14 +77,29 @@ export function useControlReason(
   );
 }
 
+/**
+ * Why the reader only views the session, where they do. Its starter, who
+ * alone still stops it, does so only for what it has read.
+ */
+export const viewOnlyReason = (
+  t: Translate,
+  session: Pick<SessionDetail, "view_only" | "controllable"> | undefined,
+): string | undefined =>
+  session?.view_only !== true
+    ? undefined
+    : t(
+        session.controllable === false
+          ? "session.viewOnly.shared"
+          : "session.viewOnly.control",
+      );
+
 /** The way on once the agent is on again: resume the session here. */
 function ResumeAction({ session }: { readonly session: SessionDetail }) {
   const { id, revision } = session;
   const { t } = useI18n();
   const withheld = useControlReason(session);
   // Whoever started it may still stop it, and not have it go on.
-  const reason =
-    session.view_only === true ? t("session.viewOnly.control") : withheld;
+  const reason = viewOnlyReason(t, session) ?? withheld;
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (

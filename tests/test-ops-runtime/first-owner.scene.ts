@@ -7,6 +7,7 @@ import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
+import type { BootstrapForm } from "../../apps/web/src/routes/bootstrap.tsx";
 import {
   egoServerName,
   pickBrowserPath,
@@ -80,13 +81,15 @@ async function scene(page: Page) {
     page.evaluate(async () => (await fetch("/v1/auth/me")).status);
 
   await page.goto(await setupLink());
-  for (const [field, value] of Object.entries({
+  // The screen's own type, so a field it gains or drops fails the typecheck of
+  // the pull request that changes it: no other check there opens this scene.
+  const filled: BootstrapForm = {
     email,
     display_name: name,
     password,
     workspace_name: `Workspace ${random}`,
-    workspace_slug: `ws-${random}`,
-  })) {
+  };
+  for (const [field, value] of Object.entries(filled)) {
     await page.locator(`input[name=${field}]`).fill(value);
   }
   await page.locator("form button[type=submit]").click();

@@ -54,6 +54,8 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 
 It restores the database and objects into a separate project and checks that every checkpoint can be read. It does not start the API. Exit code 3 means the versions of the backup and the checkout do not match. Check out the `source_commit` of the release that made the backup, restore, then run migrations separately. For a backup made after you upgraded and rolled back, use the `source_commit` of the newer release.
 
+After you restore an old backup, output files whose [period](/run-server/self-hosting/reference/storage#결과물-보존-기간) has passed in the meantime can no longer be downloaded, and the next checkpoint GC deletes them.
+
 <a id="백업-뒤에-지운-내용" />
 
 ### Content deleted since the backup

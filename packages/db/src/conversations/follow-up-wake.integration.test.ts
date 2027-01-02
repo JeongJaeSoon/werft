@@ -479,7 +479,11 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
             await stopChannelWork(
               tx,
               { ...stopPlace, installationIds: scope.installationIds },
-              { now: new Date(), attempt: 1 },
+              {
+                now: new Date(),
+                attempt: 1,
+                principal: { ownerId: world.workspaceId },
+              },
             );
           }),
         ]);

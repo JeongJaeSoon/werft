@@ -209,6 +209,18 @@ async function recordOf(
   const key = await describeSecret(db, keySlot(row));
   if (key === null) return null;
   const webhook = await describeSecret(db, webhookSlot(row));
+  const [elsewhere] = await db
+    .select({ id: githubApps.id })
+    .from(githubApps)
+    .where(
+      and(
+        eq(githubApps.appId, row.appId),
+        eq(githubApps.apiBase, row.apiBase),
+        ne(githubApps.workspaceId, row.workspaceId),
+        notDeleted(githubApps),
+      ),
+    )
+    .limit(1);
   return {
     id: row.id,
     role: row.role,
@@ -224,7 +236,8 @@ async function recordOf(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     privateKey: { updatedAt: key.updatedAt, updatedBy: key.updatedBy },
-    webhookSecretSet: webhook !== null,
+    webhookSecretAt: webhook?.updatedAt ?? null,
+    shared: elsewhere !== undefined,
   };
 }
 
@@ -653,7 +666,7 @@ export function createPostgresGitHubAppStore(
       });
     },
 
-    setWebhookSecret(named, connectionId, secret, audit) {
+    setWebhookSecret(named, connectionId, secret, audit, over) {
       const workspaceId = named.toLowerCase();
       return secretTransaction(db, box, async (tx, keys) => {
         const refused = await secretAuditRefusal(tx, workspaceId, audit);
@@ -664,6 +677,12 @@ export function createPostgresGitHubAppStore(
           .from(githubApps)
           .where(byId(workspaceId, connectionId));
         if (!row) return { outcome: "not_found" };
+        if (over !== undefined) {
+          const held = await describeSecret(tx, webhookSlot(row));
+          if (held?.updatedAt.getTime() !== over?.getTime()) {
+            return { outcome: "moved" };
+          }
+        }
         await writeSecretInTx(
           tx,
           keys,

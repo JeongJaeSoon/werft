@@ -149,10 +149,9 @@ async function read(sessionId: string, state: State, at = LONG_AGO) {
 }
 
 const listed = async (sessionId: string) =>
-  (await outcomes.list(OWNER, sessionId))?.map(({ url, state }) => [
-    url,
-    state,
-  ]);
+  (await outcomes.list(OWNER, sessionId, { limit: 50 }))?.items.map(
+    ({ url, state }) => [url, state],
+  );
 const rowsOf = (sessionId: string) =>
   db
     .select()

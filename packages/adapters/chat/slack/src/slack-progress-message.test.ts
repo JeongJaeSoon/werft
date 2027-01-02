@@ -484,6 +484,7 @@ describe("Werft's line of it", () => {
     ["queued:1", "곧 시작", true],
     ["capacity_wait:e1:0", "서버의 빈 곳을 기다리는 중", true],
     ["start_late:1", "시작이 늦어지는 중", true],
+    ["history_fetch:2", "저장소에서 이력을 다시 받는 중", true],
     ["provider_wait:2", "모델 회사 한도로 잠시 기다리는 중", true],
     ["reconnecting:2", `연결이 끊겨 다시 시도하는 중 · ${UPDATED}`, true],
     ["fresh:2", `새 문맥에서 다시 하는 중 · ${UPDATED}`, true],

@@ -6,6 +6,7 @@ import {
   unpackBundleTar,
 } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
+import type { UnrecordedAllow } from "../../access-control/ports/decision-log.ts";
 import type {
   AttachmentReceiptResult,
   ExtensionAttachment,
@@ -198,6 +199,47 @@ export function createExtensionBundleService(deps: {
     return refusalOf(await judge(workspaceId, null, files, []));
   }
 
+  /** What refuses an approval before the store is asked to write it. */
+  async function refusedBeforeApproval(
+    principal: Principal,
+    bundleId: string,
+  ): Promise<GateRefusal | { outcome: "repository_unreadable" } | null> {
+    const workspaceId = principal.ownerId;
+    const bundle = await store.find(workspaceId, bundleId);
+    if (bundle === null) return null;
+    // An upload that waits from before uploads were judged would otherwise
+    // leave on one person's approval; the store's write reads the same
+    // digest, so what is judged here is what it approves.
+    if (
+      bundle.source === "upload" &&
+      bundle.review !== "approved" &&
+      bundle.archivedAt === null
+    ) {
+      const tree = await service.read(workspaceId, bundle.digest);
+      const refusal =
+        tree === null ? null : await judgeUpload(workspaceId, tree.files);
+      if (refusal?.outcome === "blocked") {
+        await store.recordRefusal({
+          receiptId: newId(),
+          workspaceId,
+          operation: "approve_extension",
+          name: bundle.name,
+          bundleId: bundle.id,
+          blocks: refusal.blocks.map(({ rule, paths }) => ({ rule, paths })),
+          principal,
+        });
+      }
+      if (refusal !== null) return refusal;
+    }
+    // A registered repository's version is approved only while GitHub still
+    // answers for the repository: asked here, right before, as the write
+    // that follows cannot.
+    return (await deps.repositoryAccess?.(workspaceId, bundle.name)) ===
+      "unreadable"
+      ? { outcome: "repository_unreadable" }
+      : null;
+  }
+
   const service = {
     /**
      * `skill: true` registers one skill as the next version of its name: the upload is checked as a person's
@@ -367,7 +409,10 @@ export function createExtensionBundleService(deps: {
         digest: bundle.digest,
         label: input.label,
         source: input.source,
-        sizeBytes: tar.byteLength,
+        sizeBytes: bundle.files.reduce(
+          (sum, file) => sum + file.bytes.byteLength,
+          0,
+        ),
         manifest: bundle.manifest,
         principal: input.principal,
         ...(skill ? { skill: true } : {}),
@@ -446,54 +491,25 @@ export function createExtensionBundleService(deps: {
       review: "approved" | "rejected";
       /** The pending version's check the approver saw (`approvalRefusal`). */
       checkedAt?: string;
+      /** The request's allow, kept with whatever the review comes to. */
+      decision?: UnrecordedAllow;
     }): Promise<ReviewExtensionBundleResult | GateRefusal> {
       const workspaceId = input.principal.ownerId;
-      const bundle =
-        input.review === "approved"
-          ? await store.find(workspaceId, input.bundleId)
-          : null;
-      // An upload that waits from before uploads were judged would otherwise
-      // leave on one person's approval; the store's write reads the same
-      // digest, so what is judged here is what it approves.
-      if (
-        bundle !== null &&
-        bundle.source === "upload" &&
-        bundle.review !== "approved" &&
-        bundle.archivedAt === null
-      ) {
-        const tree = await service.read(workspaceId, bundle.digest);
-        if (tree !== null) {
-          const refusal = await judgeUpload(workspaceId, tree.files);
-          if (refusal !== null) {
-            if (refusal.outcome === "blocked") {
-              await store.recordRefusal({
-                receiptId: newId(),
-                workspaceId,
-                operation: "approve_extension",
-                name: bundle.name,
-                bundleId: bundle.id,
-                blocks: refusal.blocks.map(({ rule, paths }) => ({
-                  rule,
-                  paths,
-                })),
-                principal: input.principal,
-              });
-            }
-            return refusal;
-          }
+      let ended = true;
+      try {
+        const refusal =
+          input.review === "approved"
+            ? await refusedBeforeApproval(input.principal, input.bundleId)
+            : null;
+        if (refusal !== null) return refusal;
+        ended = false;
+      } finally {
+        if (ended && input.decision !== undefined) {
+          await store.keepDecision(input.decision);
         }
       }
-      // A registered repository's version is approved only while GitHub still
-      // answers for the repository: asked here, right before, as the write
-      // that follows cannot.
-      if (
-        bundle !== null &&
-        deps.repositoryAccess !== undefined &&
-        (await deps.repositoryAccess(workspaceId, bundle.name)) === "unreadable"
-      ) {
-        return { outcome: "repository_unreadable" };
-      }
       return store.review({
+        ...(input.decision === undefined ? {} : { decision: input.decision }),
         receiptId: newId(),
         workspaceId,
         bundleId: input.bundleId,

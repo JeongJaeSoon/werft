@@ -137,31 +137,34 @@ API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` �
 
 **まだ整理していない checkpoint がある間は bucket を変えません。** DB に checkpoint があるのに bucket が空だと、API は起動しません。LocalStack を使う試験設置（`INSTALLATION_PROFILE=test`）でだけ、`CHECKPOINT_OBJECTS_LOST=forget` で失った checkpoint をあきらめて起動できます。終わっていないセッションは `recovery_required` になります。
 
-運用の設置では、まず `S3_BUCKET` が正しいかを確かめ、バックアップがあれば[復元します](/run-server/self-hosting/backup-and-restore)。bucket の中身を本当に失い、戻す方法がないときだけ、次のようにあきらめて起動します。**コマンドは、この設置の bucket かどうかを確かめません。別の空の bucket を指していても、すべての checkpoint をあきらめます。**
+運用の設置では、まず `S3_BUCKET` が正しいかを確かめ、バックアップがあれば[復元します](/run-server/self-hosting/backup-and-restore)。bucket の中身を本当に失い、戻す方法がないときだけ、次のようにあきらめて起動します。コマンドは、まず見ている bucket の名前と、あきらめるセッションの数を表示します。**それがこの設置の bucket かどうかは、コマンドにはわかりません。** 設置のときに控えた名前と同じかを確かめ、その名前を `--bucket` に書いたときだけあきらめます。
 
 <Callout type="warn" title="あきらめた checkpoint は元に戻せません">
   終わっていないセッションは、保存した作業ファイルと会話の文脈を失います。
 </Callout>
 
-Kubernetes では API を止め、worker の Pod を削除してから、object store の設定が同じ reconciler でコマンドを実行します。実行中のターンは失敗で終わります。worker の Pod が残ったセッションは `start_fresh` を拒否します。`werft-workers` は既定の名前です。`worker.namespace.name` を決めたか、worker が Werft と同じ namespace にあるときは、その名前を使います。
+Kubernetes では API と scheduler を一緒に止め、worker の Pod を削除してから、object store の設定が同じ reconciler でコマンドを実行します。最初の行で見た二つの数を控えておき、最後の 2 行で使います。実行中のターンは失敗で終わります。worker の Pod が残ったセッションは `start_fresh` を拒否します。`werft-workers` は既定の名前です。`worker.namespace.name` を決めたか、worker が Werft と同じ namespace にあるときは、その名前を使います。
 
 ```bash
-kubectl -n werft get deploy werft-api   # note the number after the slash in READY
-kubectl -n werft get deploy werft-reconciler -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="S3_BUCKET")].value}{"\n"}'   # must be this installation's bucket
-kubectl -n werft scale deploy/werft-api --replicas=0
-kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft get deploy werft-api werft-scheduler   # note both numbers after the slash in READY
+kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'   # repeat until no pods
 kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
-kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts   # shows the bucket, changes nothing
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts --bucket <bucket>
 kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 ```
 
 | 出力 | すること |
 | --- | --- |
-| `recovery_required <セッション ID>` | [復旧の決定](/sessions/lifecycle#recovery-decision)で `start_fresh` か `close` を送ります。もう一度開くことはできません。`abandon or confirm it` で拒否されたら、そのターンを `abandon` してから `start_fresh` を送ります |
+| `recovery_required <セッション ID>` | [復旧の決定](/sessions/lifecycle#recovery-decision)で `start_fresh` か `close` を送ります。もう一度開くことはできません。`abandon or confirm it` で拒否されたら、そのターンを `abandon` してから `start_fresh` を送ります。`start_fresh` が `The previous execution has not been confirmed gone; decide once its termination is observed` で拒否されたら、少し待って同じリクエストをもう一度送ります |
 | `unchanged <セッション ID>` | ありません |
+| `Nothing was changed` | この設置の bucket の名前なら、`--bucket` に書いてもう一度実行します。違えば `S3_BUCKET` を直します |
+| `The checkpoint bucket is …, not …` | 書いた名前が設定の bucket と違うため、何も変えていません。どちらが正しいかを確かめます |
 | `still holds object versions` | bucket に object が残っているため、何も変えていません。設定と権限を確かめます。bucket を失った後に書かれた object だけでも同じ出力になり、API は起動します |
 
-bucket を失ったとわかったら、すぐに API を止めます。動いている間に新しい object が書かれると、このコマンドではあきらめられません。`still holds object versions` で拒否されても、残った object は削除しません。
+bucket を失ったとわかったら、すぐに API と scheduler を一緒に止めます。動いている間に新しい object が書かれると、このコマンドではあきらめられません。`still holds object versions` で拒否されても、残った object は削除しません。
 
 role を分けた設置では、このコマンドを実行する間だけ reconciler に `s3:ListBucketVersions` を付けます。
 

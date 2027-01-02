@@ -18,7 +18,6 @@ export * from "../github/github-app-manifest-states.ts";
 export * from "../github/github-apps.ts";
 export * from "../github/github-installations.ts";
 export * from "../github/github-oauth.ts";
-export * from "../github/github-packages.ts";
 export * from "../github/github-pins.ts";
 export * from "../github/github-settings.ts";
 export * from "../github/github-webhook-deliveries.ts";
@@ -27,7 +26,6 @@ export * from "../github/mcp-egress.ts";
 export * from "../github/session-identity.ts";
 export {
   githubCeilingSection,
-  githubPackagesSection,
   repositoriesSection,
 } from "../github/setting-section.ts";
 export * from "../sessions/commit-attributions.ts";

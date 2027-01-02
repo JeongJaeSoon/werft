@@ -218,7 +218,6 @@ integration("starting an agent's session from the console", () => {
       {
         version_id: detail.versions[0]?.id,
         connection_id: TEST_CONNECTION_ID,
-        repository_id: "sample-app",
       },
     );
     expect(released.status).toBe(200);

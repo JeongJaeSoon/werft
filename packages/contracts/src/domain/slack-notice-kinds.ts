@@ -101,6 +101,10 @@ export const SLACK_NOTICE_KINDS = {
   storageUnavailable: turn("stopped"),
   cutTurnRetrying: going("waiting"),
   cutTurnGaveUp: turn("stopped"),
+  answeredUnsaved: turn("stopped"),
+  answeredUnsavedNote: part,
+  answeredOnWeb: part,
+  answeredUnsavedAgain: part,
   cutRoutineOfGuest: turn("stopped"),
   cutRoutineUnconfirmed: turn("stopped"),
   startFresh: turn("stopped"),
@@ -256,6 +260,7 @@ export const SLACK_NOTICE_KINDS = {
   startLate: going("waiting"),
   mentionFailed: log("not_done"),
   mentionTooLarge: log("not_done"),
+  mentionOutputBlocked: log("not_done"),
   mentionProviderRefused: log("not_done"),
   mentionExpired: log("not_done"),
   mentionExpiredShort: log("not_done"),
@@ -555,6 +560,8 @@ export const SLACK_NOTICE_KINDS = {
   "handoff.not_done": { ...going("not_done"), later: "result" },
   "handoff.stopped": { ...going("stopped"), later: "result" },
   "handoff.unavailable": own("not_done"),
+
+  "allow.unused": log("not_done"),
 
   // A session's files, settings and launch.
   "model.removed": turn("stopped"),

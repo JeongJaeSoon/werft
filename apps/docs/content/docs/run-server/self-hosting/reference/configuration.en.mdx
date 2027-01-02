@@ -35,13 +35,9 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 | `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` | Requests per network to the login/invite/setup/reset token routes, and their window |
 | `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400`s | Token route request counting window |
 | `CLIENT_IP_HEADER` | None (socket peer address) | HTTP header name (alphanumeric, `-`) | Client IP header overwritten by upstream proxy (e.g. `CF-Connecting-IP`) |
-| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | Endpoint to verify GitHub Packages token scopes (`GET /user`) |
-| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | Upstream for `github-npm` route |
-| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | Upstream for `github-rubygems` route |
 | `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. The list of tool versions is fetched from `tool-versions-v1.gz` in the same folder, so put that file of the `tool-version-data` branch beside it. Empty means the default; no value turns it off ([versions known to be malicious](/agents/web-reading#malicious-packages)) |
 
 - **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
-- **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
 - **Receiving address**: an owner sets it in the console under **Workspace settings > Connections > GitHub**.
 - **Database address**: the scheduler and the reconciler use `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
 - **Object store address**: `AWS_ENDPOINT_URL_S3` is used when `AWS_ENDPOINT_URL` is empty.
@@ -49,7 +45,7 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 
 ## Session rules in the web console [#웹에서-정하는-실행-한도]
 
-An owner sets these in the console under **Workspace settings > Runtime > Session rules**. A row set on another screen names that screen. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run.
+An owner sets these in the console under **Workspace settings > Runtime > Session rules**. A row set on another screen names that screen. There is one set for the whole installation, except that each workspace has its own **How long output files are kept**. Only the primary owner changes that one and **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run.
 
 | Setting (key) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
@@ -71,6 +67,7 @@ An owner sets these in the console under **Workspace settings > Runtime > Sessio
 | Unlink ended sessions from Slack (`slack_close_links`) | `true` | `true`, `false` | Set under **Connections > Slack**. `true` unlinks the threads of sessions that ended on their own. A session a person ended is unlinked whatever this is set to |
 | Audit log copy (`audit_export_enabled`) | `false` | `true`, `false` | Set under **Audit log > Record keeping**, not in the session rules. `true` copies audit rows to the checkpoint bucket ([Copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본)). Cannot be turned on with the object store off |
 | Delete unused sessions (`session_cleanup_after_days`, only the primary owner changes it) | `0` (off) | `0` (off) or `30`–`3650` days | Schedules the deletion and tells → deletes `7`d later ([Deletion of unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
+| How long output files are kept (`output_retention_days`, set by the primary owner for each workspace) | `null` (not deleted) | `null`, `7`, `30` or `90` days | Deletes output files collected from then on once the period is over ([How long output files are kept](/run-server/self-hosting/reference/storage#결과물-보존-기간)) |
 | Workspace retention: stopped sessions (`workspace_stopped_ttl_sec`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
 | Workspace retention: paused sessions (`workspace_paused_ttl_sec`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
 | Workspace retention: idle sessions (`workspace_detached_ttl_sec`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims the workspace of an open session whose worker left, if its checkpoint covers its last turn |
@@ -105,7 +102,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 | `EXECUTION_NETWORK_LIMIT` | None | How many worker networks one Docker daemon holds at once |
 | `EXECUTION_DOCKER_COMMAND` | None | Test-only entrypoint override |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon address |
-| `DOCKER_API_VERSION` | `v1.44` | Docker Engine API version |
+| `DOCKER_API_VERSION` | `v1.48` | Docker Engine API version |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | Proxy credential port (must match `EGRESS_CREDENTIAL_PORT`) |
 | `API_MEMORY_MB` | `8192` | Compose `api` container `mem_limit` (MiB) |
 | `CHECKPOINT_GIT_MEMORY_MB` | `1536` | Per-git-process address-space MiB for bundle verification (min `512`) |
@@ -207,7 +204,8 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label. The scheduler and the API get the same value |
+| `EXECUTION_K8S_WORKER_NAMESPACES` | Auto-generated | Namespaces worker Pods start in (separated by spaces). The API takes a worker's ServiceAccount token from these namespaces only. Do not change it by hand |
 | `EXECUTION_WORKSPACE_QUOTA_MB` / `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` / `enforcedByStorage` | PVC request and enforcement declaration |
 | `WORKER_CPUS` / `WORKER_MEMORY_MB` | `worker.cpus` / `worker.memoryMb` | Worker CPU and memory |
 | `EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB` | `worker.memoryRequestMb` | Unset when empty (request = `worker.memoryMb`). From 1 to `worker.memoryMb` ([Lowering the memory request, and priority](/run-server/self-hosting/capacity#메모리-request-낮추기와-우선순위선택)) |
@@ -238,6 +236,7 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | `DATABASE_URL` | migrate, upgrade-check | Required. The role that owns the tables |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook (each as its `DATABASE_URL`), migrate (the password) | Required. Role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars). The api refuses to start on the compose file's local-stack default (except with `INSTALLATION_PROFILE=test`) |
+| `EGRESS_AUTHORIZER_TOKEN_PREVIOUS` | api | Optional. The value before it, kept only [while you change the token](/run-server/self-hosting/recover#proxy-token). The same length and default rules apply |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | Only when `secrets.objectStoreKeys: true` (`false` uses IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | Required `64`-char hex master key (must match if both set) |
 
@@ -310,9 +309,9 @@ The headers of `TRACE_TENANT_*` are added only while the connection's address is
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | Egress proxy credential route URL (empty disables feature) |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | Egress proxy credential route URL. Empty, the setting below defaults to `false` and no achievement is judged |
 
-A session with no title uses the first `80` characters of the first message, and the model writes a new one once after the first turn. A title a person set or edited is never overwritten.
+A session with no title uses the first `80` characters of the first message. While **Let a model name sessions** (`session_title_by_model`) is on under **Workspace settings > Runtime > Session rules**, the model is called once more after the first turn to write a title, and the cost is added to the session. A title a person set or edited is never overwritten.
 
 ## Response server [#대화-런타임]
 

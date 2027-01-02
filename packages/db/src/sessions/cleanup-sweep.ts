@@ -262,12 +262,13 @@ export function createPostgresSessionCleanup(
   /**
    * Lets go of a booking, judged again under the session's lock: for a
    * decision still open as its days ran out, for a line that an emergency
-   * stop kept from its thread, or once nobody hears of it any more. Its whole
-   * period runs again.
+   * stop kept from its thread, once nobody hears of it any more, or where it
+   * is not due by the period now, `{ periodDays }`. Its whole period runs
+   * again.
    */
   function letGo(
     sessionId: string,
-    why: "open_decision" | "stopped" | "unheard",
+    why: "open_decision" | "stopped" | "unheard" | { periodDays: number },
   ) {
     return transactionWithBindingRetry(db, async (tx, attempt) => {
       const session = await lockSessionForControl(tx, { sessionId, attempt });
@@ -275,14 +276,26 @@ export function createPostgresSessionCleanup(
       if (why === "unheard" && (await notices.heard(tx, sessionId))) {
         return null;
       }
+      if (typeof why === "object") {
+        const { periodDays } = why;
+        const [facts] = await judge(
+          tx,
+          close,
+          periodDays,
+          oneSession(sessionId),
+        );
+        if (!facts || (facts.on && facts.due)) return null;
+      }
       const row = await bringBack(tx, {
         cause: "unused",
         sessionId,
-        ...(why === "stopped"
-          ? { userId: null }
-          : why === "unheard"
-            ? { unheard: true }
-            : { deferred: deferReason }),
+        ...(typeof why === "object"
+          ? { notDue: true }
+          : why === "stopped"
+            ? { userId: null }
+            : why === "unheard"
+              ? { unheard: true }
+              : { deferred: deferReason }),
       });
       if (!row) return null;
       await notices.letGo(tx, sessionId);
@@ -297,7 +310,11 @@ export function createPostgresSessionCleanup(
           by: INACTIVE_CLEANUP,
           reason:
             row.deferred_reason ??
-            (why === "unheard" ? "nobody_hears" : "emergency_stop"),
+            (typeof why === "object"
+              ? "period_changed"
+              : why === "unheard"
+                ? "nobody_hears"
+                : "emergency_stop"),
           deleted_at: iso(row.deleted_at),
           deferred_at: iso(row.restored_at),
           admission_state: session.admissionState,
@@ -388,6 +405,22 @@ export function createPostgresSessionCleanup(
       }
     };
 
+  /**
+   * Lets go of every booking the period now would not make: all of them while
+   * it is off, and those a shorter one booked that are not unused for so long.
+   */
+  const letGoNotDue = async (
+    each: ReturnType<typeof eachInto>,
+    periodDays: number,
+  ) =>
+    each(
+      await idsOf(sql`
+        SELECT c.session_id AS id FROM session_cleanups c
+        WHERE c.state = 'deleted'
+          AND (${periodDays}::int = 0 OR c.period_days < ${periodDays}::int)`),
+      (id) => letGo(id, { periodDays }),
+    );
+
   /** Acts on those whose days ran out, in no order so that none is held back. */
   async function closeThoseDue(each: ReturnType<typeof eachInto>, atMost: SQL) {
     // From a day before, so that one nobody hears of any more is let go of
@@ -468,6 +501,7 @@ export function createPostgresSessionCleanup(
       };
       const each = eachInto(applied, onFailure);
 
+      await letGoNotDue(each, periodDays);
       // One whose line an emergency stop kept from its thread is let go, and
       // booked anew once the stop is over.
       await each(
@@ -580,14 +614,16 @@ export function createPostgresSessionCleanup(
       return { due, more, booked: Number(booked?.n ?? 0) };
     },
 
-    async closeDue(onFailure) {
+    async closeDue(periodDays, onFailure) {
       const run = { released: 0, closed: 0, held: 0, waiting: 0, failed: 0 };
+      const each = eachInto(run, onFailure);
+      await letGoNotDue(each, periodDays);
       // After a day without the cleanup their days start over first.
       const [lapsed] = rowsOf<{ lapsed: boolean }>(
         await db.execute(sql`SELECT ${cleanupLapsed} AS lapsed`),
       );
       if (lapsed?.lapsed) return run;
-      await closeThoseDue(eachInto(run, onFailure), sql``);
+      await closeThoseDue(each, sql``);
       return run;
     },
   };

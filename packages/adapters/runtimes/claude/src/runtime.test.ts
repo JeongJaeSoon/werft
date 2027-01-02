@@ -441,14 +441,26 @@ describe("Claude SDK input flush", () => {
     expect(await settledNow(pending)).toBe(true);
   });
 
-  test("an SDK that stops reading releases the wait", async () => {
+  test("an SDK that stops reading releases the wait, and the input counts as not written", async () => {
     const input = new InputStream();
     input.push({ message: "never read", uuid: "a" });
     const pending = input.flushed();
+    const written = input.written();
     expect(await settledNow(pending)).toBe(false);
     input.abandon();
     expect(await settledNow(pending)).toBe(true);
     expect(await settledNow(input.flushed())).toBe(true);
+    expect(await written).toBe(false);
+  });
+
+  test("an input counts as written once the SDK asks past it", async () => {
+    const input = new InputStream();
+    const reader = input[Symbol.asyncIterator]();
+    input.push({ message: "read", uuid: "a" });
+    const written = input.written();
+    await reader.next();
+    void reader.next();
+    expect(await written).toBe(true);
   });
 });
 

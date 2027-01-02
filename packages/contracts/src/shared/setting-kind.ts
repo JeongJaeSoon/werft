@@ -35,6 +35,8 @@ type NumberExtras = {
   readonly empty?: boolean;
   /** Takes a fraction of its smallest unit. */
   readonly fraction?: boolean;
+  /** The only numbers of the range it takes: chosen from a list, not typed. */
+  readonly only?: readonly number[];
 };
 export type NumberValue = NumberExtras & {
   readonly kind: "number";
@@ -80,6 +82,7 @@ export type SettingValueKind = SettingValue["kind"];
 export function takesNumber(rule: NumberValue, value: number): boolean {
   if (!(rule.fraction ? Number.isFinite : Number.isSafeInteger)(value))
     return false;
+  if (rule.only) return rule.only.includes(value);
   if (rule.zero && value === 0) return true;
   return (
     (rule.aboveMin ? value > rule.min : value >= rule.min) && value <= rule.max

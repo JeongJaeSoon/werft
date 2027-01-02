@@ -8,6 +8,7 @@ import type {
 import {
   and,
   asc,
+  countDistinct,
   desc,
   eq,
   gt,
@@ -37,11 +38,15 @@ import {
 import {
   attemptHolds,
   CHECKPOINT_OBJECTS_LOST_REASON,
+  endedOutputs,
   hasRestorePoint,
   holdForLostCheckpoints,
+  markEndedOutputs,
+  mayHaveEndedOutputs,
   mayHaveRepositories,
   parentRevisionOf,
   readCheckpointPointer,
+  recordOutputsPurged,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -106,6 +111,15 @@ export async function hasUncollectedCheckpoint(db: Database): Promise<boolean> {
     .where(isNull(checkpoints.collectedAt))
     .limit(1);
   return row !== undefined;
+}
+
+/** How many sessions hold one: those forgetLostCheckpoints would give up. */
+export async function countUncollectedSessions(db: Database): Promise<number> {
+  const [row] = await db
+    .select({ sessions: countDistinct(checkpoints.sessionId) })
+    .from(checkpoints)
+    .where(isNull(checkpoints.collectedAt));
+  return row?.sessions ?? 0;
 }
 
 /** What forgetLostCheckpoints gave up, by session id. */
@@ -422,6 +436,16 @@ export function createPostgresCheckpointStore(
         );
     },
 
+    endedOutputs: (sessionId) => endedOutputs(db, sessionId),
+
+    endOutputs: async (sessionId, { dryRun }) =>
+      dryRun
+        ? new Set((await endedOutputs(db, sessionId)).keys())
+        : markEndedOutputs(db, sessionId),
+
+    outputsPurged: (sessionId, keys) =>
+      recordOutputsPurged(db, sessionId, keys),
+
     async listSessionIds(options: {
       after: string | null;
       limit: number;
@@ -431,7 +455,10 @@ export function createPostgresCheckpointStore(
         .from(sessions)
         .where(
           and(
-            isNull(sessions.checkpointCollectionSettledAt),
+            or(
+              isNull(sessions.checkpointCollectionSettledAt),
+              mayHaveEndedOutputs(db),
+            ),
             options.after === null ? undefined : gt(sessions.id, options.after),
           ),
         )

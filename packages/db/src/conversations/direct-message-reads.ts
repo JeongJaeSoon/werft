@@ -1,5 +1,6 @@
 import {
   type AnswerChannelsRead,
+  CONVERSATION_TURN_OUTPUT_BLOCKED,
   type ConversationDeletion,
   type ConversationId,
   type ConversationInputId,
@@ -159,8 +160,14 @@ function endReasonOf(row: TurnRow): DmTurnEndReason | null {
   if (row.refusal !== null) return row.refusal;
   if (row.limit_reached !== null) return row.limit_reached;
   // The queue's word on it, while the queue still keeps it.
-  const outcome = row.outcome as { outcome?: unknown; reason?: unknown } | null;
+  const outcome = row.outcome as {
+    outcome?: unknown;
+    reason?: unknown;
+    detail?: unknown;
+  } | null;
   if (outcome?.outcome === "failed" && typeof outcome.reason === "string") {
+    if (outcome.detail === CONVERSATION_TURN_OUTPUT_BLOCKED)
+      return CONVERSATION_TURN_OUTPUT_BLOCKED;
     return QUEUE_FAILURES[outcome.reason] ?? "failed";
   }
   // Ended before it was queued, the queue never holding it.

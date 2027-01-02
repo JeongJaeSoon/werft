@@ -135,7 +135,21 @@ export function SecretsTable({
             ].filter(Boolean);
             const last = lastText(t, locale, { secret, state });
             return (
-              <TableRow key={secret.id}>
+              // The row's own button does the same from the keyboard.
+              <TableRow
+                key={secret.id}
+                className="has-[[data-opens-row]]:cursor-pointer"
+                onClick={({ target, currentTarget }) => {
+                  // A dialog of the row's is drawn elsewhere on the page.
+                  if (
+                    currentTarget.contains(target as Element) &&
+                    !(target as Element).closest("a, button")
+                  )
+                    currentTarget
+                      .querySelector<HTMLElement>("[data-opens-row]")
+                      ?.click();
+                }}
+              >
                 <TableCell
                   className="py-2 whitespace-normal"
                   summary={

@@ -380,6 +380,14 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     "invalid_request",
     "No pull request was opened: the repository has no branch named {base} to merge into.",
   ),
+  BODY_PART_UNCLEAR: fixable(
+    "invalid_request",
+    "Nothing was changed: on GitHub, a code block, a comment or an HTML element in that part of the body has no end, or ends outside the part, so changing the part could take out other text. The whole text can be given as body instead, with what is to stay.",
+  ),
+  BODY_FULL: fixable(
+    "invalid_request",
+    "Nothing was changed: with that part the body would be longer than GitHub takes. Give a shorter part, or the whole text as body.",
+  ),
   FEATURE_OFF: inGitHubSettings(
     "This is turned off for this agent in Werft's GitHub settings. GitHub was not asked.",
   ),
@@ -406,18 +414,6 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["retry_later"],
     actor: "werft",
   }),
-  GITHUB_PACKAGE_REFUSED: told("forbidden", {
-    type: "werft_setting",
-    message: "Werft did not ask GitHub's package registry: {why}.",
-    next: ["ask_person"],
-    who: "workspace_owner",
-    where: "workspace_github",
-    actor: "werft",
-  }),
-  GITHUB_PACKAGE_UNCLEAR: fixable(
-    "invalid_request",
-    "Werft did not ask GitHub's package registry: which package this path reads could not be told.",
-  ),
   GITHUB_SETTINGS_UNSUPPORTED: told("unavailable", {
     type: "werft_server_setting",
     message:
@@ -930,6 +926,15 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["ask_person"],
     who: "workspace_owner",
     where: "workspace_models",
+    actor: "werft",
+  }),
+
+  // A turn that gave its answer before the work behind it was saved.
+  TURN_ANSWER_NOT_SAVED: told("internal", {
+    type: "werft_unavailable",
+    message:
+      "The turn gave its answer, but the work behind it could not be saved. Files it changed or named may be gone. What it did outside the workspace stands.",
+    next: ["check_first"],
     actor: "werft",
   }),
 

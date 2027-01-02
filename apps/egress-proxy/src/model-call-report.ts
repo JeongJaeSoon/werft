@@ -159,7 +159,7 @@ export function createModelCallReporter(options: {
   timeoutMs?: number;
   maxWaiting?: number;
 }): ((grant: EgressGrant, call: ModelCall) => void) & {
-  settled(): Promise<void>;
+  settled(withinMs?: number): Promise<void>;
   stop(): void;
 } {
   const url = new URL(MODEL_CALLS_PATH, options.authorizerUrl);

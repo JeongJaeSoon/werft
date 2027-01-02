@@ -39,6 +39,11 @@ export const GITHUB_APP_CONFLICT_VALUES = [
   // People link their accounts with this connection and another author
   // connection exists: choose that one first.
   "in_use_for_user_link",
+  // Setting the App's webhook from here: another workspace connects the App,
+  // no address is saved, or someone changed the webhook at the same time.
+  "app_shared",
+  "webhook_url_unset",
+  "webhook_moved",
 ] as const;
 
 /** What removing a connection takes with it. */
@@ -192,10 +197,16 @@ export const githubAppSchema = z
      * The push webhook Git skills sync from.
      * `url` is what the App's webhook is set to on GitHub, null when this
      * installation has no address GitHub reaches; `secret_set` says whether
-     * the App's webhook secret is stored here.
+     * the App's webhook secret is stored here. `shared`: another workspace
+     * connects the App too, so its secret is entered, not made here; absent
+     * from an older server.
      */
     webhook: z
-      .object({ url: z.url().nullable(), secret_set: z.boolean() })
+      .object({
+        url: z.url().nullable(),
+        secret_set: z.boolean(),
+        shared: z.boolean().optional(),
+      })
       .strict()
       .optional(),
     /** Permissions wider than the role's guidance. */
