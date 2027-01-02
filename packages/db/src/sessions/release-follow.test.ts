@@ -556,12 +556,17 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
         state: "active",
         connectedAt: new Date(),
       });
-      await db.insert(schema.agentMcpServerSettings).values({
-        agentId,
-        workspaceId,
-        serverId,
-        blockedTools: heldBlocks,
-      });
+      // The server comes with a row where the release it is on denies one.
+      await db
+        .insert(schema.agentMcpServerSettings)
+        .values({ agentId, workspaceId, serverId, blockedTools: heldBlocks })
+        .onConflictDoUpdate({
+          target: [
+            schema.agentMcpServerSettings.agentId,
+            schema.agentMcpServerSettings.serverId,
+          ],
+          set: { blockedTools: heldBlocks },
+        });
     }
     const sessionId = await queued(db, {
       principal: by,
