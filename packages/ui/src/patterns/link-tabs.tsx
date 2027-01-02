@@ -4,6 +4,7 @@ import {
   isValidElement,
   type JSX,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
 } from "react";
@@ -36,8 +37,8 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * and the list's own padding on the right, so the nav never grows past its
  * parent's right edge. On a phone the line runs to both edges of the page,
  * past its 16px. Under the line comes one space on every page, whatever gap its
- * column has (`--werft-stack-gap`). The tab one is on is brought into view, again once the words
- * or counts of the tabs change their widths.
+ * column has (`--werft-stack-gap`). The tab one is on is brought into view, again once the words,
+ * the counts or a font that came late change the tabs' widths.
  */
 export function LinkTabs(props: LinkTabsProps): JSX.Element {
   // The row is drawn anew once a phone's place for it is there, and has to
@@ -57,15 +58,23 @@ function LinkTabRow({
 }: LinkTabsProps): JSX.Element {
   const nav = useRef<HTMLElement>(null);
   const shown = useRef("");
-  useEffect(() => {
+  const bring = useCallback(() => {
     const box = nav.current;
     const current = box?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!box || !current) return;
-    const now = `${current.textContent} of ${box.textContent}`;
+    const now = `${current.textContent} of ${box.textContent} ${box.scrollWidth}`;
     if (shown.current === now) return;
     shown.current = now;
     scrollSideways(box, current, 16);
-  });
+  }, []);
+  useEffect(bring);
+  useEffect(() => {
+    const row = nav.current?.firstElementChild;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(bring);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [bring]);
   return (
     <nav
       ref={nav}

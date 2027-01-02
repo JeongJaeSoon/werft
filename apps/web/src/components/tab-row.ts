@@ -26,16 +26,24 @@ export const activeTabOf = (
 
 /**
  * Keeps the chosen tab in what a phone shows of the row, also once the counts
- * widen the tabs. `drawn` is what the row's width follows.
+ * or a font that came late widen the tabs. `drawn` is what the row's width
+ * follows.
  */
 export function useActiveTabInView(tab: string, drawn = "") {
   const row = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab or the row's width changes
   useEffect(() => {
-    activeTabOf(row)?.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-    });
+    const bring = () =>
+      activeTabOf(row)?.scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+      });
+    bring();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(bring);
+    for (const one of row.current?.querySelectorAll('[role="tab"]') ?? [])
+      watch.observe(one);
+    return () => watch.disconnect();
   }, [tab, drawn]);
   return row;
 }

@@ -448,12 +448,24 @@ describe("under a finger", () => {
         const on = page.locator(
           "[data-slot=link-tabs] [aria-current=page], [role=tab][aria-selected=true]",
         );
-        const at = await box(on.first());
-        expect([path, at.x >= 0, at.x + at.width <= 390]).toEqual([
-          path,
-          true,
-          true,
-        ]);
+        const whole = async (when: string) => {
+          const at = await box(on.first());
+          expect([path, when, at.x >= 0, at.x + at.width <= 390]).toEqual([
+            path,
+            when,
+            true,
+            true,
+          ]);
+        };
+        await whole("open");
+        // As a font that comes late does.
+        await on.first().evaluate(async (tab) => {
+          const row = tab.closest("ul, [role=tablist]") as HTMLElement;
+          row.style.letterSpacing = "2px";
+          for (let frame = 0; frame < 3; frame += 1)
+            await new Promise(requestAnimationFrame);
+        });
+        await whole("widened");
         await page.context().close();
       }
     },
