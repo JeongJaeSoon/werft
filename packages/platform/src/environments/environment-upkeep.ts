@@ -17,11 +17,11 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
   plans: EnvironmentPlanStore;
   /** Null where no App reads the repository: it is not prepared. */
   open(of: EnvironmentKey): Promise<EnvironmentRepository | null>;
-  /** The preparations' files; null where no object store is kept. */
+  /** The preparations' files. */
   files: {
     list(): Promise<Stored[]>;
     remove(one: Stored): Promise<void>;
-  } | null;
+  };
   logger: { warn(message: string, fields: Record<string, unknown>): void };
   now?: () => number;
 }) {
@@ -59,7 +59,7 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
     /** A file goes once no preparation it could be of has a use for it. */
     async clean(): Promise<void> {
       const gone = await plans.forget();
-      if (files === null || (gone === 0 && now() - sweptAt < SWEEP_MS)) return;
+      if (gone === 0 && now() - sweptAt < SWEEP_MS) return;
       const stored = (await files.list()).map((one) => ({
         one,
         id: environmentOfKey(one.key),

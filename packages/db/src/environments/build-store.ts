@@ -17,7 +17,6 @@ const RUNNING = {
   operationId: environmentBuilds.operationId,
   image: environmentBuilds.image,
   state: environmentBuilds.state,
-  claimed: sql<boolean>`${environmentBuilds.claimedAt} IS NOT NULL`,
   fetched: sql<boolean>`${environmentBuilds.fetchedAt} IS NOT NULL`,
   reportedAt: environmentBuilds.reportedAt,
   startedAt: environmentBuilds.startedAt,
@@ -87,14 +86,6 @@ export const createPostgresEnvironmentBuildStore = (
       .returning({ id: environmentBuilds.id });
     if (row === undefined) throw new Error(`Preparation ${id} has ended`);
     return nonce;
-  },
-
-  async nonceHash(id) {
-    const [row] = await db
-      .select({ hash: environmentBuilds.nonceHash })
-      .from(environmentBuilds)
-      .where(eq(environmentBuilds.id, id));
-    return row?.hash ?? null;
   },
 
   end: (id, state) => endEnvironmentBuild(db, id, state),

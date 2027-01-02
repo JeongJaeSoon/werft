@@ -33,7 +33,6 @@ export type RunningEnvironment = {
   operationId: string;
   image: string;
   state: EnvironmentBuildState;
-  claimed: boolean;
   /** Its repository came down, so how it ends says something of that. */
   fetched: boolean;
   /** Its worker is done; the egress proxies have yet to say their part. */
@@ -67,8 +66,6 @@ export type EnvironmentBuildStore = {
     of: { image: string; stops: number },
   ): Promise<RunningEnvironment | null>;
   issueNonce(id: string): Promise<string>;
-  /** The stored hash of its one-time credential; null for none. */
-  nonceHash(id: string): Promise<Uint8Array | null>;
   /** Ends one whose worker did not; no-op once it has ended. */
   end(id: string, state: "stopped" | "failed"): Promise<void>;
   /** Its container is gone. */

@@ -478,11 +478,11 @@ test("a push to the registered branch has it read at once, and no other", async 
   const plans = createPostgresEnvironmentPlanStore(db);
   await plans.claimReads(10);
   expect(await plans.claimReads(10)).toHaveLength(0);
-  const pushed = (repositoryId: string, ref: string) =>
+  const pushed = (repositoryId: number, ref: string) =>
     plans.pushed({ repositoryId, ref });
-  expect(await pushed("42", "refs/heads/other")).toBe(0);
-  expect(await pushed("43", "refs/heads/main")).toBe(0);
-  expect(await pushed("42", "refs/heads/main")).toBe(1);
+  expect(await pushed(42, "refs/heads/other")).toBe(0);
+  expect(await pushed(43, "refs/heads/main")).toBe(0);
+  expect(await pushed(42, "refs/heads/main")).toBe(1);
   expect(await plans.claimReads(10)).toEqual([
     { workspaceId, repositoryId: "web", branch: "main", commitSha: "c1" },
   ]);

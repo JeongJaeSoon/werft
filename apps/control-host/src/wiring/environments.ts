@@ -32,19 +32,18 @@ export function startEnvironmentUpkeep(deps: {
   storage: CheckpointStorageConfig | "disabled";
 }) {
   const { db, logger, gate, storage } = deps;
+  // With nowhere to keep what is made, nothing is prepared.
+  if (storage === "disabled") return { pushed: async () => 0, loops: [] };
   const plans = createPostgresEnvironmentPlanStore(db);
   const upkeep = createEnvironmentUpkeep({
     plans,
     open: (of) => gate.lockfileRead(of),
-    files:
-      storage === "disabled"
-        ? null
-        : createUnheldObjects({
-            bucket: storage.bucket,
-            client: checkpointS3Client(storage),
-            prefix: ENVIRONMENT_OBJECTS,
-            versioned: storage.protection === "locked",
-          }),
+    files: createUnheldObjects({
+      bucket: storage.bucket,
+      client: checkpointS3Client(storage),
+      prefix: ENVIRONMENT_OBJECTS,
+      versioned: storage.protection === "locked",
+    }),
     logger,
   });
   const reading = startPolling(

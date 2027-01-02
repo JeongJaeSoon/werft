@@ -1,6 +1,7 @@
 import type { ReclaimOptions, SchedulerRunSummary } from "./options.ts";
 import { fieldsOf, keyOf, type PassWith, refOf } from "./pass-context.ts";
 import type {
+  ExecutionRef,
   NetworkReconcileResult,
   TerminateExecutionResult,
 } from "./ports/execution-backend.ts";
@@ -8,11 +9,16 @@ import type {
 /** The first half of step 2: provider resources without a matching row. */
 export async function terminateOrphans(
   ctx: PassWith<"filterKnown">,
+  /** Those with a record other than a launch. */
+  others: readonly ExecutionRef[] = [],
 ): Promise<void> {
   const { backend, lock, logger, store, summary } = ctx;
   const managed = await backend.listManaged();
   const known = new Set(
-    (await store.filterKnown(managed.map(refOf), backend.kind)).map(keyOf),
+    [
+      ...(await store.filterKnown(managed.map(refOf), backend.kind)),
+      ...others,
+    ].map(keyOf),
   );
   for (const resource of managed) {
     if (known.has(keyOf(resource))) continue;
