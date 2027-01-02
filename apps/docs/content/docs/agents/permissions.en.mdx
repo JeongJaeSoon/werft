@@ -21,6 +21,8 @@ You do not choose the mode. It follows the model the session uses, and is decide
 | MCP tools set to Allow | A model classifier judges each call | Each call asks a person. Not run in routines |
 | Reading secret files, writing key or certificate files | Refused | Refused |
 
+In `default`, the web tools set to Allow go ahead only to read certain developer documentation sites, and ask a person about the rest. Routines do nothing with the shell, file edits or the web that has to be asked about.
+
 In both modes, a tool set to **Always ask** asks a person at every call, and a tool set to **Block** cannot be used ([set each tool](#set-tools)).
 
 On a `litellm` connection, a model counts as Claude when its ID starts with `claude-` or `anthropic/claude-`, or is `sonnet`, `opus`, `haiku` or `fable`.

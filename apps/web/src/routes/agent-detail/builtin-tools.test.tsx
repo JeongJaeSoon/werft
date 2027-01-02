@@ -55,6 +55,29 @@ const rowOf = (section: HTMLElement, name: string) =>
   choice(section, name).closest("li")?.textContent ?? "";
 
 describe("에이전트의 기본 도구 권한", () => {
+  test.each([
+    [true, "허용은 자동 모드가 판단하고", "자동 모드로 움직이지 않습니다"],
+    [null, "허용은 자동 모드가 판단하고", "자동 모드로 움직이지 않습니다"],
+    [false, "자동 모드로 움직이지 않습니다", "허용은 자동 모드가 판단하고"],
+  ])(
+    "what allowing comes to is said for the agent's model, one of the two: %p",
+    async (in_auto_mode, said, other) => {
+      renderAt(PAGE, {
+        ...kept(),
+        [`GET /v1/agents/${AGENT_ID}/auto-mode-allow-rules`]: () =>
+          json(200, {
+            rules: [],
+            workspace_rules: [],
+            people: [],
+            in_auto_mode,
+          }),
+      });
+      const { section } = await opened();
+      expect(section.textContent).toContain(said);
+      expect(section.textContent).not.toContain(other);
+    },
+  );
+
   test("a pick is saved at once with the value it was read as, says from when, and can be taken back", async () => {
     const { api } = renderAt(PAGE, kept());
     const { section, user } = await opened();

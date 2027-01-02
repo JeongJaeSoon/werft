@@ -20,6 +20,7 @@ import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { useAllowRules } from "../../components/allow-rules-data.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import {
@@ -102,8 +103,10 @@ function saidOf(
  */
 export function AgentBuiltinToolsSection({
   agentId,
+  settingsId,
 }: {
   readonly agentId: string;
+  readonly settingsId: string | null;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -121,6 +124,9 @@ export function AgentBuiltinToolsSection({
       unwrap(client.GET("/v1/agents/{id}/builtin-tools", { params })),
     retry: false,
   });
+  const rules = useAllowRules({ kind: "agent", id: agentId, settingsId });
+  // Which of the two texts holds is known once this is answered.
+  const modeUnread = rules.data === undefined && rules.error === null;
   const save = useMutation<AgentBuiltinTools, ApiError, Save>({
     mutationFn: (body) =>
       unwrap(client.PUT("/v1/agents/{id}/builtin-tools", { params, body })),
@@ -128,7 +134,7 @@ export function AgentBuiltinToolsSection({
     onError: () => cache.invalidateQueries({ queryKey }),
   });
   const title = t("toolPermission.title");
-  if (!read.data)
+  if (!read.data || modeUnread)
     return (
       <SettingsSection title={title}>
         {read.isError ? (
@@ -183,7 +189,11 @@ export function AgentBuiltinToolsSection({
   return (
     <SettingsSection
       title={title}
-      description={t("builtinTools.about")}
+      description={t(
+        rules.data?.applies === false
+          ? "builtinTools.otherModel"
+          : "builtinTools.about",
+      )}
       result={
         save.error ? (
           <RefusalNote id={refusalId}>

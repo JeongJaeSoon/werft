@@ -78,7 +78,10 @@ export function RuntimePage({ detail }: { readonly detail: AgentDetail }) {
   return (
     <>
       <TabSection anchor="set-tools">
-        <AgentBuiltinToolsSection agentId={detail.agent.id} />
+        <AgentBuiltinToolsSection
+          agentId={detail.agent.id}
+          settingsId={detail.agent.active_settings_id}
+        />
       </TabSection>
       <TabSection anchor="set-isolation">
         <AgentIsolation detail={detail} />

@@ -238,6 +238,64 @@ describe("an asked built-in tool", () => {
     expect(await seen.wrote("by-write")).toBe(true);
   }, 90_000);
 
+  // The console says this to whoever manages an agent with such a model.
+  test("default: unsaid, everyday commands, files of the workspace and the engine's own list of sites ask no one, and the rest does", async () => {
+    const run = (command: string) => () => ({
+      tool: "Bash",
+      input: { command, description: "run it" },
+    });
+    const fetched = (url: string) => () => ({
+      tool: "WebFetch",
+      input: { url, prompt: "read" },
+    });
+    const outside = ({ memory }: Places) => ({
+      tool: "Write",
+      input: { file_path: join(memory, "..", "out.txt"), content: "new\n" },
+    });
+    const search = () => ({ tool: "WebSearch", input: { query: "werft" } });
+    const asksNoOne = [
+      run("ls"),
+      run("rm here.txt"),
+      write("by-write"),
+      fetched("https://docs.python.org/3/"),
+    ];
+    const asks = [
+      run("python3 -c 'print(1)'"),
+      outside,
+      fetched("https://example.invalid/"),
+      search,
+    ];
+    // Nothing listens there, so that no page is read for real.
+    const proxied = {
+      HTTPS_PROXY: "http://127.0.0.1:9",
+      NO_PROXY: "127.0.0.1",
+    };
+    const before = Object.keys(proxied).map(
+      (name) => [name, process.env[name]] as const,
+    );
+    Object.assign(process.env, proxied);
+    try {
+      const seen = await turn({
+        mode: "default",
+        calls: (places) => [...asksNoOne, ...asks].map((call) => call(places)),
+      });
+      expect(seen.results).toHaveLength(asksNoOne.length + asks.length);
+      expect(seen.asked.map(({ tool }) => tool)).toEqual([
+        "Bash",
+        "Write",
+        "WebFetch",
+        "WebSearch",
+      ]);
+      expect(await seen.wrote("here.txt")).toBe(false);
+      expect(await seen.wrote("by-write")).toBe(true);
+    } finally {
+      for (const [name, value] of before) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  }, 90_000);
+
   test.each(MODES)(
     "%s: each call goes to a person, held, with nothing to keep, and runs only when allowed",
     async (mode) => {

@@ -33,6 +33,8 @@ export const toolPermissionsKo = {
     "이 에이전트의 모델은 자동 모드로 움직이지 않아, 허용한 도구도 부를 때마다 사람에게 묻습니다. 루틴에서는 실행하지 않습니다.",
   "builtinTools.about":
     "허용은 자동 모드가 판단하고, 항상 묻기는 사람이 승인합니다. 루틴에서는 항상 묻기로 둔 도구를 실행하지 않습니다.",
+  "builtinTools.otherModel":
+    "이 에이전트의 모델은 자동 모드로 움직이지 않습니다. 허용한 도구도 일상 명령, 작업 공간의 파일 수정, 정해진 개발 문서 사이트 읽기만 바로 하고 나머지는 사람에게 묻습니다. 루틴에서는 물어야 하는 일을 실행하지 않습니다.",
   "builtinTools.saved": "{name}: {value}. 다음 턴부터 적용됩니다.",
   "builtinTools.besides": "셸 제외",
   "builtinTools.shell": "셸",
@@ -91,6 +93,8 @@ export const toolPermissionsEn: Record<keyof typeof toolPermissionsKo, string> =
       "This agent's model does not run in auto mode, so a person is asked for each call even to an allowed tool. Routines do not run these tools.",
     "builtinTools.about":
       "Auto mode judges each call to an allowed tool. Always ask waits for a person's approval; routines do not run those tools.",
+    "builtinTools.otherModel":
+      "This agent's model does not run in auto mode. Allowed tools go ahead only with everyday commands, file changes in the session's workspace and reading certain developer documentation sites; a person is asked about the rest. Routines do nothing that has to be asked about.",
     "builtinTools.saved": "{name}: {value}. Applies from the next turn.",
     "builtinTools.besides": "not shell",
     "builtinTools.shell": "Shell",
@@ -150,6 +154,8 @@ export const toolPermissionsJa: Record<keyof typeof toolPermissionsKo, string> =
       "このエージェントのモデルはオートモードで動かないため、許可したツールも呼び出しごとに人に確認します。ルーティンでは実行しません。",
     "builtinTools.about":
       "許可はオートモードが判断し、毎回確認は人が承認します。ルーティンでは、毎回確認のツールは実行しません。",
+    "builtinTools.otherModel":
+      "このエージェントのモデルはオートモードで動きません。許可したツールも、日常的なコマンド、作業スペースのファイルの変更、決まった開発ドキュメントサイトの閲覧だけをそのまま行い、それ以外は人に確認します。ルーティンでは、確認が必要なことは実行しません。",
     "builtinTools.saved": "{name}: {value}。次のターンから適用されます。",
     "builtinTools.besides": "シェル除く",
     "builtinTools.shell": "シェル",
