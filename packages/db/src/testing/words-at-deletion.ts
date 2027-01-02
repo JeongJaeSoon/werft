@@ -243,7 +243,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // A repository's setup is its default branch's own, and what it printed is
   // of no session: no conversation is given to it.
   environment_build_files:
-    "digest verdict reason method url user_agent accept location told sha256",
+    "digest reason method url user_agent accept location told sha256",
   environment_build_packages: "registry name version early",
   environment_builds:
     "repository_id commit_sha plan base_hash image operation_id nonce_hash token_hash trace_hash client hosts blocked log arch sha256",
