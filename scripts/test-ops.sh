@@ -38,7 +38,9 @@
 #                                              stop admissions and writers, scripts/backup.sh, start
 #                                              again those of them that ran
 #                                              (--stop: leave them stopped, before a planned restart;
-#                                              --before-rollback: first refuse, with nothing stopped, on
+#                                              --before-rollback: leave nothing but the stores up, so
+#                                              the release gone back to starts on addresses of its
+#                                              own; first refuse, with nothing stopped, on
 #                                              a LocalStack installation with moved model calls, which an
 #                                              earlier release would make unreadable)
 #   scripts/test-ops.sh restore-drill <backup-dir> [--bucket <new-empty-bucket>] [--port-base 25432] [--keep]
@@ -152,7 +154,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,82p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,84p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -1627,7 +1629,7 @@ backup() {
     done
     CLEANUPS+=("reopen_running ${was_running[*]-}")
   fi
-  stop_writers
+  if [ "$BEFORE_ROLLBACK" = 1 ]; then stop_all_but_stores; else stop_writers; fi
   if [ "$STORE" = s3 ]; then
     with_api_store "${REPO_ROOT}/scripts/backup.sh" --project "$PROJECT" --out "${STATE_DIR}/backups" \
       --bucket "$bucket" --object-store env
@@ -1635,6 +1637,8 @@ backup() {
     "${REPO_ROOT}/scripts/backup.sh" --project "$PROJECT" --out "${STATE_DIR}/backups" \
       --bucket "$bucket" --object-store localstack
   fi
+  # For the upgrade of the earlier release, whose script may not do it.
+  [ "$BEFORE_ROLLBACK" = 0 ] || forget_stopped_addresses
 }
 
 # The objects a LocalStack installation lost in a restart, put back from a

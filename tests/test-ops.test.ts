@@ -1523,6 +1523,7 @@ exec "${process.execPath}" "$@"
       "a backup before a rollback on %s with %s file(s) of moved model calls goes ahead: %s",
       async (store, moved, goes) => {
         const { dir, env, steps } = await installation({
+          ...ALL_UP,
           "moved-files": moved,
         });
         const identity = join(dir, "state", "installation");
@@ -1535,7 +1536,18 @@ exec "${process.execPath}" "$@"
           env,
         );
         expect(result.stderr.includes("model calls were moved")).toBe(!goes);
-        expect((await steps()).includes("stop writers")).toBe(goes);
+        // The earlier release's upgrade then starts on cleared addresses.
+        expect(
+          (await steps()).filter((step) => /^(stop|up|forget) /.test(step)),
+        ).toEqual(
+          goes
+            ? [
+                ...ALL_DOWN,
+                // backup.sh has no S3 to read here, so that run ends at it.
+                ...(store === "s3" ? [] : ["up postgres", "forget addresses"]),
+              ]
+            : [],
+        );
         if (!goes) {
           expect(result.stderr).toContain("nothing was stopped");
           expect(result.exitCode).toBe(1);
