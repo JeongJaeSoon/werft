@@ -90,6 +90,7 @@ export async function answer(
   let bytes = 0;
   const short: Uint8Array[] = [];
   async function* counted(from: ReadableStream<Uint8Array>) {
+    let end: unknown = "the tool went away";
     try {
       for await (const piece of from) {
         sha256.update(piece);
@@ -98,9 +99,12 @@ export async function answer(
         if (bytes <= SHORT) short.push(piece);
         yield piece;
       }
+      end = null;
     } catch (error) {
-      unanswered(error);
+      end = error;
       throw error;
+    } finally {
+      if (end !== null) unanswered(end);
     }
     note({
       url,

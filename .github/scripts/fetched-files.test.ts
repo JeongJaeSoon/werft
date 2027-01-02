@@ -27,6 +27,7 @@ import {
   runsOnInstall,
   type Seen,
   settled,
+  sha256At,
   unpackFetchedFiles,
   versionsToTry,
   WAIT_MS,
@@ -340,6 +341,11 @@ describe("what goes through the proxy", () => {
         const { pathname } = new URL(request.url);
         if (pathname === "/first") return Response.redirect("/signed?x=1", 302);
         if (pathname === "/busy") return new Response(null, { status: 429 });
+        if (pathname === "/endless") {
+          return new Response(
+            new ReadableStream({ pull: (to) => to.enqueue("engine") }),
+          );
+        }
         if (pathname === "/missing") return new Response(null, { status: 404 });
         if (request.headers.has("range")) {
           return new Response("eng", { status: 206 });
@@ -356,6 +362,7 @@ describe("what goes through the proxy", () => {
     const notes: Note[] = [];
     return {
       notes,
+      at: server.url.href,
       ask: async (path: string, init?: RequestInit) => {
         const url = new URL(path, server.url).href;
         const response = await answer(new Request(url, init), url, (note) =>
@@ -389,6 +396,24 @@ describe("what goes through the proxy", () => {
     expect(notes).toEqual([]);
     const { url } = await ask("/busy");
     expect(notes).toEqual([{ url, unanswered: "429" }]);
+  });
+
+  test("is noted as unanswered when the tool goes away before its end", async () => {
+    const { at, notes } = maker();
+    const url = `${at}endless`;
+    const response = await answer(new Request(url), url, (note) =>
+      notes.push(note),
+    );
+    const reader = response.body?.getReader();
+    await reader?.read();
+    await reader?.cancel();
+    expect(notes).toEqual([{ url, unanswered: "the tool went away" }]);
+  });
+
+  test("is the same a week later, asked for without the proxy", async () => {
+    const { at } = maker();
+    expect(await sha256At(`${at}first`)).toBe(hashOf("engine"));
+    expect(await sha256At(`${at}missing`)).toBeNull();
   });
 
   test("[보안] is only a read", async () => {

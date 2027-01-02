@@ -389,7 +389,7 @@ export const isLater = (status: number) =>
 export const AS_IT_IS = { "accept-encoding": "identity" };
 
 /** The SHA-256 an address gives now; null when it gives no file. */
-async function sha256At(url: string): Promise<string | null> {
+export async function sha256At(url: string): Promise<string | null> {
   const response = await asked(url, {
     headers: AS_IT_IS,
     timeoutMs: 10 * 60_000,
