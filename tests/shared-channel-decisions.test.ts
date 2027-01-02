@@ -36,6 +36,7 @@ test("each place that decides on a channel's stored sharing alone is one of thes
     // What was said elsewhere, a budget or a personal session is not told
     // there, nor work moved from there.
     "packages/adapters/chat/slack/src/slack-start-refusals.ts": 1,
+    "packages/db/src/surface/attached-outbox-rows.ts": 1,
     "packages/db/src/surface/budget-notices.ts": 1,
     "packages/db/src/surface/slack-owner-prompts.ts": 1,
     "packages/db/src/surface/code-channel-links.ts": 1,
