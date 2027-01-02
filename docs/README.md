@@ -33,7 +33,8 @@
 | [worker 호출의 속도](architecture/worker-calls.md) | 한 세션의 worker가 server를 부르는 속도를 정한 값과 까닭, 429를 받은 worker가 하는 일 |
 | [로그와 오류](architecture/logging.md) | 레벨 넷의 뜻, 로그 줄의 두 가지 모양, 오류 코드 표, 새 오류를 더하는 법 |
 | [에이전트가 읽는 오류](architecture/agent-errors.md) | 에이전트의 호출이 실패했을 때 받는 하나의 모양, 나오는 자리, 새 오류를 더하는 법과 문장을 쓰는 법 |
-| [Slack 안내](architecture/slack-notices.md) | Werft가 Slack에 올리는 안내의 네 종류, 누가 보고 어떻게 보이는지, 새 안내를 더하는 법 |
+| [Slack 안내](architecture/slack-notices.md) | Werft가 Slack에 올리는 안내의 종류, 누가 보고 어떻게 보이는지, 새 안내를 더하는 법 |
+| [Slack 안내의 표](architecture/slack-notice-table.md) | 지금 있는 안내 모두의 사건, 보는 사람, 글. 정의에서 만든다 |
 | [UI 패키지](../packages/ui/README.md) | 화면 구성 원칙, 토큰, 부품 |
 | [코드 규칙](architecture/code-rules.md) | ID 타입(brand ID), 상태 기계를 바꿀 때의 전이 표와 시험 |
 
