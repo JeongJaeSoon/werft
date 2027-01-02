@@ -19,6 +19,7 @@ import {
   stoppedAdmission,
   terminateReceiptResult,
 } from "./control-unit-of-work.ts";
+import { cancelParkedRequests } from "./pending-requests.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { recordEvent } from "./session-events.ts";
 
@@ -66,7 +67,8 @@ export type RevokeExecutionResult =
  * it moves the auth revision and the lease epoch on (every fenced write of the
  * current binding fails from here, whatever it authenticated with), revokes the
  * session's worker tokens (its next request is 401), records the bound
- * generation's kill intent with everything terminate writes, and blocks
+ * generation's kill intent with everything terminate writes, cancels what the
+ * session waits on, parked requests and answers included, and blocks
  * dispatch until it is restored. It does not disable the owner or
  * touch any other session, and it does not claim the worker stopped: the
  * receipt stays `accepted` until the execution is observed gone and goes
@@ -112,6 +114,10 @@ export async function revokeExecutionAtomic(
     const { pendingKill, inputWait } = await stopExecution(tx, session, {
       now,
       by: "execution revocation",
+    });
+    await cancelParkedRequests(tx, { sessionId }, now, {
+      code: "REQUEST_STALE",
+      message: "the request was cancelled by an emergency stop of its session",
     });
     // Every token any attempt of this session still holds, not only the
     // bound one's: a token of an attempt that already ended cannot write,

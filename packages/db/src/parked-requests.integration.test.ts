@@ -626,7 +626,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect((await request(unanswered)).deliveredAt).toBeNull();
   });
 
-  test("a revocation before the park's execution is gone still reports the wait", async () => {
+  test("a revocation before the park's execution is gone ends the wait", async () => {
     const { owner, sessionId, worker } = await runningSession();
     const requestId = await register(worker);
     await parkRows(worker, [requestId]);
@@ -650,7 +650,7 @@ integration("parked pending requests on PostgreSQL", () => {
 
     expect(await sessionRow(sessionId)).toMatchObject({
       admissionState: "stopping",
-      inputAnnounced: true,
+      inputAnnounced: false,
     });
     const [last] = await db
       .select({ payload: events.payload })
@@ -659,17 +659,22 @@ integration("parked pending requests on PostgreSQL", () => {
       .orderBy(desc(events.id))
       .limit(1);
     expect(last?.payload).toMatchObject({
-      phase: "needs_input",
+      phase: "idle",
       admission_state: "stopping",
     });
     expect(await reads(owner, sessionId)).toMatchObject({
-      status: "needs_input",
-      count: 1,
+      status: "idle",
+      count: 0,
     });
   });
 
-  test("an execution revocation keeps a parked request; a terminate cancels it", async () => {
+  test("an execution revocation cancels a parked request and its answer, and so does a terminate", async () => {
     const revoked = await parked();
+    const given = await answer(
+      revoked.owner,
+      revoked.sessionId,
+      revoked.requestId,
+    );
     expect(
       (
         await revokeExecutionAtomic(db, {
@@ -680,9 +685,9 @@ integration("parked pending requests on PostgreSQL", () => {
       ).outcome,
     ).toBe("revoked");
     expect(await request(revoked.requestId)).toMatchObject({
-      resolvedAt: null,
-      settledAt: null,
+      settledOutcome: "cancelled",
     });
+    expect((await receipt(given.receipt_id))?.status).toBe("failed");
 
     const terminated = await parked();
     const accepted = await answer(
@@ -711,7 +716,7 @@ integration("parked pending requests on PostgreSQL", () => {
     });
   });
 
-  test("a revoked and restored session carries its parked turn on when resumed from stopped", async () => {
+  test("a revoked and restored session does not carry its parked turn on when resumed from stopped", async () => {
     const stop = async (sessionId: string) => {
       const now = new Date();
       await revokeExecutionAtomic(db, {
@@ -727,28 +732,24 @@ integration("parked pending requests on PostgreSQL", () => {
       expect((await sessionRow(sessionId)).admissionState).toBe("stopped");
     };
 
-    // Answered first: the revocation cancels the queued turn carrying it,
-    // which leaves the group open again.
-    const before = await parked();
-    await answer(before.owner, before.sessionId, before.requestId);
-    await stop(before.sessionId);
-    expect(await continuations(before.turnRowId)).toEqual([]);
-    // Answered while stopped: kept until the resume.
-    const after = await parked();
-    await stop(after.sessionId);
-    await answer(after.owner, after.sessionId, after.requestId);
+    const answered = await parked();
+    await answer(answered.owner, answered.sessionId, answered.requestId);
+    await stop(answered.sessionId);
+    const open = await parked();
+    await stop(open.sessionId);
+    expect(
+      await failure(answer(open.owner, open.sessionId, open.requestId)),
+    ).toBe("REQUEST_EXPIRED");
 
-    for (const { owner, sessionId, requestId, turnRowId } of [before, after]) {
+    for (const { owner, sessionId, requestId, turnRowId } of [answered, open]) {
       expect((await resumeBy(owner, sessionId)).outcome).toBe("accepted");
-      const queued = (await continuations(turnRowId)).filter(
-        (turn) => turn.status === "queued",
-      );
-      expect(queued).toHaveLength(1);
-      const [grant] = await db
-        .select()
-        .from(permissionGrants)
-        .where(eq(permissionGrants.requestId, requestId));
-      expect(grant?.turnId).toBe(queued[0]?.id);
+      expect(await continuations(turnRowId)).toEqual([]);
+      expect(
+        await db
+          .select()
+          .from(permissionGrants)
+          .where(eq(permissionGrants.requestId, requestId)),
+      ).toEqual([]);
     }
   });
 
@@ -785,6 +786,11 @@ integration("parked pending requests on PostgreSQL", () => {
       now,
     });
     expect((await sessionRow(sessionId)).admissionState).toBe("stopped");
+    // Left open, as an earlier release's stop did.
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: null, settledAt: null, settledOutcome: null })
+      .where(eq(pendingRequests.requestId, requestId));
 
     expect(await failure(answer(owner, sessionId, requestId))).toBe(
       "CHECKPOINT_UNAVAILABLE",
