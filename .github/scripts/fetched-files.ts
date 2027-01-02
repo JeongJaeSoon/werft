@@ -43,6 +43,8 @@ export const COMMANDS: Readonly<Record<string, string>> = {
 };
 
 const REGISTRY = "https://registry.npmjs.org";
+/** Copies of what the packages hold: thousands of questions are too many for the registry. */
+const COPIES = "https://cdn.jsdelivr.net/npm";
 /** A package from here is judged as a package, so it is no line here. */
 export const PACKAGE_HOSTS: readonly string[] = [
   "registry.npmjs.org",
@@ -373,6 +375,7 @@ export async function asked(
         : Number(response.headers.get("retry-after") ?? 0) * 1_000;
     const pause = told > 0 ? told : Math.min(pauseMs * 2 ** tried, 120_000);
     if (said === 429) {
+      console.error(`${url} says later: ${pause / 1_000} s`);
       quietUntil = Math.max(quietUntil, Date.now() + pause);
     } else await sleep(pause);
   }
@@ -494,9 +497,11 @@ async function pick(
   const chosen: string[] = [];
   const unread: string[] = [];
   const names = new Set([...Object.keys(COMMANDS), ...(await mostUsed())]);
-  await atMost(12, [...names], async (name) => {
+  await atMost(24, [...names], async (name) => {
     try {
-      const response = await asked(`${addressOf(name)}/latest`);
+      let response = await asked(`${COPIES}/${name}/package.json`);
+      // It keeps no copy of the largest.
+      if (!response.ok) response = await asked(`${addressOf(name)}/latest`);
       // Unpublished since it was counted.
       if (response.status === 404) return;
       if (!response.ok) throw new Error(`${response.status} for ${name}`);
@@ -505,6 +510,8 @@ async function pick(
       const packument = (await (
         await asked(addressOf(name))
       ).json()) as Packument;
+      // Every version of it was unpublished.
+      if (packument.versions === undefined) return;
       const all = versionsToTry(packument, Date.now()).filter(
         (version) => advisories.malicious("npm", name, version) === null,
       );
