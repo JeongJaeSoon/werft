@@ -1039,6 +1039,20 @@ if [ -n "$FROM_RELEASE" ]; then
 
   unused_booked "after the upgrade"
 
+  # The release knows nothing of a repository being prepared as it comes back.
+  step "a preparation runs as the rollback comes"
+  # shellcheck source=prepared.sh
+  . "$here/prepared.sh"
+  prepared_sql "UPDATE agents SET github_enabled = true, packages_enabled = true WHERE id = '${KIND_AGENT_ID}'"
+  kind_setup 'sleep 1500'
+  kind_prepared 'sleep 1500' running
+  for _ in $(seq 1 90); do
+    [ -z "$(worker_pods "$prepared_id")" ] || break
+    sleep 2
+  done
+  [ -n "$(worker_pods "$prepared_id")" ] || fail "no Pod prepares sample-app"
+  pass
+
   # The database stays as this checkout's migrate left it: a rollback runs no
   # hook, so the release's roles must start on it as it is, or, where they had
   # to stop for a migration, as the guide's SQL leaves it.
@@ -1129,6 +1143,23 @@ if [ -n "$FROM_RELEASE" ]; then
     runs_on_release S2 "$s2" "$s2_checkpoint" 4
     echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
   fi
+  for _ in $(seq 1 90); do
+    [ -n "$(worker_pods "$prepared_id")" ] || break
+    sleep 2
+  done
+  [ -z "$(worker_pods "$prepared_id")" ] || fail "${FROM_RELEASE} left the Pod of the preparation"
+  # Its workspace is less than an hour old, which a pass of its own leaves.
+  reclaimed=null
+  for _ in $(seq 1 30); do
+    reclaimed="$(k exec "deploy/${fullname}-scheduler" -- bun -e 'const { main } = await import("/app/apps/control-host/src/scheduler/main.ts");
+      const { skipped, workspacesReclaimed } = await main(process.env, { workspaceGcMinAgeSec: 0 });
+      console.log("reclaimed " + JSON.stringify(skipped ? null : workspacesReclaimed));' | sed -n 's/^reclaimed //p')"
+    [ "$reclaimed" = null ] || break
+    sleep 2
+  done
+  jq -e --arg id "$prepared_id" 'any(.[]; endswith($id))' <<<"$reclaimed" >/dev/null ||
+    fail "${FROM_RELEASE} reclaimed ${reclaimed}, not the workspace of the preparation"
+  echo "${FROM_RELEASE} took the Pod and the workspace of the preparation it knows nothing of"
   s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
   wait_turn "$s6" 1
   [ "$(pod_image "$s6")" = "$old_worker" ] || fail "a new session runs $(pod_image "$s6"), not ${FROM_RELEASE}'s worker"

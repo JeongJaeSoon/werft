@@ -411,6 +411,54 @@ as_owner /v1/installation-config -X PATCH -H 'Content-Type: application/json' \
 audit_uploaded_after ""
 pass
 
+# sample-app's setup runs once in a worker of its own, and is kept since every
+# egress proxy, the chart's default of them, says it refused nothing. Commands
+# that reach past the public registries are not kept though they pass, and a
+# session starts from what was.
+step prepared
+# shellcheck source=prepared.sh
+. "$here/prepared.sh"
+as_owner "/v1/agents/${KIND_AGENT_ID}/github/enabled" -X PUT -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(openssl rand -hex 16)" -d '{"enabled":true}' >/dev/null
+setup='mkdir -p built && tee built/made </proc/sys/kernel/random/uuid'
+kind_setup "$setup"
+kind_prepared "$setup" ready
+prepared_sql "SELECT 'prepared in ' || (finished_at - started_at) || ', ' || size || ' bytes' FROM environment_builds WHERE id = '${prepared_id}'"
+made="$(prepared_sql "SELECT substring(log FROM '[0-9a-f]{8}-[0-9a-f-]{27}') FROM environment_builds WHERE id = '${prepared_id}'")"
+[ -n "$made" ] || fail "the log does not say what the command made"
+proxies="$(k get "deploy/${fullname}-egress-proxy" -o jsonpath='{.status.readyReplicas}')"
+answered="$(prepared_sql "SELECT cardinality(witnesses) FROM environment_builds WHERE id = '${prepared_id}'")"
+echo "egress proxies: ${proxies}, answered: ${answered}"
+[ "$proxies" -ge 2 ] && [ "$answered" = "$proxies" ] || fail "not every egress proxy answered"
+outside='curl -s http://files.example/tool || true'
+kind_setup "$outside"
+kind_prepared "$outside" outside
+hosts="$(prepared_sql "SELECT hosts FROM environment_builds WHERE id = '${prepared_id}'")"
+[ "$hosts" = '{files.example}' ] || fail "the refused hosts are ${hosts}"
+for _ in $(seq 1 60); do
+  left="$(kw get pods,pvc -l "werft.session-id=${prepared_id}" -o name)"
+  [ -n "$left" ] || break
+  sleep 2
+done
+[ -z "$left" ] || fail "left of the preparation: ${left}"
+if [ "$KIND_MODEL" = fake ]; then
+  reader="$(post /v1/sessions "$(jq -nc --arg r "$KIND_AGENT_ID" '{agent_id: $r, repository_id: "sample-app",
+    message: ("GATE-SPEC " + ({id: "kind-prepared", steps: [{tool: "Bash", input: {command: "cat built/made", description: "Read what setup made"}}], final: "read"} | tojson))}')" | jq -r .session_id)"
+  turn=""
+  for _ in $(seq 1 300); do
+    turn="$(get "/v1/sessions/${reader}/turns/1" | jq -r .status)"
+    case "$turn" in completed | failed | interrupted | cancelled | outcome_unknown) break ;; esac
+    sleep 1
+  done
+  [ "$turn" = completed ] || fail "the session that starts from it ended ${turn:-nowhere}"
+  [ "$(prepared_sql "SELECT count(*) > 0 FROM events WHERE session_id = '${reader}' AND payload::text LIKE '%${made}%'")" = t ] ||
+    fail "the session did not find what setup made"
+  echo "a session read ${made}, which the preparation made"
+  post "/v1/sessions/${reader}/terminate" \
+    "$(get "/v1/sessions/${reader}" | jq -c '{expected_revision: .revision, reason: "kind smoke"}')" >/dev/null
+fi
+pass
+
 # A Pod with the worker labels reaches the egress proxy (3128, 3129) and
 # nothing else: api 3000, authorizer 3100, postgres, localstack, cloud metadata
 # and DNS are blocked; an unlabelled Pod gets the opposite answers (the proxy
