@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  checkpointStashNoticeText,
+  notRestoredText,
   unrestoredPathsList,
   workspaceReplacedNoticeText,
 } from "./checkpoint-unrestored-notice.ts";
@@ -43,9 +43,13 @@ test("names the paths and how many more were left out, or only how many where no
 });
 
 test("tells the stash entries left out with each reason that applies", () => {
-  expect(
-    checkpointStashNoticeText("ko", { ignored: 1, overLimit: 0, skipped: 2 }),
-  ).toContain(
+  const stashes = { ignored: 1, overLimit: 0, skipped: 2 };
+  expect(notRestoredText("ko", { stashes })).toContain(
     ": .gitignore로 빠지는 파일이 든 것 1개, git이 받지 않은 것 2개.",
+  );
+  expect(
+    notRestoredText("ko", { paths: { paths: ["dist/"], count: 1 }, stashes }),
+  ).toBe(
+    "되살리지 못한 파일과 stash가 있습니다: `dist/` / stash: .gitignore로 빠지는 파일이 든 것 1개, git이 받지 않은 것 2개. 필요하면 다시 만들어 주세요.",
   );
 });

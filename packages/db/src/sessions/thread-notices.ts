@@ -4,7 +4,6 @@ import {
   type ReplacedBase,
   type SaveBlock,
   type SlackNoticeName,
-  type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
   stoppedForWorkerChange,
@@ -15,6 +14,7 @@ import type {
   CallerLimitDimension,
   CheckpointStateInput,
   FailingSaves,
+  NotRestored,
   SessionSignalCounts,
 } from "@werft-ai/platform";
 import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
@@ -168,7 +168,7 @@ export type SessionThreadNotices = {
     input: {
       sessionId: string;
       restoredRevision: number;
-      unrestored: { paths: readonly string[]; count: number };
+      unrestored: NotRestored;
     },
   ): Promise<number>;
   /**
@@ -187,14 +187,6 @@ export type SessionThreadNotices = {
   enqueueBackgroundLostNotice(
     tx: Database,
     input: BackgroundLost & { sessionId: string },
-  ): Promise<number>;
-  enqueueCheckpointStashNotices(
-    tx: Database,
-    input: {
-      sessionId: string;
-      restoredRevision: number;
-      stashLeftOut: StashLeftOut;
-    },
   ): Promise<number>;
   enqueueWorkspaceReplacedNotices(
     tx: Database,

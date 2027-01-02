@@ -503,9 +503,9 @@ test.each(["stash", "replaced", "refused"] as const)(
     await w.thread(creator, { muted: true });
     const at = { sessionId: w.sessionId, restoredRevision: 1 };
     if (which === "stash") {
-      await slackSessionThreadNotices.enqueueCheckpointStashNotices(db, {
+      await slackSessionThreadNotices.enqueueCheckpointUnrestoredNotices(db, {
         ...at,
-        stashLeftOut: { ignored: 1, overLimit: 0, skipped: 0 },
+        unrestored: { stashes: { ignored: 1, overLimit: 0, skipped: 0 } },
       });
     } else if (which === "replaced") {
       await slackSessionThreadNotices.enqueueWorkspaceReplacedNotices(db, {
@@ -947,7 +947,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     expect(await w.outbox()).toHaveLength(2);
   });
 
-  test("paths and stash entries left out in one report are told apart", async () => {
+  test("paths and stash entries left out in one report are kept apart, and told the thread in one line", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
@@ -963,7 +963,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     expect(
       await lines(w.sessionId, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE),
     ).toHaveLength(1);
-    expect(await w.outbox()).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(1);
   });
 
   test("another revision brought back tells again", async () => {

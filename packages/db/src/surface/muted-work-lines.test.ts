@@ -248,7 +248,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueCheckpointUnrestoredNotices(db, {
       sessionId: SESSION,
       restoredRevision: 2,
-      unrestored: { paths: ["a"], count: 1 },
+      unrestored: { paths: { paths: ["a"], count: 1 } },
     });
     await notices.enqueueCheckpointStorageLimitNotices(db, {
       ...at,

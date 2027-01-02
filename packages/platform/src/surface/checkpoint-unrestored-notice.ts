@@ -187,20 +187,30 @@ export function remoteBaseRefusedDedupeKey(
   return attachedId === undefined ? base : `${base}:${attachedId}`;
 }
 
-/** The stash entries a restore did not bring back, each reason with its count. */
-export const checkpointStashNoticeText = (
+/** What a restore did not bring back; at least one of the two. */
+export type NotRestored = {
+  paths?: Unrestored | undefined;
+  stashes?: StashLeftOut | undefined;
+};
+
+/** That in one line: the paths, and the stash entries by reason. */
+export function notRestoredText(
   locale: UserLocale,
-  left: StashLeftOut,
-): string =>
-  slackLineText(
-    locale,
-    "save.not_restored",
-    {
-      list: counted(locale, STASH_REASONS, left, [
+  { paths, stashes }: NotRestored,
+): string {
+  const files = paths ? unrestoredPathsList(locale, paths) : "";
+  const entries = stashes
+    ? counted(locale, STASH_REASONS, stashes, [
         "ignored",
         "overLimit",
         "skipped",
-      ]),
-    },
-    "stashes",
+      ])
+    : "";
+  const both = files !== "" && entries !== "";
+  return slackLineText(
+    locale,
+    "save.not_restored",
+    { list: both ? `${files} / stash: ${entries}` : files || entries },
+    both ? "both" : files === "" ? "stashes" : "paths",
   );
+}

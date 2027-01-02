@@ -10,7 +10,6 @@ import {
   type SlackNoticeName,
   type SlackSaidOf,
   type SlackWordedName,
-  type StashLeftOut,
   slackDateTime,
   slackEscaped,
   slackLineText,
@@ -21,7 +20,6 @@ import {
   type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointStashDedupeKey,
-  checkpointStashNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
@@ -31,6 +29,8 @@ import {
   type FailingSaves,
   modelCutDedupeKey,
   modelCutEventMessage,
+  type NotRestored,
+  notRestoredText,
   notSavedDedupeKey,
   releaseUnappliedDedupeKey,
   remoteBaseRefusedDedupeKey,
@@ -43,7 +43,6 @@ import {
   surfaceOutboxSaid,
   threadLineDedupeKey,
   turnWaitsForSaveDedupeKey,
-  unrestoredPathsList,
   unsavedDrainDedupeKey,
   unsavedWorkDedupeKey,
   unusedAllowDedupeKey,
@@ -315,34 +314,28 @@ async function enqueueTokenPauseNotice(
 }
 
 /**
- * The thread hears which paths a restore left out because .gitignore kept
- * them from the checkpoint; once per revision brought back.
+ * The thread hears in one line what a restore did not bring back: the paths
+ * .gitignore kept from the checkpoint, and how many stash entries and why.
+ * Once per revision brought back.
  */
 export function enqueueCheckpointUnrestoredNotices(
   tx: Database,
   input: {
     sessionId: string;
     restoredRevision: number;
-    unrestored: { paths: readonly string[]; count: number };
+    unrestored: NotRestored;
   },
 ): Promise<number> {
+  const keyOf =
+    input.unrestored.paths === undefined
+      ? checkpointStashDedupeKey
+      : checkpointUnrestoredDedupeKey;
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     tells: "save.not_restored",
-    text: (locale) =>
-      slackLineText(
-        locale,
-        "save.not_restored",
-        { list: unrestoredPathsList(locale, input.unrestored) },
-        "paths",
-      ),
+    text: (locale) => notRestoredText(locale, input.unrestored),
     dedupeKey: (workspaceId, linkId) =>
-      checkpointUnrestoredDedupeKey(
-        workspaceId,
-        input.sessionId,
-        input.restoredRevision,
-        linkId,
-      ),
+      keyOf(workspaceId, input.sessionId, input.restoredRevision, linkId),
   });
 }
 
@@ -374,32 +367,6 @@ async function enqueueBackgroundLostNotice(
     calls: input.actorId,
     dedupeKey: (workspaceId, linkId) =>
       seatStopDedupeKey(workspaceId, input.sessionId, input.attemptId, linkId),
-  });
-}
-
-/**
- * The thread hears how many stash entries a restore did not bring back and
- * why; once per revision brought back.
- */
-export function enqueueCheckpointStashNotices(
-  tx: Database,
-  input: {
-    sessionId: string;
-    restoredRevision: number;
-    stashLeftOut: StashLeftOut;
-  },
-): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
-    throughMute: true,
-    tells: "save.not_restored",
-    text: (locale) => checkpointStashNoticeText(locale, input.stashLeftOut),
-    dedupeKey: (workspaceId, linkId) =>
-      checkpointStashDedupeKey(
-        workspaceId,
-        input.sessionId,
-        input.restoredRevision,
-        linkId,
-      ),
   });
 }
 
@@ -705,7 +672,6 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueCheckpointUnrestoredNotices,
   enqueueSeatStopNotices,
   enqueueBackgroundLostNotice,
-  enqueueCheckpointStashNotices,
   enqueueWorkspaceReplacedNotices,
   enqueueRemoteBaseRefusedNotices,
   tellNotSaved,

@@ -865,6 +865,20 @@ export const WORK_LINES = {
               "必要な場合は作り直してください。",
             ),
           },
+          both: {
+            sign: "not_done",
+            emptied: "notRestored",
+            reason: say(
+              "되살리지 못한 파일과 stash가 있습니다: {list}.",
+              "Some files and stash entries couldn't be brought back: {list}.",
+              "元に戻せなかったファイルとstashがあります: {list}。",
+            ),
+            next: say(
+              "필요하면 다시 만들어 주세요.",
+              "Make them again if they are needed.",
+              "必要な場合は作り直してください。",
+            ),
+          },
         },
       },
       "save.replaced": {
