@@ -827,9 +827,9 @@ start_apps() {
   log "readyz: $(readyz)"
 }
 
-# Before start_apps, where every container of the installation but its stores
-# is down: a stopped one holds no address. Postgres comes up alone for it. Any
-# doubt leaves the addresses as they are.
+# Where every container of the installation but its stores is down, as
+# stop_all_but_stores leaves it: a stopped one holds no address. Postgres comes
+# up alone for it. Any doubt leaves the addresses as they are.
 forget_stopped_addresses() {
   local installation up=(--filter status=running --filter status=restarting --filter status=paused) found service
   installation="$(rendered scheduler EXECUTION_INSTALLATION_ID)"
@@ -914,6 +914,24 @@ stop_writers() {
     log "stopping $(printf '%s\n' "$workers" | grep -c .) worker container(s) of installation $installation"
     printf '%s\n' "$workers" | xargs docker stop >/dev/null
   fi
+}
+
+# Before LocalStack is made anew: it can be given the address of any container
+# that goes down around it, so all of them are down first, and
+# forget_stopped_addresses then runs before the next one starts. The
+# conversation runtime first, while the api still answers the turns it lets
+# end, and the egress proxy last, which carries the workers' calls.
+stop_all_but_stores() {
+  local runtimes
+  runtimes="$(docker ps -q --filter "label=com.docker.compose.project=${PROJECT}" \
+    --filter "label=com.docker.compose.service=conversation-runtime")" \
+    || die "docker ps failed; cannot tell whether a conversation runtime runs"
+  if [ -n "$runtimes" ]; then
+    log "stopping the conversation runtime"
+    printf '%s\n' "$runtimes" | xargs docker stop >/dev/null
+  fi
+  stop_writers
+  ops_compose stop egress-proxy
 }
 
 # stop_writers stops every worker carrying the installation id, so a new
@@ -1258,10 +1276,9 @@ copy_refused() {
   die "$1; LocalStack was not recreated and the deployed release is open again"
 }
 
-# The bucket into $CARRY, with every writer stopped.
+# The bucket into $CARRY, with every writer stopped by the caller.
 copy_out_bucket() {
   local bucket="$1" usage bytes free_kb
-  stop_writers
   rm -rf "${CARRY}.new"
   usage="$(object_store "$PROJECT" "$bucket" versions)" || copy_refused "upgrade: could not measure bucket $bucket"
   bytes="${usage#* }"
@@ -1374,7 +1391,7 @@ upgrade() {
     if [ -d "$CARRY" ]; then
       # A run of this upgrade copied the bucket out and stopped before it was
       # back. The gate below reads the bucket, so it is refilled first.
-      stop_writers
+      stop_all_but_stores
       refill_bucket "$bucket"
     else
       settle_lost_files "$bucket"
@@ -1425,6 +1442,8 @@ upgrade() {
     { printf '%s\n' "$from_worker" > "${PREVIOUS_WORKER}.new" && mv "${PREVIOUS_WORKER}.new" "$PREVIOUS_WORKER"; } \
       || die "upgrade: could not record the previous worker in $PREVIOUS_WORKER; nothing was started"
   fi
+  # One that stays keeps its address, and then nothing more stops.
+  if [ "$STORE" = localstack ] && ! localstack_stays; then stop_all_but_stores; fi
   # LocalStack as this release defines it, before any writer starts.
   if [ "$STORE" = localstack ] && names_objects; then
     if localstack_stays; then
@@ -1446,6 +1465,7 @@ upgrade() {
   fi
   # Before the apps, as deploy: a run that stops in them is run again under it.
   keep_conversation_runtime_choice
+  forget_stopped_addresses
   start_apps
   # The document seeded the empty installation at deploy; the console keeps
   # the settings since, so a changed one is not imported.

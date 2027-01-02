@@ -1341,6 +1341,7 @@ exit 0
           .replace(
             "esac\nexit 0",
             `esac
+down() { for s; do grep -vx "$s" "${world}/up" > "${world}/up.new"; mv "${world}/up.new" "${world}/up"; done; }
 case "$*" in
   *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
   *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
@@ -1363,6 +1364,13 @@ case "$*" in
   *" exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -U postgres -d sessions")
     cat > "${world}/forgotten"
     [ ! -e "${world}/forget-fails" ] || { echo "the database has another connection" >&2; exit 3; } ;;
+  "ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=conversation-runtime")
+    ! grep -qx conversation-runtime "${world}/up" || echo runtime1 ;;
+  "ps -q --filter label=werft.installation=t") [ ! -s "${world}/workers-up" ] || echo worker1 ;;
+  "stop runtime1") down conversation-runtime ;;
+  "stop worker1") : > "${world}/workers-up" ;;
+  *" stop api slack scheduler reconciler maintenance") down api slack scheduler reconciler maintenance ;;
+  *" stop egress-proxy") down egress-proxy ;;
   *" ps -q --status running "*) echo up1 ;;
   *" exec -T postgres sh -c "*)
     for n in POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD; do
@@ -1440,7 +1448,16 @@ exec "${process.execPath}" "$@"
         (await dockerCalls()).split("\n").flatMap((call) => {
           const cli = /^bun .*\/([a-z-]+)-cli\.ts (\S+)/.exec(call);
           if (cli !== null) return [`${cli[1]} ${cli[2]}`];
+          if (call === "stop runtime1") return ["stop conversation runtime"];
           if (call.includes(" stop api ")) return ["stop writers"];
+          if (call === "stop worker1") return ["stop workers"];
+          if (call.endsWith(" stop egress-proxy")) return ["stop egress-proxy"];
+          if (
+            call.endsWith(
+              " psql -v ON_ERROR_STOP=1 -X -q -U postgres -d sessions",
+            )
+          )
+            return ["forget addresses"];
           if (call.endsWith(" restart --no-deps api")) return ["restart api"];
           const up = / up -d --wait --wait-timeout 600 (.*)$/.exec(call);
           return up === null ? [] : [`up ${up[1]}`];
@@ -1465,6 +1482,17 @@ exec "${process.execPath}" "$@"
     }
 
     const APPS = "up api scheduler reconciler slack maintenance";
+    /** Everything up, a worker in its turn among it. */
+    const ALL_UP = {
+      up: "api\nslack\nscheduler\nreconciler\nmaintenance\nconversation-runtime\negress-proxy\npostgres\nlocalstack",
+      "workers-up": "worker",
+    };
+    const ALL_DOWN = [
+      "stop conversation runtime",
+      "stop writers",
+      "stop workers",
+      "stop egress-proxy",
+    ];
 
     test.each([
       [
@@ -1559,10 +1587,11 @@ exec "${process.execPath}" "$@"
     );
 
     test(
-      "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",
+      "a recreate carries the bucket over and starts on cleared addresses: all but the stores stop first, and the addresses are cleared before any of them starts",
       async () => {
         const { carry, upgrade, steps, pending } = await installation({
           "hash-running": "old",
+          ...ALL_UP,
         });
         const result = await upgrade();
         expect(result.stderr).toContain(
@@ -1576,7 +1605,7 @@ exec "${process.execPath}" "$@"
         expect(await steps()).toEqual([
           "checkpoint-pins lost-files",
           "object-store versions",
-          "stop writers",
+          ...ALL_DOWN,
           "object-store versions",
           "object-store download",
           "checkpoint-pins capture",
@@ -1586,6 +1615,8 @@ exec "${process.execPath}" "$@"
           "checkpoint-pins repin",
           "object-store count",
           "object-store versions",
+          "up postgres",
+          "forget addresses",
           APPS,
         ]);
         expect(await exists(carry)).toBe(false);
@@ -1609,6 +1640,7 @@ exec "${process.execPath}" "$@"
         const { upgrade, steps } = await installation({
           "hash-running": "old",
           sessions: "",
+          ...ALL_UP,
           ...moved,
         });
         const result = await upgrade();
@@ -1622,6 +1654,14 @@ exec "${process.execPath}" "$@"
           "checkpoint-pins repin",
         ])
           expect(ran.includes(step)).toBe(carried);
+        expect(ran.filter((step) => step.startsWith("stop "))).toEqual(
+          ALL_DOWN,
+        );
+        expect(ran.slice(-3)).toEqual([
+          "up postgres",
+          "forget addresses",
+          APPS,
+        ]);
       },
       SHARED_MS,
     );
@@ -1825,7 +1865,7 @@ exec "${process.execPath}" "$@"
         expect(asked?.split("\n")[0] ?? null).toBe(sql);
         // Alone, so that no component is up when its addresses are cleared.
         expect(await steps()).toEqual(
-          sql === null ? [APPS] : ["up postgres", APPS],
+          sql === null ? [APPS] : ["up postgres", "forget addresses", APPS],
         );
       },
       SHARED_MS,
@@ -1844,7 +1884,7 @@ exec "${process.execPath}" "$@"
         );
         expect(result.stderr).toContain("start: done");
         expect(result.exitCode).toBe(0);
-        expect(await steps()).toEqual(["up postgres", APPS]);
+        expect((await steps()).at(-1)).toBe(APPS);
       },
       SHARED_MS,
     );
@@ -1911,16 +1951,20 @@ exec "${process.execPath}" "$@"
         expect(result.exitCode).toBe(0);
         const ran = await steps();
         expect(ran).toContain("stop writers");
-        expect(ran.slice(-2)).toEqual(["up postgres", APPS]);
+        expect(ran.slice(-3)).toEqual([
+          "up postgres",
+          "forget addresses",
+          APPS,
+        ]);
         expect(await exists(join(world, "forgotten"))).toBe(true);
       },
       SHARED_MS,
     );
 
     test(
-      "a LocalStack that stays is not copied, and the writers are not stopped for it",
+      "a LocalStack that stays is not copied, nothing is stopped for it, and the addresses of what still runs are kept",
       async () => {
-        const { upgrade, steps } = await installation({});
+        const { upgrade, steps } = await installation(ALL_UP);
         const result = await upgrade();
         expect(result.exitCode).toBe(0);
         expect(await steps()).toEqual([
@@ -1928,6 +1972,23 @@ exec "${process.execPath}" "$@"
           "object-store versions",
           "up postgres localstack",
           "object-store versions",
+          APPS,
+        ]);
+      },
+      SHARED_MS,
+    );
+
+    test(
+      "run again after a stop between LocalStack's recreate and the apps, the upgrade clears the addresses before they start",
+      async () => {
+        const { upgrade, steps } = await installation({
+          up: "postgres\nlocalstack",
+        });
+        const result = await upgrade();
+        expect(result.exitCode).toBe(0);
+        expect((await steps()).slice(-3)).toEqual([
+          "up postgres",
+          "forget addresses",
           APPS,
         ]);
       },
@@ -2008,7 +2069,7 @@ exec "${process.execPath}" "$@"
         [
           "checkpoint-pins lost-files",
           "object-store versions",
-          "stop writers",
+          ...ALL_DOWN,
           "object-store versions",
         ],
       ],
@@ -2019,7 +2080,7 @@ exec "${process.execPath}" "$@"
         [
           "checkpoint-pins lost-files",
           "object-store versions",
-          "stop writers",
+          ...ALL_DOWN,
           "object-store versions",
           "object-store download",
           "checkpoint-pins capture",
@@ -2028,7 +2089,10 @@ exec "${process.execPath}" "$@"
     ])(
       "a copy that %s recreates nothing and reopens the deployed release",
       async (_, answers, message, before) => {
-        const { carry, upgrade, steps, pending } = await installation(answers);
+        const { carry, upgrade, steps, pending } = await installation({
+          ...ALL_UP,
+          ...answers,
+        });
         const result = await upgrade();
         expect(result.stderr).toContain(message);
         expect(result.stderr).toContain(
@@ -2084,12 +2148,15 @@ exec "${process.execPath}" "$@"
         expect(await steps()).toEqual([
           "up --no-recreate postgres",
           "stop writers",
+          "stop egress-proxy",
           "up postgres",
           "object-store count",
           "checkpoint-pins repin",
           "object-store count",
           "up postgres localstack",
           "object-store versions",
+          "up postgres",
+          "forget addresses",
           APPS,
         ]);
         expect(await dockerCalls()).toContain(
@@ -2117,16 +2184,17 @@ exec "${process.execPath}" "$@"
           await writeFile(join(world, name), `${value}\n`);
         const again = await upgrade();
         expect(again.stderr).not.toContain("LocalStack is not recreated");
-        expect((await steps()).slice(0, 6)).toEqual(
+        expect((await steps()).slice(0, 7)).toEqual(
           [
             "up --no-recreate postgres",
             "stop writers",
+            "stop egress-proxy",
             "up postgres",
             ...("count" in rerun ? ["object-store count"] : []),
             "up --force-recreate localstack",
             "object-store upload",
             "checkpoint-pins repin",
-          ].slice(0, 6),
+          ].slice(0, 7),
         );
       },
       SHARED_MS,
