@@ -17,6 +17,7 @@ import {
   FieldSet,
   SegmentedControl,
   SegmentedControlItem,
+  STACK,
   Table,
   TableBody,
   TableCell,
@@ -84,13 +85,13 @@ export function EntrySplit({
     >
       {children ? (
         <DetailLayout>
-          <div className="flex min-w-0 flex-col gap-6">{list}</div>
+          <div className={STACK.groups}>{list}</div>
           <DetailPanel label={label} closeLabel={t("common.close")}>
-            <div className="flex flex-col gap-5">{children}</div>
+            <div className={STACK.blocks}>{children}</div>
           </DetailPanel>
         </DetailLayout>
       ) : (
-        <div className="flex min-w-0 flex-col gap-6">{list}</div>
+        <div className={STACK.groups}>{list}</div>
       )}
     </DetailPanelRoot>
   );
@@ -298,7 +299,7 @@ export function Back({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={STACK.blocks}>
       <Button
         type="button"
         variant="ghost"

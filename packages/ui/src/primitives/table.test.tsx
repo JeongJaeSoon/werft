@@ -149,22 +149,23 @@ describe("fitColumnWidths", () => {
     expect(fitColumnWidths([500, 80], [1, 1], 700)).toEqual([560, 140]);
   });
 
-  test("좁으면 긴 글 열이 160까지 먼저, 다음으로 비율 있는 열이 88까지 양보한다", () => {
-    const widths = fitColumnWidths([400, 200, 100], [3, 1, 0], 400);
-    expect(widths[0]).toBeCloseTo(136.5217, 3);
-    expect(widths[1]).toBeCloseTo(163.4783, 3);
-    expect(widths[2]).toBe(100);
+  test("좁으면 긴 글 열이 160까지 먼저, 다음으로 첫 열이 아닌 비율 있는 열이 88까지 양보한다", () => {
+    expect(fitColumnWidths([400, 200, 100], [3, 1, 0], 400)).toEqual([
+      160, 140, 100,
+    ]);
     // The long column alone covers a small shortfall.
     expect(fitColumnWidths([400, 200, 100], [3, 1, 0], 500)).toEqual([
       200, 200, 100,
     ]);
   });
 
-  test("양보해도 머리글 폭 밑으로는 줄이지 않는다", () => {
-    // Without headings the ratio-1 column would go to 99.1, under its 110.
-    const widths = fitColumnWidths([300, 150], [3, 1], 200, [40, 110]);
-    expect(widths[0]).toBeCloseTo(89.2857, 3);
-    expect(widths[1]).toBeCloseTo(110.7143, 3);
+  test("양보해도 머리글 폭 밑으로는 줄이지 않고, 첫 열은 다른 열이 모두 준 뒤에야 160보다 좁아진다", () => {
+    expect(
+      fitColumnWidths([600, 200, 200], [3, 1, 1], 290, [40, 60, 70]),
+    ).toEqual([160, 60, 70]);
+    expect(fitColumnWidths([300, 150], [3, 1], 200, [40, 110])).toEqual([
+      90, 110,
+    ]);
   });
 
   test("88 하한까지 줄여도 모자라면 비율 있는 열이 머리글 폭까지 더 줄고, 비율 0 열은 그대로다", () => {
@@ -283,10 +284,10 @@ describe("Table 맞추기", () => {
     const cols = [
       ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
     ];
-    // fitColumnWidths([401, 201, 101], [3, 1, 0], 400): 135.87, 163.13, 101
+    // fitColumnWidths([401, 201, 101], [3, 1, 0], 400): 160, 139, 101
     expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-      "33.968%",
-      "40.782%",
+      "40.000%",
+      "34.750%",
       "25.250%",
     ]);
   });
@@ -335,10 +336,10 @@ describe("Table 맞추기", () => {
       const cols = [
         ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
       ];
-      // headings [30, 190, 30]: 상태 stops at 192.78, not 163.13.
+      // headings [30, 190, 30]: 상태 stops at 190, not 139.
       expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
-        "26.554%",
-        "48.196%",
+        "27.250%",
+        "47.500%",
         "25.250%",
       ]);
     } finally {

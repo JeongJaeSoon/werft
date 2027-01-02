@@ -76,7 +76,7 @@ export function LinkTabs({
             "group/tabs-list m-0 list-none",
             variant === "segment"
               ? segmentTrackClassName
-              : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+              : "flex w-max min-w-full gap-(--werft-space-tab-gap) border-border border-b py-0 pr-1 pl-0 max-md:px-4",
           )}
         >
           {children}

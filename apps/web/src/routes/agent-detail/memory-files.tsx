@@ -86,7 +86,7 @@ export function MemoryCount({
   return (
     <Text
       variant="sub"
-      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1"
+      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1"
     >
       {access === "off" ? (
         <span className="flex items-center gap-2">
@@ -261,7 +261,7 @@ export function MemoryFiles({
           onRetry={() => void search.refetch()}
         />
       ) : null}
-      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-toc-width)_minmax(0,1fr)] talk-beside:grid-cols-[var(--werft-layout-toc-width)_minmax(0,var(--werft-layout-document-width))_minmax(var(--werft-layout-toc-width),1fr)]">
+      <div className="grid min-w-0 items-start gap-x-(--werft-column-gap) gap-y-6 md:grid-cols-[var(--werft-layout-facets-width)_minmax(0,1fr)] talk-beside:grid-cols-[var(--werft-layout-facets-width)_minmax(0,var(--werft-layout-document-width))_minmax(var(--werft-layout-facets-width),1fr)]">
         <MemoryTree
           folders={folders}
           unplaced={unplaced}

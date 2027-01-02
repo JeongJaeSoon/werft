@@ -90,12 +90,6 @@ export {
   type CommandSearchProps,
 } from "./command-search.tsx";
 export {
-  CompactList,
-  CompactRow,
-  type CompactRowProps,
-  DiffStat,
-} from "./compact-list.tsx";
-export {
   ConfirmDialog,
   type ConfirmDialogProps,
 } from "./confirm-dialog.tsx";
@@ -107,10 +101,6 @@ export {
   type DangerZoneRowProps,
 } from "./danger-zone.tsx";
 export {
-  DestructiveActionDialog,
-  type DestructiveActionDialogProps,
-} from "./destructive-action-dialog.tsx";
-export {
   DETAIL_PANEL_BESIDE,
   DetailLayout,
   type DetailLayoutProps,
@@ -121,6 +111,7 @@ export {
   DetailPanelTrigger,
   usePanelPage,
 } from "./detail-panel.tsx";
+export { DiffStat } from "./diff-stat.tsx";
 export {
   DisabledReason,
   type DisabledReasonProps,
@@ -231,10 +222,6 @@ export {
   RowMenuItem,
   RowMenuLink,
 } from "./row-menu.tsx";
-export {
-  SecretField,
-  type SecretFieldProps,
-} from "./secret-field.tsx";
 export { PART_TITLE, Section, type SectionProps } from "./section.tsx";
 export {
   initialsOf,

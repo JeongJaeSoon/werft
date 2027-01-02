@@ -171,7 +171,7 @@ export function NewAppForm({
   };
 
   return (
-    <form className="flex w-full flex-col gap-5" noValidate onSubmit={submit}>
+    <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
       <FieldSet>
         <FieldLegend id={ids.owner} variant="label">
           {t("github.newApp.owner")}

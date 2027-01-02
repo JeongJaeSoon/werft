@@ -136,7 +136,7 @@ function HiddenConversations() {
     });
   }, [news, t, notify, navigate]);
   return (
-    <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
+    <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
       <SessionTabs
         value="hidden"
         counts={sessions.data}

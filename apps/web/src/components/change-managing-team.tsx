@@ -26,6 +26,7 @@ import {
   Sheet,
   SheetContent,
   Skeleton,
+  STACK,
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
@@ -249,7 +250,7 @@ function ChangeForm({
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-5"
+      className={STACK.blocks}
       onSubmit={(event) => {
         event.preventDefault();
         if (!team || !preview.data || change.isPending) return;
@@ -663,7 +664,7 @@ function Part({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3">
+    <section aria-labelledby={id} className={STACK.titled}>
       <h3 id={id} className="m-0 font-medium text-control leading-5">
         {title}
       </h3>
@@ -742,7 +743,7 @@ function Choices({
 }) {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className={STACK.blocks}>
       {groups
         .filter((group) => group.items.length > 0)
         .map((group) => (

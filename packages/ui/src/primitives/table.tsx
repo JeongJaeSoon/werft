@@ -31,7 +31,8 @@ import { cn } from "../foundations/cn.ts";
  * its own width, so one very long title cannot push the other columns out.
  * When the table is too narrow for what it holds, the long-text columns give
  * way first, down to LONG_FLOOR, then the other columns with a ratio, down to
- * COLUMN_FLOOR, and last those columns down to their heading. No column goes
+ * COLUMN_FLOOR, then those columns down to their heading, and last the first
+ * one, whose words say which row it is. No column goes
  * under its heading's width: a cut cell carries its whole text, a heading does
  * not. Pixels, as measured.
  */
@@ -95,7 +96,8 @@ export function fitColumnWidths(
     need -= take;
   };
   giveWay((i) => (ratios[i] ?? 0) >= 2, LONG_FLOOR);
-  giveWay((i) => (ratios[i] ?? 0) > 0, COLUMN_FLOOR);
+  giveWay((i) => i > 0 && (ratios[i] ?? 0) > 0, COLUMN_FLOOR);
+  giveWay((i) => i > 0 && (ratios[i] ?? 0) > 0, 0);
   giveWay((i) => (ratios[i] ?? 0) > 0, 0);
   return widths;
 }

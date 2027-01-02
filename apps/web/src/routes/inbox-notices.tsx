@@ -10,6 +10,7 @@ import {
   formatTableDateTime,
   KeyValueList,
   personInitials,
+  STACK,
 } from "@werft-ai/ui";
 import { ArrowRight } from "lucide-react";
 import { type MouseEvent, useEffect } from "react";
@@ -192,12 +193,12 @@ export function NoticeList({
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, []);
   return (
-    <div data-slot="inbox-list" className="flex min-w-0 flex-col gap-5">
+    <div data-slot="inbox-list" className={STACK.groups}>
       {arranged(rows, now).map(({ group, rows: own }) => (
         <section
           key={group}
           aria-labelledby={`notices-${group}`}
-          className="flex min-w-0 flex-col gap-1"
+          className={STACK.name}
         >
           <h2
             id={`notices-${group}`}

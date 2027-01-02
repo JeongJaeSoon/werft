@@ -36,6 +36,7 @@ export {
   pressCount,
   standing,
 } from "./pressed.ts";
+export { STACK } from "./stack.ts";
 export {
   type TimeDisplay,
   TimeDisplayProvider,

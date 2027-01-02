@@ -261,12 +261,7 @@ test("the matrix says what each role starts with, quietly where it has nothing, 
   const table = await screen.findByRole("table", { name: "기본 권한" });
   const heads = within(table).getAllByRole("columnheader");
   expect(heads.map((head) => head.getAttribute("data-ratio"))).toEqual([
-    "3",
-    "1",
-    "1",
-    "1",
-    "1",
-    "1",
+    ...Array(6).fill("1"),
     "0",
   ]);
   expect(heads.at(-1)?.textContent).toBe("멤버와 팀");

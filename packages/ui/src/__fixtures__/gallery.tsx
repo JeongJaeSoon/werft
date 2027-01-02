@@ -23,16 +23,15 @@ import {
   CommandSearch,
   type CommandSearchItem,
 } from "../patterns/command-search.tsx";
-import { DiffStat } from "../patterns/compact-list.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
 import { DangerZone, DangerZoneRow } from "../patterns/danger-zone.tsx";
-import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
 import {
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
   DetailPanelTrigger,
 } from "../patterns/detail-panel.tsx";
+import { DiffStat } from "../patterns/diff-stat.tsx";
 import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
@@ -259,7 +258,7 @@ function PanelListDemo(): JSX.Element {
 
 export interface GalleryProps {
   /** Rendered open so the snapshot covers dialog layout at every width. */
-  readonly openDialog?: "confirm" | "destructive" | "command" | undefined;
+  readonly openDialog?: "confirm" | "command" | undefined;
 }
 
 export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
@@ -643,15 +642,6 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         title="세션을 일시 정지할까요?"
         consequence="실행 중인 턴은 마무리하고, 대기 중인 지시는 그대로 남습니다."
         confirmLabel="일시 정지"
-        onConfirm={noop}
-      />
-      <DestructiveActionDialog
-        open={openDialog === "destructive"}
-        onOpenChange={noop}
-        title="에이전트를 보관할까요?"
-        consequence="카드와 release가 비활성화되고, 끝나지 않은 세션은 종료됩니다."
-        resourceName="결제 담당"
-        confirmLabel="보관"
         onConfirm={noop}
       />
       <CommandSearch

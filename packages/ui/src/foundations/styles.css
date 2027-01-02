@@ -610,27 +610,6 @@
     color: var(--werft-color-muted-foreground);
   }
 
-  .werft-dialog__match {
-    display: flex;
-    flex-direction: column;
-    gap: var(--werft-space-2);
-  }
-
-  .werft-dialog__match-label {
-    font-size: var(--werft-text-sm);
-  }
-
-  .werft-dialog__match-target {
-    padding: var(--werft-space-1) var(--werft-space-2);
-    border: 1px solid var(--werft-color-border);
-    border-radius: var(--werft-radius-control);
-    background: var(--werft-color-surface-sunken);
-    font-family: var(--werft-font-mono);
-    font-size: var(--werft-text-sm);
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
-
   @keyframes werft-fade-in {
     from {
       opacity: 0;

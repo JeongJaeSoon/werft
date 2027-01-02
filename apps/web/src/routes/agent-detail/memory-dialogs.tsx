@@ -22,6 +22,7 @@ import {
   RowListItem,
   SettingRow,
   Skeleton,
+  STACK,
   Text,
 } from "@werft-ai/ui";
 import { ArrowRight, ChevronRight, TriangleAlert } from "lucide-react";
@@ -173,7 +174,7 @@ function MoveForm({
   }
   return (
     <form
-      className="flex min-w-0 flex-col gap-5"
+      className={STACK.blocks}
       onSubmit={(event) => {
         event.preventDefault();
         if (goal && !move.isPending) move.mutate(goal);
@@ -267,7 +268,7 @@ function Part({
   readonly children: ReactNode;
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-2">
+    <section className={STACK.lines}>
       <h3 id={titleId} className="m-0 font-medium text-control leading-5">
         {title}
       </h3>

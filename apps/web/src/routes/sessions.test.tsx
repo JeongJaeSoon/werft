@@ -480,7 +480,7 @@ describe("sessions screen without the approval inbox", () => {
       expect.arrayContaining([
         "w-auto",
         "justify-start",
-        "gap-5",
+        "gap-(--werft-space-tab-gap)",
         "border-b",
         "max-md:-mx-4",
         "max-md:px-4",

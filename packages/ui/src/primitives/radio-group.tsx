@@ -23,7 +23,7 @@ export function RadioGroup({
     <RadioGroupPrimitive.Root
       data-slot="radio-group"
       // A line of words and the gap make a finger's 44px, on a phone and a tablet.
-      className={cn("grid gap-3 max-lg:gap-6 max-md:gap-5", className)}
+      className={cn("grid gap-3 max-lg:gap-6", className)}
       {...props}
     />
   );

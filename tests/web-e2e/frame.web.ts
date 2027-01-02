@@ -41,17 +41,9 @@ const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
 const ROLES = "/settings/workspace/permissions";
-// A table or two panes are these pages' whole work.
-const WHOLE_FRAME = [
-  "/audit-log",
-  "/members",
-  "/teams",
-  "/package-security",
-  ROLES,
-];
 // Everything about the workspace, an agent, a team or the person that is set.
 const SETTINGS = [
-  ...WORKSPACE.filter((path) => !WHOLE_FRAME.includes(path)),
+  ...WORKSPACE,
   ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
   ASSISTANT,
   TEAM,
@@ -59,8 +51,18 @@ const SETTINGS = [
     (path) => !/^[^?]*$|=(conversations|memory)$/.test(path),
   ),
 ];
-// What stands over the first section here is still to go to the title's lines.
-const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
+// A page kept in parts opens on the first and has its name for a title.
+const FIRST_PARTS: Record<string, { en: string; ja: string } | undefined> = {
+  "/settings/workspace/integrations/slack": {
+    en: "Channels and features",
+    ja: "チャンネルと機能",
+  },
+  "/settings/workspace/integrations/github": {
+    en: "Repositories and features",
+    ja: "リポジトリと機能",
+  },
+  "/settings/workspace/limits": { en: "Time and cost", ja: "時間とコスト" },
+};
 const TALK = `/dm/${AGENT.slice("/agents/".length)}`;
 const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
 const EVERY = [
@@ -239,11 +241,13 @@ function broken(width: number): string[] {
   const mark = (part: Element | null | undefined) =>
     part?.innerHTML.replace(/id="[^"]*"|url\([^)]*\)/g, "");
   if (service && !phone) {
-    const row = all(
-      "nav [data-slot=app-nav-item][aria-current=page] svg",
-      document,
-    )[0];
-    if (mark(row) !== mark(icon?.querySelector("svg")))
+    // Where the page is kept in parts, the row on show is a part's, with none.
+    const logo = mark(icon?.querySelector("svg"));
+    if (
+      !all("nav [data-slot=app-nav-item] svg", document).some(
+        (row) => mark(row) === logo,
+      )
+    )
       bad.push("not the service's logo");
   }
   const head = main.querySelector<HTMLElement>('[data-slot="page-header"]');
@@ -256,7 +260,7 @@ function broken(width: number): string[] {
     if (Math.abs(box(icon ?? title).left - box(head).left) > 1)
       bad.push("title off the page's edge");
     if (desk) {
-      if (Math.abs(box(title).top - 40) > 1)
+      if (Math.abs(box(title).top - 64) > 1)
         bad.push(`title at ${Math.round(box(title).top)}`);
       const first = [...(head.parentElement?.children ?? [])].find(
         (part) => part !== head && drawn(part),
@@ -266,7 +270,7 @@ function broken(width: number): string[] {
       const seen = first?.matches("[data-slot=link-tabs]") ? tabs : first;
       const at = Math.round(box(seen ?? main).top);
       // A description of two lines pushes it down by one.
-      if (first && Math.abs(at - 112) > 1 && !(words && box(words).height > 24))
+      if (first && Math.abs(at - 136) > 1 && !(words && box(words).height > 24))
         bad.push(`first content at ${at}`);
     }
   }
@@ -287,7 +291,8 @@ function broken(width: number): string[] {
         )
         .map((part) => Math.round(box(part).top - bottom)),
     );
-    if (gap < 14 || gap > 24) bad.push(`${gap} under the tabs`);
+    // A phone's small button is pressed from 6px past what is drawn of it.
+    if (gap < (phone ? 10 : 14) || gap > 24) bad.push(`${gap} under the tabs`);
   }
 
   // An answer to a request is the request's own, not the page's.
@@ -334,6 +339,8 @@ function broken(width: number): string[] {
   }
   for (const list of all("ul, ol")) {
     const last = [...list.children].filter(drawn).at(-1);
+    // A folder's last file has the next folder under it.
+    if (list.parentElement?.closest("nav li")) continue;
     if (last && list.children.length > 1 && lineUnder(last) > 0)
       bad.push(`a line under the last row: ${said(last)}`);
   }
@@ -354,43 +361,23 @@ function broken(width: number): string[] {
   return bad;
 }
 
-/**
- * What of a settings page is not on its one column's edges, in words. From
- * 1280px a contents list stands to the left of the column, which is then
- * `beside` wide.
- */
-function offColumn([alone, beside]: readonly [number, number]): string[] {
+/** What of a settings page is not on its one column's edges, in words. */
+function offColumn([left, column]: readonly [number, number]): string[] {
   const bad: string[] = [];
   const at = (part: Element) => part.getBoundingClientRect();
   const head = document.querySelector("main [data-slot=page-header]");
   const body = document.querySelector("main [data-slot=page-body]");
   if (!head || !body) return ["no page"];
-  let column = alone;
-  let { left } = at(body);
-  const list = body.querySelector("[data-slot=side-nav]");
-  if (list && innerWidth >= 1280) {
-    column = beside;
-    const text = document.createRange();
-    text.selectNodeContents(
-      list.querySelector("[data-slot=side-nav-link]") as Element,
-    );
-    const from = text.getBoundingClientRect().left;
-    const title = at(
-      head.querySelector("[data-slot=page-icon], h1") as Element,
-    );
-    if (Math.abs(from - title.left) > 1)
-      bad.push(`its contents list's words at ${from}`);
-    left = at(list).right + 32;
-    const words = list.nextElementSibling as Element;
-    if (Math.abs(at(words).left - left) > 1)
-      bad.push(`its words at ${at(words).left}`);
-    if (at(list).top > at(words).top + 1) bad.push("its list under its words");
-  }
   // On a phone the header line says the title and the head is not drawn.
-  const wide = left === at(body).left ? column : column + 232;
   for (const part of [head, body])
-    if (at(part).width > 2 && Math.abs(at(part).width - wide) > 1)
-      bad.push(`${(part as HTMLElement).dataset.slot} of ${at(part).width}`);
+    if (
+      at(part).width > 2 &&
+      (at(part).left !== left || at(part).width !== column)
+    )
+      bad.push(
+        `${(part as HTMLElement).dataset.slot} at ${at(part).left} of ${at(part).width}`,
+      );
+  if (body.querySelector("[data-slot=side-nav]")) bad.push("a contents list");
   const buttons = head.querySelectorAll(
     "[data-slot=page-actions] :is(a, button)",
   );
@@ -415,21 +402,6 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
       bad.push(
         `${card.tagName} of ${at(card).width}: ${(card as HTMLElement).innerText.slice(0, 20).replace(/\s+/g, " ")}`,
       );
-  // Under tabs it stands by the tabs.
-  if (
-    column > 700 &&
-    !body.querySelector("[data-slot=link-tabs], [data-slot=tabs-list]")
-  ) {
-    const first = [
-      ...body.querySelectorAll("h2, h3, .shadow-card, table"),
-    ].find((part) => at(part).height > 2);
-    if (first) {
-      const top = Math.round(at(first).top);
-      const named = first.matches("h2, h3");
-      if (named ? top !== 116 : top < 112 || top > 124)
-        bad.push(`${named ? "a name" : "a card"} at ${top}`);
-    }
-  }
   return bad;
 }
 
@@ -516,33 +488,61 @@ describe("one frame on every screen of the menus", () => {
   );
 
   test.each([
-    [1440, 896, 896],
-    [1280, 896, 749],
-    [390, 358, 358],
+    [2560, 942.5, 896],
+    [1920, 622.5, 896],
+    [1440, 382.5, 896],
+    [1280, 302.5, 896],
+    [390, 16, 358],
   ])(
-    "at %d px every settings page is one column of %d px, %d px beside its contents list",
-    async (width, alone, beside) => {
+    "at %d px every settings page is one column from %d px, %d px wide",
+    async (width, left, column) => {
       const found: string[] = [];
-      let lists = 0;
       await spread(
         SETTINGS,
         4,
         async (page, path) => {
           await page.goto(`${site.url}${path}`);
           await settle(page);
-          const held = await page.locator("[data-slot=side-nav]").count();
-          lists += held;
           for (const what of await page.evaluate(offColumn, [
-            alone,
-            beside,
+            left,
+            column,
           ] as const))
-            if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
-              found.push(`${path}: ${what}`);
+            found.push(`${path}: ${what}`);
         },
         () => newPage(width),
       );
       expect(found.sort()).toEqual([]);
-      expect(lists).toBeGreaterThan(5);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  // Ten columns of a laptop's window and twelve of a wider one.
+  test.each([
+    [2560, 710.5, 1360],
+    [1920, 390.5, 1360],
+    [1440, 266.5, 1128],
+  ])(
+    "at %d px every other page starts at %d px and is %d px wide",
+    async (width, left, full) => {
+      const found: string[] = [];
+      await spread(
+        [...EVERY.filter((path) => !SETTINGS.includes(path)), TALK, SESSION],
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          const at = await page
+            .locator("main [data-slot=page-frame-body]")
+            .evaluate((frame) => {
+              const box = frame.getBoundingClientRect();
+              return [box.left, box.width];
+            });
+          if (at[0] !== left || at[1] !== full)
+            found.push(`${path}: ${at.join(", ")}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
     },
     ALL_SCREENS_MS,
   );
@@ -579,15 +579,12 @@ describe("one frame on every screen of the menus", () => {
       const stands = [
         [TALK, "[data-slot=talk-layout] > section > *", side],
         [SESSION, "[data-slot=detail-panel]", side],
-        [ROLES, "[data-slot=detail-panel]", side],
-        ["/audit-log", "[data-slot=detail-panel]", side],
         [AGENT, '[data-slot=section]:has(a[href*="tab=permissions"])', side],
         ["/inbox", "[data-slot=detail-panel]", read],
         [`${AGENT}?tab=memory`, "[data-slot=page-body] nav", 0],
         [`${AGENT}?tab=memory`, "[data-slot=page-body] nav + *", 232],
-        // In a card, whose own room is 16px.
-        ["/operations/model-calls", "main aside", 16],
-        ["/operations/model-calls", "main aside + *", 16 + 232],
+        ["/operations/model-calls", "main aside", 0],
+        ["/operations/model-calls", "main aside + *", 232],
       ] as const;
       await spread(
         stands,
@@ -617,14 +614,14 @@ describe("one frame on every screen of the menus", () => {
     ALL_SCREENS_MS,
   );
 
-  // A picked role stands beside its list where both fit, and else over it.
+  // A new role opens in the list's place, and on a phone over it.
   test.each([
-    [1440, true],
+    [1440, false],
     [1280, false],
-    [390, false],
+    [390, true],
   ])(
-    "at %d px every tab of the roles screen fills the frame, a role beside its list: %p",
-    async (width, column) => {
+    "at %d px every tab of the roles screen fills its column, a new role in a window: %p",
+    async (width, over) => {
       const page = await newPage(width);
       await page.goto(`${site.url}${ROLES}`);
       await settle(page);
@@ -632,17 +629,19 @@ describe("one frame on every screen of the menus", () => {
       await page.getByRole("button", { name: "새 역할", exact: true }).click();
       const name = page.getByRole("textbox", { name: "이름", exact: true });
       await name.waitFor();
-      expect(await page.getByRole("dialog").count()).toBe(column ? 0 : 1);
-      expect(
-        await page.locator("[data-slot=detail-panel]").first().isVisible(),
-      ).toBe(column);
-      if (!column) await page.keyboard.press("Escape");
+      expect(await page.getByRole("dialog").count()).toBe(over ? 1 : 0);
+      if (over) await page.keyboard.press("Escape");
+      else
+        await page
+          .locator("main [data-slot=detail-panel-page] button")
+          .first()
+          .click();
       for (const tab of ["역할", "멤버", "팀"]) {
         await page.getByRole("tab", { name: tab, exact: true }).click();
         await settle(page);
         const off = await page.evaluate(() => {
-          const frame = document.querySelector("[data-slot=page-frame-body]");
-          const full = frame?.getBoundingClientRect();
+          const body = document.querySelector("main [data-slot=page-body]");
+          const full = body?.getBoundingClientRect();
           return [
             // A phone's line on top has the head's words.
             ...(innerWidth < 768 ? [] : ["[data-slot=page-header]"]),
@@ -687,31 +686,6 @@ describe("one frame on every screen of the menus", () => {
     },
   );
 
-  // No page of the demo has both, so the button is put there.
-  test.each([
-    [1440, 896],
-    [1280, 749],
-  ])(
-    "at %d px a button on the head of a page with a contents list ends where its cards do",
-    async (width, beside) => {
-      const page = await newPage(width);
-      await page.goto(`${site.url}/settings/workspace/integrations/github`);
-      await settle(page);
-      await page.evaluate(() =>
-        document
-          .querySelector("[data-slot=page-actions] > span")
-          ?.append(document.createElement("button")),
-      );
-      expect(
-        await page.locator("[data-slot=page-actions] button").count(),
-      ).toBe(1);
-      expect(await page.evaluate(offColumn, [896, beside] as const)).toEqual(
-        [],
-      );
-      await page.context().close();
-    },
-  );
-
   // Its rows are saved one by one, so the page has no save of its own.
   test.each([1440, 820, 390])(
     "the assistant's settings, with no save for the whole page, at %d px",
@@ -736,7 +710,7 @@ describe("one frame on every screen of the menus", () => {
     ["en-US", "en"],
     ["ja-JP", "ja"],
   ] as const)(
-    "in %s every settings and agent page has the menu's word for a title",
+    "in %s every settings and agent page has the menu's word for a title, or its first part's",
     async (locale, of) => {
       const found: [string, string][] = [];
       const titled = [
@@ -751,7 +725,8 @@ describe("one frame on every screen of the menus", () => {
         async (page, [id, path]) => {
           await page.goto(`${site.url}${path}`);
           await settle(page);
-          found.push([id, await page.locator("h1").first().innerText()]);
+          const title = await page.locator("h1").first().innerText();
+          if (title !== FIRST_PARTS[path]?.[of]) found.push([id, title]);
         },
         () => newPage(1440, locale),
       );
@@ -778,7 +753,9 @@ function sectionTitles() {
   const long = titles.filter((title) => {
     const lines = new Range();
     lines.selectNodeContents(title);
-    return new Set([...lines.getClientRects()].map(({ top }) => top)).size > 1;
+    const tops = [...lines.getClientRects()].map(({ top }) => top);
+    // The words and the box around them start a pixel apart.
+    return Math.max(...tops) - Math.min(...tops) > 8;
   });
   return { seen: titles.length, long: long.map((title) => title.innerText) };
 }
@@ -922,9 +899,10 @@ describe("in every language", () => {
   );
 
   test.each(LANGUAGES)(
-    "in %s a laptop's window shows every row of an agent's menu, and a lower one says there are more",
+    "in %s a window of 940 px shows every row of an agent's menu, and a lower one says there are more",
     async (locale) => {
       const page = await newPage(1440, locale);
+      await page.setViewportSize({ width: 1440, height: 940 });
       await page.goto(`${site.url}${AGENT}`);
       await settle(page);
       const list = page.locator("[data-slot=app-nav-list]");
@@ -953,59 +931,6 @@ describe("in every language", () => {
       expect(await foot()).toBe("shaded");
       await list.evaluate((part) => part.scrollTo(0, part.scrollHeight));
       expect(await foot()).toBe("plain");
-      await page.context().close();
-    },
-    30_000,
-  );
-});
-
-/** Where the section with this id stands under the folded list's line. */
-function standing(id: string): string {
-  const line = document.querySelector('[data-slot="side-nav"]') as HTMLElement;
-  const title = document
-    .getElementById(id)
-    ?.querySelector("h2, h3") as HTMLElement;
-  for (const [name, part] of Object.entries({ line, title })) {
-    const { left, top, height } = part.getBoundingClientRect();
-    const seen = document.elementFromPoint(left + 20, top + height / 2);
-    if (!part.contains(seen)) return `its ${name} is out of sight`;
-  }
-  const page = document.scrollingElement as Element;
-  const under =
-    title.getBoundingClientRect().top - line.getBoundingClientRect().bottom;
-  // The last ones stop where the page ends.
-  const atEnd =
-    page.scrollTop + page.clientHeight >= page.scrollHeight - 1 ||
-    page.scrollTop === 0;
-  return under <= 24 || atEnd ? "under the line" : `${under}px under the line`;
-}
-
-describe("the folded contents list of a phone", () => {
-  test.each(["/account", "/settings/workspace/integrations/github"])(
-    "of %s puts the picked section's title right under its line",
-    async (path) => {
-      const page = await newPage(390);
-      await page.goto(`${site.url}${path}`);
-      await settle(page);
-      const line = page.locator("[data-slot=side-nav] > button");
-      const links = page.locator("[role=dialog] [data-slot=side-nav-link]");
-      await line.click();
-      const ids = await links.evaluateAll((all) =>
-        all.map((link) => link.getAttribute("href")?.slice(1) ?? ""),
-      );
-      await page.keyboard.press("Escape");
-      const landed: string[] = [];
-      // Down the page and up again.
-      const picks = [...ids.slice(1), ...ids.slice(0, -1).reverse()];
-      for (const id of picks) {
-        await line.click();
-        await page.locator(`[role=dialog] a[href="#${id}"]`).click();
-        await links.first().waitFor({ state: "detached" });
-        // The window's step leaves the history a moment later.
-        await page.waitForTimeout(300);
-        landed.push(`${id}: ${await page.evaluate(standing, id)}`);
-      }
-      expect(landed).toEqual(picks.map((id) => `${id}: under the line`));
       await page.context().close();
     },
     30_000,

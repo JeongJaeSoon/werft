@@ -17,8 +17,6 @@ import {
   sessionRepositoriesOf,
 } from "@werft-ai/react/components";
 import {
-  CompactList,
-  CompactRow,
   DiffStat,
   formatBytes,
   Link,
@@ -33,6 +31,7 @@ import {
   TooltipTrigger,
 } from "@werft-ai/ui";
 import {
+  Ban,
   Download,
   FileCode,
   FileText,
@@ -517,22 +516,28 @@ function SessionGitHubRefusals({
           />
         ) : null}
         {kept ? (
-          <CompactList>
+          <OutputRows>
             {items.map((refusal) => (
-              <CompactRow key={refusal.receipt_id}>
-                <Text as="span">
-                  {gitHubRefusalLabel(t, refusal.reason_code)}
-                </Text>
-                <Text as="span" variant="meta">
-                  {t(`agentGitHub.purpose.${refusal.purpose}`)}
-                  {" · "}
-                  {t(REFUSED_BY[githubRefusalBy(refusal.reason_code)])}
-                  {" · "}
-                  <RelativeTime value={refusal.created_at} locale={locale} />
-                </Text>
-              </CompactRow>
+              <OutputRow
+                key={refusal.receipt_id}
+                icon={Ban}
+                title={
+                  <span className="block whitespace-normal">
+                    {gitHubRefusalLabel(t, refusal.reason_code)}
+                  </span>
+                }
+                meta={
+                  <>
+                    {t(`agentGitHub.purpose.${refusal.purpose}`)}
+                    {" · "}
+                    {t(REFUSED_BY[githubRefusalBy(refusal.reason_code)])}
+                    {" · "}
+                    <RelativeTime value={refusal.created_at} locale={locale} />
+                  </>
+                }
+              />
             ))}
-          </CompactList>
+          </OutputRows>
         ) : null}
       </div>
     </Section>

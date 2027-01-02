@@ -53,7 +53,7 @@ export const tabsListVariants = cva(
         default: "bg-segment-track",
         // Wider than a phone, it scrolls by itself; the padding keeps the
         // underline, which hangs 1px below, in what the scroller shows.
-        line: "gap-5 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto max-md:max-w-full max-md:justify-start max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-px max-md:[scrollbar-width:none]",
+        line: "gap-(--werft-space-tab-gap) bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto max-md:max-w-full max-md:justify-start max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-px max-md:[scrollbar-width:none]",
       },
     },
     defaultVariants: { variant: "default" },

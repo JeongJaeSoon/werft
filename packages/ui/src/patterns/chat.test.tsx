@@ -5,7 +5,7 @@ import { chatLooks, type SpokenLine } from "./chat-looks.ts";
 
 const { fireEvent, render, cleanup } = await setupDom();
 const { CHAT_INDENT, ChatMessage } = await import("./chat.tsx");
-const { DiffStat } = await import("./compact-list.tsx");
+const { DiffStat } = await import("./diff-stat.tsx");
 const { FileCard } = await import("./file-card.tsx");
 const { VisibleText } = await import("./visible-text.tsx");
 

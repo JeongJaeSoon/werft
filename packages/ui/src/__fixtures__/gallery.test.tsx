@@ -49,7 +49,7 @@ describe("컴포넌트 갤러리", () => {
 
   test("열린 다이얼로그까지 포함한 좁은 화면", () => {
     setViewport({ width: 360, height: 900 });
-    const { baseElement } = render(<Gallery openDialog="destructive" />);
+    const { baseElement } = render(<Gallery openDialog="confirm" />);
     expect(
       htmlOf(baseElement.querySelector("[role='dialog']")),
     ).toMatchSnapshot();

@@ -39,6 +39,7 @@ import {
   RowLines,
   SettingsSection,
   Skeleton,
+  STACK,
   Table,
   TableBody,
   TableCell,
@@ -202,7 +203,7 @@ export function MemoryTab({
     </MemorySettings>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className={STACK.blocks}>
       {!phone ? (
         <PageHeadPart at="actions">{settings}</PageHeadPart>
       ) : // An open file has the screen to itself.
