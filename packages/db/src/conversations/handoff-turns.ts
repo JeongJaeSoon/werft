@@ -155,7 +155,7 @@ export function createPostgresConversationHandingStore(
       const told = await toldToTurn(db, turnId);
       return {
         ...ask,
-        assistant: row.assistant,
+        assistantTalk: row.assistant,
         place:
           row.kind !== "channel" && row.installation_id === null
             ? "web_conversation"
