@@ -1063,6 +1063,36 @@ describe("[보안] in another's session that answers in Slack too", () => {
       },
     ],
   ];
+  /** They ask again in the session, and allow the post of what came of it. */
+  const askedAnew = async (of: Of, own: Of) => {
+    await ended(own);
+    await turn(of, 2, "and next week?");
+    await note(of);
+    await ended(of);
+    await pass();
+    await approve(own, TEXT);
+  };
+  const IN_LINE: [
+    string,
+    (of: Of) => Promise<unknown>,
+    (of: Of, own: Of) => Promise<unknown>,
+  ][] = [
+    ...LATER.map(([name, later]): (typeof IN_LINE)[number] => [
+      name,
+      later,
+      async () => {},
+    ]),
+    [
+      "it left the thread, whose work was over as they asked",
+      narrowed,
+      async (of, own) => {
+        await run(
+          "UPDATE session_links SET closed_at = now(), closed_reason = 'abandoned' WHERE closed_at IS NULL",
+        );
+        await askedAnew(of, own);
+      },
+    ],
+  ];
   const rows = async () =>
     (
       await run(
@@ -1072,13 +1102,23 @@ describe("[보안] in another's session that answers in Slack too", () => {
   const nowhere = async (of: Of, own: Of) => {
     await pass();
     await ended(own);
-    expect(await statusFor(of)).toEqual(["stopped"]);
+    expect(new Set(await statusFor(of))).toEqual(new Set(["stopped"]));
     expect((await seenBy(JUN, of)).posts).toEqual([]);
     const { work, posts: kept } = await createPostgresWebOwnAccountStore(
       db,
     ).list(WORKSPACE, of.sessionId);
-    expect(work.map(({ step }) => step)).toEqual(["unposted"]);
+    expect(new Set(work.map(({ step }) => step))).toEqual(
+      new Set(["unposted"]),
+    );
     expect(kept).toEqual([]);
+  };
+  /** The post waits for them to read it: what its card is told. */
+  const toReview = async (of: Of, own: Of) => {
+    await approve(own, TEXT, MINJI, true);
+    return async () => {
+      const yours = (await seenBy(MINJI, of)).items.at(-1)?.yours;
+      return [yours?.step, yours?.posts_to_slack];
+    };
   };
   const send = async () => {
     const outbox = createPostgresSlackOutboxStore(db);
@@ -1097,16 +1137,40 @@ describe("[보안] in another's session that answers in Slack too", () => {
     await nowhere(of, own);
   });
 
-  test.each(LATER)("a post in line goes nowhere once %s", async (_, later) => {
+  test.each(IN_LINE)(
+    "a post in line goes nowhere once %s",
+    async (_, later, before) => {
+      const { of, own } = await inThread();
+      await before(of, own);
+      expect(await post(own, TEXT)).toBe("posted");
+      const { begin } = await send();
+      await later(of);
+      expect(await begin()).toBe(false);
+      expect(await rows()).toEqual([
+        { status: "failed", error_code: "attachment_closed" },
+      ]);
+      await nowhere(of, own);
+    },
+  );
+
+  test.each(LATER)(
+    "they are not asked to post it once %s",
+    async (_, later) => {
+      const { of, own } = await inThread();
+      const told = await toReview(of, own);
+      expect(await told()).toEqual(["review", true]);
+      await later(of);
+      expect(await told()).toEqual(["unposted", undefined]);
+    },
+  );
+
+  test("the card of what they ask once it has left the thread names the session alone", async () => {
     const { of, own } = await inThread();
-    expect(await post(own, TEXT)).toBe("posted");
-    const { begin } = await send();
-    await later(of);
-    expect(await begin()).toBe(false);
-    expect(await rows()).toEqual([
-      { status: "failed", error_code: "attachment_closed" },
-    ]);
-    await nowhere(of, own);
+    await narrowed(of);
+    await detachLinks(db);
+    await askedAnew(of, own);
+    const told = await toReview(of, own);
+    expect(await told()).toEqual(["review", false]);
   });
 
   test("a post goes to both while they may write and the thread is its", async () => {
@@ -1119,12 +1183,7 @@ describe("[보안] in another's session that answers in Slack too", () => {
     const { of, own } = await inThread();
     await narrowed(of);
     await detachLinks(db);
-    await ended(own);
-    await turn(of, 2, "and next week?");
-    await note(of);
-    await ended(of);
-    await pass();
-    await approve(own, TEXT);
+    await askedAnew(of, own);
     expect(await posts().target(own.sessionId)).toMatchObject({
       channelId: null,
       onWeb: true,

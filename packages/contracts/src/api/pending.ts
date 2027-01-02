@@ -378,6 +378,10 @@ export const sessionOwnAccountWorkSchema = z.object({
               description:
                 "With step `unposted`: the answer was not posted because people of a private Slack channel read this session, and the requester is not in that channel (`not_in_channel`) or that could not be checked (`channel_unconfirmed`). Absent for any other reason.",
             }),
+          posts_to_slack: z.boolean().optional().meta({
+            description:
+              "With step `review`: whether the answer, once posted, goes to this session's Slack thread as well as to the session. Absent at any other step.",
+          }),
         })
         .nullable(),
     }),

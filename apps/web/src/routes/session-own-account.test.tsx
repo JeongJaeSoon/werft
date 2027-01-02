@@ -304,6 +304,34 @@ test.each([
   },
 );
 
+const reviewed = (posts_to_slack: boolean): Work => {
+  const work = mine("review");
+  const [item] = work.items;
+  if (!item?.yours) throw new Error("no item");
+  return {
+    ...work,
+    items: [{ ...item, yours: { ...item.yours, posts_to_slack } }],
+  };
+};
+
+test("[보안] in a session that has left its Slack thread the card names the session's readers alone", async () => {
+  open(() => reviewed(false), {
+    over: {
+      channel: "slack",
+      slack_channel: { name: "release", is_private: false },
+    },
+  });
+  await button("세션에 올리기");
+  await says("올리면 이 세션을 볼 수 있는 사람이 모두 봅니다.");
+  expect(document.body.textContent).not.toContain("채널의 사람이 모두 봅니다");
+});
+
+test("in a session of the web whose post goes to a Slack thread too the card names both", async () => {
+  open(() => reviewed(true));
+  await button("세션에 올리기");
+  await says("이 세션을 볼 수 있는 사람과 이어진 Slack 채널의 사람이");
+});
+
 test("what was posted says whose account of which service made it, to everyone", async () => {
   open(() => posted(theirs("posted")));
   await says(ANSWER);

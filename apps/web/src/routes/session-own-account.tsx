@@ -85,8 +85,8 @@ function useOwnAccountWork(sessionId: string | undefined) {
 export function useSessionOwnAccount(
   sessionId: string | undefined,
   /**
-   * The Slack channel it answers in too, whose people read a post as well,
-   * and its name where the reader may know it.
+   * The Slack channel it was started in, and its name where the reader may
+   * know it. Whether a post goes there too is the server's to say.
    */
   slack: { readonly channel: string | null } | null,
   /** The session itself does nothing now: this work is then how it stands. */
@@ -154,6 +154,9 @@ export function useSessionOwnAccount(
     if (yours === null) return [];
     const { ask_id: key, step, server_name: server, session_id: own } = yours;
     if (step === "review" && own !== null) {
+      // An older server does not say.
+      const toSlack = yours.posts_to_slack ?? slack !== null;
+      const channel = slack?.channel ?? null;
       return [
         {
           key,
@@ -164,13 +167,11 @@ export function useSessionOwnAccount(
               askId={key}
               ownSessionId={own}
               seenBy={
-                slack === null
+                !toSlack
                   ? t("ownAccount.review.body")
-                  : slack.channel === null
+                  : channel === null
                     ? t("ownAccount.review.bodySlack")
-                    : t("ownAccount.review.bodyChannel", {
-                        channel: slack.channel,
-                      })
+                    : t("ownAccount.review.bodyChannel", { channel })
               }
               onDone={() => onPressed(key, "reviewed")}
             />

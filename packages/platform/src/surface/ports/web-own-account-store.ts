@@ -56,7 +56,8 @@ export type SessionOwnWork = {
    * person's own session is at it, or about to be. `review`: its answer waits
    * there for them to read. `posted`: what they posted is read here.
    * `declined`: they chose not to use the account. `unposted`: their session
-   * ended with nothing posted. `stopped`: it ended before that.
+   * ended with nothing posted, or what waits there may go nowhere now.
+   * `stopped`: it ended before that.
    */
   step:
     | "ask"
@@ -74,6 +75,8 @@ export type SessionOwnWork = {
    * was not in it, or that could not be told. Null for any other reason.
    */
   heldBackFor: "not_in_channel" | "channel_unconfirmed" | null;
+  /** Of `review`: the post goes to the session's Slack thread too. Else null. */
+  postsToSlack: boolean | null;
 };
 
 /** What a person posted to the session from their own. */

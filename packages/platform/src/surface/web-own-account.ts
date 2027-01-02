@@ -227,6 +227,9 @@ export function createSessionOwnAccountWorkService(deps: {
               ...(one.heldBackFor !== null && {
                 held_back_for: one.heldBackFor,
               }),
+              ...(one.postsToSlack !== null && {
+                posts_to_slack: one.postsToSlack,
+              }),
             },
           });
           continue;

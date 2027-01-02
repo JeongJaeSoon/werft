@@ -472,8 +472,8 @@ export function createPostgresWebOwnAccountStore(
     async list(workspaceId, sessionId) {
       const named = (userId: SQL) =>
         sql`(SELECT u.display_name FROM users u WHERE u.id = ${userId})`;
-      const work = rowsOf<
-        Omit<SessionOwnWork, "requester"> & {
+      const asks = rowsOf<
+        Omit<SessionOwnWork, "requester" | "postsToSlack"> & {
           userId: string;
           name: string | null;
         }
@@ -498,11 +498,27 @@ export function createPostgresWebOwnAccountStore(
                 AND la.turn_sequence > a.turn_sequence
                 AND coalesce(lt.asked_sequence, lt.sequence) = ${askWork}))
           ORDER BY a.turn_sequence, a.opened_at, a.id`),
-      ).map(({ userId, name, heldBackFor: why, ...one }) => ({
-        ...one,
-        heldBackFor: one.step === "unposted" ? why : null,
-        requester: { userId, name },
-      }));
+      );
+      const work: SessionOwnWork[] = [];
+      for (const { userId, name, heldBackFor: why, ...one } of asks) {
+        const reaches =
+          one.step === "review" && one.ownSessionId !== null
+            ? await ownPostReaches(db, {
+                ownSessionId: one.ownSessionId,
+                ofSessionId: sessionId,
+                requesterUserId: userId,
+                askId: one.askId,
+              })
+            : null;
+        work.push({
+          ...one,
+          step:
+            one.step === "review" && reaches === null ? "unposted" : one.step,
+          heldBackFor: one.step === "unposted" ? why : null,
+          postsToSlack: reaches?.thread ?? null,
+          requester: { userId, name },
+        });
+      }
       const posts = rowsOf<
         Omit<SessionPost, "requester" | "at"> & {
           userId: string;
