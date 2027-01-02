@@ -36,11 +36,37 @@ export const lockOutputRetention = (tx: Database, workspaceId: string) =>
   );
 
 /**
+ * The objects in `named` first collected by a checkpoint taken while the
+ * session waited for an approval, which lists no outputs to give ends to, and
+ * without one yet. Only where the workspace has had a period ever since: its
+ * receipts say so, and the minute before the checkpoint counts as since, for
+ * a choice not committed yet when it was taken. Any doubt leaves them out.
+ */
+const collectedWhileWaiting = (sessionId: string, workspaceId: string) => sql`
+  SELECT DISTINCT n.key FROM named n JOIN approval_checkpoints a
+    ON a.manifest_ref = regexp_replace(n.key, 'outputs/[^/]+$', 'manifest.json')
+  WHERE a.session_id = ${sessionId}::uuid AND a.promoted_at IS NOT NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM checkpoint_output_expiries e
+      WHERE e.session_id = a.session_id AND e.object_key = n.key
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM receipts r
+      WHERE r.owner_id = ${workspaceId} AND r.operation = 'set_output_retention'
+        AND r.created_at > a.created_at - interval '1 minute'
+        AND 'null'::jsonb IN (
+          coalesce(r.result -> 'output_retention_days_before', 'null'),
+          coalesce(r.result -> 'output_retention_days_after', 'null')
+        )
+    )`;
+
+/**
  * Gives the outputs a checkpoint collected their ends, by the period the
  * workspace has now. An object is collected by the checkpoint it is stored
- * under; one named again from an earlier checkpoint keeps what it has, but
- * for a path it was not at before, which counts as a new version of that
- * path. Earlier versions of a path then end no sooner than the new one.
+ * under, or by the first save after the wait it was stored in; one named
+ * again from an earlier checkpoint keeps what it has, but for a path it was
+ * not at before, which counts as a new version of that path. Earlier versions
+ * of a path then end no sooner than the new one.
  */
 async function giveOutputsEnds(
   tx: Database,
@@ -74,11 +100,12 @@ async function giveOutputsEnds(
     WITH named AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(named)}::jsonb)
         AS n(key text, path text, collected boolean)
+    ), waited AS (${collectedWhileWaiting(sessionId, workspaceId)}
     ), given AS (
       INSERT INTO checkpoint_output_expiries (session_id, object_key, path_sha256, expires_at)
       SELECT ${sessionId}::uuid, n.key, n.path, now() + make_interval(days => ${days}::int)
       FROM named n
-      WHERE n.collected OR EXISTS (
+      WHERE n.collected OR n.key IN (SELECT key FROM waited) OR EXISTS (
         SELECT 1 FROM checkpoint_output_expiries e
         WHERE e.session_id = ${sessionId}::uuid AND e.object_key = n.key
           AND e.deleted_at IS NULL AND e.expires_at > now()

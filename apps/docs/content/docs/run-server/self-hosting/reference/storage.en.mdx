@@ -83,6 +83,7 @@ A change applies to the output files collected after it. It does not apply to th
 </Callout>
 
 - The days count from when a file is collected at a checkpoint. When the agent changes the file at the same path, the earlier versions stay until the new version's period is over too, and then all of them are deleted.
+- A file first collected while the session waits for an approval is not deleted during the wait. Its days count from the first checkpoint after the wait.
 - Once the period is over, the file can no longer be downloaded, and only its name and size stay in the list. The next [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc) deletes the file from the bucket.
 - Output files of open sessions are deleted too. If the file is still in the workspace's `out/`, the next checkpoint collects it again, and its days count anew.
 - Going back to "Not deleted" cancels every deletion already scheduled. Choosing a period again later does not apply to those files.

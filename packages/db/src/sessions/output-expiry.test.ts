@@ -117,6 +117,52 @@ async function scene() {
       expect(committed).toEqual({ outcome: "committed", revision });
       return keys as Record<keyof typeof files, string>;
     },
+    /**
+     * Puts in place the checkpoint of a wait for an approval, taken
+     * `minutesAgo`. It lists no outputs; `file` is stored under it.
+     */
+    async wait(file: string, minutesAgo = 0) {
+      revision += 1;
+      const checkpoint = {
+        revision,
+        manifest_ref: `${directory()}manifest.json`,
+        manifest_sha256: "a".repeat(64),
+      };
+      const [turn] = await db
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, sessionId));
+      await db.insert(schema.approvalCheckpoints).values({
+        manifestRef: checkpoint.manifest_ref,
+        sessionId,
+        revision,
+        manifestSha256: checkpoint.manifest_sha256,
+        versionsHeld: true,
+        attemptId: fence.attemptId,
+        turnId: turn?.id ?? 0,
+        answersThrough: 0,
+        createdAt: sql`now() - make_interval(mins => ${minutesAgo}::int)`,
+        promotedAt: new Date(),
+      });
+      const committed = await commitCheckpoint(db, {
+        checkpoint,
+        fence,
+        now: new Date(),
+        sessionId,
+        turnId: null,
+      });
+      expect(committed).toEqual({ outcome: "committed", revision });
+      return `${directory()}outputs/${file}`;
+    },
+    /** Moves the choices made so far back in time. */
+    async chosenEarlier(minutes: number) {
+      await db
+        .update(schema.receipts)
+        .set({
+          createdAt: sql`${schema.receipts.createdAt} - make_interval(mins => ${minutes}::int)`,
+        })
+        .where(eq(schema.receipts.ownerId, workspaceId));
+    },
     async pass(days: number) {
       await db
         .update(checkpointOutputExpiries)
@@ -257,6 +303,62 @@ test("one object at two paths ends with the later of them", async () => {
   expect(await ended()).toEqual([]);
   await pass(2);
   expect(await ended()).toEqual([key]);
+});
+
+test("an output first collected while an approval was awaited counts its days from the save after it", async () => {
+  const { choose, chosenEarlier, collect, ended, pass, wait } = await scene();
+  await choose(30);
+  await chosenEarlier(60);
+  const waited = await wait("a1");
+  await choose(7);
+  await pass(LONG);
+  expect(await ended()).toEqual([]);
+
+  await collect({ "out/a": waited });
+  await pass(6);
+  expect(await ended()).toEqual([]);
+  // Later saves that name it give it no other end.
+  await collect({ "out/a": waited, "out/b": "b1" });
+  await pass(1);
+  expect(await ended()).toEqual([waited]);
+});
+
+test.each([
+  ["before a period was chosen", 30],
+  ["in the minute a period was chosen in", 0],
+])("an output collected in a wait %s never ends", async (_when, minutesAgo) => {
+  const { choose, collect, ended, pass, wait } = await scene();
+  const waited = await wait("a1", minutesAgo);
+  await choose(7);
+  await collect({ "out/a": waited });
+  await collect({ "out/a": waited, "out/copy": waited });
+  await pass(LONG);
+  expect(await ended()).toEqual([]);
+});
+
+test("an output collected in a wait never ends once a period was given up since", async () => {
+  const { choose, chosenEarlier, collect, ended, pass, wait } = await scene();
+  await choose(7);
+  await chosenEarlier(60);
+  const waited = await wait("a1", 30);
+  await choose(null);
+  await choose(7);
+  await chosenEarlier(20);
+  await collect({ "out/a": waited });
+  await pass(LONG);
+  expect(await ended()).toEqual([]);
+
+  // Given an end by the save after the wait, then freed of it.
+  const given = await scene();
+  await given.choose(7);
+  await given.chosenEarlier(60);
+  const freed = await given.wait("a1", 30);
+  await given.collect({ "out/a": freed });
+  expect((await given.choose(null)).ends_taken_off).toBe(1);
+  await given.choose(7);
+  await given.collect({ "out/a": freed });
+  await given.pass(LONG);
+  expect(await given.ended()).toEqual([]);
 });
 
 test("going back to no period takes every end off for good, in that workspace alone", async () => {
