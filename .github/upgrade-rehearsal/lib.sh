@@ -788,3 +788,18 @@ stopped_at_migrate() { # <label> <words migrate says>
 
 # What this release needs besides; its functions replace those above.
 . "$W/.github/upgrade-rehearsal/lib-next.sh"
+
+# Each container of the installation with the addresses it holds.
+addresses_to() { # <file>
+  docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Names}}' | sort | while read -r n; do
+    echo "$n $(docker inspect "$n" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}')"
+  done >"$1"
+  sed 's/^/SEEN addresses: /' "$1"
+}
+
+# Who held LocalStack's address of now, by an earlier addresses_to.
+holder() { # <label> <file>
+  local at
+  at="$(docker inspect "$(cid localstack)" --format "{{(index .NetworkSettings.Networks \"${PROJECT}_default\").IPAddress}}")"
+  echo "SEEN $1: LocalStack is at $at, held before by: $(awk -v at="$at" '{for (i = 2; i <= NF; i++) if ($i == at) print $1}' "$2" | xargs)"
+}

@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  TARGET: bb92de78225f540efbc74cfbcdc4b969a411d124
+  TARGET: 2363fb4314c39c86fbea688697032f74ca5fdcfe
   BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
 
 jobs:
@@ -882,6 +882,72 @@ jobs:
           grep -vE '^ Container ' "$R/drill-gap.log" | tail -20
           check "restore-drill with an object gone: exit code" "$rc" 1
           no_password "restore"
+
+      # ---- the first message after an upgrade, and after going back ----
+      - name: Start the containers in a fixed order
+        if: matrix.scene == 'first-message'
+        run: |
+          ids="$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT")"
+          # shellcheck disable=SC2086
+          docker stop $ids >/dev/null
+          docker start "$(cid egress-proxy)" >/dev/null
+          docker start "$(cid postgres)" "$(cid localstack)" >/dev/null
+          until [ "$(docker inspect "$(cid localstack)" --format '{{.State.Health.Status}}')" = healthy ]; do sleep 2; done
+          # shellcheck disable=SC2086
+          docker start $ids >/dev/null
+          healthy "started again"
+      - name: Sessions on the release before
+        if: matrix.scene == 'first-message'
+        run: |
+          fake_model
+          talks make
+          talks start installed one two kept
+          quiet
+          addresses_to "$R/at-before"
+      - name: Upgrade, and the first message right after it
+        if: matrix.scene == 'first-message'
+        run: |
+          upgraded "upgrade" up "$(new_migrations)"
+          holder "upgrade" "$R/at-before"
+          check "upgrade: LocalStack took an address that moved" "$(holder upgrade "$R/at-before" | grep -c egress-proxy || true)" 1
+          SKIP=kept talks turns "after upgrade"
+          quiet
+      - name: The same release from another folder, which makes LocalStack anew on the same worker image
+        if: matrix.scene == 'first-message'
+        run: |
+          addresses_to "$R/at-before"
+          cp -a target target-2
+          rc=0
+          (cd target-2 && served scripts/test-ops.sh upgrade "$R/release-new.json") >"$R/upgrade-2.log" 2>&1 || rc=$?
+          grep -vE '^ Container ' "$R/upgrade-2.log" | tail -20
+          check "same worker: exit code" "$rc" 0
+          check "same worker: LocalStack was made anew" "$(grep -c 'over the LocalStack recreate' "$R/upgrade-2.log" || true)" 1
+          holder "same worker" "$R/at-before"
+          healthy "same worker"
+          SKIP=kept talks turns "same worker"
+          quiet
+      - name: The same release from the same folder keeps LocalStack
+        if: matrix.scene == 'first-message'
+        run: |
+          started() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" | xargs docker inspect --format '{{.Name}} {{.State.StartedAt}}' | sort; }
+          started >"$R/started-before"
+          (cd target-2 && served scripts/test-ops.sh upgrade "$R/release-new.json") >"$R/upgrade-3.log" 2>&1
+          started >"$R/started-after"
+          echo "SEEN nothing changed: containers started again: $(diff "$R/started-before" "$R/started-after" | grep '^>' | xargs)"
+          check "nothing changed: LocalStack stayed" "$(grep -c localstack <(diff "$R/started-before" "$R/started-after") || true)" 0
+      - name: Back to the release before, and the first message right after it
+        if: matrix.scene == 'first-message'
+        run: |
+          quiet
+          addresses_to "$R/at-before"
+          (cd target-2 && served scripts/test-ops.sh backup --stop --before-rollback) >"$R/before-rollback.log" 2>&1
+          grep -vE '^ Container ' "$R/before-rollback.log" | tail -15
+          check "before going back: what still runs" "$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.service"}}' | sort | xargs)" "localstack postgres"
+          check "before going back: starts on cleared addresses" "$(psql_ -c 'SELECT (SELECT count(*) FROM installation_component_addresses) + (SELECT count(*) FROM installation_host_addresses)')" 0
+          rolled_back "going back"
+          holder "going back" "$R/at-before"
+          talks tried "after going back" goes kept
+          no_password "first message"
 
       # ---- an upgrade that refuses after it stopped the writers ----
       - name: A checkpoint appears while the writers stop
