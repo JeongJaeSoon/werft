@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { type components, unwrap } from "@werft-ai/client";
 import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
@@ -33,6 +34,10 @@ import {
   pageHolding,
   retryUnlessUnusable,
 } from "../installed-repositories.tsx";
+import {
+  EnvironmentState,
+  useEnvironmentStates,
+} from "../repository-environments.tsx";
 import type {
   RepositoryTarget,
   useRepositoryToggles,
@@ -230,6 +235,7 @@ export function RepositoryList({
   const idBase = useId();
   const { client } = useWerft();
   const cut = useTeamCut(agentId)?.repositories;
+  const environments = useEnvironmentStates(agentId);
   const [installation, setInstallation] = useState<number | undefined>();
   const [replacing, setReplacing] = useState<RepositoryRow | null>(null);
   const renaming = replacing?.renamed;
@@ -331,6 +337,7 @@ export function RepositoryList({
             <TableBody>
               {rows.map((row, index) => {
                 const on = toggles.wanted[row.anchor] ?? row.on;
+                const environment = environments?.get(row.key);
                 const disabled =
                   !editable || row.blocked !== null || row.target === null;
                 const reason =
@@ -363,17 +370,31 @@ export function RepositoryList({
                     <TableCell className="whitespace-normal py-2">
                       <div className="flex min-w-0 flex-col gap-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <Link
-                            href={row.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={t("agentGitHub.repositoryOpen", {
-                              name: row.name,
-                            })}
-                            className="font-medium [overflow-wrap:anywhere]"
-                          >
-                            {row.name}
-                          </Link>
+                          {environment ? (
+                            <Link
+                              asChild
+                              className="font-medium [overflow-wrap:anywhere]"
+                            >
+                              <RouterLink
+                                to="/agents/$id/repositories/$repositoryId"
+                                params={{ id: agentId, repositoryId: row.key }}
+                              >
+                                {row.name}
+                              </RouterLink>
+                            </Link>
+                          ) : (
+                            <Link
+                              href={row.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={t("agentGitHub.repositoryOpen", {
+                                name: row.name,
+                              })}
+                              className="font-medium [overflow-wrap:anywhere]"
+                            >
+                              {row.name}
+                            </Link>
+                          )}
                           {row.private ? (
                             <Badge variant="gray">
                               {t("agentGitHub.private")}
@@ -388,6 +409,12 @@ export function RepositoryList({
                             <CutBadge />
                           ) : null}
                         </div>
+                        {environment ? (
+                          <EnvironmentState
+                            state={environment}
+                            className="text-caption text-muted-foreground"
+                          />
+                        ) : null}
                         {reason === undefined ? null : (
                           <Text as="span" variant="meta" id={reasonId}>
                             {reason}

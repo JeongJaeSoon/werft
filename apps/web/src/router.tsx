@@ -492,6 +492,15 @@ const workspaceGitHubNewApp = createRoute({
   component: GitHubNewAppRoute,
 });
 
+const workspaceRepository = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/integrations/github/repositories/$repositoryId",
+  component: lazyRouteComponent(
+    () => import("./routes/repository-environment.tsx"),
+    "WorkspaceRepositoryScreen",
+  ),
+});
+
 const orgKeys = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/api-keys",
@@ -851,6 +860,15 @@ const agentRoutine = createRoute({
   ),
 });
 
+const agentRepository = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/$id/repositories/$repositoryId",
+  component: lazyRouteComponent(
+    () => import("./routes/repository-environment.tsx"),
+    "AgentRepositoryScreen",
+  ),
+});
+
 const routeTree = root.addChildren([
   login,
   bootstrap,
@@ -871,6 +889,7 @@ const routeTree = root.addChildren([
     assistantSettings,
     agent,
     agentRoutine,
+    agentRepository,
     sessions,
     session,
     sessionCarry,
@@ -891,6 +910,7 @@ const routeTree = root.addChildren([
     slackSystemInstall,
     workspaceGitHub,
     workspaceGitHubNewApp,
+    workspaceRepository,
     orgKeys,
     connections,
     mcpServers,

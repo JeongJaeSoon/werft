@@ -66,6 +66,7 @@ export async function appHarness() {
     "GET /v1/pending-requests": () =>
       json(200, { items: [], more: false, stopped_waits: [] }),
     "GET /v1/repository-docker-notices": () => json(200, { items: [] }),
+    "GET /v1/repository-environments": () => json(200, { items: [] }),
     [`GET ${SLACK_APPROVALS}`]: () => json(200, slackApprovals([])),
     "GET /v1/task-proposals": () => json(200, { items: [], next_cursor: null }),
     "GET /v1/assistant": () => json(200, { assistant: null }),

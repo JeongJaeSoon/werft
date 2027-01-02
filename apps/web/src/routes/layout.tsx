@@ -111,6 +111,7 @@ import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
 import { threadTitle } from "./dm-state.ts";
 import { useOpenThread } from "./dm-talk-data.ts";
+import { environmentQuery } from "./repository-environments.tsx";
 
 export function RootLayout() {
   const { t } = useI18n();
@@ -258,6 +259,9 @@ function LocaleSwitch() {
 // The router opens it with a trailing slash too.
 const AGENT_PATH = /^\/agents\/([^/]+)\/?$/;
 const ROUTINE_PATH = /^\/agents\/([^/]+)\/routines\/([^/]+)\/?$/;
+// An agent's repository, or the workspace's.
+const REPOSITORY_PATH =
+  /^\/(?:agents\/([^/]+)|settings\/workspace\/integrations\/github)\/repositories\/([^/]+)\/?$/;
 
 export function AuthedLayout() {
   const me = useMe();
@@ -420,7 +424,11 @@ function usePageIcon(pathname: string): ReactNode {
     return read.data && !read.isError ? (
       <AgentFace agent={read.data.agent} />
     ) : null;
-  const screen = ofAgent ? tab : listedScreenAt(pathname);
+  const screen = REPOSITORY_PATH.test(pathname)
+    ? "github"
+    : ofAgent
+      ? tab
+      : listedScreenAt(pathname);
   if (screen !== "slack" && screen !== "github") return null;
   const Logo = SCREENS[screen].icon;
   return <Logo aria-hidden="true" />;
@@ -441,11 +449,10 @@ interface PhoneHead {
     | "/more"
     | "/more/settings"
     | "/my-sessions"
+    | "/settings/workspace/integrations/github"
     | { readonly session: string }
-    /** An agent's overview. */
-    | { readonly agent: string }
-    /** An agent's routines. */
-    | { readonly routinesOf: string }
+    /** An agent's overview, or the page one of its items is listed on. */
+    | { readonly agent: string; readonly tab?: "routines" | "github" }
     /** The person's own talk with an agent, or the list of its threads. */
     | { readonly talkWith: string; readonly threads: boolean };
 }
@@ -460,16 +467,10 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
       params: { agentId: back.talkWith },
       search: back.threads ? { threads: true } : {},
     } as const;
-  if ("agent" in back)
-    return {
-      to: "/agents/$id",
-      params: { id: back.agent },
-      search: {},
-    } as const;
   return {
     to: "/agents/$id",
-    params: { id: back.routinesOf },
-    search: { tab: "routines" },
+    params: { id: back.agent },
+    search: back.tab ? { tab: back.tab } : {},
   } as const;
 }
 
@@ -512,6 +513,16 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     ...routineRunsQuery(client, routineId ?? ""),
     enabled: false,
   });
+  const [, repositoryOf, repositoryId] = REPOSITORY_PATH.exec(pathname) ?? [];
+  const repository = useQuery({
+    ...environmentQuery(
+      client,
+      // Its id may hold a slash, which the address has escaped.
+      decodeURIComponent(repositoryId ?? ""),
+      repositoryOf,
+    ),
+    enabled: false,
+  });
   const agentTab = useAgentTab();
   if (managed.data && !managed.isError) {
     const { id, name } = managed.data.agent;
@@ -536,7 +547,19 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     };
   const routineName = routine.data?.pages[0]?.routine.name;
   if (routinesOf && routineName && !routine.isError)
-    return { title: routineName, own: true, back: { routinesOf } };
+    return {
+      title: routineName,
+      own: true,
+      back: { agent: routinesOf, tab: "routines" },
+    };
+  if (repositoryId && repository.data && !repository.isError)
+    return {
+      title: repository.data.name,
+      own: true,
+      back: repositoryOf
+        ? { agent: repositoryOf, tab: "github" }
+        : "/settings/workspace/integrations/github",
+    };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that

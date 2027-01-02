@@ -145,11 +145,10 @@ describe("GitHub 연결 › 저장소", () => {
     });
   const agent = (n: number) => ({ id: crypto.randomUUID(), name: `봇 ${n}` });
 
-  test("repositories list the agents using them and the last use", async () => {
+  test("repositories lead to their own page and list the agents using them, how their environment stands and the last use", async () => {
     const [first, second, third] = [agent(1), agent(2), agent(3)];
-    renderAt(
-      PATH,
-      withCatalog([
+    renderAt(PATH, {
+      ...withCatalog([
         catalogRow({
           agents: [first, second, third],
           last_used_at: "2026-11-02T00:00:00.000Z",
@@ -161,7 +160,9 @@ describe("GitHub 연결 › 저장소", () => {
           last_used_at: null,
         }),
       ]),
-    );
+      "GET /v1/repository-environments": () =>
+        json(200, { items: [{ repository_id: "api", state: "failed" }] }),
+    });
     const [, used, idle] = within(await usedTable()).getAllByRole("row");
     const cells = (row: HTMLElement | undefined) =>
       Array.from(row?.children ?? []) as HTMLElement[];
@@ -174,14 +175,20 @@ describe("GitHub 연결 › 저장소", () => {
       ["봇 2", `/agents/${second?.id}`],
     ]);
     expect(cells(used)[1]?.textContent).toContain("외 1개");
-    expect(cells(used)[2]?.querySelector("time")?.dateTime).toBe(
+    const name = within(cells(used)[0] as HTMLElement).getByRole("link");
+    expect(name.getAttribute("href")).toBe(`${PATH}/repositories/api`);
+    expect(
+      used?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toContain("·환경 준비 실패·");
+    expect(cells(used)[2]?.textContent).toBe("환경 준비 실패");
+    expect(cells(used)[3]?.querySelector("time")?.dateTime).toBe(
       "2026-11-02T00:00:00.000Z",
     );
     expect(
       cells(idle)
         .slice(1)
         .map((cell) => cell.textContent),
-    ).toEqual(["—", "없음"]);
+    ).toEqual(["—", "", "없음"]);
     // The line a phone shows instead of the hidden cells.
     expect(idle?.querySelector("[data-slot=table-summary]")?.textContent).toBe(
       "없음·마지막 사용 없음",

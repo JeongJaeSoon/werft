@@ -1141,6 +1141,37 @@ describe("에이전트 GitHub 쪽", () => {
     expect(switchNamed("PR 리뷰 승인").disabled).toBe(false);
   });
 
+  test("a repository the agent uses leads to its own page with how its environment stands, and another to GitHub", async () => {
+    const { server } = await activeAgent();
+    const { api } = renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        "GET /v1/repository-environments": () =>
+          json(200, {
+            items: [{ repository_id: "werft-sandbox", state: "ready" }],
+          }),
+      }),
+    );
+    const used = await screen.findByRole("link", {
+      name: "acme/werft-sandbox",
+    });
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("link", { name: "acme/werft-sandbox" })
+          .getAttribute("href"),
+      ).toBe(`/agents/${AGENT_ID}/repositories/werft-sandbox`),
+    );
+    expect(used.ownerDocument.body.textContent).toContain("환경 준비됨");
+    expect(
+      screen.getByRole("link", { name: "acme/docs-site" }).getAttribute("href"),
+    ).toBe("https://github.com/acme/docs-site");
+    expect(
+      api.calls.find(({ path }) => path === "/v1/repository-environments")
+        ?.search,
+    ).toBe(`?agent_id=${AGENT_ID}`);
+  });
+
   test("구역 목차의 링크는 같은 id의 구역으로 포커스를 옮기고, 구역 이름은 제목이다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, routesFor(server, TAB));
