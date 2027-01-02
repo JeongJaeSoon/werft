@@ -13,7 +13,6 @@ import { and, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import { sessionShownToPerson } from "../access-control/index.ts";
 import {
   conversationChannelOf,
-  sessionHiddenAt,
   turnSourcesStand,
 } from "../conversations/index.ts";
 import {
@@ -145,14 +144,14 @@ export async function readersOf(
   };
 }
 
-/** Whether the person may still open the session, and it is not put away. */
+/** Whether the person may still open the session: none that is put away. */
 export const stillReads = (db: Database, sessionId: SQL, userId: SQL) =>
-  sql`(${sessionHiddenAt(sessionId)} IS NULL AND ${sessionShownToPerson(db, {
+  sessionShownToPerson(db, {
     sessionId,
     userId,
     // What goes to a private channel is asked of Slack before it goes.
     presentIn: () => sql`true`,
-  })})`;
+  });
 
 const askSession = expression(sql`a.session_id`);
 const askWork = expression(sql`coalesce(t.asked_sequence, t.sequence)`);
