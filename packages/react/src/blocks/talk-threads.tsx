@@ -333,6 +333,8 @@ export function ThreadsHead({
 }): JSX.Element {
   const { t } = useBlockText();
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
+  // Alone it is the page's own name.
+  const Name = beside ? "h2" : "h1";
   const back = renderBack({
     "aria-label": t(
       beside || thread?.fromList ? "talk.back.threads" : "talk.back.talk",
@@ -356,14 +358,14 @@ export function ThreadsHead({
         </Button>
       ) : null}
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <h2
+        <Name
           // Takes the focus as the column changes.
           tabIndex={-1}
           title={thread?.title}
           className={`m-0 min-w-0 truncate font-semibold ${thread ? "text-part" : "text-control"}`}
         >
           {thread?.title ?? t("talk.threads")}
-        </h2>
+        </Name>
         {thread?.line ? (
           <div className="flex-none text-description text-muted-foreground talk-beside:hidden">
             {thread.line}

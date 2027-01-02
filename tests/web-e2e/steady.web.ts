@@ -378,6 +378,9 @@ describe("a choice pressed stays where it was, while it is read and after", () =
           await page.reload();
           if (path === PERMISSIONS)
             await page.getByRole("button", { name: "권한 전체 보기" }).click();
+          // A phone's rows have their boxes once several are to be picked.
+          if (path === TEAM && width === 390)
+            await page.getByRole("button", { name: "선택" }).click();
           // Itself, not what else has its name once it is pressed.
           const choice = await page
             .locator("main")
@@ -579,8 +582,6 @@ test("a window opened leaves the page behind where it was, with scrollbars that 
       await page.goto(`${site.url}/teams`);
       const open = page.getByRole("button", { name: "팀 만들기" });
       await open.waitFor();
-      // The panel beside the list is read after it.
-      await page.getByRole("link", { name: "리뷰 도우미" }).waitFor();
       await page.evaluate(() => document.fonts.ready);
       expect(
         await page.evaluate(

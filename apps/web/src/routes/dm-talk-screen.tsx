@@ -162,7 +162,7 @@ export function useFocusBetween(
         : undefined;
     (
       line ??
-      seen("[data-slot=talk-layout] > section h2")[0] ??
+      seen("[data-slot=threads-head] :is(h1, h2)")[0] ??
       seen("[data-slot=threads-button]")[0]
     )?.focus({ preventScroll: true });
   }, [openThread, listOpen, by]);

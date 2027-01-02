@@ -165,11 +165,12 @@ describe("one set of sizes on every screen", () => {
       ]
         .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
         // Allow, deny and what stands beside them have a size of their own, and
-        // so has a phone's title line.
+        // so have a phone's title line, a window's way back there and the foot
+        // of a screen that makes something.
         .filter(
           (part) =>
             !part.closest(
-              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"]',
+              '[data-slot="request-answers"], [data-window-buttons], [data-slot="phone-header"], [data-slot="window-back"], [data-slot="making-foot"]',
             ),
         )
         .map((part) => {
@@ -962,7 +963,7 @@ describe("room", () => {
     [1440, "ja-JP"],
     [2560, "en-US"],
   ] as const)(
-    "at %i in %s the words in the memory's list go on below, and a folder's count stays by its first line",
+    "at %i in %s a file's name cut in the memory's list is whole under the pointer, other words go on below, and a folder's count stands in the middle of its row",
     async (width, locale) => {
       const page = await open(`/agents/${AGENT}?tab=memory`, width, {
         locale,
@@ -977,7 +978,8 @@ describe("room", () => {
               (part) =>
                 part.textContent !== "" &&
                 getComputedStyle(part).textOverflow === "ellipsis" &&
-                part.scrollWidth > part.clientWidth,
+                part.scrollWidth > part.clientWidth &&
+                part.getAttribute("title") !== part.textContent,
             )
             .map((part) => part.textContent),
         ),
@@ -993,9 +995,7 @@ describe("room", () => {
           };
           return {
             tall: button.getBoundingClientRect().height,
-            off: Math.abs(
-              middle(words.firstElementChild as Element) - middle(count),
-            ),
+            off: Math.abs(middle(words) - middle(count)),
           };
         }),
       );
