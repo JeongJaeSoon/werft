@@ -1,5 +1,0 @@
-### Maven 버전이 공개된 때를 사본에서 확인하는 릴리스
-
-egress proxy가 `maven-central.storage-download.googleapis.com:443`에 새로 묻는다. 나가는 주소를 네트워크 정책이나 방화벽으로 좁혀 둔 설치는 올리기 전에 이 주소를 더한다. 더하지 않았을 때 달라지는 것은 [단일 서버 업그레이드의 같은 릴리스 절](/run-server/self-hosting/upgrade-compose#maven-버전이-공개된-때를-사본에서-확인하는-릴리스)에 있다.
-
-egress proxy를 먼저 올리고 api가 바뀔 때까지, "새 패키지 버전 대기 기간"이 켜진 에이전트는 Maven과 Gradle 패키지를 받지 못한다. 그동안의 오류는 위 주소를 읽지 못했다고 말한다. api가 바뀌면 다시 받으므로 할 일은 없다.
