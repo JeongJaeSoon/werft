@@ -759,6 +759,7 @@ function issuer(
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
+    told: (repo: Required<RepoRef>) => void,
   ) => Promise<GitCredential>;
   /** The App installation covering `repo`. */
   findInstallation: (repo: RepoRef) => ReturnType<typeof installationFor>;
@@ -786,7 +787,12 @@ function issuer(
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
+    told: (repo: Required<RepoRef>) => void,
   ): Promise<GitCredential> => {
+    const number = (repo: Required<RepoRef>) => {
+      told(repo);
+      numbered?.(repo);
+    };
     try {
       // The library's own cache knows nothing of the refresh margin, so
       // every issue is a fresh request and the connection keeps the cache.
@@ -797,7 +803,7 @@ function issuer(
         permissions,
         refresh: true,
       });
-      requireRegistered(repos, cut, numbered, fixed !== undefined);
+      requireRegistered(repos, cut, number, fixed !== undefined);
       return {
         username: "x-access-token",
         password: token,
@@ -842,7 +848,7 @@ function requireRegistered(
     repositoryIds?: (number | bigint)[] | undefined;
     repositoryNames?: string[] | undefined;
   },
-  numbered: ConnectionOptions["numbered"],
+  numbered: NonNullable<ConnectionOptions["numbered"]>,
   ownApp: boolean,
 ) {
   const ids = cut.repositoryIds?.map(Number);
@@ -867,7 +873,7 @@ function requireRegistered(
   for (const repo of repos) {
     const githubId = numberOf(repo);
     if (repo.githubId === undefined && githubId !== undefined) {
-      numbered?.({ ...repo, githubId });
+      numbered({ ...repo, githubId });
     }
   }
 }

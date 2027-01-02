@@ -488,6 +488,7 @@ export function createGitHubRepositoryService(deps: {
       ref:
         picked.catalog_id === null ? null : repositoryRefOf(picked.catalog_id),
       name_held_by: holder === undefined ? null : repositoryRefOf(holder.id),
+      name_holder_unnumbered: holder?.github_repository_id === null,
     };
   };
 

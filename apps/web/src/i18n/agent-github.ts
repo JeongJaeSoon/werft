@@ -73,6 +73,8 @@ export const agentGitHubKo = {
     "저장소는 그대로이고 이름만 바뀝니다. 이 저장소를 쓰는 모든 에이전트에 적용됩니다.",
   "agentGitHub.renameTaken":
     "이 이름으로 등록된 다른 저장소도 GitHub의 지금 이름으로 바뀝니다. GitHub App으로 그 저장소를 볼 수 없으면 모든 에이전트에서 빠지고, 다시 필요하면 에이전트마다 GitHub 설정에서 켜야 합니다.",
+  "agentGitHub.renameRemoves":
+    "전의 저장소는 모든 에이전트에서 빠지고, 다시 필요하면 에이전트마다 GitHub 설정에서 켜야 합니다.",
   "agentGitHub.renameConfirm": "지금 이름으로 바꾸기",
   "agentGitHub.repositoriesFoot":
     "목록에 없으면 GitHub에서 App 설치에 더하세요.",
@@ -311,6 +313,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The repository stays the same and only its name changes, for every agent that uses it.",
   "agentGitHub.renameTaken":
     "Another repository registered under this name takes its current name on GitHub too. If the GitHub App cannot see that one, it is removed from every agent, and each agent that needs it again turns it on in its own GitHub settings.",
+  "agentGitHub.renameRemoves":
+    "The earlier repository is removed from every agent, and each agent that needs it again turns it on in its own GitHub settings.",
   "agentGitHub.renameConfirm": "Use current name",
   "agentGitHub.repositoriesFoot":
     "Missing one? Add it to the App's installation on GitHub.",
@@ -551,6 +555,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "リポジトリはそのままで、名前だけが変わります。このリポジトリを使うすべてのエージェントに適用されます。",
   "agentGitHub.renameTaken":
     "この名前で登録されている別のリポジトリも、GitHub の現在の名前に変わります。GitHub App からそのリポジトリが見えない場合はすべてのエージェントから外れ、再び必要になったらエージェントごとに GitHub 設定でオンにする必要があります。",
+  "agentGitHub.renameRemoves":
+    "以前のリポジトリはすべてのエージェントから外れ、再び必要になったらエージェントごとに GitHub 設定でオンにする必要があります。",
   "agentGitHub.renameConfirm": "現在の名前に変更",
   "agentGitHub.repositoriesFoot":
     "一覧にない場合は、GitHub で App のインストールに加えてください。",

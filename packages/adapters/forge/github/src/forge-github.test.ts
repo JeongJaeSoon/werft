@@ -279,6 +279,56 @@ describe("a GitHub App connection", () => {
     expect(numbers.length).toBe(2);
   });
 
+  test("a token is asked for once, by the name and then by the number GitHub told, and no other number gets it", async () => {
+    const numbers: Required<RepoRef>[] = [];
+    const { connection } = appConnection({
+      numbered: (found) => numbers.push(found),
+    });
+    const before = github.tokenRequests.length;
+    const asked = () => github.tokenRequests.length - before;
+    const first = await connection.credential(repo, READ, "session");
+    const [app] = numbers;
+    if (app === undefined) throw new Error("no number");
+    const again = await connection.credential(app, READ, "session");
+    expect(again.fresh).toBe(false);
+    expect(again.credential).toBe(first.credential);
+    expect(asked()).toBe(1);
+    // Another use or permission of it is a token of its own, as before.
+    expect((await connection.credential(app, WRITE, "session")).fresh).toBe(
+      true,
+    );
+    expect(asked()).toBe(2);
+    await expect(
+      connection.credential(
+        { ...repo, githubId: app.githubId + 1 },
+        READ,
+        "session",
+      ),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+    expect(asked()).toBe(3);
+
+    // Each of a bundle by its own number.
+    const other = { owner: "acme", name: "other" };
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    const bundle = await issue([app, other], READ);
+    const second = numbers.at(-1);
+    if (second?.name !== "other") throw new Error("no number");
+    const held = await issue([second, app], READ);
+    expect(held.fresh).toBe(false);
+    expect(held.credential).toBe(bundle.credential);
+    expect(asked()).toBe(4);
+    await expect(
+      issue(
+        [
+          { ...repo, githubId: second.githubId },
+          { ...other, githubId: app.githubId },
+        ],
+        READ,
+      ),
+    ).rejects.toBeInstanceOf(RepositoryReplacedError);
+  });
+
   test("a repository renamed on GitHub keeps its token under the name it is registered with, and is numbered by it", async () => {
     const was = { owner: "acme", name: "before" };
     // GitHub follows the rename and answers with the name it has now.

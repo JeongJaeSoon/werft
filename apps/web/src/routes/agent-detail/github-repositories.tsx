@@ -60,7 +60,12 @@ export type RepositoryRow = {
   /** Two GitHub repositories had this name: the catalog's, and the one that has it now. */
   readonly nameTaken?: "before" | "now";
   /** Registered under another name than GitHub has for it now: `to`, and the pick that takes it. */
-  readonly renamed?: { readonly to: string; readonly target: RepositoryTarget };
+  readonly renamed?: {
+    readonly to: string;
+    readonly target: RepositoryTarget;
+    /** What becomes of another one registered under that name. */
+    readonly other: "renameTaken" | "renameRemoves" | null;
+  };
 };
 
 const GITHUB = "https://github.com/";
@@ -155,7 +160,18 @@ export function repositoryRows(
             ? null
             : known.blocked,
         ...(renamed && target !== null
-          ? { renamed: { to: listed.full_name, target } }
+          ? {
+              renamed: {
+                to: listed.full_name,
+                target,
+                other:
+                  replaces === undefined
+                    ? null
+                    : listed.name_holder_unnumbered
+                      ? "renameRemoves"
+                      : "renameTaken",
+              },
+            }
           : {}),
       });
       continue;
@@ -447,9 +463,7 @@ export function RepositoryList({
           renaming
             ? [
                 t("agentGitHub.renameBody"),
-                "replaces" in renaming.target
-                  ? t("agentGitHub.renameTaken")
-                  : "",
+                renaming.other ? t(`agentGitHub.${renaming.other}`) : "",
               ]
                 .join(" ")
                 .trim()

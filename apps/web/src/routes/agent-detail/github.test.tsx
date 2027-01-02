@@ -676,6 +676,7 @@ describe("에이전트 GitHub 쪽", () => {
       names: readonly [string, string],
       held: readonly [string | null, string | null],
       chosen: readonly string[] = ["app", "app-next"],
+      unnumbered = false,
     ) => {
       const { server } = await activeAgent();
       const { api } = renderAt(
@@ -721,6 +722,7 @@ describe("에이전트 GitHub 쪽", () => {
                   catalog_id: id,
                   ref: `r1.${id}`,
                   name_held_by: held[at] ?? null,
+                  name_holder_unnumbered: unnumbered,
                 })),
                 unavailable: null,
               }),
@@ -796,6 +798,21 @@ describe("에이전트 GitHub 쪽", () => {
         repository: { installation_id: 77, github_repository_id: 41 },
         enabled: true,
       });
+    });
+
+    test("그 이름의 저장소를 GitHub의 번호로 확인하지 못했으면, 모든 에이전트에서 빠진다고 조건 없이 말한다", async () => {
+      const { user } = await open(
+        ["acme/app-next", "acme/other"],
+        ["r1.app-next", null],
+        undefined,
+        true,
+      );
+      await user.click(rename("acme/app"));
+      const asked = (await screen.findByRole("dialog")).textContent;
+      expect(asked).toContain(
+        "적용됩니다. 전의 저장소는 모든 에이전트에서 빠지고, 다시 필요하면 에이전트마다 GitHub 설정에서 켜야 합니다.",
+      );
+      expect(asked).not.toContain("볼 수 없으면");
     });
 
     test("대소문자만 다르면 알리지 않는다", async () => {

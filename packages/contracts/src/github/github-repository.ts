@@ -283,6 +283,11 @@ export const agentInstalledGitHubRepositorySchema = z.object({
    * deleted and made again, or renamed since. A pick names it in `replaces`.
    */
   name_held_by: repositoryRefSchema.nullable().optional(),
+  /**
+   * GitHub's number of that one is not known: a pick in its place takes it out
+   * of every agent, whatever the installation sees.
+   */
+  name_holder_unnumbered: z.boolean().optional(),
 });
 
 /** One repository of the merged list: the catalog's and the page's. */

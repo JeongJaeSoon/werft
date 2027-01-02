@@ -600,6 +600,7 @@ describe("the agent's repositories read as owner/repo", () => {
         catalog_id: "widget",
         ref: repositoryRefOf("widget"),
         name_held_by: null,
+        name_holder_unnumbered: false,
       },
       {
         github_repository_id: 77,
@@ -610,6 +611,7 @@ describe("the agent's repositories read as owner/repo", () => {
         catalog_id: null,
         ref: null,
         name_held_by: null,
+        name_holder_unnumbered: false,
       },
     ]);
     expect(
@@ -652,6 +654,12 @@ describe("the agent's repositories read as owner/repo", () => {
         ref: repositoryRefOf("old"),
       },
     ]);
+    // The page says which one has the name, and that its number is not known.
+    expect(page.repositories[0]).toMatchObject({
+      ref: repositoryRefOf("old"),
+      name_held_by: repositoryRefOf("widget"),
+      name_holder_unnumbered: true,
+    });
   });
 
   test("a row with an App of its own and the page's entry for the same GitHub id are one line", async () => {
@@ -716,6 +724,7 @@ describe("the agent's repositories read as owner/repo", () => {
     // Row `widget` is GitHub repository 5; the page's `acme/widget` is 8.
     expect(page.repositories[0]?.ref).toBeNull();
     expect(page.repositories[0]?.name_held_by).toBe(repositoryRefOf("widget"));
+    expect(page.repositories[0]?.name_holder_unnumbered).toBe(false);
     expect(
       (page.all_repositories ?? []).map((entry) => entry.github_repository_id),
     ).toEqual([8, 5]);
