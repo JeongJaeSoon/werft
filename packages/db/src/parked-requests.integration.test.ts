@@ -1372,7 +1372,10 @@ integration("parked pending requests on PostgreSQL", () => {
       park_at: a.parkAt?.toISOString() ?? null,
       expires_at: (a.expiresAt < b.expiresAt ? a : b).expiresAt.toISOString(),
     });
-    expect(await listed(owner)).toEqual({ state: "waiting" });
+    expect(await listed(owner)).toEqual({
+      state: "waiting",
+      since: a.createdAt.toISOString(),
+    });
     const items = (await service.listPendingRequests(owner.admin, sessionId))
       .items;
     expect(
@@ -1421,7 +1424,10 @@ integration("parked pending requests on PostgreSQL", () => {
       pause_reason: "awaiting_input",
       input_wait: { state: "expired", request_ids: [p.requestId] },
     });
-    expect(await listed(p.owner)).toEqual({ state: "expired" });
+    expect(await listed(p.owner)).toEqual({
+      state: "expired",
+      since: (await request(p.requestId)).createdAt.toISOString(),
+    });
 
     // An answered group is not expired, whatever the session still says.
     const answered = await parked();
@@ -2144,32 +2150,6 @@ integration("parked pending requests on PostgreSQL", () => {
         decision: "allow",
       }),
     ).toMatchObject({ waiting_for: 600 });
-  });
-
-  test("an interrupt of a parked turn already carried on cancels nothing a worker may hold", async () => {
-    const { owner, sessionId, requestId } = await parked();
-    expect(await answer(owner, sessionId, requestId)).toMatchObject({
-      resumed: true,
-    });
-    // The claim carries the grant before the interrupt arrives.
-    const early = await claimOnly(sessionId);
-    expect(early.claimed.grants).toEqual([
-      expect.objectContaining({ request_id: requestId }),
-    ]);
-    const interrupt = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: owner,
-      sessionId,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      targetTurnId: "1",
-    });
-    expect(interrupt.outcome).toBe("accepted");
-    const row = await request(requestId);
-    expect(row.settledOutcome).toBeNull();
-    expect((await receipt(row.answerReceiptId ?? ""))?.status).toBe("accepted");
-
-    const next = await gateway.nextInput(early.principal, early.scope);
-    expect(next.input?.turn_id).toBe("2");
   });
 
   test("after a drain park the turn that carries it on runs after input already queued", async () => {

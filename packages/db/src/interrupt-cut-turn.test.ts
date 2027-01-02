@@ -160,6 +160,18 @@ describe.each(PLACES)("stopped from %s", (place) => {
     expect(await queued(worker.sessionId)).toEqual([]);
   });
 
+  test("what was allowed is not used once the turn is stopped, though the worker that goes on has come for it", async () => {
+    const worker = await running();
+    const requestId = await asks(worker);
+    await ends(worker, TURN_INPUT_WAIT_PARKED_REASON);
+    await goes["with no word"](worker);
+    await answers(worker, requestId, "allow");
+    const next = await nextWorker(worker.sessionId);
+    await stop(worker);
+    expect(await left(worker)).toEqual(NOTHING);
+    expect(await handed(next)).toBeNull();
+  });
+
   test.each(["before", "after"] as const)(
     "a turn cut between two steps for a worker that leaves does not go on, stopped %s the save",
     async (when) => {
