@@ -34,6 +34,7 @@ import {
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import { MIGRATIONS_FOLDER } from "@werft-ai/db/migration-journal";
 import { savedInstallationConfig } from "@werft-ai/db/retired-config";
 import * as schema from "@werft-ai/db/schema";
 import {
@@ -3604,11 +3605,11 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
 
   // An upgrade checks before it migrates: this release's code reads the
   // database an earlier one left. Whatever a later migration adds is missing
-  // from the oldest of these too, so a read of it on this path fails here.
+  // from the oldest of these too, so a read of it on this path fails here. The
+  // same sessions are read again once the migrations went over them.
   describe.each([
     ["v0.8.0", "20261229051054_session_file_origins"],
     ["v0.10.0", "20261231104153_unused_tables_and_columns_go"],
-    ["this release", null],
   ] as const)("on the schema of %s", (_, lastMigration) => {
     let pg: PGlite;
     let objects: MemoryCheckpointObjectStore;
@@ -3616,15 +3617,12 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     let cannot: string;
 
     beforeAll(async () => {
-      if (lastMigration === null) pg = await migratedPGlite();
-      else {
-        const folder = migrationsThrough(lastMigration);
-        try {
-          pg = new PGlite();
-          await migrate(drizzle(pg), { migrationsFolder: folder });
-        } finally {
-          await rm(folder, { recursive: true, force: true });
-        }
+      const folder = migrationsThrough(lastMigration);
+      try {
+        pg = new PGlite();
+        await migrate(drizzle(pg), { migrationsFolder: folder });
+      } finally {
+        await rm(folder, { recursive: true, force: true });
       }
       objects = createMemoryCheckpointObjectStore({ versioned: true });
       const { profileSha256 } = imageClaimFingerprint(
@@ -3662,31 +3660,38 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
 
     afterAll(() => pg?.close());
 
-    test("the upgrade gate passes a session with output files and still stops one the image cannot resume", async () => {
-      const run = await runCli(
-        ["plans", "--image", IMAGE],
-        { pg, objects },
-        { docker: true },
-      );
-      expect(
-        run.stdout.filter((line) => line.startsWith(`PASS ${goesOn}@0 plan`)),
-      ).toHaveLength(1);
-      expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([
-        expect.stringContaining(
-          `${cannot}@0 plan: incompatible with the target image`,
-        ),
-      ]);
-      expect(run.exitCode).toBe(5);
-    });
+    describe.each(["before the migrations", "after them"])("%s", (stage) => {
+      beforeAll(async () => {
+        if (stage === "after them")
+          await migrate(drizzle(pg), { migrationsFolder: MIGRATIONS_FOLDER });
+      }, 120_000);
 
-    test("the check before a Helm upgrade reads the sessions and the saved settings", async () => {
-      const db = drizzle(pg, { schema });
-      expect(
-        (await listUpgradeSessions(db)).map(({ sessionId }) => sessionId),
-      ).toEqual([goesOn, cannot].sort());
-      expect(await listUnreleasedLaunchImages(db)).toEqual([]);
-      expect(await listSlotHoldingWorkerSessions(db)).toEqual([]);
-      expect(await savedInstallationConfig(db)).toBeObject();
+      test("the upgrade gate passes a session with output files and still stops one the image cannot resume", async () => {
+        const run = await runCli(
+          ["plans", "--image", IMAGE],
+          { pg, objects },
+          { docker: true },
+        );
+        expect(
+          run.stdout.filter((line) => line.startsWith(`PASS ${goesOn}@0 plan`)),
+        ).toHaveLength(1);
+        expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([
+          expect.stringContaining(
+            `${cannot}@0 plan: incompatible with the target image`,
+          ),
+        ]);
+        expect(run.exitCode).toBe(5);
+      });
+
+      test("the check before a Helm upgrade reads the sessions and the saved settings", async () => {
+        const db = drizzle(pg, { schema });
+        expect(
+          (await listUpgradeSessions(db)).map(({ sessionId }) => sessionId),
+        ).toEqual([goesOn, cannot].sort());
+        expect(await listUnreleasedLaunchImages(db)).toEqual([]);
+        expect(await listSlotHoldingWorkerSessions(db)).toEqual([]);
+        expect(await savedInstallationConfig(db)).toBeObject();
+      });
     });
   });
 
