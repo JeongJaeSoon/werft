@@ -1,6 +1,13 @@
 #!/bin/sh
 . "$(dirname "$0")/stub-lib.sh"
 if [ "$1" = --verify ]; then
+  # STUB_VERIFY_WARNS: a warning, with the summary on stderr cut by stdout as
+  # the real one's is when both are one stream.
+  if [ -n "${STUB_VERIFY_WARNS:-}" ]; then
+    printf '\n0 parse errors, 0 errors' >&2
+    printf '/var/lib/docker\n   [W] a warning\n'
+    printf ', 1 warning\n' >&2
+  fi
   # STUB_VERIFY_REFUSES_ENTRY: refuse the fstab once the script's entry is in it.
   if [ -n "${STUB_VERIFY_REFUSES_ENTRY:-}" ] && grep -q docker.xfs.img "$3"; then exit 1; fi
   exit 0
