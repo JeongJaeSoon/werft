@@ -44,16 +44,28 @@ const owner = () => {
   };
 };
 
-const open = (session: () => SessionDetail, who = owner()) =>
-  renderAt(`/sessions/${base.id}`, {
-    "GET /v1/auth/me": () => json(200, who),
-    [`GET /v1/sessions/${base.id}`]: () => json(200, session()),
-  });
+const open = (
+  session: () => SessionDetail,
+  who = owner(),
+  locale: "ko" | "ja" = "ko",
+) =>
+  renderAt(
+    `/sessions/${base.id}`,
+    {
+      "GET /v1/auth/me": () => json(200, who),
+      [`GET /v1/sessions/${base.id}`]: () => json(200, session()),
+    },
+    locale,
+  );
 const band = () =>
   document.querySelector<HTMLElement>("[data-status=session-stuck-save]");
 /** What the page says of it, once the page is there. */
-async function said(session: SessionDetail, who = owner()) {
-  open(() => session, who);
+async function said(
+  session: SessionDetail,
+  who = owner(),
+  locale: "ko" | "ja" = "ko",
+) {
+  open(() => session, who, locale);
   await screen.findByRole("heading", { level: 1 });
   const text = band()?.textContent ?? null;
   cleanup();
@@ -96,6 +108,58 @@ describe("저장하지 못해 끝나지 않는 일시 정지와 닫기", () => {
     const text = await said(pausing({}, "mirror_error"));
     expect(text).toContain("일시 정지가 끝나지 않고 있습니다.");
     expect(text).not.toContain("다시 시도");
+  });
+
+  const held = (
+    checkpoint_pending_reason: string | null,
+    kind?: string,
+  ): Partial<SessionDetail> => ({
+    durability: {
+      ...base.durability,
+      checkpoint_pending_reason,
+      checkpoint_pending_cause:
+        kind === undefined ? null : { kind, path: null },
+    },
+  });
+
+  test("켜 둔 프로그램 때문이면 그렇다고 하고, 저장 공간을 보라고 하지 않는다", async () => {
+    const program =
+      "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다. 에이전트가 켜 둔 프로그램이 아직 돌고 있습니다. 그 프로그램이 끝나야 저장됩니다. 저장은 계속 다시 시도합니다.";
+    const session = pausing(held("background_writer"));
+    expect(await said(session)).toBe(
+      `${program} 기다릴 수 없으면 [긴급 정지]로 바로 멈출 수 있습니다. 그러면 마지막으로 저장한 뒤에 바꾼 파일과 나눈 이야기는 에이전트에게 남지 않습니다.`,
+    );
+    expect(await said(session, memberMe())).toBe(
+      `${program} 계속 이러면 오너에게 알려 주세요.`,
+    );
+  });
+
+  test("저장 공간은 까닭이 거기 있거나 모를 때만 말한다", async () => {
+    const storage = "저장 공간";
+    for (const over of [
+      held("publish_failed", "storage"),
+      held("publish_failed", "a_later_kind"),
+      held("publish_failed"),
+      held("turn_in_flight"),
+    ])
+      expect(await said(pausing(over))).toContain(storage);
+    for (const over of [
+      held("publish_failed", "merge_conflict"),
+      held("workspace_too_large"),
+    ])
+      expect(await said(pausing(over))).not.toContain(storage);
+  });
+
+  test("다시 해 보지 않는 저장은 다시 시도한다고 하지 않는다", async () => {
+    expect(await said(pausing(held("workspace_too_large")))).not.toContain(
+      "다시 시도",
+    );
+  });
+
+  test("일본어는 문장 사이를 띄우지 않는다", async () => {
+    expect(await said(pausing(), memberMe(), "ja")).toBe(
+      "作業を保存できず、一時停止が完了していません。保存は引き続き再試行します。続くようならオーナーに知らせてください。",
+    );
   });
 
   test("저장 때문이 아니면 말하지 않는다", async () => {

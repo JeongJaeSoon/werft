@@ -7,6 +7,8 @@ export const sessionEmergencyStopKo = {
     "작업을 저장하지 못해 일시 정지가 끝나지 않고 있습니다.",
   "session.stuck.close": "작업을 저장하지 못해 세션을 닫지 못하고 있습니다.",
   "session.stuck.retrying": "저장은 계속 다시 시도합니다.",
+  "session.stuck.program":
+    "에이전트가 켜 둔 프로그램이 아직 돌고 있습니다. 그 프로그램이 끝나야 저장됩니다.",
   "session.stuck.storage": "서버의 저장 공간을 확인해 보세요.",
   "session.stuck.tellOwner": "계속 이러면 오너에게 알려 주세요.",
   "session.stuck.stop":
@@ -74,6 +76,8 @@ export const sessionEmergencyStopEn: Record<
   "session.stuck.close":
     "The session is not closing because the work could not be saved.",
   "session.stuck.retrying": "Saving keeps being tried again.",
+  "session.stuck.program":
+    "A program the agent started is still running. The work is saved only once that program ends.",
   "session.stuck.storage": "Check the storage space on the server.",
   "session.stuck.tellOwner": "If this goes on, tell an owner.",
   "session.stuck.stop":
@@ -144,6 +148,8 @@ export const sessionEmergencyStopJa: Record<
   "session.stuck.pause": "作業を保存できず、一時停止が完了していません。",
   "session.stuck.close": "作業を保存できず、セッションを閉じられていません。",
   "session.stuck.retrying": "保存は引き続き再試行します。",
+  "session.stuck.program":
+    "エージェントが起動したプログラムがまだ動いています。そのプログラムが終わるまで保存できません。",
   "session.stuck.storage": "サーバーの保存容量を確認してみてください。",
   "session.stuck.tellOwner": "続くようならオーナーに知らせてください。",
   "session.stuck.stop":
