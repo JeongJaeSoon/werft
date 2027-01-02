@@ -60,7 +60,7 @@ export interface RuledTool {
 }
 
 /** The save of one screen: a settled one reads the tools again. */
-export type PermissionsSave = Pick<
+type PermissionsSave = Pick<
   UseMutationResult<unknown, ApiError, PutMcpToolPermissionsRequest>,
   "mutate" | "isPending" | "variables"
 >;

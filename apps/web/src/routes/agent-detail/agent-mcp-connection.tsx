@@ -251,7 +251,7 @@ export function useAgentConnection({
   };
 }
 
-export type AgentConnection = ReturnType<typeof useAgentConnection>;
+type AgentConnection = ReturnType<typeof useAgentConnection>;
 
 /**
  * The agent's own account on the server, and the ways to give it one. The

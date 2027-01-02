@@ -86,7 +86,7 @@ export type PostSituation = {
   sharing(as: SharedChannelUse): Promise<"internal" | "external" | null>;
 } & { [Check in Exclude<PostCheck, "sharing">]?: () => Promise<PostFact> };
 
-export type PostAnswer =
+type PostAnswer =
   | { may: "send" }
   /** `hold`: never there. `ask_again`: nobody could say now. */
   | { may: "hold" | "ask_again"; by: PostCheck; as: SharedChannelUse };
@@ -156,7 +156,7 @@ export async function mayTellThere(at: ToldSituation): Promise<PostFact> {
 }
 
 /** A Slack thread a session's work is linked to. */
-export type NoticeThread = {
+type NoticeThread = {
   muted: boolean;
   /** It is told how the session's turns end. */
   reports: boolean;

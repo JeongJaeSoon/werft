@@ -107,7 +107,7 @@ const SLACK_FOLDER_COPY: Readonly<
 };
 
 /** What a card says of a connected tool, and whose connection it goes by. */
-export const SLACK_CONNECTED_COPY: Readonly<
+const SLACK_CONNECTED_COPY: Readonly<
   Record<
     UserLocale,
     {

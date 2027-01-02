@@ -11,7 +11,7 @@ const WAIT_MS = 20_000;
 const LOOK_EVERY_MS = 100;
 
 /** Why a post nobody waits for any longer never went up. */
-export const START_POST_LATE_CODE = "start_post_late";
+const START_POST_LATE_CODE = "start_post_late";
 
 type Row = { status: SurfaceOutboxStatus; slack_ts: string | null };
 

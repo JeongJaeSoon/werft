@@ -4,13 +4,13 @@ import type {
 } from "../../github/ports/github-gate.ts";
 
 /** An App's connection as its choice names it: nothing of it opens a token. */
-export type ChosenGitHubConnection = Omit<
+type ChosenGitHubConnection = Omit<
   GitHubConnection,
   "credential" | "sessionCredential"
 >;
 
 /** The connection to use, and the only way to what opens it. */
-export type GitHubConnectionUse = {
+type GitHubConnectionUse = {
   kind: "connection";
   connection: ChosenGitHubConnection;
   /** The console connection's id; null for a catalog App. */
