@@ -231,6 +231,19 @@ export async function checkWorkerPods(
       !registers,
     );
     expect(`${label}: the rules`, rulesOf(drawn) !== null, registers);
+    const pod = drawn.find(
+      (m) => m.kind === "Job" && m.metadata.name.endsWith("-upgrade-check"),
+    ).spec.template.spec;
+    const launched = drawn
+      .find((m) => m.kind === "Deployment" && m.metadata.name === SCHEDULER)
+      .spec.template.spec.containers[0].env.find(
+        (e: { name: string }) => e.name === "WORKER_IMAGE",
+      ).value;
+    expect(
+      `${label}: the worker images asked`,
+      pod.initContainers?.map((c: { image: string }) => c.image) ?? [],
+      registers ? [launched] : [],
+    );
   }
 
   const skipped = await upgrade([

@@ -429,9 +429,11 @@ metrics:
 # is listed here, exactly the list the check prints. So does one that gives
 # workers another gateway address while a worker holds a slot: the sessions
 # of the workers it ends are in the same list.
+# The check also starts each listed worker image once, so the time covers
+# pulling them; helm's --timeout is to be no shorter.
 upgrade:
   approvedSessions: []
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 600
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 512Mi}

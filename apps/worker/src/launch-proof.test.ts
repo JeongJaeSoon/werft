@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
@@ -33,6 +39,16 @@ beforeEach(() => {
 afterEach(() => rmSync(directory, { recursive: true }));
 
 describe("what a worker registers with", () => {
+  test("is where the chart looks for it in a worker image", () => {
+    const check = readFileSync(
+      "deploy/helm/werft/templates/upgrade-check-job.yaml",
+      "utf8",
+    );
+    const [, path = ""] = check.match(/\[ -e \/app\/(\S+) \]/) ?? [];
+    expect(path).toBe("apps/worker/src/launch-proof.ts");
+    expect(existsSync(path)).toBe(true);
+  });
+
   test("is its Pod's token where one is mounted, the nonce elsewhere", () => {
     const environment = {
       WORKER_BOOTSTRAP_NONCE: crypto.randomUUID(),
