@@ -10,6 +10,7 @@ import {
   WORKSPACE_MENU,
 } from "@werft-ai/contracts/console-menu";
 import type { Page } from "playwright-core";
+import { HELPDESK } from "./connections-fixture.ts";
 import {
   type Console,
   DEMO_FIXTURES,
@@ -50,6 +51,8 @@ const SETTINGS = [
   ...AGENT_PAGES.filter(
     (path) => !/^[^?]*$|=(conversations|memory)$/.test(path),
   ),
+  `/settings/workspace/mcp-servers/${HELPDESK}`,
+  `${AGENT}?tab=mcp&server=helpdesk`,
 ];
 // A page kept in parts opens on the first and has its name for a title.
 const FIRST_PARTS: Record<string, { en: string; ja: string } | undefined> = {
@@ -384,6 +387,18 @@ function offColumn([left, column]: readonly [number, number]): string[] {
   const last = buttons[buttons.length - 1];
   if (last && innerWidth >= 768 && Math.abs(at(last).right - left - column) > 1)
     bad.push(`the head's button ends at ${at(last).right}`);
+  // On a phone an icon is drawn smaller than its button; anything else ends
+  // where the page does.
+  const ends = document.querySelector(
+    "[data-slot=phone-header-actions] > :last-child > :last-child",
+  );
+  if (
+    innerWidth < 768 &&
+    ends &&
+    !ends.querySelector("svg") &&
+    Math.abs(at(ends).right - left - column) > 1
+  )
+    bad.push(`the phone's head ends at ${at(ends).right}`);
   const cards = [...body.querySelectorAll("section, .shadow-card")].filter(
     (part) =>
       at(part).width > 2 &&

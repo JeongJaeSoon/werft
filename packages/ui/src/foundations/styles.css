@@ -694,6 +694,10 @@
           }
         }
       }
+      /* The line's end is an icon's: a switch or words end with the page. */
+      > [data-head-part]:last-child > :last-child:not(:has(svg)) {
+        margin-right: 0.5rem;
+      }
     }
   }
 

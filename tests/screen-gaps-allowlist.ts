@@ -6,8 +6,8 @@
  * shrink: .github/scripts/baseline-ratchet.ts fails a PR that raises one.
  */
 export const screenGapsAllowlist: Record<string, number> = {
-  components: 143,
-  routes: 818,
+  components: 141,
+  routes: 816,
 };
 
 /** The files that place their own column in the window, and why. */
