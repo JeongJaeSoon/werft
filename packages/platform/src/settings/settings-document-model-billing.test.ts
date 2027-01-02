@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { calledModel } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -119,7 +120,7 @@ describe("a settings document's model_billing", () => {
         zeroed_models: { relay: ["claude-haiku-5-5[1m]"] },
         unused_model_costs: {
           relay: {
-            opus: "claude-opus-5-5",
+            opus: calledModel("opus"),
             "claude-haiku-5-5[1m]": "claude-haiku-5-5",
             [`${UNLISTED}[1m]`]: UNLISTED,
           },

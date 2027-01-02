@@ -122,16 +122,17 @@ describe("a conversation call runs only on a connection the installation holds",
   });
 
   test("a call is issued with the word kept for its model, and not with one kept for another name the list calls it by", async () => {
-    const models = ["claude-haiku-5-5", "claude-opus-5-5"];
+    const models = [calledModel("haiku"), calledModel("opus")];
+    const long = `${calledModel("opus")}[1m]`;
     const held = {
       connections: {
         "conn-litellm": {
           provider: provider("litellm"),
-          models: ["haiku", "opus", "claude-opus-5-5[1m]"],
+          models: ["haiku", "opus", long],
           billingOverrides: {
-            "claude-haiku-5-5": "none",
+            [calledModel("haiku")]: "none",
             opus: "none",
-            "claude-opus-5-5[1m]": "none",
+            [long]: "none",
           },
         },
       },

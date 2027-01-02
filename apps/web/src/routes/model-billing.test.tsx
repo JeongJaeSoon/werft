@@ -218,7 +218,7 @@ describe("모델별 비용", () => {
   });
 
   test("다른 모델을 부르는 이름에는 부르는 모델을 보이고, 비용은 그 모델의 칸 하나에서 정하며, 쓰이지 않는 비용을 알린다", async () => {
-    const OPUS = "claude-opus-5-5";
+    const OPUS = "claude-opus-5-6";
     const named = (
       model: string,
       unused?: SettingsModelBilling["unused"],

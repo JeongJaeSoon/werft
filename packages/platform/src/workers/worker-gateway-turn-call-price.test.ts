@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { calledModel } from "@werft-ai/contracts";
 import type { CatalogConnection, ConnectionNetwork } from "../catalog/index.ts";
 import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import { CONVERSATION_TURN_PERMIT_TOKEN_PREFIX } from "../conversations/conversation-calls.ts";
@@ -140,7 +141,7 @@ test("a turn's call of the one model its connection sets to none is issued as th
 });
 
 test("a turn's call is issued with the word kept for its model, and not with one kept for another name the list calls it by", async () => {
-  const model = "claude-opus-5-5";
+  const model = calledModel("opus");
   for (const [listed, kept, unmetered] of [
     ["opus", model, true],
     [`${model}[1m]`, model, true],

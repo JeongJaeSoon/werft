@@ -198,7 +198,7 @@ describe("an operator sets one model's charge", () => {
       }),
     ]);
     for (const [name, model] of [
-      ["opus", "claude-opus-5-5"],
+      ["opus", MODEL_OF_FAMILY.opus as string],
       ["claude-haiku-5-5[1m]", "claude-haiku-5-5"],
     ] as const) {
       for (const set of [
@@ -538,7 +538,7 @@ describe("an operator gives a model no price table names its own rates", () => {
     expect(listed.items[0]?.model_billing as unknown).toEqual([
       {
         model: "opus",
-        called_model: "claude-opus-5-5",
+        called_model: MODEL_OF_FAMILY.opus as string,
         unused: { billing: "none" },
         billing: "per_token",
         basis: "table",

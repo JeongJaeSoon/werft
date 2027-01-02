@@ -4,8 +4,8 @@
  * it sends.
  */
 export const MODEL_OF_FAMILY: Readonly<Record<string, string>> = {
-  opus: "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
   fable: "claude-fable-5-2",
 };
