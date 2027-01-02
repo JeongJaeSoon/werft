@@ -102,7 +102,11 @@ export function standingAgentBudgetAlerts(
       AND bl.subject = 'agent' AND bl.subject_id = ac.owner_id
     WHERE bl.cost_usd > 0
       AND NOT (al.line = 80 AND al.short)
-      AND NOT (al.short AND al.account_id = ANY(${sql.param([...passed])}::uuid[]))
+      ${
+        passed.length === 0
+          ? sql``
+          : sql`AND NOT (al.short AND al.account_id = ANY(${sql.param([...passed])}::uuid[]))`
+      }
       AND ((bl.cost_usd <= al.limit_usd AND (al.line = 80 OR al.short))
         OR (NOT al.short AND (ac.spent_cost_usd + ac.reserved_cost_usd) * 100
           >= bl.cost_usd * al.line))
