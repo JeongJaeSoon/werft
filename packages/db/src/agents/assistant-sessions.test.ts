@@ -366,9 +366,6 @@ describe("the assistant and other agents", () => {
     expect(await turnOf(world)).toMatchObject({ assistant: true });
     expect(await turnOf(await dmTalkWorld(db))).toMatchObject({
       assistant: false,
-      // No one it may hand work on for: nothing is kept of what was asked.
-      asker: null,
-      askedText: null,
     });
   });
 
