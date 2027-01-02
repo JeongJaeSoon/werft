@@ -603,7 +603,7 @@ describe("app shell", () => {
     ["/settings/workspace/integrations/github", "저장소와 기능", "settings"],
     ["/settings/workspace/api-keys", "API 키", "settings"],
     ["/settings/workspace/permissions", "역할과 권한", "settings"],
-    ["/account/api-keys/new", "새 개인 키", undefined],
+    ["/account/api-keys/new", "새 개인 키", "settings"],
     ["/agents/new", "새 에이전트", undefined],
   ] as const) {
     test(`${path} takes the whole frame, or the settings column`, async () => {

@@ -692,23 +692,27 @@
     [data-slot="phone-header-actions"] {
       display: contents;
 
-      > :is([data-slot="button"], [data-werft-button]):has(> svg) {
-        width: 2.25rem;
-        height: 2.25rem;
-        min-width: 0;
-        padding: 0;
-        gap: 0;
-        border: 0;
-        background: transparent;
-        color: var(--werft-color-muted-foreground);
-        box-shadow: none;
-        font-size: 0;
+      /* A `PageHeadPart` comes in a holder of its own. */
+      &,
+      > [data-head-part] {
+        > :is([data-slot="button"], [data-werft-button]):has(> svg) {
+          width: 2.25rem;
+          height: 2.25rem;
+          min-width: 0;
+          padding: 0;
+          gap: 0;
+          border: 0;
+          background: transparent;
+          color: var(--werft-color-muted-foreground);
+          box-shadow: none;
+          font-size: 0;
 
-        > svg {
-          width: 1.25rem;
-          height: 1.25rem;
-          margin: 0;
-          stroke-width: 1.5;
+          > svg {
+            width: 1.25rem;
+            height: 1.25rem;
+            margin: 0;
+            stroke-width: 1.5;
+          }
         }
       }
     }

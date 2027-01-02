@@ -97,19 +97,23 @@ export function NoticeBand({
         className="size-4 flex-none text-subtle-foreground max-md:hidden"
         strokeWidth={1.5}
       />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+      {/* One line on a phone; what it opens says all of it and when. */}
+      <span className="flex min-w-0 flex-1 items-baseline gap-x-2 md:flex-wrap">
         <Link
           {...target}
-          className="font-medium text-foreground wrap-anywhere max-md:after:absolute max-md:after:inset-0"
+          className="font-medium text-foreground wrap-anywhere max-md:truncate max-md:after:absolute max-md:after:inset-0"
         >
           {textOf(notice.title, now)}
         </Link>
-        <span className="text-description text-subtle-foreground">
-          {formatTableDateTime(notice.created_at, locale, {
-            now,
-            inSentence: true,
-          })}
-          {more > 0 ? ` · ${t("inbox.notice.more", { count: more })}` : null}
+        <span className="flex-none text-description text-subtle-foreground">
+          <span className="max-md:hidden">
+            {formatTableDateTime(notice.created_at, locale, {
+              now,
+              inSentence: true,
+            })}
+            {more > 0 ? " · " : null}
+          </span>
+          {more > 0 ? t("inbox.notice.more", { count: more }) : null}
         </span>
       </span>
       <span className="relative flex flex-none gap-2 max-md:-me-2">

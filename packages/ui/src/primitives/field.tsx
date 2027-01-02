@@ -309,6 +309,12 @@ export function FieldError({
 /** Finds the control a part belongs to. */
 const describedBy = (partId: string) => `[aria-describedby~="${partId}"]`;
 
+/** What the note stands over: a box to check is too small, so its whole row. */
+const placeOf = (control: HTMLElement | null) =>
+  (control?.matches("[role=checkbox]") &&
+    control.closest<HTMLElement>("[data-slot=field]")) ||
+  control;
+
 /** The sending whose first error is said already. */
 let saidOf = -1;
 
@@ -382,8 +388,10 @@ function FieldErrorMessage({
           <RefusalNote
             key={note}
             over={() =>
-              document.querySelector<HTMLElement>(describedBy(partId)) ??
-              control.current
+              placeOf(
+                document.querySelector<HTMLElement>(describedBy(partId)) ??
+                  control.current,
+              )
             }
           >
             {props.children}

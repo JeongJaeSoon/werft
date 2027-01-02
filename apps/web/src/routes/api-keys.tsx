@@ -753,7 +753,7 @@ function ScopePicker({
   note,
   error,
 }: {
-  /** Said on the first box: none is picked. */
+  /** None is picked: the group's name is red, and the first box takes the keyboard. */
   readonly error: string | undefined;
   readonly available: readonly SessionScope[];
   readonly chosen: readonly SessionScope[];
@@ -764,11 +764,18 @@ function ScopePicker({
   const { t } = useI18n();
   return (
     <FieldSet className="w-full gap-3">
-      <FieldLegend variant="label" className="mb-0">
+      <FieldLegend
+        variant="label"
+        className={cn("mb-2", error && "text-destructive")}
+      >
         {t("apiKeys.scopes")}
       </FieldLegend>
       {available.map((scope, index) => (
-        <Field key={scope} orientation="horizontal">
+        <Field
+          key={scope}
+          orientation="horizontal"
+          className="data-[invalid=true]:text-foreground"
+        >
           <Checkbox
             checked={chosen.includes(scope)}
             onCheckedChange={(checked) =>
@@ -828,6 +835,8 @@ function NameField({
   readonly onChange: (value: string) => void;
 }) {
   const { t } = useI18n();
+  const example = "ci-deploy";
+  const [before, after] = t("apiKeys.nameHint").split(example);
   return (
     <Field>
       <FieldLabel>{t("apiKeys.name")}</FieldLabel>
@@ -838,7 +847,11 @@ function NameField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      <FieldDescription>{t("apiKeys.nameHint")}</FieldDescription>
+      <FieldDescription>
+        {before}
+        <span className="whitespace-nowrap">{example}</span>
+        {after}
+      </FieldDescription>
     </Field>
   );
 }
