@@ -175,6 +175,14 @@ export const agents = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     /**
+     * The releases it ran on before whose own denies of MCP tools hold on, by
+     * tool, until a person chooses for the tool (`agentToolRulesOf`).
+     */
+    releaseDeniesStanding: text("release_denies_standing")
+      .array()
+      .notNull()
+      .default([]),
+    /**
      * An owner lets this agent's sessions read unlisted public addresses.
      * Read at every question the egress proxy asks, so it needs no release;
      * the workspace can have it on for every agent instead.

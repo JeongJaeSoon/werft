@@ -70,10 +70,6 @@ export const createPostgresMcpConfirmStore = (
       })
       .from(pendingRequests)
       .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-      .leftJoin(
-        approvalSpends,
-        eq(approvalSpends.requestId, pendingRequests.requestId),
-      )
       .where(
         and(
           eq(pendingRequests.sessionId, input.sessionId),
@@ -81,12 +77,6 @@ export const createPostgresMcpConfirmStore = (
           eq(pendingRequests.inputHash, input.inputHash),
           sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
           isNotNull(pendingRequests.allowSubject),
-          or(
-            isNull(approvalSpends.requestId),
-            input.exchangeId === undefined
-              ? undefined
-              : eq(approvalSpends.exchangeId, input.exchangeId),
-          ),
         ),
       )
       .orderBy(desc(pendingRequests.answeredAt));

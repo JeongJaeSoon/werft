@@ -217,6 +217,11 @@ export const agentMcpServerSettings = pgTable(
       .array()
       .notNull()
       .default([]),
+    /**
+     * Set where one of those releases denied the server whole: the tools a
+     * person opened since. Every other is blocked, one listed later too.
+     */
+    onlyTools: text("only_tools").array(),
     /** No foreign key: the row outlives the account. */
     blockedByUserId: uuid("blocked_by_user_id"),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),

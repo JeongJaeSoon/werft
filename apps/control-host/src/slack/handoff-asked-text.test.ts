@@ -123,13 +123,21 @@ const askedTexts = async () =>
   (await h.given()).map(
     ({ askedPosts }) => askedPosts?.map(({ text }) => text ?? null) ?? null,
   );
-const deleted = (ts: string) =>
+const deleted = (ts: string, channelId = FOLLOW_UP_CHANNEL) =>
   schema.createPostgresSlackSourceMarkStore(w.db, "disabled").markDeleted({
     workspaceId: w.world.workspaceId,
     teamId: FOLLOW_UP_TEAM,
-    channelId: FOLLOW_UP_CHANNEL,
+    channelId,
     ts,
     at: new Date(),
+  });
+/** What an older release left behind is looked for every minute. */
+const cleanUp = () =>
+  schema.finishEarlierRecordDeletes(w.db, {
+    budgetMs: 1_000,
+    onFailure: (_id, error) => {
+      throw error;
+    },
   });
 /** The work's answer wakes the agent, whose turn hands more of it on. */
 async function handedOnAgain(id: HandoffId) {
@@ -259,16 +267,49 @@ describe("[보안] of mentions taken together", () => {
       await handedOnAgain(id);
       await deleted(ts);
       expect(await askedTexts()).toEqual([left, left]);
-      // What an older release left behind is looked for every minute.
-      await schema.finishEarlierRecordDeletes(w.db, {
-        budgetMs: 1_000,
-        onFailure: (_id, error) => {
-          throw error;
-        },
-      });
+      await cleanUp();
       expect(await askedTexts()).toEqual([left, left]);
     },
   );
+
+  test.each([
+    [
+      "conversation",
+      (_id: HandoffId) =>
+        w.client.query("DELETE FROM conversation_turns RETURNING id"),
+    ],
+    [
+      "session it was handed to",
+      (id: HandoffId) =>
+        w.client.query(
+          `INSERT INTO session_cleanups (session_id, workspace_id, state, cause, notice_id, period_days, last_used_at, notified_at, slack_notice, deleted_at, purge_after, purged_at)
+           SELECT s.id, s.workspace_id, 'purged', 'person_deleted', gen_random_uuid(), 30, now(), now(), 'no_thread', now(), now(), now()
+           FROM agent_handoffs h JOIN sessions s ON s.id = h.receiver_session_id
+           WHERE h.id = $1 RETURNING session_id`,
+          [id],
+        ),
+    ],
+  ])(
+    "with one deleted and then the %s, by a release that left the other, none is left",
+    async (_which, gone) => {
+      const { id } = await handedOn(together);
+      await deleted("1793000000.000001");
+      await cleanUp();
+      expect(await askedTexts()).toEqual([[null, SECOND]]);
+      await w.client.exec("SET session_replication_role = replica");
+      expect((await gone(id)).rows).not.toHaveLength(0);
+      await w.client.exec("SET session_replication_role = origin");
+      await cleanUp();
+      expect(await askedTexts()).toEqual([null]);
+    },
+  );
+
+  test("one stays when what was deleted is another channel's post of the same time", async () => {
+    await handedOn(together);
+    await deleted("1793000000.000001", "C0ELSEWHERE");
+    await deleted("1793000000.000002");
+    expect(await askedTexts()).toEqual([[ASKED, null]]);
+  });
 
   test("with each deleted in turn, none is left", async () => {
     await handedOn(together);

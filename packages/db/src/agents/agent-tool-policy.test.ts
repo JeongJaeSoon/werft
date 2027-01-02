@@ -13,6 +13,7 @@ import {
   createAgentService,
   createAgentWorkspaceMcpService,
   createAuthorizationPolicy,
+  deriveReleaseId,
   SecretKey,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -48,8 +49,16 @@ let agentId: string;
 const workspaceId = randomUUID();
 const server = randomUUID();
 const ALL_ALLOWED = { shell: "allow", file_edit: "allow", web: "allow" };
+const OTHER_MODEL = "claude-opus-5";
+const OTHER_CONNECTION_ID = "other-connection";
 
 beforeAll(async () => {
+  const catalog = testSessionCatalog({
+    repositories: {},
+    models: ["claude-sonnet-5", OTHER_MODEL],
+  });
+  const connection = catalog.connections[TEST_CONNECTION_ID];
+  if (!connection) throw new Error("no connection");
   client = await migratedPGlite();
   const db = drizzle(client, { schema }) as unknown as Database;
   const authorization = createAuthorizationPolicy({
@@ -60,7 +69,11 @@ beforeAll(async () => {
     authorization,
     store: createPostgresAgentStore(db),
     catalog: {
-      ...testSessionCatalog(),
+      ...catalog,
+      connections: {
+        [TEST_CONNECTION_ID]: connection,
+        [OTHER_CONNECTION_ID]: connection,
+      },
       tool_catalogs: testToolCatalogs(["Read", "Bash"]),
     } as SessionCatalog,
     runtimes: TEST_RUNTIMES,
@@ -350,4 +363,154 @@ test("a tool only the agent's own account is listed is in the card of who manage
     mcp__docs__secret_look: "block",
   });
   expect((await read(teamMember)).policy?.per_tool).toEqual({});
+});
+
+/** A new agent whose settings so far deny these by themselves. */
+async function denying(slug: string, ...denied: string[]) {
+  const { agent } = await agents.getAgent(owner, agentId);
+  const made = await agents.createAgent(owner, {
+    slug,
+    name: slug,
+    managing_team_id: agent.managing_team_id,
+    card: card("as made"),
+    connection_id: TEST_CONNECTION_ID,
+  });
+  agentId = made.agent.id;
+  const first = made.active_settings?.id;
+  if (first === undefined) throw new Error("no settings");
+  const [release] = (
+    await client.query<Parameters<typeof deriveReleaseId>[0]>(
+      "SELECT agent_id, card_sha256, connection_id, repository_id, runtime_config_snapshot, effective_tools, policy_pins, instructions_snapshot FROM agent_releases WHERE id = $1",
+      [first],
+    )
+  ).rows;
+  const tools = release?.policy_pins.tools;
+  if (!release || !tools) throw new Error("no release");
+  const policy_pins = {
+    tools: {
+      ...tools,
+      per_tool: {
+        ...tools.per_tool,
+        ...Object.fromEntries(denied.map((name) => [name, "deny" as const])),
+      },
+    },
+  };
+  const id = deriveReleaseId({ ...release, policy_pins });
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    "UPDATE agent_releases SET id = $1, policy_pins = $2 WHERE id = $3",
+    [id, JSON.stringify(policy_pins), first],
+  );
+  await client.query(
+    "UPDATE agents SET active_release_id = $1 WHERE active_release_id = $2",
+    [id, first],
+  );
+  await client.query(
+    "UPDATE agent_activation_events SET release_id = $1 WHERE release_id = $2",
+    [id, first],
+  );
+  await client.exec("SET session_replication_role = origin");
+  return id;
+}
+const settingsNow = async () =>
+  (await agents.getAgent(owner, agentId)).active_settings?.id;
+const goTo = async (settings_id: string) =>
+  agents.activateAgent(owner, agentId, {
+    settings_id,
+    expected_revision: (await read()).expected_revisions.activation_revision,
+  });
+
+test("[보안] a tool the settings denied stays blocked whatever the next settings are, until a manager chooses for it", async () => {
+  const first = await denying("kept-blocked", "mcp__docs__write");
+  const blocked = { look: "allow", write: "block", wipe: "ask" } as const;
+  expect(await screen()).toEqual(blocked);
+
+  const saves: [string, () => Promise<unknown>][] = [
+    ["other words", () => save(undefined, "other words")],
+    [
+      "the card as it was read",
+      async () => {
+        const { card: read_, expected_revisions } = await read();
+        expect(read_.capabilities.tool_policy?.per_tool).toEqual({
+          mcp__docs__write: "block",
+        });
+        await agents.updateAgent(owner, agentId, {
+          card: { ...read_, agents_md: "words with the tools as read" },
+          expected_revisions,
+        });
+      },
+    ],
+    [
+      "another model",
+      async () =>
+        agents.updateAgent(owner, agentId, {
+          card: { ...card("other words"), model: OTHER_MODEL },
+          expected_revisions: (await read()).expected_revisions,
+        }),
+    ],
+    [
+      "another connection",
+      async () =>
+        agents.updateAgent(owner, agentId, {
+          card: { ...card("other words"), model: OTHER_MODEL },
+          connection_id: OTHER_CONNECTION_ID,
+          expected_revisions: (await read()).expected_revisions,
+        }),
+    ],
+  ];
+  const ran = [first];
+  for (const [what, doIt] of saves) {
+    await doIt();
+    const now = await settingsNow();
+    if (now === undefined) throw new Error("no settings");
+    expect(ran).not.toContain(now);
+    ran.push(now);
+    expect([what, await screen()]).toEqual([what, blocked]);
+  }
+  for (const settings of [ran[2], first, ran[1]] as string[]) {
+    await goTo(settings);
+    expect(await screen()).toEqual(blocked);
+  }
+
+  await onScreen({ write: "allow" }, { write: "block" });
+  const opened = { ...blocked, write: "allow" } as const;
+  expect(await screen()).toEqual(opened);
+  // What a manager chose stands, under the settings that denied it too.
+  await goTo(first);
+  expect(await screen()).toEqual(opened);
+  await save(undefined, "words after that");
+  expect(await screen()).toEqual(opened);
+});
+
+test("[보안] a server registered once the agent is on other settings has blocked what the earlier ones denied under its name", async () => {
+  await denying("before-it-was-there", "mcp__later__drop", "mcp__whole__*");
+  await save(undefined, "other words");
+  for (const [name, tools] of [
+    ["later", ["drop", "keep"]],
+    ["whole", ["one", "two"]],
+  ] as const) {
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools, tool_default) VALUES ($1, $2, $3, $4, 'none', $5, 'allow_all')",
+      [
+        id,
+        workspaceId,
+        name,
+        `https://${name}.example.com/mcp`,
+        JSON.stringify(
+          tools.map((tool) => ({ name: tool, description: null })),
+        ),
+      ],
+    );
+    await client.query(
+      "INSERT INTO workspace_mcp_connections (server_id, subject) VALUES ($1, 'workspace')",
+      [id],
+    );
+  }
+  expect(await screen()).toMatchObject({
+    drop: "block",
+    keep: "allow",
+    one: "block",
+    two: "block",
+  });
 });

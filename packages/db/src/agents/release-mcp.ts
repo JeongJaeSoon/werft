@@ -28,8 +28,9 @@ const denyOf = (snapshot: unknown, perTool: unknown): string[] => [
 type ReadRelease = { id: string; denied: unknown; perTool: unknown };
 
 /**
- * A column of a read of `agents`: what the release each runs on, and
- * `releaseId`, say of MCP tools. `releaseDeniesIn` reads it.
+ * A column of a read of `agents`: what the release each runs on, those it ran
+ * on before (`release_denies_standing`) and `releaseId` say of MCP tools.
+ * `releaseDeniesIn` reads it.
  */
 export const releaseToolsOf = (releaseId?: string) =>
   sql<ReadRelease[] | null>`(
@@ -39,7 +40,8 @@ export const releaseToolsOf = (releaseId?: string) =>
       'perTool', r.policy_pins #> '{tools,per_tool}'))
     FROM ${agentReleases} r
     WHERE r.agent_id = ${agents.id}
-      AND r.id IN (${agents.activeReleaseId}, ${releaseId ?? null}::text))`;
+      AND (r.id IN (${agents.activeReleaseId}, ${releaseId ?? null}::text)
+        OR r.id = ANY (${agents.releaseDeniesStanding})))`;
 
 /** The MCP tools each release denies; one that denies none is left out. */
 export const releaseDeniesIn = (
@@ -51,6 +53,20 @@ export const releaseDeniesIn = (
       deny: denyOf(denied, perTool),
     }))
     .filter(({ deny }) => deny.length > 0);
+
+/**
+ * `release_denies_standing` once the agent leaves the release it runs on: with
+ * that one, where it denies a tool. The next one says nothing of it.
+ */
+export async function deniesStandingAfter(
+  tx: Database,
+  agent: { activeReleaseId: string | null; releaseDeniesStanding: string[] },
+): Promise<string[]> {
+  const { activeReleaseId: left, releaseDeniesStanding: standing } = agent;
+  if (left === null || standing.includes(left)) return standing;
+  const release = await releaseMcpOf(tx, left);
+  return release?.deny.length ? [...standing, left] : standing;
+}
 
 // Read off the stored card and pins without the full schemas: a release is
 // immutable and was parsed whole when it was made.

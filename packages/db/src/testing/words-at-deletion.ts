@@ -264,7 +264,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
   agent_mcp_server_settings:
-    "state blocked_tools ask_tools release_denies_held",
+    "state blocked_tools ask_tools release_denies_held only_tools",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
   agent_routine_digests: "starts_at ends_at time_zone",
@@ -273,7 +273,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_versions: "card content_sha256",
   agent_workspace_mcp_server_tools: "blocked",
   agents:
-    "slug name active_release_id builtin_tools description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
+    "slug name active_release_id builtin_tools release_denies_standing description draft_failure draft_connection_id slack_allowed_bot_user_ids emergency_stop_reason character_kind character_color",
   channel_contexts: "team_id channel_id",
   extension_attachments: "scope name",
   extension_bundles: "name digest label manifest git gate",

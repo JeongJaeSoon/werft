@@ -17,6 +17,7 @@ import { sessionAddressesTold } from "../../conversations/told-addresses.ts";
 import { createPostgresSessionReader } from "../../entry/sessions.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
+import { onTurnOfOutsidersKey } from "../../sessions/attempt-requesters.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,
@@ -457,12 +458,35 @@ test("a server the agent's account is connected to is left out of a session with
       createdByUserId: idOf(maker),
       scopes: ["sessions:write"],
     });
-    const turn = await db
-      .update(schema.turns)
-      .set({ status: "running", requesterKind: "api_key", requesterId: id })
-      .where(eq(schema.turns.sessionId, ask.sessionId ?? ""))
-      .returning({ id: schema.turns.id });
-    expect(turn).toHaveLength(1);
+    const byKey = { requesterKind: "api_key", requesterId: id } as const;
+    // And so with a turn that a wait the key's work set woke.
+    const woken = {
+      requesterKind: "agent",
+      requesterId: ask.agentId,
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          via: [],
+          requester_kind: "api_key",
+          requester_id: id,
+          requester_auth: { method: "service_key" },
+        },
+      },
+    } as const;
+    for (const by of [woken, byKey]) {
+      const turn = await db
+        .update(schema.turns)
+        .set({ status: "running", requesterAuth: null, ...by } as Partial<
+          typeof schema.turns.$inferInsert
+        >)
+        .where(eq(schema.turns.sessionId, ask.sessionId ?? ""))
+        .returning({ id: schema.turns.id });
+      expect(turn).toHaveLength(1);
+      expect(await onTurnOfOutsidersKey(db, ask, ask.sessionId as string)).toBe(
+        named === 0,
+      );
+    }
     expect((await store().connections(ask))?.mcpServers).toHaveLength(named);
   }
 });

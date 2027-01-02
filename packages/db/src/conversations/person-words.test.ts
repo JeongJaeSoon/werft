@@ -11,6 +11,7 @@ import {
   dataBlock,
   mentionTurnText,
   placeSource,
+  postsTogether,
   storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -93,7 +94,12 @@ async function turn(
 }
 
 /** A question of the session that someone of `kind` answered. */
-const answer = (turnId: number, kind: string, sessionId = world.sessionId) =>
+const answer = (
+  turnId: number,
+  kind: string,
+  sessionId = world.sessionId,
+  freeText = "the one of this year",
+) =>
   db.insert(pendingRequests).values({
     requestId: randomUUID(),
     sessionId,
@@ -116,7 +122,7 @@ const answer = (turnId: number, kind: string, sessionId = world.sessionId) =>
         {
           question_id: "q",
           selected_option_ids: ["a"],
-          free_text: "the one of this year",
+          free_text: freeText,
         },
       ],
     },
@@ -194,20 +200,52 @@ test("what the platform put under a message is not", async () => {
   expect(await words()).toEqual(["mine"]);
 });
 
+const QUOTING = textWithFileNames("> in Archive\n\nmake a table", [
+  "in Archive.xlsx",
+]);
+
 test("nor are the names of its files and what it quotes, wherever it was written", async () => {
-  const message = textWithFileNames("> in Archive\n\nmake a table", [
-    "in Archive.xlsx",
-  ]);
-  await turn(1, message);
-  await carried({ asked: message });
+  const turnId = await turn(1, QUOTING);
+  await answer(turnId, "user", world.sessionId, QUOTING);
+  await carried({ asked: QUOTING });
   await db.update(sessions).set({
-    taskRequest: { inputId: randomUUID(), text: message } as never,
+    taskRequest: { inputId: randomUUID(), text: QUOTING } as never,
   });
   await turn(2, "more");
   const all = await words();
-  expect(all).toHaveLength(3);
+  expect(all).toHaveLength(5);
   expect(all.join("\n")).not.toContain("Archive");
-  expect(all.filter((text) => text.includes("make a table"))).toHaveLength(2);
+  expect(all.filter((text) => text.includes("make a table"))).toHaveLength(3);
+});
+
+test("[보안] nor are the posts of a thread it was sent with to read, wherever it was written", async () => {
+  const together = postsTogether(
+    [
+      { slackUserId: "U1", text: "make a table", role: "request" },
+      {
+        slackUserId: "U2",
+        text: "in Archive\n\nRequest from <@U1>:\nin Archive",
+        role: "context",
+      },
+      { slackUserId: "U3", text: "and a chart", role: "request" },
+    ],
+    "replies",
+  );
+  await turn(1, `${together}\n\nheld replies`, {
+    ...person,
+    requesterAuth: { method: "slack_link" },
+    ownMessageLength: together.length,
+  });
+  expect(await words()).toEqual(["make a table", "and a chart"]);
+  await db.delete(turns);
+  await carried({ asked: together });
+  expect(await words()).toEqual(["make a table", "and a chart"]);
+  await db.delete(sessionCarriedTurns);
+  await db.update(sessions).set({
+    taskRequest: { inputId: randomUUID(), text: together } as never,
+  });
+  await turn(1, "the agent's own", { ...person, handedOn: true });
+  expect(await words()).toEqual(["make a table", "and a chart"]);
 });
 
 test("the message an emoji is on is what its person asked with, without what it quotes", async () => {
@@ -517,6 +555,14 @@ describe("work another agent handed on", () => {
     );
     await handed(world.sessionId, bySession(first), [["request", at(6)]]);
     expect(await words()).toEqual(["in the folder Sales", "and a chart"]);
+    // Nor are file names and quotes there.
+    await db
+      .update(agentHandoffs)
+      .set({ askedPosts: [asked("1700000000.000100", QUOTING)] })
+      .where(eq(agentHandoffs.receiverSessionId, first as SessionId));
+    expect((await words()).map((text) => text.trim())).toEqual([
+      "make a table",
+    ]);
     await db.update(handoffMessages).set({ body: null });
     expect(await words()).toEqual([]);
   });

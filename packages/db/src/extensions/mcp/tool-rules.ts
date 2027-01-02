@@ -380,8 +380,8 @@ type HeldToolRules = AgentMcpToolRules & { releaseDeniesHeld?: string[] };
 
 /**
  * What makes the agent's tools stricter, by server id: what its managers
- * chose, and what the release it runs on, or `releaseId`, denies by itself
- * while the agent's row does not hold that release's denies yet.
+ * chose, and what a release it runs on, ran on before, or `releaseId` denies
+ * by itself while the agent's row does not hold that release's denies yet.
  */
 export async function agentToolRulesOf(
   db: Database,
@@ -396,6 +396,7 @@ export async function agentToolRulesOf(
         serverId: agentMcpServerSettings.serverId,
         blocked: agentMcpServerSettings.blockedTools,
         asks: agentMcpServerSettings.askTools,
+        only: agentMcpServerSettings.onlyTools,
         held: agentMcpServerSettings.releaseDeniesHeld,
       },
       releases: releaseToolsOf(releaseId),
@@ -411,7 +412,10 @@ export async function agentToolRulesOf(
     .where(eq(agents.id, agentId));
   const rows = read.flatMap(({ own }) => own ?? []);
   const rules = new Map<string, HeldToolRules>(
-    rows.map(({ serverId, blocked, asks }) => [serverId, { blocked, asks }]),
+    rows.map(({ serverId, blocked, asks, only }) => [
+      serverId,
+      { blocked, asks, ...(only && { only }) },
+    ]),
   );
   const releases = releaseDeniesIn(read[0]?.releases);
   if (releases.length === 0) return rules;
@@ -437,6 +441,7 @@ export async function agentToolRulesOf(
     const denied = new Set(counted.flatMap(({ tools }) => tools));
     const own = rules.get(id);
     rules.set(id, {
+      ...own,
       blocked: [
         ...new Set([
           ...(own?.blocked ?? []),
@@ -444,7 +449,7 @@ export async function agentToolRulesOf(
         ]),
       ],
       asks: (own?.asks ?? []).filter((tool) => !denied.has(tool)),
-      ...(denied.has("*") ? { blocksAll: true } : {}),
+      ...(denied.has("*") ? { only: [] } : {}),
       releaseDeniesHeld: [
         ...held,
         ...counted.map((release) => release.releaseId),

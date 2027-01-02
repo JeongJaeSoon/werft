@@ -71,6 +71,7 @@ type AskedTurn = {
   workspaceId: string;
   releaseId: string;
   start: unknown;
+  began: string;
   /** Services its work needed someone's own account of, and those it used. */
   needed: { name: string; userId: string }[] | null;
   used: string[];
@@ -87,7 +88,7 @@ async function askedTurnsOf(
       SELECT t.sequence::text AS turn, t.requester_kind AS "requesterKind",
         t.requester_id AS "requesterId", t.requester_auth AS "requesterAuth",
         ag.workspace_id AS "workspaceId", s.agent_release_id AS "releaseId",
-        s.workspace_mcp_start AS start,
+        s.workspace_mcp_start AS start, s.created_at::text AS began,
         (SELECT jsonb_agg(DISTINCT jsonb_build_object(
             'name', sv.name, 'userId', a.requester_user_id))
           FROM mcp_account_asks a
@@ -146,14 +147,13 @@ export async function withoutOwnAccountNames(
     ...turn,
     others: turn.asker.kind === "user" && !isReader(turn.asker.id),
   }));
-  const [some] = asked.filter(({ outside, others }) => outside || others);
-  const notStarted =
-    some && (await serversNotStarted(db, some.releaseId, some.start));
+  const some = asked.find(({ outside, others }) => outside || others);
+  const notStarted = some ? await serversNotStarted(db, some) : [];
   const hidden = new Map<string, RegExp>();
   for (const { turn, outside, others, needed, used } of asked) {
     const names = new Set([
       ...(needed ?? []).flatMap((of) => (isReader(of.userId) ? [] : of.name)),
-      ...(notStarted ?? []).flatMap(({ name, takesOwn }) =>
+      ...notStarted.flatMap(({ name, takesOwn }) =>
         (outside || (others && takesOwn)) && !used.includes(name) ? name : [],
       ),
     ]);

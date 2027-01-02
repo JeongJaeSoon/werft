@@ -151,14 +151,13 @@ export async function standingCallAllows(
     tool: string;
     inputHash: string | null;
     mark: string;
-    exchangeId: string | undefined;
   },
 ): Promise<string[]> {
-  const { inputHash, mark, ...rest } = call;
+  const { tool, inputHash, mark } = call;
   if (inputHash === null) return [];
   const given = await deps.store.givenForCall({
-    ...attempt,
-    ...rest,
+    sessionId: attempt.sessionId,
+    tool,
     inputHash,
   });
   const standing: string[] = [];

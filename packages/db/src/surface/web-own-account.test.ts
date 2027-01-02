@@ -1177,17 +1177,126 @@ describe("[보안] the events of a turn name no service to those who are not to 
     );
   });
 
-  test("one it was asked about stays unnamed, turned off for the agent since", async () => {
-    const of = await asked();
-    await note(of);
-    await say(of);
-    await run(
-      "INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, state, state_by_user_id, state_at) VALUES ($1, $2, $3, 'off', $4, now())",
-      [AGENT, WORKSPACE, LINEAR, JUN],
+  const turnedOff = (server: string) =>
+    run(
+      "INSERT INTO agent_mcp_server_settings (agent_id, workspace_id, server_id, state, state_by_user_id, state_at) VALUES ($1, $2, $3, 'off', $4, clock_timestamp())",
+      [AGENT, WORKSPACE, server, JUN],
     );
-    const shown = JSON.stringify(await read(of, { userId: JUN }));
+  /** What an owner or a manager does to both servers afterwards. */
+  const SINCE: Record<string, () => Promise<unknown>> = {
+    "turned off for the agent": async () => {
+      for (const server of [LINEAR, CALENDAR]) await turnedOff(server);
+    },
+    deleted: () =>
+      run(
+        "UPDATE workspace_mcp_servers SET deleted_at = clock_timestamp(), deleted_by = $1",
+        [JUN],
+      ),
+    "no person's own taken": async () => {
+      await run(
+        `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, created_at)
+         SELECT gen_random_uuid(), workspace_id::text, 'set_workspace_mcp_connection_layers', '{}', 'succeeded',
+           jsonb_build_object('server_id', id, 'before', to_jsonb(connection_layers)), clock_timestamp()
+         FROM workspace_mcp_servers`,
+      );
+      await run(
+        "UPDATE workspace_mcp_servers SET connection_layers = '{workspace}'",
+      );
+    },
+  };
+  /** The reader is shown the same once it is done. */
+  const staysAs = async (
+    shown: Awaited<ReturnType<typeof read>>,
+    since: string,
+    of: Of,
+    by: { userId: string | null; apiKeyId?: string },
+  ) => {
+    await SINCE[since]?.();
+    const after = await read(of, by);
     await run("DELETE FROM agent_mcp_server_settings");
-    expect(shown.toLowerCase()).not.toContain("linear");
+    await run(
+      "UPDATE workspace_mcp_servers SET deleted_at = NULL, deleted_by = NULL, connection_layers = '{user}'",
+    );
+    expect([since, after]).toEqual([since, shown]);
+  };
+
+  test.each(["asked about", "not asked about", "without a Slack account"])(
+    "a service its work went without, %s, stays unnamed whatever becomes of it since",
+    async (how) => {
+      const of = await asked();
+      if (how === "without a Slack account") {
+        await linked(of);
+        expect(await note(of)).toBe("slack_unlinked");
+      }
+      if (how === "asked about") await note(of);
+      await say(of);
+      const shown = await read(of, { userId: JUN });
+      expect(JSON.stringify(shown).toLowerCase()).not.toContain("linear");
+      for (const since of Object.keys(SINCE)) {
+        await staysAs(shown, since, of, { userId: JUN });
+      }
+    },
+  );
+
+  test("one turned off or deleted before the session began is no service it went without", async () => {
+    for (const since of ["turned off for the agent", "deleted"]) {
+      await SINCE[since]?.();
+      await run(
+        "UPDATE agent_mcp_server_settings SET state_at = state_at - interval '1 minute'",
+      );
+      await run(
+        "UPDATE workspace_mcp_servers SET deleted_at = deleted_at - interval '1 minute'",
+      );
+      const of = await asked();
+      await say(of);
+      const shown = JSON.stringify(await read(of, { userId: JUN }));
+      await run("DELETE FROM agent_mcp_server_settings");
+      await run(
+        "UPDATE workspace_mcp_servers SET deleted_at = NULL, deleted_by = NULL",
+      );
+      expect(shown).toContain("mcp__linear__search");
+    }
+  });
+
+  test("a turn a wait woke, and one that goes on with the one asked about, name it to its person alone", async () => {
+    const of = await asked();
+    await ended(of);
+    await turn(of, 2, "woken", {
+      kind: "agent",
+      id: AGENT,
+      auth: {
+        method: "wait",
+        wait_id: crypto.randomUUID(),
+        root: {
+          via: [],
+          requester_kind: "user",
+          requester_id: MINJI,
+          requester_auth: {
+            method: "web_session",
+            web_session_id: crypto.randomUUID(),
+          },
+        },
+      },
+    });
+    await say(of, named, 2);
+    const both = async () => [
+      JSON.stringify(await read(of, { userId: JUN })).includes("linear"),
+      JSON.stringify(await read(of, { userId: MINJI })).includes("linear"),
+    ];
+    expect(await both()).toEqual([false, true]);
+
+    await ended(of);
+    await run("UPDATE turns SET status = 'running' WHERE sequence = 1");
+    await note(of);
+    await ended(of);
+    await turn(of, 3, "go on");
+    await run("UPDATE turns SET asked_sequence = 1 WHERE sequence = 3");
+    // The session's to use by now, so what was asked is all that keeps it.
+    await run("UPDATE sessions SET workspace_mcp_start = $1", [
+      JSON.stringify({ servers: [{ id: LINEAR, name: "linear", tools: [] }] }),
+    ]);
+    await say(of, named, 3);
+    expect(await both()).toEqual([false, true]);
   });
 
   describe("asked with a key", () => {
@@ -1248,9 +1357,12 @@ describe("[보안] the events of a turn name no service to those who are not to 
           { userId: MINJI },
           { userId: null, apiKeyId: KEY },
         ]) {
-          const text = JSON.stringify(await read(of, by));
-          expect(text.toLowerCase()).not.toContain("linear");
-          expect(text).not.toContain("thinking");
+          const shown = await read(of, by);
+          expect(JSON.stringify(shown).toLowerCase()).not.toContain("linear");
+          expect(JSON.stringify(shown)).not.toContain("thinking");
+          for (const since of Object.keys(SINCE)) {
+            await staysAs(shown, since, of, by);
+          }
         }
         expect(await refusals(of)).toEqual([{ server: "", reason: "new_key" }]);
       },
@@ -1404,15 +1516,34 @@ describe("[보안] a post a private channel's people read takes its person being
     expect(await post(own, TEXT)).toBe("channel_unconfirmed");
   });
 
+  const codeChannel = (of: Of) =>
+    run(
+      "INSERT INTO code_channels (id, workspace_id, agent_id, session_id, installation_id, origin_link_id, origin_channel_id, origin_thread_ts, origin_private, requested_slack_user_id, locale, channel_id, conversation_id, link_id, opened_at, state) VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), 'C0OTHER', '1700000000.000500', true, 'U0MINJI', 'ko', 'C0CODE', gen_random_uuid(), gen_random_uuid(), now(), 'open')",
+      [WORKSPACE, AGENT, of.sessionId, INSTALL],
+    );
+
+  test("of a code channel's session, in the private one it was opened from too", async () => {
+    const { of, own } = await working();
+    await approve(own, TEXT);
+    await codeChannel(of);
+    for (const [open, outcome] of [
+      [["C0CODE"], "not_in_channel"],
+      [["C0OTHER"], "not_in_channel"],
+      [["C0CODE", "C0OTHER"], "posted"],
+    ] as const) {
+      inChannelNow = (channelId) =>
+        open.some((id) => id === channelId) ? "member" : "not_member";
+      expect(await post(own, TEXT)).toBe(outcome);
+    }
+    await run("DELETE FROM code_channels");
+  });
+
   test("and one that came to be read there while Slack was asked is not posted", async () => {
     const { of, own } = await unlinked();
     await approve(own, TEXT);
     inChannelNow = () => "member";
     const late = createPostgresThreadPostStore(db, async () => {
-      await run(
-        "INSERT INTO code_channels (id, workspace_id, agent_id, session_id, installation_id, origin_link_id, origin_channel_id, origin_thread_ts, origin_private, requested_slack_user_id, locale, channel_id, conversation_id, link_id, opened_at, state) VALUES (gen_random_uuid(), $1, $2, $3, $4, gen_random_uuid(), 'C0OTHER', '1700000000.000500', true, 'U0MINJI', 'ko', 'C0CODE', gen_random_uuid(), gen_random_uuid(), now(), 'open')",
-        [WORKSPACE, AGENT, of.sessionId, INSTALL],
-      );
+      await codeChannel(of);
       return "member";
     });
     const outcome = await late.post({ ...own, requestId: REQUEST, text: TEXT });

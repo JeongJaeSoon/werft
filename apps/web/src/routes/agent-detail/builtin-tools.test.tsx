@@ -55,26 +55,32 @@ const rowOf = (section: HTMLElement, name: string) =>
   choice(section, name).closest("li")?.textContent ?? "";
 
 describe("에이전트의 기본 도구 권한", () => {
+  const IN_AUTO = "허용은 자동 모드가 판단하고";
+  const NOT_IN_AUTO = "자동 모드로 움직이지 않습니다";
+  const mode = (in_auto_mode: boolean | null) => () =>
+    json(200, {
+      rules: [],
+      workspace_rules: [],
+      people: [],
+      in_auto_mode,
+    });
   test.each([
-    [true, "허용은 자동 모드가 판단하고", "자동 모드로 움직이지 않습니다"],
-    [null, "허용은 자동 모드가 판단하고", "자동 모드로 움직이지 않습니다"],
-    [false, "자동 모드로 움직이지 않습니다", "허용은 자동 모드가 판단하고"],
+    ["moves in auto mode", mode(true), [IN_AUTO]],
+    ["does not", mode(false), [NOT_IN_AUTO]],
+    ["can't be told of", mode(null), []],
+    ["can't be read", () => apiError(403, "FORBIDDEN", "no"), []],
   ])(
-    "what allowing comes to is said for the agent's model, one of the two: %p",
-    async (in_auto_mode, said, other) => {
+    "what allowing comes to is said for the agent's model alone: one that %s",
+    async (_which, answer, said) => {
       renderAt(PAGE, {
         ...kept(),
-        [`GET /v1/agents/${AGENT_ID}/auto-mode-allow-rules`]: () =>
-          json(200, {
-            rules: [],
-            workspace_rules: [],
-            people: [],
-            in_auto_mode,
-          }),
+        [`GET /v1/agents/${AGENT_ID}/auto-mode-allow-rules`]: answer,
       });
       const { section } = await opened();
-      expect(section.textContent).toContain(said);
-      expect(section.textContent).not.toContain(other);
+      const text = section.textContent ?? "";
+      expect(
+        [IN_AUTO, NOT_IN_AUTO].filter((one) => text.includes(one)),
+      ).toEqual(said);
     },
   );
 

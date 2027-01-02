@@ -125,8 +125,10 @@ export function AgentBuiltinToolsSection({
     retry: false,
   });
   const rules = useAllowRules({ kind: "agent", id: agentId, settingsId });
-  // Which of the two texts holds is known once this is answered.
+  // Which of the two texts holds is known once this is answered; while it
+  // can't be told, neither is said.
   const modeUnread = rules.data === undefined && rules.error === null;
+  const inAutoMode = rules.data?.inAutoMode ?? null;
   const save = useMutation<AgentBuiltinTools, ApiError, Save>({
     mutationFn: (body) =>
       unwrap(client.PUT("/v1/agents/{id}/builtin-tools", { params, body })),
@@ -189,11 +191,11 @@ export function AgentBuiltinToolsSection({
   return (
     <SettingsSection
       title={title}
-      description={t(
-        rules.data?.applies === false
-          ? "builtinTools.otherModel"
-          : "builtinTools.about",
-      )}
+      description={
+        inAutoMode === null
+          ? undefined
+          : t(inAutoMode ? "builtinTools.about" : "builtinTools.otherModel")
+      }
       result={
         save.error ? (
           <RefusalNote id={refusalId}>

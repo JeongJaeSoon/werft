@@ -412,22 +412,71 @@ export async function serversWithoutAccount(
 }
 
 /**
- * The servers the release's agent has on that `start`, what a session took of
- * them, goes without for want of an account: not one left out whole for its
- * tools.
+ * The servers a turn of the session may have gone without for want of an
+ * account: what it has started of them is not among them, nor one left out
+ * whole for its tools. One that was there at any time since the session began
+ * is, as what was kept from a reader stays kept: turned off or deleted since,
+ * or no longer taking an account of a person's own (`takesOwn`). `began` is
+ * the time as the database wrote it.
  */
 export async function serversNotStarted(
   db: Database,
-  releaseId: string,
-  start: unknown,
+  session: { releaseId: string; start: unknown; began: string },
 ): Promise<{ name: string; takesOwn: boolean }[]> {
-  const taken = workspaceMcpStartSchema.safeParse(start).data;
+  const began = sql`${session.began}::timestamptz`;
+  const rows = await db
+    .select({
+      name: workspaceMcpServers.name,
+      acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
+      authKind: workspaceMcpServers.authKind,
+      connectionLayers: workspaceMcpServers.connectionLayers,
+      // Read only where no person's own is taken now.
+      layersWere: sql<string[][] | null>`
+        CASE WHEN NOT 'user' = ANY (${workspaceMcpServers.connectionLayers}) THEN (
+          SELECT jsonb_agg(r.result -> 'before') FROM receipts r
+          WHERE r.owner_id = ${workspaceMcpServers.workspaceId}::text
+            AND r.created_at >= ${began}
+            AND r.operation = 'set_workspace_mcp_connection_layers'
+            AND r.result ->> 'server_id' = ${workspaceMcpServers.id}::text)
+        END`,
+      id: workspaceMcpServers.id,
+    })
+    .from(agentReleases)
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .innerJoin(
+      workspaceMcpServers,
+      eq(workspaceMcpServers.workspaceId, agents.workspaceId),
+    )
+    .leftJoin(
+      agentMcpServerSettings,
+      and(
+        eq(agentMcpServerSettings.agentId, agents.id),
+        eq(agentMcpServerSettings.serverId, workspaceMcpServers.id),
+      ),
+    )
+    .where(
+      and(
+        eq(agentReleases.id, session.releaseId),
+        sql`(${workspaceMcpServers.deletedAt} < ${began}) IS NOT TRUE`,
+        sql`(${agentMcpServerSettings.state} = 'off' AND ${agentMcpServerSettings.stateAt} < ${began}) IS NOT TRUE`,
+      ),
+    )
+    .orderBy(asc(workspaceMcpServers.name));
+  const taken = workspaceMcpStartSchema.safeParse(session.start).data;
   const has = new Set(
     [...(taken?.servers ?? []), ...(taken?.left_out ?? [])].map(({ id }) => id),
   );
-  return (await serversOnFor(db, releaseId, false))
+  return rows
     .filter(({ id }) => !has.has(id))
-    .map((row) => ({ name: row.name, takesOwn: takesOwnAccount(row) }));
+    .map(({ name, layersWere, ...row }) => ({
+      name,
+      takesOwn: [row.connectionLayers, ...(layersWere ?? [])].some((layers) =>
+        takesOwnAccount({
+          ...row,
+          connectionLayers: layers as typeof row.connectionLayers,
+        }),
+      ),
+    }));
 }
 
 /**
@@ -829,12 +878,26 @@ export function createPostgresAgentWorkspaceMcpStore(
             ...stored.filter((name) => !names.includes(name)),
             ...names.filter(has),
           ].sort();
+        const { only } = held;
         const saved = {
+          // By name too where all but `only` is blocked: an earlier release
+          // reads no other column.
           blockedTools: kept(
-            held.blocksAll ? [...listed] : held.blocked,
+            only === undefined
+              ? held.blocked
+              : [
+                  ...new Set([
+                    ...held.blocked,
+                    ...[...listed].filter((name) => !only.includes(name)),
+                  ]),
+                ],
             (name) => wanted(name) !== "allow",
           ),
           askTools: kept(held.asks, (name) => wanted(name) === "ask"),
+          onlyTools:
+            only === undefined
+              ? null
+              : kept(only, (name) => wanted(name) !== "block"),
           // From here on the row is all that says it.
           ...(rules?.releaseDeniesHeld && {
             releaseDeniesHeld: rules.releaseDeniesHeld,

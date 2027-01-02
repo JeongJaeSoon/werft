@@ -115,6 +115,7 @@ import {
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
+import { deniesStandingAfter } from "./release-mcp.ts";
 import { findRelease, releaseSuperseded } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -386,6 +387,7 @@ export async function lockAgent(
     .select({
       id: agents.id,
       activeReleaseId: agents.activeReleaseId,
+      releaseDeniesStanding: agents.releaseDeniesStanding,
       activationRevision: agents.activationRevision,
       behaviorRevision: agents.behaviorRevision,
       draftVersionId: agents.draftVersionId,
@@ -1411,6 +1413,7 @@ export function createPostgresAgentStore(
           .update(agents)
           .set({
             activeReleaseId: input.releaseId,
+            releaseDeniesStanding: await deniesStandingAfter(tx, agent),
             activationRevision: sql`${agents.activationRevision} + 1`,
             updatedAt: DB_NOW,
             ...intentColumns,

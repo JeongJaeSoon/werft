@@ -1,5 +1,10 @@
 import type { PendingQuestion, QuestionAnswer } from "@werft-ai/contracts";
-import { commentWords, typedWords, unquoted } from "@werft-ai/platform";
+import {
+  commentWords,
+  requestsIn,
+  typedWords,
+  unquoted,
+} from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions } from "../schema.ts";
@@ -27,7 +32,7 @@ const cameFrom = (sessionId: string) => sql`WITH RECURSIVE came AS (
  * conversation it carries on, the ask a conversation handed its work on for,
  * the saved instructions of a routine that runs in it, and a comment on GitHub
  * whose writer is known to be inside the agent. Of a message, what they typed
- * (`typedWords`).
+ * (`typedWords`); of posts put together, what was asked (`requestsIn`).
  * Nothing an agent or a bot wrote, and no message that was deleted.
  */
 export async function personWordsIn(
@@ -117,8 +122,9 @@ export async function personWordsIn(
           return inside.has(mentionId) ? [commentWords(message)] : [];
         }
         if (!personSpoke(turn) && !keySpoke(turn)) return [];
-        const words = message.slice(0, own ?? undefined);
-        return [typedWords(pointed ? unquoted(words) : words)];
+        return requestsIn(message.slice(0, own ?? undefined)).map((words) =>
+          typedWords(pointed ? unquoted(words) : words),
+        );
       },
     ),
     ...answered.flatMap(({ questions, answers }) =>
@@ -135,7 +141,7 @@ export async function personWordsIn(
           .map(({ label }) => label),
       ]),
     ),
-    ...carried.map(({ asked }) => typedWords(asked)),
+    ...carried.flatMap(({ asked }) => requestsIn(asked).map(typedWords)),
   ];
 }
 

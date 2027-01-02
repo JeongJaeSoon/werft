@@ -67,19 +67,32 @@ async function emptyHandoffs(tx: Database, which: SQL): Promise<number> {
 }
 
 /**
+ * Whether the conversation or a session of handoff `h` is deleted by now. The
+ * turn is a value, which is read by its key: an EXISTS may read every turn.
+ */
+const DELETED = sql`(
+  (h.giver_turn_id IS NOT NULL AND (
+    SELECT true FROM conversation_turns ct WHERE ct.id = h.giver_turn_id) IS NULL)
+  OR EXISTS (SELECT 1 FROM session_cleanups c
+    WHERE c.session_id IN (h.giver_session_id, h.receiver_session_id)
+      AND c.state = 'purged'))`;
+
+/**
  * Empties the ask of every handoff whose request is emptied, which empties the
  * title too, as far as it is not by now: by a release that did not know of
  * asks, or before another post of it was deleted. Read by that one's index.
  */
 const emptyAsks = (db: Database, which: SQL) =>
   db.execute(sql`
-    UPDATE agent_handoffs h SET asked_posts = ${ASK_LEFT}
+    UPDATE agent_handoffs h
+    SET asked_posts = CASE WHEN NOT ${DELETED} THEN ${ASK_LEFT} END
     FROM handoff_messages m
     WHERE h.asked_posts IS NOT NULL AND h.title IS NULL
       AND m.handoff_id = h.id AND m.kind = 'request' AND m.body IS NULL
       AND ${which}
-      AND (SELECT NOT bool_or(${GONE}) OR bool_or(${GONE} AND p ? 'text')
-        FROM ${ASKED})`);
+      AND (${DELETED}
+        OR (SELECT NOT bool_or(${GONE}) OR bool_or(${GONE} AND p ? 'text')
+          FROM ${ASKED}))`);
 
 export const emptyAsksLeft = (db: Database) => emptyAsks(db, sql`true`);
 

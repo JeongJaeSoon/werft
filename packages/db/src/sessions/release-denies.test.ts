@@ -18,6 +18,7 @@ import {
   agentReleases,
   memberships,
   sessions,
+  workspaceMcpServers,
 } from "../schema.ts";
 import {
   callGateway,
@@ -187,4 +188,36 @@ test("[보안] a server it denies whole keeps every tool blocked but the one a m
   expect(await shown(agent)).toEqual({ look: "allow", keep: "block" });
   expect(await call(agent, "look")).toBe("granted");
   expect(await call(agent, "keep")).toContain(BLOCKED);
+
+  // One the server lists later too, which the workspace allows.
+  await db
+    .update(workspaceMcpServers)
+    .set({
+      toolDefault: "allow_all",
+      toolChoices: {},
+      tools: ["look", "keep", "later"].map((name) => ({
+        name,
+        description: null,
+      })),
+    })
+    .where(eq(workspaceMcpServers.id, agent.serverId));
+  expect(await shown(agent)).toEqual({
+    look: "allow",
+    keep: "block",
+    later: "block",
+  });
+  expect(await claimed(agent)).toEqual(["mcp__notes__look"]);
+  expect(await call(agent, "later")).toContain(BLOCKED);
+
+  expect(await choose(agent, { later: "ask" }, { later: "block" })).toBe(
+    "saved",
+  );
+  expect(await choose(agent, { look: "block" }, { look: "allow" })).toBe(
+    "saved",
+  );
+  expect(await shown(agent)).toEqual({
+    look: "block",
+    keep: "block",
+    later: "ask",
+  });
 }, 60_000);

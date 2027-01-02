@@ -66,6 +66,7 @@ export * from "../conversations/ports/team-talk-read-store.ts";
 export * from "../conversations/ports/thread-post-texts.ts";
 export * from "../conversations/ports/topic-session-ledger.ts";
 export * from "../conversations/ports/unsure-answer-store.ts";
+export * from "../conversations/posts-together.ts";
 export * from "../conversations/provider-call-grade.ts";
 export * from "../conversations/routine-proposal-rules.ts";
 export * from "../conversations/routine-proposal-start.ts";

@@ -265,14 +265,13 @@ export interface McpConfirmStore {
     exchangeId: string | undefined;
   }): Promise<GivenMcpConfirm[]>;
   /**
-   * The allows for a call of a tool set to always ask, of these arguments and
-   * used by no other call, newest first. `recordCall` judges the rest.
+   * The allows for a call of a tool set to always ask, of these arguments,
+   * newest first. `recordCall` judges the rest: whether one is used up too.
    */
   givenForCall(input: {
     sessionId: string;
     tool: string;
     inputHash: string;
-    exchangeId: string | undefined;
   }): Promise<GivenCallAllow[]>;
   /** Uses the allow up; false when another call did before. */
   spend(input: {
