@@ -115,6 +115,7 @@ The scheduler reads these when it creates worker containers. Changing the user, 
 - **Worker images**: set `WORKER_IMAGE` and `WORKER_IMAGE_RUNTIME` as a pair, and the previous image in `WORKER_IMAGE_PREVIOUS` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. You can use the JSON array `WORKER_IMAGES` in their place, but not together with them. The array takes at most `2` images per engine that are not retracted, with the latest `released_at` first.
 - **A vulnerable image**: do not take it off the list. Add `"retracted": true`. Running workers are replaced within a deadline. Sessions that cannot go on stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`.
 - **When the runtime you wrote does not match the image**, the launch is refused with `LAUNCH_FAILED` (`worker_image_mismatch`). Read the values of an image you built with the command below.
+- **When you write no runtime**, sessions saved on the earlier engines Werft has verified also go on. When you write one, only the earlier engines in its `restorableRuntimes` do. A release's value carries that list. The output of the command below does not.
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

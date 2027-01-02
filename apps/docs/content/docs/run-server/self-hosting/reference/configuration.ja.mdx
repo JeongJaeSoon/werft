@@ -115,6 +115,7 @@ scheduler が worker コンテナを作るときに読みます。user、パス�
 - **worker イメージ**: `WORKER_IMAGE` と `WORKER_IMAGE_RUNTIME` を対で書き、直前のイメージは `WORKER_IMAGE_PREVIOUS` と `WORKER_IMAGE_PREVIOUS_RUNTIME` に書きます。代わりに JSON 配列 `WORKER_IMAGES` を使えますが、併用はしません。配列には、エンジンごとに撤回していないイメージを `2` 件まで、`released_at` が新しいものから書きます。
 - **脆弱なイメージ**: 一覧から外さず `"retracted": true` を書きます。動いている worker が期限内に入れ替わります。続けられないセッションは `RESTORE_FAILED`（`runtime_retired`）か `NO_WORKER_IMAGE` で止まります。
 - **書いた runtime とイメージが違うと** `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否します。自分でビルドしたイメージの値は下のコマンドで読みます。
+- **runtime を書かなければ**、Werft が続けられることを確認した前のエンジンのセッションも続きます。書いた場合は、その値の `restorableRuntimes` にある前のエンジンだけが続きます。リリースの値にはこの一覧が入っていて、下のコマンドの出力にはありません。
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
