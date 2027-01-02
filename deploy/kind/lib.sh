@@ -319,3 +319,75 @@ docker_refused() {
     fail "a docker Pod with $1 is refused, but not by ${policy}: ${out}"
   echo "refused: $1"
 }
+
+# worker_rules <pod json> [docker]: the worker Pod rules
+# (worker-pods-policy.yaml) as the API server runs them, asked with the
+# scheduler's account (scheduler_sa) in server dry-runs that start nothing.
+# The Pod as the scheduler makes it is admitted; each copy that breaks one rule
+# is refused by that rule. Pod Security would answer first for some of them, so
+# the namespace enforces no level meanwhile.
+worker_rules() {
+  local pod ns level out worker='.spec.containers[] | select(.name == "worker")'
+  ns="$(jq -r .metadata.namespace <<<"$1")"
+  # As it was asked for: without what the cluster added to a running one.
+  pod="$(jq -c 'del(.status, .spec.nodeName)
+    | .metadata |= {name: "worker-rules", namespace, labels, annotations}' <<<"$1")"
+  level="$(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')"
+  kubectl label namespace "$ns" pod-security.kubernetes.io/enforce=privileged --overwrite >/dev/null
+  out="$(jq -c . <<<"$pod" | kubectl create --as="$scheduler_sa" --dry-run=server -o name -f - 2>&1)" ||
+    fail "the worker Pod the scheduler makes is refused in ${ns}: ${out}"
+  echo "admitted in ${ns}: the worker Pod as the scheduler makes it"
+
+  local labels='carries the worker labels' alone='has the worker container alone' images='runs a worker image this release lists'
+  local host='takes no host network' context='the worker container is unprivileged' account='mounts no default ServiceAccount token'
+  local volumes='mounts only PVCs' env='environment is plain values' pull='with images.pullSecrets alone' resources='asks for cpu, memory'
+  local calls='runs no lifecycle hook'
+  worker_refused "no labels" "$labels" 'del(.metadata.labels)'
+  worker_refused "another installation's label" "$labels" '.metadata.labels["werft.installation"] = "another"'
+  worker_refused "an image not listed" "$images" "(${worker}).image = \"busybox@sha256:\" + (\"0\" * 64)"
+  worker_refused "the host's network" "$host" '.spec.hostNetwork = true'
+  worker_refused "the host's processes" "$host" '.spec.hostPID = true'
+  worker_refused "the host's IPC" "$host" '.spec.hostIPC = true'
+  worker_refused "a host port" "$host" "(${worker}).ports = [{\"containerPort\": 8080, \"hostPort\": 8080}]"
+  worker_refused "another ServiceAccount" "$account" '.spec.serviceAccountName = "default" | .spec.serviceAccount = "default"'
+  worker_refused "the default token" "$account" '.spec.automountServiceAccountToken = true'
+  worker_refused "a hostPath" "$volumes" '.spec.volumes += [{"name": "x", "hostPath": {"path": "/"}}]'
+  worker_refused "a Secret volume" "$volumes" '.spec.volumes += [{"name": "x", "secret": {"secretName": "x"}}]'
+  worker_refused "a projected Secret" "$volumes" '.spec.volumes += [{"name": "x", "projected": {"sources": [{"secret": {"name": "x"}}]}}]'
+  worker_refused "a projected ConfigMap" "$volumes" '.spec.volumes += [{"name": "x", "projected": {"sources": [{"configMap": {"name": "x"}}]}}]'
+  worker_refused "a CSI volume that names a Secret" "$volumes" '.spec.volumes += [{"name": "x", "csi": {"driver": "x.test", "nodePublishSecretRef": {"name": "x"}}}]'
+  worker_refused "a token for the cluster" "$volumes" \
+    'del(.spec.volumes[].projected.sources[]?.serviceAccountToken.audience)'
+  worker_refused "env from a Secret" "$env" "(${worker}).env += [{\"name\": \"X\", \"valueFrom\": {\"secretKeyRef\": {\"name\": \"x\", \"key\": \"y\"}}}]"
+  worker_refused "env from a ConfigMap" "$env" "(${worker}).env += [{\"name\": \"X\", \"valueFrom\": {\"configMapKeyRef\": {\"name\": \"x\", \"key\": \"y\"}}}]"
+  worker_refused "every key of a Secret" "$env" "(${worker}).envFrom = [{\"secretRef\": {\"name\": \"x\"}}]"
+  worker_refused "every key of a ConfigMap" "$env" "(${worker}).envFrom = [{\"configMapRef\": {\"name\": \"x\"}}]"
+  worker_refused "another pull Secret" "$pull" '.spec.imagePullSecrets += [{"name": "x"}]'
+  worker_refused "a device" "$resources" "(${worker}).resources.limits[\"x.test/device\"] = \"1\""
+  worker_refused "a lifecycle hook" "$calls" "(${worker}).lifecycle = {\"preStop\": {\"httpGet\": {\"port\": 80}}}"
+  worker_refused "a node named" "names no node" '.spec.nodeName = "x"'
+  if [ "${2:-}" != docker ]; then
+    worker_refused "a ConfigMap volume" "$volumes" '.spec.volumes += [{"name": "x", "configMap": {"name": "x"}}]'
+    worker_refused "a second container" "$alone" ".spec.containers += [(${worker}) | .name = \"docker\"]"
+    worker_refused "an init container" "$alone" ".spec.initContainers = [(${worker}) | .name = \"first\"]"
+    worker_refused "a privileged container" "$context" "(${worker}).securityContext |= (.privileged = true | .allowPrivilegeEscalation = true)"
+    worker_refused "a capability" "$context" "(${worker}).securityContext.capabilities.add = [\"NET_RAW\"]"
+    worker_refused "a writable root" "$context" "(${worker}).securityContext.readOnlyRootFilesystem = false"
+  fi
+  [ -n "$level" ] && level="=${level}" || level=-
+  kubectl label namespace "$ns" "pod-security.kubernetes.io/enforce${level}" --overwrite >/dev/null
+}
+
+# worker_refused <what> <the rule's words> <jq filter>, inside worker_rules:
+# the filter's copy of its Pod is refused to the scheduler, by that rule. In a
+# docker namespace its own rules may be the ones that answer.
+worker_refused() {
+  if out="$(jq -c "$3" <<<"$pod" | kubectl create --as="$scheduler_sa" --dry-run=server -o name -f - 2>&1)"; then
+    fail "a worker Pod with $1 is admitted in ${ns}"
+  fi
+  grep -qF "ValidatingAdmissionPolicy '${fullname:?}-" <<<"$out" ||
+    fail "a worker Pod with $1 is refused in ${ns}, but not by the chart's rules: ${out}"
+  grep -qF -- "$2" <<<"$out" || grep -qF -- "-docker-pods-" <<<"$out" ||
+    fail "a worker Pod with $1 is refused in ${ns} by another rule: ${out}"
+  echo "refused in ${ns}: $1"
+}
