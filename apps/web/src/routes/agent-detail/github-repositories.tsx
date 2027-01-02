@@ -64,7 +64,10 @@ export type RepositoryRow = {
     readonly to: string;
     readonly target: RepositoryTarget;
     /** What becomes of another one registered under that name. */
-    readonly other: "renameTaken" | "renameRemoves" | null;
+    readonly other:
+      | "agentGitHub.renameTaken"
+      | "agentGitHub.renameRemoves"
+      | null;
   };
 };
 
@@ -168,8 +171,8 @@ export function repositoryRows(
                   replaces === undefined
                     ? null
                     : listed.name_holder_unnumbered
-                      ? "renameRemoves"
-                      : "renameTaken",
+                      ? "agentGitHub.renameRemoves"
+                      : "agentGitHub.renameTaken",
               },
             }
           : {}),
@@ -463,7 +466,7 @@ export function RepositoryList({
           renaming
             ? [
                 t("agentGitHub.renameBody"),
-                renaming.other ? t(`agentGitHub.${renaming.other}`) : "",
+                renaming.other ? t(renaming.other) : "",
               ]
                 .join(" ")
                 .trim()
