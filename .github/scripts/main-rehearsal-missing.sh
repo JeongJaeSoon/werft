@@ -23,7 +23,7 @@ ended=$(gh api "${runs}/main-rehearsal.yml/runs?branch=main&status=completed&per
   --jq '.workflow_runs[] | "\(.id) \(.conclusion)"')
 while read -r id conclusion; do
   [ -n "$id" ] || continue
-  told=$(gh api --paginate "repos/${GH_REPO}/actions/runs/${id}/jobs?per_page=100" \
+  told=$(gh api "repos/${GH_REPO}/actions/runs/${id}/jobs?per_page=100" --paginate \
     --jq '.jobs[] | select(.name == "passed" and .conclusion != "skipped") | .name')
   if [ "$conclusion" = failure ] || [ -n "$told" ]; then
     echo "run ${id} ended ${conclusion}"

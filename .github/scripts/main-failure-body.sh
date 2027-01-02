@@ -98,7 +98,7 @@ if [ "$name" = "Main rehearsal" ]; then
   good=""
   for run in $(gh api "repos/${GH_REPO}/actions/workflows/main-rehearsal.yml/runs?branch=main&status=success&per_page=20" \
     --jq '.workflow_runs[] | "\(.id)/\(.head_sha)"' || true); do
-    [ "$(gh api --paginate "repos/${GH_REPO}/actions/runs/${run%/*}/jobs?per_page=100" \
+    [ "$(gh api "repos/${GH_REPO}/actions/runs/${run%/*}/jobs?per_page=100" --paginate \
       --jq '.jobs[] | select(.name == "passed") | .conclusion' || true)" = success ] || continue
     good=${run#*/}
     break

@@ -130,7 +130,7 @@ function planWith(
 const SELECT_FAILS = "echo 'select-observe: no reach' >&2; exit 1";
 
 /** A `gh` that answers every tag lookup the same way, or runs `script`. */
-function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
+function fakeGh(answer: "tagged" | "untagged" | { script: string }) {
   const directory = mkdtempSync(join(root, "gh-"));
   const body =
     typeof answer === "object"
@@ -141,7 +141,6 @@ function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
           // No tag (a confirmed 404) and no Release.
           untagged:
             'case "$*" in */git/ref/tags/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; esac',
-          down: "echo 'gh: HTTP 502' >&2; exit 1",
         }[answer];
   writeFileSync(join(directory, "gh"), `#!/usr/bin/env bash\n${body}\n`, {
     mode: 0o755,
@@ -545,8 +544,8 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     docs_only: "true",
     docs_pages: "false",
     helm: "false",
-    // Every main push of ci.yml runs the kind jobs.
-    k8s: "true",
+    // No push of ci.yml runs the kind jobs: main-rehearsal.yml does.
+    k8s: "false",
     domains: "[]",
     ui_pack: "false",
   };
@@ -599,14 +598,13 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
   }
 
   test("plans the jobs only a main push runs for the dropped commits' changes", () => {
-    // A path only a main push runs k8s-smoke for, under a docs-only head.
     const { f, before, result } = burst([
       { path: "apps/worker/git-hooks/pre-push", run: "completed cancelled" },
     ]);
     expect(result.exitCode).toBe(0);
     expect(result.base).toBe(before);
     expect(result.dropped).toBe(f.base);
-    expect(result.output).toEqual({ ...docsPush, ...everySuite, k8s: "true" });
+    expect(result.output).toEqual({ ...docsPush, ...everySuite });
   });
 
   test("a dropped code change runs every suite under a docs-only or web-only head", () => {
@@ -674,7 +672,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...docsPush,
       ...everySuite,
       helm: "true",
-      k8s: "true",
       ui_pack: "true",
     });
   });
@@ -706,7 +703,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...docsPush,
       ...everySuite,
       helm: "true",
-      k8s: "true",
       ui_pack: "true",
     });
     expect(result.stdout).toContain("lack a passed push run");
@@ -723,7 +719,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...docsPush,
       ...everySuite,
       helm: "true",
-      k8s: "true",
       ui_pack: "true",
     });
   });
@@ -762,7 +757,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ...docsPush,
       ...everySuite,
       helm: "true",
-      k8s: "true",
       ui_pack: "true",
     });
     // No call starts once the budget is spent.
@@ -816,10 +810,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
         { path: "apps/worker/src/a.ts", run: "completed success" },
         { path: "docs/b.md", run: "completed cancelled" },
       ]) {
-        expect(burst([before], images).result.output).toEqual({
-          ...docsPush,
-          k8s: "false",
-        });
+        expect(burst([before], images).result.output).toEqual(docsPush);
       }
     });
 
@@ -843,62 +834,6 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       ["ci.yml", "ci.yml"],
       ["images.yml", "images.yml"],
     ]);
-  });
-});
-
-describe("a main commit a release needs runs the kind jobs", () => {
-  const changelog = (...versions: string[]) =>
-    ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
-  /** A push of `path` onto a main whose CHANGELOG already holds `before`. */
-  function push(
-    before: string[],
-    gh: Parameters<typeof fakeGh>[0],
-    path = "packages/db/src/a.ts",
-    after = before,
-  ) {
-    const f = fixture();
-    put(f.repo, "CHANGELOG.md", changelog(...before));
-    const base = commit(f.repo);
-    if (gh === "tagged") git(f.repo, "tag", before[0] ?? "");
-    put(f.repo, "CHANGELOG.md", changelog(...after));
-    put(f.repo, path, "after\n");
-    commit(f.repo);
-    const result = plan(f, "push", base, "main", gh);
-    expect(result.exitCode).toBe(0);
-    return result.output.k8s;
-  }
-
-  test("the push that adds the version heading", () => {
-    expect(
-      push(["v0.1.0"], "untagged", "docs/a.md", ["v0.2.0", "v0.1.0"]),
-    ).toBe("true");
-  });
-
-  test("a heading added below the top one", () => {
-    expect(
-      push(["v0.2.0"], "untagged", "packages/a.ts", ["v0.2.0", "v0.1.1"]),
-    ).toBe("true");
-  });
-
-  test("a later push while that version has no tag, a docs-only one too", () => {
-    for (const path of [
-      "packages/db/src/a.ts",
-      "docs/a.md",
-      "changelog.d/94S-1.md",
-    ]) {
-      expect(push(["v0.2.0"], "untagged", path)).toBe("true");
-    }
-  });
-
-  test("a failed lookup, or a heading that is no version", () => {
-    expect(push(["v0.2.0"], "down")).toBe("true");
-    expect(push(["vNext"], "tagged")).toBe("true");
-  });
-
-  test("not an ordinary push after the release is tagged", () => {
-    expect(push(["v0.2.0"], "tagged")).toBe("false");
-    expect(push(["v0.2.0"], "tagged", "docs/a.md")).toBe("false");
-    expect(push(["v0.2.0"], "tagged", "changelog.d/94S-1.md")).toBe("false");
   });
 });
 
@@ -981,37 +916,35 @@ describe("the heavy jobs of a main push and a manual run", () => {
     otel: "false",
   };
 
-  test("a push plans k8s-smoke alone, and all of them when a release needs the commit", () => {
-    const push = (
-      gh: Parameters<typeof fakeGh>[0],
-      path: string,
-      env: Record<string, string> = { PLAN_DROPPED: "ci.yml" },
-    ) => {
+  test("a push plans none of them, a release's neither: main-rehearsal.yml runs them", () => {
+    const push = (path: string, text: string, PLAN_DROPPED: string) => {
       const f = fixture();
       put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
       const base = commit(f.repo);
-      if (gh === "tagged") git(f.repo, "tag", "v0.2.0");
-      put(f.repo, path, "after\n");
+      put(f.repo, path, text);
       commit(f.repo);
-      const result = plan(f, "push", base, "main", gh, "", env);
+      const env = { PLAN_DROPPED };
+      const passed = {
+        script: 'case "$*" in */runs*) echo "completed success" ;; esac',
+      };
+      const result = plan(f, "push", base, "main", passed, "", env);
       expect(result.exitCode).toBe(0);
       return heavy(result);
     };
     for (const path of [
       "apps/web/src/app.tsx",
       "apps/worker/src/a.ts",
-      "apps/control-host/src/ingest/listener.ts",
       "deploy/helm/werft/values.yaml",
       "docs/a.md",
     ]) {
-      expect(push("tagged", path)).toEqual({ ...none, k8s: "true" });
-      expect(push("untagged", path)).toEqual(every);
-      // A lookup that fails counts as a release.
-      expect(push("down", path)).toEqual(every);
+      expect(push(path, "after\n", "ci.yml")).toEqual(none);
     }
+    const release = "# Changelog\n## v0.3.0\n## v0.2.0\n";
+    expect(push("CHANGELOG.md", release, "ci.yml")).toEqual(none);
     // images.yml plans the chart publish from k8s, so it stays by path there.
-    expect(push("tagged", "docs/a.md", {})).toEqual(none);
-    // Sixteen plans, each a chain of git processes.
+    const values = "deploy/helm/werft/values.yaml";
+    expect(push(values, "after\n", "images.yml").k8s).toBe("true");
+    expect(push("docs/a.md", "after\n", "images.yml").k8s).toBe("false");
   }, 30_000);
 
   test("a manual run plans all of them", () => {
@@ -1618,7 +1551,7 @@ test("is_test_ops_path leaves out only the packages of what its suite and script
 });
 
 describe("another workflow's file", () => {
-  test("a pull request of one runs no conditional job and every domain; a main push runs them", () => {
+  test("a pull request of one runs no conditional job and every domain, as its main push does", () => {
     const paths = [".github/workflows/k8s-upgrade.yml"];
     const result = plan(fixture(undefined, paths));
     expect(result.output).toEqual(shared);
@@ -1634,7 +1567,7 @@ describe("another workflow's file", () => {
       "",
       { PLAN_DROPPED: "ci.yml" },
     );
-    expect(push.output).toEqual({ ...pushShared, k8s: "true" });
+    expect(push.output).toEqual({ ...pushShared, k8s: "false" });
   });
 
   test.each([

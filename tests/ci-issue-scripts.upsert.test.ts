@@ -445,6 +445,51 @@ describe("main-run-issue.sh", () => {
     ]);
   });
 
+  test("the rehearsal of main has an issue of its own, where the release it starts from is no name", () => {
+    const upgrade = (release: string) =>
+      `upgrade / compose upgrade from ${release}`;
+    finish(1, "CI", "failure", [["failure", "static"]]);
+    finish(
+      2,
+      "Main rehearsal",
+      "failure",
+      [
+        ["failure", upgrade("v0.11.0")],
+        ["success", "e2e / e2e (scenario 1/3)"],
+      ],
+      {
+        // The newest green one only made way for a newer commit.
+        "repos/octo/repo/actions/workflows/main-rehearsal.yml/runs": {
+          workflow_runs: [
+            { id: 91, head_sha: "c".repeat(40) },
+            { id: 90, head_sha: "b".repeat(40) },
+          ],
+        },
+        "repos/octo/repo/actions/runs/91/jobs": {
+          jobs: [{ name: "passed", conclusion: "skipped" }],
+        },
+        "repos/octo/repo/actions/runs/90/jobs": {
+          jobs: [{ name: "passed", conclusion: "success" }],
+        },
+      },
+    );
+    expect(issues().map((one) => [one.label, one.state])).toEqual([
+      [label, "OPEN"],
+      ["ci-main-rehearsal-failure", "OPEN"],
+    ]);
+    expect(issues()[1]?.body).toContain(`/compare/${"b".repeat(40)}...abc123)`);
+    // A release later, started by hand.
+    finish(
+      3,
+      "Main rehearsal",
+      "success",
+      [["success", upgrade("v0.12.0")]],
+      {},
+      "workflow_dispatch",
+    );
+    expect(issues().map(({ state }) => state)).toEqual(["OPEN", "CLOSED"]);
+  }, 30_000);
+
   test("the other scheduled runs share one issue, apart from the push runs'", () => {
     const nightly = (id: number, workflow: string, conclusion: string) =>
       finish(id, workflow, conclusion, [[conclusion, "job"]], {}, "schedule");
@@ -459,192 +504,64 @@ describe("main-run-issue.sh", () => {
   }, 30_000);
 });
 
-describe("upgrade-rehearsal-missing.sh", () => {
-  /** What the nights of the last day came to, newest first. */
+describe("main-rehearsal-missing.sh", () => {
+  /** The rehearsals that ended in the last 12 hours, and how many commits of 4 to 12 hours ago have images. */
   const look = (
     id: number,
-    ...nights: { id: number; status?: string; report?: string }[]
+    images: number,
+    ...ended: { id: number; conclusion: string; passed?: string }[]
   ) =>
     script(
-      [join(root, ".github/scripts/upgrade-rehearsal-missing.sh")],
+      [join(root, ".github/scripts/main-rehearsal-missing.sh")],
       { GITHUB_RUN_ID: String(id), GITHUB_RUN_ATTEMPT: "1" },
       Object.assign(
         {
-          "repos/octo/repo/actions/workflows/k8s-upgrade.yml/runs?event=schedule&branch=main&created=%3E%3D":
-            {
-              workflow_runs: nights.map(({ id, status = "completed" }) => ({
-                id,
-                status,
-              })),
-            },
+          "repos/octo/repo/actions/workflows/main-rehearsal.yml/runs?branch=main&status=completed&per_page=100&created=%3E%3D":
+            { workflow_runs: ended },
+          "repos/octo/repo/actions/workflows/images.yml/runs?event=push&branch=main&status=success&":
+            { total_count: images },
         },
-        ...nights.map(({ id, report }) => ({
+        ...ended.map(({ id, passed }) => ({
           [`repos/octo/repo/actions/runs/${id}/jobs`]: {
-            jobs: [
-              { name: "compose upgrade from v0.1.0", conclusion: "failure" },
-              ...(report ? [{ name: "report", conclusion: report }] : []),
-            ],
+            jobs: passed ? [{ name: "passed", conclusion: passed }] : [],
           },
         })),
       ),
     );
+  const check = "an answer within 12 hours";
 
-  test("a night that never ran or never reported opens the issue, and the next that did closes it", () => {
-    // It told its failure itself: nothing is missing.
-    expect(look(11, { id: 1, report: "success" })).toMatchObject({ code: 0 });
+  test("a day without an answer opens the issue, and the next answer closes it", () => {
+    // Nothing merged, or nothing old enough to have an answer.
+    expect(look(11, 0)).toMatchObject({ code: 0 });
     expect(issues()).toEqual([]);
-    expect(look(12)).toMatchObject({ code: 0 });
+    expect(look(12, 2)).toMatchObject({ code: 0 });
     expect(issues()).toMatchObject([
-      { state: "OPEN", label: "ci-k8s-upgrade-failure" },
+      { state: "OPEN", label: "ci-main-rehearsal-failure" },
     ]);
-    look(13, { id: 2, status: "in_progress" });
+    // One that made way for a newer commit says nothing of any.
+    look(13, 2, { id: 1, conclusion: "success", passed: "skipped" });
+    look(14, 2, { id: 2, conclusion: "cancelled" });
     expect(table(issues()[0])).toEqual([
-      ["a run every night", "**failing**", "1", "12", "12"],
+      [check, "**failing**", "3", "12", "14"],
     ]);
-    look(14, { id: 2, report: "cancelled" });
-    expect(table(issues()[0])).toEqual([
-      ["a run every night", "**failing**", "2", "12", "14"],
-    ]);
-    look(15, { id: 3 }, { id: 2, report: "success" });
+    look(15, 2, { id: 3, conclusion: "success", passed: "success" });
     expect(issues()).toMatchObject([{ state: "CLOSED" }]);
   }, 30_000);
-});
 
-describe("daily-suite-failures.sh", () => {
-  type Daily = {
-    id: number;
-    conclusion: string | null;
-    jobs?: Job[];
-    actor?: string;
-  };
-  const look = (...daily: Daily[]) =>
-    script(
-      [join(root, ".github/scripts/daily-suite-failures.sh")],
-      {},
-      Object.assign(
-        {
-          "repos/octo/repo/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=main&created=%3E%3D":
-            {
-              workflow_runs: daily.map(
-                ({ id, conclusion, actor = "github-actions[bot]" }) => ({
-                  id,
-                  run_attempt: 1,
-                  status: conclusion === null ? "in_progress" : "completed",
-                  conclusion,
-                  html_url: `${runs}/${id}`,
-                  actor: { login: actor },
-                }),
-              ),
-            },
-        },
-        ...daily.map(({ id, conclusion, jobs }) =>
-          conclusion && jobs ? ended(id, "CI", conclusion, jobs) : {},
-        ),
-      ),
-    );
-
-  test("each suite is a check: a red one keeps the issue open while the others pass", () => {
-    const first: Daily[] = [
-      {
-        id: 11,
-        conclusion: "failure",
-        jobs: [
-          ["failure", "e2e (scenario 2/3)"],
-          ["success", "e2e (scenario 1/3)"],
-          ["failure", "e2e"],
-        ],
-      },
-      { id: 12, conclusion: "cancelled", jobs: [["cancelled", "k8s-smoke"]] },
-      { id: 13, conclusion: "success", jobs: [["success", "otel-ingest"]] },
-      { id: 14, conclusion: null },
-      { id: 15, conclusion: "failure", actor: "someone" },
-    ];
-    expect(look(...first)).toMatchObject({ code: 0, err: "" });
-    const failing = () =>
-      table(issues()[0])
-        .filter(([, now]) => now === "**failing**")
-        .map(([check, , count]) => [check, count]);
-    const both = [
-      ["CI: k8s-smoke", "1"],
-      ["CI: e2e", "1"],
-      ["CI: e2e (scenario)", "1"],
-    ];
-    expect(failing()).toEqual(both);
-    expect(issues()[0]?.body).toContain(
-      "- failed: `e2e`; reproduce with `gh workflow run ci.yml --ref main -f only=e2e`",
-    );
-    // The same runs again: nothing is counted twice.
-    look(...first);
-    expect(failing()).toEqual(both);
-
-    // The next day, still with the first day's runs in the window.
-    const next: Daily = {
-      id: 21,
-      conclusion: "success",
-      jobs: [
-        ["success", "e2e (scenario 1/2)"],
-        ["success", "e2e (scenario 2/2)"],
-        ["success", "e2e"],
-      ],
-    };
-    look(next, ...first);
-    expect(failing()).toEqual([["CI: k8s-smoke", "1"]]);
-    expect(issues()[0]?.state).toBe("OPEN");
-    look(
-      { id: 22, conclusion: "success", jobs: [["success", "k8s-smoke"]] },
-      next,
-      ...first,
-    );
-    expect(issues()).toHaveLength(1);
-    expect(issues()[0]?.state).toBe("CLOSED");
-    // Four looks at up to seven runs each start some hundred processes.
-  }, 30_000);
-
-  test("the body names the suite of each failed job, or says that none was", () => {
-    const failed = () =>
-      [...(issues()[0]?.body ?? "").matchAll(/^- failed: (.*)$/gm)].map(
-        ([, line]) => line?.split("`")[1] ?? line,
-      );
-    look({ id: 1, conclusion: "startup_failure", jobs: [] });
-    expect(failed()).toEqual(["no suite job listed; see the run below"]);
-    const jobs = [
-      "e2e (scenario 2/3)",
-      "quickstart (docs/quickstart.md)",
-      "workspace-quota",
-      "web-snapshots",
-      "web-e2e (phone)",
-      "k8s-smoke-levels",
-      "compose-scenes",
-      "otel-ingest",
-      "test-ops",
-      "conformance (claude_agent_sdk)",
-      "e2e-like x",
-    ];
-    look({
-      id: 2,
-      conclusion: "failure",
-      jobs: jobs.map((job) => ["failure", job]),
-    });
-    expect(failed()).toEqual([
-      "compose-scenes",
-      "conformance",
-      "e2e",
-      "k8s-smoke",
-      "otel-ingest",
-      "quickstart",
-      "test-ops",
-      "web-e2e",
-      "web-snapshots",
-      "workspace-quota",
-    ]);
+  test("a failure is an answer: main-run-issue.sh tells it", () => {
+    for (const one of [
+      { id: 1, conclusion: "failure" },
+      { id: 2, conclusion: "failure", passed: "failure" },
+    ])
+      expect(look(11, 2, one)).toMatchObject({ code: 0 });
+    expect(issues()).toEqual([]);
   });
 
-  test("a run that cannot be read fails the look, after the others are reported", () => {
-    const { code } = look(
-      { id: 8, conclusion: "failure", jobs: [["failure", "otel-ingest"]] },
-      { id: 7, conclusion: "failure" },
-    );
-    expect(code).toBe(1);
-    expect(issues()[0]?.body).toContain("/runs/8/attempts/1)");
+  test("a list that cannot be read fails the look", () => {
+    const { code } = script([
+      join(root, ".github/scripts/main-rehearsal-missing.sh"),
+    ]);
+    expect(code).not.toBe(0);
+    expect(issues()).toEqual([]);
   });
 });

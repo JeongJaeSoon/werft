@@ -607,7 +607,7 @@ test("required check only accepts verified product or documentation results", ()
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
-    `\${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}`,
+    `\${{ (inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}`,
   );
   const product = {
     PLAN: "success",
@@ -701,7 +701,7 @@ test("required check only accepts verified product or documentation results", ()
     `\${{ needs.changes.outputs.docs_pages }}`,
   );
   expect(workflow.jobs["docs-checks"]?.if).toBe(
-    "(needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true') && contains(fromJSON('[\"all\",\"check\"]'), github.event.inputs.only || 'all')",
+    "(needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true') && contains(fromJSON('[\"all\",\"check\"]'), inputs.only || 'all')",
   );
   const pages = workflow.jobs["docs-checks"]?.steps.find(
     ({ name }) => name === "Repository policy and documentation tests",
@@ -776,7 +776,7 @@ test("product results bind named jobs to the plan and selection", () => {
   const { env: bindings } = step ?? {};
   expect(bindings).toEqual({
     RESULTS: `\${{ toJSON(needs) }}`,
-    ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+    ONLY: `\${{ inputs.only || 'all' }}`,
     EVENT: `\${{ needs.changes.outputs.planned_as }}`,
   });
   expect(productVerdict(productNeeds())).toBe(0);
@@ -1018,7 +1018,7 @@ test("heavy results bind named jobs to the plan and selection", () => {
   expect(step?.if).toBe("!cancelled()");
   expect(step?.env).toEqual({
     RESULTS: `\${{ toJSON(needs) }}`,
-    ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+    ONLY: `\${{ inputs.only || 'all' }}`,
   });
 });
 
@@ -1331,34 +1331,26 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
       CONFORMANCE: "success",
     }),
   ).not.toBe(0);
-  // A release push and a manual run of everything must run and pass it.
-  const release = {
+  // A manual run of everything must run and pass it.
+  const everything = {
     ...passed,
-    EVENT: "push",
+    EVENT: "workflow_dispatch",
     CONFORMANCE_PLAN: "true",
     CONFORMANCE: "success",
   };
-  expect(verdict("integration", release)).toBe(0);
-  expect(
-    verdict("integration", { ...release, EVENT: "workflow_dispatch" }),
-  ).toBe(0);
-  for (const event of ["push", "workflow_dispatch"]) {
-    for (const result of ["failure", "cancelled", "skipped", ""]) {
-      expect(
-        verdict("integration", {
-          ...release,
-          EVENT: event,
-          CONFORMANCE: result,
-        }),
-      ).not.toBe(0);
-    }
+  expect(verdict("integration", everything)).toBe(0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    expect(
+      verdict("integration", { ...everything, CONFORMANCE: result }),
+    ).not.toBe(0);
   }
   for (const plan of ["", "maybe"]) {
     expect(
-      verdict("integration", { ...release, CONFORMANCE_PLAN: plan }),
+      verdict("integration", { ...everything, CONFORMANCE_PLAN: plan }),
     ).not.toBe(0);
   }
-  // An ordinary main push plans none; a manual run of everything always does.
+  // A main push plans none; a manual run of everything always does.
+  expect(verdict("integration", { ...everything, EVENT: "push" })).not.toBe(0);
   expect(verdict("integration", { ...passed, EVENT: "push" })).toBe(0);
   expect(
     verdict("integration", { ...passed, EVENT: "workflow_dispatch" }),
@@ -1397,7 +1389,7 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
   );
   expect(env?.QUICKSTART).toBe(`\${{ needs.quickstart-gate.result }}`);
   expect(env?.EVENT).toBe(`\${{ needs.changes.outputs.planned_as }}`);
-  expect(env?.ONLY).toBe(`\${{ github.event.inputs.only || 'all' }}`);
+  expect(env?.ONLY).toBe(`\${{ inputs.only || 'all' }}`);
 });
 
 test("e2e and quickstart start only with work, and the gate holds their results to the plan", () => {
@@ -1406,15 +1398,17 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
     expect(job?.needs).toEqual(["changes"]);
-    expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
     expect(job?.if).toContain(
-      "(needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')",
+      "needs.changes.outputs.planned_as == 'workflow_dispatch' &&",
+    );
+    expect(job?.if).toContain(
+      "(needs.changes.outputs.quickstart == 'true' || inputs.only == 'quickstart')",
     );
     // A manual run of the job alone always starts it, and fails on a plan
     // that failed or left it nothing to do.
     const manual = job?.steps[0];
     expect(manual?.name).toBe("Plan of a manual run");
-    expect(manual?.if).toBe(`github.event.inputs.only == '${name}'`);
+    expect(manual?.if).toBe(`inputs.only == '${name}'`);
     expect(manual?.env?.QUICKSTART).toBe(
       `\${{ needs.changes.outputs.${flag} }}`,
     );
@@ -1446,23 +1440,25 @@ test("e2e and quickstart start only with work, and the gate holds their results 
       CONFORMANCE_PLAN: "true",
       ...env,
     });
-  // A release push, nightly or manual run: the gate follows
-  // the scenario.
-  for (const EVENT of ["push", "workflow_dispatch"]) {
-    expect(
-      e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: "success" }),
-    ).toBe(0);
-    expect(
-      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "skipped" }),
-    ).toBe(0);
+  // A manual run, or the rehearsal's: the gate follows the scenario. One of
+  // e2e alone plans no conformance.
+  for (const CONFORMANCE_PLAN of ["true", "false"]) {
+    const manual = (PRODUCT: string, DOCS_ONLY: string, SCENARIO: string) =>
+      e2e({
+        EVENT: "workflow_dispatch",
+        CONFORMANCE_PLAN,
+        PRODUCT,
+        DOCS_ONLY,
+        SCENARIO,
+      });
+    expect(manual("true", "false", "success")).toBe(0);
+    expect(manual("false", "true", "skipped")).toBe(0);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
-      expect(
-        e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: state }),
-      ).not.toBe(0);
+      expect(manual("true", "false", state)).not.toBe(0);
       // A plan that never came: the job skipped with it.
       expect(
         e2e({
-          EVENT,
+          EVENT: "workflow_dispatch",
           PLAN: state,
           PRODUCT: "false",
           DOCS_ONLY: "true",
@@ -1470,30 +1466,26 @@ test("e2e and quickstart start only with work, and the gate holds their results 
         }),
       ).not.toBe(0);
     }
-    expect(
-      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
-    ).not.toBe(0);
-    expect(
-      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "success" }),
-    ).not.toBe(0);
-    expect(
-      e2e({ EVENT, PRODUCT: "", DOCS_ONLY: "true", SCENARIO: "skipped" }),
-    ).not.toBe(0);
+    expect(manual("false", "false", "skipped")).not.toBe(0);
+    expect(manual("false", "true", "success")).not.toBe(0);
+    expect(manual("", "true", "skipped")).not.toBe(0);
   }
-  // No pull request runs the scenario: there the gate passes on its skip,
-  // whatever the plan, and on nothing else.
-  for (const PRODUCT of ["true", "false"]) {
-    const pr = {
-      EVENT: "pull_request",
-      CONFORMANCE_PLAN: "false",
-      PRODUCT,
-      DOCS_ONLY: "false",
-    };
-    expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
-    for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
-      expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
+  // No pull request or push runs the scenario: there the gate passes on its
+  // skip, whatever the plan, and on nothing else.
+  for (const EVENT of ["pull_request", "push"]) {
+    for (const PRODUCT of ["true", "false"]) {
+      const pr = {
+        EVENT,
+        CONFORMANCE_PLAN: "false",
+        PRODUCT,
+        DOCS_ONLY: "false",
+      };
+      expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
+      for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
+        expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
+      }
+      expect(e2e({ ...pr, PLAN: "failure", SCENARIO: "skipped" })).not.toBe(0);
     }
-    expect(e2e({ ...pr, PLAN: "failure", SCENARIO: "skipped" })).not.toBe(0);
   }
   expect(
     e2e({
@@ -1503,13 +1495,14 @@ test("e2e and quickstart start only with work, and the gate holds their results 
       SCENARIO: "skipped",
     }),
   ).not.toBe(0);
-  const e2eJob = workflow.jobs.e2e;
-  expect(e2eJob?.if).toContain("needs.changes.outputs.conformance == 'true'");
+  expect(workflow.jobs.e2e?.if).toContain(
+    "needs.changes.outputs.planned_as == 'workflow_dispatch' &&",
+  );
 
   const guides = (env: Record<string, string>) =>
     verdict("quickstart-gate", {
       PLAN: "success",
-      EVENT: "push",
+      EVENT: "workflow_dispatch",
       CONFORMANCE_PLAN: "true",
       ...env,
     });
@@ -1594,13 +1587,10 @@ test("the required e2e and quickstart names are gate jobs of this workflow, neve
   // A manual run of e2e or quickstart alone reports through the gate too: a
   // shard or guide under the required name could cover another's failure.
   for (const [name, all] of [
-    [
-      "e2e",
-      `contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
-    ],
+    ["e2e", `contains(fromJSON('["all","e2e"]'), inputs.only || 'all')`],
     [
       "quickstart",
-      `contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')`,
+      `contains(fromJSON('["all","quickstart"]'), inputs.only || 'all')`,
     ],
   ] as const) {
     const gate = workflow.jobs[`${name}-gate`];
@@ -1641,14 +1631,14 @@ test("docs/ci/checks.md names each required check by the one job that reports it
     return Object.entries(jobs).map(([id, job]) => {
       // The name a pull request sees: `only` is a dispatch input, unset there.
       const [, only, value, chosen, other] =
-        /^\$\{\{ (github\.event\.inputs\.only|\(github\.event\.inputs\.only \|\| 'all'\)) == '([^']*)' && '([^']*)' \|\| '([^']*)' \}\}$/.exec(
+        /^\$\{\{ (inputs\.only|\(inputs\.only \|\| 'all'\)) == '([^']*)' && '([^']*)' \|\| '([^']*)' \}\}$/.exec(
           job.name ?? "",
         ) ?? [];
-      const unset = only === "github.event.inputs.only" ? "" : "all";
+      const unset = only === "inputs.only" ? "" : "all";
       // A gate's `contains(list, only || 'all') && 'name' || '... (gate)'`:
       // true for a pull request, where `only` is unset.
       const gate =
-        /^\$\{\{ contains\(fromJSON\('\[[^\]]*"all"[^\]]*\]'\), github\.event\.inputs\.only \|\| 'all'\) && '([^']*)' \|\| '[^']*' \}\}$/.exec(
+        /^\$\{\{ contains\(fromJSON\('\[[^\]]*"all"[^\]]*\]'\), inputs\.only \|\| 'all'\) && '([^']*)' \|\| '[^']*' \}\}$/.exec(
           job.name ?? "",
         );
       const name = gate
@@ -1745,7 +1735,7 @@ test("a documentation-only pull request still gets a result from every required 
     // pull request leaves `only` unset.
     if (job?.if !== undefined || [job?.needs ?? []].flat().length > 0) {
       expect(String(job?.if ?? "")).toMatch(
-        /^always\(\)( && (contains\(fromJSON\('\[[^\]]*"all"[^\]]*\]'\), github\.event\.inputs\.only \|\| 'all'\)|\(github\.event\.inputs\.only \|\| 'all'\) == 'all'))?$/,
+        /^always\(\)( && (contains\(fromJSON\('\[[^\]]*"all"[^\]]*\]'\), inputs\.only \|\| 'all'\)|\(inputs\.only \|\| 'all'\) == 'all'))?$/,
       );
     }
   }
@@ -1791,9 +1781,9 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
       workflows: [
         "ci.yml",
         "images.yml",
+        "main-rehearsal.yml",
         "k8s-netpol.yml",
         "property-daily.yml",
-        "worker-compat.yml",
         "package-retention.yml",
         "main-push-run.yml",
       ].map(name),
@@ -1804,16 +1794,12 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
     workflow_dispatch: null,
   });
   expect(permissions).toEqual({ contents: "read" });
-  expect(Object.keys(jobs)).toEqual([
-    "report",
-    "daily-suites",
-    "upgrade-rehearsal",
-  ]);
+  expect(Object.keys(jobs)).toEqual(["report", "rehearsal-missing"]);
   const report = jobs.report;
   // A green run clears what failed before. A cancelled push run counts too: a
   // job may have failed before it was cancelled.
   expect(report?.if).toBe(
-    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule'\n    && contains(fromJSON('["K8s NetworkPolicy","property daily","Worker compatibility","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || github.event.workflow_run.name == 'Main rehearsal'\n  || (github.event.workflow_run.event == 'schedule'\n    && contains(fromJSON('["K8s NetworkPolicy","property daily","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.
@@ -1835,338 +1821,36 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
     '.github/scripts/main-run-issue.sh "$RUN_ID" "$RUN_ATTEMPT"',
   );
 
-  // The end of a run GITHUB_TOKEN started fires no workflow_run, so the daily
-  // suite runs are read on the clock.
-  const daily = jobs["daily-suites"];
-  expect(daily?.if).toBe("github.event_name != 'workflow_run'");
-  expect(daily?.permissions).toEqual(report?.permissions ?? {});
-  expect(daily?.steps.at(-1)?.run).toBe(
-    ".github/scripts/daily-suite-failures.sh",
-  );
-
-  // Nor does a night that GitHub never started fire one.
-  const rehearsal = jobs["upgrade-rehearsal"];
-  expect(rehearsal?.if).toBe(daily?.if);
-  expect(rehearsal?.permissions).toEqual({
+  // Nor does a rehearsal that GitHub never started, or that hangs, fire one.
+  const missing = jobs["rehearsal-missing"];
+  expect(missing?.if).toBe("github.event_name != 'workflow_run'");
+  expect(missing?.permissions).toEqual({
     actions: "read",
     contents: "read",
     issues: "write",
   });
-  expect(rehearsal?.steps.at(-1)?.run).toBe(
-    ".github/scripts/upgrade-rehearsal-missing.sh",
+  expect(missing?.steps.at(-1)?.run).toBe(
+    ".github/scripts/main-rehearsal-missing.sh",
   );
 });
 
-test("k8s-upgrade.yml's report tells each installation apart", () => {
-  const { jobs } = Bun.YAML.parse(
-    readFileSync(
-      join(import.meta.dir, "../.github/workflows/k8s-upgrade.yml"),
-      "utf8",
-    ),
-  ) as { jobs: Record<string, Job> };
-  // upgrade-rehearsal-missing.sh looks for this job by its name.
-  const run = jobs.report?.steps.at(-1)?.run ?? "exit 64";
-  const told = (env: Record<string, string>) => {
-    const dir = mkdtempSync(join(tmpdir(), "upgrade-report-"));
-    try {
-      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
-      writeFileSync(
-        join(dir, ".github/scripts/upsert-ci-issue.sh"),
-        '#!/bin/sh\necho "$1: $5"\n',
-        { mode: 0o755 },
-      );
-      const { stdout, exitCode } = Bun.spawnSync(
-        ["bash", "-euo", "pipefail", "-c", run],
-        {
-          cwd: dir,
-          env: {
-            PATH: process.env.PATH,
-            GITHUB_EVENT_NAME: "schedule",
-            GITHUB_REF_NAME: "main",
-            GITHUB_SHA: "0",
-            GITHUB_RUN_ID: "1",
-            RUN_URL: "",
-            PLAN: "",
-            ...env,
-          },
-        },
-      );
-      expect(exitCode).toBe(0);
-      return stdout.toString().trim().split("\n").filter(Boolean);
-    } finally {
-      rmSync(dir, { recursive: true });
-    }
-  };
-  // The pass comes last, and does not hide the failure.
-  expect(told({ KIND_RESULT: "success", COMPOSE_RESULT: "failure" })).toEqual([
-    "failure: compose",
-    "success: kubernetes",
-  ]);
+// Their whole conditions, so a clause added beside the list cannot start one:
+// a gate that ran for another suite would report the required name for it.
+test("a run of one suite starts no gate of another", () => {
+  const only = (list: string) =>
+    `always() && contains(fromJSON('${list}'), inputs.only || 'all')`;
   expect(
-    told({
-      PLAN: "plan failure",
-      KIND_RESULT: "skipped",
-      COMPOSE_RESULT: "skipped",
-    }),
-  ).toEqual(["plan failure: compose", "plan failure: kubernetes"]);
-  // Another run may have taken one path only: its pass closes nothing.
-  expect(
-    told({
-      GITHUB_EVENT_NAME: "push",
-      KIND_RESULT: "success",
-      COMPOSE_RESULT: "cancelled",
-    }),
-  ).toEqual(["cancelled: compose"]);
-});
-
-describe("the daily suite runs", () => {
-  const file = join(import.meta.dir, "../.github/workflows/daily-suites.yml");
-  const daily = Bun.YAML.parse(readFileSync(file, "utf8")) as {
-    on: Record<string, unknown>;
-    permissions: Record<string, string>;
-    concurrency: unknown;
-    jobs: Record<string, Job>;
-  };
-  const dispatch = daily.jobs.dispatch;
-  const step = dispatch?.steps.at(-1);
-
-  test("runs once a day and by hand, with only the permission it uses", () => {
-    expect(daily.on).toEqual({
-      schedule: [{ cron: "53 21 * * *" }],
-      workflow_dispatch: null,
-    });
-    expect(daily.permissions).toEqual({});
-    expect(daily.concurrency).toEqual({
-      group: "daily-suites",
-      "cancel-in-progress": false,
-    });
-    expect(Object.keys(daily.jobs)).toEqual(["dispatch", "report"]);
-    expect(dispatch?.permissions).toEqual({
-      actions: "write",
-      contents: "read",
-    });
-    // A dispatch that failed leaves no CI run to report, so this job does.
-    const report = daily.jobs.report;
-    expect(report?.needs).toBe("dispatch");
-    expect(report?.if).toBe("always() && github.ref == 'refs/heads/main'");
-    expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
-    expect(report?.steps.at(-1)?.run).not.toContain("${{");
-    expect(report?.steps.at(-1)?.run).toContain(
-      'upsert-ci-issue.sh "$RESULT" ci-conformance-daily-failure \\\n  "CI: a daily suite failed on main" body.md "daily suites: dispatch"',
-    );
-    expect(readFileSync(file, "utf8")).not.toMatch(
-      /packages:|id-token:|docker login|ghcr\.io/,
-    );
-    expect(dispatch?.steps[0]?.with?.["persist-credentials"]).toBe(false);
-  });
-
-  test("is no required check: the manual conformance run starts no gate", () => {
-    const required = [
-      "check",
-      "integration",
-      "e2e",
-      "quickstart",
-      "supply-chain",
-      "gitleaks",
-    ];
-    const names = Object.entries(workflow.jobs).map(
-      ([id, job]) => job.name ?? id,
-    );
-    for (const [id, job] of Object.entries(daily.jobs)) {
-      expect(required).not.toContain(job.name ?? id);
-    }
-    // ci.yml's jobs that carry the required names run for `only` values that
-    // never include conformance: their whole conditions, so a clause added
-    // beside the list cannot start one.
-    const only = (list: string) =>
-      `always() && contains(fromJSON('${list}'), github.event.inputs.only || 'all')`;
-    expect(
-      Object.fromEntries(
-        ["check", "integration", "e2e-gate", "quickstart-gate"].map((id) => [
-          id,
-          workflow.jobs[id]?.if,
-        ]),
-      ),
-    ).toEqual({
-      check: only('["all","check"]'),
-      integration: only('["all","integration"]'),
-      "e2e-gate": only('["all","e2e"]'),
-      "quickstart-gate": only('["all","quickstart"]'),
-    });
-    expect(names).toContain(`conformance (\${{ matrix.engine }})`);
-  });
-
-  // The step against a fake `gh` whose ci.yml runs come from a file; a
-  // dispatch whose `only` is listed in `refuse` fails.
-  type Row = {
-    name: string;
-    conclusion: string;
-    steps?: { name: string; conclusion: string }[];
-  };
-  function dispatchWith(
-    runs: unknown,
-    jobs: Row[],
-    fail = false,
-    refuse: string[] = [],
-  ) {
-    const dir = mkdtempSync(join(tmpdir(), "daily-suites-"));
-    try {
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "runs.json"), JSON.stringify(runs));
-      writeFileSync(join(dir, "jobs.json"), JSON.stringify({ jobs }));
-      writeFileSync(
-        join(dir, "refuse"),
-        refuse.map((o) => `only=${o}\n`).join(""),
-      );
-      writeFileSync(
-        join(dir, "bin/gh"),
-        `#!/usr/bin/env bash
-echo "$*" >>"$FAKE/calls"
-if [ "$1" = workflow ]; then
-  for arg in "$@"; do grep -qxF -- "$arg" "$FAKE/refuse" && exit 1; done
-  exit 0
-fi
-shift
-q=.
-while [ $# -gt 0 ]; do
-  case "$1" in --paginate) ;; --jq) q=$2; shift ;; *) path=$1 ;; esac
-  shift
-done
-case "$path" in
-  */commits/main) echo '{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' | jq -r "$q" ;;
-  */workflows/ci.yml/runs*) [ -e "$FAKE/fail" ] && exit 1; jq -r "$q" "$FAKE/runs.json" ;;
-  */jobs*) jq -r "$q" "$FAKE/jobs.json" ;;
-  *) exit 1 ;;
-esac
-`,
-        { mode: 0o755 },
-      );
-      if (fail) writeFileSync(join(dir, "fail"), "");
-      const run = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? "exit 9"], {
-        cwd: join(import.meta.dir, ".."),
-        env: {
-          ...Bun.env,
-          PATH: `${dir}/bin:${Bun.env.PATH}`,
-          FAKE: dir,
-          GH_REPO: "o/r",
-          GH_TOKEN: "x",
-        },
-      });
-      let calls = "";
-      try {
-        calls = readFileSync(join(dir, "calls"), "utf8");
-      } catch {}
-      return { code: run.exitCode, out: run.stdout.toString(), calls };
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-  const suites = [
-    "conformance",
-    "k8s-smoke",
-    "e2e",
-    "quickstart",
-    "workspace-quota",
-    "compose-scenes",
-    "otel-ingest",
-    "web-e2e",
-    "web-snapshots",
-    "test-ops",
-  ];
-  const started = (only: string) =>
-    `workflow run ci.yml --ref main -f only=${only} -f allow_parallel=true`;
-  const run = { id: 5, head_sha: "a".repeat(40), event: "workflow_dispatch" };
-  const passed = (name: string, step: string): Row => ({
-    name,
-    conclusion: "success",
-    steps: [{ name: step, conclusion: "success" }],
-  });
-  const rows: Record<string, Row[]> = {
-    conformance: [
-      { name: "conformance (claude_agent_sdk)", conclusion: "success" },
-    ],
-    e2e: [1, 2, 3].map((n) =>
-      passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
+    Object.fromEntries(
+      ["check", "integration", "e2e-gate", "quickstart-gate"].map((id) => [
+        id,
+        workflow.jobs[id]?.if,
+      ]),
     ),
-    quickstart: [
-      "docs/quickstart.md",
-      "getting-started/quickstart.mdx",
-      "reference/api-guide.mdx",
-    ].map((g) => passed(`quickstart (${g})`, g)),
-    "workspace-quota": [
-      passed(
-        "workspace-quota",
-        "Workspace suite against a quota-capable daemon",
-      ),
-    ],
-    "k8s-smoke": ["k8s-smoke", "k8s-smoke-levels"].map((name) =>
-      passed(name, "deploy/kind/smoke.sh"),
-    ),
-    "compose-scenes": [
-      passed("compose-scenes", "Scenes against the compose stack"),
-    ],
-    "otel-ingest": [
-      passed("otel-ingest", "Trace ingest against the compose stack"),
-    ],
-    "web-e2e": ["phone", "steady", "settings"].map((part) =>
-      passed(`web-e2e (${part})`, "Scenes in the browser"),
-    ),
-    "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
-    "test-ops": [
-      passed(
-        "test-ops",
-        "Installation scripts against PostgreSQL and LocalStack",
-      ),
-    ],
-  };
-  const all = suites.flatMap((s) => rows[s] ?? []);
-
-  test("starts each suite's manual ci.yml run on main when the head has not passed it", () => {
-    const r = dispatchWith({ workflow_runs: [] }, []);
-    expect(r.code).toBe(0);
-    for (const only of suites) expect(r.calls).toContain(started(only));
-    expect(r.out).not.toContain("::error::");
-  });
-
-  test("does not run a suite again where the head passed it", () => {
-    const r = dispatchWith({ workflow_runs: [run] }, all);
-    expect(r.code).toBe(0);
-    expect(r.calls).not.toContain("workflow run");
-    expect(r.out).toContain("conformance: passed in ci.yml run 5");
-    expect(r.out).toContain("workspace-quota: passed in ci.yml run 5");
-    expect(r.out).toContain("web-snapshots: passed in ci.yml run 5");
-    expect(r.out).toContain("k8s-smoke: passed in ci.yml run 5");
-    const some = dispatchWith({ workflow_runs: [run] }, [
-      ...(rows.conformance ?? []),
-      ...(rows.quickstart ?? []),
-    ]);
-    expect(some.code).toBe(0);
-    expect(some.calls).not.toContain(started("conformance"));
-    expect(some.calls).not.toContain(started("quickstart"));
-    expect(some.calls).toContain(started("e2e"));
-    expect(some.calls).toContain(started("workspace-quota"));
-  });
-
-  test("a job missing, or a lookup that fails, runs it", () => {
-    // An ordinary main push runs k8s-smoke without its levels.
-    expect(
-      dispatchWith(
-        { workflow_runs: [run] },
-        all.filter(({ name }) => name !== "k8s-smoke-levels"),
-      ).calls,
-    ).toContain(started("k8s-smoke"));
-    expect(
-      dispatchWith({ workflow_runs: [run] }, all.slice(0, -1)).calls,
-    ).toContain(started("test-ops"));
-    const lookup = dispatchWith({ workflow_runs: [run] }, all, true);
-    for (const only of suites) expect(lookup.calls).toContain(started(only));
-  });
-
-  test("a refused dispatch still starts the others, then fails the job", () => {
-    const r = dispatchWith({ workflow_runs: [] }, [], false, ["e2e"]);
-    expect(r.code).toBe(1);
-    for (const only of suites) expect(r.calls).toContain(started(only));
-    expect(r.out).toContain("::error::could not start ci.yml for: e2e");
+  ).toEqual({
+    check: only('["all","check"]'),
+    integration: only('["all","integration"]'),
+    "e2e-gate": only('["all","e2e"]'),
+    "quickstart-gate": only('["all","quickstart"]'),
   });
 });
 
@@ -2178,7 +1862,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
+    `!cancelled() && needs.changes.outputs.planned_as == 'workflow_dispatch' && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), inputs.only || 'all')`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -2310,17 +1994,21 @@ test("a reused PR run passes the required gates only with its URL", () => {
       verdict("check", { ...check, [key]: "skipped", REUSED: reused }),
     ).not.toBe(0);
   // conformance is planned apart from reuse (see the conformance plan test).
-  // A normal push defers e2e even with product inputs; a release push must pass it.
+  // A push defers e2e even with product inputs; a manual run must pass it.
   const final = {
     PLAN: "success",
-    EVENT: "push",
+    EVENT: "workflow_dispatch",
     PRODUCT: "true",
     DOCS_ONLY: "false",
     CONFORMANCE_PLAN: "true",
-    REUSED: reused,
   };
   expect(verdict("e2e-gate", { ...final, SCENARIO: "success" })).toBe(0);
-  const deferred = { ...final, CONFORMANCE_PLAN: "false" };
+  const deferred = {
+    ...final,
+    EVENT: "push",
+    CONFORMANCE_PLAN: "false",
+    REUSED: reused,
+  };
   expect(verdict("e2e-gate", { ...deferred, SCENARIO: "skipped" })).toBe(0);
   expect(verdict("e2e-gate", { ...deferred, SCENARIO: "success" })).not.toBe(0);
   expect(
@@ -2353,7 +2041,7 @@ test("a reused PR run passes the required gates only with its URL", () => {
   );
 });
 
-test("the conformance suite runs on a release push or a manual run, never on a pull request", () => {
+test("the conformance suite runs on a manual run alone", () => {
   const changes = workflow.jobs.changes;
   expect(changes?.outputs?.conformance).toBe(
     `\${{ steps.conformance.outputs.run }}`,
@@ -2363,16 +2051,9 @@ test("the conformance suite runs on a release push or a manual run, never on a p
   expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
   const command = changes?.steps.find((s) => s.id === "conformance")?.run;
   if (!command) throw new Error("no conformance plan step");
-  // detect, stood in for: what it prints and how it exits. It must not write
-  // its own `tag=` into this step's outputs.
-  const plan = (env: Record<string, string>, detect = "exit 9") => {
+  const plan = (env: Record<string, string>) => {
     const dir = mkdtempSync(join(tmpdir(), "conformance-plan-"));
     try {
-      mkdirSync(join(dir, ".github/scripts"), { recursive: true });
-      writeFileSync(
-        join(dir, ".github/scripts/release-auto.sh"),
-        `echo "tag=from-detect" >>"$GITHUB_OUTPUT"\n${detect}\n`,
-      );
       const output = join(dir, "output");
       writeFileSync(output, "");
       const run = Bun.spawnSync(["bash", "-e", "-c", command], {
@@ -2393,11 +2074,7 @@ test("the conformance suite runs on a release push or a manual run, never on a p
   expect(plan({ EVENT: "workflow_dispatch", ONLY: "integration" })).toBe(
     "run=false\n",
   );
-  const push = { EVENT: "push", ONLY: "all" };
-  expect(plan(push, 'echo "release tag: none"')).toBe("run=false\n");
-  expect(plan(push, 'echo "release tag: v1.2.3"')).toBe("run=true\n");
-  // A push detect cannot read is treated as a release.
-  expect(plan(push, "exit 1")).toBe("run=true\n");
+  expect(plan({ EVENT: "push", ONLY: "all" })).toBe("run=false\n");
 });
 
 test("an integration domain no changed path reaches starts no job", () => {
@@ -2535,30 +2212,27 @@ test("a heavy job that passed ran every step it carries", () => {
   }
 });
 
-test.each(["k8s-replicas", "k8s-upgrade"])(
-  "%s runs every night, and only its report job may write issues",
-  (name) => {
-    const nightly = Bun.YAML.parse(
-      readFileSync(
-        join(import.meta.dir, `../.github/workflows/${name}.yml`),
-        "utf8",
-      ),
-    ) as {
-      on: { schedule?: { cron: string }[] };
-      permissions: Record<string, string>;
-      jobs: Record<string, { permissions?: Record<string, string> }>;
-    };
-    // Once a day, every day.
-    expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
-      expect.stringMatching(/^\d+ \d+ \* \* \*$/),
-    ]);
-    const { report, ...others } = nightly.jobs;
-    expect(nightly.permissions).toEqual({ contents: "read" });
-    expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
-    for (const job of Object.values(others))
-      expect(Object.values(job.permissions ?? {})).not.toContain("write");
-  },
-);
+test("k8s-replicas runs every night, and only its report job may write issues", () => {
+  const nightly = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/k8s-replicas.yml"),
+      "utf8",
+    ),
+  ) as {
+    on: { schedule?: { cron: string }[] };
+    permissions: Record<string, string>;
+    jobs: Record<string, { permissions?: Record<string, string> }>;
+  };
+  // Once a day, every day.
+  expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
+    expect.stringMatching(/^\d+ \d+ \* \* \*$/),
+  ]);
+  const { report, ...others } = nightly.jobs;
+  expect(nightly.permissions).toEqual({ contents: "read" });
+  expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
+  for (const job of Object.values(others))
+    expect(Object.values(job.permissions ?? {})).not.toContain("write");
+});
 
 test("litellm-price-drift gives the compare step a read-only token", () => {
   const workflow = Bun.YAML.parse(

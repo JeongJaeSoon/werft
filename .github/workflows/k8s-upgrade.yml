@@ -92,7 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         from: ${{ fromJSON(needs.plan.outputs.from) }}
-    # release-auto.sh upgrades reads the pass by this name and the compose job's.
+    # main-rehearsal.sh passed reads the pass by this name and the compose job's.
     name: ${{ matrix.from == 'none' && 'upgrade' || format('upgrade from {0}', matrix.from) }}
     runs-on: ubuntu-24.04
     # The run with no release upgrades the chart many times and passes 30.

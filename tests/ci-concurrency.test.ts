@@ -508,15 +508,18 @@ describe("ci.yml main push group", () => {
       event: { commits, head_commit: commits.at(-1) ?? null },
     };
   };
-  const group = (github: Record<string, unknown>) =>
-    interpolate(ci?.concurrency?.group ?? "", { github });
+  const group = (github: { event: object }) =>
+    interpolate(ci?.concurrency?.group ?? "", {
+      github,
+      inputs: "inputs" in github.event ? github.event.inputs : {},
+    });
 
   const cancels = (github: Record<string, unknown>) =>
     interpolate(String(ci?.concurrency?.["cancel-in-progress"]), { github });
 
   test("a push that may carry a release commit keeps a group of its own and is never cancelled", () => {
-    // release-auto.sh ci waits for the ci.yml push run of the release commit
-    // itself. A push of several commits may carry one before its head.
+    // A release commit's own run is the release. A push of several commits may
+    // carry one before its head.
     for (const messages of [
       ["chore(release): v0.6.1 (#2427)"],
       ["docs(changelog): v0.6.2 릴리스 절 (#2459)"],
@@ -541,14 +544,22 @@ describe("ci.yml main push group", () => {
       expect(group(github)).toBe("CI-push-main");
       expect(cancels(github)).toBe("false");
     }
-    const release = readFileSync(
-      join(dir, "..", "scripts", "release-auto.sh"),
-      "utf8",
-    );
-    expect(release).toContain(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-      "actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}",
-    );
+  });
+
+  test("the rehearsal's runs share a group with no push and not with each other", () => {
+    // A called run has the caller's workflow name, event and commit.
+    const called = (only: string, run_id = "99") =>
+      interpolate(ci?.concurrency?.group ?? "", {
+        github: { ...push("fix: a"), workflow: "Main rehearsal", run_id },
+        inputs: { only },
+      });
+    const groups = [
+      group(push("fix: a")),
+      called("e2e"),
+      called("conformance"),
+      called("e2e", "100"),
+    ];
+    expect(new Set(groups).size).toBe(groups.length);
   });
 
   test("pull request and manual runs keep their groups", () => {
@@ -588,7 +599,10 @@ describe("ci.yml main push group", () => {
       ?.find((step) => step.id === "plan")
       ?.env?.PLAN_BRANCH?.replace(/^\$\{\{|\}\}$/g, "");
     const branch = (ref: string, inputs: Record<string, string>) =>
-      evaluate(expression ?? "", { github: { ref, event: { inputs } } });
+      evaluate(expression ?? "", {
+        github: { ref, event: { inputs } },
+        inputs,
+      });
     const all = { only: "all", everything: "false" };
     expect(branch("refs/heads/fix", all)).toBe(true);
     for (const [ref, inputs] of [
@@ -606,7 +620,7 @@ describe("ci.yml main push group", () => {
     string,
     Job & { needs?: string | string[]; steps?: Step[] }
   >;
-  test("e2e, the guides and workspace-quota run for a release push or by dispatch, never on a pull request or a plain main push", () => {
+  test("e2e, the guides and workspace-quota run by dispatch and in the rehearsal, never on a pull request or a push", () => {
     const outputs = {
       product: "true",
       quickstart: "true",
@@ -630,7 +644,6 @@ describe("ci.yml main push group", () => {
           },
         }),
       );
-    const release = { conformance: "true" };
     for (const name of ["e2e", "quickstart", "workspace-quota"]) {
       for (const event of ["pull_request", "push"]) {
         expect({ name, event, runs: runs(name, event) }).toEqual({
@@ -639,10 +652,6 @@ describe("ci.yml main push group", () => {
           runs: false,
         });
       }
-      expect({ name, release: runs(name, "push", release) }).toEqual({
-        name,
-        release: true,
-      });
       expect({ name, dispatch: runs(name, "workflow_dispatch") }).toEqual({
         name,
         dispatch: true,
@@ -661,14 +670,6 @@ describe("ci.yml main push group", () => {
     for (const key of ["product", "quickstart", "domains"]) {
       expect(planned?.[key]).toBe(`\${{ steps.plan.outputs.${key} }}`);
     }
-    // The release plan is read from a push or a dispatch only: a pull request
-    // never plans conformance, so it never starts these suites.
-    const plan = (
-      ci?.jobs.changes as { steps?: { id?: string; run?: string }[] }
-    ).steps?.find((step) => step.id === "conformance");
-    expect(plan?.run).toContain("workflow_dispatch:all");
-    expect(plan?.run).toContain("push:*)");
-    expect(plan?.run).not.toContain("pull_request");
   });
 
   test("main-failure.yml reads each CI or Images push run, and the nightly NetworkPolicy run, into an issue", () => {
