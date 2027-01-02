@@ -15,15 +15,7 @@ import {
   useRequestView,
 } from "@werft-ai/react/blocks";
 import { ReadAgentProvider } from "@werft-ai/react/components";
-import {
-  Button,
-  Link,
-  PhoneHeaderButton,
-  RefusalNote,
-  Skeleton,
-  Text,
-} from "@werft-ai/ui";
-import { Lock, PanelRight } from "lucide-react";
+import { Button, RefusalNote, RowMenuItem, Skeleton, Text } from "@werft-ai/ui";
 import { type ReactNode, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ConversationMenu } from "../components/conversation-menu.tsx";
@@ -44,6 +36,7 @@ import {
 import { DmConversation, MissingThread, TopicLead } from "./dm-topic.tsx";
 import { sessionRefusal } from "./session-detail-screen.tsx";
 import { useUnavailable } from "./sessions.tsx";
+import { OnlyMe, ThreadInSlack, UnderPhoneName } from "./talk-parts.tsx";
 import { ThreadSession } from "./thread-session.tsx";
 
 /** One thread of the reader's own talk, open beside it. */
@@ -98,7 +91,7 @@ export function OpenThread({
     <>
       <OpenThreadHead
         title={threadTitle(t, thread)}
-        line={<ThreadPlace thread={thread} />}
+        line={<OnlyMe />}
         sessionId={session?.id ?? null}
         conversation={topicId}
         link={topicLink(agentId, topicId)}
@@ -141,7 +134,8 @@ export function OpenThreadHead({
   leave,
 }: {
   readonly title: string;
-  readonly line: ReactNode;
+  /** Who sees it, where no tab over it says so. */
+  readonly line?: ReactNode;
   /** Its work; null for a thread that has none. */
   readonly sessionId: string | null;
   /** What its ⋯ hides or deletes. */
@@ -153,16 +147,31 @@ export function OpenThreadHead({
 }) {
   const { t } = useI18n();
   const phoneHeaderSlot = usePhoneHeaderSlot();
-  const details =
-    sessionId === null
-      ? null
-      : ({
-          to: "/sessions/$id",
-          params: { id: sessionId },
-          search: { tab: "activity" },
-        } as const);
+  const navigate = useNavigate();
   const menu = (
-    <ConversationMenu conversation={conversation} link={link} leave={leave} />
+    <ConversationMenu
+      conversation={conversation}
+      link={link}
+      leave={leave}
+      first={
+        sessionId === null
+          ? undefined
+          : (close) => (
+              <RowMenuItem
+                onSelect={() => {
+                  close();
+                  void navigate({
+                    to: "/sessions/$id",
+                    params: { id: sessionId },
+                    search: { tab: "activity" },
+                  });
+                }}
+              >
+                {t("dm.talk.session")}
+              </RowMenuItem>
+            )
+      }
+    />
   );
   return (
     <>
@@ -170,45 +179,13 @@ export function OpenThreadHead({
         thread={{
           title,
           line,
-          actions: phoneHeaderSlot ? null : (
-            <>
-              {details ? (
-                <Button asChild variant="outline" size="sm">
-                  <RouterLink
-                    {...details}
-                    aria-label={t("dm.talk.session")}
-                    title={t("dm.talk.session")}
-                  >
-                    {t("dm.talk.details")}
-                  </RouterLink>
-                </Button>
-              ) : null}
-              {menu}
-            </>
-          ),
+          actions: phoneHeaderSlot ? null : menu,
           fromList,
         }}
         renderBack={renderBack}
       />
-      {phoneHeaderSlot
-        ? createPortal(
-            <>
-              {details ? (
-                <PhoneHeaderButton
-                  asChild
-                  aria-label={t("dm.talk.session")}
-                  title={t("dm.talk.session")}
-                >
-                  <RouterLink {...details}>
-                    <PanelRight aria-hidden="true" />
-                  </RouterLink>
-                </PhoneHeaderButton>
-              ) : null}
-              {menu}
-            </>,
-            phoneHeaderSlot,
-          )
-        : null}
+      {line ? <UnderPhoneName>{line}</UnderPhoneName> : null}
+      {phoneHeaderSlot ? createPortal(menu, phoneHeaderSlot) : null}
     </>
   );
 }
@@ -225,6 +202,7 @@ function ThreadWork({
   readonly sessionId: string;
   readonly onSee: (messageId: string) => void;
 }) {
+  const { t } = useI18n();
   const standing = useDmTalk(agent.id).data?.pages[0];
   const from = new Map(
     thread.from_talk.map((one) => [one.turn_id as string, one]),
@@ -248,32 +226,18 @@ function ThreadWork({
           if (message !== undefined) onSee(message);
         },
       }}
-      lead={<TopicLead agent={agent} topicId={thread.id} />}
+      lead={
+        <>
+          {thread.slack_thread ? (
+            <ThreadInSlack url={thread.slack_thread.url}>
+              {t("dm.slackLink")}
+            </ThreadInSlack>
+          ) : null}
+          <TopicLead agent={agent} topicId={thread.id} />
+        </>
+      }
       closed={dmOn(standing) ? null : <DmOffNotice />}
     />
-  );
-}
-
-/** Who sees the thread, and the way to it in Slack. */
-function ThreadPlace({ thread }: { readonly thread: DmThread }) {
-  const { t } = useI18n();
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-1">
-      <Lock aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
-      {t("dm.talk.mine")}
-      {thread.slack_thread ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <Link
-            href={thread.slack_thread.url}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-          >
-            {t("dm.slackLink")}
-          </Link>
-        </>
-      ) : null}
-    </span>
   );
 }
 

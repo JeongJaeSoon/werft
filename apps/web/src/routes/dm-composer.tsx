@@ -439,11 +439,7 @@ function SlackUnlinked() {
     return null;
   }
   return (
-    <Text
-      variant="meta"
-      data-slot="dm-slack-unlinked"
-      className="rounded-card bg-secondary px-3 py-2"
-    >
+    <Text variant="meta" data-slot="dm-slack-unlinked">
       {t("dm.composer.slackUnlinked")}{" "}
       <Link asChild underline="always">
         <RouterLink to="/account" hash="linked-accounts">

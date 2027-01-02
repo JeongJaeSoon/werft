@@ -2,9 +2,8 @@ import type { DmThreadGroup } from "@werft-ai/contracts";
 import {
   Button,
   CHAT_INDENT,
-  cn,
   ItemCount,
-  PHONE_QUERY,
+  RowGroup,
   TALK_BESIDE_QUERY,
   TOUCH_CLASS,
   TOUCH_GAP,
@@ -12,7 +11,7 @@ import {
   useTimeFormat,
 } from "@werft-ai/ui";
 import { ArrowLeft, MessageSquare } from "lucide-react";
-import { type JSX, type ReactNode, useId } from "react";
+import { type JSX, type ReactNode, useReducer } from "react";
 
 import { useMinute } from "../components/index.ts";
 import { useBlockText } from "./text.ts";
@@ -27,45 +26,54 @@ export interface TalkLink {
 export type RenderTalkLink = (link: TalkLink) => ReactNode;
 
 /**
- * A conversation and what stands beside it: the list of its threads, or the
- * one that is open in the list's place, so the conversation keeps its width.
- * Where there is no room for both, `sideOpen` says which of them is seen.
+ * A conversation and, always where there is room, what stands beside it: the
+ * list of its threads, or the one that is open in the list's place. Else
+ * `sideOpen` says which of the two is seen.
  */
 export function TalkLayout({
+  bar,
   side,
   sideOpen,
   children,
 }: {
+  /** Over both, and gone with the conversation where a thread covers it. */
+  readonly bar: ReactNode;
   readonly side: ReactNode;
   readonly sideOpen: boolean;
   /** The conversation; it stays mounted while a thread covers it. */
   readonly children: ReactNode;
 }): JSX.Element {
   const { t } = useBlockText();
+  const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   return (
-    <div
-      data-slot="talk-layout"
-      data-side-open={sideOpen || undefined}
-      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[calc(var(--werft-line-side)_-_--spacing(12))_minmax(0,1fr)]"
-    >
-      <div className="flex min-h-0 min-w-0 flex-col talk-alone:group-data-side-open/talk:hidden">
-        {children}
-      </div>
-      <section
-        aria-label={t("talk.threads")}
-        // The rule stands 24px before the line its words start on.
-        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:max-w-none talk-beside:border-l talk-beside:pl-[calc(--spacing(6)_-_--spacing(0.25))]"
+    <>
+      {/* A phone's tabs stand on the shell's own line: only hidden here they
+          would stay there. */}
+      {beside || !sideOpen ? bar : null}
+      <div
+        data-slot="talk-layout"
+        data-side-open={sideOpen || undefined}
+        className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[calc(var(--werft-line-side)-var(--werft-column-gap))_minmax(0,1fr)] talk-beside:gap-x-(--werft-column-gap)"
       >
-        {side}
-      </section>
-    </div>
+        <div className="flex min-h-0 min-w-0 flex-col talk-alone:group-data-side-open/talk:hidden">
+          {children}
+        </div>
+        {beside || sideOpen ? (
+          <section
+            aria-label={t("talk.threads")}
+            className="werft-side flex min-h-0 w-full min-w-0 flex-col"
+          >
+            {side}
+          </section>
+        ) : null}
+      </div>
+    </>
   );
 }
 
 /**
- * The one line that ties words of the conversation to the thread they are in:
- * under a message that went there, and beside the agent's name on what came
- * from there.
+ * The one line that ties words of the conversation to the thread they are in,
+ * under what went there and what came from there.
  */
 export function ThreadLine({
   title,
@@ -119,29 +127,6 @@ export function ThreadLines({
     >
       {children}
     </div>
-  );
-}
-
-/**
- * One thread of those lines and the button that moves the message out of it.
- * The title keeps the message's own edge, with the button or without: it is
- * left of the title on the reader's side, and right of it on the other.
- */
-export function ThreadPlaced({
-  side,
-  line,
-  menu,
-}: {
-  readonly side: "self" | "other";
-  readonly line: ReactNode;
-  readonly menu?: ReactNode;
-}): JSX.Element {
-  return (
-    <span className="flex min-w-0 max-w-full items-center gap-x-3">
-      {side === "self" ? menu : null}
-      {line}
-      {side === "self" ? null : menu}
-    </span>
   );
 }
 
@@ -217,28 +202,28 @@ export interface TalkThreadRow {
   readonly title: string;
   /** When something last happened in it. */
   readonly at: string;
-  /** Who asked for it, or which agent it went to, where that is not plain. */
-  readonly face?: ReactNode;
-  /** Who asked for it and where, under the title. */
+  /** What it is at, then who asked for it where others ask too. */
   readonly about?: ReactNode;
-  /** What it is at, after `about`. */
-  readonly state?: ReactNode;
-  /** The group's name says as much: the state is left out under it. */
-  readonly stateInGroup?: boolean;
   /** At the row's end, such as what was made. */
   readonly end?: ReactNode;
 }
 
-const GROUPS = ["waiting", "working", "resting"] as const;
+const GROUPS = ["waiting", "working", "resting", "ended"] as const;
 
-/** The threads: what waits for the reader first, then what goes on, then the rest. */
+/** Which are folded, kept while a thread stands in the list's place. */
+const folded = new Set<DmThreadGroup>(["ended"]);
+
+/** The threads: what waits for the reader first, what ended last and folded. */
 export function ThreadList({
   threads,
+  counts,
   renderLink,
   more,
 }: {
   /** In the order they are shown, group by group. */
   readonly threads: readonly TalkThreadRow[];
+  /** How many each group has, where that is known apart from `threads`. */
+  readonly counts?: Partial<Record<DmThreadGroup, number>> | undefined;
   readonly renderLink: (threadId: string, link: TalkLink) => ReactNode;
   /**
    * Under the last row, the way to threads not read yet. They go on in the
@@ -249,116 +234,97 @@ export function ThreadList({
   const { t, locale } = useBlockText();
   const format = useTimeFormat();
   const now = useMinute(true);
-  const headed = useId();
+  const [, redraw] = useReducer((times: number) => times + 1, 0);
   const cut = more ? threads.at(-1)?.group : undefined;
-  const oneGroup =
-    !more && threads.every(({ group }) => group === threads[0]?.group);
-  // The column's own name says it for the one group there is.
-  const groupsNamed = useMediaQuery(PHONE_QUERY, false) || !oneGroup;
   if (threads.length === 0)
     return (
-      <p className="m-0 py-4 text-description text-muted-foreground">
+      <p className="m-0 pt-1.5 text-description text-muted-foreground">
         {t("talk.threads.none")}
       </p>
     );
   return (
-    <div data-slot="talk-threads" className="flex flex-col gap-4 pt-1 pb-4">
+    <div data-slot="talk-threads" className="flex flex-col pb-4">
       {GROUPS.map((group) => {
         const rows = threads.filter((thread) => thread.group === group);
         if (rows.length === 0) return null;
         return (
-          <section key={group} aria-labelledby={`${headed}-${group}`}>
-            <h3
-              id={`${headed}-${group}`}
-              data-group={group}
-              className={
-                groupsNamed
-                  ? "m-0 mb-1 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground"
-                  : "sr-only"
-              }
-            >
-              {t(`talk.group.${group}`)}
-              {group === cut ? null : (
-                <span className="tabular-nums"> {rows.length}</span>
-              )}
-            </h3>
+          <RowGroup
+            key={group}
+            as="h3"
+            label={t(`talk.group.${group}`)}
+            count={
+              counts ? counts[group] : group === cut ? undefined : rows.length
+            }
+            fold={{
+              open: !folded.has(group),
+              onToggle: () => {
+                if (!folded.delete(group)) folded.add(group);
+                redraw();
+              },
+            }}
+          >
             <ul className="m-0 list-none p-0">
-              {rows.map((row) => {
-                const state =
-                  groupsNamed && row.stateInGroup ? null : row.state;
-                const two = Boolean(row.about || state);
-                return (
-                  <li key={row.id}>
-                    {renderLink(row.id, {
-                      // The column cuts what stands past it, and the next row
-                      // begins where this one ends: the focus is drawn inside.
-                      className: cn(
-                        "-mx-2 flex items-center gap-3 rounded-row px-2 py-1 text-foreground no-underline hover:bg-hover focus-visible:-outline-offset-2",
-                        two
-                          ? "min-h-14 max-md:min-h-(--werft-phone-row-two)"
-                          : "min-h-12 max-md:min-h-(--werft-phone-row-one)",
-                      ),
-                      children: (
-                        <>
-                          {row.face ? (
-                            <span className="flex flex-none">{row.face}</span>
-                          ) : null}
-                          <span className="min-w-0 flex-1">
-                            <span className="flex min-w-0 items-baseline gap-2">
-                              <span className="min-w-0 flex-1 truncate font-medium text-control">
-                                {row.title}
-                              </span>
-                              <time
-                                dateTime={row.at}
-                                className="flex-none text-caption text-subtle-foreground tabular-nums"
-                              >
-                                {format(row.at, locale, now)}
-                              </time>
+              {rows.map((row) => (
+                <li key={row.id}>
+                  {renderLink(row.id, {
+                    // The column cuts what stands past it, and the next row
+                    // begins where this one ends: the focus is drawn inside.
+                    className:
+                      "-mx-2 flex min-h-14 items-center gap-3 rounded-row px-2 py-1.5 text-foreground no-underline hover:bg-hover focus-visible:-outline-offset-2 max-md:min-h-(--werft-phone-row-two)",
+                    children: (
+                      <>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex min-w-0 items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate font-medium text-control">
+                              {row.title}
                             </span>
-                            {two ? (
-                              <span className="mt-(--werft-row-line-gap) block truncate text-description text-muted-foreground">
-                                {row.about}
-                                {row.about && state ? " · " : null}
-                                {state}
-                              </span>
-                            ) : null}
+                            <time
+                              dateTime={row.at}
+                              className="flex-none text-caption text-muted-foreground tabular-nums"
+                            >
+                              {format(row.at, locale, now)}
+                            </time>
                           </span>
-                          {row.end}
-                        </>
-                      ),
-                    })}
-                  </li>
-                );
-              })}
+                          {row.about ? (
+                            <span className="block truncate text-description text-muted-foreground">
+                              {row.about}
+                            </span>
+                          ) : null}
+                        </span>
+                        {row.end}
+                      </>
+                    ),
+                  })}
+                </li>
+              ))}
             </ul>
-          </section>
+          </RowGroup>
         );
       })}
-      {more}
+      {/* What more there is would stand in the fold. */}
+      {more && !(cut && folded.has(cut)) ? (
+        <div className="mt-4 flex justify-center">{more}</div>
+      ) : null}
     </div>
   );
 }
 
 /**
- * What the threads' column is headed with: the list's own name, or an open
- * thread's name and the quiet line under it. The way back of the list is only
- * there where the list covers the conversation.
+ * What the threads are headed with: the list's own name, or an open thread's.
+ * The way back of the list is only there where it covers the conversation.
  */
 export function ThreadsHead({
-  count,
   thread,
   renderBack,
 }: {
-  /** How many threads there are, where one group holds them all. */
-  readonly count?: number | undefined;
   readonly thread?:
     | {
         /** Absent until it is read, or when there is no such thread. */
         readonly title?: string;
-        /** Whose it is, where it began, the way to it in Slack. */
+        /** Who sees it, where no tab over it says so. */
         readonly line?: ReactNode;
         readonly actions?: ReactNode;
-        /** Opened from the list, so the way back is there at any width. */
+        /** Opened from the list, so that is where it goes back to. */
         readonly fromList: boolean;
       }
     | undefined;
@@ -369,43 +335,37 @@ export function ThreadsHead({
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const back = renderBack({
     "aria-label": t(
-      thread && (beside || thread.fromList)
-        ? "talk.back.threads"
-        : "talk.back.talk",
+      beside || thread?.fromList ? "talk.back.threads" : "talk.back.talk",
     ),
     children: <ArrowLeft aria-hidden="true" />,
   });
   return (
     // A phone has the name and the way back on the shell's own line.
     <header
-      data-lined={thread?.line ? "" : undefined}
-      className="flex flex-none items-start gap-1 pt-4 max-md:not-data-lined:sr-only max-md:pt-0 max-md:pb-2"
+      data-slot="threads-head"
+      className="flex h-14 flex-none items-center gap-2 max-md:sr-only talk-alone:border-b talk-beside:h-12"
     >
       {thread || !beside ? (
         <Button
           asChild
           variant="ghost"
           size="icon-sm"
-          className="-ml-2 max-md:hidden"
+          className="-ml-1.5 flex-none max-md:hidden"
         >
           {back}
         </Button>
       ) : null}
-      <div className="flex min-h-7 min-w-0 flex-1 flex-col justify-center">
+      <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <h2
           // Takes the focus as the column changes.
           tabIndex={-1}
-          className="m-0 font-semibold text-part wrap-anywhere max-md:sr-only"
+          title={thread?.title}
+          className={`m-0 min-w-0 truncate font-semibold ${thread ? "text-part" : "text-control"}`}
         >
           {thread?.title ?? t("talk.threads")}
-          {thread || !count ? null : (
-            <span className="ml-2 font-normal text-description text-muted-foreground tabular-nums">
-              {count}
-            </span>
-          )}
         </h2>
         {thread?.line ? (
-          <div className="text-description text-muted-foreground">
+          <div className="flex-none text-description text-muted-foreground talk-beside:hidden">
             {thread.line}
           </div>
         ) : null}

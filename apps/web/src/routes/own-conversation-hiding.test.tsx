@@ -377,12 +377,12 @@ describe("나와 에이전트의 대화", () => {
     ja: "会話のメニュー",
   };
   test.each([
-    ["ko", "링크 복사"],
-    ["en", "Copy link"],
-    ["ja", "リンクをコピー"],
+    ["ko", "링크 복사", "세션과 기억"],
+    ["en", "Copy link", "Sessions and memory"],
+    ["ja", "リンクをコピー", "セッションとメモリー"],
   ] as const)(
     "보이는 대화는 메뉴에서, 숨긴 대화는 그 줄에서 링크를 복사하고, 삭제된 것에는 없다(%s)",
-    async (locale, name) => {
+    async (locale, name, panel) => {
       const hidden = (deletion: ConversationDeletion | null) => ({
         topic_id: crypto.randomUUID(),
         started_at: "2026-12-08T05:00:00.000Z",
@@ -401,10 +401,10 @@ describe("나와 에이전트의 대화", () => {
       await user.click(
         await screen.findByRole("button", { name: MENU[locale] }),
       );
-      // Nobody let this reader hide or delete it: the link alone is there.
+      // Nobody let this reader hide or delete it.
       const items = await screen.findAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual([name]);
-      await user.click(items[0] as HTMLElement);
+      expect(items.map((item) => item.textContent)).toEqual([panel, name]);
+      await user.click(items[1] as HTMLElement);
       await waitFor(async () =>
         expect(await navigator.clipboard.readText()).toBe(linkOf(shown)),
       );

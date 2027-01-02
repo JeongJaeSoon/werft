@@ -23,7 +23,6 @@ export function DmScroll({
   scope,
   latest,
   read,
-  head,
   sought = null,
   onSought,
   foot,
@@ -34,8 +33,6 @@ export function DmScroll({
   /** Changes when something arrives at the end. */
   readonly latest: string;
   readonly read: UseInfiniteQueryResult<{ readonly pages: readonly unknown[] }>;
-  /** Scrolls away with the messages, first above them. */
-  readonly head?: ReactNode;
   /** A message to bring into view, earlier pages read until it is there. */
   readonly sought?: string | null;
   readonly onSought?: () => void;
@@ -83,7 +80,8 @@ export function DmScroll({
   return (
     <div
       data-slot="dm-scroll"
-      className="flex h-full min-h-0 min-w-0 flex-col gap-4"
+      // Alone on the page the words keep to the eight columns in its middle.
+      className="flex h-full min-h-0 min-w-0 flex-col gap-4 [--talk-end:max(--spacing(0),calc(100%-var(--werft-w-settings)-var(--talk-start)))] [--talk-start:max(--spacing(0),round(nearest,calc((100%-var(--werft-w-settings))/2),--spacing(29)))]"
       // Whoever sends wants to see the reply, wherever they had scrolled.
       onSubmit={follow.toEnd}
     >
@@ -105,15 +103,12 @@ export function DmScroll({
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
         // What has gone up fades before the line over it.
-        // With a head in it, it begins at the line on top: a thumb needs that
-        // room to press the head's first line.
         className={cn(
-          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none] data-scrolled:[mask-image:linear-gradient(transparent,black_var(--werft-space-4))] md:pt-4",
-          head && "max-md:-mt-4 max-md:pt-4",
+          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pt-2 pb-2 [overflow-anchor:none] data-scrolled:[mask-image:linear-gradient(transparent,black_var(--werft-space-4))] md:pt-4",
           CHAT_SCROLL,
+          "ps-(--talk-start) pe-[calc(var(--talk-end)+--spacing(4))]",
         )}
       >
-        {head}
         {read.hasNextPage ? (
           <Button
             type="button"
@@ -132,7 +127,9 @@ export function DmScroll({
         ) : null}
         {children}
       </section>
-      <div className="sticky bottom-0 bg-background pb-4">{foot}</div>
+      <div className="sticky bottom-0 bg-background ps-(--talk-start) pe-(--talk-end) pb-4">
+        {foot}
+      </div>
     </div>
   );
 }

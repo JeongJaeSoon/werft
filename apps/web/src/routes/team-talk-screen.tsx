@@ -1,34 +1,33 @@
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
-import type { SessionConversation } from "@werft-ai/contracts";
 import { useSession } from "@werft-ai/react";
 import {
   type RenderTalkLink,
   TalkLayout,
+  ThreadList,
+  ThreadsButton,
   ThreadsHead,
   type ThreadTalk,
 } from "@werft-ai/react/blocks";
-import { ReadAgentProvider } from "@werft-ai/react/components";
-import {
-  EmptyState,
-  Link,
-  LinkTab,
-  LinkTabs,
-  Skeleton,
-  Text,
-} from "@werft-ai/ui";
+import { piledCountText, ReadAgentProvider } from "@werft-ai/react/components";
+import { Button, EmptyState, LinkTab, LinkTabs, Skeleton } from "@werft-ai/ui";
+import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import { channelText } from "../components/channel-text.ts";
-import { ConversationMenu } from "../components/conversation-menu.tsx";
+import {
+  ConversationMenu,
+  type MenuPart,
+} from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import {
   sessionLink,
   teamTalkLink,
 } from "../components/own-conversation-hiding.tsx";
+import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
 import type { TalkAgent } from "./dm-talk-data.ts";
-import { useFocusBetween } from "./dm-talk-screen.tsx";
+import { ThreadsColumn, useFocusBetween } from "./dm-talk-screen.tsx";
 import {
   OpenThreadHead,
   type ThreadAtBox,
@@ -36,10 +35,12 @@ import {
   useThreadRequests,
 } from "./dm-thread.tsx";
 import { MissingThread } from "./dm-topic.tsx";
+import { HEAD_TABS, ThreadInSlack } from "./talk-parts.tsx";
 import {
   useSessionConversation,
   useTeamTalk,
   useTeamThreadRows,
+  useTeamThreads,
 } from "./team-talk-data.ts";
 import { TeamTalkFeed } from "./team-talk-feed.tsx";
 import { ThreadSession } from "./thread-session.tsx";
@@ -62,16 +63,15 @@ export function TalkTabs({
         search={toTeam ? { tab: "team" } : {}}
         activeOptions={{ includeSearch: true, exact: true }}
       >
+        {toTeam ? null : (
+          <Lock aria-hidden="true" strokeWidth={1.5} className="size-4" />
+        )}
         {t(toTeam ? "dm.talk.team" : "dm.talk.mine")}
       </RouterLink>
     </LinkTab>
   );
   return (
-    <LinkTabs
-      aria-label={t("dm.talk.sides")}
-      // The talk under them brings its own room.
-      className="flex-none md:my-0 md:pb-0"
-    >
+    <LinkTabs aria-label={t("dm.talk.sides")} className={HEAD_TABS}>
       {tab(true)}
       {tab(false)}
     </LinkTabs>
@@ -79,51 +79,171 @@ export function TalkTabs({
 }
 
 /** The ⋯ of the team's talk, for what was written in the talk itself. */
-export function TeamTalkMenu({ agentId }: { readonly agentId: string }) {
-  const topicId = useTeamTalk(agentId).data?.pages[0]?.topic_id;
-  return topicId ? (
+export function TeamTalkMenu({
+  agentId,
+  first,
+}: {
+  readonly agentId: string;
+  readonly first: MenuPart["item"];
+}) {
+  const topicId = useTeamTalk(agentId).data?.pages[0]?.topic_id ?? null;
+  return (
     <ConversationMenu
-      key={topicId}
       conversation={topicId}
-      link={teamTalkLink(agentId, topicId)}
+      link={topicId && teamTalkLink(agentId, topicId)}
+      first={first}
     />
-  ) : null;
+  );
 }
 
-/** The agent's talk with its team, and beside it the thread `openThread`, a session. */
+/** The way to the team's threads where they have no column. */
+export function TeamTalkThreads({ agentId }: { readonly agentId: string }) {
+  const waiting = useTeamThreads(agentId).data?.pages[0]?.counts.waiting ?? 0;
+  return (
+    <ThreadsButton
+      waiting={waiting}
+      renderLink={(link) => (
+        <RouterLink
+          to="/dm/$agentId"
+          params={{ agentId }}
+          search={{ tab: "team", threads: true }}
+          {...link}
+        />
+      )}
+    />
+  );
+}
+
+const toTalk =
+  (agentId: string, fromList = false): RenderTalkLink =>
+  (link) => (
+    <RouterLink
+      to="/dm/$agentId"
+      params={{ agentId }}
+      search={{ tab: "team", ...(fromList ? { threads: true } : {}) }}
+      activeOptions={{ includeSearch: true, exact: true }}
+      {...link}
+    />
+  );
+
+/** The agent's talk with its team, and beside it the threads, or the one that `openThread`, a session, names. */
 export function TeamTalkScreen({
   agent,
   openThread,
-  head,
+  listOpen,
+  bar,
 }: {
   readonly agent: TalkAgent;
   readonly openThread: string | null;
-  /** On a phone: scrolls away with the messages, first above them. */
-  readonly head: ReactNode;
+  /** The list covers the talk where there is no room for both. */
+  readonly listOpen: boolean;
+  /** `TalkHead`, over the talk and its threads. */
+  readonly bar: ReactNode;
 }) {
-  useFocusBetween(openThread, false, "session");
+  useFocusBetween(openThread, listOpen, "session");
   return (
     <TalkLayout
-      sideOpen={openThread !== null}
+      bar={bar}
+      sideOpen={openThread !== null || listOpen}
       side={
-        openThread === null ? null : (
-          <TeamThread key={openThread} agent={agent} sessionId={openThread} />
+        openThread === null ? (
+          <ThreadsColumn renderBack={toTalk(agent.id)}>
+            <TeamThreadList agentId={agent.id} />
+          </ThreadsColumn>
+        ) : (
+          <TeamThread
+            key={openThread}
+            agent={agent}
+            sessionId={openThread}
+            fromList={listOpen}
+          />
         )
       }
     >
-      <Talk agent={agent} openThread={openThread} head={head} />
+      <Talk agent={agent} openThread={openThread} />
     </TalkLayout>
+  );
+}
+
+/** The threads of the talk and of the channels the reader sees, each by who asked. */
+function TeamThreadList({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const read = useTeamThreads(agentId);
+  const first = read.data?.pages[0];
+  // Closed to the reader: the page is about to show their own talk instead.
+  if (first === null) return null;
+  if (first === undefined)
+    return read.isPending ? (
+      <Skeleton lines={4} label={t("status.loading.title")} />
+    ) : (
+      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+    );
+  const { waiting, working, resting, ended = 0 } = first.counts;
+  // Past this the server stops counting, in the last of them that has any.
+  const over = typeof piledCountText(resting + ended) === "string";
+  return (
+    <>
+      {read.isError ? (
+        <LoadFailure
+          error={read.error}
+          kept
+          stale={t("dm.talk.threads.stale")}
+          onRetry={() => void read.refetch()}
+        />
+      ) : null}
+      <ThreadList
+        threads={(read.data?.pages ?? [])
+          .flatMap((page) => page?.items ?? [])
+          .map(({ session, group, last_activity_at, asked_by }) => ({
+            id: session.id,
+            group,
+            title: session.title ?? t("dm.talk.thread.noMessage"),
+            at: last_activity_at,
+            about: (
+              <>
+                <SessionStateText session={session} />
+                {asked_by?.name ? ` · ${asked_by.name}` : null}
+              </>
+            ),
+          }))}
+        counts={{
+          waiting,
+          working,
+          ...(over && ended === 0 ? {} : { resting }),
+          ...(over ? {} : { ended }),
+        }}
+        renderLink={(session, link) => (
+          <RouterLink
+            to="/dm/$agentId"
+            params={{ agentId }}
+            search={{ tab: "team", session, threads: true }}
+            {...link}
+          />
+        )}
+        more={
+          read.hasNextPage ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={read.isFetchingNextPage}
+              onClick={() => void read.fetchNextPage()}
+            >
+              {t("dm.talk.threads.more")}
+            </Button>
+          ) : null
+        }
+      />
+    </>
   );
 }
 
 function Talk({
   agent,
   openThread,
-  head,
 }: {
   readonly agent: TalkAgent;
   readonly openThread: string | null;
-  readonly head: ReactNode;
 }) {
   const { t } = useI18n();
   const agentId = agent.id;
@@ -154,8 +274,7 @@ function Talk({
   if (newest === null) return null;
   if (newest === undefined)
     return (
-      <div className="flex min-w-0 flex-col">
-        {head}
+      <div className="min-w-0 pt-4">
         {read.isPending ? (
           <Skeleton lines={4} label={t("status.loading.title")} />
         ) : (
@@ -168,7 +287,6 @@ function Talk({
       scope={`team:${agentId}`}
       latest={`${last?.id ?? last?.sent_at ?? ""}/${turn?.id ?? ""}/${turn?.state ?? ""}`}
       read={read}
-      head={head}
       foot={
         <DmComposer
           agent={agent}
@@ -208,29 +326,23 @@ const SAID_IN_THREAD: ThreadTalk = {
 function TeamThread({
   agent,
   sessionId,
+  fromList,
 }: {
   readonly agent: TalkAgent;
   readonly sessionId: string;
+  readonly fromList: boolean;
 }) {
   const { t } = useI18n();
   const agentId = agent.id;
   const navigate = useNavigate();
   const around = useSessionConversation(sessionId);
   const session = useSession(sessionId).data;
-  const back: RenderTalkLink = (link) => (
-    <RouterLink
-      to="/dm/$agentId"
-      params={{ agentId }}
-      search={{ tab: "team" }}
-      activeOptions={{ includeSearch: true, exact: true }}
-      {...link}
-    />
-  );
+  const back = toTalk(agentId, fromList);
   const place = around.data?.conversation;
   if (!place || place.agent_id !== agentId || place.kind === "dm")
     return (
       <>
-        <ThreadsHead thread={{ fromList: false }} renderBack={back} />
+        <ThreadsHead thread={{ fromList }} renderBack={back} />
         <div className="py-4">
           {around.data !== undefined ? (
             <MissingThread
@@ -252,22 +364,16 @@ function TeamThread({
     <>
       <OpenThreadHead
         title={session?.title ?? t("dm.talk.thread.noMessage")}
-        line={
-          <TeamThreadPlace
-            place={place}
-            slackUrl={session?.slack_permalink ?? null}
-          />
-        }
         sessionId={sessionId}
         conversation={sessionId}
         link={sessionLink(sessionId)}
-        fromList={false}
+        fromList={fromList}
         renderBack={back}
         leave={() =>
           navigate({
             to: "/dm/$agentId",
             params: { agentId },
-            search: { tab: "team" },
+            search: { tab: "team", ...(fromList ? { threads: true } : {}) },
           })
         }
       />
@@ -277,32 +383,22 @@ function TeamThread({
           sessionId={sessionId}
           team={true}
           talk={SAID_IN_THREAD}
+          lead={
+            place.channel === null ? null : (
+              <ThreadInSlack
+                // Slack has the words no more, or gives no link.
+                url={session?.slack_permalink ?? null}
+              >
+                {place.channel.name === null
+                  ? channelText(t, place.channel)
+                  : t("session.channel.slackNamed", {
+                      name: place.channel.name,
+                    })}
+              </ThreadInSlack>
+            )
+          }
         />
       </ReadAgentProvider>
     </>
-  );
-}
-
-/** Where the work was asked for: the talk, or the channel and its words there. */
-function TeamThreadPlace({
-  place,
-  slackUrl,
-}: {
-  readonly place: SessionConversation;
-  /** Null where Slack has the words no more, or gives no link. */
-  readonly slackUrl: string | null;
-}) {
-  const { t } = useI18n();
-  if (place.channel === null) return <Text as="span">{t("dm.talk.team")}</Text>;
-  const words =
-    place.channel.name === null
-      ? channelText(t, place.channel)
-      : t("session.channel.slackNamed", { name: place.channel.name });
-  return slackUrl === null ? (
-    <span>{words}</span>
-  ) : (
-    <Link href={slackUrl} target="_blank" newTabLabel={t("dm.newTab")}>
-      {words}
-    </Link>
   );
 }

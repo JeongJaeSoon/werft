@@ -42,7 +42,9 @@ type ThreadPage = ListDmThreadsResponse;
 
 const inWork = (pages: readonly ThreadPage[]) =>
   pages.some((page) =>
-    page.items.some(({ group, open }) => open || group !== "resting"),
+    page.items.some(
+      ({ group, open }) => open || group === "waiting" || group === "working",
+    ),
   );
 
 // A read that may yet succeed is tried again: with no work going on, nothing

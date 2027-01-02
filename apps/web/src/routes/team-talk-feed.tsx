@@ -1,12 +1,7 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { TeamTalkItem } from "@werft-ai/contracts";
 import { useSession } from "@werft-ai/react";
-import {
-  ThreadLine,
-  ThreadLines,
-  ThreadPlaced,
-  WithheldFiles,
-} from "@werft-ai/react/blocks";
+import { ThreadLine, ThreadLines, WithheldFiles } from "@werft-ai/react/blocks";
 import {
   AgentFace,
   HandedFileCards,
@@ -25,11 +20,15 @@ import {
 } from "@werft-ai/ui";
 import { Fragment, type ReactNode } from "react";
 import { useMe } from "../auth/guard.tsx";
-import { SessionStateText } from "../components/session-state.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { talkLineId } from "./dm-scroll.tsx";
 import { type Outcome, outcomeOf } from "./dm-state.ts";
-import { silent, UnfinishedLine } from "./dm-talk.tsx";
+import {
+  silent,
+  threadRuns,
+  threadStanding,
+  UnfinishedLine,
+} from "./dm-talk.tsx";
 import type { TalkAgent } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 import {
@@ -101,7 +100,7 @@ function TeamThreadLine({
     />
   );
   return listed ? (
-    line(listed.title, <SessionStateText session={listed} />)
+    line(listed.title, threadStanding(listed))
   ) : (
     <Unlisted sessionId={sessionId} line={line} />
   );
@@ -115,9 +114,7 @@ function Unlisted({
   readonly line: (title: string | null, state: ReactNode) => ReactNode;
 }): ReactNode {
   const session = useSession(sessionId).data;
-  return session
-    ? line(session.title, <SessionStateText session={session} />)
-    : null;
+  return session ? line(session.title, threadStanding(session)) : null;
 }
 
 /**
@@ -148,6 +145,10 @@ export function TeamTalkFeed({
   const newest = new Map<string, TeamTalkItem>();
   for (const item of items)
     for (const id of sessionsIn(item)) newest.set(id, item);
+  const { tied, joined } = threadRuns(items, sessionsIn, (at) =>
+    formatDay(at, locale, now),
+  );
+  const follows = new Set([...joined].map(keyOf));
 
   const looks = chatLooks(
     items.flatMap((item): SpokenLine[] => {
@@ -201,7 +202,7 @@ export function TeamTalkFeed({
         <li
           id={talkLineId(id)}
           tabIndex={-1}
-          data-gap={look?.gap}
+          data-gap={look?.gap ?? (follows.has(id) ? "thread" : undefined)}
           className={beside ? CHAT_INDENT : undefined}
         >
           {children}
@@ -265,15 +266,11 @@ export function TeamTalkFeed({
           }
           time={<Time at={message.sent_at} />}
           footer={
-            message.threads.length === 0 ? null : (
+            message.threads.length === 0 || !tied.has(message) ? null : (
               <ThreadLines side={side}>
-                {message.threads.map(({ session_id }) => (
-                  <ThreadPlaced
-                    key={session_id}
-                    side={side}
-                    line={threadLine(session_id, message, side)}
-                  />
-                ))}
+                {message.threads.map(({ session_id }) =>
+                  threadLine(session_id, message, side),
+                )}
               </ThreadLines>
             )
           }
@@ -335,17 +332,16 @@ export function TeamTalkFeed({
       answer.id,
       wordless ? (
         <div className="flex flex-col items-start gap-1">
-          {threadLine(answer.session_id, answer)}
           {notes}
+          {tied.has(answer) ? threadLine(answer.session_id, answer) : null}
         </div>
       ) : (
         <ChatMessage
           side="other"
           author={agent.name}
-          named
+          named={looks.get(answer.id)?.named === true}
           face={<AgentFace agent={agent} size="lg" />}
           time={<Time at={answer.sent_at} />}
-          place={threadLine(answer.session_id, answer)}
           made={
             answer.sent_files ? (
               <HandedFileCards
@@ -354,7 +350,16 @@ export function TeamTalkFeed({
               />
             ) : null
           }
-          footer={notes}
+          footer={
+            <>
+              {notes}
+              {tied.has(answer) ? (
+                <ThreadLines side="other">
+                  {threadLine(answer.session_id, answer)}
+                </ThreadLines>
+              ) : null}
+            </>
+          }
         >
           {answer.text === null ? null : words(answer.text)}
         </ChatMessage>

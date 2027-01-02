@@ -145,6 +145,35 @@ function server(
   };
 }
 
+describe("팀 스레드의 목록", () => {
+  test("줄마다 상태와 부탁한 사람의 이름이 있고, 끝난 것은 수만 보이게 접혀 있다가 펴진다", async () => {
+    const over = thread("지난달 정리", { group: "ended" });
+    over.session.admission_state = "closed";
+    renderAt(TEAM, {
+      ...server(() => json(200, talk([]))),
+      [`GET /v1/agents/${ID}/team-talk/threads`]: () =>
+        json(
+          200,
+          listTeamThreadsResponseSchema.parse({
+            items: [thread("결제 테스트 고치기"), over],
+            next_cursor: null,
+            counts: { waiting: 0, working: 0, resting: 1, ended: 12 },
+          }),
+        ),
+    });
+    const list = within(await side());
+    const row = await list.findByRole("link", { name: /결제 테스트 고치기/ });
+    expect(row.textContent).toContain(" · 김미나");
+    expect(row.querySelectorAll("[data-slot=avatar]").length).toBe(0);
+    expect(list.queryByText("지난달 정리") === null).toBe(true);
+    const ended = list.getByRole("button", { name: /^끝남/ });
+    expect(ended.textContent).toBe("끝남12");
+    fireEvent.click(ended);
+    await list.findByText("지난달 정리");
+    fireEvent.click(ended);
+  });
+});
+
 const conversationOf = (
   over: Partial<ReadSessionConversationResponse> = {},
   conversation: Item | null = {},
@@ -347,8 +376,9 @@ describe("팀 대화의 글", () => {
     expect(list.querySelectorAll("[data-outcome]").length).toBe(0);
   });
 
-  test("글 아래에 스레드의 이름이 있고, 상태는 그 스레드의 가장 새 줄에만 있다", async () => {
-    const one = thread("결제 테스트 고치기");
+  test("한 스레드의 글이 이어지면 스레드의 이름과 상태는 마지막 글 아래에만 있다", async () => {
+    const one = thread("결제 테스트 고치기", { group: "working" });
+    one.session.status = "running";
     const topic = crypto.randomUUID();
     renderAt(
       TEAM,
@@ -383,10 +413,7 @@ describe("팀 대화의 글", () => {
         line.getAttribute("href"),
         line.querySelectorAll("[data-slot=status-dot]").length,
       ]),
-    ).toEqual([
-      [`${TEAM}&session=${one.session.id}`, 0],
-      [`${TEAM}&session=${one.session.id}`, 1],
-    ]);
+    ).toEqual([[`${TEAM}&session=${one.session.id}`, 1]]);
   });
 
   test("일이 만든 파일은 답의 글 아래에서 받는다", async () => {

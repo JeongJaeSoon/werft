@@ -93,7 +93,10 @@ function world(over: Routes = {}, places: readonly object[] = []): Routes {
 
 async function openPanel() {
   const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "세션과 기억" }));
+  await user.click(await screen.findByRole("button", { name: "대화 메뉴" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "세션과 기억" }),
+  );
   const first = await screen.findByRole("tab", { name: /^세션/ });
   expect(first.getAttribute("aria-selected")).toBe("true");
   return user;

@@ -8,7 +8,7 @@ import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   Heading,
-  PhoneHeaderButton,
+  RowMenuItem,
   Sheet,
   SheetContent,
   Skeleton,
@@ -19,11 +19,12 @@ import {
   Text,
   useTimeFormat,
 } from "@werft-ai/ui";
-import { PanelRight, SquarePen } from "lucide-react";
+import { SquarePen } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { queryKeysOf } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
 import type { UsedAgent } from "../components/agent-state.tsx";
+import type { MenuPart } from "../components/conversation-menu.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NewConversation, startable } from "../components/new-conversation.tsx";
 import { SessionStateText } from "../components/session-state.tsx";
@@ -42,13 +43,12 @@ const sessionEnded = (session: SessionSummary) =>
   ENDED_ADMISSION_STATES.includes(session.admission_state);
 
 /**
- * Over a conversation, from one button: the sessions the person started with
- * the agent and what it remembers of them. `opener` is that button, and
- * `phoneOpener` the one for a phone's header line.
+ * Over a conversation, from its ⋯ menu: the sessions the person started with
+ * the agent and what it remembers of them, for whoever may not read the
+ * agent's own pages too.
  */
 export function useDmPanel(agent: UsedAgent): {
-  readonly opener: ReactNode;
-  readonly phoneOpener: ReactNode;
+  readonly item: NonNullable<MenuPart["item"]>;
   readonly panel: ReactNode;
 } {
   const { t } = useI18n();
@@ -58,23 +58,17 @@ export function useDmPanel(agent: UsedAgent): {
     asked === null ? "sessions" : "memory",
   );
   const { onUnsaved, leave, window: dropWindow } = useUnsaved("panel");
-  const name = t("dm.talk.panel");
-  const opens = {
-    "aria-label": name,
-    "aria-haspopup": "dialog",
-    title: name,
-    onClick: () => panel.setOpen(true),
-  } as const;
   return {
-    opener: (
-      <Button type="button" variant="ghost" size="icon" {...opens}>
-        <PanelRight strokeWidth={1.5} aria-hidden="true" />
-      </Button>
-    ),
-    phoneOpener: (
-      <PhoneHeaderButton {...opens}>
-        <PanelRight aria-hidden="true" />
-      </PhoneHeaderButton>
+    item: (close) => (
+      <RowMenuItem
+        onSelect={() => {
+          // The window gives the focus back to what had it.
+          close()?.focus();
+          panel.setOpen(true);
+        }}
+      >
+        {t("dm.talk.panel")}
+      </RowMenuItem>
     ),
     panel: (
       <>
@@ -88,7 +82,7 @@ export function useDmPanel(agent: UsedAgent): {
             side="right"
             over
             phone="page"
-            title={name}
+            title={t("dm.talk.panel")}
             closeLabel={t("dm.talk.panel.close")}
           >
             <DmPanel

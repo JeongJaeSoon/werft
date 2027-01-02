@@ -25,7 +25,6 @@ export const dmTalkKo = {
   "dm.talk.panel": "세션과 기억",
   "dm.talk.panel.close": "세션과 기억 닫기",
   "dm.talk.session": "세션 자세히",
-  "dm.talk.details": "자세히",
   "dm.talk.notFound.title": "이 스레드를 찾을 수 없습니다",
   "dm.talk.notFound.body":
     "내 대화에 없는 스레드입니다. 스레드 목록에서 다시 고르십시오.",
@@ -87,7 +86,6 @@ export const dmTalkEn: Record<keyof typeof dmTalkKo, string> = {
   "dm.talk.panel": "Sessions and memory",
   "dm.talk.panel.close": "Close sessions and memory",
   "dm.talk.session": "Session details",
-  "dm.talk.details": "Details",
   "dm.talk.notFound.title": "This thread cannot be found",
   "dm.talk.notFound.body":
     "It is not in your conversation. Pick one from the thread list.",
@@ -152,7 +150,6 @@ export const dmTalkJa: Record<keyof typeof dmTalkKo, string> = {
   "dm.talk.panel": "セッションとメモリー",
   "dm.talk.panel.close": "セッションとメモリーを閉じる",
   "dm.talk.session": "セッションの詳細",
-  "dm.talk.details": "詳細",
   "dm.talk.notFound.title": "このスレッドが見つかりません",
   "dm.talk.notFound.body":
     "自分の会話にないスレッドです。スレッドの一覧から選び直してください。",

@@ -224,6 +224,11 @@ const threadPane = paneIn("[data-slot=talk-layout] > section");
 /** The talk itself, beside it. */
 const talkPane = paneIn("[data-slot=talk-layout] > div");
 const threadsColumn = () => screen.findByRole("region", { name: "스레드" });
+const openPanel = async () => {
+  (await screen.findByRole("button", { name: "대화 메뉴" })).click();
+  (await screen.findByRole("menuitem", { name: "세션과 기억" })).click();
+  return screen.findByRole("dialog", { name: "세션과 기억" });
+};
 
 describe("웹 DM 화면", () => {
   test("일의 이름이 없는 스레드는 첫 줄, 읽지 못했으면 Slack에서 시작함, 남지 않은 글로 부르고 줄마다 그 스레드로 간다", async () => {
@@ -351,14 +356,6 @@ describe("웹 DM 화면", () => {
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeDefined();
   });
-
-  const openPanel = async () => {
-    const [button] = await screen.findAllByRole("button", {
-      name: dmTalkKo["dm.talk.panel"],
-    });
-    button?.click();
-    return screen.findByRole("dialog", { name: dmTalkKo["dm.talk.panel"] });
-  };
 
   test("the panel lists the sessions the person started with this agent, unfinished before finished", async () => {
     const reviewer = agent("리뷰 도우미", true);
@@ -1606,10 +1603,7 @@ describe("웹 DM 입력창", () => {
     fireEvent.submit(field.closest("form") as HTMLFormElement);
     expect(posts(api.calls)).toEqual([]);
     // Nor does the panel start a session of it.
-    (
-      await screen.findAllByRole("button", { name: dmTalkKo["dm.talk.panel"] })
-    )[0]?.click();
-    await screen.findByRole("dialog");
+    await openPanel();
     expect(
       (
         screen.getByRole("button", {

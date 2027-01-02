@@ -1,18 +1,16 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { Assistant } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { AgentFigure, CHAT_FRAME } from "@werft-ai/react/components";
+import { AgentFace, AgentFigure, CHAT_FRAME } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
   Button,
-  ChatHead,
   LinkTab,
   LinkTabs,
   PageFrame,
-  PHONE_QUERY,
+  TalkHead,
   Text,
-  useMediaQuery,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -30,11 +28,11 @@ import { DmRoutines } from "./dm-routines.tsx";
 import type { TalkAgent } from "./dm-talk-data.ts";
 import {
   DmTalkScreen,
+  TalkInSlack,
   TalkMenu,
-  TalkPlace,
   TalkThreads,
-  UnderPhoneName,
 } from "./dm-talk-screen.tsx";
+import { HEAD_TABS, OnlyMe, UnderPhoneName } from "./talk-parts.tsx";
 
 export type AssistantView = "routines" | "memory";
 
@@ -53,7 +51,6 @@ export function AssistantTalk({
 }): ReactNode {
   const { t, locale } = useI18n();
   const phoneHeaderSlot = usePhoneHeaderSlot();
-  const phone = useMediaQuery(PHONE_QUERY, false);
   const stop = assistant.emergency_stop;
   // Its own name says whose it is; in the talk it goes by what it is.
   const agent: TalkAgent = { ...assistant, name: t("assistant.name") };
@@ -62,16 +59,42 @@ export function AssistantTalk({
   ) : assistant.awaiting_budget ? (
     <RosterStateText state="budget" />
   ) : null;
-  const head = (
-    <ChatHead
-      face={<AgentFigure agent={assistant} className="size-10" />}
+  const bar = (
+    <TalkHead
+      face={<AgentFace agent={assistant} size="lg" />}
       title={t("assistant.mine")}
-      state={held}
-      line={<TalkPlace agentId={assistant.id} about={t("assistant.about")} />}
-      actions={
-        phone ? undefined : (
+      aside={
+        phoneHeaderSlot ? undefined : (
           <>
-            {view === null ? <TalkThreads agentId={assistant.id} /> : null}
+            <OnlyMe />
+            {held}
+          </>
+        )
+      }
+      notice={
+        stop ? (
+          <Text
+            as="p"
+            role="status"
+            data-slot="stop-line"
+            className="m-0 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 [overflow-wrap:anywhere]"
+          >
+            {emergencyStopLine(t, locale, stop)}
+          </Text>
+        ) : (
+          <NoBudget awaiting={assistant.awaiting_budget} />
+        )
+      }
+      tabs={<AssistantTabs agentId={assistant.id} view={view} />}
+      actions={
+        phoneHeaderSlot ? undefined : (
+          <>
+            {view === null ? (
+              <>
+                <TalkInSlack agentId={assistant.id} />
+                <TalkThreads agentId={assistant.id} />
+              </>
+            ) : null}
             <AssistantGear />
             {view === null ? <TalkMenu agentId={assistant.id} /> : null}
           </>
@@ -83,7 +106,6 @@ export function AssistantTalk({
   const covered = openThread !== null || listOpen;
   return (
     <PageFrame className={CHAT_FRAME}>
-      {phone ? null : head}
       {phoneHeaderSlot && !covered
         ? createPortal(
             <>
@@ -94,42 +116,33 @@ export function AssistantTalk({
             phoneHeaderSlot,
           )
         : null}
-      {covered ? null : <UnderPhoneName>{held}</UnderPhoneName>}
-      {phone && covered ? null : (
-        <AssistantTabs agentId={assistant.id} view={view} />
+      {covered ? null : (
+        <UnderPhoneName>
+          {held}
+          <OnlyMe />
+        </UnderPhoneName>
       )}
-      <div className="flex min-w-0 flex-col gap-2 py-4 empty:hidden">
-        {stop ? (
-          <Text
-            as="p"
-            role="status"
-            data-slot="stop-line"
-            className="m-0 rounded-control border border-(color:--werft-tone-danger-border) px-3 py-2.5 [overflow-wrap:anywhere]"
-          >
-            {emergencyStopLine(t, locale, stop)}
-          </Text>
-        ) : (
-          <NoBudget awaiting={assistant.awaiting_budget} />
-        )}
-      </div>
       {view === null ? (
         <DmTalkScreen
           agent={agent}
           openThread={openThread}
           listOpen={listOpen}
-          head={phone ? head : null}
+          bar={bar}
           first={<First assistant={assistant} />}
         />
       ) : (
-        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 py-4 max-md:pt-0">
-          <div className="flex w-full min-w-0 max-w-240 flex-col gap-4">
-            {view === "routines" ? (
-              <DmRoutines />
-            ) : (
-              <AssistantMemory agent={agent} />
-            )}
+        <>
+          {bar}
+          <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 py-4">
+            <div className="mx-auto flex w-full min-w-0 max-w-(--werft-w-settings) flex-col gap-4">
+              {view === "routines" ? (
+                <DmRoutines />
+              ) : (
+                <AssistantMemory agent={agent} />
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </PageFrame>
   );
@@ -156,11 +169,7 @@ function AssistantTabs({
     </LinkTab>
   );
   return (
-    <LinkTabs
-      aria-label={t("assistant.tabs")}
-      // The talk under them brings its own room.
-      className="flex-none md:my-0 md:pb-0"
-    >
+    <LinkTabs aria-label={t("assistant.tabs")} className={HEAD_TABS}>
       {tab(null, t("assistant.tab.talk"))}
       {tab("routines", t("assistant.tab.routines"))}
       {tab("memory", t("assistant.tab.memory"))}

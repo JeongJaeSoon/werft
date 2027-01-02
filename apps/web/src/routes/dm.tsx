@@ -5,16 +5,16 @@ import {
   useSearch,
 } from "@tanstack/react-router";
 import type { SessionConversation } from "@werft-ai/contracts";
-import { AgentFigure, CHAT_FRAME } from "@werft-ai/react/components";
+import { AgentFace, CHAT_FRAME } from "@werft-ai/react/components";
 import {
   Button,
-  ChatHead,
   PageFrame,
-  PHONE_QUERY,
+  PhoneHeaderButton,
   Skeleton,
+  TalkHead,
   Text,
-  useMediaQuery,
 } from "@werft-ai/ui";
+import { Info } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useDmAgent } from "../api/dm-agent.ts";
 import { RosterStateText, type UsedAgent } from "../components/agent-state.tsx";
@@ -25,23 +25,27 @@ import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { useAskedFile } from "./agent-detail/memory-files-data.ts";
-import { aboutOf } from "./agents-phone.tsx";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
 import {
   DmTalkScreen,
+  TalkInSlack,
   TalkMenu,
-  TalkPlace,
   TalkThreads,
-  UnderPhoneName,
 } from "./dm-talk-screen.tsx";
+import { OnlyMe, UnderPhoneName } from "./talk-parts.tsx";
 import {
   hasTeamTalk,
   useSessionConversation,
   useTeamTalk,
 } from "./team-talk-data.ts";
-import { TalkTabs, TeamTalkMenu, TeamTalkScreen } from "./team-talk-screen.tsx";
+import {
+  TalkTabs,
+  TeamTalkMenu,
+  TeamTalkScreen,
+  TeamTalkThreads,
+} from "./team-talk-screen.tsx";
 
 export interface DmSearch {
   /** The agent's talk with its team; left out, the reader's own. */
@@ -208,74 +212,36 @@ function AgentTalk({
 }) {
   const { t, locale } = useI18n();
   const phoneHeaderSlot = usePhoneHeaderSlot();
-  const phone = useMediaQuery(PHONE_QUERY, false);
-  const { opener, phoneOpener, panel } = useDmPanel(agent);
+  const { item, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
-  const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
   const at = useTalkStanding(agent);
   const standing = at === null ? null : <RosterStateText state={at} />;
   const menu = team ? (
-    <TeamTalkMenu agentId={agent.id} />
+    <TeamTalkMenu agentId={agent.id} first={item} />
   ) : (
-    <TalkMenu agentId={agent.id} />
+    <TalkMenu agentId={agent.id} first={item} />
   );
-  const threads = team ? null : <TalkThreads agentId={agent.id} />;
-  // On a phone it goes up with the conversation: the header line keeps the
-  // name and the state.
-  const head = (
-    <ChatHead
-      face={<AgentFigure agent={agent} className="size-10" />}
+  const threads = team ? (
+    <TeamTalkThreads agentId={agent.id} />
+  ) : (
+    <TalkThreads agentId={agent.id} />
+  );
+  // Only who may read the agent's page gets its summary.
+  const reads = Boolean(agent.summary);
+  const bar = (
+    <TalkHead
+      face={<AgentFace agent={agent} size="lg" />}
       title={agent.name}
-      state={standing}
-      line={
-        <TalkPlace
-          agentId={agent.id}
-          about={about.join(" · ")}
-          tabs={tabs}
-          team={team}
-        />
+      aside={
+        phoneHeaderSlot ? undefined : (
+          <>
+            {tabs ? null : <OnlyMe />}
+            {standing}
+          </>
+        )
       }
-      under={!phone}
-      actions={
-        <>
-          {phoneHeaderSlot ? null : (
-            <>
-              {threads}
-              {opener}
-            </>
-          )}
-          {/* Only who may read the agent's page gets its summary. */}
-          {agent.summary ? (
-            <Button asChild={true} variant="outline">
-              <RouterLink to="/agents/$id" params={{ id: agent.id }}>
-                {t("dm.about")}
-              </RouterLink>
-            </Button>
-          ) : null}
-          {phoneHeaderSlot ? null : menu}
-        </>
-      }
-    />
-  );
-  return (
-    <PageFrame className={CHAT_FRAME}>
-      {phone ? null : head}
-      {/* The threads cover the talk on a phone, and its line is theirs. */}
-      {phoneHeaderSlot && openThread === null && !listOpen
-        ? createPortal(
-            <>
-              {threads}
-              {phoneOpener}
-              {menu}
-            </>,
-            phoneHeaderSlot,
-          )
-        : null}
-      {openThread === null && !listOpen ? (
-        <UnderPhoneName tabs={tabs}>{standing}</UnderPhoneName>
-      ) : null}
-      <div className="flex min-w-0 flex-col gap-2 py-4 empty:hidden max-md:pt-2">
-        {stop ? (
+      notice={
+        stop ? (
           <Text
             as="p"
             role="status"
@@ -286,24 +252,69 @@ function AgentTalk({
           </Text>
         ) : (
           <BudgetZeroBanner agent={agent} />
-        )}
-      </div>
-      {/* A thread open on a phone has the whole screen. */}
-      {tabs && !(phone && openThread !== null) ? (
-        <TalkTabs agentId={agent.id} team={team} />
+        )
+      }
+      tabs={tabs ? <TalkTabs agentId={agent.id} team={team} /> : undefined}
+      actions={
+        phoneHeaderSlot ? undefined : (
+          <>
+            {team ? null : <TalkInSlack agentId={agent.id} />}
+            {threads}
+            {reads ? (
+              <Button asChild={true} variant="outline">
+                <RouterLink to="/agents/$id" params={{ id: agent.id }}>
+                  {t("dm.about")}
+                </RouterLink>
+              </Button>
+            ) : null}
+            {menu}
+          </>
+        )
+      }
+    />
+  );
+  return (
+    <PageFrame className={CHAT_FRAME}>
+      {/* The threads cover the talk on a phone, and its line is theirs. */}
+      {phoneHeaderSlot && openThread === null && !listOpen
+        ? createPortal(
+            <>
+              {threads}
+              {reads ? (
+                <PhoneHeaderButton
+                  asChild
+                  aria-label={t("dm.about")}
+                  title={t("dm.about")}
+                >
+                  <RouterLink to="/agents/$id" params={{ id: agent.id }}>
+                    <Info aria-hidden="true" />
+                  </RouterLink>
+                </PhoneHeaderButton>
+              ) : null}
+              {menu}
+            </>,
+            phoneHeaderSlot,
+          )
+        : null}
+      {openThread === null && !listOpen ? (
+        <UnderPhoneName>
+          {standing}
+          {tabs ? null : <OnlyMe />}
+        </UnderPhoneName>
       ) : null}
       {team ? (
         <TeamTalkScreen
           agent={agent}
           openThread={openThread}
-          head={phone ? head : null}
+          listOpen={listOpen}
+          bar={bar}
         />
       ) : (
         <DmTalkScreen
           agent={agent}
           openThread={openThread}
           listOpen={listOpen}
-          head={phone ? head : null}
+          bar={bar}
           beside={tabs}
         />
       )}
