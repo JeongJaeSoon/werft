@@ -342,13 +342,13 @@ describe("agentRefusal", () => {
   test("카드의 금지 목록에 든 MCP 도구는 도구별 차단으로 가라는 문구를 세 언어로 보인다", () => {
     const mcp = FORBIDDEN_ISSUE("card_forbidden_mcp");
     expect(refusal("ko", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드의 금지 목록으로 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(refusal("en", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "A card cannot block MCP tools. In Workspace settings > Connections > MCP servers, open the server and block each tool under Tool access.",
+      "A card's forbidden list cannot block MCP tools. In Workspace settings > Connections > MCP servers, open the server and block each tool under Tool permissions.",
     );
     expect(refusal("ja", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "カードでは MCP ツールをブロックできません。ワークスペース設定 > 接続 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+      "カードの禁止リストでは MCP ツールをブロックできません。ワークスペース設定 > 接続 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
     );
   });
 
@@ -2804,7 +2804,7 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드의 금지 목록으로 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(currentStep()).toBe("2. 하는 일");
   });
@@ -3607,7 +3607,7 @@ describe("게시 전 에이전트", () => {
     const user = await setupUser();
     await pickLanguage(user, "en");
     expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드의 금지 목록으로 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");

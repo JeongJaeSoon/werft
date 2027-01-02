@@ -54,7 +54,7 @@ The card is saved only from a session signed in to the console. API keys are ref
 | --- | --- | --- |
 | `model` | Yes | Model name on the chosen connection's model list |
 | `capabilities.mcp` | Yes | Must be `null` (naming a server is refused) |
-| `capabilities.tool_policy` | | Under `per_tool`, list the MCP tools this agent must block as `deny` |
+| `capabilities.tool_policy` | | [Tool permissions](/agents/permissions#set-tools). Under `per_tool`, list the MCP tools to set differently from the workspace, as `mcp__<server>__<tool>`; under `builtin`, set `shell`, `file_edit` and `web`. The values are `allow`, `ask` and `block`. When you write `per_tool`, the MCP tools it leaves out go back to the workspace's setting; a part you leave out stays as it is |
 | `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
 | `agents_md` | | Agent instructions (Markdown). Work sessions and conversation turns read them |
 

@@ -1,0 +1,9 @@
+### 도구마다 허용, 항상 묻기, 차단을 정하는 릴리스
+
+API로 팀이나 채널마다 쓸 MCP 서버를 줄인 호출자 제한이 하나라도 남아 있으면 migration이 아무것도 바꾸지 않고 멈춘다. **올리기 전에** [단일 서버 업그레이드의 같은 절](/run-server/self-hosting/upgrade-compose#도구마다-허용-항상-묻기-차단을-정하는-릴리스)에 있는 `narrowed.sql`로 확인한다. 나온 줄이 없으면 할 일은 없고, 있으면 그 절의 차례를 따른다.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f narrowed.sql
+```
+
+도구가 어떻게 옮겨지는지와 되돌리기 전에 할 일도 그 절에 있다.

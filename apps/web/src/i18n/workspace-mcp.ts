@@ -309,7 +309,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
   "agentCard.forbiddenMcp":
-    "MCP 도구는 카드에서 막을 수 없습니다. {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+    "MCP 도구는 카드의 금지 목록으로 막을 수 없습니다. {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
   "agentCard.unsupportedCapability":
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "agentWorkspaceMcp.error.agent_cannot_allow":
@@ -675,7 +675,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
   "agentCard.forbiddenMcp":
-    "A card cannot block MCP tools. In {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}, open the server and block each tool under Tool permissions.",
+    "A card's forbidden list cannot block MCP tools. In {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}, open the server and block each tool under Tool permissions.",
   "agentCard.unsupportedCapability":
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "agentWorkspaceMcp.error.agent_cannot_allow":
@@ -1048,7 +1048,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",
   "agentCard.forbiddenMcp":
-    "カードでは MCP ツールをブロックできません。{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}でサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+    "カードの禁止リストでは MCP ツールをブロックできません。{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}でサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
   "agentCard.unsupportedCapability":
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "agentWorkspaceMcp.error.agent_cannot_allow":

@@ -18,7 +18,10 @@ You do not choose the mode. It follows the model the session uses, and is decide
 | Models | Claude models | Every other model |
 | Editing workspace files | Allowed | Allowed |
 | Shell commands | A model classifier judges each call | Everyday commands are allowed, the rest ask a person |
+| MCP tools set to Allow | A model classifier judges each call | Each call asks a person. Not run in routines |
 | Reading secret files, writing key or certificate files | Refused | Refused |
+
+In both modes, a tool set to **Always ask** asks a person at every call, and a tool set to **Block** cannot be used ([set each tool](#set-tools)).
 
 On a `litellm` connection, a model counts as Claude when its ID starts with `claude-` or `anthropic/claude-`, or is `sonnet`, `opus`, `haiku` or `fable`.
 
@@ -39,7 +42,22 @@ Pushing to the session's repository counts as ordinary work, even to the default
 Do not leave what must be stopped to the classifier.
 
 - **Branches**: [protect the default branch and any other branch that matters](/integrations/github#default-branch-protection) with a GitHub ruleset.
-- **MCP tools that write where other people read**: leave tools that write to a wiki, an issue or a message off, or [block](/agents/mcp-servers#per-tool-permissions) them for that agent only.
+- **MCP tools that write where other people read**: set tools that write to a wiki, an issue or a message to [**Always ask** or **Block**](/agents/mcp-servers#per-tool-permissions).
+
+### Set each tool [#set-tools]
+
+Each tool has one of three settings.
+
+| Setting | What it does |
+| --- | --- |
+| **Allow** | Follows the permission mode above |
+| **Always ask** | A person approves every call. **Always allow in this session** is not offered |
+| **Block** | The agent cannot use it |
+
+- **MCP tools**: set them under **Tool permissions** on the server's page ([allow and block tools](/agents/mcp-servers#per-tool-permissions)).
+- **Shell, file edits and web**: agent managers and owners set them on the agent's **Tools and isolation** page. All three start at Allow, and a change applies from the next turn.
+
+With file edits blocked, a shell command can still change files. To have an agent only read, block the shell too. The same goes for the web. Web search also has its own switch, and the stricter of the two holds.
 
 ### Auto mode allow rules [#allow-rules]
 
@@ -136,17 +154,24 @@ A denial stops the work there until a person speaks again ([A denial stops the w
 
 ### A routine asks no one [#routine-asks-no-one]
 
-When a routine reaches a call that needs approval, or a question, it is refused without asking anyone. The agent does the rest of the work and writes what it could not do at the end of the result, after "Not done:". If the routine always needs the call, allow that tool in advance.
+When a routine reaches a call that needs approval, or a question, it is refused without asking anyone. The agent does the rest of the work and writes what it could not do at the end of the result, after "Not done:". If the routine always needs the call, allow that tool in advance. A tool set to **Always ask** is not run in a routine.
+
+Whether a routine can use an allowed MCP tool depends on the model.
+
+- **Claude models**: auto mode judges each call, and the calls that pass are run.
+- **Other models**: in their mode even an allowed tool asks a person at every call, so it is not run.
+
+For a routine that needs MCP tools, we recommend an agent that uses a Claude model.
 
 ## Blocking a tool in a hurry
 
 Agent managers and owners can block a tool.
 
-- **MCP tools**: block them under **Tool access** of the [workspace MCP server](/agents/mcp-servers#common-mcp-servers). To block one agent only, use that agent's **MCP servers** page.
-- **Other tools**: there is no page for this yet. From a signed-in session, call `PUT /v1/agents/{id}/caller-limits` to add the tool to the caller limits. New input and pending approvals are then refused.
+- **MCP tools**: block them under **Tool permissions** of the [workspace MCP server](/agents/mcp-servers#common-mcp-servers). To block one agent only, use that agent's **MCP servers** page.
+- **Shell, file edits and web**: choose **Block** on the agent's **Tools and isolation** page.
 
-<Callout type="warn" title="Caller limits do not cut off a running turn">
-  Calls allowed automatically go on in a running turn. To cut them off now, close the session with **End session**, or use the agent's [emergency stop](/agents/create#emergency-stop).
+<Callout type="warn" title="Blocking the shell, file edits or the web does not cut off a running turn">
+  A running turn goes on to its end with the permissions it started with, and the block holds from the next turn. An MCP tool is refused from the next call, in running sessions too. To cut them off now, close the session with **End session**, or use the agent's [emergency stop](/agents/create#emergency-stop).
 </Callout>
 
 ## A notice when much is blocked in one session [#session-signals]

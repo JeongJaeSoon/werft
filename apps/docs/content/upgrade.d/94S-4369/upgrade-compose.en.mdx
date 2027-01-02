@@ -1,0 +1,41 @@
+#### Release that sets each tool to Allow, Always ask or Block [#도구마다-허용-항상-묻기-차단을-정하는-릴리스]
+
+Each MCP tool, and each of the tools every agent comes with (shell, file edits, web), is set to **Allow**, **Always ask** or **Block**. For what the three mean, see [Set each tool](/agents/permissions#set-tools).
+
+**Before you upgrade**, check whether any caller limit narrows MCP servers. The API (`PUT /v1/agents/{id}/caller-limits`) can no longer narrow the MCP servers a team or a channel may use. If even one such limit is left, the upgrade stops without changing anything and says which agent and what it is. This never had a screen, so if you never set it over the API, no line comes out.
+
+Save this as `narrowed.sql`.
+
+```sql
+SELECT coalesce(a.name, '') AS agent, l.agent_id, l.target_kind AS kind,
+  coalesce(t.name, l.channel_id, l.user_id::text) AS target, l.mcp_servers AS servers
+FROM agent_caller_limits l
+LEFT JOIN agents a ON a.id = l.agent_id
+LEFT JOIN member_teams t ON t.id = l.team_id
+WHERE l.mcp_servers IS NOT NULL
+ORDER BY a.name, l.agent_id, l.target_kind, target;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < narrowed.sql
+```
+
+**If no line comes out, there is nothing to do.** If lines come out, do this on the version you have now.
+
+1. Make a separate agent for each team that needs other servers, and turn off the servers it should not use on that agent's **MCP servers** page.
+2. Once the teams and channels in those lines use the new agents, save this as `clear-narrowed.sql` and run it with the same command. **From then on, those teams and channels use every server the agent has on.** What the limits narrow of tools and repositories stays.
+
+```sql
+UPDATE agent_caller_limits SET mcp_servers = NULL WHERE mcp_servers IS NOT NULL;
+```
+
+The upgrade moves your tools like this.
+
+- **Tools that were on become Allow, and blocked tools become Block.** If even one blocked tool would open, the upgrade stops without changing anything and names the tool.
+- What an agent's settings file says of MCP tools becomes that agent's tool permissions. From then on the screen and the file read and write the same values.
+- A server whose tool list was never read starts with only its reading tools at Allow.
+- Shell, file edits and web all start at Allow.
+- A new agent starts with every connected MCP server on. The default install you set for each server is gone. Turn off the servers an agent should not use on its **MCP servers** page.
+
+If you go back to `vPREVIOUS`, MCP tools set to **Block** or **Always ask** stay blocked. **`vPREVIOUS` does not read what you set for the shell, file edits and the web.** If an agent relies on those settings, use its [emergency stop](/agents/create#emergency-stop) before you go back.

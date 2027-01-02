@@ -6,7 +6,7 @@ description: "Give an agent work to do at set times, edit and pause it, and fix 
 A routine does repeated work at set times, such as a report every morning or a weekly review of questions. The result goes to the routine's Slack channel. To have something looked at once later, use [Look again later](/autonomy/waiting-and-handoffs#look-back).
 
 <Callout type="warn" title="A routine never asks for approval">
-  A call that needs approval or an answer is [refused at once](/agents/permissions#routine-asks-no-one), and the rest of the work goes on. Allow the tools it always needs in advance.
+  A call that needs approval or an answer is [refused at once](/agents/permissions#routine-asks-no-one), and the rest of the work goes on. Allow the tools it always needs in advance. With a model other than Claude, even allowed MCP tools are not run, so for a routine that needs MCP tools we recommend an agent that uses a Claude model.
 </Callout>
 
 ## Work for you alone [#own-tasks]
