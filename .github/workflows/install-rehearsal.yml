@@ -370,7 +370,13 @@ jobs:
         run: |
           settle_light
           talks start installed done
+          next shared installed make
           quiet
+          # The first try makes postgres anew on its own network and is refused;
+          # the next one leaves it as it is, so a lock outlives the writers.
+          try_upgrade || true
+          check "the first try is refused" "$(docker logs "$(cid migrate)" 2>&1 | grep -c 'Refusing to migrate, nothing was changed' || true)" 1
+          psql_ -c "DELETE FROM agent_identities WHERE credential_ref = 'rehearsal-shared-bot'"
           snapshot "refused-before"
           columns >"$R/columns-before"
           journal >"$R/journal-start"
