@@ -14,7 +14,7 @@ const REWRITTEN = ["filter", "ident", "working-tree-encoding"];
 
 /** What Git LFS commits in place of a file. */
 const lfsPointer = (sha256: string, size: number) =>
-  Buffer.from(
+  new TextEncoder().encode(
     `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256}\nsize ${size}\n`,
   );
 

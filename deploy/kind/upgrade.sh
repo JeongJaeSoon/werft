@@ -25,6 +25,10 @@
 #                        through, with as many session and checkpoint rows,
 #                        and run on. It ends with a helm rollback to the
 #                        release, which must answer on the upgraded database.
+#                        Where the two run other engine builds, this checkout's
+#                        package names the release's as a release does, and
+#                        after the rollback a session this checkout sealed waits
+#                        in recovery_required while one the release sealed runs.
 #                        Where a migration the release lacks says the servers
 #                        stop first (tests/compat/upgrade-order.ts), they are
 #                        scaled to none before the control plane's upgrade, with
@@ -498,7 +502,15 @@ if [ -n "$FROM_RELEASE" ]; then
   # release image, newer than the installed one.
   rm -rf "$work/target"
   cp -R "$root/deploy/helm/werft" "$work/target"
-  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(runtime_of "${image_repo}-worker:dev")" \
+  # Of another engine build than the release's, it names that one, as images.yml
+  # has a release do (.github/scripts/restorable-runtimes.sh): S2 is to resume
+  # on it from what that build sealed.
+  runtime_new="$(runtime_of "${image_repo}-worker:dev" | jq -c --argjson old "$(env_of scheduler WORKER_IMAGES)" '
+    ($old[0].runtime | {sdkVersion, cliVersion}) as $build
+    | if {sdkVersion, cliVersion} == $build then . else .restorableRuntimes = [$build] end')"
+  engine_moved="$(jq 'has("restorableRuntimes")' <<<"$runtime_new")"
+  echo "this checkout runs another engine build than ${FROM_RELEASE}: ${engine_moved}"
+  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$runtime_new" \
     >"$work/target/files/release-images.json"
   cat "$work/target/files/release-images.json"
   # The values of the installation: what up.sh gave, never the release's own.
@@ -1031,7 +1043,10 @@ if [ -n "$FROM_RELEASE" ]; then
   # hook, so the release's roles must start on it as it is, or, where they had
   # to stop for a migration, as the guide's SQL leaves it.
   step "helm rollback to ${FROM_RELEASE}"
-  checkpoint_rollback="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
+  checkpoint_of() { get "/v1/sessions/$1" | jq '.durability.checkpoint_revision'; }
+  s1_checkpoint="$(checkpoint_of "$s1")"
+  s2_checkpoint="$(checkpoint_of "$s2")"
+  event_ids "$s1" >"$work/ids-s1-rollback"
   event_ids "$s2" >"$work/ids-s2-rollback"
   rows_before="$(rows)"
   # The docs' direct check, since no hook judges a rollback.
@@ -1042,8 +1057,14 @@ if [ -n "$FROM_RELEASE" ]; then
     WORKER_IMAGES="$old_workers" \
     bun run apps/control-host/src/cli/upgrade-check.ts 2>&1 | jq -c 'select(.verdict?)' 2>/dev/null || true)"
   echo "direct check before the rollback: ${direct}"
-  echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
-    fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
+  if [ "$engine_moved" = true ]; then
+    # What this checkout's worker sealed, the release's cannot resume.
+    jq -e --arg a "$s2" --arg b "$s5" '.verdict == "refused" and ([.affected[].sessionId] | sort) == ([$a, $b] | sort)' <<<"$direct" >/dev/null ||
+      fail "the direct check from this checkout to ${FROM_RELEASE} did not name S2 and ${s5} alone"
+  else
+    echo "$direct" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
+      fail "the direct check from this checkout to ${FROM_RELEASE} did not say proceed"
+  fi
   hook_uids() { k get "job/${fullname}-upgrade-check" "job/${fullname}-migrate" -o jsonpath='{.items[*].metadata.uid}'; }
   hooks_before="$(hook_uids)"
   if [ -n "$stops_first" ]; then
@@ -1074,17 +1095,40 @@ if [ -n "$FROM_RELEASE" ]; then
   echo "${FROM_RELEASE} tells the moved calls of ${old_day} as it did before the upgrade"
 
   old_worker="$(jq -r '.[0].image' <<<"$old_workers")"
+  # resume <sid>: asks for it, and prints the receipt's id.
+  resume() {
+    post "/v1/sessions/$1/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/$1" | jq .revision)" '{expected_revision: $r}')" | jq -r .receipt_id
+  }
+  # runs_on_release <name> <sid> <checkpoint> <turn>: it resumes from that
+  # checkpoint, and runs that turn on the release's worker.
+  runs_on_release() {
+    local name="$1" sid="$2" checkpoint="$3" turn="$4" receipt
+    receipt="$(resume "$sid")"
+    settle_receipt "$receipt" resume
+    wait_session "active" '.admission_state == "active"' "$sid"
+    [ "$(get "/v1/receipts/${receipt}" | jq '.result.checkpoint_revision')" = "$checkpoint" ] ||
+      fail "${name} did not resume from the checkpoint it paused at"
+    post "/v1/sessions/${sid}/messages" "$(jq -nc --arg m "GATE-SPEC {\"id\":\"rollback-${name}\",\"steps\":[],\"final\":\"rollback turn done\"}" '{message: $m}')" >/dev/null
+    wait_turn "$sid" "$turn"
+    [ "$(pod_image "$sid")" = "$old_worker" ] || fail "${name} runs $(pod_image "$sid"), not ${FROM_RELEASE}'s worker"
+    pause_session "$sid"
+  }
+  prefix_kept "$s1" "$work/ids-s1-rollback"
   prefix_kept "$s2" "$work/ids-s2-rollback"
-  resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
-  settle_receipt "$(jq -r .receipt_id <<<"$resumed")" resume
-  wait_session "active" '.admission_state == "active"' "$s2"
-  [ "$(get "/v1/receipts/$(jq -r .receipt_id <<<"$resumed")" | jq '.result.checkpoint_revision')" = "$checkpoint_rollback" ] ||
-    fail "S2 did not resume from the checkpoint it paused at on this checkout"
-  post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"rollback-fourth","steps":[],"final":"turn four done"}' '{message: $m}')" >/dev/null
-  wait_turn "$s2" 4
-  [ "$(pod_image "$s2")" = "$old_worker" ] || fail "S2 runs $(pod_image "$s2"), not ${FROM_RELEASE}'s worker"
-  echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
-  pause_session "$s2"
+  if [ "$engine_moved" = true ]; then
+    resume "$s2" >/dev/null
+    wait_session "waiting for its recovery" '.admission_state == "recovery_required"' "$s2"
+    held="$(turn_sql "SELECT restore_failure_reason FROM sessions WHERE id = '${s2}'")"
+    [ "$held" = incompatible_checkpoint ] || fail "S2 waits for its recovery for '${held}'"
+    [ "$(checkpoint_of "$s2")" = "$s2_checkpoint" ] || fail "S2 no longer has the checkpoint it paused at"
+    [ -z "$(worker_pods "$s2")" ] || fail "S2 waits for its recovery and has a worker Pod"
+    echo "S2, which ended its last turn on this checkout's engine, waits in recovery_required with its checkpoint"
+    runs_on_release S1 "$s1" "$s1_checkpoint" "$((s1_turn + 1))"
+    echo "S1 resumed from ${FROM_RELEASE}'s own checkpoint and ran turn $((s1_turn + 1)) on its worker"
+  else
+    runs_on_release S2 "$s2" "$s2_checkpoint" 4
+    echo "S2 resumed from this checkout's checkpoint and ran turn 4 on ${FROM_RELEASE}'s worker"
+  fi
   s6="$(new_session '{"id":"rollback-new","steps":[],"final":"rollback turn done"}')"
   wait_turn "$s6" 1
   [ "$(pod_image "$s6")" = "$old_worker" ] || fail "a new session runs $(pod_image "$s6"), not ${FROM_RELEASE}'s worker"
