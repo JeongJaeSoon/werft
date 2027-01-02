@@ -38,7 +38,6 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
-import * as tables from "@werft-ai/db/schema";
 import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import { confirmExecutionGone } from "@werft-ai/db/testing/launches";
 import { pinnedRelease } from "@werft-ai/db/testing/pinned-release";
@@ -56,15 +55,7 @@ import {
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import {
-  createTempDatabase,
-  testDatabaseUrl,
-} from "@werft-ai/testkit/postgres";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
-import { drizzle } from "drizzle-orm/pglite";
-import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../../testing/catalog.ts";
 import {
   seedSettings,
@@ -73,6 +64,7 @@ import {
 } from "../../testing/settings.ts";
 import { slackCatalog } from "../catalog.ts";
 import { slackSessionHandler } from "../session-handler.ts";
+import { ENGINES, openDatabase } from "./database.ts";
 
 export const APP_ID = "A0NOTES";
 
@@ -149,7 +141,7 @@ export function useConnection(connection: Database) {
   db = connection;
 }
 
-export const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
+export { ENGINES };
 
 /**
  * A session's share, and whether the transaction that made the session wrote
@@ -168,20 +160,7 @@ export const shareAsMade = (sessionId: string) =>
 export function useDatabase(engine: string) {
   let close = async () => {};
   beforeEach(async () => {
-    if (engine === "PGlite") {
-      const client = await migratedPGlite();
-      const pglite = drizzle(client, { schema: tables });
-      db = pglite as unknown as Database;
-      close = () => client.close();
-    } else {
-      const database = await createTempDatabase({ prefix: "slack_session" });
-      const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema: tables });
-      close = async () => {
-        await pool.end();
-        await database.drop();
-      };
-    }
+    ({ db, close } = await openDatabase(engine));
     await seedSettings(db, SETTINGS);
     slack.statuses.length = 0;
     slack.failures.clear();

@@ -50,7 +50,6 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
-import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -63,15 +62,7 @@ import {
 } from "@werft-ai/platform";
 import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import {
-  createTempDatabase,
-  testDatabaseUrl,
-} from "@werft-ai/testkit/postgres";
 import { asc, eq } from "drizzle-orm";
-import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
-import { drizzle } from "drizzle-orm/pglite";
-import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import {
   seedSettings,
@@ -81,6 +72,7 @@ import {
 import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
 import { slackCatalog } from "./catalog.ts";
 import { slackSessionHandler } from "./session-handler.ts";
+import { ENGINES, openDatabase } from "./test-support/database.ts";
 import { slackWelcomeSweep } from "./welcome-sweep.ts";
 
 // The API side (activation, binding writes, install Finalize) and the
@@ -123,25 +115,10 @@ afterAll(() => {
   slack.stop();
 });
 
-const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
-
 function useDatabase(engine: string) {
   let close = async () => {};
   beforeEach(async () => {
-    if (engine === "PGlite") {
-      const client = await migratedPGlite();
-      const pglite = drizzle(client, { schema: tables });
-      db = pglite as unknown as Database;
-      close = () => client.close();
-    } else {
-      const database = await createTempDatabase({ prefix: "slack_welcome" });
-      const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema: tables });
-      close = async () => {
-        await pool.end();
-        await database.drop();
-      };
-    }
+    ({ db, close } = await openDatabase(engine));
     await seedSettings(
       db,
       settingsDocument(

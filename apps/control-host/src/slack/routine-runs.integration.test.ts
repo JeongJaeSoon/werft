@@ -67,7 +67,6 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
-import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -82,15 +81,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import {
-  createTempDatabase,
-  testDatabaseUrl,
-} from "@werft-ai/testkit/postgres";
 import { eq, sql } from "drizzle-orm";
-import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
-import { drizzle } from "drizzle-orm/pglite";
-import { Pool } from "pg";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { allowRepositories } from "../testing/releases.ts";
@@ -107,6 +98,7 @@ import { createChannelIntroductionWakes } from "./channel-introductions.ts";
 import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
 import { slackRoutineRuns } from "./routine-runs.ts";
 import { slackSessionHandler } from "./session-handler.ts";
+import { ENGINES, openDatabase } from "./test-support/database.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
 // real session service and policy, the outbox drained to a stand-in Slack.
@@ -166,24 +158,10 @@ afterAll(() => {
 
 let db: Database;
 
-const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
-
 function useDatabase(engine: string) {
   let close = async () => {};
   beforeEach(async () => {
-    if (engine === "PGlite") {
-      const client = await migratedPGlite();
-      db = drizzle(client, { schema: tables }) as unknown as Database;
-      close = () => client.close();
-    } else {
-      const database = await createTempDatabase({ prefix: "routine_runs" });
-      const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema: tables });
-      close = async () => {
-        await pool.end();
-        await database.drop();
-      };
-    }
+    ({ db, close } = await openDatabase(engine));
     await seedSettings(db, SETTINGS);
     slack.messages.length = 0;
     slack.updates.length = 0;
