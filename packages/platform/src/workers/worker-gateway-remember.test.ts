@@ -413,10 +413,14 @@ describe("an answer remembered for the session, across worker versions", () => {
     },
   );
 
-  test("the no of an ordinary allow is not kept: its call asks again", async () => {
+  test("the no of an ordinary allow is kept on record too, and its call asks again", async () => {
     const { poll, withdrawn } = wired({ outcome: "deny" });
-    await poll(BOUND);
-    expect(withdrawn).toEqual([]);
+    const response = pendingControlResponseSchema.parse(await poll(BOUND));
+    expect(response.answers[0]?.answer).toMatchObject({
+      decision: "deny",
+      reason: APPROVER_CHANGED_MESSAGE,
+    });
+    expect(withdrawn).toEqual(["req_1"]);
   });
 
   test("a denial keeps its own words when whoever gave it may no longer approve", async () => {

@@ -2180,7 +2180,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     }
   });
 
-  test("a message from another place says which, and one from the same keeps its way to Slack", () => {
+  test("a message from another Slack place says which, one from the same keeps its way to Slack, and one from the web names no place", () => {
     const payments = { name: "payments", is_private: false };
     const link = "https://example.slack.com/archives/C1/p1";
     const { container, unmount } = draw(
@@ -2237,7 +2237,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         when: undefined,
         link,
       },
-      { over: "김도현|10:04|웹 콘솔", when: undefined, link: null },
+      { over: "김도현|10:04", when: "10:04", link: null },
     ]);
     unmount();
   });

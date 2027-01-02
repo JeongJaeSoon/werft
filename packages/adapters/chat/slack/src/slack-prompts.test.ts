@@ -1060,6 +1060,30 @@ describe("slackSettledCard", () => {
     );
   });
 
+  test.each([
+    ["ko", "slack", "허용했지만 권한이 바뀌어 실행하지 않음"],
+    ["ko", "web", "웹에서 허용했지만 권한이 바뀌어 실행하지 않음"],
+    ["en", "slack", "Allowed, but not run: permissions changed"],
+    ["ja", "slack", "許可しましたが、権限が変わったため実行していません"],
+  ] as const)(
+    "an allow whose call was not run says so, and still by whom (%s, %s)",
+    (locale, decidedVia, label) => {
+      for (const remember of [null, "session"] as const) {
+        expect(
+          settledLine(
+            slackSettledCard(
+              card(askedTool({ notRun: true, remember }), {
+                decidedVia,
+                deciderSlackUserId: "U0DECIDER",
+                locale,
+              }),
+            ),
+          )[0],
+        ).toEndWith(`*${label}* · <@U0DECIDER>`);
+      }
+    },
+  );
+
   test("the path comes from the stored decision; the decider follows as a bare mention", () => {
     const line = (
       decidedVia: "slack" | "web" | null,

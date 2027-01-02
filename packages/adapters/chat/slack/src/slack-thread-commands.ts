@@ -124,14 +124,16 @@ export function slackWorkStatus(
     | "last_turn_cut_off"
     | "current_turn_id"
     | "queued_turn_count"
-  >,
+  > & { agent?: Pick<NonNullable<SessionDetail["agent"]>, "archived"> | null },
   facts: Awaited<ReturnType<SessionLinkStore["statusOf"]>>,
   now: Date,
 ): SlackNotice[] {
   const lines: SlackNotice[] = [];
   const admission = detail.admission_state;
   const { on } = facts;
-  if (
+  if (detail.agent?.archived) {
+    lines.push({ message: "agentDeleted" });
+  } else if (
     admission === "stopping" ||
     admission === "stopped" ||
     admission === "pausing" ||

@@ -876,12 +876,20 @@ export const sessionClosed = (session: SessionAlias) =>
 export const sessionOpen = (session: SessionAlias) =>
   sql`${session}.admission_state <> 'closed'`;
 
+/** Whether the agent `session` was made for is deleted: it is only read. */
+export const sessionAgentDeleted = (session: SessionAlias) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM agent_releases made_for
+    JOIN agents deleted ON deleted.id = made_for.agent_id
+    WHERE made_for.id = ${session}.agent_release_id
+      AND deleted.status = 'archived')`;
+
 /**
  * Whether `session` waits on a person's recovery decision; one stopped on a
- * deleted source takes none.
+ * deleted source or with its agent takes none.
  */
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
-  sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL`;
+  sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL
+    AND NOT ${sessionAgentDeleted(session)}`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

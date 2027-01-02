@@ -43,6 +43,7 @@ import { sessionAlias } from "./session-fragments.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
 import { LAST_TURN_CUT_OFF, sessionStateIs } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { sessionAgentDeleted } from "./turn-projections.ts";
 
 type FleetSources = Pick<
   SessionSourceParticipation,
@@ -195,27 +196,30 @@ export const lastTurnCutOff = (
 
 /**
  * Of the sessions `ids`, those cut off, those that rest at their last save,
- * and those with work running behind their last turn.
+ * those with work running behind their last turn, and those whose agent was
+ * deleted.
  */
 export async function restingSessions(
   db: Database,
   ids: string[],
-): Promise<Record<"cutOff" | "atSave" | "behind", Set<string>>> {
+): Promise<Record<"cutOff" | "atSave" | "behind" | "gone", Set<string>>> {
   const rows = await db
     .select({
       id: sessions.id,
       cutOff: LAST_TURN_CUT_OFF,
       atSave: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}`,
       behind: worksInBackground(sessionAlias("sessions")),
+      gone: sessionAgentDeleted(sessionAlias("sessions")),
     })
     .from(sessions)
     .where(inArray(sessions.id, ids));
-  const those = (is: "cutOff" | "atSave" | "behind") =>
+  const those = (is: "cutOff" | "atSave" | "behind" | "gone") =>
     new Set(rows.filter((row) => row[is]).map(({ id }) => id));
   return {
     cutOff: those("cutOff"),
     atSave: those("atSave"),
     behind: those("behind"),
+    gone: those("gone"),
   };
 }
 

@@ -166,6 +166,44 @@ describe("a request once it is settled", () => {
     },
   );
 
+  test("a typed answer reads as it was written, where the server gives it", () => {
+    const view = line({
+      request: PICK,
+      outcome: "answered",
+      answers: [
+        {
+          question_id: "q1",
+          selected_option_ids: ["main"],
+          typed: true,
+          text: "after the tag",
+        },
+      ],
+    });
+    expect(words(view)).toBe(
+      "Answered·Which branch?·main, after the tag·Mina 10:00",
+    );
+  });
+
+  test.each([
+    ["en", "Allowed, but not run: permissions changed"],
+    ["ko", "허용했지만 권한이 바뀌어 실행하지 않음"],
+    ["ja", "許可しましたが、権限が変わったため実行していません"],
+  ] as const)(
+    "an allow whose call was not run says so, by whom and when (%s)",
+    (locale, how) => {
+      for (const outcome of ["allowed", "allowed_session"] as const) {
+        const view = line({ outcome, not_run: true }, locale);
+        expect(words(view)).toBe(`${how}·git push origin main …·Mina 10:00`);
+        expect(
+          view.container
+            .querySelector("[data-mark]")
+            ?.getAttribute("data-mark"),
+        ).toBe("refused");
+        view.unmount();
+      }
+    },
+  );
+
   test.each([
     "allowed",
     "allowed_session",

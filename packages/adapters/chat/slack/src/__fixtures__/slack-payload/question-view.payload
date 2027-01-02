@@ -109,6 +109,29 @@
           },
           "type": "modal"
         },
+        "allowedNotRun": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "This request was already allowed, but not run: permissions changed",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "Cancel",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "Answer the question",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "allowedSession": {
           "blocks": [
             {
@@ -412,6 +435,29 @@
           },
           "type": "modal"
         },
+        "allowedNotRun": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "すでに許可されましたが、権限が変わったため実行していないリクエストです",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "キャンセル",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "質問に回答",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
         "allowedSession": {
           "blocks": [
             {
@@ -698,6 +744,29 @@
               "text": {
                 "emoji": false,
                 "text": "이미 허용된 요청이에요",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "취소",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "질문에 답하기",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
+        "allowedNotRun": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "이미 허용했지만 권한이 바뀌어 실행하지 않은 요청이에요",
                 "type": "plain_text"
               },
               "type": "section"

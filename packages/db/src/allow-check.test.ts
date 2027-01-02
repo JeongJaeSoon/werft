@@ -475,22 +475,41 @@ describe("a grant judged again on /allow-check", () => {
       },
     );
 
-    test("is not written while the giver may approve, nor for an ordinary card's allow", async () => {
+    test("is not written while the giver may approve", async () => {
       const allowed = await allowedRequest(undefined, byAnotherAdmin);
       await allowed.grantIt();
       await allowed.check("grant");
       await allowed.answered();
       expect((await stored(allowed.requestId)).reason).toBeNull();
-
-      const ordinary = await allowedRequest(undefined, {
-        anotherAdminAnswers: true,
-      });
-      await ordinary.grantIt();
-      await demote(ordinary.by);
-      expect(await ordinary.check("grant")).toEqual({ allowed: false });
-      expect((await stored(ordinary.requestId)).reason).toBeNull();
-      expect(await standing(ordinary.requestId)).toBeUndefined();
     });
+
+    test.each(["grant", "answer"] as const)(
+      "on an ordinary card's allow says its call was not run, and refuses no later one (%s)",
+      async (way) => {
+        const { by, check, grantIt, answered, requestId } =
+          await allowedRequest(undefined, { anotherAdminAnswers: true });
+        const { sessionId } = await stored(requestId);
+        const ownerId = by.ownerId;
+        const pending = createPostgresPendingRequests(db);
+        const said = async () => ({
+          line: (await pending.listSettled(ownerId, sessionId))[0],
+          card: await pending.displayOf(ownerId, sessionId, requestId),
+        });
+        await grantIt();
+        const ran = await said();
+        expect(ran.line).toMatchObject({ outcome: "allowed" });
+        expect(ran.line).not.toHaveProperty("not_run");
+        expect(ran.card).not.toHaveProperty("notRun");
+
+        await demote(by);
+        if (way === "grant") await check("grant");
+        else await answered();
+        const now = await said();
+        expect(now.line).toEqual({ ...ran.line, not_run: true } as never);
+        expect(now.card).toEqual({ ...ran.card, notRun: true } as never);
+        expect(await standing(requestId)).toBeUndefined();
+      },
+    );
 
     test.each([
       ["an allow already spent", null, true],
@@ -516,14 +535,10 @@ describe("a grant judged again on /allow-check", () => {
       expect(await standing(requestId)).toBeUndefined();
     });
 
-    // Each case differs from an allow it is written on in one thing only.
-    test.each([
-      ["an ordinary card's allow", { refusedCall: false }],
-      ["a denial", { decision: "deny" as const }],
-    ])("is not written on %s", async (_, differs) => {
+    test("is not written on a denial", async () => {
       const { requestId, withdraw } = await allowedRequest(undefined, {
         ...byAnotherAdmin,
-        ...differs,
+        decision: "deny",
       });
       const { reason } = await stored(requestId);
       expect(await withdraw()).toEqual({ outcome: "ok" });

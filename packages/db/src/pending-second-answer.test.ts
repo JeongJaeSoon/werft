@@ -431,7 +431,7 @@ describe("what the session lists of its requests", () => {
     expect(settled?.[0]?.decided_by ?? null).toBeNull();
   });
 
-  test("an answered question says what was picked and never what was typed", async () => {
+  test("an answered question says what was picked and what was typed", async () => {
     const question = {
       ...QUESTION,
       questions: QUESTION.questions.map((item) => ({
@@ -452,10 +452,24 @@ describe("what the session lists of its requests", () => {
     expect(listed.settled?.[0]).toMatchObject({
       outcome: "answered",
       answers: [
-        { question_id: "q0", selected_option_ids: ["q0o1"], typed: true },
+        {
+          question_id: "q0",
+          selected_option_ids: ["q0o1"],
+          typed: true,
+          text: typed,
+        },
       ],
     });
-    expect(JSON.stringify(listed)).not.toContain(typed);
+    // The card, which Slack shows as well, only names it.
+    expect(
+      JSON.stringify(
+        await createPostgresPendingRequests(db).displayOf(
+          owner.ownerId,
+          sessionId,
+          requestId,
+        ),
+      ),
+    ).not.toContain(typed);
   });
 
   test("someone who may not read the session is told none of it", async () => {

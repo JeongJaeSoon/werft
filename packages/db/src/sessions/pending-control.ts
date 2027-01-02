@@ -773,7 +773,7 @@ export function createPostgresWorkerPendingStore(
       return db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
-        await tx
+        const withdrawn = await tx
           .update(pendingRequests)
           .set({ settledReason: ALLOW_WITHDRAWN })
           .where(
@@ -783,7 +783,6 @@ export function createPostgresWorkerPendingStore(
               isNull(pendingRequests.settledAt),
               isNull(pendingRequests.settledReason),
               sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
-              sql`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
               notExists(
                 tx
                   .select({ one: sql`1` })
@@ -796,7 +795,12 @@ export function createPostgresWorkerPendingStore(
                   ),
               ),
             ),
-          );
+          )
+          .returning({ requestId: pendingRequests.requestId });
+        await notices.redrawParkedCards(tx, {
+          sessionId: fence.sessionId,
+          requestIds: withdrawn.map((row) => row.requestId),
+        });
         return { outcome: "ok" as const };
       });
     },

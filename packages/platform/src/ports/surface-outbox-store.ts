@@ -623,6 +623,7 @@ export type SurfaceCardRendered =
   | "waitForWords"
   | "allowed"
   | "allowedSession"
+  | "allowedNotRun"
   | "denied"
   | "answered"
   | "expired"

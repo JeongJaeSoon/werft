@@ -61,7 +61,7 @@ export function standingAnswers(
   authorization: AuthorizationPolicy | undefined,
   sessionId: string,
   answers: readonly DeliveredAnswer[],
-  /** Records the policy's no on the allow of a call auto mode refused. */
+  /** Records the policy's no on an allow. */
   withdraw: (requestId: string) => Promise<void>,
   /** A policy that threw: the allow is denied for it, as for a no. */
   onError?: (
@@ -98,9 +98,7 @@ export function standingAnswers(
             onError?.(error, { sessionId, requestId: answer.request_id }),
         );
         if (judged === "allowed") return item;
-        if (judged === "refused" && allow.refusedCall === true) {
-          await withdraw(answer.request_id);
-        }
+        if (judged === "refused") await withdraw(answer.request_id);
       }
       return {
         ...item,

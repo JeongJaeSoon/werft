@@ -187,6 +187,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settled: {
       allowed: "허용됨",
       allowedSession: "이 세션 동안 허용됨",
+      allowedNotRun: "허용했지만 권한이 바뀌어 실행하지 않음",
       denied: "거절됨",
       answered: "답함",
       expired: "만료됨",
@@ -200,6 +201,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settledOnWeb: {
       allowed: "웹에서 허용됨",
       allowedSession: "웹에서 이 세션 동안 허용됨",
+      allowedNotRun: "웹에서 허용했지만 권한이 바뀌어 실행하지 않음",
       denied: "웹에서 거절됨",
       answered: "웹에서 답함",
     },
@@ -209,6 +211,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     already: {
       allowed: "이미 허용된 요청이에요",
       allowedSession: "이미 이 세션 동안 허용된 요청이에요",
+      allowedNotRun: "이미 허용했지만 권한이 바뀌어 실행하지 않은 요청이에요",
       denied: "이미 거절된 요청이에요",
       answered: "이미 답한 요청이에요",
       expired: "만료된 요청이에요",
@@ -262,6 +265,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settled: {
       allowed: "許可済み",
       allowedSession: "セッション中は許可",
+      allowedNotRun: "許可しましたが、権限が変わったため実行していません",
       denied: "拒否済み",
       answered: "回答済み",
       expired: "期限切れ",
@@ -275,6 +279,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settledOnWeb: {
       allowed: "Webで許可済み",
       allowedSession: "Webでセッション中は許可",
+      allowedNotRun: "Webで許可しましたが、権限が変わったため実行していません",
       denied: "Webで拒否済み",
       answered: "Webで回答済み",
     },
@@ -284,6 +289,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     already: {
       allowed: "すでに許可されたリクエストです",
       allowedSession: "すでにセッション中は許可されたリクエストです",
+      allowedNotRun:
+        "すでに許可されましたが、権限が変わったため実行していないリクエストです",
       denied: "すでに拒否されたリクエストです",
       answered: "すでに回答したリクエストです",
       expired: "期限切れのリクエストです",
@@ -340,6 +347,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settled: {
       allowed: "Allowed",
       allowedSession: "Allowed for session",
+      allowedNotRun: "Allowed, but not run: permissions changed",
       denied: "Denied",
       answered: "Answered",
       expired: "Expired",
@@ -353,6 +361,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     settledOnWeb: {
       allowed: "Allowed on the web",
       allowedSession: "Allowed for session on the web",
+      allowedNotRun: "Allowed on the web, but not run: permissions changed",
       denied: "Denied on the web",
       answered: "Answered on the web",
     },
@@ -362,6 +371,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     already: {
       allowed: "This request was already allowed",
       allowedSession: "This request was already allowed for the session",
+      allowedNotRun:
+        "This request was already allowed, but not run: permissions changed",
       denied: "This request was already denied",
       answered: "This request was already answered",
       expired: "This request has expired",

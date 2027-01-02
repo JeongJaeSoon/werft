@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentStore,
@@ -17,6 +17,11 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { sessionAlias, sessionAwaitsRecovery } from "../sessions/index.ts";
+import {
+  sessionStateIs,
+  sessionStateWord,
+} from "../sessions/session-state-sql.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
@@ -332,6 +337,54 @@ test("a session of a deleted agent is read as before", async () => {
     agent: { archived: true },
   });
 });
+
+test.each([
+  ["recovery_required", "needs_look", "stopped"],
+  ["active", "needs_look", "stopped"],
+  ["closed", "ended", "ended"],
+] as const)(
+  "a %s session counts as %s, and with its agent deleted as %s: it waits on nobody",
+  async (admissionState, before, after) => {
+    const sessionId = await waiting();
+    const stand = () =>
+      db
+        .update(sessions)
+        .set({ admissionState, status: "failed" })
+        .where(eq(sessions.id, sessionId));
+    const read = async () => {
+      const viewer = { userId: idOf(member), apiKeyId: null, agentIds: [] };
+      const detail = await createPostgresSessionReader(db).getSession(
+        workspaceId,
+        sessionId,
+        viewer,
+      );
+      const [row] = await db
+        .select({
+          word: sessionStateWord(db),
+          looks: sql<boolean>`${sessionStateIs(db, "needs_look")}`,
+          decides: sql<boolean>`(${sessionAwaitsRecovery(sessionAlias("sessions"))})`,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      return { state: detail?.state, ...row };
+    };
+    await stand();
+    expect(await read()).toEqual({
+      state: before,
+      word: before,
+      looks: before === "needs_look",
+      decides: admissionState === "recovery_required",
+    });
+    expect((await remove(admin)).outcome).toBe("archived");
+    await stand();
+    expect(await read()).toEqual({
+      state: after,
+      word: after,
+      looks: false,
+      decides: false,
+    });
+  },
+);
 
 test("the GitHub gate and the push policy read that the session's agent was deleted", async () => {
   const { sessionId } = await running();

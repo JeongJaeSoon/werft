@@ -53,6 +53,7 @@ import {
   LAST_TURN_CUT_OFF,
   previousAfterTurnResult,
   saidAfterTurn,
+  sessionAgentDeleted,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
@@ -155,6 +156,7 @@ export type ThreadWork = Pick<
   closed_unfinished: boolean | null;
   admin_stop: object | null;
   revoked: boolean;
+  agent_deleted: boolean;
   cut_off: boolean;
   at_save: boolean;
   holds_worker: boolean;
@@ -166,6 +168,7 @@ export const workStands = (db: Database) => {
   return sql`${s}.admission_state, ${s}.pause_reason,
     ${s}.closed_unfinished, ${s}.admin_stop,
     ${s}.execution_revoked_at IS NOT NULL AS revoked,
+    ${sessionAgentDeleted(s)} AS agent_deleted,
     ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
     ${s}.execution_id IS NOT NULL AS holds_worker,
     ${backgroundWork(db, s)} AS background_work,
@@ -191,6 +194,7 @@ export function threadSession(row: ThreadWork): DmThread["session"] {
       ...stands,
       termination: row.admin_stop,
       execution_revocation: row.revoked ? {} : null,
+      agent_deleted: row.agent_deleted,
       waits_at_save: row.at_save,
       ending: row.holds_worker,
     }),

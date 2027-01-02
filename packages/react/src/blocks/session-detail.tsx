@@ -512,10 +512,14 @@ export function SessionDetail({
   const handedOver =
     received !== undefined || (first !== undefined && isByAgent(first));
   // Whether one of those goes on is its giver's to say: the chat says the cut.
-  const saveNoted = handedOver && fromSave?.waits !== true ? null : fromSave;
-  const stopped = (!handedOver && detail.stopped_before_answer) || null;
+  // A deleted agent's session has no way on: only that it was deleted is said.
+  const gone = detail.agent?.archived === true;
+  const saveNoted =
+    gone || (handedOver && fromSave?.waits !== true) ? null : fromSave;
+  const stopped =
+    (!gone && !handedOver && detail.stopped_before_answer) || null;
   // The chat's own notice says why such a session goes no further.
-  const said = stopped ? { ...detail, attention: null } : detail;
+  const said = stopped || gone ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
   const state = sessionStateName(detail);

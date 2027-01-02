@@ -20,6 +20,7 @@ export const RECOVERY_TEXT = {
 
 /** Whether the session as read here is waiting on a person's decision. */
 export const waitsForDecision = (session: SessionDetail): boolean =>
+  session.agent?.archived !== true &&
   // Stopped before its first answer, it goes on from its own notice.
   session.stopped_before_answer == null &&
   // Cut off after its last save, it goes on with the next message.

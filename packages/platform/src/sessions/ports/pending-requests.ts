@@ -252,6 +252,8 @@ export type PendingRequestDisplay = (
   decision: "allow" | "deny" | null;
   /** The allow was also kept for the session; absent or null, it was not. */
   remember?: "session" | null;
+  /** The allow was withdrawn before its call ran. */
+  notRun?: true;
   decidedByUserId: string | null;
   /** When it was answered; absent or null, it was not. */
   decidedAt?: string | null;
@@ -467,8 +469,8 @@ export type DeliveredAnswer = {
 
 /**
  * The settled reason of an allow whose giver the policy no longer lets
- * approve: its call, which auto mode refused, stays refused as if denied.
- * Written before the request settles; the settling keeps it.
+ * approve: its call was not run, and one auto mode refused stays refused as if
+ * denied. Written before the request settles; the settling keeps it.
  */
 export const ALLOW_WITHDRAWN = "allow_refused";
 
@@ -589,10 +591,10 @@ export interface WorkerPendingStore {
   /** The giver of a session allow, read under this attempt's fence. */
   sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult>;
   /**
-   * Records that the policy refused the giver of an allow for a call auto
-   * mode refused: `sessionAllowAtomic` then finds no grant, and the call
-   * stands refused. Changes nothing for an allow spent, a request settled or
-   * one that has a reason already.
+   * Records that the policy refused the giver of an allow, and has its cards
+   * say so: `sessionAllowAtomic` then finds no grant, and a call auto mode
+   * refused stands refused. Changes nothing for an allow spent, a request
+   * settled or one that has a reason already.
    */
   withdrawAllowAtomic(input: {
     fence: WorkerFence;

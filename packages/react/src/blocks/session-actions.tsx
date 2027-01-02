@@ -220,6 +220,7 @@ export function RecoveryDecisions({
   const unopened = waiting ? unopenedOf(session) : null;
   const endsAt =
     session.revision !== decidedOn &&
+    session.agent?.archived !== true &&
     session.admission_state === "recovery_required"
       ? session.task?.estimated_close_at
       : null;

@@ -919,6 +919,85 @@ describe("삭제된 에이전트의 세션", () => {
     }
   });
 
+  test.each(
+    [
+      [
+        "저장본이 있을 때",
+        {
+          attention: {
+            code: "RESTORE_FAILED",
+            reason: "restore_failed",
+            failures: 3,
+            retry_at: null,
+          },
+          available_actions: ["terminate", "retry_restore", "start_fresh"],
+        },
+      ],
+      [
+        "저장본이 없을 때",
+        {
+          attention: {
+            code: "CONTEXT_GAP",
+            last_ran_turn_id: "1",
+            checkpointed_turn_id: null,
+          },
+          available_actions: ["terminate", "start_fresh"],
+        },
+      ],
+      [
+        "마지막 저장에서 이어질 수 있었을 때",
+        {
+          continues_from_save: {
+            saved_at: AT,
+            waits: true,
+            unconfirmed_work: [],
+          },
+          available_actions: ["terminate"],
+        },
+      ],
+      [
+        "첫 답 앞에서 멈췄을 때",
+        {
+          stopped_before_answer: {
+            turn_id: "1",
+            reason: "interrupted",
+            outside_unknown: false,
+          },
+          available_actions: ["terminate", "message"],
+        },
+      ],
+    ].flatMap(([name, over]) => [
+      [name, "삭제되기 전에는 말한다", over, false] as const,
+      [name, "삭제되면 삭제됐다는 말만 한다", over, true] as const,
+    ]),
+  )("복구를 권하는 글과 단추, %s: %s", async (_, __, over, archived) => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...routes(agentServer().routes, {
+        ...deleted,
+        admission_state: "recovery_required",
+        ...(over as Partial<SessionDetail>),
+        agent: { ...deleted.agent, archived },
+      } as SessionDetail),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, { items: [], next_cursor: null }),
+    });
+    const ways =
+      "[data-slot=recovery-decisions], [data-slot=session-blocked], [data-slot=session-from-save], [data-slot=session-stopped]";
+    if (!archived) {
+      await waitFor(() =>
+        expect(document.querySelectorAll(ways).length).toBeGreaterThan(0),
+      );
+      return;
+    }
+    await waitFor(() =>
+      expect(
+        document.querySelector("[data-status=agent-deleted]")?.textContent,
+      ).toBe("삭제된 에이전트라 이어 갈 수 없습니다."),
+    );
+    expect(document.querySelectorAll(ways)).toHaveLength(0);
+    expect(document.body.textContent).not.toContain("복구");
+  });
+
   test("화면을 연 뒤에 삭제됐으면 거절된 글 아래에 같은 말을 한다", async () => {
     const user = await setupUser();
     renderAt(`/sessions/${SESSION_ID}`, {

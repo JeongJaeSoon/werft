@@ -43,6 +43,37 @@ describe("slackWorkStatus", () => {
     },
   );
 
+  test.each(["recovery_required", "paused", "stopped", "active"] as const)(
+    "%s work of a deleted agent says only that the agent was deleted",
+    (admission) => {
+      expect(
+        slackWorkStatus(
+          {
+            agent: { archived: true },
+            admission_state: admission,
+            pause_reason: null,
+            continues_from_save: {
+              saved_at: new Date(1_000).toISOString(),
+              waits: true,
+              unconfirmed_work: [],
+            },
+            pending_request_count: 0,
+            last_turn_cut_off: true,
+            current_turn_id: null,
+            queued_turn_count: 0,
+          },
+          {
+            on: null,
+            lastEndedAt: null,
+            lastInterrupted: false,
+            muted: false,
+          },
+          new Date(0),
+        ),
+      ).toEqual([{ message: "agentDeleted" }]);
+    },
+  );
+
   test("work that waits at its last save says when that was, not that a decision is needed", () => {
     const savedAt = new Date(1_000);
     expect(
