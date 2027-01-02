@@ -19,7 +19,9 @@ import {
   onPullRequest,
   onTime,
   RecentEvents,
+  WaitNote,
   type Watch,
+  waitName,
   waitWhen,
   wentOnFrom,
 } from "../components/watched-wait.tsx";
@@ -105,14 +107,13 @@ export function useSessionWatching(id: string): SessionWatching {
     () => ({
       rows: all.map((watch) => {
         const line = lineOf(watch);
-        const title = watchTitle(t, watch);
         return {
           id: line.id,
           at: line.created_at,
           what:
             watch.type === "wait" && watch.wait.note
-              ? `${title} · ${watch.wait.note}`
-              : title,
+              ? `${waitName(t, watch.wait)} · ${watch.wait.note}`
+              : watchTitle(t, watch),
           status: watchState(t, watch),
           meta: [
             ...whenOf(t, locale, watch),
@@ -184,17 +185,17 @@ function useWatchCard(
     (watch) => setOff((was) => [...was, watch]),
   );
   const cards = [
-    ...open.map((watch) => ({ watch, title: watchTitle(t, watch) })),
-    ...off.flatMap((was) => {
-      const watch = ended.find((one) => lineOf(one).id === lineOf(was).id);
-      return watch ? [{ watch, title: watchTitle(t, was) }] : [];
+    ...open.map((watch) => ({ watch, named: watch })),
+    ...off.flatMap((named) => {
+      const watch = ended.find((one) => lineOf(one).id === lineOf(named).id);
+      return watch ? [{ watch, named }] : [];
     }),
     // Nothing else says of these that they come no more.
     ...ended
       .filter(
         (watch) => watch.type === "follow_up" && endedAsClosed(watch.follow_up),
       )
-      .map((watch) => ({ watch, title: watchTitle(t, watch) })),
+      .map((watch) => ({ watch, named: watch })),
   ];
   if (cards.length === 0 && turnOff.dialog === null) return null;
   return (
@@ -205,7 +206,8 @@ function useWatchCard(
       data-slot="session-watching"
       className="flex w-[min(--spacing(170),100%)] min-w-0 flex-col gap-3 outline-none"
     >
-      {cards.map(({ watch, title }) => {
+      {cards.map(({ watch, named }) => {
+        const title = watchTitle(t, named);
         const { dot, label } = watchState(t, watch);
         const { slack_thread } = lineOf(watch);
         const next =
@@ -231,6 +233,7 @@ function useWatchCard(
             <p className="m-0 mt-2 text-control [overflow-wrap:anywhere]">
               {title}
             </p>
+            {named.type === "wait" ? <WaitNote wait={named.wait} /> : null}
             <Text as="div" variant="meta" className="mt-1">
               {t("agent.followUps.askedBy", {
                 name: askerText(t, names, watch),

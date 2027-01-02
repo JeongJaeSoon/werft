@@ -9,6 +9,7 @@ import {
   followedPull,
   onReply,
   onTime,
+  WaitNote,
   type Watch,
   waitTitle,
 } from "./watched-wait.tsx";
@@ -105,6 +106,7 @@ export function TurnOffWatchDialog({
       onConfirm={() => turnOff.mutate()}
       fallbackFocus={fallbackFocus}
     >
+      {watch.type === "wait" ? <WaitNote wait={watch.wait} /> : null}
       {turnOff.error ? (
         <RefusalNote>{agentRefusal(t, turnOff.error, role)}</RefusalNote>
       ) : null}

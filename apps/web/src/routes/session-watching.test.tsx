@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import type { TurnSummary } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import type { Watch } from "../components/watched-wait.tsx";
+import type { Wait, Watch } from "../components/watched-wait.tsx";
 import {
   json,
   me,
@@ -332,6 +332,82 @@ describe("what a session watches", () => {
     expect(
       within(box).queryByRole("button", { name: /자동 응답 끄기/ }),
     ).toBeNull();
+  });
+
+  describe("a time to look again", () => {
+    const timed = (note: string | null, over: Partial<Wait> = {}) =>
+      wait({
+        target: {
+          kind: "time",
+          due_at: "2026-12-21T00:00:00.000Z",
+          repository: null,
+          pull_request_number: null,
+          url: null,
+        },
+        note,
+        ...over,
+      });
+    const LONG = `${"쌓인 문의를 ".repeat(20)}끝까지 봅니다.`;
+    const card = async () =>
+      within(await cards()).getByRole("article") as HTMLElement;
+
+    test.each([
+      ["going on", {}],
+      ["stopped", { state: "held", held_reason: "person_stopped" }],
+    ] as const)("%s says what is looked at again", async (_, over) => {
+      const line = timed("쌓인 문의를 다시 보기", over);
+      renderAt(PATH, routes(watchServer([line])));
+      const shown = await card();
+      const name = "한 번 다시 보기 · 쌓인 문의를 다시 보기";
+      expect(shown.textContent).toContain(name);
+      expect(within(shown).queryByText("자세히")).toBeNull();
+      await (await setupUser()).click(
+        within(shown).getByRole("button", { name: /끄기/ }),
+      );
+      expect((await screen.findByRole("dialog")).textContent).toContain(name);
+    });
+
+    test("cuts a long note and opens all of it, on the card and in the question", async () => {
+      renderAt(PATH, routes(watchServer([timed(LONG)])));
+      const shown = await card();
+      const user = await setupUser();
+      const opensAll = async (box: HTMLElement) => {
+        const fold = within(box).getByText("자세히").closest("details");
+        expect(fold?.open).toBe(false);
+        // A summary is in the tab order and says by itself that it opens.
+        expect(fold?.querySelector("summary")).not.toBeNull();
+        expect(fold?.querySelector("p")?.textContent).toBe(LONG);
+        await user.click(within(box).getByText("자세히"));
+        expect(fold?.open).toBe(true);
+      };
+      const title = shown.querySelector("p")?.textContent ?? "";
+      expect(title).toEndWith("…");
+      expect(LONG).toStartWith(title.split(" · ")[1]?.slice(0, -1) ?? "none");
+      await opensAll(shown);
+      await user.click(within(shown).getByRole("button", { name: /끄기/ }));
+      await opensAll(await screen.findByRole("dialog"));
+    });
+
+    test.each([null, ""])(
+      "with no note (%p) is named as before, with nothing to open",
+      async (note) => {
+        renderAt(PATH, routes(watchServer([timed(note)])));
+        const shown = await card();
+        expect(shown.querySelector("p")?.textContent).toBe("한 번 다시 보기");
+        expect(within(shown).queryByText("자세히")).toBeNull();
+      },
+    );
+
+    test("shows a note as plain words on one line", async () => {
+      const note =
+        "**굵게**\n[여기](https://example.com) <b>태그</b>\u202e뒤집기";
+      renderAt(PATH, routes(watchServer([timed(note)])));
+      const title = (await card()).querySelector("p");
+      expect(title?.textContent).toBe(
+        "한 번 다시 보기 · **굵게** [여기](https://example.com) <b>태그</b>뒤집기",
+      );
+      expect(title?.children).toHaveLength(0);
+    });
   });
 
   test("a wait set again after a restart is on the card at once, with no turn between", async () => {

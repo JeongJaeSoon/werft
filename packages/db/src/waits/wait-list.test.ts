@@ -37,6 +37,7 @@ import {
   followUpThread,
   followUpTurn,
 } from "../testing/follow-ups.ts";
+import { deletedBy, hiddenBy, shareWith } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import { sendInput } from "../testing/sessions.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
@@ -292,6 +293,34 @@ describe("the waits a scope lists", () => {
         expect(await told(viewerOf(who))).toEqual(NOTHING);
         expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
       }
+    });
+
+    test("the note of a time to look again goes with its line: to who reads the session, and to nobody once it is hidden or deleted", async () => {
+      const note = "look at the questions that piled up";
+      const dueAt = new Date((await dbNow(db)).getTime() + 3_600_000);
+      await armedWait(db, world, { target: { kind: "time", dueAt }, note });
+      const { inTeam, admin, member } = await others();
+      const everyone = [world.asker, inTeam, admin, member];
+      const notes = async (who: Caller) =>
+        (await page({ viewer: viewerOf(who), agentId: null })).map(
+          ({ row }) => row.note,
+        );
+      const toldTo = async () =>
+        Promise.all(everyone.map(async (who) => (await notes(who)).length));
+
+      await shareWith(db, world.sessionId, { people: [member] });
+      expect(await notes(world.asker)).toEqual([note]);
+      expect(await notes(member)).toEqual([note]);
+      expect(await toldTo()).toEqual([1, 0, 0, 1]);
+      expect(await told(viewerOf(inTeam))).toEqual(NOTHING);
+
+      await hiddenBy(db, world, world.asker, world.sessionId);
+      expect(await toldTo()).toEqual([0, 0, 0, 0]);
+      for (const who of everyone) {
+        expect(await told(viewerOf(who))).toEqual(NOTHING);
+      }
+      await deletedBy(db, world, world.asker, world.sessionId);
+      expect(await toldTo()).toEqual([0, 0, 0, 0]);
     });
 
     test.each(["public_channel", "private_channel"] as const)(
