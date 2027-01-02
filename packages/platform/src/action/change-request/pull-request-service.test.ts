@@ -4,6 +4,7 @@ import {
   type GitHubRefusal,
   type OpenPullRequestRequest,
   type Principal,
+  SESSION_SCOPE_VALUES,
   type UpdatePullRequestRequest,
 } from "@werft-ai/contracts";
 import { testCaller, userPrincipal } from "@werft-ai/testkit";
@@ -1314,15 +1315,14 @@ describe("who may write a pull request", () => {
     /** What each write came to: its refusal's reason, or that it went on. */
     const answers = async (
       told: { kind: "member" | "guest"; external?: boolean },
-      { alone = false, enabled = true, person = true, approves = false } = {},
+      {
+        alone = false,
+        enabled = true,
+        person = true,
+        scopes = ["sessions:read", "sessions:write"] as Principal["scopes"],
+      } = {},
     ) => {
-      const key: Principal = {
-        ...agentKey,
-        id: "personal-key-1",
-        scopes: approves
-          ? ["sessions:read", "sessions:write", "sessions:approve"]
-          : ["sessions:read", "sessions:write"],
-      };
+      const key: Principal = { ...agentKey, id: "personal-key-1", scopes };
       const creatorId = person ? crypto.randomUUID() : null;
       const by = {
         caller: callerFor(key, { kind: "api" }, "request-1", { creatorId }),
@@ -1344,7 +1344,7 @@ describe("who may write a pull request", () => {
             },
             agents: {
               agentOf: async () => AGENT,
-              relationTo: async () => null,
+              relationTo: async () => "team_member",
             },
             slackGuests: { enabled: async () => enabled },
             linkedSlack: {
@@ -1353,7 +1353,15 @@ describe("who may write a pull request", () => {
                 external: told.external === true,
               }),
             },
-            sessions: { ...UNTRACED_SESSIONS, guestsAlone: async () => alone },
+            sessions: {
+              ...UNTRACED_SESSIONS,
+              // Someone else's.
+              originOf: async () => ({
+                creatorUserId: crypto.randomUUID(),
+                creatorApiKeyId: null,
+              }),
+              guestsAlone: async () => alone,
+            },
           }),
         });
         said[name] = await write(world, by).then(
@@ -1367,12 +1375,12 @@ describe("who may write a pull request", () => {
     };
 
     test("every write is refused with the web's reason", async () => {
-      for (const approves of [false, true]) {
+      for (const scope of ["sessions:write", "sessions:approve"] as const) {
         for (const told of [
           { kind: "guest" },
           { kind: "member", external: true },
         ] as const) {
-          expect(await answers(told, { approves })).toEqual(
+          expect(await answers(told, { scopes: [scope] })).toEqual(
             every("member_approval_only"),
           );
         }
@@ -1380,6 +1388,18 @@ describe("who may write a pull request", () => {
       expect(await answers({ kind: "guest" }, { enabled: false })).toEqual(
         every("guest_disabled"),
       );
+    });
+
+    test("every write takes either of the two scopes, and no other", async () => {
+      for (const scope of SESSION_SCOPE_VALUES) {
+        expect([
+          scope,
+          await answers({ kind: "member" }, { scopes: [scope] }),
+        ]).toEqual([
+          scope,
+          every(/write|approve/.test(scope) ? "ok" : "another refusal"),
+        ]);
+      }
     });
 
     test("every write goes on where its person may, or it has none", async () => {

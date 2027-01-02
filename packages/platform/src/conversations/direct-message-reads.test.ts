@@ -1082,7 +1082,7 @@ describe("every list of the person's own DM", () => {
     const { dmOf, service, calls } = world();
     const { id, topicId } = dmOf(PRIVATE_AGENT, USERS.member);
     const [topics, messages, talk] = await listsOf(service);
-    expect(topics?.items).toMatchObject([{ id: topicId }]);
+    expect(topics).toMatchObject({ items: [{ id: topicId }] });
     expect(messages).toMatchObject({ messages: [{ body: "hello" }] });
     expect(talk).toMatchObject({ items: [{ body: "hello" }, ANSWER] });
     expect(calls).toContain(`threads:${id}`);

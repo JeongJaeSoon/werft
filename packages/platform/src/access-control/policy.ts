@@ -797,13 +797,16 @@ export function createAuthorizationPolicy(
       return ["role", authorityScopes(reading)];
     }
     const { userId } = viewerOf(reading);
+    // Approving writes to GitHub only where a message could be sent.
+    const asSubmit =
+      action === "session.submit" ||
+      (action === "session.approve" && resource.github_write === true);
+    const permission = asSubmit ? "session.submit" : permissionFor(action);
     const sources =
-      userId &&
-      deps.permissions &&
-      ASSIGNABLE_ACTIONS.has(permissionFor(action))
+      userId && deps.permissions && ASSIGNABLE_ACTIONS.has(permission)
         ? await deps.permissions.sources(resource.owner_scope, userId)
         : [];
-    const effect = permissionEffect(action, sources);
+    const effect = permissionEffect(permission, sources);
     // Only what comes from Slack, and use of an agent, is held from a guest.
     const outsider =
       resource.kind === "conversation" || resource.kind === "session"
@@ -1114,8 +1117,7 @@ export function createAuthorizationPolicy(
     // visible to the requester is judged for use too: the share does not make
     // the agent theirs.
     const judgesUse =
-      action === "session.submit" &&
-      (resource.release_id !== undefined || resource.id !== null);
+      asSubmit && (resource.release_id !== undefined || resource.id !== null);
     // A start on web, api and Slack alike, or a change of a channel. An agent
     // key is inside its own agent, the only one the ceiling above lets it
     // reach. A Slack start on an agent with no release is judged too, so only

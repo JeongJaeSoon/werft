@@ -26,11 +26,11 @@ To let a member see the sessions they made on the web in the same list through t
 | `sessions:write` | Create sessions, send messages, open and comment on pull requests |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | Open/comment on PRs (workspace keys cannot answer requests) |
-| `sessions:recover` | Recovery decisions (not included in `write` or `control`) |
+| `sessions:recover` | Recovery decisions (not included in `write` or `control`). On a session you can end, `sessions:write` also decides `abandon` and `start_fresh` |
 
 No key can answer permission requests or questions (`403`, `web_session_required`). A person answers them on the web or in Slack.
 
-To open a pull request, use the key that created the session with `sessions:write`, or another key within the share scope with `sessions:read` and `sessions:approve`. A personal key can only write pull requests its maker could write on the web. If the maker is a guest or cannot be confirmed as a member, pull requests of a session that counts as a member's work are refused (`member_approval_only`).
+To open, change or comment on a pull request, a key needs either `sessions:write` or `sessions:approve`, also in a session someone else started. A personal key does so only in a session its maker can send messages to, and can only write pull requests its maker could write on the web. If the maker is a guest or cannot be confirmed as a member, pull requests of a session that counts as a member's work are refused (`member_approval_only`).
 
 ## 1. Issue an API key [#issue-an-api-key]
 
