@@ -85,7 +85,8 @@ pass
 
 step "the api back, and start_fresh once"
 up
-for n in idle busy; do
+# The one that was at work first: the sooner, the less is settled of it.
+for n in busy idle; do
   answer="$(decide "$n" start_fresh)"
   echo "$n start_fresh: $answer"
   if grep -q 'abandon or confirm it' <<<"$answer"; then
