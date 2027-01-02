@@ -25,6 +25,8 @@ export type EnvironmentPlanStore = {
   forget(): Promise<number>;
   /** Which of these preparations still have a use for their file. */
   standing(ids: readonly string[]): Promise<Set<string>>;
+  /** Drops those made before `madeBefore` whose file is not among `stored`. */
+  lost(stored: readonly string[], madeBefore: Date): Promise<void>;
 };
 
 /** One preparation as the scheduler runs it. */

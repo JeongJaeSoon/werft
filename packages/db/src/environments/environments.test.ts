@@ -137,12 +137,12 @@ async function workspaceWithSession() {
     agentId,
     workspaceId,
     sessionId,
-    find: (over: { image?: string; arch?: string } = {}) =>
+    find: (over: { days?: number; arch?: string } = {}) =>
       createPostgresSessionEnvironmentStore(db).find({
         sessionId,
         attemptId,
         repositoryId: "web",
-        minReleaseAgeDays: DAYS,
+        minReleaseAgeDays: over.days ?? DAYS,
         arch: over.arch ?? "arm64",
       }),
   };
@@ -345,6 +345,32 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
     expect((await build.state()).state).toBe("stopped");
   });
 
+  test("nor before one that stopped meanwhile has told", async () => {
+    const [stopped, before] = [randomUUID(), randomUUID()];
+    for (const instance of [stopped, before]) await proxyRuns(instance);
+    const stops = (instance: string, at: Date) =>
+      db
+        .update(schema.installationComponentAddresses)
+        .set({ stoppedAt: at })
+        .where(eq(schema.installationComponentAddresses.instanceId, instance));
+    await stops(before, new Date(Date.now() - 60_000));
+    const build = await started(workspaceId);
+    await stops(stopped, new Date(Date.now() + 1_000));
+    await runs().finish(build.token, MADE);
+    await runs().witnessed(PROXY, witness(build.id));
+    expect((await build.state()).state).toBe("running");
+    await runs().witnessed(stopped, witness(build.id));
+    expect((await build.state()).state).toBe("ready");
+  });
+
+  test("nor of a worker that could still read the repository", async () => {
+    const build = await started(workspaceId);
+    await db.update(schema.environmentBuilds).set({ fetchedAt: null });
+    expect(await runs().finish(build.token, MADE)).toBe(false);
+    await runs().fetched(build.token);
+    expect(await runs().finish(build.token, MADE)).toBe(true);
+  });
+
   test("nor where the one that answers is on no list", async () => {
     const build = await started(workspaceId);
     await runs().finish(build.token, MADE);
@@ -467,6 +493,28 @@ describe("who starts from it", () => {
     expect(await mine.find()).toBeNull();
   });
 
+  test("not once another branch is registered, until that one is read", async () => {
+    await db.update(schema.catalogRepositories).set({ branch: "next" });
+    expect(await mine.find()).toBeNull();
+    expect(await candidates()).toEqual([]);
+  });
+
+  test("not after the package rules changed: a version let in, or the days releases wait", async () => {
+    expect(await mine.find({ days: DAYS + 1 })).toBeNull();
+    expect(await mine.find()).not.toBeNull();
+    await db.insert(schema.packageAllowances).values({
+      id: randomUUID(),
+      workspaceId: mine.workspaceId,
+      registry: "npm",
+      name: "right-pad",
+      version: "1.0.0",
+      reason: "release_too_new",
+      allowedByUserId: randomUUID(),
+      until: new Date(Date.now() + 60_000),
+    });
+    expect(await mine.find()).toBeNull();
+  });
+
   test("not after an address was allowed or blocked", async () => {
     const bundleId = randomUUID();
     await db.insert(schema.egressBundleEntries).values({
@@ -536,6 +584,20 @@ describe("what is let go", () => {
       .where(eq(schema.agents.id, agentId));
     await plans.track();
     expect(await plans.forget()).toBe(1);
+  });
+
+  test("one whose file is not there any more, so it is made again", async () => {
+    const { workspaceId, find } = await workspaceWithSession();
+    await planned(workspaceId);
+    const { id } = await made(workspaceId);
+    const plans = createPostgresEnvironmentPlanStore(db);
+    const later = new Date(Date.now() + 1_000);
+    await plans.lost([id], later);
+    await plans.lost([], new Date(Date.now() - 60_000));
+    expect(await find()).not.toBeNull();
+    await plans.lost([randomUUID()], later);
+    expect(await find()).toBeNull();
+    expect((await candidates())[0]?.latest).toBeNull();
   });
 
   test("the file of one that was not kept", async () => {

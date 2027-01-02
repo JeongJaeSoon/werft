@@ -1,4 +1,4 @@
-import { environmentOfKey } from "./objects.ts";
+import { ENVIRONMENT_OBJECTS, environmentOfKey } from "./objects.ts";
 import { type EnvironmentRepository, readEnvironmentPlan } from "./plan.ts";
 import type {
   EnvironmentKey,
@@ -8,6 +8,8 @@ import type {
 /** Repositories read at once: each asks GitHub a few times. */
 const READS_AT_ONCE = 10;
 const SWEEP_MS = 60 * 60_000;
+/** Passes a file that could not be deleted is tried at before the next sweep. */
+const RETRIES = 5;
 
 /**
  * Keeps what each repository is prepared with as its branch says, and lets go
@@ -30,6 +32,27 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
   // At the first pass too: an installation rolled back and brought forward
   // again holds files its database has lost count of.
   let sweptAt = Number.NEGATIVE_INFINITY;
+  let left: Stored[] = [];
+  let retries = 0;
+
+  /** Deletes each that can be, and keeps the others for the next pass. */
+  async function remove(some: readonly Stored[]): Promise<void> {
+    left = [];
+    let failure: unknown;
+    for (const one of some) {
+      try {
+        await files.remove(one);
+      } catch (error) {
+        failure = error;
+        left.push(one);
+      }
+    }
+    if (left.length === 0) return;
+    logger.warn("Environment files not deleted", {
+      files: left.length,
+      error: failure,
+    });
+  }
 
   return {
     async readPlans(stopped: () => boolean): Promise<void> {
@@ -58,19 +81,28 @@ export function createEnvironmentUpkeep<Stored extends { key: string }>(deps: {
 
     /** A file goes once no preparation it could be of has a use for it. */
     async clean(): Promise<void> {
-      const gone = await plans.forget();
-      if (gone === 0 && now() - sweptAt < SWEEP_MS) return;
-      const stored = (await files.list()).map((one) => ({
-        one,
-        id: environmentOfKey(one.key),
-      }));
-      const standing = await plans.standing([
-        ...new Set(stored.flatMap(({ id }) => id ?? [])),
-      ]);
-      for (const { one, id } of stored) {
-        if (id === null || !standing.has(id)) await files.remove(one);
+      if ((await plans.forget()) > 0) sweptAt = Number.NEGATIVE_INFINITY;
+      const at = now();
+      if (at - sweptAt < SWEEP_MS) {
+        retries += 1;
+        if (left.length > 0 && retries <= RETRIES) await remove(left);
+        return;
       }
-      sweptAt = now();
+      // The bucket holds the sessions' checkpoints too.
+      const stored = (await files.list())
+        .filter(({ key }) => key.startsWith(ENVIRONMENT_OBJECTS))
+        .map((one) => ({ one, id: environmentOfKey(one.key) }));
+      const ids = [...new Set(stored.flatMap(({ id }) => id ?? []))];
+      // The database's clock may differ from this one.
+      await plans.lost(ids, new Date(at - SWEEP_MS));
+      const standing = await plans.standing(ids);
+      sweptAt = at;
+      retries = 0;
+      await remove(
+        stored
+          .filter(({ id }) => id === null || !standing.has(id))
+          .map(({ one }) => one),
+      );
     },
   };
 }

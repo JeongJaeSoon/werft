@@ -129,4 +129,13 @@ export const createPostgresEnvironmentPlanStore = (
       );
     return new Set(rows.map(({ id }) => id));
   },
+
+  async lost(stored, madeBefore) {
+    await db.execute(sql`
+      DELETE FROM ${environmentBuilds} b
+      WHERE b.state = 'ready' AND b.released_at IS NOT NULL
+        AND b.finished_at < ${madeBefore.toISOString()}::timestamptz
+        AND b.id NOT IN (SELECT jsonb_array_elements_text(
+          ${JSON.stringify(stored)}::jsonb)::uuid)`);
+  },
 });
