@@ -324,12 +324,14 @@ test("an output first collected while an approval was awaited counts its days fr
 });
 
 test.each([
-  ["before a period was chosen", 30],
-  ["in the minute a period was chosen in", 0],
-])("an output collected in a wait %s never ends", async (_when, minutesAgo) => {
+  ["before a period was chosen", false],
+  // The choice may have been answered only after the wait began.
+  ["within a minute after one was chosen", true],
+])("an output collected in a wait %s never ends", async (_when, chosen) => {
   const { choose, collect, ended, pass, wait } = await scene();
-  const waited = await wait("a1", minutesAgo);
-  await choose(7);
+  if (chosen) await choose(7);
+  const waited = await wait("a1", chosen ? 0 : 30);
+  if (!chosen) await choose(7);
   await collect({ "out/a": waited });
   await collect({ "out/a": waited, "out/copy": waited });
   await pass(LONG);
