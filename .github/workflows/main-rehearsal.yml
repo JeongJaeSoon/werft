@@ -1,0 +1,289 @@
+# All a release asks of its commit, run on main as it goes: every suite, the
+# images and the chart main published, and the upgrade of an installation of the
+# release before it, on one server and on Kubernetes, with the way back. A
+# release ships the newest commit that passed, with those images (images.yml),
+# so nothing here is run again for it.
+#
+# One rehearsal at a time; no merge waits for it. Of the pushes that come
+# meanwhile GitHub keeps the newest, which goes next. To rehearse one commit,
+# re-run its push run, or start this on a branch at it. A branch's commit has no
+# published images: its own are built, and the run is no release's evidence.
+#
+# A failure is in the issue main-failure.yml keeps, which also tells of a day
+# without a rehearsal. docs/ci/main-rehearsal.md says what to do then.
+name: Main rehearsal
+
+on:
+  push:
+    branches: [main]
+    # What ci-plan.sh takes for prose (is_doc_path) makes no images, and would
+    # take the place of a commit that waits. tests/main-rehearsal.test.ts.
+    paths:
+      - '**'
+      - '!*.md'
+      - CHANGELOG.md
+      - THIRD_PARTY_NOTICES.md
+      - '!docs/**.md'
+      - '!apps/docs/content/**.mdx'
+      - '!changelog.d/*.md'
+      - '!.claude/**'
+      - '!.github/*.md'
+      - '!.github/ISSUE_TEMPLATE/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-rehearsal-${{ github.event_name == 'push' && github.run_attempt == 1 && 'main' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      images: ${{ steps.images.outputs.images }}
+      run: ${{ steps.images.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: images
+        name: The images of this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/main-rehearsal.sh images
+      # worker-compat.yml reads it from the run that calls it.
+      - if: steps.images.outputs.images == 'published'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: staged-digests
+          path: staged
+          run-id: ${{ steps.images.outputs.run }}
+          github-token: ${{ github.token }}
+      - if: steps.images.outputs.images == 'published'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: staged-digests
+          path: staged/*.json
+          if-no-files-found: error
+
+  # Strictly, as a release has to: main goes out with sources that
+  # snapshot.debian.org did not answer for.
+  sources:
+    needs: images
+    if: needs.images.outputs.images == 'published'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: debian-sources-*
+          path: debian-sources
+          merge-multiple: true
+          run-id: ${{ needs.images.outputs.run }}
+          github-token: ${{ github.token }}
+      # What an earlier attempt found held is asked about no more.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: github.run_attempt > 1
+        continue-on-error: true
+        with:
+          pattern: held-sources-*
+          path: held-sources-prior
+      - name: snapshot.debian.org holds what the images list
+        run: .github/scripts/image-sources.sh debian-sources unverified-sources release held-sources-prior held-sources
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: held-sources-${{ github.run_attempt }}
+          path: held-sources/held.txt
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unverified-sources-release
+          path: unverified-sources/*.json
+          if-no-files-found: error
+
+  worker-compat:
+    needs: images
+    if: needs.images.outputs.images != 'none'
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/worker-compat.yml
+    with:
+      staged: ${{ needs.images.outputs.images == 'published' }}
+
+  # The chart a release of this commit ships but for its version, and the
+  # records of its images with the builds the worker resumes.
+  package:
+    needs: [images, worker-compat]
+    if: '!cancelled() && needs.images.outputs.images == ''published'''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/registry-mirror
+      - uses: ./.github/actions/bun-setup
+      - uses: ./.github/actions/k8s-tools
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: image-digests-published
+          path: material/published
+          run-id: ${{ needs.images.outputs.run }}
+          github-token: ${{ github.token }}
+      # A pattern: with no record the worker names no earlier build.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes
+          path: restorable
+      - name: The earlier builds the worker image resumes
+        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json material/published
+      - name: Package the chart with the published images
+        env:
+          RELEASE_REF: refs/heads/main
+        run: bun .github/scripts/chart-package.ts material/published material/chart
+      - name: The chart carries the license files
+        run: |
+          for file in LICENSE LICENSE-FREEE.md; do
+            tar -xzOf material/chart/werft-*.tgz "werft/${file}" | cmp - "$file"
+          done
+      # kind alone would not notice a worker digest nobody can pull: an empty
+      # installation runs none. No job here has logged in.
+      - name: Every image reads without a login
+        run: |
+          for file in material/published/*.json; do
+            for ref in $(jq -r '.image as $name | .digest, .platforms[].digest | "\($name)@\(.)"' "$file"); do
+              docker manifest inspect "$ref" >/dev/null
+              echo "read ${ref}"
+            done
+          done
+      - name: Install the package on kind
+        env:
+          CLUSTER_NAME: chart-check
+          STATE_DIR: ${{ runner.temp }}/kind
+          KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+        run: CHART_PACKAGE="$(ls "$PWD"/material/chart/werft-*.tgz)" deploy/kind/up.sh
+      - if: failure()
+        name: Why the install stopped
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kind/kubeconfig
+        run: |
+          kubectl -n werft get jobs,deploy,pods -o wide || true
+          kubectl -n werft get events --sort-by=.lastTimestamp || true
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-material
+          path: material
+          if-no-files-found: error
+
+  upgrade:
+    needs: [images, package]
+    if: >-
+      !cancelled()
+      && (needs.package.result == 'success' || needs.images.outputs.images == 'checkout')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/k8s-upgrade.yml
+    with:
+      from_release: rehearsal
+      published: ${{ needs.images.outputs.images == 'published' }}
+
+  # Each of ci.yml's suites a release needs, by its `only`. Two at a time, each
+  # with up to three runners: pull requests need the others.
+  suite:
+    needs: images
+    if: needs.images.outputs.images != 'none'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        only: [e2e, conformance, k8s-smoke, quickstart, web-e2e, web-snapshots, workspace-quota, compose-scenes, otel-ingest, test-ops, release-docs]
+    name: ${{ matrix.only }}
+    permissions: &ci-permissions
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      only: ${{ matrix.only }}
+
+  ci:
+    needs: images
+    if: needs.images.outputs.images != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      rest: ${{ steps.ci.outputs.rest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: ci
+        name: ci.yml's push run of this commit
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/main-rehearsal.sh ci
+
+  # Only where the push run was dropped for a newer push's.
+  rest:
+    needs: ci
+    if: needs.ci.outputs.rest == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        only: [check, integration]
+    name: ${{ matrix.only }}
+    permissions: *ci-permissions
+    uses: ./.github/workflows/ci.yml
+    with:
+      only: ${{ matrix.only }}
+
+  # What a release asks for (main-rehearsal.sh find). It reads the jobs, not
+  # `needs`: a called workflow that skipped every job counts as a success there.
+  passed:
+    needs: [images, sources, worker-compat, package, upgrade, suite, ci, rest]
+    if: '!cancelled() && needs.images.outputs.images == ''published'''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Every job a release needs passed
+        env:
+          REST: ${{ needs.ci.outputs.rest }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/main-rehearsal.sh passed

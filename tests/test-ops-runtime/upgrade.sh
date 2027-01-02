@@ -16,6 +16,8 @@
 #
 #   UPGRADE_FROM     the published release to install
 #   UPGRADE_TARGET   the checkout to upgrade to, installed (this one)
+#   UPGRADE_IMAGES   directory of the records image-promote.sh wrote of the
+#                    target's published images, used instead of building them
 #   SCENE_OUT        directory for the logs of the containers; kept
 #   and the images' own, as bundle.sh takes them
 set -euo pipefail
@@ -81,21 +83,29 @@ fetch_release() {
 }
 (fetch_release) >"$out/release.log" 2>&1 &
 fetching=$!
-BUNDLE_REGISTRY="$project-registry" "$target/tests/test-ops-runtime/bundle.sh" v0.0.0-rehearsal "$work/target" >"$out/build.log" 2>&1 ||
-  { tail -n 50 "$out/build.log" >&2; exit 1; }
+manifest="$work/bin/release-manifest.json"
+if [ -n "${UPGRADE_IMAGES:-}" ]; then
+  jq -s --arg commit "$(git -C "$target" rev-parse HEAD)" '
+    {schema: 1, tag: "v0.0.0-rehearsal", commit: $commit, workerRuntime: (.[] | select(.app == "worker") | .runtime),
+      images: (map({(.app): {image, digest}}) | add)}' "$UPGRADE_IMAGES"/*.json >"$manifest"
+else
+  BUNDLE_REGISTRY="$project-registry" "$target/tests/test-ops-runtime/bundle.sh" v0.0.0-rehearsal "$work/target" >"$out/build.log" 2>&1 ||
+    { tail -n 50 "$out/build.log" >&2; exit 1; }
+fi
 wait "$fetching" || { tail -n 50 "$out/release.log" >&2; exit 1; }
-tar -xzf "$work/target/werft-test-ops-v0.0.0-rehearsal.tar.gz" -C "$work/target" --strip-components=1 \
-  werft-test-ops-v0.0.0-rehearsal/release-manifest.json
-# As a release's manifest says it: what the worker image prints, and the build
-# of $from as one it resumes. A release names it once its resume test passed
-# (.github/scripts/restorable-runtimes.sh); here the scenes show it.
-target_worker="$(jq -r '.images.worker | "\(.image)@\(.digest)"' "$work/target/release-manifest.json")"
-docker run --rm -i --network none --entrypoint bun "$target_worker" run apps/worker/src/image-runtime.ts <<<'{}' |
-  jq --slurpfile target "$work/target/release-manifest.json" --slurpfile from "$bundle/release-manifest.json" '
-    del(.profiles) as $own | ($from[0].workerRuntime | {sdkVersion, cliVersion}) as $earlier
-    | $target[0] | .workerRuntime = $own + {restorableRuntimes:
-        (if $earlier == ($own | {sdkVersion, cliVersion}) then [] else [$earlier] end)}' \
-    >"$work/bin/release-manifest.json"
+if [ -z "${UPGRADE_IMAGES:-}" ]; then
+  tar -xzOf "$work/target/werft-test-ops-v0.0.0-rehearsal.tar.gz" \
+    werft-test-ops-v0.0.0-rehearsal/release-manifest.json >"$work/built.json"
+  # As a release's manifest says it: what the worker image prints, and the
+  # build of $from as one it resumes. A release names it once its resume test
+  # passed (.github/scripts/restorable-runtimes.sh); here the scenes show it.
+  docker run --rm -i --network none --entrypoint bun "$(jq -r '.images.worker | "\(.image)@\(.digest)"' "$work/built.json")" \
+    run apps/worker/src/image-runtime.ts <<<'{}' |
+    jq --slurpfile target "$work/built.json" --slurpfile from "$bundle/release-manifest.json" '
+      del(.profiles) as $own | ($from[0].workerRuntime | {sdkVersion, cliVersion}) as $earlier
+      | $target[0] | .workerRuntime = $own + {restorableRuntimes:
+          (if $earlier == ($own | {sdkVersion, cliVersion}) then [] else [$earlier] end)}' >"$manifest"
+fi
 cp "$here/bin/bun" "$work/bin/"
 
 step "install $from from its bundle"
@@ -164,9 +174,33 @@ gated() {
   "$@" 2>&1 | tee "$out/gate.log"
 }
 
-# Nothing of a plain upgrade may ask for an approval: every saved session is
-# one the target resumes.
-"$target/scripts/test-ops.sh" manifest "$work/target/release-manifest.json" "$work/settings.json" >"$work/release-new.json"
+# 94S-4459: the gate leaves GitHub out of the settings it works a session's
+# profile out from, so it lists every session with GitHub on, though those go
+# on. Until that is fixed a list of nothing else is approved, and the scenes see
+# each of them go on with its file. Take this and its calls out with the fix.
+#
+# github_only <checkout> <worker image> <ids file> [verify-restore option...]:
+# whether all it says against each of the sessions is its profile, and each has
+# GitHub on. Its words are printed.
+github_only() {
+  local checkout="$1" image="$2" ids="$3" id said only='^[^:]* plan: incompatible with the target image \(checkpoint → image\): profileSha256 [0-9a-f]+ → [0-9a-f]+$'
+  shift 3
+  # It exits 5 when it has something against a session.
+  "$checkout/scripts/verify-restore.sh" --project "$project" --image "$image" "$@" >"$out/reasons.log" 2>&1 || true
+  while read -r id; do
+    said="$(sed -n "s/^FAIL \(${id}@.*\)/\1/p" "$out/reasons.log")"
+    echo "  ${said:-${id}: verify-restore has nothing against it}"
+    if [[ "$said" == *$'\n'* ]] || ! grep -Eq "$only" <<<"$said" ||
+      ! jq -e --arg id "$id" '.sessions | [.report.id, .untouched[0].id] | index($id)' "$UPGRADE_STATE" >/dev/null; then
+      echo "that is more than 94S-4459 explains" >&2
+      return 1
+    fi
+  done <"$ids"
+}
+
+# A plain upgrade asks for no other approval: every saved session is one the
+# target resumes.
+"$target/scripts/test-ops.sh" manifest "$manifest" "$work/settings.json" >"$work/release-new.json"
 phase() {
   local images="$1"
   jq --slurpfile old "$work/release-old.json" --arg images "$images" \
@@ -175,9 +209,18 @@ phase() {
   step "upgrade: $images"
   local status=0
   gated "$target/scripts/test-ops.sh" upgrade "$work/release-phase.json" || status=$?
-  [ "$status" != 3 ] || asked
+  if [ "$status" = 3 ]; then
+    asked
+    jq -c '.workerRuntime.restorableRuntimes // []' "$manifest" >"$work/restorable.json"
+    github_only "$target" "$(jq -r .images.worker "$work/release-phase.json")" "$affected" \
+      --restorable-runtimes "$work/restorable.json" || exit 3
+    cp "$affected" "$work/approved.txt"
+    status=0
+    gated "$target/scripts/test-ops.sh" upgrade "$work/release-phase.json" --approve-sessions "$work/approved.txt" || status=$?
+  else
+    echo "the gate asked for no approval"
+  fi
   [ "$status" = 0 ] || exit "$status"
-  echo "the gate asked for no approval"
   current="$target/scripts/test-ops.sh"
 }
 phase "control_host"
@@ -198,7 +241,8 @@ if [ "$status" = 3 ]; then
   # Sessions the target saved may be more than the release can read, which an
   # operator approves (upgrade-compose.mdx). One it never ran may not.
   asked
-  ! grep -qFf <(jq -r '.sessions.untouched[].id' "$UPGRADE_STATE") "$affected" ||
+  grep -Ff <(jq -r '.sessions.untouched[].id' "$UPGRADE_STATE") "$affected" >"$work/untouched.txt" || true
+  github_only "$work/from" "$(jq -r .images.worker "$work/release-old.json")" "$work/untouched.txt" ||
     { echo "the rollback refuses a session that only $from ever ran" >&2; exit 1; }
   cp "$affected" "$work/approved.txt"
   back --approve-sessions "$work/approved.txt"

@@ -19,7 +19,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots, test-ops]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots, test-ops, release-docs]
       everything:
         description: 'With `all` on a branch: run every suite, with e2e, conformance and the guides, not only what a pull request of this branch would run. main, a tag and a single job never need it.'
         type: boolean
@@ -35,6 +35,13 @@ on:
         type: boolean
         required: false
         default: false
+  # main-rehearsal.yml runs one job after another of a main push by name. Such
+  # a run has its caller's event and commit, and is planned as a manual one.
+  workflow_call:
+    inputs:
+      only:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -56,9 +63,10 @@ concurrency:
   # A release commit titled otherwise shares the group here and in images.yml;
   # if a newer push replaces its waiting run, a manual images.yml run on main
   # releases the version from main's head.
-  # Manual runs are deduplicated by ref, SHA and job selection.
+  # Manual runs are deduplicated by ref, SHA and job selection. A called run is
+  # as safe from others as its caller's.
   group: >-
-    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}{3}', github.ref, github.sha, github.event.inputs.only, github.event.inputs.everything == 'true' && '-everything' || ''))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.workflow != 'CI' && format('{0}-{1}', github.run_id, inputs.only)) || (github.event_name == 'workflow_dispatch' && (github.event.inputs.allow_parallel == 'true' && github.run_id || format('{0}-{1}-{2}{3}', github.ref, github.sha, inputs.only, github.event.inputs.everything == 'true' && '-everything' || ''))) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.commits[1] && !contains(github.event.head_commit.message, 'release') && !contains(github.event.head_commit.message, 'changelog') && 'main') || github.sha }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
@@ -136,6 +144,7 @@ jobs:
           # The head the checkout's merge must have as its second parent.
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BEFORE_SHA: ${{ github.event.before }}
+          PLAN_EVENT: ${{ inputs.only && 'workflow_dispatch' || github.event_name }}
           # A main push asks whether a release needs its commit, and plans the
           # jobs it selects by path for the changes since main's last passed
           # push run too (this workflow's main group cancels earlier runs).
@@ -145,7 +154,7 @@ jobs:
           # A manual run of a branch runs what its pull request would. main and
           # tags, whose results a release reads, and a job chosen by name do not
           # take that plan.
-          PLAN_BRANCH: ${{ startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && github.event.inputs.only == 'all' && github.event.inputs.everything != 'true' }}
+          PLAN_BRANCH: ${{ startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && inputs.only == 'all' && github.event.inputs.everything != 'true' }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-plan.sh
@@ -158,31 +167,17 @@ jobs:
       - if: steps.plan.outputs.files != ''
         name: Domains narrowed to the files the changes reach
         run: "true"
-      # Conformance, e2e, quickstart and workspace-quota run before a release:
-      # on the main push that adds a CHANGELOG `## vX.Y.Z` (images.yml and
-      # release-auto.sh require these results on that commit). If release
-      # detection fails, keep those checks. Manual runs select their own suites.
+      # Conformance, e2e, quickstart and workspace-quota run by hand and in the
+      # rehearsal of main, each by its name.
       - id: conformance
         name: Plan the conformance suite
         env:
           EVENT: ${{ steps.plan.outputs.planned_as }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only || 'all' }}
         run: |
           run=false
           case "$EVENT:$ONLY" in
             workflow_dispatch:all | workflow_dispatch:conformance) run=true ;;
-            push:*)
-              if found=$(GITHUB_OUTPUT=/dev/null bash .github/scripts/release-auto.sh detect); then
-                [ "$found" = "release tag: none" ] || run=true
-              else
-                echo "::warning::could not read a release from this push; running the conformance suite"
-                run=true
-              fi
-              ;;
           esac
           echo "conformance: run=$run"
           echo "run=$run" >>"$GITHUB_OUTPUT"
@@ -206,10 +201,10 @@ jobs:
           matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
       - id: units
-        if: github.event.inputs.only == 'check' || steps.plan.outputs.domains == '["surface"]'
+        if: inputs.only == 'check' || steps.plan.outputs.domains == '["surface"]'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
+          ONLY: ${{ inputs.only || 'all' }}
           EVENT_NAME: ${{ steps.plan.outputs.planned_as }}
         run: |
           args=()
@@ -229,7 +224,7 @@ jobs:
       # A release needs the results of its own commit.
       - id: reuse
         name: Reuse the PR run that tested this tree
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'
+        if: github.event_name == 'push' && !inputs.only && github.ref == 'refs/heads/main' && steps.conformance.outputs.run != 'true'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -270,7 +265,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.reused == ''
-      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","check"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     steps:
@@ -311,7 +306,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.reused == ''
-      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","check"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 9
     strategy:
@@ -402,7 +397,7 @@ jobs:
   # the order they were merged. Never dropped for a tested tree (`reused`),
   # which tells nothing of that order.
   migration-order:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' && !inputs.only
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -461,7 +456,7 @@ jobs:
     needs: changes
     if: >-
       (needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true')
-      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","check"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -490,10 +485,10 @@ jobs:
 
   # The same tests on what the next release pull request will hold: the upgrade
   # notes and the changelog fragments collected into their pages. A problem
-  # only the collected text has shows here, before that pull request. Main's
-  # full manual run alone has it, and no required check waits for it.
+  # only the collected text has shows here, before that pull request. The
+  # rehearsal of main runs it, and no required check waits for it.
   release-docs:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'
+    if: inputs.only == 'release-docs' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.only == 'all'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -526,12 +521,12 @@ jobs:
     # A non-dispatch event has no `only`, so it reads as `all`.
     if: >-
       ((needs.changes.outputs.tests == 'true'
-        && ((github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'check')
+        && (inputs.only == 'check'
           || needs.changes.outputs.domains == '["surface"]'))
         || (needs.changes.outputs.reused != ''
           && needs.changes.outputs.unit_parts != ''
           && needs.changes.outputs.unit_parts != '[]'))
-      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","check"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -553,7 +548,7 @@ jobs:
           PROCESSES: ${{ matrix.processes }}
           # A reused run still plans domains, but its parts are the web-only plan's, so the domains are pinned to ["surface"].
           DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
+          ONLY: ${{ inputs.only || 'all' }}
         # An assignment, not process substitution, so a planner failure fails
         # the step instead of handing `bun test` an empty list — which it
         # would read as the whole suite.
@@ -574,20 +569,20 @@ jobs:
     needs: [changes, static, typecheck, baseline-ratchet, migration-order, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart]
     if: >-
       always()
-      && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","check"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - id: verdict
         if: '!cancelled()'
         env:
-          RESULT: ${{ (github.event.inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
+          RESULT: ${{ (inputs.only == 'check' || needs.changes.outputs.domains == '["surface"]' || (needs.changes.outputs.reused != '' && needs.changes.outputs.unit_parts != '' && needs.changes.outputs.unit_parts != '[]')) && needs.check-part.result || needs.integration-domain.result }}
           PLAN: ${{ needs.changes.result }}
           STATIC: ${{ needs.static.result }}
           TYPECHECK: ${{ needs.typecheck.result }}
           BASELINE: ${{ needs.baseline-ratchet.result }}
           ORDER: ${{ needs.migration-order.result }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ inputs.only && 'workflow_dispatch' || github.event_name }}
           PLANNED_AS: ${{ needs.changes.outputs.planned_as }}
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
@@ -627,7 +622,7 @@ jobs:
         if: '!cancelled()'
         env:
           RESULTS: ${{ toJSON(needs) }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
+          ONLY: ${{ inputs.only || 'all' }}
           EVENT: ${{ needs.changes.outputs.planned_as }}
         run: |
           [ -n "$RESULTS" ] || exit 1
@@ -681,7 +676,7 @@ jobs:
     if: >-
       needs.changes.outputs.tests == 'true'
       && needs.changes.outputs.domains != '[]'
-      && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","integration"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -864,7 +859,7 @@ jobs:
     needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots, test-ops]
     if: >-
       always()
-      && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","integration"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -877,7 +872,7 @@ jobs:
           CONFORMANCE_PLAN: ${{ needs.changes.outputs.conformance }}
           QUICKSTART: ${{ needs.quickstart-gate.result }}
           EVENT: ${{ needs.changes.outputs.planned_as }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
+          ONLY: ${{ inputs.only || 'all' }}
           PLAN: ${{ needs.changes.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -895,7 +890,7 @@ jobs:
           # Conformance runs where `changes` planned it (never on a pull request).
           case "$EVENT:$ONLY:$E2E:$CONFORMANCE_PLAN:$CONFORMANCE:$QUICKSTART" in
             pull_request:all:success:false:skipped:success | push:all:success:false:skipped:success) ;;
-            push:all:success:true:success:success | workflow_dispatch:all:success:true:success:success) ;;
+            workflow_dispatch:all:success:true:success:success) ;;
             workflow_dispatch:integration:skipped:false:skipped:skipped) ;;
             *) echo "::error::required scenario or guide jobs did not pass"; exit 1 ;;
           esac
@@ -923,7 +918,7 @@ jobs:
         if: '!cancelled()'
         env:
           RESULTS: ${{ toJSON(needs) }}
-          ONLY: ${{ github.event.inputs.only || 'all' }}
+          ONLY: ${{ inputs.only || 'all' }}
         run: |
           [ -n "$RESULTS" ] || exit 1
           # Heavy jobs go here: one line per job, its plan output as the value.
@@ -964,7 +959,7 @@ jobs:
   # job's: a step that hits one only fails.
   ci-budget:
     needs: [changes, check, check-part, integration-domain, e2e, k8s-smoke]
-    if: '!cancelled() && needs.changes.result == ''success'''
+    if: '!cancelled() && needs.changes.result == ''success'' && !(github.event_name == ''push'' && inputs.only)'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true
@@ -1017,9 +1012,8 @@ jobs:
         run: bun .github/scripts/ci-budget.ts streak --over "$OVER"
 
   # The required `e2e` and `quickstart` checks. No pull request runs the
-  # scenario or the guides: there each gate says so, and a breakage shows on
-  # the main push, which runs them (a red suite fails the gate and the run),
-  # the nightly run and a release. Elsewhere the scenario and guide jobs
+  # scenario or the guides, nor does a main push: there each gate says so, and a
+  # breakage shows in main-rehearsal.yml. Elsewhere the scenario and guide jobs
   # start only when the plan gives them work; each gate holds that job's result
   # to the plan, and a skip passes only where the plan says so. They are jobs
   # of this workflow, not check runs created through the API: such a run joins
@@ -1029,11 +1023,11 @@ jobs:
   # required name would pass for it. Each gate also reports a manual run of
   # its suite alone, because no single shard or guide can answer for the others.
   e2e-gate:
-    name: ${{ contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && 'e2e' || 'e2e (gate)' }}
+    name: ${{ contains(fromJSON('["all","e2e"]'), inputs.only || 'all') && 'e2e' || 'e2e (gate)' }}
     needs: [changes, e2e]
     if: >-
       always()
-      && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","e2e"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1051,9 +1045,9 @@ jobs:
           case "$EVENT:$CONFORMANCE_PLAN" in
             pull_request:false | push:false)
               [ "$SCENARIO" = skipped ] || { echo "::error::unplanned e2e was ${SCENARIO:-missing}"; exit 1; }
-              echo "e2e: deferred to the nightly or release run"
+              echo "e2e: deferred to the rehearsal of main"
               exit 0 ;;
-            push:true | workflow_dispatch:*) ;;
+            workflow_dispatch:*) ;;
             *) echo "::error::invalid e2e plan"; exit 1 ;;
           esac
           case "$PRODUCT:$DOCS_ONLY:$SCENARIO" in
@@ -1068,11 +1062,11 @@ jobs:
           exit 1
 
   quickstart-gate:
-    name: ${{ contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all') && 'quickstart' || 'quickstart (gate)' }}
+    name: ${{ contains(fromJSON('["all","quickstart"]'), inputs.only || 'all') && 'quickstart' || 'quickstart (gate)' }}
     needs: [changes, quickstart]
     if: >-
       always()
-      && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","quickstart"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1090,9 +1084,9 @@ jobs:
           case "$EVENT:$CONFORMANCE_PLAN" in
             pull_request:false | push:false)
               [ "$GUIDES" = skipped ] || { echo "::error::unplanned guides were ${GUIDES:-missing}"; exit 1; }
-              echo "quickstart: deferred to the nightly or release run"
+              echo "quickstart: deferred to the rehearsal of main"
               exit 0 ;;
-            push:true | workflow_dispatch:*) ;;
+            workflow_dispatch:*) ;;
             *) echo "::error::invalid quickstart plan"; exit 1 ;;
           esac
           case "$QUICKSTART:$DOCS_ONLY:$GUIDES" in
@@ -1112,7 +1106,7 @@ jobs:
     if: >-
       needs.changes.outputs.site == 'true'
       && github.event_name != 'push'
-      && contains(fromJSON('["all","docs"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","docs"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1154,7 +1148,7 @@ jobs:
     needs: [changes]
     if: >-
       needs.changes.outputs.ui_pack == 'true'
-      && contains(fromJSON('["all","ui-pack"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","ui-pack"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1196,15 +1190,15 @@ jobs:
   # with prjquota on a loop file, handed to a nested daemon as its data root —
   # and points the workspace suite at it. Everywhere else that suite asserts
   # the other half of the contract: refusing to start rather than running
-  # unbounded. Like e2e, it runs for a release push or by dispatch.
+  # unbounded. Like e2e, it runs in the rehearsal of main or by dispatch.
   workspace-quota:
     needs: [changes]
     if: >-
       !cancelled()
-      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
+      && needs.changes.outputs.planned_as == 'workflow_dispatch'
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON(needs.changes.outputs.domains), 'docker')
-      && contains(fromJSON('["all","workspace-quota"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","workspace-quota"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1285,7 +1279,7 @@ jobs:
 
   # Exercise the real worker CLI against the compose fake Messages API.
   # The scenario records the tested SHA, images and declared skips.
-  # It runs for a release push or by dispatch. Only a plan with product inputs
+  # It runs in the rehearsal of main or by dispatch. Only a plan with product inputs
   # starts it, so a run with nothing for it takes no runner. The required `e2e` check is not this job: `e2e-gate`
   # carries it, holding the result of every shard to the plan. Each shard
   # runs its suites (tests/e2e/run.sh --shard) on a runner and stack of its own.
@@ -1294,9 +1288,9 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
+      && needs.changes.outputs.planned_as == 'workflow_dispatch'
       && needs.changes.outputs.product == 'true'
-      && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","e2e"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1333,15 +1327,15 @@ jobs:
   # The engine-parametrized conformance suite (tests/conformance): the same
   # scenarios on each runtime engine's own worker image and fake provider.
   # Each engine is a matrix entry. No pull request runs it: `changes` plans it for
-  # a release push and a manual run, `integration` holds the result to that
-  # plan, and release-auto.sh conformance holds a release to its pass.
+  # a manual run and the rehearsal of main, and `integration` holds the result
+  # to that plan.
   conformance:
     name: conformance (${{ matrix.engine }})
     needs: [changes]
     if: >-
       !cancelled()
       && needs.changes.outputs.conformance == 'true'
-      && contains(fromJSON('["all","conformance"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","conformance"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1382,9 +1376,9 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (needs.changes.outputs.planned_as == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true')
-      && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
-      && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
+      && needs.changes.outputs.planned_as == 'workflow_dispatch'
+      && (needs.changes.outputs.quickstart == 'true' || inputs.only == 'quickstart')
+      && contains(fromJSON('["all","quickstart"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1402,7 +1396,7 @@ jobs:
             out: api-guide
     steps:
       # A manual run with no guide to run must fail the gate, not skip past it.
-      - if: github.event.inputs.only == 'quickstart'
+      - if: inputs.only == 'quickstart'
         name: Plan of a manual run
         env:
           PLAN: ${{ needs.changes.result }}
@@ -1456,7 +1450,7 @@ jobs:
     needs: [changes]
     if: >-
       needs.changes.outputs.helm == 'true'
-      && contains(fromJSON('["all","helm-chart"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","helm-chart"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1535,7 +1529,7 @@ jobs:
     needs: [changes]
     if: >-
       (needs.changes.outputs.k8s == 'true' || needs.changes.outputs.k8s_levels == 'true')
-      && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","k8s-smoke"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1570,13 +1564,13 @@ jobs:
   # (tests/compose-scenes): pause and resume against the database, private
   # egress refused and the allowlisted host reached, nothing left after the
   # stack goes down. A pull request runs it for the code it guards (ci-plan.sh
-  # is_compose_scenes_path), a main push when a release needs the commit, and
-  # daily-suites.yml once a day; `integration` holds the result to that plan.
+  # is_compose_scenes_path), and the rehearsal of main always; `integration`
+  # holds the result to that plan.
   compose-scenes:
     needs: [changes]
     if: >-
       needs.changes.outputs.compose_scenes == 'true'
-      && contains(fromJSON('["all","compose-scenes"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","compose-scenes"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -1608,13 +1602,13 @@ jobs:
   # listener; the conversation runtime's lane takes a span only under the
   # turn's lease (403 for another lease) and a live runtime token (401 once it
   # is rotated out), and a refused span never reaches the collector. No pull
-  # request runs it: a main push does when a release needs the commit, and
-  # daily-suites.yml once a day; `integration` holds the result to that plan.
+  # request runs it: the rehearsal of main does; `integration` holds the result
+  # to that plan.
   otel-ingest:
     needs: [changes]
     if: >-
       needs.changes.outputs.otel == 'true'
-      && contains(fromJSON('["all","otel-ingest"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","otel-ingest"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1645,9 +1639,8 @@ jobs:
   # (tests/web-e2e): a conflict between two tabs, a 401, a 500, a dropped
   # connection, a double press, and buttons that keep their place while a
   # write is out and once it is refused. A pull request runs it for the screens' own
-  # files (ci-plan.sh is_web_path), a main push when a release needs the
-  # commit, and daily-suites.yml once a day; `integration` holds the result to
-  # that plan. Three parts at the same time, each scene file in one of them
+  # files (ci-plan.sh is_web_path), and the rehearsal of main always;
+  # `integration` holds the result to that plan. Three parts at the same time, each scene file in one of them
   # (tests/ci-static-checks.test.ts); `needs.web-e2e.result` is a success only
   # when all are.
   web-e2e:
@@ -1655,7 +1648,7 @@ jobs:
     needs: [changes]
     if: >-
       needs.changes.outputs.web_e2e == 'true'
-      && contains(fromJSON('["all","web-e2e"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","web-e2e"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1704,7 +1697,7 @@ jobs:
     needs: [changes]
     if: >-
       needs.changes.outputs.web_e2e == 'true'
-      && contains(fromJSON('["all","web-snapshots"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","web-snapshots"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1736,13 +1729,13 @@ jobs:
   # LocalStack: scripts/test-ops.sh, its checks, and an upgrade that refills an
   # emptied bucket. No integration domain or unit part holds the file. A pull
   # request runs it for the scripts and settings it guards (ci-plan.sh
-  # is_test_ops_path), a main push when a release needs the commit, and
-  # daily-suites.yml once a day; `integration` holds the result to that plan.
+  # is_test_ops_path), and the rehearsal of main always; `integration` holds the
+  # result to that plan.
   test-ops:
     needs: [changes]
     if: >-
       needs.changes.outputs.test_ops == 'true'
-      && contains(fromJSON('["all","test-ops"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","test-ops"]'), inputs.only || 'all')
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1795,7 +1788,7 @@ jobs:
       && ((needs.changes.outputs.product == 'true' || needs.changes.outputs.reused != '')
         || needs.changes.outputs.dropped != '')
       && needs.changes.outputs.planned_as != 'pull_request'
-      && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["all","agent-sdk-compat"]'), inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true

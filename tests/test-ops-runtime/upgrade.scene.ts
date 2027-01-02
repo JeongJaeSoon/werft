@@ -149,6 +149,18 @@ async function goesOn(
   return turn;
 }
 
+/** `goesOn`, and the file its first turn wrote is in the workspace. */
+async function goesOnWithFile(session: Kept, name: string) {
+  const turn = await goesOn(session, name, [
+    bash(`grep -qx '${TEXT}' /workspace/${FILE} && echo still-there`),
+  ]);
+  const results = await api.events(
+    session.id,
+    ({ event, data }) => event === "tool_result" && data.turn_id === turn,
+  );
+  expect(JSON.stringify(results)).toContain("still-there");
+}
+
 async function expectReport(id: string) {
   const { items } = await api.expect<{ items: { path: string }[] }>(
     200,
@@ -180,7 +192,9 @@ if (stage === "saved")
       ]);
       await expectReport(report.id);
       const untouched = [
-        await newSession("untouched-on", "on"),
+        await newSession("untouched-on", "on", [
+          write(`/workspace/${FILE}`, TEXT),
+        ]),
         await newSession("untouched-off", "off"),
       ];
       for (const { id } of [report, ...untouched])
@@ -208,14 +222,7 @@ if (stage === "upgraded") {
       const { report } = state.sessions;
       await expectReport(report.id);
       await control(report.id, "resume", "active");
-      const turn = await goesOn(report, "report", [
-        bash(`grep -qx '${TEXT}' /workspace/${FILE} && echo still-there`),
-      ]);
-      const results = await api.events(
-        report.id,
-        ({ event, data }) => event === "tool_result" && data.turn_id === turn,
-      );
-      expect(JSON.stringify(results)).toContain("still-there");
+      await goesOnWithFile(report, "report");
       await expectReport(report.id);
     },
     TIMEOUT,
@@ -235,10 +242,11 @@ if (stage === "back")
     "after the rollback the saved sessions go on, and the file and a mention are there",
     async () => {
       const { report, untouched } = state.sessions;
-      for (const [at, session] of untouched.entries()) {
-        await control(session.id, "resume", "active");
-        await goesOn(session, `untouched-${at}`);
-      }
+      const [on, off] = untouched;
+      if (!on || !off) throw new Error("two sessions were left untouched");
+      for (const { id } of untouched) await control(id, "resume", "active");
+      await goesOnWithFile(on, "untouched-on");
+      await goesOn(off, "untouched-off");
       await expectReport(report.id);
       await expectAnswered("back");
     },

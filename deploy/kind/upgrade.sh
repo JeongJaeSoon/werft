@@ -45,6 +45,9 @@
 #                        owner turns the default on. Model calls of an old day
 #                        move to the bucket after the upgrade, and read the
 #                        same before, after and back on the release.
+#   TARGET_CHART         with FROM_RELEASE: what .github/scripts/chart-package.ts
+#                        wrote, this checkout's chart with published images, to
+#                        upgrade to instead of a build of this checkout
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
 #                        the api, slack, runtime and egress proxy Pods, if
@@ -490,28 +493,42 @@ if [ -n "$FROM_RELEASE" ]; then
     k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
       'select (select count(*) from sessions) || chr(32) || (select count(*) from checkpoints)'
   }
-  # built <app>: the registry digest of up.sh's build of this checkout.
+  # built <app>: the registry digest of up.sh's build of this checkout, or what
+  # the package names.
+  target_repo="$image_repo"
   built() { docker inspect --format '{{index .RepoDigests 0}}' "${image_repo}-$1:dev" | sed 's/.*@//'; }
+  if [ -n "${TARGET_CHART:-}" ]; then
+    target_repo="$(jq -r '.images.controlHost.repository | rtrimstr("-control-host")' "$TARGET_CHART"/werft-*.values.yaml)"
+    built() {
+      jq -r --arg app "$1" '.images | {"control-host": .controlHost, "egress-proxy": .egressProxy, worker}[$app].digest' \
+        "$TARGET_CHART"/werft-*.values.yaml
+    }
+  fi
   control_host_new="$(built control-host)"
   egress_proxy_new="$(built egress-proxy)"
   worker_new="$(built worker)"
   for digest in "$control_host_new" "$egress_proxy_new" "$worker_new"; do
     [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "this checkout's image has no registry digest: '${digest}'"
   done
-  # The package of this checkout: its chart with this build's worker as the
-  # release image, newer than the installed one.
   rm -rf "$work/target"
-  cp -R "$root/deploy/helm/werft" "$work/target"
-  # Of another engine build than the release's, it names that one, as images.yml
-  # has a release do (.github/scripts/restorable-runtimes.sh): S2 is to resume
-  # on it from what that build sealed.
-  runtime_new="$(runtime_of "${image_repo}-worker:dev" | jq -c --argjson old "$(env_of scheduler WORKER_IMAGES)" '
-    ($old[0].runtime | {sdkVersion, cliVersion}) as $build
-    | if {sdkVersion, cliVersion} == $build then . else .restorableRuntimes = [$build] end')"
-  engine_moved="$(jq 'has("restorableRuntimes")' <<<"$runtime_new")"
+  if [ -n "${TARGET_CHART:-}" ]; then
+    mkdir "$work/target"
+    tar -xzf "$TARGET_CHART"/werft-*.tgz -C "$work/target" --strip-components=1
+  else
+    # The package of this checkout: its chart with this build's worker as the
+    # release image, newer than the installed one.
+    cp -R "$root/deploy/helm/werft" "$work/target"
+    # Of another engine build than the release's, it names that one, as
+    # main-rehearsal.yml has its package do (.github/scripts/restorable-runtimes.sh):
+    # S2 is to resume on it from what that build sealed.
+    runtime_new="$(runtime_of "${image_repo}-worker:dev" | jq -c --argjson old "$(env_of scheduler WORKER_IMAGES)" '
+      ($old[0].runtime | {sdkVersion, cliVersion}) as $build
+      | if {sdkVersion, cliVersion} == $build then . else .restorableRuntimes = [$build] end')"
+    release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$runtime_new" \
+      >"$work/target/files/release-images.json"
+  fi
+  engine_moved="$(jq '.[0].runtime | has("restorableRuntimes")' "$work/target/files/release-images.json")"
   echo "this checkout runs another engine build than ${FROM_RELEASE}: ${engine_moved}"
-  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$runtime_new" \
-    >"$work/target/files/release-images.json"
   cat "$work/target/files/release-images.json"
   # The values of the installation: what up.sh gave, never the release's own.
   installation=(-f "$work/release-values.json")
@@ -692,16 +709,16 @@ if [ -n "$FROM_RELEASE" ]; then
   jq -e '.images.workers | length > 0' "$work/deployed-from.json" >/dev/null ||
     fail "${FROM_RELEASE}'s package installs no images.workers list; its upgrade is the single-image procedure"
   next_workers control "$work/deployed-from.json" "$work/target/files/release-images.json" '{}' >"$work/control-phase.json"
-  jq --slurpfile d "$work/deployed-from.json" --arg repo "${image_repo}-egress-proxy" --arg digest "$egress_proxy_new" \
+  jq --slurpfile d "$work/deployed-from.json" --arg repo "${target_repo}-egress-proxy" --arg digest "$egress_proxy_new" \
     '.images.controlHost = $d[0].images.controlHost | .images.egressProxy = {repository: $repo, digest: $digest}' \
     "$work/control-phase.json" >"$work/proxy-phase.json"
   release_upgrade "$work/proxy-phase.json"
-  [ "$(image_of egress-proxy)" = "${image_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
+  [ "$(image_of egress-proxy)" = "${target_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
   [ "$(image_of api)" = "$old_api" ] || fail "the proxy phase moved the api to $(image_of api)"
   echo "egress proxy on this checkout; the api still on ${FROM_RELEASE}"
   echo control >"$work/dm-phase"
 
-  jq --arg repo "$image_repo" --arg ch "$control_host_new" --arg ep "$egress_proxy_new" \
+  jq --arg repo "$target_repo" --arg ch "$control_host_new" --arg ep "$egress_proxy_new" \
     '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
       | .images.egressProxy = {repository: ($repo + "-egress-proxy"), digest: $ep}' \
     "$work/control-phase.json" >"$work/control-new.json"
@@ -745,7 +762,7 @@ if [ -n "$FROM_RELEASE" ]; then
   release_upgrade "$work/control-new.json" "${stops_first:+$take_back}"
   [ "$(replicas)" = "$replicas_before" ] || fail "the control phase left $(replicas) servers, not ${replicas_before}"
   for component in api scheduler reconciler; do
-    [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
+    [ "$(image_of "$component")" = "${target_repo}-control-host@${control_host_new}" ] ||
       fail "the ${component} runs $(image_of "$component") after the control phase"
   done
   [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the control phase changed the workers to $(env_of scheduler WORKER_IMAGES)"
@@ -790,7 +807,7 @@ if [ -n "$FROM_RELEASE" ]; then
   jq --slurpfile c "$work/control-new.json" '.images.controlHost = $c[0].images.controlHost | .images.egressProxy = $c[0].images.egressProxy' \
     "$work/workers.json" >"$work/workers-new.json"
   release_upgrade "$work/workers-new.json"
-  env_of scheduler WORKER_IMAGES | jq -e --arg n "${image_repo}-worker@${worker_new}" '.[0].image == $n' >/dev/null ||
+  env_of scheduler WORKER_IMAGES | jq -e --arg n "${target_repo}-worker@${worker_new}" '.[0].image == $n' >/dev/null ||
     fail "the scheduler's newest worker is not this checkout's: $(env_of scheduler WORKER_IMAGES)"
   rows_after="$(rows)"
   echo "sessions and checkpoints after: ${rows_after}"
@@ -813,7 +830,7 @@ if [ -n "$FROM_RELEASE" ]; then
   post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
   wait_turn "$s2" 2
   node_room "after the upgrade"
-  [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
+  [ "$(pod_image "$s2")" = "${target_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
   pass
 
@@ -843,7 +860,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ ! -e "$work/dm-failed" ] || fail "$(cat "$work/dm-failed")"
   runtimes_after="$(runtime_pods)"
   printf 'runtimes on %s:\n%s\nruntimes now:\n%s\n' "$FROM_RELEASE" "$runtimes_before" "$runtimes_after"
-  [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
+  [ "$(grep -c "${target_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
     fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
   # A follower can end early; the Pods still up are read again.
   for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' -o name); do

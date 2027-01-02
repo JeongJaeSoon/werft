@@ -93,6 +93,24 @@ echo "<!-- ci-main-failure -->"
 echo "\`${name}\` ended \`${conclusion}\` on main @ \`${sha}\` ([run ${run_id}, attempt ${attempt}](${url}/attempts/${attempt}))."
 echo
 echo "Pull request of the commit: ${pulls:-none found}"
+if [ "$name" = "Main rehearsal" ]; then
+  # A rehearsal takes in what was merged while the one before it ran.
+  good=""
+  for run in $(gh api "repos/${GH_REPO}/actions/workflows/main-rehearsal.yml/runs?branch=main&status=success&per_page=20" \
+    --jq '.workflow_runs[] | "\(.id)/\(.head_sha)"' || true); do
+    [ "$(gh api --paginate "repos/${GH_REPO}/actions/runs/${run%/*}/jobs?per_page=100" \
+      --jq '.jobs[] | select(.name == "passed") | .conclusion' || true)" = success ] || continue
+    good=${run#*/}
+    break
+  done
+  echo
+  if [ -n "$good" ]; then
+    echo "Merged since the last rehearsal that passed: [${good:0:12}...${sha:0:12}](https://github.com/${GH_REPO}/compare/${good}...${sha})"
+  else
+    echo "No earlier rehearsal that passed was found."
+  fi
+  echo "What to do: [docs/ci/main-rehearsal.md](https://github.com/${GH_REPO}/blob/main/docs/ci/main-rehearsal.md)"
+fi
 echo
 echo "Failed jobs:"
 echo "${jobs:-- none listed; the run failed before or outside its jobs}"

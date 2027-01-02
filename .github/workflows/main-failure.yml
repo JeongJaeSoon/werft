@@ -5,16 +5,11 @@ name: main failure
 # looks for runs that are missing, not for red ones. This keeps one issue
 # (upsert-ci-issue.sh) naming the commit, its pull request and the failed jobs,
 # and closes it once each of those jobs has passed on main again. NetworkPolicy
-# and the daily suite runs get separate issues.
+# and the rehearsals of main get separate issues.
 #
 # It also reads the scheduled runs of the workflows that keep no issue of their
 # own, into one more issue. It cannot watch itself. A new scheduled workflow
 # is added here or keeps its own issue: tests/ci-concurrency.test.ts holds that.
-#
-# The daily suite runs are read on a clock instead. daily-suites.yml starts them
-# with GITHUB_TOKEN, and GitHub starts no workflow for an event that token
-# caused, workflow_dispatch and repository_dispatch aside: the end of such a run
-# fires no workflow_run.
 #
 # workflow_run reads this file from the default branch, so a pull request
 # cannot change what runs here. No concurrency group: a second pending run
@@ -25,9 +20,9 @@ on:
     workflows:
       - CI
       - Images
+      - Main rehearsal
       - K8s NetworkPolicy
       - property daily
-      - Worker compatibility
       - Package retention (dry run)
       - main push run
     types: [completed]
@@ -48,8 +43,9 @@ jobs:
     # cancellation, not for the gates it fails.
     if: >-
       (github.event.workflow_run.event == 'push'
+        || github.event.workflow_run.name == 'Main rehearsal'
         || (github.event.workflow_run.event == 'schedule'
-          && contains(fromJSON('["K8s NetworkPolicy","property daily","Worker compatibility","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))
+          && contains(fromJSON('["K8s NetworkPolicy","property daily","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))
       && contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -75,28 +71,8 @@ jobs:
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: .github/scripts/main-run-issue.sh "$RUN_ID" "$RUN_ATTEMPT"
 
-  daily-suites:
-    if: github.event_name != 'workflow_run'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      checks: read
-      contents: read
-      issues: write
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Bring the daily suites' issue up to date
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/daily-suite-failures.sh
-
-  # k8s-upgrade.yml tells its own failures, but not a night it did not run.
-  upgrade-rehearsal:
+  # The end of a run tells nothing of one that never starts or never ends.
+  rehearsal-missing:
     if: github.event_name != 'workflow_run'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -108,8 +84,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tell of a night without the upgrade from the last release
+      - name: Tell of main going without a rehearsal
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/upgrade-rehearsal-missing.sh
+        run: .github/scripts/main-rehearsal-missing.sh

@@ -4,7 +4,7 @@
 #
 # A check is a job by its name, `<workflow>: <job>`. The shards of one job
 # (`integration (db 2/4)`) are one check: their number changes, and it passed
-# only if each did. A job that was skipped says nothing, unless the run reused
+# only if each did. So is a job that names the release before. A job that was skipped says nothing, unless the run reused
 # a pull request's run of the same tree (ci-reuse.sh): what passed there passed.
 # The workflow itself is a check too: it passed with its run, and failed when no
 # job of the run tells why.
@@ -27,7 +27,7 @@ if [ -n "$reused" ]; then
     --jq '.jobs[] | select(.conclusion == "success") | ["success", .name] | @tsv')
 fi
 awk -F '\t' -v workflow="$workflow" -v conclusion="$conclusion" '
-  { sub(/ [0-9]+\/[0-9]+\)$/, ")", $2) }
+  { sub(/ [0-9]+\/[0-9]+\)$/, ")", $2); sub(/v[0-9]+\.[0-9]+\.[0-9]+/, "<release>", $2) }
   $1 == "failure" || $1 == "timed_out" { result[$2] = "failed"; told = 1 }
   $1 == "cancelled" && result[$2] != "failed" { result[$2] = "cancelled"; told = 1 }
   $1 == "success" && !result[$2] { result[$2] = "passed" }

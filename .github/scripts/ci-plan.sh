@@ -84,8 +84,7 @@ is_k8s_path() {
 # k8s-smoke-levels: the chart and what installs it, the isolation check and its
 # hooks, the Kubernetes backend and the scheduler that drives it, and what
 # decides the isolation level a worker gets. The rest of is_k8s_path is
-# k8s-smoke's alone; a break from there is found by daily-suites.yml or the
-# release's own push.
+# k8s-smoke's alone; a break from there is found by main-rehearsal.yml.
 is_k8s_levels_path() {
   case "$1" in
     *.test.ts | *.md | */testing/*) return 1 ;;
@@ -173,8 +172,8 @@ is_ui_pack_path() {
 # workspace and restores it, in the worker and on the server, and the pause and
 # resume that ask for it; what starts and stops the containers; the stack's
 # files, its teardown and the scenes. The core paths are not here, nor is the
-# rest of the server: a break from there is found by daily-suites.yml or the
-# release's own push, not by the pull request.
+# rest of the server: a break from there is found by main-rehearsal.yml, not by
+# the pull request.
 is_compose_scenes_path() {
   case "$1" in
     *.test.ts | *.md | */testing/* | */test-support/* | \
@@ -204,8 +203,8 @@ is_compose_scenes_path() {
 }
 # web-e2e and web-snapshots: the screens' own files and the scenes. Not all
 # they are built from: neither the core paths nor packages/client, contracts,
-# core and system are here. A break from there is found by daily-suites.yml or
-# the release's own push, not by the pull request.
+# core and system are here. A break from there is found by main-rehearsal.yml,
+# not by the pull request.
 is_web_path() {
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/* | tests/web-e2e/* | \
@@ -216,8 +215,8 @@ is_web_path() {
 }
 # test-ops: scripts/test-ops.sh, the scripts and settings it runs or reads, and
 # the suite with what it imports itself. The core paths and the packages those
-# load are not here: a break from there is found by daily-suites.yml or the
-# release's own push, not by the pull request.
+# load are not here: a break from there is found by main-rehearsal.yml, not by
+# the pull request.
 is_test_ops_path() {
   case "$1" in
     scripts/test-ops.sh | scripts/verify-restore.sh | scripts/backup.sh | scripts/restore.sh | \
@@ -252,22 +251,8 @@ is_publish_path() {
   esac
 }
 
-# Whether a release needs this main commit: the push adds a version heading to
-# CHANGELOG.md, or the top version has neither tag nor Release yet (a manual
-# retry releases the main head and reads that commit's push runs). An answer
-# release-auto.sh cannot give counts as yes.
-release_pending() {
-  local kind found head
-  head=$(git rev-parse HEAD)
-  for kind in push workflow_dispatch; do
-    found=$(EVENT=$kind BEFORE="$base" AFTER="$head" GITHUB_OUTPUT=/dev/null \
-      bash "$(dirname "${BASH_SOURCE[0]}")/release-auto.sh" detect) || return 0
-    [ "${found##*$'\n'}" = "release tag: none" ] || return 0
-  done
-  return 1
-}
-
-event=${GITHUB_EVENT_NAME:-}
+# PLAN_EVENT: a run another workflow called for one job, planned as a manual one.
+event=${PLAN_EVENT:-${GITHUB_EVENT_NAME:-}}
 base=
 if [ "$event" = pull_request ] && [ "${BASE_REF:-}" = main ]; then
   base="${BASE_SHA:?BASE_SHA is required for a pull request}"
@@ -573,26 +558,16 @@ if [ "$event" = push ] && [ -n "${PLAN_DROPPED:-}" ] && [ -n "$diff_base" ]; the
   fi
 fi
 
-# A main push runs k8s-smoke on every commit, whatever its paths, and the other
-# heavy jobs on one a release needs, which holds its commit to the pass of all
-# (daily-suites.yml runs them on main's head once a day). images.yml reads k8s
-# to plan the chart publish, so that one stays by path there.
+# main-rehearsal.yml runs the heavy jobs on main, so its push run has none.
+# images.yml reads k8s to plan the chart publish, so that one stays by path
+# there.
 if [ "$event" = push ]; then
   k8s_levels=false
   compose_scenes=false
   web_e2e=false
   test_ops=false
   otel=false
-  if release_pending; then
-    echo "A release needs this commit; running every heavy job"
-    k8s=true
-    k8s_levels=true
-    compose_scenes=true
-    web_e2e=true
-    test_ops=true
-    otel=true
-  fi
-  [ "${PLAN_DROPPED:-}" != ci.yml ] || k8s=true
+  [ "${PLAN_DROPPED:-}" != ci.yml ] || k8s=false
 fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.
