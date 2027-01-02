@@ -36,6 +36,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FoldingRowGroup,
   Heading,
   Input,
   Page,
@@ -305,8 +306,7 @@ function useAgentNames(
   const mine = useAdministeredAgents();
   const agents: readonly Agent[] =
     (everywhere ? named.data?.items : mine.agents) ?? [];
-  return (id) =>
-    id === null ? null : (agents.find((agent) => agent.id === id)?.name ?? id);
+  return (id) => agents.find((agent) => agent.id === id)?.name ?? null;
 }
 
 /** Why this person cannot make a key of this kind, if they cannot. */
@@ -334,6 +334,9 @@ function KeysSection({ kind }: { readonly kind: KeyKind }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const screen = SCREEN[kind];
   const reason = useCreateReason(kind);
+  const ofKind = keys.data?.items.filter((key) => key.kind === kind) ?? [];
+  const live = ofKind.filter((key) => key.revoked_at === null);
+  const revoked = ofKind.filter((key) => key.revoked_at !== null);
 
   return (
     <SettingsSection
@@ -374,12 +377,31 @@ function KeysSection({ kind }: { readonly kind: KeyKind }) {
           <LoadFailure error={keys.error} onRetry={() => void keys.refetch()} />
         )
       ) : (
-        <KeyList
-          items={keys.data.items.filter((key) => key.kind === kind)}
-          label={t(screen.list)}
-          empty={t(screen.empty)}
-          onOutcome={setOutcome}
-        />
+        <>
+          {live.length > 0 || revoked.length === 0 ? (
+            <KeyList
+              items={live}
+              label={t(screen.list)}
+              empty={t(screen.empty)}
+              onOutcome={setOutcome}
+            />
+          ) : null}
+          {revoked.length > 0 ? (
+            <FoldingRowGroup
+              as="h3"
+              label={t("apiKeys.revokedKeys")}
+              count={revoked.length}
+              folded
+            >
+              <KeyList
+                items={revoked}
+                label={t("apiKeys.revokedKeys")}
+                empty=""
+                onOutcome={setOutcome}
+              />
+            </FoldingRowGroup>
+          ) : null}
+        </>
       )}
     </SettingsSection>
   );
@@ -1184,7 +1206,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
         <div className={FORM_BODY}>
           <Field>
             <FieldLabel htmlFor={pickerId}>{t("apiKeys.agent")}</FieldLabel>
-            <div className="w-full max-w-sm">
+            <div className="w-full max-w-(--werft-setting-field-width)">
               <Combobox
                 id={pickerId}
                 options={agents.map((agent) => ({

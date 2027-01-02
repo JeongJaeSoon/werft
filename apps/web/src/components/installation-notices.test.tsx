@@ -121,14 +121,21 @@ describe("on a phone", () => {
       await waitFor(() => expect(line().textContent).toBe(short));
     });
 
-  test("checkpoints given up are their one sentence, and closing them is as on a wide screen", async () => {
+  test("checkpoints given up say how many on the line and why in the window, and closing them is as on a wide screen", async () => {
     const { api } = renderAt("/", {
       [ME]: () => json(200, me()),
       [NOTICES]: () => json(200, twoStarts),
       [CLOSE]: () => json(200, { notices: [] }),
     });
-    expect(await screen.findByRole("button", { name: TEXT })).toBeDefined();
+    const short = "세션 3개의 맥락을 잃었습니다";
     const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: short }));
+    const all = within(await screen.findByRole("dialog", { name: short }));
+    all.getByText("시험 설치라 다시 켤 때 저장되지 않았습니다.");
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
     await user.click(screen.getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(banner() === null).toBe(true));
     expect(api.calls.filter(({ method }) => method === "POST")).toHaveLength(1);

@@ -99,12 +99,12 @@ const tabs = () =>
     .map((tab) => tab.textContent?.replace(/\s+/g, " ").trim());
 
 describe("my sessions (/my-sessions)", () => {
-  for (const [locale, title, intro] of [
-    ["ko", "내 세션", "내가 시작한 세션입니다."],
-    ["en", "My sessions", "Sessions you started."],
-    ["ja", "自分のセッション", "自分が開始したセッションです。"],
+  for (const [locale, title] of [
+    ["ko", "내 세션"],
+    ["en", "My sessions"],
+    ["ja", "自分のセッション"],
   ] as const) {
-    test(`opens on its own address and says what it lists (${locale})`, async () => {
+    test(`opens on its own address (${locale})`, async () => {
       const { history } = renderAt(
         "/my-sessions",
         server(five()).routes,
@@ -112,7 +112,6 @@ describe("my sessions (/my-sessions)", () => {
       );
       await screen.findByRole("heading", { level: 1, name: title });
       expect(history.location.pathname).toBe("/my-sessions");
-      expect(document.body.textContent).toContain(intro);
     });
   }
 

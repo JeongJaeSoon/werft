@@ -785,7 +785,7 @@ function MemberTable({
                 </TableCell>
                 <TableCell variant="actions" keepOnPhone={true}>
                   {/* Disabling revoked the keys and froze the sessions. */}
-                  {disabled ? (
+                  {disabled && !phone ? (
                     <Button
                       asChild
                       size="sm"
@@ -817,6 +817,19 @@ function MemberTable({
                             }}
                           >
                             {t("common.more")}
+                          </RowMenuItem>
+                        ) : null}
+                        {disabled && phone ? (
+                          <RowMenuItem
+                            onSelect={() => {
+                              close();
+                              void navigate({
+                                to: "/members/$userId/frozen",
+                                params: { userId: member.user_id },
+                              });
+                            }}
+                          >
+                            {t("members.frozen.title")}
                           </RowMenuItem>
                         ) : null}
                         {disabled ? null : (

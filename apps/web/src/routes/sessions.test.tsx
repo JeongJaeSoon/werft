@@ -1277,9 +1277,9 @@ describe("sessions list", () => {
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
       // The phone's row: the agent's face, the title, and under it status ·
-      // agent · requester · start, the dots parts of their own.
+      // agent · requester · start.
       expect.stringMatching(
-        /^RH배포 점검진행 중·Release helper·김하나·10월 11일 17:14/,
+        /^RH배포 점검진행 중 · Release helper · 김하나 · 10월 11일 17:14/,
       ),
       "RHRelease helper",
       "상태: 진행 중",
@@ -1378,7 +1378,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^RH미리 본 세션미리보기확인 필요 마지막 일이 실패함·Release helper·\d+월 .+/,
+      /^RH미리 본 세션미리보기확인 필요 마지막 일이 실패함 · Release helper · \d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("상태: 확인 필요 마지막 일이 실패함");
@@ -1387,7 +1387,7 @@ describe("sessions list", () => {
       .closest("tr") as HTMLElement;
     const hidden = within(withheld).getAllByRole("cell");
     expect(hidden[0]?.textContent).toMatch(
-      /^Slack에서 삭제됨진행 중·볼 수 없는 에이전트·\d+월 .+/,
+      /^Slack에서 삭제됨진행 중 · 볼 수 없는 에이전트 · \d+월 .+/,
     );
     expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
     // No requester: the phone's line leaves it out rather than say "—".
@@ -1395,7 +1395,7 @@ describe("sessions list", () => {
       .getByRole("link", { name: opener("요청자 없음") })
       .closest("tr") as HTMLElement;
     expect(within(bare).getAllByRole("cell")[0]?.textContent).toMatch(
-      /^요청자 없음진행 중·에이전트 없음·\d+월 .+/,
+      /^요청자 없음진행 중 · 에이전트 없음 · \d+월 .+/,
     );
   });
 
@@ -1884,7 +1884,7 @@ describe("sessions list", () => {
     // The phone's line under the title carries the wait too.
     const title = within(table).getAllByRole("cell")[0] as HTMLElement;
     expect(title.textContent).toStartWith(
-      "0f8b6a52답변 대기 12분·에이전트 없음",
+      "0f8b6a52답변 대기 12분 · 에이전트 없음",
     );
   });
 

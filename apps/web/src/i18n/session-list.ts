@@ -35,7 +35,6 @@ export const sessionListKo = {
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.source.routine": "루틴",
-  "mySessions.intro": "내가 시작한 세션입니다.",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
@@ -193,7 +192,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
   "sessionList.source.routine": "Routine",
-  "mySessions.intro": "Sessions you started.",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
     "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
@@ -354,7 +352,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
   "sessionList.source.routine": "ルーティン",
-  "mySessions.intro": "自分が開始したセッションです。",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
     "エージェントが作業の途中で見守ると決めたものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。",

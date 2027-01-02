@@ -32,6 +32,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  PHONE_QUERY,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
@@ -45,6 +46,7 @@ import {
   Text,
   Textarea,
   type TimestampLocale,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import {
   type FormEvent,
@@ -216,7 +218,7 @@ function AchievementRules() {
       title={t("menu.achievements")}
       description={t("achievementRules.description")}
       actions={<RuleActions {...actions} />}
-      phoneActions={<PhoneRuleActions {...actions} />}
+      phoneActions={<PhoneRuleActions setup={setup} />}
     >
       <AchievementTabs current="/achievements/rules" />
       <div className="flex min-w-0 flex-col gap-[var(--werft-space-section)]">
@@ -263,6 +265,10 @@ function AchievementRules() {
                         types={lists.types}
                         rules={lists.rules}
                         reason={writeReason}
+                        adding={{
+                          reason: actions.reason,
+                          onAdd: actions.onAdd,
+                        }}
                         onEdit={open}
                         onOutcome={setOutcome}
                       />
@@ -893,6 +899,7 @@ function RulesCard({
   types,
   rules,
   reason,
+  adding,
   onEdit,
   onOutcome,
 }: {
@@ -900,6 +907,8 @@ function RulesCard({
   readonly types: readonly AchievementType[];
   readonly rules: readonly AchievementRule[];
   readonly reason: Reason;
+  /** On a wide screen the page's own button adds one. */
+  readonly adding: { readonly reason: Reason; readonly onAdd: () => void };
   readonly onEdit: (familyId: string) => void;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
@@ -908,6 +917,7 @@ function RulesCard({
   const role = useRole();
   const invalidate = useInvalidate();
   const usage = useUsage("30");
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const typeOf = new Map(types.map((type) => [type.id, type]));
   const counts = new Map(
     (usage.data?.by_rule ?? []).map((row) => [row.family_id, row]),
@@ -1035,6 +1045,17 @@ function RulesCard({
       title={t("achievementRules.rules.title")}
       count={rules.length}
       description={t("achievementRules.rules.description")}
+      actions={
+        phone ? (
+          <ReasonButton
+            className={SMALL_BUTTON}
+            reason={adding.reason}
+            onClick={adding.onAdd}
+          >
+            {t("achievementRules.addRule")}
+          </ReasonButton>
+        ) : null
+      }
     >
       {groups.map((group) => (
         <div key={group.id} className="flex flex-col gap-2">

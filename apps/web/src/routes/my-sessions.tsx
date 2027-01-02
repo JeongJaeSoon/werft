@@ -21,6 +21,7 @@ import {
   TableBody,
   TableCell,
   TableContainer,
+  TableFacts,
   TableFooter,
   TableHead,
   TableHeader,
@@ -30,7 +31,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@werft-ai/ui";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
 import { SessionRowMenu } from "../components/conversation-menu.tsx";
 import {
@@ -51,7 +52,7 @@ import {
 import { LATE } from "../components/wait-time.ts";
 import { stoppedWhy, type Watch } from "../components/watched-wait.tsx";
 import { allWatchesQuery } from "../components/watches.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { MyWatches } from "./my-watches.tsx";
 import { pageCost, useSessionRowStatus } from "./session-overview.tsx";
 import {
@@ -156,7 +157,6 @@ export function MySessionsScreen() {
   return (
     <Page
       title={t("menu.mySessions")}
-      description={t("mySessions.intro")}
       actions={
         <Button asChild variant="outline">
           <Link to="/sessions">{t("menu.sessions")}</Link>
@@ -296,32 +296,25 @@ function useSessionMarks(open: readonly Watch[] | undefined): SessionMarks {
   };
 }
 
-/** "· 지켜보는 중 · 사람이 볼 일 · 같은 실패 세 번", after the state's word. */
-function MarkWords({
-  session,
-  marks,
-}: {
-  readonly session: SessionSummary;
-  readonly marks: SessionMarks;
-}) {
-  const { t } = useI18n();
+/** "지켜보는 중", "사람이 볼 일 · 같은 실패 세 번": said after the state's word. */
+function marksOf(
+  t: Translate,
+  session: SessionSummary,
+  marks: SessionMarks,
+): ReactNode[] {
   const stopped = marks.stopped.find((wait) => wait.session_id === session.id);
-  return (
-    <>
-      {marks.watched.has(session.id) ? (
-        <span className="text-subtle-foreground as-rows:-ml-1">
-          {" "}
-          · {t("mySessions.watching")}
-        </span>
-      ) : null}
-      {stopped ? (
-        <span className="text-foreground as-rows:-ml-1">
-          {" "}
-          · {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
-        </span>
-      ) : null}
-    </>
-  );
+  return [
+    marks.watched.has(session.id) ? (
+      <span key="watched" className="text-subtle-foreground">
+        {t("mySessions.watching")}
+      </span>
+    ) : null,
+    stopped ? (
+      <span key="stopped" className="text-foreground">
+        {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
+      </span>
+    ) : null,
+  ].filter((mark) => mark !== null);
 }
 
 function useSessionTitle(): (session: SessionSummary) => string {
@@ -410,6 +403,7 @@ function MySessionRow({
   const { t, locale } = useI18n();
   const { dot, status, detail, wait } = useSessionRowStatus(session, now);
   const title = useSessionTitle()(session);
+  const said = marksOf(t, session, marks);
   const usd = OPERATIONS_MESSAGES[locale].format.usd;
   const when = (
     <RelativeTime
@@ -426,25 +420,19 @@ function MySessionRow({
     <TableRow className="cursor-pointer" onClick={openRow}>
       <TableCell
         summary={
-          // Too narrow, the agent's name gives way first, then the state; the
-          // time stays whole.
-          <span className="flex min-w-0 items-center gap-1 *:flex-none">
-            <span className="min-w-0 shrink! truncate *:mr-1 *:last:mr-0">
-              <StatusText status={dot}>{status}</StatusText>
-              {detail}
-              <MarkWords session={session} marks={marks} />
-            </span>
-            {session.agent || session.agent_hidden ? (
+          <TableFacts
+            oneLine={false}
+            facts={[
               <>
-                <span aria-hidden="true">·</span>
-                <span className="min-w-5 shrink-[1e4]! truncate">
-                  {session.agent?.name ?? t("session.agent.hidden")}
-                </span>
-              </>
-            ) : null}
-            <span aria-hidden="true">·</span>
-            {when}
-          </span>
+                <StatusText status={dot}>{status}</StatusText>
+                {detail}
+              </>,
+              ...said,
+              session.agent?.name ??
+                (session.agent_hidden ? t("session.agent.hidden") : null),
+              when,
+            ]}
+          />
         }
         // A row's face is as tall as the two lines it stands beside.
         className="as-rows:relative as-rows:pl-11"
@@ -466,7 +454,7 @@ function MySessionRow({
       <TableCell variant="nowrap" tabIndex={-1}>
         <StatusText status={dot}>{status}</StatusText>
         {detail}
-        <MarkWords session={session} marks={marks} />
+        {said.map((mark) => [" · ", mark])}
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
         {when}

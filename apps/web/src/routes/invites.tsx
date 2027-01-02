@@ -206,7 +206,8 @@ function InviteTable({
                   summary={
                     <TableFacts
                       facts={[
-                        state,
+                        // The day it ended says that one has.
+                        lapsed ? null : state,
                         expires,
                         sender
                           ? `${t("members.invites.column.sender")} ${sender}`

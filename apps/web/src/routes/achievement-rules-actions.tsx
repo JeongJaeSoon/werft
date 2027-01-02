@@ -1,10 +1,4 @@
-import {
-  buttonVariants,
-  PhoneHeaderButton,
-  RowMenu,
-  RowMenuItem,
-} from "@werft-ai/ui";
-import { Plus } from "lucide-react";
+import { buttonVariants, RowMenu, RowMenuItem } from "@werft-ai/ui";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { useDecisionModelSetup } from "./decision-model.tsx";
@@ -39,33 +33,22 @@ export function RuleActions({ setup, reason, onAdd }: RuleActionsProps) {
   );
 }
 
-/** The same on a phone's line: the new rule, and the rest behind ⋯. */
-export function PhoneRuleActions({ setup, reason, onAdd }: RuleActionsProps) {
+/** On a phone each list has its own add beside its name; the rest is here. */
+export function PhoneRuleActions({ setup }: Pick<RuleActionsProps, "setup">) {
   const { t } = useI18n();
   return (
-    <>
-      <PhoneHeaderButton
-        asChild={true}
-        className="aria-disabled:opacity-50"
-        aria-label={t("achievementRules.addRule")}
-      >
-        <ReasonButton reason={reason} onClick={onAdd}>
-          <Plus aria-hidden="true" />
-        </ReasonButton>
-      </PhoneHeaderButton>
-      <RowMenu label={t("agentSkills.actions")}>
-        {(close) => (
-          <RowMenuItem
-            reason={setup.reason}
-            onSelect={() => {
-              const button = close();
-              if (button) setup.open(button);
-            }}
-          >
-            {t("decisionModel.setup")}
-          </RowMenuItem>
-        )}
-      </RowMenu>
-    </>
+    <RowMenu label={t("agentSkills.actions")}>
+      {(close) => (
+        <RowMenuItem
+          reason={setup.reason}
+          onSelect={() => {
+            const button = close();
+            if (button) setup.open(button);
+          }}
+        >
+          {t("decisionModel.setup")}
+        </RowMenuItem>
+      )}
+    </RowMenu>
   );
 }

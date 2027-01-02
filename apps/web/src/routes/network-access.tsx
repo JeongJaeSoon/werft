@@ -224,7 +224,10 @@ function NetworkAccess() {
   return (
     <Page
       title={t("menu.network")}
-      description={t("networkAccess.description")}
+      // It tells of the addresses; the other tabs say what theirs are for.
+      description={
+        tab === "allowed" ? t("networkAccess.description") : undefined
+      }
       actions={
         <>
           <Button

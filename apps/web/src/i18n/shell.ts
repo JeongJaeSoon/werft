@@ -47,6 +47,8 @@ export const shellKo = {
   "shell.newVersion.refresh": "새로 고침",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
+  "shell.lostCheckpoints.short": "세션 {count}개의 맥락을 잃었습니다",
+  "shell.lostCheckpoints.why": "시험 설치라 다시 켤 때 저장되지 않았습니다.",
   "shell.lostCheckpoints.close": "닫기",
   "shell.slackUnchecked": "Slack을 확인하지 못했습니다",
   "shell.slackMembers.not_linked.short": "Slack 계정을 연결해 주세요",
@@ -138,6 +140,9 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.newVersion.refresh": "Refresh",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
+  "shell.lostCheckpoints.short": "Lost the context of {count} sessions",
+  "shell.lostCheckpoints.why":
+    "This is a test installation, so a restart did not keep it.",
   "shell.lostCheckpoints.close": "Close",
   "shell.slackUnchecked": "Slack could not be checked",
   "shell.slackMembers.not_linked.short": "Connect your Slack account",
@@ -229,6 +234,10 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.newVersion.refresh": "再読み込み",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
+  "shell.lostCheckpoints.short":
+    "セッション{count}件のコンテキストを失いました",
+  "shell.lostCheckpoints.why":
+    "試験インストールのため、再起動のときに保存されませんでした。",
   "shell.lostCheckpoints.close": "閉じる",
   "shell.slackUnchecked": "Slackを確認できませんでした",
   "shell.slackMembers.not_linked.short": "Slackアカウントを連携してください",

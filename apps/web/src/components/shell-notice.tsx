@@ -18,13 +18,16 @@ import { ChoiceWindow } from "./choice-window.tsx";
 export function ShellNotice({
   slot,
   short,
+  wide,
   close,
   error,
   children,
 }: {
   readonly slot: string;
-  /** The line on a phone. */
+  /** The line on a phone, and its window's title. */
   readonly short: string;
+  /** The one sentence on a wide screen that the two on a phone are made of. */
+  readonly wide?: string;
   /** Left out where only what it tells of can end it. */
   readonly close?: {
     readonly label: string;
@@ -32,8 +35,7 @@ export function ShellNotice({
     readonly busy?: boolean;
   };
   readonly error?: ReactNode;
-  /** All of it. Left out where the line already is. */
-  readonly children?: ReactNode;
+  readonly children: ReactNode;
 }) {
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const here = useLocation({ select: ({ href }) => href });
@@ -58,7 +60,7 @@ export function ShellNotice({
       variant="amber"
       data-slot={slot}
       // The icon centres on the row, and starts on the page's left line.
-      className="items-center rounded-none border-x-0 border-t-0 max-md:min-h-12 max-md:py-1.5 md:px-[var(--werft-gutter)]"
+      className="items-center rounded-none border-x-0 border-t-0 max-md:min-h-12 max-md:py-1 md:px-[var(--werft-gutter)]"
     >
       <div
         className={cn(
@@ -78,7 +80,7 @@ export function ShellNotice({
           </button>
         ) : (
           <Text className="text-foreground wrap-anywhere">
-            {children ?? short}
+            {wide ?? children}
           </Text>
         )}
         {closing}
@@ -91,9 +93,7 @@ export function ShellNotice({
           opener={line.current}
           title={short}
         >
-          {children ? (
-            <Text className="text-foreground wrap-anywhere">{children}</Text>
-          ) : null}
+          <Text className="text-foreground wrap-anywhere">{children}</Text>
         </ChoiceWindow>
       ) : null}
     </Alert>

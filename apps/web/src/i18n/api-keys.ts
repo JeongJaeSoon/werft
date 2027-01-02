@@ -100,6 +100,7 @@ export const apiKeysKo = {
   "apiKeys.revokeConsequence":
     "이 키를 쓰는 곳은 바로 동작을 멈춥니다. 되돌릴 수 없습니다.",
   "apiKeys.revoked": "키를 폐기했습니다.",
+  "apiKeys.revokedKeys": "폐기된 키",
 };
 
 export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
@@ -205,6 +206,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.revokeConsequence":
     "Anything that uses this key stops working right away. You cannot undo this.",
   "apiKeys.revoked": "Key revoked.",
+  "apiKeys.revokedKeys": "Revoked keys",
 };
 
 export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
@@ -310,4 +312,5 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.revokeConsequence":
     "このキーを使っているものはすぐに動作しなくなります。この操作は元に戻せません。",
   "apiKeys.revoked": "キーを失効させました。",
+  "apiKeys.revokedKeys": "失効したキー",
 };

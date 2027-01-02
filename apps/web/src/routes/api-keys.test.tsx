@@ -309,8 +309,8 @@ describe("API key", () => {
     expect(rows(agentKeys).map((row) => cells(row)[0])).toEqual([
       "Billing · 이름 없음",
       "Billing · ci-deploy",
-      // An agent this person cannot list still shows by its id.
-      `${GONE_ID} · 이름 없음`,
+      // No id stands in for the name of an agent this person cannot list.
+      "이름 없음",
     ]);
     // Names come from the keys' own agents, asked for once by id.
     expect(
@@ -938,7 +938,7 @@ describe("API key", () => {
     }
   });
 
-  test("폐기는 확인 뒤에 하고 행이 폐기됨으로 바뀐다", async () => {
+  test("폐기는 확인 뒤에 하고, 행은 접힌 폐기된 키로 옮겨 간다", async () => {
     renderAt(AGENTS, { ...ownerOk, ...keysServer([key()]) });
     const user = await setupUser();
     await user.click(
@@ -956,8 +956,11 @@ describe("API key", () => {
         screen.getAllByRole("status").map((status) => status.textContent),
       ).toContain("키를 폐기했습니다."),
     );
-    await waitFor(() => expect(cells(rows()[0])[4]).toStartWith("폐기됨"));
-    expect(screen.queryByRole("button", { name: /폐기$/ })).toBeNull();
+    const fold = await screen.findByRole("button", { name: "폐기된 키 1" });
+    expect(screen.queryAllByRole("row")).toHaveLength(0);
+    await user.click(fold);
+    expect(cells(rows()[0])[4]).toStartWith("폐기됨");
+    expect(screen.queryAllByRole("button", { name: /폐기$/ })).toHaveLength(0);
   });
 
   test("관리자가 폐기한 키는 그 사실과 까닭, 시각을 보인다", async () => {
@@ -972,6 +975,10 @@ describe("API key", () => {
         }),
       ]),
     });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "폐기된 키 1" }),
+    );
     expect(
       await screen.findByText("오너가 폐기함 · 노트북을 잃어버림"),
     ).toBeDefined();

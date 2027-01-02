@@ -414,7 +414,8 @@ export function InstallationNotices() {
       {lost ? (
         <ShellNotice
           slot="lost-checkpoints"
-          short={t("shell.lostCheckpoints", { count })}
+          short={t("shell.lostCheckpoints.short", { count })}
+          wide={t("shell.lostCheckpoints", { count })}
           close={{
             label: t("shell.lostCheckpoints.close"),
             press: () => close.mutate(notices.map((notice) => notice.id)),
@@ -425,7 +426,9 @@ export function InstallationNotices() {
               ? `${t("shell.lostCheckpoints.closeFailed")} ${t(errorKey(close.error.code))}`
               : undefined
           }
-        />
+        >
+          {t("shell.lostCheckpoints.why")}
+        </ShellNotice>
       ) : null}
       {band ? <NoticeBand {...band} /> : null}
     </div>

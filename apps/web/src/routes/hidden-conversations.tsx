@@ -76,13 +76,9 @@ export const deleteConversationSearch = ({
  */
 export function HiddenConversationsScreen() {
   const { t } = useI18n();
-  const cleanups = useHasPermission("session.workspace_list");
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <Page
-        title={t("menu.sessions")}
-        description={t(cleanups ? "sessionList.adminIntro" : "sessions.intro")}
-      >
+      <Page title={t("menu.sessions")}>
         <HiddenConversations />
       </Page>
     </ToastProvider>

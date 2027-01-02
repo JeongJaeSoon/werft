@@ -1006,26 +1006,27 @@ describe("room", () => {
     },
   );
 
-  test("a requester's name gives way before the agent's", async () => {
+  test("on a phone neither the agent's name nor who asked is cut", async () => {
     const page = await open("/sessions", 390, { on: longNames });
-    const cut = (slot: string) =>
-      page
-        .locator('[data-slot="session-admin-row"]')
-        .filter({ hasText: LONG_PERSON })
-        .filter({ hasText: LONG_AGENT })
-        .first()
-        .locator(`[data-slot="${slot}"]`)
-        .evaluate(
-          (part) =>
-            [part, ...part.querySelectorAll<HTMLElement>("*")].some(
-              (inner) => inner.scrollWidth > inner.clientWidth + 1,
-            ) && part.getBoundingClientRect().width,
-        );
-    const requester = await cut("row-requester");
-    const agent = await cut("row-agent");
-    // Down to its least before the agent's gives any.
-    expect(requester).toBe(20);
-    expect(agent === false || agent > 100).toBe(true);
+    const line = page
+      .locator('[data-slot="session-admin-row"]')
+      .filter({ hasText: LONG_PERSON })
+      .filter({ hasText: LONG_AGENT })
+      .first()
+      .locator('[data-slot="table-summary"]');
+    expect(await line.innerText()).toContain(LONG_PERSON);
+    expect(await line.innerText()).toContain(LONG_AGENT);
+    expect(
+      await line.evaluate((all) =>
+        [all, ...all.querySelectorAll<HTMLElement>("*")]
+          .filter(
+            (part) =>
+              getComputedStyle(part).display !== "inline" &&
+              part.scrollWidth > part.clientWidth + 1,
+          )
+          .map((part) => part.textContent),
+      ),
+    ).toEqual([]);
     await page.context().close();
   });
 

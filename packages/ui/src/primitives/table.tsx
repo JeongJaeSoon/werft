@@ -786,8 +786,8 @@ export function TableCell({
 /**
  * A stacked row's facts on one line, a dot between two, so every row of a list
  * is as tall as the next: what does not fit is cut from the end, so what must
- * be read comes first. Empty ones are left out. `oneLine={false}` is for facts
- * that stand alone, not in a list.
+ * be read comes first. Empty ones are left out. `oneLine={false}` goes on to
+ * the next line instead, for facts that stand alone or tell two rows apart.
  */
 export function TableFacts({
   facts,
