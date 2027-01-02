@@ -195,6 +195,14 @@ where_at() { # <label>
     docker network inspect "$n" --format '{{range .Containers}}{{.Name}}={{.IPv4Address}} {{end}}' | sed "s|^|SEEN $1: addresses on $n: |"
   done
 }
+# What an address is held for: the names that answered with it of late.
+held_at() { # <label>
+  local at
+  at="$(docker inspect "$(cid localstack)" --format "{{(index .NetworkSettings.Networks \"${PROJECT}_default\").IPAddress}}")"
+  psql_ -F ' ' -c "SELECT host, address, date_trunc('second', now() - answered_at) FROM installation_host_addresses WHERE answered_at > now() - interval '10 minutes' ORDER BY answered_at DESC" | sed "s|^|SEEN $1: answered of late: |"
+  psql_ -F ' ' -c "SELECT component, addresses, date_trunc('second', now() - reported_at), stopped_at IS NOT NULL FROM installation_component_addresses WHERE reported_at > now() - interval '10 minutes' ORDER BY reported_at DESC" | sed "s|^|SEEN $1: reported of late: |"
+  echo "SEEN $1: LocalStack is at $at, which others held in the last 5 minutes: $(psql_ -c "SELECT string_agg(DISTINCT who, ',') FROM (SELECT host AS who FROM installation_host_addresses WHERE address = '$at' AND host <> 'localstack' AND answered_at > now() - interval '330 seconds' UNION SELECT component FROM installation_component_addresses WHERE '$at' = ANY (addresses::text[]) AND component <> 'inspected' AND reported_at > now() - interval '330 seconds') held")"
+}
 upgrade_once() { # <label> [arguments]
   local label="$1" rc=0
   shift
@@ -209,6 +217,7 @@ upgrade_once() { # <label> [arguments]
   grep -vE '^ Container ' "$R/upgrade.log" | tail -30
   check "$label: upgrade exit code" "$rc" 0
   where_at "$label, after"
+  held_at "$label, after" || echo "SEEN held addresses could not be read"
   [ "$rc" = 0 ] || return 1
   candidate "$label"
 }
@@ -304,6 +313,7 @@ rolled_back() { # <label>
   grep -vE '^ Container ' "$R/rollback.log" | tail -30
   check "$1: exit code" "$rc" 0
   where_at "$1, after"
+  held_at "$1, after" || echo "SEEN held addresses could not be read"
   [ "$rc" = 0 ] || return 1
   check "$1: api runs the released image" "$(docker inspect "$(cid api)" --format '{{.Config.Image}}')" "$(jq -r .images.control_host "$R/release-$FROM.json")"
   snapshot "$1-after"
