@@ -71,10 +71,11 @@ export async function releaseHeldFollowUps(db: Database): Promise<void> {
 }
 
 /** Whether follow-up `f` is to come due, and its thread's work is paused. */
-export const followUpWorkPaused = () => sql<boolean>`(f.state = 'pending'
-  AND ${sessionPausedByHand(
-    expression(threadWorkHere(sql`f.agent_id`, sql`f.topic_id`)),
-  )})`;
+export const followUpWorkPaused = () => {
+  const work = threadWorkHere(sql`f.agent_id`, sql`f.topic_id`);
+  return sql<boolean>`(f.state = 'pending'
+    AND ${sessionPausedByHand(expression(sql`${work}`))})`;
+};
 
 /** Whether follow-up `f` is open and stopped with its work, due or not yet. */
 export const followUpWorkStopped = (db: Database) => sql<boolean>`(
