@@ -1,7 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { CheckpointTranscripts } from "@werft-ai/runtime-core";
+import {
+  type CheckpointTranscripts,
+  transcriptBytes,
+  transcriptParts,
+} from "@werft-ai/runtime-core";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   type FakeAnthropicServer,
@@ -168,7 +172,11 @@ test.each([
     };
     const lane = Object.keys((await capture(store)).subagents)[0] ?? "";
     id = lane.replace("subagents/agent-", "");
-    for (let turn = 1; turn <= 14; turn += 1) await first.turn(`FILL-${turn}`);
+    // At a summary the engine drops what came before from its own file only
+    // once that is past about 5 MiB (measured), whatever the limit here.
+    for (let turn = 1; turn <= 18; turn += 1) await first.turn(`FILL-${turn}`);
+    const filled = transcriptBytes(transcriptParts(await capture(store)));
+    expect(filled).toBeGreaterThan(6 * MiB);
     await first.turn("/compact");
     await first.turn("AFTER-SUMMARY");
     expect(await store.shortenTranscripts(first.session())).not.toBeNull();

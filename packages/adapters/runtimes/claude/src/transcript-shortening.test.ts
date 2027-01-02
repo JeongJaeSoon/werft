@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -426,6 +433,62 @@ describe("a subagent's transcript in a shortened conversation", () => {
       "unknown",
     );
   });
+
+  test("keeps what it said since it was woken when the worker after that asks for it again", async () => {
+    const { store } = await leftOut();
+    expect(await store.recallSubagent(subagent(DONE))).toBe("carried");
+    await store.append(subagent(DONE), [said("since")]);
+    const { transcripts } = await replayed(store);
+    await rm(join(engineDirectory, projectKey, sessionId), {
+      force: true,
+      recursive: true,
+    });
+
+    const next = open(2, transcripts);
+    await next.verifyInherited();
+    await next.materialize(engineDirectory);
+    expect(await next.recallSubagent(subagent(DONE))).toBe("carried");
+    expect(await idsOf(next)).toEqual(["call", "answer", "since"]);
+  });
+
+  const damaged: Array<[string, (body: Uint8Array) => Uint8Array | undefined]> =
+    [
+      [
+        "differs in one letter",
+        (body) => {
+          // Still an entry, and as long as before.
+          const copy = new Uint8Array(body);
+          copy[copy.lastIndexOf("x".charCodeAt(0))] = "y".charCodeAt(0);
+          return copy;
+        },
+      ],
+      ["ends early", (body) => body.slice(0, -20)],
+      ["is gone", () => undefined],
+    ];
+  for (const [name, damage] of damaged) {
+    test(`is not gone on from, and leaves nothing behind, where its archived copy ${name}`, async () => {
+      const { transcripts } = await leftOut();
+      const next = open(2, transcripts);
+      await next.verifyInherited();
+      const get = objects.get.bind(objects);
+      objects.get = async (key, version) => {
+        const body = await get(key, version);
+        return body !== undefined && key.startsWith(`${ARCHIVE}part-`)
+          ? damage(body)
+          : body;
+      };
+      await expect(next.recallSubagent(subagent(DONE))).rejects.toThrow();
+      objects.get = get;
+
+      expect((await replayed(next)).subagents).toEqual([]);
+      expect(await readdir(join(engineDirectory, projectKey))).toEqual([
+        `${sessionId}.jsonl`,
+      ]);
+      expect(await lists()).toHaveLength(1);
+      expect(await next.recallSubagent(subagent(DONE))).toBe("carried");
+      expect(await idsOf(next)).toEqual(["call", "answer"]);
+    });
+  }
 
   test("stays while it grew since the last checkpoint", async () => {
     const store = await shortened({ "agents/busy": [said("first")] });

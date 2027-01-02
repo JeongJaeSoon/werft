@@ -235,14 +235,14 @@ describe("the call that wakes a subagent", () => {
       { projectKey: "p", sessionId: "s1", subpath: "subagents/agent-back" },
     ]);
     expect(await why("long")).toContain("too long to also hold");
-    expect(await why("unread")).toContain("could not be read back");
+    expect(await why("unread")).toContain("could not be restored");
     expect(await why("none")).toContain("reaches only a subagent");
     // The same of those this process started itself.
     for (const id of ["long", "unread", "none"]) {
       subagents.observe(started(id, `call_${id}`) as never);
     }
     expect(await why("long")).toContain("too long to also hold");
-    expect(await why("unread")).toContain("could not be read back");
+    expect(await why("unread")).toContain("could not be restored");
     expect(await why("none")).toBe("let past");
     // Nothing is looked for by what is no id.
     const before = asked.length;

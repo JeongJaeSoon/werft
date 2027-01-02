@@ -33,10 +33,10 @@ const TOO_LONG = agentErrorJson(
   }),
 );
 
-const NOT_READ_BACK = agentErrorJson(
+const NOT_RESTORED = agentErrorJson(
   agentError("CALL_NOT_STARTED", {
     fill: {
-      why: "That subagent's conversation could not be read back from storage",
+      why: "That subagent's conversation could not be restored",
     },
   }),
 );
@@ -139,7 +139,7 @@ export class Subagents {
     try {
       recalled = await this.recall(subpath);
     } catch {
-      return NOT_READ_BACK;
+      return NOT_RESTORED;
     }
     if (recalled === "too_long") return TOO_LONG;
     if (this.ids.has(to)) return undefined;
