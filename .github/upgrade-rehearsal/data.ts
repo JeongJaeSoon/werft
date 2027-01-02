@@ -237,6 +237,8 @@ const REPORTS = new Set([
   "public.installation_host_addresses",
   // How far a fill in the background has come.
   "public.neutral_field_progress",
+  // When GitHub is read next.
+  "public.github_mention_reads",
   "public.scheduler_pass_totals",
 ]);
 
@@ -260,6 +262,9 @@ const TOLD: Record<string, Record<string, string[]>> = {
     ...CARRIED,
     ...MOVED,
     "public.sessions": ["takeover_required_at", "updated_at"],
+    // GitHub's number of a repository that had none, and the count it moves.
+    "public.catalog_repositories": ["github_repository_id"],
+    "public.settings_generation": ["generation"],
     "public.web_sessions": ["revoked_at"],
     "public.workspace_mcp_connections": ["*"],
   },
