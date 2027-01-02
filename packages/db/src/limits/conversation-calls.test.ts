@@ -1728,7 +1728,12 @@ describe("a grant whose upstream is refused before its token is used", () => {
         repositories: {},
       } as never,
       meteredCalls: conversationCallGates(store()),
-      publicUpstream: { judge: async () => answer() },
+      publicUpstream: {
+        judge: async () => {
+          const judged = answer();
+          return judged === "public" ? { deny: ["api"] } : judged;
+        },
+      },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 30_000,
