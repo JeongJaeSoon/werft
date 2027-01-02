@@ -684,6 +684,7 @@ domains:
       - tests/compat/upgrade-order.
       - tests/conversation-turn-trace.
       - tests/ci-static-checks.
+      - tests/guard-check.
       - tests/image-cache-to.
       - tests/install-rehearsal.
       - tests/d2-gate/
