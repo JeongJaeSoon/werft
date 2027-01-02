@@ -1,5 +1,4 @@
 import {
-  type AgentAccountOff,
   type AgentId,
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
@@ -12,13 +11,14 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
-  blockedWorkspaceMcpTools,
-  deniedMcpTools,
+  type DocumentAskStore,
+  judgedWorkspaceMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
   type McpRefusedResult,
   mcpConnectionServes,
   mcpToolKind,
+  NO_AGENT_TOOL_RULES,
   type SessionMcpServersReader,
   type SessionPlaceOf,
   type SessionToolsPlace,
@@ -37,13 +37,9 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { releaseMcpOf, releaseOfAssistant } from "../agents/index.ts";
 import {
-  isAssistantRelease,
-  releaseMcpOf,
-  releaseOfAssistant,
-} from "../agents/index.ts";
-import {
-  agentBlockedToolsOf,
+  agentToolRulesOf,
   checkedServer,
   listedTo,
   noteSeenTools,
@@ -65,14 +61,17 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { spendAssistantWrite } from "./assistant-writes.ts";
+import { spendAskedCall } from "./asked-calls.ts";
 import {
   attemptAskedInside,
   attemptRequestersOf,
   attemptTurnsOf,
   recovererOf,
+  turnAskedFrom,
 } from "./attempt-requesters.ts";
+import { documentAsks } from "./document-asks.ts";
 import { holdAttemptFence } from "./fence.ts";
+import { mcpAsksOf } from "./mcp-asks.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 import { mentionIdOf } from "./request-places.ts";
@@ -89,11 +88,14 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+const releaseDeniesMoved = (workspaceMcpStart: unknown): boolean =>
+  workspaceMcpStartSchema.safeParse(workspaceMcpStart).data
+    ?.release_denies_moved === true;
+
 /** The servers the session goes without, for its claim to tell, and why. */
 const sessionMcpGoneWithoutOf = (session: { workspaceMcpStart: unknown }) => ({
   workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
   signInAgain: sessionSignInAgainOf(session),
-  agentAccountOff: sessionAgentAccountOffOf(session),
 });
 
 /** The servers its person has to sign in to again for the session to have. */
@@ -105,27 +107,20 @@ const sessionSignInAgainOf = (session: {
       ?.sign_in_again ?? []
   ).map(({ name }) => name);
 
-/** The servers only the agent's own account would do for, and what would. */
-function sessionAgentAccountOffOf(session: {
-  workspaceMcpStart: unknown;
-}): Pick<AgentAccountOff, "name" | "todo">[] | undefined {
-  return workspaceMcpStartSchema
-    .safeParse(session.workspaceMcpStart)
-    .data?.agent_account_off?.map(({ name, todo }) => ({ name, todo }));
-}
-
 /**
  * Whether two snapshots give a session the same servers and tools, and name
- * the same ones it has no account for: that is told as a worker starts.
- * What they left out is apart: only a claim's notice reads it, and no worker
- * runs it.
+ * the same ones its person has to sign in to again: that is told as a worker
+ * starts. What they left out is apart: only a claim's notice reads it, and no
+ * worker runs it. Those the agent's account is not used at are told each turn.
+ * One a claim still takes its release's denies from is another than one
+ * without them.
  */
 export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
   const [one, other] = [a, b].map((workspaceMcpStart) =>
     canonicalJsonOfJson([
       snapshotOf(workspaceMcpStart),
       sessionSignInAgainOf({ workspaceMcpStart }),
-      sessionAgentAccountOffOf({ workspaceMcpStart }) ?? [],
+      releaseDeniesMoved(workspaceMcpStart),
     ]),
   );
   return one === other;
@@ -179,26 +174,15 @@ export function workspaceMcpUncarried(
   return null;
 }
 
-/** The release's own MCP denies: its `deny` pins and snapshot `mcp_deny`. */
-async function releaseDenyOf(
-  executor: Database,
-  releaseId: string,
-): Promise<{ agentId: string; deny: string[] } | null> {
-  const release = await releaseMcpOf(executor, releaseId);
-  if (release === null) return null;
-  return {
-    agentId: release.agentId,
-    deny: [...release.deny, ...deniedMcpTools(release.perTool)],
-  };
-}
-
 /**
  * The workspace servers a claimed session started with, at the snapshot's
- * URL with its tools less the release's denies; a server left with none is
- * not claimed. A server deleted or moved since stays, for its egress to
- * refuse: the checkpoint fingerprint names every entry, so every claim of
- * the session hands the worker the same ones until a turn boundary takes the
- * snapshot again (`followActiveRelease`). A snapshot without URLs takes
+ * URL with its tools; a server left with none is not claimed. A snapshot from
+ * before a release's denies were the agent's own blocks is read less those:
+ * a worker ran without them, and a checkpoint's fingerprint names its tools.
+ * A server deleted or moved since stays, for its egress to refuse: the
+ * fingerprint names every entry, so every claim of the session hands the
+ * worker the same ones until a turn boundary takes the snapshot again
+ * (`followActiveRelease`). A snapshot without URLs takes
  * each from the row, and leaves out a server deleted since.
  */
 export async function sessionWorkspaceMcpOf(
@@ -217,8 +201,11 @@ export async function sessionWorkspaceMcpOf(
   ) {
     return [];
   }
-  const release = await releaseDenyOf(executor, session.agentReleaseId);
+  const release = await releaseMcpOf(executor, session.agentReleaseId);
   if (release === null) return [];
+  const deny = releaseDeniesMoved(session.workspaceMcpStart)
+    ? []
+    : release.deny;
   const unkept = snapshot.filter((server) => server.url === undefined);
   const rows =
     unkept.length === 0
@@ -240,7 +227,7 @@ export async function sessionWorkspaceMcpOf(
   const urls = new Map(rows.map((row) => [row.id, row.url]));
   return snapshot.flatMap((server) => {
     const url = server.url ?? urls.get(server.id);
-    const tools = visibleMcpTools(server.name, server.tools, release.deny);
+    const tools = visibleMcpTools(server.name, server.tools, deny);
     return url === undefined || tools.length === 0
       ? []
       : [
@@ -255,70 +242,22 @@ export async function sessionWorkspaceMcpOf(
   });
 }
 
-/**
- * As `sessionWorkspaceMcpOf`, for the claim: the assistant's also name the
- * tools its person is asked about before every call, which is each one not
- * marked read-only on the connection a call would use. The route judges the
- * call itself on what is marked then.
- */
+/** As `sessionWorkspaceMcpOf`, for the claim: with what a person is asked about. */
 async function claimedWorkspaceMcpOf(
   db: Database,
-  session: Parameters<typeof sessionWorkspaceMcpOf>[1] & {
-    createdByUserId: string | null;
-  },
+  session: Parameters<typeof sessionWorkspaceMcpOf>[1] &
+    Parameters<typeof mcpAsksOf>[1],
 ): Promise<SessionWorkspaceMcp[]> {
   const servers = await sessionWorkspaceMcpOf(db, session);
-  const { agentReleaseId, createdByUserId } = session;
-  if (
-    servers.length === 0 ||
-    agentReleaseId === null ||
-    !(await isAssistantRelease(db, agentReleaseId))
-  ) {
-    return servers;
-  }
-  const rows = await db
-    .select({
-      id: workspaceMcpServers.id,
-      tools: workspaceMcpServers.tools,
-      toolDefault: workspaceMcpServers.toolDefault,
-      toolChoices: workspaceMcpServers.toolChoices,
-      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
-      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
-      toolsReadAt: workspaceMcpServers.toolsReadAt,
-      toolsIncomplete: workspaceMcpServers.toolsIncomplete,
-      toolsOff: workspaceMcpServers.toolsOff,
-    })
-    .from(workspaceMcpServers)
-    .where(
-      inArray(
-        workspaceMcpServers.id,
-        servers.map(({ serverId }) => serverId),
-      ),
-    );
-  return Promise.all(
-    servers.map(async (server) => {
-      const row = rows.find(({ id }) => id === server.serverId);
-      const own =
-        createdByUserId === null
-          ? null
-          : await ownConnectionOf(
-              db,
-              server.serverId,
-              userSubjectOf(createdByUserId),
-            );
-      const rules =
-        row === undefined
-          ? { readOnly: [] }
-          : toolRulesOf(own?.state === "active" ? listedTo(row, own) : row);
-      const prefix = `mcp__${server.name}__`;
-      return {
-        ...server,
-        asks: server.tools.filter(
-          (tool) => mcpToolKind(rules, tool.slice(prefix.length)) === "write",
-        ),
-      };
-    }),
+  const asks = await mcpAsksOf(
+    db,
+    session,
+    servers.map(({ serverId: id, name, tools }) => ({ id, name, tools })),
   );
+  return servers.map((server) => {
+    const asked = asks.get(server.serverId) ?? [];
+    return asked.length === 0 ? server : { ...server, asks: asked };
+  });
 }
 
 /** What a claim is told of the session's MCP servers. */
@@ -409,7 +348,7 @@ async function placeInputOf(
     .where(eq(sessions.id, sessionId))
     .limit(1);
   if (session === undefined || session.releaseId === null) return null;
-  const release = await releaseDenyOf(db, session.releaseId);
+  const release = await releaseMcpOf(db, session.releaseId);
   return release === null
     ? null
     : {
@@ -489,7 +428,7 @@ type ListedServer = Parameters<typeof toolRulesOf>[0] & {
 
 /**
  * What a call may name on a connection the server lists `listed` to: of the
- * tools the session started with, those still listed, less every deny source.
+ * tools the session started with, those still listed that nothing blocks.
  * The rules are those of now, not as the session started: a tool blocked since
  * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
  * reads only, whatever an owner allowed: a tool the server did not mark
@@ -501,8 +440,7 @@ function callableTools(
   started: WorkspaceMcpStart["servers"][number],
   listed: ListedServer | undefined,
   by: {
-    releaseDeny: readonly string[];
-    agentBlocked: readonly string[];
+    agent: Parameters<typeof judgedWorkspaceMcpTools>[3];
     readsOnly: boolean;
     onGitHub: boolean;
   },
@@ -512,10 +450,10 @@ function callableTools(
   const bare = (tool: string) => tool.slice(prefix.length);
   const kept = started.tools.filter((tool) => stored.has(bare(tool)));
   const rules = listed === undefined ? null : toolRulesOf(listed);
-  const blocked: Map<string, WorkspaceMcpToolBlocker> =
+  const { blocked, asks } =
     rules === null
-      ? new Map()
-      : blockedWorkspaceMcpTools(started.name, kept, rules, by.agentBlocked);
+      ? { blocked: new Map<string, WorkspaceMcpToolBlocker>(), asks: [] }
+      : judgedWorkspaceMcpTools(started.name, kept, rules, by.agent);
   const readsFor = by.readsOnly
     ? "look_around"
     : by.onGitHub
@@ -529,14 +467,10 @@ function callableTools(
     }
   }
   return {
-    tools: visibleMcpTools(started.name, kept, by.releaseDeny, [
-      ...blocked.keys(),
-    ]),
+    tools: visibleMcpTools(started.name, kept, [...blocked.keys()]),
     toolBlocks: Object.fromEntries(blocked),
     unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
-    reads: kept.filter(
-      (tool) => rules !== null && mcpToolKind(rules, bare(tool)) === "read",
-    ),
+    asks,
   };
 }
 
@@ -551,8 +485,10 @@ export function createPostgresWorkspaceMcpEgressStore(
     db: Database,
     refused: { sessionId: string; turn: number; result: McpRefusedResult },
   ) => Promise<McpRefusal | null>,
-): WorkspaceMcpEgressStore & SessionMcpServersReader {
+): WorkspaceMcpEgressStore & SessionMcpServersReader & DocumentAskStore {
   return {
+    ...documentAsks(db),
+
     async sessionServers(sessionId) {
       const [session] = await db
         .select({
@@ -593,7 +529,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         (server) => server.name === input.server,
       );
       if (started === undefined) return null;
-      const release = await releaseDenyOf(db, session.agentReleaseId);
+      const release = await releaseMcpOf(db, session.agentReleaseId);
       if (release === null) return null;
       const [row] = await db
         .select({
@@ -645,9 +581,12 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
-      const agentBlocked = await agentBlockedToolsOf(db, release.agentId, [
-        started.id,
-      ]);
+      const agentRules = await agentToolRulesOf(
+        db,
+        release.agentId,
+        [started.id],
+        session.agentReleaseId,
+      );
       const goesOn =
         ran.own.find((turn) => turn.status === "running") ?? ran.own.at(-1);
       const by = {
@@ -655,8 +594,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           row !== undefined &&
           mcpBrandOf(row.url) === "github" &&
           mentionIdOf(goesOn?.requesterAuth) !== null,
-        releaseDeny: release.deny,
-        agentBlocked: agentBlocked.get(started.id) ?? [],
+        agent: {
+          ...(agentRules.get(started.id) ?? NO_AGENT_TOOL_RULES),
+          assistant: session.ofAssistant,
+        },
         readsOnly: await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
@@ -685,23 +626,29 @@ export function createPostgresWorkspaceMcpEgressStore(
           ? null
           : await ownConnectionOf(db, started.id, userSubjectOf(holderId));
       const askedBy = cause?.kind ?? null;
-      const place =
+      const ofAgent = { workspaceId, agentId: release.agentId };
+      const asked =
         agentConnection === null && holderConnection === null
+          ? null
+          : await turnAskedFrom(db, ofAgent, input.sessionId, ran);
+      const place =
+        asked === null
           ? null
           : await sessionMcpPlace(db, answered, {
               ...where,
-              cause,
+              asked,
               askedInside: () =>
-                attemptAskedInside(
-                  db,
-                  { workspaceId, agentId: release.agentId },
-                  input.sessionId,
-                  ran,
-                ),
+                attemptAskedInside(db, ofAgent, input.sessionId, ran),
             });
+      const askedFromOutside = asked === null ? "unknown" : asked.fromOutside;
       const holdsOwn =
         holderId !== null &&
-        mcpConnectionServes("user", { place, askedBy, guests: "unknown" }) &&
+        mcpConnectionServes("user", {
+          place,
+          askedBy,
+          askedFromOutside,
+          guests: "unknown",
+        }) &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
           holderId &&
         ((await serversAllowedInThread(db, input.sessionId))?.has(started.id) ??
@@ -792,6 +739,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         ownAccountUnused,
         place,
         askedBy,
+        askedFromOutside,
         ...callableTools(started, row, by),
         turnId,
         requesterSlackKind,
@@ -881,7 +829,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         if (connection === undefined) return "reconnected";
         if (
           record.write !== undefined &&
-          !(await spendAssistantWrite(tx, {
+          !(await spendAskedCall(tx, {
             ...record.write,
             sessionId: record.sessionId,
             attemptId: record.result.attempt_id,

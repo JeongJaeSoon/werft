@@ -6,9 +6,12 @@ import {
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSurfaceBindingStore,
+  createPostgresWebOwnAccountStore,
+  findLiveRole,
 } from "@werft-ai/db";
 import {
   createConnectionWaitPass,
+  createWebOwnAccountPass,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { consoleOriginFrom } from "../api/slack-config.ts";
@@ -26,8 +29,8 @@ import { slackSessionServices } from "./session-services.ts";
 
 /**
  * The pass's step that asks a turn's requester about their own account, and
- * does what was chosen where a press could not. Before the outbox, so a card
- * goes out in the pass that asks. Then goes on with work whose account was
+ * does what was chosen where a press could not, on the web and in Slack. Before
+ * the outbox, so a card goes out in the pass that asks. Then goes on with work whose account was
  * connected. One that fails is logged and leaves the pass its others.
  */
 export async function slackAccountAskStep(
@@ -74,16 +77,29 @@ export async function slackAccountAskStep(
     };
   }
 
+  const sharingOf = (services: ReturnType<typeof requester>) =>
+    createSlackChannelSharingReader({
+      apps: createPostgresSlackAppStore(db, secretKey),
+      secrets: services.secrets(),
+      slack,
+      bindings,
+    });
+  await step("Web account question", async () => {
+    const services = requester();
+    const sharing = sharingOf(services);
+    return createWebOwnAccountPass({
+      store: createPostgresWebOwnAccountStore(db),
+      sessions: services.sessions,
+      roleOf: (userId, workspaceId) => findLiveRole(db, userId, workspaceId),
+      askSharing: (...channel) => sharing.sharingOf(...channel),
+      logger,
+    })(by);
+  });
   await step("Slack account question", async () => {
     const services = requester();
     return createSlackAccountAskPass({
       store: createPostgresAccountAskPassStore(db),
-      sharing: createSlackChannelSharingReader({
-        apps: createPostgresSlackAppStore(db, secretKey),
-        secrets: services.secrets(),
-        slack,
-        bindings,
-      }),
+      sharing: sharingOf(services),
       outbox,
       carryOut: wireOwnAccountWork({ db, ...services, outbox, logger }),
       connectUrl: slackConnectUrl(consoleOrigin),

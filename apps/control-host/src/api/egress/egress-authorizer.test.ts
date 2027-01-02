@@ -2259,6 +2259,21 @@ describe("egress authorizer: remote MCP", () => {
     for (const name of ["toolInput", "inputHash", "exchangeId"]) {
       expect(asked[1]?.[name] ?? false).toBe(false);
     }
+    const named = (features: string, folder?: string) =>
+      ask(body, {
+        headers: {
+          [EGRESS_FEATURES_HEADER]: features,
+          ...(folder === undefined ? {} : { "x-werft-tool-folder": folder }),
+        },
+      });
+    await named("tool-folder", "f1");
+    await named("tool-folder");
+    await named("tool-input", "f1");
+    expect(asked.slice(2).map(({ toolFolder }) => toolFolder)).toEqual([
+      "f1",
+      null,
+      undefined,
+    ]);
   });
 
   test("says whether the proxy keeps to the registered-upstream mark", async () => {

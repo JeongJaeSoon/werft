@@ -3,6 +3,7 @@ import {
   type AuthorizationSubject,
   type BoundaryStopReason,
   type ClassifierLimit,
+  type ConnectedToolCall,
   type DeciderKey,
   type McpConfirmView,
   type ParkDeclinedRequest,
@@ -25,6 +26,7 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
+import type { WorkspaceMcpSubject } from "../../extensions/ports/workspace-mcp-store.ts";
 import type {
   FenceRejection,
   WorkerFence,
@@ -190,6 +192,16 @@ export type ToolSummaryContext = {
   draft?: AssistantDraft;
   /** Null: outside the session's workspace. */
   folder?: string | null;
+  /** Of a connected MCP server's tool. */
+  connected?: ConnectedToolCall;
+};
+
+/** The connection a connected tool's call would use as it is asked about. */
+export type AskedMcpAccount = {
+  serverId: string;
+  subject: WorkspaceMcpSubject;
+  /** Which connection of theirs it is (`usedConnectionMark`). */
+  mark: string;
 };
 
 /** A request a person can still settle, as a card asks it. */
@@ -403,6 +415,7 @@ export type RegisterPendingInput = {
   // new row of any other is refused with `no_approver`, and nobody is told,
   // since the turn goes on and says so itself.
   confirm?: StoredMcpConfirm;
+  account?: AskedMcpAccount;
   // The tool's switch is off, so an allow would run nothing: a new row is
   // refused with `switched_off`; a replay of a row already written stands.
   switchedOff?: true;

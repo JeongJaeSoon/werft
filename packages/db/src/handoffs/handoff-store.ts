@@ -52,7 +52,11 @@ import {
 } from "./handoff-ends.ts";
 import { startLine } from "./handoff-lines.ts";
 import { takeUp } from "./handoff-looks.ts";
-import { giveUpReturn, returnsToTell } from "./handoff-returns.ts";
+import {
+  type AnswersNotForAll,
+  giveUpReturn,
+  returnsToTell,
+} from "./handoff-returns.ts";
 import {
   alreadyWritten,
   askerOf,
@@ -81,6 +85,7 @@ export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
   takeWords: TakeWords;
+  answersNotForAll: AnswersNotForAll;
   /** Tells a session's thread that what came back was not brought there. */
   tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
   /** Tells it that what came back waits for the agent's budget. */
@@ -146,6 +151,7 @@ const placeOf = (giver: NewHandoff["giver"]) =>
         giverTopicId: giver.topicId,
         giverTurnId: giver.turnId,
         giverSourceTs: giver.sourceTs,
+        askedPosts: giver.askedPosts,
         conversationId: giver.conversationId,
         shareScope: giver.shareScope,
       };
@@ -262,7 +268,12 @@ export function createPostgresHandoffStore(
   }
 
   return {
-    ...createHandoffCallStore(db, parts.placeOf, parts.takeWords),
+    ...createHandoffCallStore(
+      db,
+      parts.placeOf,
+      parts.takeWords,
+      parts.answersNotForAll,
+    ),
     ...createHandoffConfirmationStore(db, parts.onUnread),
 
     hand: (input) =>
@@ -492,7 +503,7 @@ export function createPostgresHandoffStore(
       await endTold(db, { id });
     },
 
-    returnsToTell: (input) => returnsToTell(db, input),
+    returnsToTell: (input) => returnsToTell(db, input, parts.answersNotForAll),
 
     readersOf: (sessionId) => readersOf(db, parts.placeOf, sessionId),
 

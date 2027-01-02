@@ -152,7 +152,7 @@ async function toolsOf(of: NotesWorker) {
 }
 
 // A tool that writes where anybody but the assistant's person reads it is held
-// to that person's allow (`spendAssistantWrite`) before it is added here.
+// to that person's allow (`spendAskedCall`) before it is added here.
 test("[보안] what the assistant writes with Werft's own tools stays with its person", async () => {
   expect(await toolsOf(assistant)).toEqual({
     reads: [
@@ -204,12 +204,9 @@ test("an agent's routines and stopping what it handed on are asked of an agent, 
 
 test("asked for a Google sheet, the assistant hands over a file and says it uploads none", async () => {
   const places = async (kind: "assistant" | "agent", asked: string) => {
-    const of = await workingOnNotes(
-      db,
-      callGateway(db),
-      kind,
-      GOOGLE_DRIVE_MCP.url,
-    );
+    const of = await workingOnNotes(db, callGateway(db), kind, {
+      url: GOOGLE_DRIVE_MCP.url,
+    });
     const { content } = (await ask(of, "tools/call", {
       name: "document_place",
       arguments: { asked_for: asked },

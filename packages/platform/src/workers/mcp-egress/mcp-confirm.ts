@@ -35,6 +35,15 @@ export type GivenMcpConfirm = {
   confirm: StoredMcpConfirm;
 };
 
+/** An allow for a call of a tool set to always ask, as the store reads it. */
+export type GivenCallAllow = Pick<
+  GivenMcpConfirm,
+  "requestId" | "ownerScope" | "subject"
+> & {
+  /** The connection its card named; null on one that names none. */
+  mark: string | null;
+};
+
 export type McpConfirmDeps = {
   store: McpConfirmStore;
   authorization: AuthorizationPolicy;
@@ -106,23 +115,88 @@ export async function mcpConfirmToStore(
   };
 }
 
+/** Whether who gave the allow may still give it, lasting as far as it does. */
+async function stillGiven(
+  deps: McpConfirmDeps,
+  sessionId: string,
+  { requestId, ownerScope, subject }: Omit<GivenCallAllow, "mark">,
+  reach: ReturnType<typeof mcpChoiceReach> = {},
+): Promise<boolean> {
+  const context = { sessionId, requestId };
+  const judged = await judgeGiverSafely(
+    deps.authorization,
+    {
+      ...context,
+      ownerScope,
+      allow: { requestId, subject },
+      lasting: reach.lasting === true,
+      ...(reach.lasting_account === undefined
+        ? {}
+        : { account: reach.lasting_account }),
+    },
+    (error) => deps.onJudgeError?.(error, context),
+  );
+  return judged === "allowed";
+}
+
+/**
+ * The allows a person gave for this very call that still let it out: on a
+ * card that named the connection it goes out on (`mark`), by one who may
+ * still give it. `recordCall` uses one of them up.
+ */
+export async function standingCallAllows(
+  deps: McpConfirmDeps,
+  attempt: { sessionId: string; attemptId: string },
+  call: {
+    tool: string;
+    inputHash: string | null;
+    mark: string;
+  },
+): Promise<string[]> {
+  const { tool, inputHash, mark } = call;
+  if (inputHash === null) return [];
+  const given = await deps.store.givenForCall({
+    sessionId: attempt.sessionId,
+    tool,
+    inputHash,
+  });
+  const standing: string[] = [];
+  for (const allow of given) {
+    if (
+      allow.mark === mark &&
+      (await stillGiven(deps, attempt.sessionId, allow))
+    ) {
+      standing.push(allow.requestId);
+    }
+  }
+  return standing;
+}
+
 /**
  * Whether a person gave the answer a call carries to its server, for this
  * very call, state and account, and may still give it now. The allow is used
- * up by saying so. `url` is the server's registered address now: what its
+ * up by saying so: by the proxy's exchange, which is still that one call when
+ * it asks again. `url` is the server's registered address now: what its
  * options do was told to the person by the one it had then.
  */
 export async function useMcpAnswer(
   deps: McpConfirmDeps,
   attempt: { sessionId: string; attemptId: string },
-  call: { server: string; url: string; reply: McpConfirmReply; mark: string },
+  call: {
+    server: string;
+    url: string;
+    reply: McpConfirmReply;
+    mark: string;
+    exchangeId: string | undefined;
+  },
 ): Promise<boolean> {
-  const { reply } = call;
+  const { reply, exchangeId } = call;
   const given = await deps.store.given({
     ...attempt,
     callSha256: reply.call_sha256,
+    exchangeId,
   });
-  for (const { requestId, ownerScope, subject, choice, confirm } of given) {
+  for (const { choice, confirm, ...allow } of given) {
     const same =
       confirm.server === call.server &&
       confirm.mark === call.mark &&
@@ -134,22 +208,18 @@ export async function useMcpAnswer(
       choice === reply.choice &&
       mcpChoiceMismatch(confirm, choice) === null;
     if (!same) continue;
+    const { sessionId } = attempt;
     const reach = mcpChoiceReach(confirm, choice);
-    const context = { sessionId: attempt.sessionId, requestId };
-    const judged = await judgeGiverSafely(
-      deps.authorization,
-      {
-        ...context,
-        ownerScope,
-        allow: { requestId, subject },
-        lasting: reach.lasting === true,
-        ...(reach.lasting_account === undefined
-          ? {}
-          : { account: reach.lasting_account }),
-      },
-      (error) => deps.onJudgeError?.(error, context),
-    );
-    if (judged === "allowed" && (await deps.store.spend(context))) return true;
+    if (
+      (await stillGiven(deps, sessionId, allow, reach)) &&
+      (await deps.store.spend({
+        sessionId,
+        requestId: allow.requestId,
+        exchangeId,
+      }))
+    ) {
+      return true;
+    }
   }
   return false;
 }

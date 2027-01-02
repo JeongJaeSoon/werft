@@ -11,7 +11,29 @@ export type AnswerParts = {
 /** What a person asked for, and what the agent had asked them back about it. */
 export type AskedWords = { text: string; askedBack?: string };
 
-const unquoted = (text: string) => text.replace(/^> ?/gmu, "");
+/** A text the platform quoted line by line, as it was before. */
+export const unquoted = (text: string) => text.replace(/^> ?/gmu, "");
+
+/**
+ * Where a turn's text holds a post of a person it was asked with, when it is
+ * not that post alone; `quoted` line by line there.
+ */
+export type AskedPart = {
+  ts: string;
+  at: number;
+  end: number;
+  quoted?: true;
+};
+
+/** What each of those posts says. */
+export const askedPostsOf = (
+  text: string,
+  asks: readonly AskedPart[],
+): { ts: string; text: string }[] =>
+  asks.map(({ ts, at, end, quoted }) => {
+    const said = text.slice(at, end);
+    return { ts, text: quoted ? unquoted(said) : said };
+  });
 
 const joined = (texts: readonly string[]) =>
   texts.filter((text) => text.trim() !== "").join("\n\n");

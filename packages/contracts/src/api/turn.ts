@@ -311,6 +311,13 @@ export const turnSummarySchema = z.object({
     description:
       "The answers of the turn that were not posted to Slack, as a day had passed since each was given: those the agent gave on its own after the turn ended (`after_turn`), and in a direct message the turn's own answer too. These are the ids of their `result` events in the session's event stream. Absent when there are none, and from a server before the field.",
   }),
+  thread_post_held: z
+    .enum(["checking", "not_in_channel", "not_checked"])
+    .optional()
+    .meta({
+      description:
+        "Present when a post this turn made to a private Slack channel is not there. `checking`: Slack is being asked whether the person who approved it is in the channel, and it goes up once they are found there. `not_in_channel`: they are not in the channel, so it was not posted. `not_checked`: Slack did not say, so it was not posted. Absent otherwise, for a deleted source, and from a server before the field.",
+    }),
   thread_posts_stopped: z.literal(true).optional().meta({
     description:
       "Present when a post this turn made to the Slack thread its session is attached to did not go up, as an emergency stop met it. It is not posted later by itself; the mark goes once the session posts the same text anew. Absent otherwise, for a deleted source, and from a server before the field.",
@@ -382,7 +389,7 @@ export const turnSummarySchema = z.object({
     }),
   mcp_refusals: z.array(mcpRefusalSchema).optional().meta({
     description:
-      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`.",
+      "MCP servers that did not take a tool call of the turn, each once per reason: `reconnect`, the account's connection has ended; `forbidden`, the server refuses that account the call; `not_connected`, the person has connected no account; `no_account`, nobody has, and the server takes none of a person's own; `new_session`, only the agent's own account is connected and this session may not use it, so whoever asks has to start a new session themselves; `new_key`, the same for a turn an API key asked for: someone inside the agent (its teams, its managers, a workspace owner) has to make a new key and start a new session with it; `blocked`, the tool is set not to be used; `unavailable`, the server cannot be used. `new_session` and `new_key` are there also when the turn started without the server's tools. Of a turn asked with an API key somebody from outside made, `server` is empty: no connected service is named. Only in what the person who asked for the turn reads, signed in; an API key reads `new_session` and `new_key` too, and everyone who reads the turn reads `new_key`.",
   }),
   notices: z.array(turnNoticeSchema).optional().meta({
     description:

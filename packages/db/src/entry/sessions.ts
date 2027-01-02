@@ -9,7 +9,7 @@ import { sessionAgentStopOf } from "../agents/agent-emergency-stop.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "../conversations/session-source-participation.ts";
 import { withTurnWords } from "../conversations/turn-words.ts";
 import {
-  handedSessions,
+  handedSessionsWith,
   withoutUnseenCalls,
   withoutUnseenWords,
 } from "../handoffs/index.ts";
@@ -39,6 +39,10 @@ import {
 import { withLateAnswers } from "../surface/late-answers.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
+import {
+  withoutOwnAccountNames,
+  withoutRefusedNames,
+} from "../surface/own-account-events.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { withUnreadFiles } from "../surface/session-files.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
@@ -51,7 +55,7 @@ import {
   withoutWithheldFiles,
   withoutWithheldPushFiles,
 } from "../surface/withheld-files.ts";
-import { continuationSources, draftParts } from "./parts.ts";
+import { answersNotForAll, continuationSources, draftParts } from "./parts.ts";
 
 export { attachmentConfigurationDelivery } from "../sessions/attachment-configuration.ts";
 export {
@@ -81,7 +85,7 @@ export function createPostgresSessionUnitOfWork(db: Database, box?: SecretBox) {
     db,
     slackSessionInputParticipation,
     continuationSources,
-    handedSessions(draftParts),
+    handedSessionsWith({ ...draftParts, answersNotForAll }),
     box,
   );
 }
@@ -132,6 +136,7 @@ export const createPostgresSessionReader = (
       withMessageFiles,
       withSentFiles,
       withoutWithheldFiles,
+      withoutRefusedNames,
     ]) {
       found = await read(db, sessionId, found);
     }
@@ -172,9 +177,10 @@ export const createPostgresSessionReader = (
       if (!page) return page;
       const kept = await withoutWithheldCalls(db, sessionId, page.items);
       const calls = await withoutUnseenCalls(db, sessionId, kept, readBy);
+      const places = await withoutUnseenChannels(db, sessionId, calls, readBy);
       return {
         ...page,
-        items: await withoutUnseenChannels(db, sessionId, calls, readBy),
+        items: await withoutOwnAccountNames(db, sessionId, places, readBy),
       };
     },
     async getReceipt(ownerId, receiptId) {

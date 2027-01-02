@@ -1,5 +1,6 @@
 import type {
   ClassifierLimit,
+  McpServerLeftOutFor,
   PermissionClassifier,
   SessionEvent,
   TurnCompactionReport,
@@ -117,6 +118,8 @@ export type RuntimeHooks = {
   onMcpAsk?: (ask: McpAsk) => Promise<McpAskAnswer>;
   /** `McpAskHost.takeAllowed`. */
   takeAllowed?: (toolUseId: string) => boolean;
+  /** A turn starts without this MCP server's tools; once for each reason. */
+  mcpServerLeftOut?: (server: string, why: McpServerLeftOutFor) => void;
   /** An allow's note was handed to the model with its call's result, or its call ended without one. */
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */

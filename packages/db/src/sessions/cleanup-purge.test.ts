@@ -320,6 +320,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
   await db.execute(sql`
+    INSERT INTO session_posts (id, session_id, ask_id, turn_sequence,
+      from_session_id, requester_user_id, text, text_hash, servers)
+    VALUES (gen_random_uuid(), ${id}, gen_random_uuid(), 1,
+      gen_random_uuid(), gen_random_uuid(), ${words}, 'hash', '{docs}')`);
+  await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
   await db.execute(sql`

@@ -1,5 +1,4 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import type { WorkspaceMcpToolDefault } from "@werft-ai/contracts";
 import {
   Button,
   Code,
@@ -19,6 +18,7 @@ import {
 import { useEffect, useState } from "react";
 import { ChoiceWindow } from "../components/choice-window.tsx";
 import {
+  CONNECTION_STATUS,
   ConnectionPage,
   ConnectionParts,
   ConnectionSection,
@@ -28,10 +28,9 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { DriveConnect, type DriveStep } from "./google-drive-connect.tsx";
 import { DriveFolder, DriveSlidesOff } from "./google-drive-folder.tsx";
 import {
-  ReadToolsAgain,
   RemovalDialogs,
   ServerToolChanges,
-  ServerToolRules,
+  ServerToolPermissions,
   StoppedNotices,
   useMcpServerActions,
 } from "./mcp-server-actions.tsx";
@@ -41,7 +40,6 @@ import {
   layersText,
   MCP_STATE_DOT,
 } from "./workspace-mcp-servers.tsx";
-import { toolsCountText } from "./workspace-mcp-tools.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -49,11 +47,6 @@ declare module "@tanstack/react-router" {
     readonly driveSignInSaved?: boolean;
   }
 }
-
-const RANGES = [
-  ["read_only", "drive.range.read"],
-  ["allow_all", "drive.range.all"],
-] as const satisfies readonly (readonly [WorkspaceMcpToolDefault, string])[];
 
 type Window = "account" | "agents" | "layers";
 
@@ -83,7 +76,6 @@ export function GoogleDriveServer({
   const [step, setStep] = useState<DriveStep | null>(null);
   const [window, setWindow] = useState<Window | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const [showsTools, setShowsTools] = useState(false);
   const { connection } = server;
   const { state, account } = connection;
   const clientId = server.oauth?.client_id ?? null;
@@ -169,6 +161,7 @@ export function GoogleDriveServer({
           ) : null}
           <SettingRow
             title={t("workspaceMcp.register.url")}
+            describesValue
             description={<Code className="wrap-anywhere">{server.url}</Code>}
           />
         </>
@@ -180,8 +173,9 @@ export function GoogleDriveServer({
     <>
       <PageHeadPart at="aside">{stateText}</PageHeadPart>
       <ConnectionPage
+        appFirst
         status={
-          <div className="flex flex-col gap-3 empty:hidden">
+          <div className={CONNECTION_STATUS}>
             <OutcomeLine outcome={actions.outcome} live />
             <StoppedNotices server={server} manualClient />
             <ServerToolChanges server={server} actions={actions} />
@@ -189,80 +183,17 @@ export function GoogleDriveServer({
         }
         target={{
           id: "mcp-tools",
-          title: "workspaceMcp.toolRules.title",
+          title: "toolPermission.title",
           body: (
-            <ConnectionParts>
-              <SettingsSection
-                titleAs="h3"
-                title={t("workspaceMcp.toolRules.title")}
-                rows={
-                  <>
-                    <SettingRow
-                      title={t("drive.range")}
-                      description={t("drive.range.body")}
-                      choice={{
-                        side: true,
-                        value: server.tool_default,
-                        busy,
-                        options: RANGES.map(([value, label]) => ({
-                          value,
-                          label: t(label),
-                        })),
-                        onChange: (next: WorkspaceMcpToolDefault) => {
-                          const chosen = Object.fromEntries(
-                            server.tools.flatMap(({ name, choice }) =>
-                              choice ? [[name, choice]] : [],
-                            ),
-                          );
-                          actions.saveRules(
-                            {
-                              tool_default: next,
-                              tool_choices: chosen,
-                              expected_tool_default: server.tool_default,
-                              expected_tool_choices: chosen,
-                            },
-                            () => {},
-                          );
-                        },
-                      }}
-                    />
-                    <SettingRow
-                      title={t("drive.range.each")}
-                      description={toolsCountText(t, server.tools)}
-                      actions={
-                        <RowAction
-                          aria-expanded={showsTools}
-                          onClick={() => setShowsTools(!showsTools)}
-                        >
-                          {t(
-                            showsTools
-                              ? "drive.range.hide"
-                              : "drive.range.show",
-                          )}
-                        </RowAction>
-                      }
-                    />
-                    {state === "active" ? (
-                      <DriveSlidesOff
-                        kind="workspace"
-                        tools={server.tools}
-                        readAgain={
-                          <ReadToolsAgain server={server} actions={actions} />
-                        }
-                      />
-                    ) : null}
-                  </>
-                }
-                foot={
-                  showsTools ? null : (
-                    <OutcomeLine outcome={actions.rulesOutcome} live />
-                  )
-                }
-              />
-              {showsTools ? (
-                <ServerToolRules server={server} actions={actions} each />
+            <ServerToolPermissions
+              server={server}
+              actions={actions}
+              note={t("drive.asks")}
+            >
+              {state === "active" ? (
+                <DriveSlidesOff tools={server.tools} />
               ) : null}
-            </ConnectionParts>
+            </ServerToolPermissions>
           ),
         }}
         features={

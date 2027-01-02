@@ -1,4 +1,6 @@
+import type { AgentAccountOff } from "@werft-ai/contracts";
 import type {
+  McpAskedFromOutside,
   McpChannelGuests,
   McpConnectionOwner,
   McpPlace,
@@ -44,12 +46,20 @@ const LEFT_OUT_BY_ASKER: Record<string, readonly McpConnectionOwner[]> = {
   routine: ["user"],
 };
 
+/**
+ * What a turn leaves out, wherever it is read, that a key asked for whose
+ * maker, or a comment on GitHub whose writer, is not known to be inside.
+ */
+const LEFT_OUT_FROM_OUTSIDE: readonly McpConnectionOwner[] = ["agent"];
+
 /** Where a call's answer is read and who asked for it, as far as it is known. */
 export type McpSituation = {
   /** Null while it was not read: taken as the widest. */
   place: McpPlace | null;
   /** The kind of requester the running turn goes back to. */
   askedBy: string | null;
+  /** `McpConnectionFacts.askedFromOutside`. */
+  askedFromOutside: McpAskedFromOutside;
   /** Anyone in any of its channels who is a guest or of another organization. */
   guests: McpChannelGuests;
   /** Another organization reads a channel of it. */
@@ -101,10 +111,49 @@ export const mcpConnectionServes = (
   situation: McpSituation,
 ): boolean =>
   !LEFT_OUT_BY_ASKER[situation.askedBy ?? ""]?.includes(owner) &&
+  (situation.askedFromOutside === null ||
+    !LEFT_OUT_FROM_OUTSIDE.includes(owner)) &&
   // Its answer reaches every one of them, so each has to allow it.
   readingsOf(situation).every((reading) =>
     holds(PLACES[reading.in][owner], reading),
   );
+
+/**
+ * What the agent is told, ahead of a turn, of servers that only its own
+ * account is connected to and that the turn may not use it at. `named`: the
+ * servers may be named with it. Null where nothing is said, as to someone who
+ * asks from outside.
+ */
+export type AgentAccountSaid = {
+  say: AgentAccountOff["todo"] | "ask_manager" | "not_for_comment" | "not_here";
+  named: boolean;
+} | null;
+
+export function agentAccountSaid(situation: McpSituation): AgentAccountSaid {
+  const { place, askedFromOutside, guests } = situation;
+  if (
+    askedFromOutside === "comment" &&
+    mcpConnectionServes("agent", {
+      ...situation,
+      askedFromOutside: null,
+      guests: guests === "unknown" ? "absent" : guests,
+    })
+  ) {
+    return { say: "not_for_comment", named: false };
+  }
+  switch (place?.todo) {
+    case "new_key":
+      return place.outsidersKey === true
+        ? { say: "ask_manager", named: false }
+        : { say: "new_key", named: place.kind !== "channels" };
+    case "new_session":
+      return place.outsiderReads === true
+        ? { say: "not_here", named: false }
+        : { say: "new_session", named: true };
+    default:
+      return null;
+  }
+}
 
 /** The connection the call uses of those there are; null for none. */
 export const chosenMcpConnection = (

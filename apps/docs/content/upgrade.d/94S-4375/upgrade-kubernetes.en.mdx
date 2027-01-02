@@ -1,8 +1,0 @@
-### Release that removes nine settings and merges two into one [#설정-아홉을-없애고-둘을-하나로-합친-릴리스]
-
-For the removed settings, the values used now, and how to see what is saved before you upgrade, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#설정-아홉을-없애고-둘을-하나로-합친-릴리스). An installation that kept the defaults has nothing to do.
-
-- The log of the `werft-upgrade-check` Job names each setting whose value changes, with the values before and after, under `retired_settings`. It only tells you and does not stop the upgrade, so to decide first, use the SQL in the section above.
-- `worker.workspace.gcMinAgeSec` is gone from the values. The upgrade goes through with it set and does not use it, so just remove it.
-
-What changes **if you roll back to `vPREVIOUS`** is the same as in the section above.

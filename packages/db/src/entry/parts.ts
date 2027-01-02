@@ -1,3 +1,4 @@
+import { answersNotForAllTo } from "../conversations/handed-answer-readers.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "../conversations/session-source-participation.ts";
 import type { SendingParts } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
@@ -68,3 +69,7 @@ export const continuationSources = {
   ...sessionSources,
   notices: slackSessionThreadNotices,
 };
+
+export const answersNotForAll = answersNotForAllTo(
+  slackSessionPlaceParticipation,
+);

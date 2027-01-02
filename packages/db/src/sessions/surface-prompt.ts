@@ -40,6 +40,7 @@ export async function surfacePromptOf(
     classifier?: unknown;
     classifier_limit?: unknown;
     folder?: unknown;
+    connected?: unknown;
     read_whole?: unknown;
   };
   if (stored.kind !== "permission" || typeof stored.tool !== "string") {
@@ -66,7 +67,12 @@ export async function surfacePromptOf(
     context: await toolSummaryContext(
       db,
       request.sessionId,
-      { tool: stored.tool, input, folder: stored.folder },
+      {
+        tool: stored.tool,
+        input,
+        folder: stored.folder,
+        connected: stored.connected,
+      },
       servedTitle,
     ),
     ...rememberOfferOf(stored.remember_offer),

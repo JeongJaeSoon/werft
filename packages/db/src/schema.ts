@@ -77,6 +77,7 @@ export * from "./surface/schema-member-notices.ts";
 export * from "./surface/schema-post-removals.ts";
 export * from "./surface/schema-routine-cards.ts";
 export * from "./surface/schema-session-files.ts";
+export * from "./surface/schema-session-own-work.ts";
 export * from "./surface/schema-slack-app-cleanups.ts";
 export * from "./surface/schema-slack-emoji.ts";
 export * from "./surface/schema-slack-member-checks.ts";

@@ -359,6 +359,22 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     who: "requester",
     actor: "werft",
   }),
+  POST_MEMBER_UNCONFIRMED: told("forbidden", {
+    type: "no_permission",
+    message:
+      "Not posted: people of a private Slack channel read the session it goes to, and whether the person who asked is in that channel could not be checked. Tell them so, and that they can check the Slack account they linked to Werft and then ask here to have it posted again.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "service",
+  }),
+  POST_NOT_IN_CHANNEL: told("forbidden", {
+    type: "no_permission",
+    message:
+      "Not posted: people of a private Slack channel read the session it goes to, and the person who asked is not in that channel now. Tell them so, and that once they have joined it they can ask here to have it posted again.",
+    next: ["ask_person"],
+    who: "requester",
+    actor: "werft",
+  }),
   POST_PLACE_SHARED: final(
     "no_permission",
     "Not posted: another organization shares the thread's channel, so results from the own accounts of the person who asked are not posted there.",
@@ -373,7 +389,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   ),
   THREAD_NOT_ATTACHED: final(
     "invalid_request",
-    "Not posted: this session is attached to no thread to post to.",
+    "Not posted: this session has no thread, and no session others read, to post to.",
   ),
   THREAD_NOT_READ: later(
     "service_no_answer",

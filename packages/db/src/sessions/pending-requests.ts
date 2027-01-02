@@ -692,13 +692,14 @@ async function listedRequest(
   const context = await toolSummaryContext(
     db,
     row.sessionId,
-    { ...item, folder: (row.payload as { folder?: unknown }).folder },
+    { ...(row.payload as object), tool: item.tool, input: item.input },
     servedTitle,
   );
   return {
     ...item,
     ...(context.draft === undefined ? {} : { draft: context.draft }),
     summary: presentPendingRequest(item.tool, item.input, context),
+    ...(context.connected && { connected_tool: context.connected }),
   };
 }
 
@@ -821,7 +822,6 @@ export function createPostgresPendingRequests(
         input?: unknown;
         questions?: unknown;
         classifier?: unknown;
-        folder?: unknown;
       };
       const answer = row.answer as {
         decision?: unknown;
@@ -885,7 +885,7 @@ export function createPostgresPendingRequests(
           context: await toolSummaryContext(
             db,
             sessionId,
-            { tool: payload.tool, input, folder: payload.folder },
+            { ...payload, tool: payload.tool, input },
             sources.servedTitle,
           ),
           ...(classifier === undefined ? {} : { classifier }),

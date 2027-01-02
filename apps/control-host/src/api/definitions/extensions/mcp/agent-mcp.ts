@@ -12,11 +12,11 @@ import {
   mcpFolderListSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
-  putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
   putMcpDefaultFolderRequestSchema,
   putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
+  putMcpToolPermissionsRequestSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
@@ -44,19 +44,20 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
   state: "active",
   connected_by: { user_id: EXAMPLE_USER_ID, display_name: "Ada" },
   tool_count: 2,
-  tool_default: "read_only",
   tools: [
     {
       name: "search_issues",
+      description: "Search issues by text.",
       read_only: true,
-      workspace_allowed: true,
-      agent_blocked: false,
+      permission: "ask",
+      workspace_permission: "allow",
     },
     {
       name: "close_issue",
+      description: "Close an issue.",
       read_only: false,
-      workspace_allowed: false,
-      agent_blocked: false,
+      permission: "ask",
+      workspace_permission: "ask",
     },
   ],
   agent_connection: {
@@ -87,7 +88,7 @@ export const agentMcpApi = defineApi({
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_permission` (`allow`, `ask` or `block` as the workspace has it) and `permission` (what the agent's calls get: the stricter of that and what an agent manager set for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
       AGENT_MCP_CONNECTION_USE +
       " No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.",
     auth: "session",
@@ -130,13 +131,13 @@ export const agentMcpApi = defineApi({
     path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
     params: agentWorkspaceMcpToolsParamsSchema,
     tag: "Agents",
-    summary: "Block tools of a workspace MCP server for the agent",
-    description: `\`tool_choices\` names the tools of the server the agent may not call afterwards, each as \`block\`; every other tool the server lists follows the workspace's rules. An agent narrows those rules only: \`allow\` is refused with 400 \`agent_cannot_allow\`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 \`tool_unknown\`), and a block of a tool the server no longer lists stays; a server not in the workspace answers 404. ${savedSince("expected_tool_choices")} It makes no new settings version: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (\`tool_not_allowed\`). Writes a \`set_agent_workspace_mcp_tools\` receipt with the blocked names before and after; \`receipt_id\` is null when nothing changed. Agent managers with a web session only; API keys are refused.`,
+    summary: "Make a workspace MCP server's tools stricter for the agent",
+    description: `\`permissions\` gives the tools it names \`allow\`, \`ask\` or \`block\` for the agent; every other tool stays as it is. An agent narrows the workspace's permissions only: one looser than the workspace's for the tool is refused with 400 \`agent_cannot_allow\`, and a tool the workspace makes stricter later follows it. \`allow\` leaves the tool to the workspace's permission. Every name must be one of the server's tools last read (400 \`tool_unknown\`), and what was set for a tool the server no longer lists stays; a server not in the workspace answers 404. ${savedSince("expected_permissions")} It makes no new settings version: a session that starts after the save takes it at once, a running session's next call of a tool blocked now is refused (\`tool_not_allowed\`), and a tool opened now reaches a running session from its next turn. Writes a \`set_agent_workspace_mcp_tools\` receipt with the named tools' permissions before and after; \`receipt_id\` is null when nothing changed. Agent managers with a web session only; API keys are refused.`,
     auth: "session",
-    body: putAgentWorkspaceMcpToolsRequestSchema,
+    body: putMcpToolPermissionsRequestSchema,
     requestExample: {
-      tool_choices: { search_issues: "block" },
-      expected_tool_choices: {},
+      permissions: { search_issues: "ask" },
+      expected_permissions: { search_issues: "allow" },
     },
     success: {
       status: 200,

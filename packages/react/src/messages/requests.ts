@@ -18,10 +18,11 @@ export const requestsKo = {
   "request.rule.command": "{command} 명령",
   "request.rule.within": "{tool}({within})",
   "request.confirm.asks": "MCP 서버 {server}의 확인 요청",
-  "request.confirm.account": "계정",
-  "request.confirm.account.workspace": "워크스페이스 계정",
-  "request.confirm.account.agent": "에이전트 계정",
-  "request.confirm.account.user": "개인 계정",
+  "request.does": "하는 일",
+  "request.account": "계정",
+  "request.account.workspace": "워크스페이스 연결",
+  "request.account.agent": "에이전트 연결",
+  "request.account.user": "개인 연결",
   "request.confirm.reach.workspace":
     "늘 허용하면 이 계정을 쓰는 모든 에이전트에 적용됩니다.",
   "request.confirm.reach.agent":
@@ -70,10 +71,11 @@ export const requestsEn: Readonly<Record<RequestsKey, string>> = {
   "request.rule.command": "the command {command}",
   "request.rule.within": "{tool} ({within})",
   "request.confirm.asks": "The MCP server {server} asks you to confirm",
-  "request.confirm.account": "Account",
-  "request.confirm.account.workspace": "Workspace account",
-  "request.confirm.account.agent": "Agent account",
-  "request.confirm.account.user": "Personal account",
+  "request.does": "What it does",
+  "request.account": "Account",
+  "request.account.workspace": "Workspace connection",
+  "request.account.agent": "Agent connection",
+  "request.account.user": "Personal connection",
   "request.confirm.reach.workspace":
     "Always allowing applies to every agent that uses this account.",
   "request.confirm.reach.agent":
@@ -121,10 +123,11 @@ export const requestsJa: Readonly<Record<RequestsKey, string>> = {
   "request.rule.command": "{command} コマンド",
   "request.rule.within": "{tool}({within})",
   "request.confirm.asks": "MCPサーバー {server} からの確認",
-  "request.confirm.account": "アカウント",
-  "request.confirm.account.workspace": "ワークスペースのアカウント",
-  "request.confirm.account.agent": "エージェントのアカウント",
-  "request.confirm.account.user": "個人アカウント",
+  "request.does": "すること",
+  "request.account": "アカウント",
+  "request.account.workspace": "ワークスペースの接続",
+  "request.account.agent": "エージェントの接続",
+  "request.account.user": "個人の接続",
   "request.confirm.reach.workspace":
     "常に許可すると、このアカウントを使うすべてのエージェントに適用されます。",
   "request.confirm.reach.agent":

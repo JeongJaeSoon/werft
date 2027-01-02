@@ -30,7 +30,7 @@ import {
 } from "../extensions/index.ts";
 import { quotedAgent } from "../sessions/index.ts";
 import { maskSecrets } from "../text-checks.ts";
-import { askerCaller, handoffEndWords } from "./handoff-pass.ts";
+import { askerCaller, handoffEndWords, NOT_FOR_ALL } from "./handoff-pass.ts";
 import { handOffRefusal } from "./handoff-rules.ts";
 import {
   ANSWER_HANDOFF_TOOL,
@@ -245,7 +245,10 @@ function givenWords(one: ShownHandoff): string {
   const { state } = one;
   const is =
     state === "ended"
-      ? handoffEndWords(one, !one.withheld && !one.wordWithheld)
+      ? handoffEndWords(
+          one,
+          !one.withheld && !one.wordWithheld && !one.word?.notForAll,
+        )
       : one.unconfirmed
         ? UNCONFIRMED
         : STATE_WORDS[state];
@@ -263,6 +266,7 @@ function wordOf({ withheld, wordWithheld, word }: ShownHandoff): string {
   if (wordWithheld) {
     return "What it wrote is left out: another organization may read the channel your answers go to, or nobody could confirm that none does.";
   }
+  if (word.notForAll) return NOT_FOR_ALL;
   // What it was written from counts as read only in the turn that took it.
   if (!word.told) return "What it wrote comes to you in a message.";
   return word.text === null

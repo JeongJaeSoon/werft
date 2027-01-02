@@ -322,7 +322,8 @@ export function merged(
   return withinSize(next);
 }
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+export const sleep = (ms: number) =>
+  new Promise((done) => setTimeout(done, ms));
 
 async function get(
   url: string,
@@ -354,7 +355,7 @@ async function text(url: string): Promise<string | null> {
   return response.ok ? response.text() : null;
 }
 
-async function atMost<T>(
+export async function atMost<T>(
   count: number,
   items: readonly T[],
   run: (item: T) => Promise<void>,

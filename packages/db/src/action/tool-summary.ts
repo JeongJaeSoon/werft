@@ -11,13 +11,13 @@ import {
   workingFolderSchema,
   writesToAgent,
 } from "@werft-ai/contracts";
-import type { ToolSummaryContext } from "@werft-ai/platform";
+import { connectedToolIn, type ToolSummaryContext } from "@werft-ai/platform";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import { agentUsable, sessionShownToPerson } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
-import { agents, catalogRepositories, sessions } from "../schema.ts";
+import { agents, catalogRepositories, sessions, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** The tools that act on one repository: the session's when none is named. */
@@ -202,20 +202,56 @@ async function titleShown(
   return row?.title;
 }
 
+const personNamed = readEach(
+  async (db, asked: [userId: string][]): Promise<(string | null)[]> => {
+    const rows = await db
+      .select({ id: users.id, name: users.displayName })
+      .from(users)
+      .where(inArray(users.id, asked.flat()));
+    return asked.map(
+      ([userId]) => rows.find(({ id }) => id === userId)?.name || null,
+    );
+  },
+);
+
+async function connectedToolOf(
+  db: Database,
+  stored: unknown,
+): Promise<Pick<ToolSummaryContext, "connected">> {
+  const kept = connectedToolIn(stored);
+  if (kept === undefined) return {};
+  const { owner, connector, does } = kept;
+  const name = connector === null ? null : await personNamed(db, connector);
+  return { connected: { does, account: { owner, name } } };
+}
+
 /**
  * What a stored permission request's summary is drawn with beside its input:
- * the folder its worker named, and what `namedByInput` reads.
+ * the folder its worker named, the connected tool it asks about, and what
+ * `namedByInput` reads.
  */
 export async function toolSummaryContext(
   db: Database,
   sessionId: string,
-  request: { tool: string; input: unknown; folder?: unknown },
+  request: {
+    tool: string;
+    input: unknown;
+    folder?: unknown;
+    connected?: unknown;
+  },
   servedTitle: ServedTitle,
 ): Promise<ToolSummaryContext> {
-  const { tool, input, folder } = request;
-  const named = await namedByInput(db, sessionId, tool, input, servedTitle);
+  const { tool, input, folder, connected } = request;
+  const [named, asked] = await Promise.all([
+    namedByInput(db, sessionId, tool, input, servedTitle),
+    connectedToolOf(db, connected),
+  ]);
   const parsed = workingFolderSchema.safeParse(folder);
-  return parsed.success ? { ...named, folder: parsed.data } : named;
+  return {
+    ...named,
+    ...asked,
+    ...(parsed.success ? { folder: parsed.data } : {}),
+  };
 }
 
 /**

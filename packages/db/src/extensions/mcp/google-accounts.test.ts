@@ -694,6 +694,27 @@ describe("Google Drive's accounts", () => {
     expect((await service.getAgentImpact(manager, agentId, id)).routines).toBe(
       0,
     );
+
+    // Once another organization shares it, only while both switches are on.
+    const counted = async (sharedTools: boolean, settings: object) => {
+      await db
+        .update(surfaceBindings)
+        .set({ externalShared: true, sharedTools })
+        .where(eq(surfaceBindings.id, own));
+      await db
+        .update(schema.workspaces)
+        .set({ settings })
+        .where(eq(schema.workspaces.id, w.ws));
+      const { channels, routines } = await service.getImpact(admin, id);
+      return [channels, routines];
+    };
+    const on = { shared_channel_tools: true };
+    expect(await counted(true, on)).toEqual([2, 3]);
+    expect(await counted(false, on)).toEqual([1, 1]);
+    expect(await counted(true, {})).toEqual([1, 1]);
+    expect(await counted(true, { ...on, shared_channel_calls: false })).toEqual(
+      [1, 1],
+    );
   });
 
   const leave = async (

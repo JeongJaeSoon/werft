@@ -24,6 +24,7 @@ import {
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionOwnAccountWorkService,
   createSessionPushList,
   createSessionRestartService,
   createSessionService,
@@ -63,6 +64,7 @@ import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionCarryRoutes } from "./routes/sessions/session-carry.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerOwnAccountWorkRoutes } from "./routes/surface/own-account-work.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 
@@ -349,6 +351,13 @@ function app(reached: Record<string, unknown> = {}) {
         unreached("endingNotices"),
         unreached("accountNotices"),
       );
+      registerOwnAccountWorkRoutes(
+        router,
+        createSessionOwnAccountWorkService({
+          authorization,
+          store: store("ownAccountWork"),
+        }),
+      );
       registerMemberRoutes(
         router,
         createMemberService({
@@ -416,6 +425,7 @@ const ROUTES: Record<string, Call> = {
   listSessionEgressAccesses: {},
   listSessionEgressDenials: {},
   listSessionRefusedAddresses: {},
+  listSessionOwnAccountWork: {},
   listSessionLaunchRecords: {},
   rejudgeSession: { body: {} },
   submitPullRequestReview: { body: { event: "APPROVE", commit_id: COMMIT } },

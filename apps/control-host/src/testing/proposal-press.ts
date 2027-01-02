@@ -62,6 +62,7 @@ import {
   viewNoteSeals,
 } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
+import { createRowDelivery, drainSlackOutbox } from "../wiring/chat-slack.ts";
 import {
   type SlackInteractionsStageDeps,
   wireSlackInteractions,
@@ -359,8 +360,11 @@ export async function lookAroundCardStage(
   }
   cards += 1;
   const cardTs = `${1792900000 + cards}.000300`;
-  const [proposalId] = ids as [TaskProposalId];
+  const [proposalId, ...others] = ids as [TaskProposalId, ...TaskProposalId[]];
   await sent(lookAroundProposalKey(proposalId), cardTs);
+  for (const [n, other] of others.entries()) {
+    await sent(lookAroundProposalKey(other), `${1792900000 + cards}.0004${n}0`);
+  }
   return {
     ...stage,
     proposalId,
@@ -385,7 +389,7 @@ export function wiredProposalPresses(
   ) => AuthorizationDecision | Promise<AuthorizationDecision> = () => allow,
 ) {
   const signingSecret = randomUUID();
-  const slackAppId = randomUUID();
+  const { slackAppId } = stage;
   const sink = new MemoryLogSink();
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
@@ -541,13 +545,6 @@ export function wiredProposalPresses(
         ephemerals.push({ userId: message.userId, text: message.text });
         ephemeralNames.push(message.username ?? null);
         return { httpStatus: 200, body: { ok: true } };
-      },
-      postMessage: async (
-        _token: string,
-        message: { channelId: string; threadTs: string; text: string },
-      ) => {
-        posts.push(message);
-        return { httpStatus: 200, body: await postAnswer() };
       },
       threadReplies: async (
         _token: string,
@@ -726,10 +723,60 @@ export function wiredProposalPresses(
           `presses not handled: ${JSON.stringify(sink.records.map((r) => r.message))}`,
         );
       }
+      sendPosts();
       await Bun.sleep(10);
     }
     return handled().sort();
   }
+
+  let passing: Promise<void> | null = null;
+  /** A pass of the `slack` role's outbox, unless one is under way. */
+  function sendPosts(): void {
+    passing ??= slackOutboxPass().finally(() => {
+      passing = null;
+    });
+  }
+  /** `work`, with the outbox's posts going out while it waits for them. */
+  const withPosts = async <T>(work: Promise<T>): Promise<T> => {
+    const passes = setInterval(sendPosts, 10);
+    try {
+      return await work;
+    } finally {
+      clearInterval(passes);
+    }
+  };
+  const slackOutboxPass = async () => {
+    const slack = {
+      postMessage: async (
+        _token: string,
+        message: { channelId: string; threadTs: string; text: string },
+      ) => {
+        posts.push(message);
+        return { httpStatus: 200, body: await postAnswer() };
+      },
+    } as unknown as Parameters<typeof drainSlackOutbox>[0]["slack"];
+    const botToken = async () => "bot-token-for-tests";
+    await drainSlackOutbox({
+      outbox: createPostgresSlackOutboxStore(db),
+      slack,
+      botToken,
+      delivery: createRowDelivery({
+        slack: slack as unknown as Parameters<
+          typeof createRowDelivery
+        >[0]["slack"],
+        botToken,
+        consoleOrigin: null,
+      }),
+      sharingOf: async () => sharing,
+      outsidersIn: async () => guests,
+      logger: { info: () => {}, warn: () => {} },
+      consoleOrigin: null,
+      batchSize: 10,
+      leaseMs: 30_000,
+      deadline: Date.now() + 10_000,
+      queuedOnly: true,
+    });
+  };
 
   const replies = slackReplyProposalStarter({
     ...deps,
@@ -778,21 +825,23 @@ export function wiredProposalPresses(
     workspaceId: string = stage.workspaceId,
     principal: "user" | "api_key" = "user",
   ) =>
-    consoleStart.startTaskProposal(
-      {
-        ownerId: workspaceId,
-        actor: { userId, workspaceId },
-        subject: {
-          actor_user_id: userId,
-          principal: {
-            kind: principal,
-            id: principal === "user" ? userId : randomUUID(),
+    withPosts(
+      consoleStart.startTaskProposal(
+        {
+          ownerId: workspaceId,
+          actor: { userId, workspaceId },
+          subject: {
+            actor_user_id: userId,
+            principal: {
+              kind: principal,
+              id: principal === "user" ? userId : randomUUID(),
+            },
           },
-        },
-        requestId: randomUUID(),
-      } as unknown as Caller,
-      stage.agentId,
-      proposalId as TaskProposalId,
+          requestId: randomUUID(),
+        } as unknown as Caller,
+        stage.agentId,
+        proposalId as TaskProposalId,
+      ),
     );
 
   return {
@@ -859,6 +908,11 @@ export function wiredProposalPresses(
       sharing = says;
     },
     sharingAsks,
+    sendPosts,
+    /** Once no pass is under way: the database may go. */
+    postsDone: async () => {
+      await passing;
+    },
     /** What Slack answers the next post with; the ones after go up again. */
     answerNextPost: (answer: Promise<object>) => {
       const later = postAnswer;

@@ -36,8 +36,15 @@ const PLACES: Record<string, string[]> = {
   "packages/platform/src/handoffs/handoff-pass.ts": [
     "the receiver's session has no thread to move",
     "the giver's session hears of the work it handed on itself",
+    "the assistant's session is its person's own, with no thread to move",
+  ],
+  "packages/platform/src/handoffs/assistant-drafts-part.ts": [
+    "its person saw who reads there and sent it, or reads there alone",
   ],
   "packages/platform/src/surface/own-account-work.ts": [
+    "a person's own session has no thread to move",
+  ],
+  "packages/platform/src/surface/web-own-account.ts": [
     "a person's own session has no thread to move",
   ],
   "packages/platform/src/surface/connection-wait-work.ts": [JUDGED],

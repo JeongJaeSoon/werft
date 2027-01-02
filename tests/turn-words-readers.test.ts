@@ -100,6 +100,8 @@ const READERS: Record<string, GoesTo> = {
   // and what its start may tell its thread.
   "packages/db/src/conversations/turn-words.ts#offeredByTurn": "work",
   "packages/db/src/conversations/turn-words.ts#startedProposals": "the console",
+  // Whether a turn was emptied, and none of its words.
+  "packages/db/src/handoffs/handoff-words.ts#emptyAsksLeft": "nobody",
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationFolders": "nobody",
   // A routine's card shows the whole draft it starts from.
@@ -125,6 +127,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/surface/routine-proposals.ts#propose": "its own post",
   // And the line in the thread where one is stopped, by the same rule.
   "packages/db/src/surface/scheduled-work.ts#lookBacks": "another turn",
+  // How the routine drafted in a thread stands, without its words.
+  "packages/db/src/surface/slack-emoji-asks.ts#routineAt": "another turn",
   "packages/db/src/surface/web-tasks.ts#pending": "work",
 };
 

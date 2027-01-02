@@ -3,6 +3,7 @@ import {
   type HandoffId,
   type HandoffMessageKind,
   type HandoffState,
+  type SessionId,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
@@ -106,8 +107,37 @@ const dueReturns = (db: Database) => ({
     AND NOT ${heldWithTurn(db, sql`u.giver_session_id`, sql`u.giver_turn_sequence`)}`,
 });
 
+/**
+ * Of the sessions that did work handed on, those whose answer goes to someone
+ * who may not see what it was made of, as it is asked. By the layer above.
+ */
+export type AnswersNotForAll = (
+  db: Database,
+  sessionIds: readonly SessionId[],
+) => Promise<ReadonlySet<SessionId>>;
+
+/** Whether the word of each of these is kept from the giver for that. */
+export async function notForAllOf(
+  db: Database,
+  answersNotForAll: AnswersNotForAll,
+  handoffs: readonly {
+    receiverSessionId: SessionId | null;
+    word: Pick<HandoffMessageRow, "body"> | null | undefined;
+  }[],
+) {
+  const kept = await answersNotForAll(
+    db,
+    handoffs.flatMap(({ receiverSessionId, word }) =>
+      receiverSessionId === null || word?.body == null ? [] : receiverSessionId,
+    ),
+  );
+  return ({ receiverSessionId }: { receiverSessionId: SessionId | null }) =>
+    receiverSessionId !== null && kept.has(receiverSessionId);
+}
+
 type Made = {
   handoff: HandoffRow;
+  notForAll: boolean;
   receiverAgentName: string | null;
   cutOff: HandoffBack["cutOff"];
   denied: HandoffBack["denied"];
@@ -206,7 +236,11 @@ export async function deniedOfEach(
 }
 
 /** The handoffs `which` holds for, each with the word it came back with. */
-async function madeBy(db: Database, which: SQL): Promise<Made[]> {
+async function madeBy(
+  db: Database,
+  which: SQL,
+  answersNotForAll: AnswersNotForAll,
+): Promise<Made[]> {
   const rows = await db
     .select({ handoff: agentHandoffs, receiverAgentName: receiverName })
     .from(agentHandoffs)
@@ -224,7 +258,7 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
     db,
     rows.map(({ handoff }) => handoff),
   );
-  return rows.map((row) => {
+  const made = rows.map((row) => {
     const { id, state, endReason } = row.handoff;
     const word = words.get(id);
     return {
@@ -234,6 +268,17 @@ async function madeBy(db: Database, which: SQL): Promise<Made[]> {
       word: word?.kind === wordOf(state, endReason) ? word : undefined,
     };
   });
+  const kept = await notForAllOf(
+    db,
+    answersNotForAll,
+    // One told before is not told again.
+    made.flatMap((one) =>
+      isTold(one)
+        ? []
+        : { receiverSessionId: one.handoff.receiverSessionId, word: one.word },
+    ),
+  );
+  return made.map((one) => ({ ...one, notForAll: kept(one.handoff) }));
 }
 
 /** Whether the giver was told, or never will be: it was stopped. */
@@ -254,12 +299,15 @@ function backOf({
   cutOff,
   denied,
   word,
+  notForAll,
 }: Made): HandoffBack {
+  const text = notForAll ? null : (word?.body ?? null);
   return {
     id: handoff.id,
     state: handoff.state as HandoffBack["state"],
     messageId: word?.id ?? null,
     emptied: word !== undefined && word.body === null,
+    notForAll,
     title: handoff.title,
     receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
@@ -268,9 +316,9 @@ function backOf({
     denied,
     unchecked: uncheckedAnswerOf(handoff),
     unsaved: unsavedResult(word),
-    text: word?.body ?? null,
-    // An emptied word says nothing of the deleted post it came from.
-    sources: word?.body == null ? null : word.sources,
+    text,
+    // A word not told says nothing of the post it came from.
+    sources: text === null ? null : word?.sources,
   };
 }
 
@@ -292,9 +340,10 @@ export async function returnsOfTurns(
   db: Database,
   which: SQL,
   lateAfterMs: number,
+  answersNotForAll: AnswersNotForAll,
 ): Promise<ReturnsOfTurn[]> {
   const byTurn = new Map<string, Made[]>();
-  for (const one of await madeBy(db, which)) {
+  for (const one of await madeBy(db, which, answersNotForAll)) {
     const { giverSessionId, giverTurnSequence, giverTurnId } = one.handoff;
     const turn = giverTurnId ?? `${giverSessionId}:${giverTurnSequence}`;
     byTurn.set(turn, [...(byTurn.get(turn) ?? []), one]);
@@ -343,6 +392,7 @@ export async function returnsOfTurns(
 export async function returnsToTell(
   db: Database,
   { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
+  answersNotForAll: AnswersNotForAll,
 ): Promise<HandoffReturns[]> {
   while (true) {
     const taken = await takeUp(db, dueReturns(db), limit);
@@ -353,6 +403,7 @@ export async function returnsToTell(
       db,
       sql`(${agentHandoffs.giverSessionId}, ${agentHandoffs.giverTurnSequence}) IN ${theirTurns}`,
       lateAfterMs,
+      answersNotForAll,
     );
     // The rest of a turn's go with it, and are not taken up on their own.
     const rest = sql`${UNTOLD}
@@ -414,22 +465,37 @@ export async function untoldReturn(
 }
 
 /** In one order, as whoever else holds several of them takes them. */
-export const inIdOrder = (
-  refs: readonly HandoffReturnRef[],
-): HandoffReturnRef[] => [...refs].sort((a, b) => (a.id < b.id ? -1 : 1));
+export const inIdOrder = <Ref extends Pick<HandoffReturnRef, "id">>(
+  refs: readonly Ref[],
+): Ref[] => [...refs].sort((a, b) => (a.id < b.id ? -1 : 1));
 
-/** All of them held, or null when any one no longer stands so. */
+/**
+ * All of them held, or null when any one no longer stands so, or is now for
+ * others than it was read for.
+ */
 export async function untoldReturns(
   tx: Database,
   refs: readonly HandoffReturnRef[],
+  answersNotForAll: AnswersNotForAll,
 ): Promise<UntoldReturn[] | null> {
+  const ordered = inIdOrder(refs);
   const back: UntoldReturn[] = [];
-  for (const ref of inIdOrder(refs)) {
+  for (const ref of ordered) {
     const one = await untoldReturn(tx, ref);
     if (one === null) return null;
     back.push(one);
   }
-  return back;
+  const kept = await notForAllOf(
+    tx,
+    answersNotForAll,
+    back.map(({ handoff: { receiverSessionId }, word }) => ({
+      receiverSessionId,
+      word,
+    })),
+  );
+  return back.every(({ handoff }, n) => kept(handoff) === ordered[n]?.notForAll)
+    ? back
+    : null;
 }
 
 /** Whether any of these, its title included, was told of a channel's posts. */

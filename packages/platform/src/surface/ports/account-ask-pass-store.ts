@@ -100,9 +100,20 @@ export type AttachedTurnUnposted = Pick<
   /**
    * The post, when it is one that did not get there: `failed` for good,
    * `unreviewed` when an earlier release let it go with nobody reading it
-   * first, or `unconfirmed` when Slack never said whether it took it.
+   * first, or `unconfirmed` when Slack never said whether it took it. For a
+   * private channel's: `not_in_channel` when they are not in it, `not_checked`
+   * when Slack never said whether they are, and `checking` while it is asked.
    */
-  post?: { id: string; end: "failed" | "unreviewed" | "unconfirmed" };
+  post?: {
+    id: string;
+    end:
+      | "failed"
+      | "unreviewed"
+      | "unconfirmed"
+      | "not_in_channel"
+      | "not_checked"
+      | "checking";
+  };
   /** Its one reader's own language. */
   locale: UserLocale | null;
 };

@@ -1,7 +1,4 @@
-import type {
-  AuthorizationRequest,
-  ListAnswerablePendingRequestsResponse,
-} from "@werft-ai/contracts";
+import type { AuthorizationRequest } from "@werft-ai/contracts";
 import {
   AGENT_WHERE,
   type AgentPlace,
@@ -194,16 +191,31 @@ const listed = <T>(name: string, items: readonly T[]) => ({
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+type OfSession = {
+  session_id: string;
+  session_title: string | null;
+  agent_name: string | null;
+};
+/** What of the inbox's list is told. */
+type WaitingWork = {
+  items: (OfSession & {
+    request: { created_at: string } & (
+      | { kind: "permission"; tool: string }
+      | { kind: "question"; questions: { prompt: string }[] }
+    );
+  })[];
+  account_notices?:
+    | (OfSession & { server_name: string; need: string; asked_at: string })[]
+    | undefined;
+  more: boolean;
+};
+
 /** All that waits on the person the assistant works for. */
 async function waitingTold(
-  { items, account_notices = [], more }: ListAnswerablePendingRequestsResponse,
+  { items, account_notices = [], more }: WaitingWork,
   linkOf: (sessionId: string) => Promise<string | null>,
 ): Promise<Told> {
-  const of = async (item: {
-    session_id: string;
-    session_title: string | null;
-    agent_name: string | null;
-  }) => ({
+  const of = async (item: OfSession) => ({
     agent: item.agent_name,
     session: item.session_title,
     link: await linkOf(item.session_id),
@@ -556,7 +568,7 @@ export type StatusToolDeps<Call> = {
   waitingFor?(
     person: { workspaceId: string; userId: string },
     requestId: string,
-  ): Promise<ListAnswerablePendingRequestsResponse>;
+  ): Promise<WaitingWork>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;

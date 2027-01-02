@@ -513,6 +513,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.disallowed_tools === undefined
         ? {}
         : { disallowedTools: launch.runtimeConfig.disallowed_tools }),
+      ...(launch.runtimeConfig.builtin_tools === undefined
+        ? {}
+        : { builtinTools: launch.runtimeConfig.builtin_tools }),
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),

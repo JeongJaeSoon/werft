@@ -12,7 +12,7 @@ import type {
 import type { Principal } from "../../access-control/index.ts";
 import type { MemoryHarvestRefusal } from "../document-machine.ts";
 import type { MemoryFileVerdict } from "../harvest-checks.ts";
-import type { HeldMemoryFolder } from "../memory-folders.ts";
+import type { HeldMemoryFolder } from "./memory-folders.ts";
 
 /** A file of a folder as a session gets it: its current, clean revision. */
 export type MemoryFile = {

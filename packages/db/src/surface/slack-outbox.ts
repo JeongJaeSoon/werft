@@ -245,6 +245,7 @@ import {
   stopUntold,
 } from "./slack-prompt-card.ts";
 import {
+  CARD_RELEASED,
   ms,
   OWED_REPLY,
   type Raw,
@@ -270,6 +271,7 @@ import {
   SLACK_OUTBOX_UNCONFIRMED,
 } from "./unsure-answer-marks.ts";
 import { replyUntold } from "./unsure-answers.ts";
+import { endLostPost } from "./web-own-account.ts";
 
 const t = slackOutbox;
 
@@ -411,10 +413,6 @@ const SHOWS_CHOICE = showsChoice(sql`o.settle_rendered`);
 
 const cardFenced = (fence: SurfaceCardFence) =>
   sql`id = ${fence.id} AND settle_claim_token = ${fence.claimToken}`;
-
-const CARD_RELEASED = sql`
-  settle_claim_token = NULL, settle_lease_expires_at = NULL,
-  settle_inflight_at = NULL`;
 
 // What a drawn card leaves the row: open or reject-only waits for the next
 // change, an end state is final.
@@ -2325,6 +2323,7 @@ export function createPostgresSlackOutboxStore(
             .where(eq(t.id, fence.id));
           return "voided_by_delete" as const;
         }
+        if (await endLostPost(tx, fence.id)) return false;
         // A 429 another row of this pass, or another replica, ran into since
         // this one was claimed: released, unsent and uncounted, until then.
         // Last before the send, after every lock waited for above.

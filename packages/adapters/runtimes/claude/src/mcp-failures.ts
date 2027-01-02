@@ -4,6 +4,7 @@ import {
   isJSONRPCErrorResponse,
   McpError,
 } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServerLeftOutFor } from "@werft-ai/contracts";
 import {
   type AgentError,
   agentError,
@@ -147,4 +148,15 @@ export function unavailableLines(
 ): string | undefined {
   const lines = new Set(errors.map(agentErrorJson));
   return lines.size === 0 ? undefined : [UNAVAILABLE_LINE, ...lines].join("\n");
+}
+
+const ACCOUNT_CODES: ReadonlySet<string> = new Set([
+  agentError("MCP_ACCOUNT_UNAVAILABLE").code,
+  agentError("MCP_SIGN_IN_EXPIRED").code,
+]);
+
+/** What people are told of a server that gave no tools for `error`. */
+export function leftOutFor({ code, type }: AgentError): McpServerLeftOutFor {
+  if (ACCOUNT_CODES.has(code)) return "account";
+  return type === "service_no_answer" ? "no_answer" : "not_allowed";
 }

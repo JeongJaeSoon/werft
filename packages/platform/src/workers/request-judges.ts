@@ -13,6 +13,7 @@ import { turnNoApprover } from "../access-control/index.ts";
 import { switchedOff } from "../action/index.ts";
 import { pageUnread } from "../extensions/index.ts";
 import { UNATTENDED_REFUSAL } from "../sessions/index.ts";
+import { askedMcpAccount } from "./mcp-egress/asked-account.ts";
 import { mcpConfirmToStore } from "./mcp-egress/mcp-confirm.ts";
 import {
   WorkerGatewayError,
@@ -150,9 +151,18 @@ export async function judgedRequest(
           tool: request.tool,
         })) ?? null)
       : null;
+  const account =
+    request.kind === "permission" && judges.workspaceMcp !== undefined
+      ? await askedMcpAccount(
+          judges.workspaceMcp,
+          { sessionId, attemptId },
+          request.tool,
+        )
+      : undefined;
   return {
     judged: {
       ...(confirm === undefined ? {} : { confirm }),
+      ...(account === undefined ? {} : { account }),
       ...(noApprover === null ? {} : { noApprover }),
       ...(off === null ? {} : { switchedOff: true as const }),
     },

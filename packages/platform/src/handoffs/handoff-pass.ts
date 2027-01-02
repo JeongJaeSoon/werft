@@ -247,7 +247,7 @@ export function handoffEndWords(
   named = true,
 ): string {
   if (unsaved === true) {
-    return "It gave its answer, but its work could not be saved: files it made or changed may be gone. Say so to the person, with the answer.";
+    return "It gave its answer, but its work could not be saved: files it made or changed may be gone. Say so to the person, with the answer if it is told here.";
   }
   if (unchecked !== undefined) {
     return `It answered, but its answer could not be checked for secrets in time, so nothing of it is told here. ${named ? `The answer stands in its session, ${unchecked.sessionId}, for people who may open that` : "People who may open its session can read it there"}: say so, and do not hand the same work on again unless the person asks for it.`;
@@ -288,18 +288,25 @@ const titleOf = ({ title }: Pick<HandoffBack, "title">) =>
 const markOf = ({ receiverAgentId }: HandoffBack) => agentMark(receiverAgentId);
 const ANOTHER_SESSION = "another session of yours";
 
+/** Of a word kept from the giver since others read its answers by now. */
+export const NOT_FOR_ALL =
+  "What it wrote is not told here: someone who reads your answers here now may not see what it was made of. People who may open its session can read it there: say so, and do not hand the same work on again unless the person asks for it.";
+
 function backWords(
   back: HandoffBack,
   textMax: number,
   receiver: string,
-  named: boolean,
+  namedHere: boolean,
 ): string {
+  const named = namedHere && !back.notForAll;
   const says =
-    back.state === "asking"
-      ? `It asks you this, and waits for your answer with \`${ANSWER_HANDOFF_TOOL}\`:`
-      : back.state === "held"
-        ? "It asks you this. The two of you have gone back and forth without getting further, so your answer is taken only once the person who asked for the work writes: tell them what is needed from them, and end your turn."
-        : `${handoffEndWords(back, named)}${back.text === null ? "" : " It wrote:"}`;
+    back.notForAll && back.state !== "ended"
+      ? "It asks you something."
+      : back.state === "asking"
+        ? `It asks you this, and waits for your answer with \`${ANSWER_HANDOFF_TOOL}\`:`
+        : back.state === "held"
+          ? "It asks you this. The two of you have gone back and forth without getting further, so your answer is taken only once the person who asked for the work writes: tell them what is needed from them, and end your turn."
+          : `${handoffEndWords(back, named)}${back.text === null ? "" : " It wrote:"}`;
   const cut = (text: string) =>
     text.length <= textMax
       ? text
@@ -308,9 +315,11 @@ function backWords(
     `Handoff ${back.id}, ${titleOf(back)}, to ${receiver}. ${says}`,
     ...(back.emptied
       ? ["What it wrote is deleted, with a message it came from."]
-      : back.text === null
-        ? []
-        : [dataBlock(cut(back.text))]),
+      : back.notForAll
+        ? [NOT_FOR_ALL]
+        : back.text === null
+          ? []
+          : [dataBlock(cut(back.text))]),
   ].join("\n");
 }
 

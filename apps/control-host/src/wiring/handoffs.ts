@@ -16,6 +16,7 @@ import {
   handoffPart,
   mergeSources,
   type ReadBefore,
+  type SecretBox,
   type SurfaceAppStore,
   sourceSetOf,
   storedSourceSet,
@@ -79,6 +80,7 @@ export function wireConversationHandoffs({
   turns: ReturnType<typeof createPostgresConversationReadToolStore>;
   slack: Parameters<typeof slackApiOptions>[0] & {
     db: Database;
+    secretKey: SecretBox;
     appStore: SurfaceAppStore;
     secrets: SecretStoreSource;
     logger: PassDeps["logger"];
@@ -88,7 +90,7 @@ export function wireConversationHandoffs({
   return createConversationHandoffTools({
     ...deps,
     turns,
-    handing: createPostgresConversationHandingStore(db),
+    handing: createPostgresConversationHandingStore(db, slack.secretKey),
     handoffs: handoffStore(db, logger),
     carriedAuthors: slackCarriedAuthors({
       db,

@@ -34,8 +34,12 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
     "the hand-off tools judge its turn, and its receiver takes the giver's words as it is opened (handed-session.ts)",
   ],
   [`${PLATFORM}/handoffs/handoff-pass.ts`]: [
-    3,
+    4,
     "the acceptance takes the words of the giver, or of what came back",
+  ],
+  [`${PLATFORM}/handoffs/assistant-drafts-part.ts`]: [
+    2,
+    "the acceptance takes the words of the session that sends it",
   ],
   [`${PLATFORM}/conversations/thread-sessions.ts`]: [
     2,
@@ -64,6 +68,7 @@ const PLACES: Record<string, [number, "asks" | (string & {})]> = {
     "the session goes on with its own work",
   ],
   [`${PLATFORM}/surface/own-account-work.ts`]: [2, "a person's own words"],
+  [`${PLATFORM}/surface/web-own-account.ts`]: [2, "a person's own words"],
   "apps/control-host/src/api/routes/sessions/sessions.ts": [
     2,
     "the caller's own words",
@@ -133,6 +138,8 @@ test("what a turn was told of the agent's other work is read where listed alone"
       `${DB}/conversations/web-task-drafts.ts`,
       `${DB}/surface/earlier-work.ts`,
       `${DB}/handoffs/own-account-reads.ts`,
+      // Whether those a handed answer goes back to may each see that work.
+      `${DB}/conversations/handed-answer-readers.ts`,
       // Where a post not listed can be of, for a turn told of any.
       `${DB}/conversations/conversation-turns.ts`,
       `${DB}/conversations/deleted-sources.ts`,

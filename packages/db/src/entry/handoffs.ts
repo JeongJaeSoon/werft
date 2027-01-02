@@ -15,7 +15,7 @@ import {
 } from "../surface/returns-unconfirmed-notices.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { endWaitsOfHandedWork, sessionHasOpenWait } from "../waits/index.ts";
-import { draftParts } from "./parts.ts";
+import { answersNotForAll, draftParts } from "./parts.ts";
 
 export { createPostgresConversationHandingStore } from "../conversations/handoff-turns.ts";
 export type {
@@ -37,6 +37,7 @@ export const createPostgresHandoffStore = (
     endWaits: endWaitsOfHandedWork,
     placeOf: slackSessionPlaceParticipation.place,
     takeWords,
+    answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellSession,
     tellBudget: returnsBudgetNotices.tellSession,
     conversationTurnRuns,
@@ -52,6 +53,7 @@ export const createPostgresAssistantDraftStore = (db: Database) =>
 export const createPostgresTopicHandoffWakes = (db: Database) =>
   createTopicHandoffWakesWith(db, {
     ...slackAskerKind,
+    answersNotForAll,
     tellUnconfirmed: returnsUnconfirmedNotices.tellTopic,
     tellBudget: returnsBudgetNotices.tellTopic,
   });

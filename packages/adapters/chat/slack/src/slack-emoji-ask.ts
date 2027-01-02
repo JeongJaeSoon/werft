@@ -126,7 +126,8 @@ const CUT = "\n> …";
 /**
  * What an emoji on a message says to the agent: the person's request, then the
  * message apart from it, quoted line by line, as something to read, then
- * whose answer its thread holds and how the routine drafted there stands. The quote is cut to what one turn takes.
+ * whose answer its thread holds and how the routine drafted there stands. The
+ * quote is cut to what one turn takes. `at` and `end`: where it is.
  */
 export function slackReactedMessage(
   request: string,
@@ -140,7 +141,7 @@ export function slackReactedMessage(
     | "routine"
     | "locale"
   >,
-): string {
+): { text: string; at: number; end: number } {
   const notes = SLACK_EMOJI_ASK_NOTES[reacted.locale ?? DEFAULT_USER_LOCALE];
   const answered =
     reacted.answered_by === undefined
@@ -173,7 +174,11 @@ export function slackReactedMessage(
       points.slice(0, Math.floor(points.length * 0.9) - CUT.length).join("") +
       CUT;
   }
-  return head + kept + tail;
+  return {
+    text: head + kept + tail,
+    at: head.length,
+    end: head.length + kept.length,
+  };
 }
 
 const BUTTONS_A_BLOCK = 25;

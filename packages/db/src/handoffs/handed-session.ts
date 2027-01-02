@@ -11,6 +11,7 @@ import {
   takeDraftReturn,
 } from "./assistant-drafts.ts";
 import {
+  type AnswersNotForAll,
   markTold,
   type UntoldReturn,
   untoldReturns,
@@ -55,10 +56,13 @@ function wordsBack(back: readonly UntoldReturn[]): HandedInput | null {
  * and the handoff's move commit together, so a session is opened, and an
  * answer or what came back taken, once.
  */
-export const handedSessions = (
-  parts: SendingParts,
-): HandedSessionParticipation => ({
-  draft: (tx, input) => takeDraft(tx, parts, input),
+export const handedSessionsWith = ({
+  answersNotForAll,
+  ...sending
+}: SendingParts & {
+  answersNotForAll: AnswersNotForAll;
+}): HandedSessionParticipation => ({
+  draft: (tx, input) => takeDraft(tx, sending, input),
   draftEnded: takeDraftReturn,
 
   async take(tx, { workspaceId, handoffId }) {
@@ -117,6 +121,7 @@ export const handedSessions = (
     const back = await untoldReturns(
       tx,
       returns as readonly HandoffReturnRef[],
+      answersNotForAll,
     );
     if (!back?.every(({ handoff }) => handoff.giverSessionId === sessionId)) {
       return null;

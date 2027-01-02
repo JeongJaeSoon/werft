@@ -19,6 +19,7 @@ const TARGET: ThreadPostTarget = {
   workspaceId: "ws-1",
   agentId: "agent-1",
   channelId: "C0ROOM",
+  onWeb: false,
   place: "internal",
 };
 
@@ -103,6 +104,15 @@ describe("what an engine is told as it connects", () => {
     // The engine cuts a server's instructions here.
     expect(attached.length).toBeLessThanOrEqual(4_096);
   });
+
+  test("one that does work of a session on the web is told that session reads it, and its thread where it has one", async () => {
+    const alone = await told({ ...TARGET, onWeb: true, channelId: null });
+    expect(alone).toContain("came from a session others read too");
+    expect(alone.slice(WERFT_MCP_INSTRUCTIONS.length)).not.toContain("Slack");
+    const both = await told({ ...TARGET, onWeb: true });
+    expect(both).toContain("which answers in a Slack thread as well");
+    expect(both.length).toBeLessThanOrEqual(4_096);
+  });
 });
 
 // [Security] The engine asks the requester about every call: the tool's entry
@@ -152,7 +162,7 @@ describe("the post tool of the werft server", () => {
       content: [
         {
           type: "text",
-          text: "Accepted: the text is on its way to the thread. The requester is told if it does not get there.",
+          text: "Accepted: the text is on its way there. The requester is told if it does not get there.",
         },
       ],
     });
@@ -271,7 +281,7 @@ describe("the post tool of the werft server", () => {
       content: [
         {
           type: "text",
-          text: "This text was accepted for the thread before. It is not posted again.",
+          text: "This text was accepted there before. It is not posted again.",
         },
       ],
     });

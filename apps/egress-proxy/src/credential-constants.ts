@@ -96,6 +96,8 @@ export const TURN_STOPPED = "turn_stopped";
 // On the question of a call to an MCP tool: the digest an approval of the
 // very call is kept under (`approvalInputHash`).
 export const TOOL_INPUT_HEADER = "x-werft-tool-input";
+// On the same question: the folder the call names to put something in.
+export const TOOL_FOLDER_HEADER = "x-werft-tool-folder";
 // The authorizer's reason_code for a question under another bearer than its
 // own: this proxy's is out of step, and the worker's token was not judged.
 export const PROXY_TOKEN_REFUSED = "proxy_token_refused";

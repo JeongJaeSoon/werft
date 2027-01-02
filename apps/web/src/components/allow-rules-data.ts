@@ -79,6 +79,8 @@ export function useAllowRules(place: AllowRulePlace) {
       above: agent.data?.workspace_rules ?? [],
       people: read.data.people,
       applies: agent.data?.in_auto_mode !== false,
+      /** Null when it could not be told. */
+      inAutoMode: agent.data?.in_auto_mode ?? null,
     },
   };
 }

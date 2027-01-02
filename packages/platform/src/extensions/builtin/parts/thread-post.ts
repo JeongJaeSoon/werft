@@ -22,21 +22,24 @@ export const THREAD_POST_TOOL = "post_to_thread";
 export const THREAD_POST_TEXT_MAX = 40_000;
 
 const DESCRIPTION = [
-  "Posts text to the Slack thread this session's request came from. Everyone in that channel can read the post, and it is how this session delivers a result to them.",
-  "The text is posted as given, as one message, over a line that says whose accounts it was made with. It takes Markdown. There is no thread or channel to choose: the post goes only to the thread the request came from.",
+  "Posts text where this session's request came from: a Slack thread, or a session others read too. Everyone who reads there can read the post, and it is how this session delivers a result to them.",
+  "The text is posted as given, as one message, over a line that says whose accounts it was made with. It takes Markdown. There is no place to choose: the post goes only where the request came from.",
   "Each call shows that person the text first, and nothing is posted unless they choose to post it. Do not ask them yourself, and do not judge whether the text is too private to call this: they decide. Posting the same text twice posts it once. It returns whether the text was posted, and why not when it was not.",
 ].join("\n\n");
 
 // What an attached session is told of itself.
-const DELIVERY =
-  "This session is private to the person who asked. Their request came from a Slack thread, and nothing you answer here is seen there: only what you post there through this server is. Once you have the result, post it there once, written for everyone in that channel: the result alone, saying nothing of accounts or of how it got there. If the post is held back or refused, say so here in one line and put its text nowhere else. If you need to know more, or there is nothing to post, say so here, where that person alone reads it. After posting, end the turn with one short line.";
+const delivery = ({ onWeb, channelId }: ThreadPostTarget) =>
+  `This session is private to the person who asked. Their request came from ${
+    onWeb
+      ? `a session others read too${channelId === null ? "" : ", which answers in a Slack thread as well"}`
+      : "a Slack thread"
+  }, and nothing you answer here is seen there: only what you post there through this server is. Once you have the result, post it there once, written for everyone ${onWeb ? "who reads it" : "in that channel"}: the result alone, saying nothing of accounts or of how it got there. If the post is held back or refused, say so here in one line and put its text nowhere else. If you need to know more, or there is nothing to post, say so here, where that person alone reads it. After posting, end the turn with one short line.`;
 
 // What the model is told. Fixed sentences: nothing read for the post is in them.
 const ACCEPTED = {
   posted:
-    "Accepted: the text is on its way to the thread. The requester is told if it does not get there.",
-  duplicate:
-    "This text was accepted for the thread before. It is not posted again.",
+    "Accepted: the text is on its way there. The requester is told if it does not get there.",
+  duplicate: "This text was accepted there before. It is not posted again.",
 };
 const NOT_POSTED = {
   undelivered: "POST_BEFORE_UNDELIVERED",
@@ -48,6 +51,8 @@ const NOT_POSTED = {
   fenced: "TURN_OVER",
   external: "POST_PLACE_SHARED",
   unconfirmed: "AUDIENCE_UNCONFIRMED",
+  not_in_channel: "POST_NOT_IN_CHANNEL",
+  channel_unconfirmed: "POST_MEMBER_UNCONFIRMED",
   unreviewed: "POST_IN_REVIEW",
 } as const satisfies Record<
   Exclude<ThreadPostOutcome, keyof typeof ACCEPTED>,
@@ -60,8 +65,8 @@ const said = (outcome: ThreadPostOutcome): WerftMcpToolResult =>
     : errorResult(agentError(NOT_POSTED[outcome]));
 
 /**
- * The tool an attached personal session posts its results to its thread
- * with. The requester reads every post first: the tool is listed marked so the
+ * The tool an attached personal session posts its results with, to its thread
+ * or the session its work was asked in. The requester reads every post first: the tool is listed marked so the
  * engine asks them about each call, and the store posts nothing without their
  * approval of that very text, whatever the engine did. Nothing here judges
  * what the text says. What is checked besides is the place: the session is
@@ -77,14 +82,17 @@ export function threadPostPart(deps: {
   // come leaves what is kept, and too old a word is no word.
   const askSlack = async (target: ThreadPostTarget) => {
     const { workspaceId, agentId, channelId, place } = target;
+    if (channelId === null) return;
     if (place !== "unconfirmed" && place !== "stale") return;
     await Promise.allSettled([
       deps.channels.sharing.sharingOf(workspaceId, agentId, channelId),
     ]);
   };
   return {
-    instructions: async (call) =>
-      (await deps.posts.target(call.sessionId)) === null ? null : DELIVERY,
+    instructions: async (call) => {
+      const target = await deps.posts.target(call.sessionId);
+      return target && delivery(target);
+    },
     tools: [
       {
         ...werftTool({

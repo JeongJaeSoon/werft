@@ -1,9 +1,11 @@
 import type {
   McpToolOffReason,
+  ToolPermission,
   WorkspaceMcpLeftOutReason,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { ListChange } from "../../list-change.ts";
+import type { ToolPermissionsChange } from "./workspace-mcp-store.ts";
 
 /** A workspace server as an agent's tab lists it. */
 export type AgentWorkspaceMcpServerRow = {
@@ -14,15 +16,18 @@ export type AgentWorkspaceMcpServerRow = {
   unchecked?: boolean;
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
+  /** The agent has an account of its own there, whatever state it is in. */
+  agentAccount?: true;
   toolCount: number;
-  /** As stored; a value this release does not know reads as `read_only`. */
-  toolDefault: string;
   tools: {
     name: string;
+    description: string | null;
     readOnly: boolean;
-    /** The workspace's rules let agents call it. */
-    workspaceAllowed: boolean;
-    agentBlocked: boolean;
+    permission: ToolPermission;
+    /** As the workspace's rules alone have it. */
+    workspacePermission: ToolPermission;
+    /** Blocked for the agent itself, whatever the workspace's rules. */
+    blockedForAgent: boolean;
     /** Listed to the agent's own account and not to the workspace's. */
     agentAccountOnly: boolean;
     /** The account the agent's calls use now is listed it. */
@@ -45,7 +50,8 @@ export const agentMcpToolsShown = <Tool extends { agentAccountOnly: boolean }>(
 
 export type PutAgentWorkspaceMcpToolsResult =
   | { outcome: "saved"; receiptId: string | null }
-  | { outcome: "tool_unknown"; tool: string }
+  /** `too_loose`: looser than the workspace's own for the tool. */
+  | { outcome: "tool_unknown" | "too_loose"; tool: string }
   | {
       outcome:
         | "not_found"
@@ -72,9 +78,9 @@ export interface AgentWorkspaceMcpStore {
   ): Promise<AgentWorkspaceMcpServerRow[] | null>;
   /**
    * Changes the servers on for the agent in one transaction: the agent row
-   * is locked first (as a session start does), then the servers named to be
-   * on, so a server deleted meanwhile is `server_unknown` rather than a
-   * dangling row.
+   * is locked first (as a session start does), then the workspace's servers,
+   * so one named to be on and deleted meanwhile is `server_unknown` rather
+   * than a dangling row.
    */
   put(input: {
     workspaceId: string;
@@ -86,19 +92,18 @@ export interface AgentWorkspaceMcpStore {
     principal: Principal;
   }): Promise<PutAgentWorkspaceMcpServersResult>;
   /**
-   * Replaces the listed tools of one server the agent may not call, under the
-   * agent row's lock as `put` takes it; every name must be in the server's
-   * list last read for the workspace's account or the agent's own.
-   * `expectedBlocked` is what the caller last read: `stale`, and nothing
-   * changed, when they are others by now.
+   * Keeps the agent's own word of each named tool of one server, under the
+   * agent row's lock as `put` takes it; `allow` keeps none. Every name must be
+   * in the server's list last read for the workspace's account or the agent's
+   * own. Refused as `toolPermissionsRefusal` says.
    */
-  putTools(input: {
-    workspaceId: string;
-    agentId: string;
-    serverId: string;
-    blocked: readonly string[];
-    expectedBlocked: readonly string[];
-    userId: string;
-    principal: Principal;
-  }): Promise<PutAgentWorkspaceMcpToolsResult>;
+  putTools(
+    input: ToolPermissionsChange & {
+      workspaceId: string;
+      agentId: string;
+      serverId: string;
+      userId: string;
+      principal: Principal;
+    },
+  ): Promise<PutAgentWorkspaceMcpToolsResult>;
 }

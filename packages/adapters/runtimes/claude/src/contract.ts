@@ -75,6 +75,7 @@ import type {
 import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
+  mcpServerLeftOutEvent,
   noteUndeliveredEvent,
   personView,
   QUESTION_TOOL,
@@ -355,6 +356,9 @@ export function claudeStartConfig(
     ...(config.disallowedTools === undefined
       ? {}
       : { disallowedTools: config.disallowedTools }),
+    ...(config.builtinTools === undefined
+      ? {}
+      : { builtinTools: config.builtinTools }),
     ...(deps.providerMaxRetries === undefined
       ? {}
       : { providerMaxRetries: deps.providerMaxRetries }),
@@ -598,6 +602,11 @@ class ClaudeContractRun implements AgentRun {
         });
       },
       unpromptedAnswerBegan: () => this.wakeups.answerBegan(Date.now()),
+      mcpServerLeftOut: (server, why) =>
+        this.push({
+          type: "public",
+          event: mcpServerLeftOutEvent(randomUUID(), server, why),
+        }),
     });
   }
 
