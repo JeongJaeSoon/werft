@@ -22,7 +22,7 @@ import {
   waitExpired,
   waitTimeAt,
 } from "@werft-ai/platform";
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import {
   cancelFollowUpOfSession,
   followUpSetForTurn,
@@ -632,6 +632,36 @@ export function createPostgresWaitArmStore(
         if (work === null) {
           return { outcome: "refused", reason: "not_its_work" };
         }
+        const arms = armingWith(tx, parts);
+        const asking = await arms.armingTurn(tx, call, { unasked: true });
+        if (asking.outcome === "refused") return asking;
+        const [open] = await tx
+          .select({
+            askedByKind: agentWaits.askedByKind,
+            askedById: agentWaits.askedById,
+            followsReviews: agentWaits.followsReviews,
+          })
+          .from(agentWaits)
+          .where(
+            and(
+              eq(agentWaits.sessionId, sessionId as SessionId),
+              ne(agentWaits.state, "ended"),
+              eq(agentWaits.targetKind, "pr_review"),
+              eq(agentWaits.repositoryId, pullRequest.repositoryId),
+              eq(agentWaits.pullRequestNumber, pullRequest.pullRequestNumber),
+            ),
+          );
+        // One row stands for both, so another person's stays as they asked.
+        if (
+          open !== undefined &&
+          (open.askedByKind !== asking.askedBy.kind ||
+            open.askedById !== asking.askedBy.id)
+        ) {
+          return {
+            outcome: "refused",
+            reason: open.followsReviews ? "on_for_another" : "asked_by_another",
+          };
+        }
         const [before] = await tx
           .select({
             baseline: sql<Record<string, number>>`${reviewWorkedThrough()}`,
@@ -647,7 +677,7 @@ export function createPostgresWaitArmStore(
           )
           .orderBy(desc(agentWaits.createdAt))
           .limit(1);
-        const armed = await armingWith(tx, parts).arm(call, {
+        const armed = await arms.arm(call, {
           id,
           target: { kind: "pr_review", ...pullRequest },
           reading: { baseline: before?.baseline ?? {}, againInMs: 0 },

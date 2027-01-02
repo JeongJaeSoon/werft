@@ -138,15 +138,25 @@ export interface WaitArmStore {
   /**
    * Turns going on by itself back on, for a pull request that is the
    * session's work, as the person whose turn runs asks for. It reads from
-   * where it left off, so what came meanwhile is gone on with too.
+   * where it left off, so what came meanwhile is gone on with too. An open
+   * wait for its reviews that another person asked for stays as it is.
    */
   followAgain(
     call: WaitCall,
     pullRequest: FollowedPullRequest & { id: WaitId },
   ): Promise<
     | WaitArmOutcome
-    /** `not_its_work`: another session's, no session's, or over. */
-    | { outcome: "refused"; reason: "not_asked_now" | "not_its_work" }
+    | {
+        outcome: "refused";
+        reason:
+          | "not_asked_now"
+          /** Another session's, no session's, or over. */
+          | "not_its_work"
+          /** On already, as another person's request. */
+          | "on_for_another"
+          /** Another person's ask waits for a review of it. */
+          | "asked_by_another";
+      }
   >;
   /**
    * Ends the session's own open waits of the kind on the commit or the pull

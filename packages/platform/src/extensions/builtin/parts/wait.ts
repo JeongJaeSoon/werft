@@ -387,6 +387,16 @@ export function waitPart(deps: {
                   "Not turned on: that pull request is not this session's work now. If it is open, `open_pull_request` for its branch takes it over when a person asks for that.",
                 );
               }
+              if (followed.reason === "on_for_another") {
+                return said(
+                  "On already, as another person's request, which stays as it is: a new turn starts here for each review of it and each CI failure of yours. Tell the person so.",
+                );
+              }
+              if (followed.reason === "asked_by_another") {
+                return said(
+                  "Not turned on: this session waits for a review of that pull request that another person asked for, and that stays as it is. Tell the person they can ask again once that is done.",
+                );
+              }
               return errorResult(
                 followed.reason === "not_asked_now"
                   ? agentError("NO_PERSON_ASKED")

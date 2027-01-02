@@ -693,6 +693,271 @@ describe("going on by itself, turned off", () => {
       expect(await waitOf(first)).toMatchObject({ id });
     });
 
+    test.each(["merged", "closed"] as const)(
+      "may not be from when the pull request is read as %s, and may once it is open again",
+      async (state) => {
+        await off();
+        const id = await offWait();
+        await ends7(state);
+        expect(await find(id)).toMatchObject({ canTurnOn: false });
+        expect(await turnOn(id)).toMatchObject({ receiptId: null });
+        expect(await workNow()).toMatchObject({
+          repliesOffAt: expect.any(Date),
+        });
+        await ends7("open");
+        expect(await find(id)).toMatchObject({ canTurnOn: true });
+      },
+    );
+
+    test("has the state of the pull request read next once GitHub says it was closed, where no wait reads that", async () => {
+      const checked = async () => {
+        await db.update(sessionOutcomes).set({
+          stateCheckedAt: new Date(),
+          leaseToken: randomUUID(),
+          leaseExpiresAt: new Date(Date.now() + MINUTE),
+        });
+        await signal({ closed: true });
+        return (
+          await db
+            .select()
+            .from(sessionOutcomes)
+            .where(eq(sessionOutcomes.externalId, "7"))
+        )[0];
+      };
+      await opened(first, 7);
+      expect(await checked()).toMatchObject({
+        stateCheckedAt: expect.any(Date),
+        leaseToken: expect.any(String),
+      });
+      await turnsOff(first);
+      expect(await checked()).toMatchObject({
+        stateCheckedAt: null,
+        leaseToken: null,
+        leaseExpiresAt: null,
+      });
+    });
+
+    /** Another owner, signed in on the web as the asker is. */
+    const anotherPerson = async () => {
+      const caller = await person(db, world.workspaceId, "owner");
+      if (caller.actor === undefined) throw new Error("no actor");
+      const webSessionId = randomUUID() as never;
+      return { ...caller, actor: { ...caller.actor, webSessionId } };
+    };
+    const saysAs = async (by: typeof world.asker, text: string) => {
+      await sendInput(db, by, first, text);
+      return running(first);
+    };
+    /** The open ask of `by`, for the next review, as `state`. */
+    const asksAs = async (
+      by: typeof world.asker,
+      state: "waiting" | "waking" | "held" = "waiting",
+    ) => {
+      const call = await saysAs(by, "merge it once it is approved");
+      await createPostgresWaitArmStore(db).arm(call, {
+        id: randomUUID() as never,
+        target: {
+          kind: "pr_review",
+          repositoryId: REPOSITORY,
+          pullRequestNumber: 7,
+        },
+        reading: { baseline: { review_id: 3 }, againInMs: MINUTE },
+        note: "merge it once approved",
+        until: null,
+      });
+      await ends(first);
+      const asked = await waitOf(first);
+      if (asked === undefined) throw new Error("not asked");
+      await db
+        .update(agentWaits)
+        .set({
+          state,
+          ...(state !== "waiting" && { nextCheckAt: null }),
+          ...(state === "held" && {
+            heldAt: new Date(),
+            heldReason: "work_stopped",
+          }),
+        })
+        .where(eq(agentWaits.id, asked.id));
+      return asked.id as WaitId;
+    };
+    const rowOf = async (id: WaitId) =>
+      (await db.select().from(agentWaits).where(eq(agentWaits.id, id)))[0];
+    const over = (id: WaitId) =>
+      db
+        .update(agentWaits)
+        .set({
+          state: "ended",
+          endReason: "done",
+          endedAt: new Date(),
+          nextCheckAt: null,
+          note: null,
+          heldAt: null,
+          heldReason: null,
+        })
+        .where(eq(agentWaits.id, id));
+
+    test.each([
+      ["the asker", "waiting"],
+      ["another person", "waiting"],
+      ["another person", "waking"],
+      ["another person", "held"],
+    ] as const)(
+      "may not be while %s's ask waits for a review of it, %s, which stays as it is, and may once that is over",
+      async (who, state) => {
+        await off();
+        const id = await offWait();
+        const by = who === "the asker" ? world.asker : await anotherPerson();
+        const asked = await asksAs(by, state);
+        const before = await rowOf(asked);
+        expect(before).toMatchObject({
+          state,
+          askedById: idOf(by),
+          note: "merge it once approved",
+          unasked: false,
+          baseline: { review_id: 3 },
+        });
+        expect(await find(id)).toMatchObject({ canTurnOn: false });
+        expect(await turnOn(id)).toMatchObject({ receiptId: null });
+        expect(await rowOf(asked)).toEqual(before);
+        expect(await workNow()).toMatchObject({
+          repliesOffAt: expect.any(Date),
+        });
+        await over(asked);
+        expect(await find(id)).toMatchObject({ canTurnOn: true });
+        expect(await turnOn(id)).toMatchObject({
+          receiptId: expect.any(String),
+        });
+        expect(await waitOf(first)).toMatchObject({
+          askedById: idOf(world.asker),
+          unasked: true,
+          note: null,
+        });
+      },
+    );
+
+    test("leaves what came for another person's ask to them", async () => {
+      await off();
+      const id = await offWait();
+      const other = await anotherPerson();
+      await asksAs(other);
+      await read(() => ({
+        kind: "happened",
+        seen: { kind: "pr_review", reviewId: "5" },
+        facts: review(5).facts,
+        baseline: {},
+        ignored: [],
+      }));
+      await turnOn(id);
+      expect((await wake()).woken).toBe(1);
+      expect((await lastTurn(first)).requesterAuth).toMatchObject({
+        root: { requester_id: idOf(other) },
+      });
+    });
+
+    test("said in the session, leaves another person's open wait as it is, and turns it on once that is over", async () => {
+      await off();
+      const other = await anotherPerson();
+      const asked = await asksAs(other);
+      const before = await rowOf(asked);
+      const call = await says(first, "go on with it by yourself again");
+      expect(await followAgain(call)).toEqual({
+        outcome: "refused",
+        reason: "asked_by_another",
+      });
+      expect(await rowOf(asked)).toEqual(before);
+      expect(await workNow()).toMatchObject({
+        repliesOffAt: expect.any(Date),
+      });
+      await over(asked);
+      expect(await followAgain(call)).toMatchObject({ outcome: "armed" });
+      await ends(first);
+      const on = await waitOf(first);
+      const again = await saysAs(other, "go on with it by yourself");
+      expect(await followAgain(again)).toEqual({
+        outcome: "refused",
+        reason: "on_for_another",
+      });
+      expect(await waitOf(first)).toEqual(on);
+    });
+
+    test("goes on as the person the one turned off went on as", async () => {
+      await off();
+      const id = await offWait();
+      const other = await anotherPerson();
+      const askerRoot = {
+        requester_kind: "user" as const,
+        requester_id: idOf(other),
+        requester_auth: null,
+      };
+      await db
+        .update(agentWaits)
+        .set({ askedById: idOf(other), askerRoot: askerRoot as never })
+        .where(eq(agentWaits.id, id));
+      await turnOn(id, other);
+      expect(await waitOf(first)).toMatchObject({
+        state: "waiting",
+        askedById: idOf(other),
+        askerRoot,
+      });
+    });
+
+    test("may be from the last that followed it alone", async () => {
+      await off();
+      const older = await offWait();
+      await followAgain(await says(first, "go on with it by yourself again"));
+      await ends(first);
+      await turnsOff(first);
+      const newer = await offWait();
+      expect(newer).not.toBe(older);
+      expect(await find(older)).toMatchObject({ canTurnOn: false });
+      expect(await turnOn(older)).toMatchObject({ receiptId: null });
+      expect(await turnOn(newer)).toMatchObject({
+        receiptId: expect.any(String),
+      });
+    });
+
+    const askerLeaves = () =>
+      db.delete(memberships).where(eq(memberships.userId, idOf(world.asker)));
+
+    test.each(["the asker", "a manager"])(
+      "is not turned on, whoever pressed it, here %s, while who asked could not ask for it",
+      async (who) => {
+        await off();
+        const id = await offWait();
+        const by =
+          who === "a manager"
+            ? await person(db, world.workspaceId, "owner")
+            : world.asker;
+        await askerLeaves();
+        expect(await turnOn(id, by)).toMatchObject({
+          wait: { id, state: "ended", canTurnOn: true },
+          receiptId: null,
+        });
+        expect(await waitOf(first)).toMatchObject({ id });
+        expect(await workNow()).toMatchObject({
+          repliesOffAt: expect.any(Date),
+        });
+      },
+    );
+
+    test.each(["before", "after"])(
+      "starts no work where who asked could not ask for it any more, from %s what came was read",
+      async (when) => {
+        await off();
+        await turnOn(await offWait());
+        if (when === "before") await askerLeaves();
+        await read(() => seen([review(9)]));
+        if (when === "after") await askerLeaves();
+        expect((await wake()).woken).toBe(0);
+        expect(await wokenTurns(first)).toEqual([]);
+        expect(await waitOf(first)).toMatchObject({
+          state: "ended",
+          endReason: "asker_gone",
+        });
+      },
+    );
+
     test("not of one on, one the session closed, nor one hidden till it is restored", async () => {
       await opened(first, 7);
       const id = await offWait();
