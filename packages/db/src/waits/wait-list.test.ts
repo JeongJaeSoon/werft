@@ -295,6 +295,13 @@ describe("the waits a scope lists", () => {
         expect(await told(viewerOf(who))).toEqual(NOTHING);
         expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
       }
+      // Whom Slack is asked about, and in which channel, as one is turned on.
+      for (const id of [open, ended]) {
+        expect(await store().askerOf({ workspaceId, id })).toEqual({
+          userId: idOf(world.asker),
+          channelIds: ["C0WAIT"],
+        });
+      }
     });
 
     test.each(["public_channel", "private_channel"] as const)(
