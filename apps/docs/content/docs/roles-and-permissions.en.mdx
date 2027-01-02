@@ -146,12 +146,14 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | Where the request came up | Requester | Agent manager | Team member | Workspace owner | Other members |
 | --- | --- | --- | --- | --- | --- |
 | "Only me" session | Yes | — | — | — | — |
-| Web console | Yes | Yes | Yes | Yes | — |
-| API | Yes | Yes | Yes | Yes | — |
-| Slack public channel | Yes | Yes | Yes | Yes | — |
+| Web console | Yes | Yes | Conditional | Yes | — |
+| API | Yes | Yes | Conditional | Yes | — |
+| Slack public channel | Yes | Yes | Conditional | Yes | — |
 | Slack private channel | Conditional | Conditional | Conditional | Conditional | — |
 | DM | Yes | — | — | — | — |
-| Routine | — | Yes | Yes | — | — |
+| Routine | — | Yes | Conditional | — | — |
+
+A team member who can [only view](/sessions/start#공유-범위) the session can't answer, whether the share says so or it is because of the [memory the session read](/agents/memory#folders). They still answer the requests of a turn they asked for. Agent managers and workspace owners answer even when they can only view it.
 
 Routines ask nothing new: what needs an approval is [refused at once](/agents/permissions#routine-asks-no-one).
 

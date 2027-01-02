@@ -19,7 +19,6 @@ import {
 import type {
   GuestDoor,
   PrivateChannelPlace,
-  RequestPlace,
   SessionOrigin,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
@@ -43,7 +42,12 @@ import {
 } from "./action-rules.ts";
 import { type AgentStanding, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approval, approvesEach } from "./approvers.ts";
+import {
+  approval,
+  approvesEach,
+  type PlacedRequest,
+  viewsOnlyIn,
+} from "./approvers.ts";
 import {
   channelCeilingAdmits,
   channelCeilingScopes,
@@ -188,7 +192,7 @@ export interface AuthorizationPolicy {
     agentIds: readonly string[],
   ): Promise<ConversationViewer>;
   /**
-   * For each open request asked at `places` (in the owner's sessions the
+   * For each of the open `requests` (in the owner's sessions the
    * cleanup did not hide), whether this subject may answer it: what
    * session.approve with its pending_request_id decides, the subject read
    * once for all of them. Records nothing. Null on Slack, whose ceilings are
@@ -197,7 +201,7 @@ export interface AuthorizationPolicy {
   answerableAmong?(
     subject: AuthorizationSubject,
     ownerScope: string,
-    places: readonly RequestPlace[],
+    requests: readonly PlacedRequest[],
   ): Promise<boolean[] | null>;
 }
 
@@ -502,6 +506,7 @@ export function createAuthorizationPolicy(
       { ...at, channels: [...at.channels, ...moved] },
       { userId: principal.id, role: principal.role, relationToAgent },
       deps.channelMembers,
+      viewsOnlyIn(sessions, workspaceId, sessionId),
     );
     return answer !== "ok" ||
       account === undefined ||
@@ -797,13 +802,16 @@ export function createAuthorizationPolicy(
       return ["role", authorityScopes(reading)];
     }
     const { userId } = viewerOf(reading);
+    // Approving writes to GitHub only where a message could be sent.
+    const asSubmit =
+      action === "session.submit" ||
+      (action === "session.approve" && resource.github_write === true);
+    const permission = asSubmit ? "session.submit" : permissionFor(action);
     const sources =
-      userId &&
-      deps.permissions &&
-      ASSIGNABLE_ACTIONS.has(permissionFor(action))
+      userId && deps.permissions && ASSIGNABLE_ACTIONS.has(permission)
         ? await deps.permissions.sources(resource.owner_scope, userId)
         : [];
-    const effect = permissionEffect(action, sources);
+    const effect = permissionEffect(permission, sources);
     // Only what comes from Slack, and use of an agent, is held from a guest.
     const outsider =
       resource.kind === "conversation" || resource.kind === "session"
@@ -1114,8 +1122,7 @@ export function createAuthorizationPolicy(
     // visible to the requester is judged for use too: the share does not make
     // the agent theirs.
     const judgesUse =
-      action === "session.submit" &&
-      (resource.release_id !== undefined || resource.id !== null);
+      asSubmit && (resource.release_id !== undefined || resource.id !== null);
     // A start on web, api and Slack alike, or a change of a channel. An agent
     // key is inside its own agent, the only one the ceiling above lets it
     // reach. A Slack start on an agent with no release is judged too, so only
@@ -1274,9 +1281,9 @@ export function createAuthorizationPolicy(
       }
     },
 
-    async answerableAmong(subject, ownerScope, places) {
+    async answerableAmong(subject, ownerScope, requests) {
       if (subject.surface.kind === "slack") return null;
-      const none = places.map(() => false);
+      const none = requests.map(() => false);
       // What decide refuses before it reaches the session, alike for each.
       if (subject.principal === null || subject.agent !== undefined) {
         return none;
@@ -1307,12 +1314,14 @@ export function createAuthorizationPolicy(
           return null;
         }
         return await approvesEach(
-          places,
+          requests,
           {
             userId: principal.id,
             role: principal.role,
             relationToAgent: (agentId) =>
               agents.relationTo(ownerScope, agentId, principal.id),
+            viewsOnly: (sessionId) =>
+              viewsOnlyIn(sessions, ownerScope, sessionId)(principal.id),
           },
           deps.channelMembers,
           (error) => {

@@ -157,6 +157,8 @@ function world(
     answer?: (ts: string) => ThreadPostText;
     /** The agents there are, each with its one-to-one setting; none unless given. */
     agents?: Record<string, boolean>;
+    /** Everyone's linked Slack account is a guest's. */
+    guest?: boolean;
   } = {},
 ) {
   const agentRows = options.agents ?? {};
@@ -347,6 +349,12 @@ function world(
       },
     },
     conversations,
+    linkedSlack: {
+      kindOf: async () => ({
+        kind: options.guest ? "guest" : "member",
+        external: false,
+      }),
+    },
     decisions: {
       record: async (entry: DecisionEntry) => {
         recorded.push(entry);
@@ -1059,6 +1067,33 @@ describe("whether a new DM message may be sent", () => {
     // managing team or not.
     expect((await listed("admin", PRIVATE_AGENT)).dm_enabled).toBe(true);
     expect((await listed("member", AGENT)).dm_enabled).toBe(true);
+  });
+});
+
+describe("every list of the person's own DM", () => {
+  const listsOf = (service: ReturnType<typeof world>["service"]) =>
+    Promise.all(
+      (["listTopics", "listMessages", "readTalk", "listThreads"] as const).map(
+        (list) => service[list](caller("member"), PRIVATE_AGENT, query),
+      ),
+    );
+
+  test("is shown to one who may no longer use the agent", async () => {
+    const { dmOf, service, calls } = world();
+    const { id, topicId } = dmOf(PRIVATE_AGENT, USERS.member);
+    const [topics, messages, talk] = await listsOf(service);
+    expect(topics).toMatchObject({ items: [{ id: topicId }] });
+    expect(messages).toMatchObject({ messages: [{ body: "hello" }] });
+    expect(talk).toMatchObject({ items: [{ body: "hello" }, ANSWER] });
+    expect(calls).toContain(`threads:${id}`);
+  });
+
+  test("[보안] is empty for a Slack guest, with a DM or none", async () => {
+    const { dmOf, service, calls } = world(undefined, { guest: true });
+    const none = await listsOf(service);
+    dmOf(PRIVATE_AGENT, USERS.member);
+    expect(await listsOf(service)).toEqual(none);
+    expect(calls).toEqual([]);
   });
 });
 

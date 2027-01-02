@@ -36,6 +36,7 @@ const PEOPLE = {
   agentAdmin: "019a0000-0000-7000-8000-0000000000c3",
   owner: "019a0000-0000-7000-8000-0000000000c4",
   member: "019a0000-0000-7000-8000-0000000000c5",
+  teamMember: "019a0000-0000-7000-8000-0000000000c6",
 } as const;
 type Who = keyof typeof PEOPLE;
 const ROLES: Record<Who, WorkspaceRole> = {
@@ -44,6 +45,7 @@ const ROLES: Record<Who, WorkspaceRole> = {
   agentAdmin: "member",
   owner: "owner",
   member: "member",
+  teamMember: "member",
 };
 
 const person = (who: Who): Caller =>
@@ -77,6 +79,8 @@ function policy(options: {
   sees?: (userId: string | null) => boolean;
   keyMadeSession?: boolean;
   identity?: IdentityReader;
+  /** Everyone may only view the session. */
+  viewOnly?: boolean;
 }) {
   const agents: AgentAuthority = {
     async agentOf() {
@@ -85,7 +89,7 @@ function policy(options: {
     relationTo: async (_ws, _agent, userId) =>
       userId === PEOPLE.agentAdmin
         ? "manager"
-        : userId === PEOPLE.asker
+        : userId === PEOPLE.asker || userId === PEOPLE.teamMember
           ? "team_member"
           : null,
     async usageOf() {
@@ -117,6 +121,7 @@ function policy(options: {
       async requestPlace(_ownerId, sessionId, requestId) {
         return sessionId === SESSION && requestId === REQUEST ? at : null;
       },
+      shareAccess: async () => (options.viewOnly ? "view" : "continue"),
       cleanedUp: async () => null,
       hiddenByAdmin: async () => false,
     },
@@ -150,6 +155,45 @@ describe("a tool permission or question card", () => {
     expect(await answer(person("member"))).toBe("role");
     expect(await answer(person("owner"))).toBe("ok");
     expect(await answer(person("agentAdmin"))).toBe("ok");
+  });
+
+  test("[보안] of a session all of them may only view is answered by who asked, the agent's manager and the owner, not its team member", async () => {
+    expect(await answer(person("teamMember"))).toBe("ok");
+    for (const [who, reason] of [
+      ["asker", "ok"],
+      ["agentAdmin", "ok"],
+      ["owner", "ok"],
+      ["teamMember", "share_view_only"],
+      ["member", "role"],
+    ] as const) {
+      const caller = person(who);
+      expect([who, await answer(caller, { viewOnly: true })]).toEqual([
+        who,
+        reason,
+      ]);
+      const at = {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        place: "console" as const,
+        requesterUserId: PEOPLE.asker,
+        channels: [],
+      };
+      // The lists and counts judge it alike.
+      expect(
+        await policy({ viewOnly: true }).answerableAmong?.(
+          caller.subject,
+          WORKSPACE,
+          [{ sessionId: SESSION, place: at }],
+        ),
+      ).toEqual([reason === "ok"]);
+    }
+    // Nor are they told of it where they do not see the session.
+    expect(
+      await answer(person("teamMember"), {
+        viewOnly: true,
+        sees: () => false,
+      }),
+    ).toBe("not_found");
   });
 
   test("in a DM is its requester's alone", async () => {
@@ -240,11 +284,14 @@ describe("a tool permission or question card", () => {
       expect(
         await judge.answerableAmong?.(subject, WORKSPACE, [
           {
-            workspaceId: WORKSPACE,
-            agentId: AGENT,
-            place: "api",
-            requesterUserId: null,
-            channels: [],
+            sessionId: SESSION,
+            place: {
+              workspaceId: WORKSPACE,
+              agentId: AGENT,
+              place: "api",
+              requesterUserId: null,
+              channels: [],
+            },
           },
         ]),
       ).toEqual([false]);
@@ -263,6 +310,7 @@ describe("a tool permission or question card", () => {
       "the workspace's account is a workspace owner's",
       { owner: "workspace" },
       {
+        teamMember: "lasting_choice",
         starter: "role",
         member: "role",
         asker: "lasting_choice",
@@ -274,6 +322,7 @@ describe("a tool permission or question card", () => {
       "the agent's account is its managers' and a workspace owner's",
       { owner: "agent" },
       {
+        teamMember: "lasting_choice",
         starter: "role",
         member: "role",
         asker: "lasting_choice",
@@ -285,6 +334,7 @@ describe("a tool permission or question card", () => {
       "a person's account is theirs alone, an owner or not",
       { owner: "user", user_id: PEOPLE.asker },
       {
+        teamMember: "lasting_choice",
         starter: "role",
         member: "role",
         asker: "ok",

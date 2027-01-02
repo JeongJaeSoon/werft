@@ -13,6 +13,7 @@ import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
@@ -94,8 +95,8 @@ const refusalOf = (refused: PersonRoutineRefusal): SessionServiceError => {
 /**
  * The signed-in person's own routines with the assistant. Every read and
  * change is by their id, so another's is none here whoever asks, a workspace
- * owner too. One who may no longer use the assistant still reads, stops and
- * deletes theirs, and neither makes, edits nor starts one.
+ * owner too. One who may no longer use the assistant, and a guest, still
+ * reads, stops and deletes theirs, and neither makes, edits nor starts one.
  */
 export function createPersonRoutineService(deps: {
   authorization: AuthorizationPolicy;
@@ -105,6 +106,11 @@ export function createPersonRoutineService(deps: {
 }) {
   const { store } = deps;
   const now = deps.now ?? Date.now;
+
+  /** Whether the caller is a guest who gives an agent no work. */
+  const keptOut = async (caller: Caller, agentId: string) =>
+    (await conversationViewerFor(deps.authorization, caller, [agentId])).guest
+      ?.dms === false;
 
   const personOf = async (
     caller: Caller,
@@ -119,7 +125,10 @@ export function createPersonRoutineService(deps: {
     if (!userId) throw ACTOR_INACTIVE();
     const assistant = await deps.assistants.find(caller.ownerId, userId);
     if (assistant === null) throw NOT_FOUND();
-    if (to === "use" && !assistant.usable) {
+    if (
+      to === "use" &&
+      (!assistant.usable || (await keptOut(caller, assistant.agentId)))
+    ) {
       throw new SessionServiceError(
         "FORBIDDEN",
         "You may not use the assistant of this workspace",

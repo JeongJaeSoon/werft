@@ -75,6 +75,7 @@ const RECHECKS: Record<
       tx,
       who,
       { ...NO_REQUESTER, userId: idOf(who), role },
+      randomUUID(),
       { workspaceId, place: "console", agentId, requesterUserId: randomUUID() },
     )) === "ok",
   "uses the agent": async (tx, who, role) =>

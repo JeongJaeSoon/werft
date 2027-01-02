@@ -159,14 +159,23 @@ describe("PendingAnswers", () => {
     ],
     [409, "already_denied", "This request was already denied."],
     [409, "already_answered", "This request was already answered."],
-  ])(
+    [
+      403,
+      "share_view_only",
+      "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked. Team members who can only view the session cannot answer.",
+    ],
+  ] as const)(
     "답이 %d %s로 받아지지 않으면 까닭을 말한다",
     async (status, reason_code, text) => {
       const user = await setupUser();
       const view = draw(answers([permission("req_1", "Bash")]), () =>
         json(status, {
           error: {
-            code: status === 409 ? "REQUEST_EXPIRED" : "BAD_REQUEST",
+            code: {
+              400: "BAD_REQUEST",
+              403: "FORBIDDEN",
+              409: "REQUEST_EXPIRED",
+            }[status],
             message: "refused",
             details: { reason_code },
           },

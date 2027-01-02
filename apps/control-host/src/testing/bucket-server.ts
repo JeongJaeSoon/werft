@@ -4,22 +4,29 @@ import { randomBytes } from "node:crypto";
 /**
  * The bucket behind `environment`, which names it as a role's own settings
  * do. `failing` is the status it answers every request with instead; `keys`
- * are the writes it took.
+ * are the writes it took. One that is `holding` reads them back, and has
+ * nothing else.
  */
-export function bucketServer() {
+export function bucketServer(holding = false) {
   const keys: string[] = [];
   const state: { failing: number | null } = { failing: null };
+  const objects = new Map<string, ArrayBuffer>();
   const server = Bun.serve({
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       if (state.failing !== null) {
         return new Response(null, { status: state.failing });
       }
+      const key = new URL(request.url).pathname.replace("/records-bucket/", "");
+      const headers = { etag: '"1"' };
       if (request.method === "PUT") {
-        const { pathname } = new URL(request.url);
-        keys.push(pathname.replace("/records-bucket/", ""));
+        keys.push(key);
+        objects.set(key, await request.arrayBuffer());
+      } else if (holding && key !== "" && request.method !== "DELETE") {
+        const held = objects.get(key);
+        return new Response(held, { status: held ? 200 : 404, headers });
       }
-      return new Response(null, { status: 200, headers: { etag: '"1"' } });
+      return new Response(null, { status: 200, headers });
     },
   });
   return {

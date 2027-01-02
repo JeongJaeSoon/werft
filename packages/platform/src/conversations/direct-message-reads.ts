@@ -531,6 +531,18 @@ export function createDirectMessageReadService(
     return { action: "conversation.view", conversationId, decision };
   }
 
+  /**
+   * What the lists stand on. Null for a guest kept out, with a DM or none, so
+   * that a list does not tell them which.
+   */
+  async function listGrant(caller: Caller, agentId: string) {
+    await personOf(caller);
+    const { guest } = await conversationViewerFor(authorization, caller, [
+      agentId,
+    ]);
+    return guest?.dms === false ? null : ownGrant(caller, agentId);
+  }
+
   // No DM yet: a list still says whether the first message may be sent, to one
   // who may use the agent; to anyone else it is the answer for an agent that
   // does not exist.
@@ -579,7 +591,7 @@ export function createDirectMessageReadService(
       agentId: string,
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
-      const grant = await ownGrant(caller, agentId);
+      const grant = await listGrant(caller, agentId);
       return grant === null
         ? { items: [], ...(await noDm(caller, agentId)) }
         : reads.topics(grant, caller.ownerId, agentId, query);
@@ -590,7 +602,7 @@ export function createDirectMessageReadService(
       agentId: string,
       query: ListDmMessagesQuery,
     ): Promise<ListDmMessagesResponse> {
-      const grant = await ownGrant(caller, agentId);
+      const grant = await listGrant(caller, agentId);
       return grant === null
         ? { messages: [], open: false, ...(await noDm(caller, agentId)) }
         : withChannelNames(
@@ -611,7 +623,7 @@ export function createDirectMessageReadService(
       agentId: string,
       query: ReadDmTalkQuery,
     ): Promise<ReadDmTalkResponse> {
-      const grant = await ownGrant(caller, agentId);
+      const grant = await listGrant(caller, agentId);
       if (grant === null) {
         return {
           items: [],
@@ -645,7 +657,7 @@ export function createDirectMessageReadService(
       agentId: string,
       query: ListDmThreadsQuery,
     ): Promise<ListDmThreadsResponse> {
-      const grant = await ownGrant(caller, agentId);
+      const grant = await listGrant(caller, agentId);
       return grant === null
         ? { items: [], next_cursor: null }
         : reads.threads(grant, caller.ownerId, query);

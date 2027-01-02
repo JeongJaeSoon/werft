@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
-import type { Caller, SetSessionShareInput } from "@werft-ai/platform";
+import {
+  type Caller,
+  type RequestPlace,
+  type SetSessionShareInput,
+  turnNoApprover,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -10,6 +15,7 @@ import { memoryFoldersOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agents,
   memberTeamMembers,
   memberTeams,
   receipts,
@@ -24,7 +30,8 @@ import {
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { lockRequester } from "./requester-locks.ts";
+import { createPostgresOutsiderReads } from "./index.ts";
+import { lockApprover, lockRequester } from "./requester-locks.ts";
 import {
   createPostgresSessionShareStore,
   submittedSessionsInShare,
@@ -302,6 +309,96 @@ describe("[보안] whoever a session is shared with to view reads it and does no
       viewOnlyUserIds: [],
     });
     expect((await doing(id, others.member)).message).toBe("view_only");
+  });
+});
+
+describe("[보안] a request in a session that is only viewed", () => {
+  /** Whether each answers it as its write judges, and whether it waits. */
+  const answers = async (id: string, requesterUserId: string | null) => {
+    const at: RequestPlace = {
+      workspaceId,
+      agentId,
+      place: "console",
+      requesterUserId,
+      channels: [],
+    };
+    const write = async (caller: Caller) =>
+      db.transaction(async (tx) => {
+        const requester = await lockRequester(tx, caller, "sessions:approve");
+        if (requester === null) throw new Error("no requester");
+        return lockApprover(tx, caller, requester, id, at);
+      });
+    const judged = {
+      teamMember: await write(team.teamMember),
+      manager: await write(team.manager),
+      owner: await write(team.owner),
+    };
+    const waits = await turnNoApprover(
+      {
+        sessions: { ...store(), turnPlace: async () => at },
+        outsiders: createPostgresOutsiderReads(db),
+      },
+      { sessionId: id, attemptId: "a", turnId: "1", kind: "permission" },
+    );
+    return { ...judged, waits: waits === null };
+  };
+  let team: Record<"teamMember" | "manager" | "owner", Caller>;
+  beforeAll(async () => {
+    const [agent] = await db
+      .select({ teamId: agents.managingTeamId })
+      .from(agents)
+      .where(eq(agents.id, agentId));
+    const roles = { teamMember: "member", manager: "manager" } as const;
+    const joined = async (role: keyof typeof roles) => {
+      const caller = await person(db, workspaceId, "member");
+      await db.insert(memberTeamMembers).values({
+        id: randomUUID(),
+        workspaceId,
+        role: roles[role],
+        teamId: agent?.teamId as string,
+        userId: idOf(caller),
+      });
+      return caller;
+    };
+    team = {
+      teamMember: await joined("teamMember"),
+      manager: await joined("manager"),
+      owner: others.owner,
+    };
+  });
+  const everyone = { teamMember: "ok", manager: "ok", owner: "ok" } as const;
+
+  test("chosen so in its share: the agent's team member does not answer, its manager and the owner do, and who asked does", async () => {
+    const id = await session();
+    const userIds = Object.values(team).map(idOf);
+    await share(id, { scope: "people", userIds });
+    expect(await answers(id, null)).toEqual({ ...everyone, waits: true });
+    await share(id, { scope: "people", userIds, viewOnlyUserIds: userIds });
+    expect(await answers(id, null)).toEqual({
+      ...everyone,
+      teamMember: "role",
+      waits: true,
+    });
+    expect(await answers(id, idOf(team.teamMember))).toEqual({
+      ...everyone,
+      waits: true,
+    });
+  });
+
+  test("for the memory it read, it is the same", async () => {
+    const [folder] = await memoryFoldersOf(db, { workspaceId, agentId }, [
+      { kind: "person", userId: idOf(maker) },
+    ]);
+    const id = await session();
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status, memory_folder_ids) VALUES ($1, 1, 'hi', 'completed', $2)",
+      [id, [folder?.id]],
+    );
+    expect(await answers(id, null)).toEqual({
+      ...everyone,
+      teamMember: "role",
+      waits: true,
+    });
   });
 });
 

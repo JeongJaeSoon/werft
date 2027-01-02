@@ -92,7 +92,7 @@ export async function answerableIn(
     const judged = await authorization.answerableAmong(
       actor.subject,
       actor.ownerId,
-      open.map((ref) => ref.place),
+      open,
     );
     if (judged !== null) {
       return {

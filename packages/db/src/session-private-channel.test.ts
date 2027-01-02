@@ -436,6 +436,7 @@ describe("private_channel sessions on the reads", () => {
             slackBotUserId: null,
             routineId: null,
           },
+          ids.privateOne,
           {
             workspaceId: ws,
             place: "private_channel",

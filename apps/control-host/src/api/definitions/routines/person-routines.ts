@@ -48,7 +48,7 @@ export const personRoutinesApi = defineApi({
     tag: "Agents",
     summary: "Make a routine with the assistant",
     description:
-      "Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
+      "Turned on at once. Sent again with the same `Idempotency-Key` and body, it makes nothing and answers the routine as it is now, with the receipt of the first request. `id` is the caller's own choice: the same `id` under another key makes nothing either and answers `receipt_id: null`. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403, and so is a Slack guest. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
     auth: "session",
     body: createPersonRoutineRequestSchema,
     requestExample: {
@@ -78,7 +78,7 @@ export const personRoutinesApi = defineApi({
     tag: "Agents",
     summary: "Edit your routine with the assistant",
     description:
-      "Saves `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. `revision` is the one the caller read: when it was saved since, nothing is saved and the answer is 409. A draft stays a draft until it is started. A run already open goes on with what it was asked. Signed in; API keys are refused. Writes an `edit_routine` receipt that holds none of its words.",
+      "Saves `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. `revision` is the one the caller read: when it was saved since, nothing is saved and the answer is 409. A draft stays a draft until it is started. A run already open goes on with what it was asked. Whoever may not use the assistant is 403, and so is a Slack guest. Signed in; API keys are refused. Writes an `edit_routine` receipt that holds none of its words.",
     auth: "session",
     body: editPersonRoutineRequestSchema,
     requestExample: {
@@ -113,7 +113,7 @@ export const personRoutinesApi = defineApi({
     tag: "Agents",
     summary: "Start a routine the assistant wrote, or one that stopped",
     description:
-      "Turns a draft or a paused routine on, as the caller read it at `revision`: when it changed since, nothing starts and the answer is 409, so nobody starts words they were not shown. A draft that takes the place of a routine (`replaces_id`) gives that routine its words, and the answer is that routine. Signed in; API keys are refused. Writes a `create_routine`, `edit_routine` or `resume_routine` receipt; one already on writes none.",
+      "Turns a draft or a paused routine on, as the caller read it at `revision`: when it changed since, nothing starts and the answer is 409, so nobody starts words they were not shown. A draft that takes the place of a routine (`replaces_id`) gives that routine its words, and the answer is that routine. Whoever may not use the assistant is 403, and so is a Slack guest. Signed in; API keys are refused. Writes a `create_routine`, `edit_routine` or `resume_routine` receipt; one already on writes none.",
     auth: "session",
     body: startPersonRoutineRequestSchema,
     requestExample: { revision: 0 },

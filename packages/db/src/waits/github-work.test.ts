@@ -2063,6 +2063,30 @@ describe("failed checks", () => {
     expect(await checked(failure)).toBe(1);
   });
 
+  test("the end of fixes names what failed for its own session", async () => {
+    await opened(first, 7);
+    expect(await checked(failedOn(await pushes(first), ["unit"]))).toBe(1);
+    await opened(second, 8);
+    const [own] = await eventsOf(first);
+    const theirs = await waitOf(second);
+    if (own === undefined || theirs === undefined) throw new Error("no event");
+    await db.insert(inboundEvents).values({
+      ...own,
+      id: randomUUID(),
+      targetId: theirs.id,
+      facts: { ...(own.facts as object), failed: ["theirs"] },
+      receivedAt: new Date(own.receivedAt.getTime() + MINUTE),
+    } as typeof inboundEvents.$inferInsert);
+    const past = new Date(Date.now() - MINUTE);
+    await db
+      .update(githubWork)
+      .set({ ciStoppedAt: past, ciTellAt: past })
+      .where(eq(githubWork.sessionId, first));
+    expect(await createPostgresCiStopStore(db).ciStopsToTell(10)).toMatchObject(
+      [{ sessionId: first, failed: ["unit"] }],
+    );
+  });
+
   test("three fixes failing in a row stop it, whatever for: no turn after, told once, until a person writes", async () => {
     await fixtureSessionThread(db, first);
     await opened(first, 7);

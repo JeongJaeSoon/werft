@@ -85,6 +85,7 @@ import {
 import { guestsAlone } from "./guest-work.ts";
 import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import {
+  onlyViewed,
   sessionAccessOf,
   sessionsOnlyViewedBy,
 } from "./memory-folder-readers.ts";
@@ -1037,8 +1038,11 @@ export function createPostgresSessionShareStore(
     },
 
     async shareAccess(_ownerId, sessionId, viewer) {
-      const only = await sessionsOnlyViewedBy(db, [sessionId], viewer);
-      return only.size > 0 ? "view" : "continue";
+      const { userId, apiKeyId, keyAgentId = null } = viewer;
+      const who = { userId, apiKeyId, keyAgentId };
+      return (await onlyViewed(db, sessionId.toLowerCase(), who))
+        ? "view"
+        : "continue";
     },
 
     async privateChannels(ownerId, sessionId) {

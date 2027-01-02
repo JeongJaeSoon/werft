@@ -168,7 +168,8 @@ test("[보안] the candidates are those the answer and its write let answer, and
       judged.found.push(name);
       const { userId, role, agentRelation } = candidate;
       const relationToAgent = async () => agentRelation;
-      if (await approves(at, { userId, role, relationToAgent }, undefined)) {
+      const who = { userId, role, relationToAgent };
+      if (await approves(at, who, undefined, async () => false)) {
         judged.answers.push(name);
       }
     }
@@ -180,7 +181,13 @@ test("[보안] the candidates are those the answer and its write let answer, and
       );
       return requester === null
         ? "gone"
-        : lockApprover(tx as unknown as Database, who, requester, at);
+        : lockApprover(
+            tx as unknown as Database,
+            who,
+            requester,
+            randomUUID(),
+            at,
+          );
     });
     if (locked === "ok") judged.writes.push(name);
   }

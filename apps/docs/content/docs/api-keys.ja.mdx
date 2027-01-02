@@ -26,11 +26,11 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークンです。**
 | `sessions:write` | セッション作成、メッセージ送信、PR の作成・コメント |
 | `sessions:control` | `interrupt`、`pause`、`resume`、`close`、`terminate` |
 | `sessions:approve` | PR の作成・コメント（権限リクエスト・質問への回答は不可） |
-| `sessions:recover` | 復旧判断（`write`・`control` には含まれない） |
+| `sessions:recover` | 復旧判断（`write`・`control` には含まれない）。終了できるセッションなら、`abandon` と `start_fresh` は `sessions:write` でも行える |
 
 どのキーでも、権限リクエストと質問には回答できません（`403`、`web_session_required`）。人が Web か Slack で回答します。
 
-PR は、セッションを作ったキーの `sessions:write` か、共有範囲内にある別のキーの `sessions:read` と `sessions:approve` で開きます。個人キーで書けるのは、作った人が Web で書ける PR だけです。作った人がゲストか、メンバーと確認できない場合、メンバーの作業にあたるセッションの PR は拒否されます（`member_approval_only`）。
+PR を開く、変更する、コメントするには、`sessions:write` か `sessions:approve` のどちらかがあれば足ります。ほかの人が始めたセッションでも同じです。個人キーでは、作った人がメッセージを送れるセッションでだけ行え、書けるのは作った人が Web で書ける PR だけです。作った人がゲストか、メンバーと確認できない場合、メンバーの作業にあたるセッションの PR は拒否されます（`member_approval_only`）。
 
 ## 1. API キーを発行する [#issue-an-api-key]
 

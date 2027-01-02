@@ -47,7 +47,7 @@ export const sessionPendingKo = {
   "session.pending.toAgent":
     "내 계정으로 본 내용이 들어 있을 수 있습니다. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않습니다.",
   "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+    "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다. 보기만 할 수 있는 팀 멤버는 답할 수 없습니다.",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -112,7 +112,7 @@ export const sessionPendingEn: Record<keyof typeof sessionPendingKo, string> = {
   "session.pending.toAgent":
     "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
   "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
+    "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked. Team members who can only view the session cannot answer.",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -174,7 +174,7 @@ export const sessionPendingJa: Record<keyof typeof sessionPendingKo, string> = {
   "session.pending.toAgent":
     "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
   "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、このエージェントを担当するチームのチームメンバー、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
+    "このリクエストを依頼した人、エージェント管理者、このエージェントを担当するチームのチームメンバー、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。閲覧のみできるチームメンバーは回答できません。",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",

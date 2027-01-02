@@ -10,7 +10,7 @@ import { characterOf } from "./agent-character.ts";
 type AgentRow = typeof agents.$inferSelect;
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
-export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
+export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${sql`${memberTeams.id}`} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${sql`${agents.workspaceId}`})`;
 
 /** Beside an agents row: not the assistant, which no list of agents names. */
 export const notAssistant = eq(agents.kind, "agent");

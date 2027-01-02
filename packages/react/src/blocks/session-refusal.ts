@@ -54,7 +54,9 @@ export function useAnswerRefusal(refusal: SessionActionProps["refusal"]) {
   const refused = useRefusal(refusal);
   return (error: ApiError) =>
     error.code === "FORBIDDEN" &&
-    [undefined, "role"].includes(reasonCode(error) as string | undefined)
+    [undefined, "role", "share_view_only"].includes(
+      reasonCode(error) as string | undefined,
+    )
       ? t("session.answer.notAnswerer")
       : refused(error);
 }

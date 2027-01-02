@@ -1118,7 +1118,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   view_only: z.boolean().optional().meta({
     description:
-      "Whether the caller may only view the session: whoever shared it chose so, or it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. Whoever may answer its pending requests still may. Absent from a server older than the field.",
+      "Whether the caller may only view the session: whoever shared it chose so, or it has read a memory folder they may not see now. When true, sending it a message, interrupting or controlling it, deciding its recovery and renaming it answer 403 `FORBIDDEN` with `details.reason_code` `share_view_only`; the person or the API key that started it may still interrupt, pause, terminate and close it. A team member of its agent who may only view it does not answer its pending requests either, unless they asked for the turn; its agent's managers and the workspace's owners still do. Absent from a server older than the field.",
   }),
   reads_only: z.boolean().optional().meta({
     description:

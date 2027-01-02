@@ -204,7 +204,7 @@ export function createPendingRequestService(deps: {
           : ((await authorization.answerableAmong?.(
               actor.subject,
               actor.ownerId,
-              open.map((ref) => ref.place),
+              open,
             )) ?? null);
       const mine =
         open === undefined || judged === null

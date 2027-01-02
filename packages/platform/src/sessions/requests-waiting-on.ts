@@ -40,7 +40,7 @@ export function createRequestsWaitingOn(deps: {
     const judged = await authorization.answerableAmong?.(
       caller.subject,
       caller.ownerId,
-      open.map(({ place }) => place),
+      open,
     );
     const mine = open.filter((_, index) => judged?.[index] === true);
     if (mine.length === 0) return [];

@@ -261,6 +261,9 @@ export function slackNoticeFor(
   if (key === "connect") {
     return { message: "connect", link_url: links.connectUrl };
   }
+  if (key === "workViewOnly" && action === "session.approve") {
+    return { message: "answerViewOnly" };
+  }
   if (key === "noRight") {
     return {
       message:

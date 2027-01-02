@@ -112,6 +112,38 @@ describe("a private agent's usage", () => {
     });
   });
 
+  test("who may not send its session a message writes nothing to GitHub from it", async () => {
+    const write = (): AuthorizationRequest => ({
+      ...feeding(),
+      action: "session.approve",
+      resource: { ...feeding().resource, github_write: true },
+    });
+    const deny = { action: "session.submit", effect: "deny" } as const;
+    for (const [usage, sources, reason] of [
+      [OPEN, [], "ok"],
+      [CLOSED, [], "agent_private"],
+      [OPEN, [deny], "restricted_by_policy"],
+    ] as const) {
+      const policy = createAuthorizationPolicy({
+        agents: authority(usage).agents,
+        sessions: {
+          visibleTo: async () => true,
+          // Theirs, so that nothing else is in the way.
+          originOf: async () => ({
+            creatorUserId: USER,
+            creatorApiKeyId: null,
+          }),
+          cleanedUp: async () => null,
+          hiddenByAdmin: async () => false,
+        },
+        permissions: { sources: async () => [...sources] as never },
+      });
+      for (const request of [feeding(), write()]) {
+        expect((await policy.authorize(request)).reason_code).toBe(reason);
+      }
+    }
+  });
+
   test("a person with a basis starts and feeds, whichever it is", async () => {
     for (const basis of [
       "public",

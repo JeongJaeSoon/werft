@@ -1107,7 +1107,13 @@ export function createPostgresPendingRequests(
         );
         if (asked === null) return { outcome: "not_found" };
         if (
-          (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
+          (await lockApprover(
+            tx,
+            input.principal,
+            requester,
+            sessionId,
+            asked,
+          )) !== "ok"
         ) {
           // To anyone else a private session's request does not exist.
           return asked.place === "private_session"
