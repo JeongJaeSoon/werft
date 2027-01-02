@@ -1,13 +1,29 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { relative } from "node:path";
-import { GitOutputLimitError, runGit } from "./workspace.ts";
+import { GitOutputLimitError, runGit, runGitBytes } from "./workspace.ts";
 import { childOf } from "./workspace-tree.ts";
 
 /** The ids of a tree's files: a repository of a million has some 41 MB. */
 const TREE_LIMIT_BYTES = 128 * 1024 * 1024;
 /** Git LFS's own bound on what it commits in a file's place. */
 const LFS_POINTER_LIMIT_BYTES = 1024;
+
+/** What makes a file on disk unlike what git has of it, in no way known here. */
+const REWRITTEN = ["filter", "ident", "working-tree-encoding"];
+
+/** What Git LFS commits in place of a file. */
+const lfsPointer = (sha256: string, size: number) =>
+  Buffer.from(
+    `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256}\nsize ${size}\n`,
+  );
+
+/** With the line endings git keeps of a text it checks out with others. */
+const withLf = (bytes: Uint8Array) =>
+  Buffer.from(
+    Buffer.from(bytes).toString("latin1").replaceAll("\r\n", "\n"),
+    "latin1",
+  );
 
 /** Whether the directory is a checkout's top: a submodule's `.git` is a file. */
 export const isCheckout = (directory: string | Buffer): Promise<boolean> =>
@@ -20,23 +36,25 @@ export const isCheckout = (directory: string | Buffer): Promise<boolean> =>
  * Answers of a file in the checkout at `root` whether the repository had what
  * is in it, under any name, before the session's own commits: where HEAD left
  * what was fetched, or in the workspace of a session without a repository, at
- * its first commit. A file git keeps otherwise than it is on disk is known by
- * its Git LFS pointer alone. Nothing of the checkout runs, and nothing is
- * fetched.
+ * its first commit. One git keeps otherwise than it is on disk is known by its
+ * line endings or its Git LFS pointer, and is taken for the repository's where
+ * only running what rewrote it could tell. Nothing of the checkout runs, and
+ * nothing is fetched.
  */
 export function repositoryContents(
   root: string,
 ): (path: string | Buffer, sha256: string) => Promise<boolean> {
+  const options = (maxStdoutBytes?: number): Parameters<typeof runGit>[1] => ({
+    cwd: root,
+    network: null,
+    overrides: [["core.useReplaceRefs", "false"]],
+    extra: { env: { GIT_NO_LAZY_FETCH: "1" } },
+    redact: (text) => text,
+    signal: new AbortController().signal,
+    ...(maxStdoutBytes !== undefined && { maxStdoutBytes }),
+  });
   const git = (args: string[], maxStdoutBytes?: number) =>
-    runGit(args, {
-      cwd: root,
-      network: null,
-      overrides: [["core.useReplaceRefs", "false"]],
-      extra: { env: { GIT_NO_LAZY_FETCH: "1" } },
-      redact: (text) => text,
-      signal: new AbortController().signal,
-      ...(maxStdoutBytes !== undefined && { maxStdoutBytes }),
-    });
+    runGit(args, options(maxStdoutBytes));
   const lines = async (args: string[]) => {
     const { code, stdout, stderr } = await git(args, TREE_LIMIT_BYTES);
     if (code !== 0) throw new Error(`git ${args[0]} failed: ${stderr}`);
@@ -71,6 +89,22 @@ export function repositoryContents(
     }
     return { bases, ids };
   };
+  /** Whether git rewrites the file as it checks it out, by its attributes. */
+  const rewritten = async (at: string) => {
+    const { code, stdout, stderr } = await git([
+      "check-attr",
+      "-z",
+      ...REWRITTEN,
+      "--",
+      at,
+    ]);
+    if (code !== 0) throw new Error(`git check-attr failed: ${stderr}`);
+    const said = stdout.split("\0");
+    return REWRITTEN.some((_, nth) => {
+      const value = said[nth * 3 + 2];
+      return !["unspecified", "unset", "lfs"].includes(value ?? "");
+    });
+  };
   let had: ReturnType<typeof read> | undefined;
   return async (path, sha256) => {
     had ??= read();
@@ -78,25 +112,32 @@ export function repositoryContents(
     const [base] = bases;
     if (base === undefined) return false;
     const bytes = await readFile(path);
-    const id = createHash(base.length === 64 ? "sha256" : "sha1")
-      .update(`blob ${bytes.length}\0`)
-      .update(bytes)
-      .digest("hex");
-    if (ids.has(id)) return true;
+    const has = (blob: Uint8Array) =>
+      ids.has(
+        createHash(base.length === 64 ? "sha256" : "sha1")
+          .update(`blob ${blob.length}\0`)
+          .update(blob)
+          .digest("hex"),
+      );
+    if (has(bytes) || has(lfsPointer(sha256, bytes.length))) return true;
+    const text = bytes.includes("\r\n") ? withLf(bytes) : null;
+    if (text !== null && has(text)) return true;
     const at = relative(root, path.toString());
     for (const one of bases) {
-      const pointer = await git(
+      const blob = await runGitBytes(
         ["cat-file", "blob", `${one}:${at}`],
-        LFS_POINTER_LIMIT_BYTES,
+        options(Math.max(LFS_POINTER_LIMIT_BYTES, text ? bytes.length : 0)),
       ).catch((error: unknown) => {
-        // Longer than a pointer is.
+        // Longer than a pointer is, or than the text on disk.
         if (error instanceof GitOutputLimitError) return null;
         throw error;
       });
-      if (pointer?.stdout.split("\n").includes(`oid sha256:${sha256}`)) {
-        return true;
-      }
+      if (blob === null || blob.code !== 0) continue;
+      // One with line endings of both kinds is checked out with one.
+      if (text?.equals(withLf(blob.stdout))) return true;
+      const lines = new TextDecoder().decode(blob.stdout).split("\n");
+      if (lines.includes(`oid sha256:${sha256}`)) return true;
     }
-    return false;
+    return rewritten(at);
   };
 }

@@ -402,17 +402,83 @@ test("a file of the repository stays in its checkout, moved by the agent too, an
   const image = `image ${randomUUID()}`;
   const repo = join(workspace, "app");
   const { git, commit, fetched } = gitIn(repo);
-  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256(image)}\nsize ${image.length}\n`;
-  commit({ "settings.yml": settings, "logo.png": pointer });
+  const drawing = `drawing ${randomUUID()}`;
+  const pointer = (text: string, extension = "") =>
+    `version https://git-lfs.github.com/spec/v1\n${extension}oid sha256:${sha256(text)}\nsize ${text.length}\n`;
+  commit({
+    "settings.yml": settings,
+    "logo.png": pointer(image),
+    "extended.png": pointer(drawing, `ext-0-case sha256:${sha256("")}\n`),
+  });
   fetched();
-  writeFileSync(join(repo, "logo.png"), image);
   commit({ "form.md": form });
+  git("mv", "logo.png", "moved.png");
   git("mv", "settings.yml", "moved.yml");
-  writeFileSync(join(repo, "logo.png"), image);
+  writeFileSync(join(repo, "moved.png"), image);
+  writeFileSync(join(repo, "extended.png"), drawing);
   writeFileSync(join(workspace, "settings.yml"), settings);
-  await files.erase([settings, form, image].map(sha256));
-  expect(readdirSync(repo).sort()).toEqual([".git", "logo.png", "moved.yml"]);
+  await files.erase([settings, form, image, drawing].map(sha256));
+  expect(readdirSync(repo).sort()).toEqual([
+    ".git",
+    "extended.png",
+    "moved.png",
+    "moved.yml",
+  ]);
   // Outside the checkout it is a copy as any other.
+  expect(readdirSync(workspace)).toEqual(["app"]);
+  expect(warned).toEqual([]);
+});
+
+test("a file git checks out otherwise than it has it stays, and a copy beside it goes", async () => {
+  const { files, workspace, warned } = stage({});
+  const repo = join(workspace, "app");
+  const { git, commit, fetched } = gitIn(repo);
+  const word = randomUUID();
+  // As git has them.
+  const kept = {
+    "run.bat": `echo ${word}\necho two\n`,
+    "moved.bat": `move ${word}\necho two\n`,
+    "mixed.bat": `mixed ${word}\r\necho two\n`,
+    "named.c": `// $Id$ ${word}\n`,
+    "wide.txt": `wide ${word}\n`,
+    "page.tpl": `closed ${word}\n`,
+  };
+  commit({ ".gitattributes": "", ...kept });
+  writeFileSync(
+    join(repo, ".gitattributes"),
+    `*.bat text eol=crlf
+*.c ident
+wide.txt text working-tree-encoding=UTF-16LE
+*.tpl filter=opens
+*.png filter=lfs
+`,
+  );
+  git("config", "filter.opens.smudge", "sed s/closed/open/");
+  git("config", "filter.opens.clean", "touch ../ran; sed s/open/closed/");
+  // Alone: to add the mixed text again would make its line endings one kind.
+  git("commit", "-q", "-m", "attributes", ".gitattributes");
+  fetched();
+  for (const name of Object.keys(kept)) rmSync(join(repo, name));
+  git("checkout", "--", ...Object.keys(kept));
+  git("mv", "moved.bat", "renamed.bat");
+  const onDisk = readdirSync(repo).filter((name) => name !== ".git");
+  const contents = onDisk.map((name) => readFileSync(join(repo, name)));
+  expect(contents.filter((one) => one.includes("\r\n"))).toHaveLength(3);
+  const copies = {
+    "form.bat": `form ${word}\r\n`,
+    "form.md": `form ${word}\n`,
+    "form.png": `image ${word}`,
+  };
+  for (const [name, text] of Object.entries(copies)) {
+    writeFileSync(join(repo, name), text);
+  }
+  rmSync(join(workspace, "ran"), { force: true });
+  await files.erase([
+    ...contents.map((one) => createHash("sha256").update(one).digest("hex")),
+    ...Object.values(copies).map(sha256),
+  ]);
+  expect(readdirSync(repo).sort()).toEqual([".git", ...onDisk].sort());
+  // Nothing of the repository ran to tell.
   expect(readdirSync(workspace)).toEqual(["app"]);
   expect(warned).toEqual([]);
 });

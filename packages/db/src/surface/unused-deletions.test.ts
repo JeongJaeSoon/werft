@@ -227,6 +227,22 @@ describe("one whose days are over does not come back", () => {
     expect(claimed).toEqual([{ sessionId, takenOver: false }]);
   });
 
+  test("nor is it given its days again once the daily job was away for two", async () => {
+    const world = await hidingWorld(db);
+    const { sessionId, topicId } = await thread(world);
+    await unused(world, sessionId);
+    const hiddenId = await hiddenBy(db, world, world.admin, topicId);
+    await workEnded(sessionId);
+    const cleanup = createPostgresSessionCleanup(db);
+    await cleanup.apply(30, onFailure);
+    await db.execute(sql`UPDATE session_cleanup_sweep
+      SET last_run_at = now() - interval '2 days'`);
+    await cleanup.apply(30, onFailure);
+    await store().restore({ ...actIn(world, world.admin), hiddenId });
+    expect(await stateOf(sessionId)).toBe("deleted");
+    expect(await outOfSight(sessionId)).toBe(true);
+  });
+
   test("but one hidden before they were over does, however late it is shown again", async () => {
     const world = await hidingWorld(db);
     const { sessionId, topicId } = await thread(world);
