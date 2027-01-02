@@ -2344,6 +2344,36 @@ describe("worker image per session", () => {
         });
       });
 
+      test.each([
+        [true, ["worker:test"]],
+        [false, ["worker:previous"]],
+      ])(
+        "on an image no longer listed, where only listed ones are admitted: %p",
+        async (listedImagesOnly, rebuilt) => {
+          const options: Parameters<typeof harness>[1] = {
+            imageRuntime: current,
+            olderImages: [{ image: "worker:previous", runtime: current }],
+          };
+          const { backend, run, store } = harness(10, options);
+          backend.resolveImage = async (image: string) => image;
+          backend.capabilities = () => ({ listedImagesOnly, suspend: false });
+          store.addUnassigned(1);
+          await run();
+          for (const row of store.executions.values()) {
+            row.image = "worker:previous";
+          }
+          options.olderImages = [];
+          backend.containers.clear();
+          const ensured = backend.ensureCalls.length;
+          const failed = [...(await run()).failedLaunches];
+          failed.push(...(await run()).failedLaunches);
+          expect(failed).toEqual([]);
+          expect(
+            backend.ensureCalls.slice(ensured).map((c) => c.image),
+          ).toEqual(rebuilt);
+        },
+      );
+
       test("with every image retracted, a launch on an image no longer listed is given back too", async () => {
         const { backend, options, run, ref } = await reservedOnPrevious();
         if (!options) throw new Error("no options");

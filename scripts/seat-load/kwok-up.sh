@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A kind cluster with KWOK fake nodes, for scripts/seat-load/fake-workers.ts
-# --backend kubernetes: the scheduler's Pods, nonce Secrets and PVCs are real
+# --backend kubernetes: the scheduler's Pods and PVCs are real
 # API objects, kube-scheduler places them, and KWOK marks them Running on
 # nodes that run nothing.
 #

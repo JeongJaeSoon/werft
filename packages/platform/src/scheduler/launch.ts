@@ -237,7 +237,9 @@ async function rebuild(
 /**
  * Why an unclaimed launch is given back instead of built again, or null to
  * build it. No worker bound it, so nothing runs on it yet: `retracted`, its
- * rebuild would restore its session on a retracted image; `engine_dropped`,
+ * rebuild would restore its session on a retracted image; `unlisted`, the
+ * installation refuses its image since an upgrade dropped it, which would
+ * count as a failed launch each time; `engine_dropped`,
  * no configured image runs its session's engine; `limits_changed`, it was
  * reserved with worker limits the scheduler no longer runs, and a rebuild
  * would start its worker with them again; `awaiting_takeover`, its session
@@ -257,6 +259,13 @@ export async function giveBackCause(
   if ((await retractedImagesOf(ctx)).rebuildsRetracted(image)) {
     return "retracted";
   }
+  if (
+    ctx.backend.capabilities().listedImagesOnly &&
+    image !== ctx.options.image &&
+    !ctx.options.olderImages?.some((older) => older.image === image)
+  ) {
+    return "unlisted";
+  }
   if (await engineDropped(ctx, execution.sessionId)) return "engine_dropped";
   if (limitsChanged(ctx, execution)) return "limits_changed";
   return (await ctx.store.awaitsTakeover(execution.sessionId))
@@ -266,6 +275,7 @@ export async function giveBackCause(
 
 export type GiveBackCause =
   | "retracted"
+  | "unlisted"
   | "engine_dropped"
   | "limits_changed"
   | "awaiting_takeover";
@@ -315,10 +325,10 @@ export function reportGivenBack(
   done: "given back" | "torn down",
   fields: Record<string, unknown>,
 ): void {
-  if (cause === "retracted") {
+  if (cause === "retracted" || cause === "unlisted") {
     ctx.summary.launchesRetracted.push(ref);
     ctx.logger.warn(
-      `Launch's worker image is retracted; ${done} unbuilt so its session chooses an image again`,
+      `Launch's worker image is ${cause === "retracted" ? "retracted" : "no longer listed"}; ${done} unbuilt so its session chooses an image again`,
       { ...fieldsOf(ref), ...fields },
     );
   } else if (cause === "engine_dropped") {

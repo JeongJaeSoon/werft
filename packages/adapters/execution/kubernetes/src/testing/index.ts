@@ -133,9 +133,6 @@ export async function drainInstallation(
       ...(await client.list(namespace, "pods", selector)).map(
         (o) => `pod/${o.metadata.name}`,
       ),
-      ...(await client.list(namespace, "secrets", selector)).map(
-        (o) => `secret/${o.metadata.name}`,
-      ),
       ...(await client.list(namespace, "persistentvolumeclaims", selector)).map(
         (o) => `pvc/${o.metadata.name}`,
       ),

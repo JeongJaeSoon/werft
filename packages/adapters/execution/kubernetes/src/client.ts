@@ -94,8 +94,6 @@ export type Pod = {
   };
 };
 
-export type Secret = { metadata: ObjectMeta };
-
 export type PersistentVolumeClaim = {
   metadata: ObjectMeta;
   status?: { capacity?: { storage?: string } };
@@ -115,13 +113,9 @@ export type Node = {
   status?: { allocatable?: { memory?: string } };
 };
 
-export type Kind = "pods" | "secrets" | "persistentvolumeclaims";
+export type Kind = "pods" | "persistentvolumeclaims";
 
-type ObjectOf<K extends Kind> = K extends "pods"
-  ? Pod
-  : K extends "secrets"
-    ? Secret
-    : PersistentVolumeClaim;
+type ObjectOf<K extends Kind> = K extends "pods" ? Pod : PersistentVolumeClaim;
 
 export class KubernetesClient {
   constructor(

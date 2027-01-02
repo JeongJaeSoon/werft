@@ -1,8 +1,8 @@
 /**
  * Prints the objects a docker session launch makes, as a v1 List the
  * Kata check applies: the start script's ConfigMap as the chart draws it
- * from files/docker-start.sh, the workspace claim, the nonce Secret and the
- * Pod, each as the scheduler makes it from the same env.
+ * from files/docker-start.sh, the workspace claim and the Pod, each as the
+ * scheduler makes it from the same env.
  *
  *   bun packages/adapters/execution/kubernetes/src/docker-pod-shape.ts \
  *     --image <worker image@sha256:…> --proxy-address <proxy ClusterIP>
@@ -19,10 +19,7 @@ import {
 import {
   bootstrapFingerprintOf,
   DockerPodError,
-  nonceSecretFor,
-  nonceSecretNameFor,
   podFor,
-  podNameFor,
   workspaceClaimFor,
 } from "./specs.ts";
 
@@ -68,24 +65,6 @@ export function dockerPodShape(
     resources: { cpus: 1, memoryBytes: 1024 ** 3, pidsLimit: 1024 },
     sessionId: SHAPE_SESSION_ID,
   };
-  const podName = podNameFor(intent, config.installationId);
-  const secretName = nonceSecretNameFor(podName);
-  const pod = podFor(
-    placed,
-    intent,
-    secretName,
-    bootstrapFingerprintOf(SHAPE_NONCE),
-    options.proxyAddress,
-  );
-  // Not owned: there is no Pod uid to own it yet.
-  const { metadata, ...secret } = nonceSecretFor(
-    placed,
-    intent,
-    { name: podName, uid: "" },
-    secretName,
-    SHAPE_NONCE,
-  ) as { metadata: Record<string, unknown> };
-  const { ownerReferences: _, ...unowned } = metadata;
   return {
     apiVersion: "v1",
     items: [
@@ -97,8 +76,12 @@ export function dockerPodShape(
         metadata: { name: docker.startConfigMap, namespace: docker.namespace },
       },
       workspaceClaimFor(placed, SHAPE_SESSION_ID),
-      { ...secret, metadata: unowned },
-      pod,
+      podFor(
+        placed,
+        intent,
+        bootstrapFingerprintOf(SHAPE_NONCE),
+        options.proxyAddress,
+      ),
     ],
     kind: "List",
   };

@@ -1,13 +1,13 @@
 /**
  * What the port contract does not pin and a real API server has to show:
- * the UID precondition, where the nonce lives, and that a finished session
+ * the UID precondition, whose token the Pod holds, and that a finished session
  * leaves nothing behind. Opt in like the contract suite.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type LaunchIntent, launchSpecFingerprint } from "@werft-ai/platform";
 import { KubernetesBackend } from "./backend.ts";
 import { KubernetesApiError, type KubernetesClient } from "./client.ts";
-import { LABELS, NONCE_KEY, nonceSecretNameOf, podNameFor } from "./specs.ts";
+import { CONTAINER_NAME, LABELS, podNameFor } from "./specs.ts";
 import {
   createNamespace,
   deleteNamespace,
@@ -159,42 +159,51 @@ suite("KubernetesBackend on a real API server", () => {
   );
 
   test(
-    "the nonce is in the Pod's own Secret only, never in the Pod",
+    "the Pod holds a token of its own for Werft alone, and never the nonce",
     async () => {
       const { intent, issued } = intentFor();
-      const { providerRef } = await backend.ensureExecution(intent);
-      await untilRunning(intent);
-      const [nonce] = issued;
-      if (nonce === undefined) throw new Error("no nonce issued");
-
-      const pod = await client.get(
-        namespace,
-        "pods",
-        podNameFor(intent, installationId),
+      const { command: _, ...settings } = testConfig(namespace, installationId);
+      const printing = new KubernetesBackend(
+        {
+          ...settings,
+          command: [
+            "sh",
+            "-c",
+            "cut -d. -f2 /var/run/secrets/werft/worker/token; sleep 600",
+          ],
+        },
+        client,
+        testResolver,
       );
-      if (pod === null) throw new Error("pod is gone");
-      expect(JSON.stringify(pod)).not.toContain(nonce);
-      const secretName = nonceSecretNameOf(pod);
-      if (secretName === null) throw new Error("pod names no nonce Secret");
-      const secret = (await client.request(
-        "GET",
-        `/api/v1/namespaces/${namespace}/secrets/${secretName}`,
-      )) as {
-        data: Record<string, string>;
-        metadata: { ownerReferences: Array<{ uid: string }> };
+      const { providerRef } = await printing.ensureExecution(intent);
+      await untilRunning(intent);
+      const name = podNameFor(intent, installationId);
+      const pod = await client.get(namespace, "pods", name);
+      expect(JSON.stringify(pod)).not.toContain(issued[0] as string);
+      let payload = "";
+      while (payload === "") {
+        payload = (
+          (await client.podLog(namespace, name, {
+            container: CONTAINER_NAME,
+            limitBytes: 8_192,
+          })) ?? ""
+        ).trim();
+        await Bun.sleep(250);
+      }
+      const claims = JSON.parse(
+        Buffer.from(payload, "base64url").toString(),
+      ) as {
+        aud: string[];
+        "kubernetes.io": { pod: { name: string; uid: string } };
       };
-      expect(
-        Buffer.from(secret.data[NONCE_KEY] ?? "", "base64").toString(),
-      ).toBe(nonce);
-      expect(secret.metadata.ownerReferences.map((o) => o.uid)).toEqual([
-        providerRef,
-      ]);
+      expect(claims.aud).toEqual(["werft-worker"]);
+      expect(claims["kubernetes.io"].pod).toEqual({ name, uid: providerRef });
     },
     TIMEOUT,
   );
 
   test(
-    "terminate and workspace removal leave no Pod, Secret or PVC of the session",
+    "terminate and workspace removal leave no Pod or PVC of the session",
     async () => {
       const { intent } = intentFor();
       await backend.ensureExecution(intent);
@@ -225,7 +234,6 @@ suite("KubernetesBackend on a real API server", () => {
         [LABELS.executionId]: intent.executionId,
       };
       expect(await client.list(namespace, "pods", execution)).toEqual([]);
-      expect(await client.list(namespace, "secrets", execution)).toEqual([]);
       const deadline = Date.now() + 30_000;
       // The claim's protection finalizer is lifted moments after the delete.
       while (

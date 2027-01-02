@@ -11,7 +11,6 @@ import {
   isolationNetworkOf,
   isolationVerdictOf,
   type LaunchIntent,
-  LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
   LOG_TAIL_READ_BYTES,
   type ManagedExecution,
@@ -24,7 +23,6 @@ import {
   type TerminateOptions,
   type WarmLaunchIntent,
   type WorkspaceRemovalResult,
-  withoutSecrets,
 } from "@werft-ai/platform";
 import {
   KubernetesApiError,
@@ -38,15 +36,13 @@ import {
 } from "./config.ts";
 import {
   ANNOTATIONS,
+  awaitsNonceSecret,
   bootstrapFingerprintOf,
   COMPONENTS,
   CONTAINER_NAME,
   ISOLATION_CONTRACT,
   isolationStampFor,
   LABELS,
-  nonceSecretFor,
-  nonceSecretNameFor,
-  nonceSecretNameOf,
   PART_OF,
   podDockerOf,
   podFor,
@@ -68,12 +64,6 @@ const STOP_WAIT_MS = 5_000;
 /** Beyond the grace period, for the kubelet to report the Pod gone. */
 const DELETE_SLACK_MS = 60_000;
 const POLL_MS = 250;
-/**
- * How many request deadlines a Pod may wait for its Secret before a
- * missing one reads as a create that never happened: the Pod's create
- * answer, then the Secret's create.
- */
-const SECRET_LANDING_REQUESTS = 2;
 
 /**
  * `repository@sha256:<digest>`, nothing else: the chart pins every image by
@@ -104,8 +94,7 @@ export class WorkspaceClaimError extends CodedError {
 }
 
 /**
- * Worker Pods, one per launch, each with a nonce Secret it owns and the
- * session's workspace PVC mounted. Mirrors `LocalDockerBackend`'s rules
+ * Worker Pods, one per launch, each with the session's workspace PVC mounted. Mirrors `LocalDockerBackend`'s rules
  * with the Pod UID as `providerRef`; see README.md for the RBAC it needs.
  */
 export class KubernetesBackend implements ExecutionBackend {
@@ -150,7 +139,7 @@ export class KubernetesBackend implements ExecutionBackend {
   }
 
   capabilities(): ExecutionBackendCapabilities {
-    return { suspend: false };
+    return { listedImagesOnly: true, suspend: false };
   }
 
   /** The reference itself, once it is known to name content by digest. */
@@ -189,7 +178,7 @@ export class KubernetesBackend implements ExecutionBackend {
     await this.resolveImage(intent.image);
     const proxyAddress = await this.refreshProxyAddress();
     // Refuses limits this host would refuse before a nonce is spent on them.
-    podFor(config, intent, "", "", proxyAddress);
+    podFor(config, intent, "", proxyAddress);
     if (intent.docker === true) {
       await this.leavePreviousDocker(intent, name, config);
     }
@@ -226,8 +215,8 @@ export class KubernetesBackend implements ExecutionBackend {
           this.assertSameLaunch(intent, existing);
           if (
             verdict === "current" &&
-            (await this.holdsAcceptedCredential(intent, existing)) &&
-            (await this.canReadItsNonce(intent, existing, config.namespace))
+            !awaitsNonceSecret(existing) &&
+            (await this.holdsAcceptedCredential(intent, existing))
           ) {
             const spec =
               existing.metadata.annotations?.[ANNOTATIONS.launchSpec];
@@ -245,8 +234,8 @@ export class KubernetesBackend implements ExecutionBackend {
             };
           }
           // Older isolation, a credential the registry no longer accepts,
-          // or a Pod still waiting on a Secret that never landed: none of
-          // them can bind, so it goes and the create path mints anew.
+          // or an earlier release's Pod that may never start: it goes and
+          // the create path mints anew.
           await this.deleteAndWait(
             existing,
             config.stopTimeoutSeconds,
@@ -261,23 +250,18 @@ export class KubernetesBackend implements ExecutionBackend {
           );
         }
       }
-      const secretName = nonceSecretNameFor(name);
-      // Minted here and nowhere else; it reaches only the Secret below.
-      const nonce = await intent.issueBootstrapNonce();
+      // Only its fingerprint leaves this call: the worker proves itself with
+      // its Pod's own token, and the fingerprint says which launch it is.
+      const fingerprint = bootstrapFingerprintOf(
+        await intent.issueBootstrapNonce(),
+      );
       let pod: Pod;
       try {
         pod = await outcomeUnknownOnTimeout(intent, () =>
           client.create(
             config.namespace,
             "pods",
-            podFor(
-              config,
-              intent,
-              secretName,
-              bootstrapFingerprintOf(nonce),
-              proxyAddress,
-              pvcCapacityBytes,
-            ),
+            podFor(config, intent, fingerprint, proxyAddress, pvcCapacityBytes),
           ),
         );
       } catch (error) {
@@ -286,31 +270,7 @@ export class KubernetesBackend implements ExecutionBackend {
         }
         throw error;
       }
-      const ref = { name, uid: uidOf(pod) };
-      try {
-        // The Pod exists before its Secret so the Secret can be owned by
-        // it. Until the Secret lands the kubelet holds the container in
-        // CreateContainerConfigError and retries; a Secret that never
-        // lands leaves a Pending Pod the next pass replaces.
-        await outcomeUnknownOnTimeout(intent, () =>
-          client.create(
-            config.namespace,
-            "secrets",
-            nonceSecretFor(config, intent, ref, secretName, nonce),
-          ),
-        );
-      } catch (error) {
-        if (!(error instanceof LaunchOutcomeUnknownError)) {
-          await client
-            .delete(config.namespace, "pods", name, {
-              gracePeriodSeconds: 0,
-              uid: ref.uid,
-            })
-            .catch(() => undefined);
-        }
-        throw withoutSecrets(error, [nonce]);
-      }
-      return { created: true, providerRef: ref.uid, state: stateOf(pod) };
+      return { created: true, providerRef: uidOf(pod), state: stateOf(pod) };
     }
     throw new Error(
       `Pod ${name} was taken by another launcher on every attempt`,
@@ -384,7 +344,7 @@ export class KubernetesBackend implements ExecutionBackend {
   async assertReplaceable(intent: LaunchIntent): Promise<void> {
     await this.resolveImage(intent.image);
     const config = this.configIn(await this.namespaceFor(intent));
-    podFor(config, intent, "", "", await this.refreshProxyAddress());
+    podFor(config, intent, "", await this.refreshProxyAddress());
     if (intent.warm === true) return;
     const uid = await this.existingWorkspace(intent.sessionId, config);
     if (uid !== null) {
@@ -497,9 +457,6 @@ export class KubernetesBackend implements ExecutionBackend {
         throw error;
       }
     }
-    // The cluster would collect it with the Pod anyway; removing it now
-    // keeps the nonce from outliving the terminate.
-    await this.removeNonceSecrets(ref, uid, namespace).catch(() => undefined);
     const gone = await this.untilGone(
       name,
       uid,
@@ -813,29 +770,6 @@ export class KubernetesBackend implements ExecutionBackend {
     return null;
   }
 
-  private async removeNonceSecrets(
-    ref: ExecutionRef,
-    podUid: string,
-    namespace: string,
-  ): Promise<void> {
-    const secrets = await this.client.list(
-      namespace,
-      "secrets",
-      selectorFor("bootstrap", this.config.installationId, {
-        [LABELS.executionId]: ref.executionId,
-        [LABELS.generation]: String(ref.generation),
-      }),
-    );
-    for (const secret of secrets) {
-      if (!secret.metadata.ownerReferences?.some((o) => o.uid === podUid)) {
-        continue;
-      }
-      await this.client.delete(namespace, "secrets", secret.metadata.name, {
-        uid: uidOf(secret),
-      });
-    }
-  }
-
   /** Deletes exactly this Pod, then waits for it to be gone. */
   private async deleteAndWait(
     pod: Pod,
@@ -913,47 +847,6 @@ export class KubernetesBackend implements ExecutionBackend {
       if (Date.now() >= deadline) return false;
       await Bun.sleep(POLL_MS);
     }
-  }
-
-  /**
-   * A Pod that has started read its env already; one still Pending needs
-   * its Secret to exist and be its own, or it can never start. A young one
-   * without it may be another call's launch between its two creates, so it
-   * is left for the next pass rather than replaced under that call.
-   */
-  private async canReadItsNonce(
-    intent: ExecutionRef,
-    pod: Pod,
-    namespace: string,
-  ): Promise<boolean> {
-    if (pod.status?.phase !== undefined && pod.status.phase !== "Pending") {
-      return true;
-    }
-    const name = nonceSecretNameOf(pod);
-    const secret =
-      name === null ? null : await this.client.get(namespace, "secrets", name);
-    if (
-      secret !== null &&
-      secret.metadata.deletionTimestamp === undefined &&
-      (secret.metadata.ownerReferences ?? []).some(
-        (owner) => owner.uid === pod.metadata.uid,
-      )
-    ) {
-      return true;
-    }
-    const createdAt = Date.parse(pod.metadata.creationTimestamp ?? "");
-    const young =
-      Number.isFinite(createdAt) &&
-      Date.now() - createdAt <=
-        SECRET_LANDING_REQUESTS * this.config.requestTimeoutMs;
-    if (name !== null && secret === null && young) {
-      throw new LaunchOutcomeUnknownError(intent, {
-        cause: new Error(
-          `Pod ${pod.metadata.name} has no nonce Secret yet; the launch that created it may still be writing it`,
-        ),
-      });
-    }
-    return false;
   }
 
   /** Same rule as the Docker backend: judged by label against the registry. */

@@ -15,7 +15,7 @@
  * launches at about sessions / (turns × turn-sec) a second.
  *
  * `--backend fake` launches in memory. `--backend kubernetes` launches real
- * Pods, nonce Secrets and PVCs through the Kubernetes backend into the
+ * Pods and PVCs through the Kubernetes backend into the
  * cluster KUBECONFIG names (scripts/seat-load/kwok-up.sh makes one with
  * fake nodes), the fake worker claims once the Pod is Running, and its Pod is
  * marked Succeeded when it exits. A current context whose cluster is not a
@@ -513,6 +513,7 @@ class FakeWorker {
     const { sessionId } = launch;
     await runSession({
       ...launch,
+      proof: { bootstrapNonce: launch.nonce },
       send: (role, path, token, body) => this.call(role, path, token, body),
       stopped: () => this.stopped,
       draining: () => stopping,

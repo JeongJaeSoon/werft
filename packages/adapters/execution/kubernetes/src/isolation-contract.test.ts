@@ -14,7 +14,7 @@ const WORKER_IMAGE_COOPERATION: Record<
 > = {
   1: {
     needsImage: true,
-    why: "image baseline, as local-docker's contracts 1-3: runs as a non-root uid and writes only to the workspace PVC and the emptyDir /tmp and HOME, reaches the network only through HTTP(S)_PROXY, keeps object keys under WORKER_OBJECT_PREFIX; the nonce arrives in the same env variable, from a Secret",
+    why: "image baseline, as local-docker's contracts 1-3: runs as a non-root uid and writes only to the workspace PVC and the emptyDir /tmp and HOME, reaches the network only through HTTP(S)_PROXY, keeps object keys under WORKER_OBJECT_PREFIX; it registers with the token mounted at WORKER_ENROLL_TOKEN_PATH, which the upgrade check asks of every listed image",
   },
   2: {
     needsImage: false,

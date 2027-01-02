@@ -1,9 +1,8 @@
 # @werft-ai/execution-kubernetes
 
-`ExecutionBackend`을 Kubernetes로 구현한 패키지다. launch 하나가 다음 셋을 만든다.
+`ExecutionBackend`을 Kubernetes로 구현한 패키지다. launch 하나가 다음 둘을 만든다.
 
 - worker Pod 하나. 이름은 `ap-worker-<installation>-<execution>-g<generation>`이다.
-- 그 Pod가 소유하는 nonce Secret.
 - 세션의 workspace PVC(`<접두>-<installation>-<session>`, 접두 기본값 `werft-ws-`)를 Pod에 마운트한다. PVC는 이 유도된 이름으로 찾으므로 접두가 곧 조회 키다.
   마운트 지점은 `workspaceDir`(`/workspace`)이고, worker는 그 아래 `repo/`에 checkout한다(`WORKER_WORKSPACE_DIR`). 새 볼륨의 루트는 root 소유라(fsGroup은 그룹만 바꾼다) git이 그 자리의 저장소를 "dubious ownership"으로 거부하기 때문이다. `repo/`는 worker가 자기 uid로 만든다.
 
@@ -16,14 +15,14 @@ worker namespace 하나에만 거는 `Role`이다. 어댑터가 실제로 부르
 | resource | verbs | 쓰는 곳 |
 | --- | --- | --- |
 | `pods` | get, list, create, delete, patch | 생성·adopt·inspect·`listManaged`·terminate. `removeWorkspace`의 사용 중 확인에도 쓴다. patch는 데운 Pod가 세션을 받을 때만 쓴다(아래 "데운 Pod") |
-| `secrets` | get, list, create, delete | nonce Secret 생성. adopt 전에 Secret이 있는지 확인한다. terminate 때 지운다 |
 | `pods/log` | get | 실패한 worker의 로그 tail. 아래 "종료 사유와 로그 tail" 참고 |
 | `persistentvolumeclaims` | get, list, create, delete | workspace 생성·확인, `listWorkspaces`·`removeWorkspace` |
 
 이 Role에 없는 동사는 다음과 같다.
 
 - `watch`: 삭제를 기다릴 때 GET 폴링을 쓰므로 필요 없다.
-- `update`, 그리고 `pods` 밖의 `patch`: Secret을 Pod보다 나중에 만들면서 처음부터 ownerReferences를 달아 두므로 고칠 일이 없다.
+- `secrets`: 어느 동사도 없다. worker는 자기 Pod의 token으로 등록하므로 Secret을 만들지도 읽지도 않는다.
+- `update`, 그리고 `pods` 밖의 `patch`: 만든 것을 고치지 않는다.
 - `events`: 쓰지 않는다.
 
 `pods/log` get은 같은 namespace의 모든 Pod 로그를 읽을 수 있는 권한이다. 그래서 어댑터가 로그를 읽기 전에 Pod 라벨을 직접 확인한다. `app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, 그리고 자기 installation 라벨이 모두 맞는 Pod만 읽고, api·egress-proxy Pod 로그는 읽지 않는다. `deploy/helm/render-check.ts`는 Role이 이 표와 똑같은지 검사한다.
@@ -38,7 +37,7 @@ scheduler의 격리 확인은 같은 Role로 로그 둘을 더 읽는다. chart�
 - `werft.session-id` 라벨이 없고, object store 접두 env(`WORKER_OBJECT_PREFIX`)도 없다.
 - 노드 비우기를 막는 annotation이 없어서, 놀고 있는 데운 Pod가 노드를 붙잡지 않는다.
 
-세션을 주면 scheduler가 `markWarmGiven()`으로 라벨과 annotation을 붙인다. `pods` patch는 이 한 곳에서만 부르고 `metadata.labels`와 `metadata.annotations`만 보낸다. 다만 Kubernetes RBAC은 고칠 수 있는 필드를 가르지 못하므로, 이 권한으로는 worker namespace에 있는 Pod의 image도 바꿀 수 있다. 그래서 chart는 데운 Pod가 뜨는 현재 worker namespace의 Role에만 patch를 넣고, 이전 namespace와 docker namespace의 Role에는 넣지 않는다. scheduler는 이미 같은 namespace에 Pod를 만들고 지울 수 있다.
+세션을 주면 scheduler가 `markWarmGiven()`으로 라벨과 annotation을 붙인다. `pods` patch는 이 한 곳에서만 부르고 `metadata.labels`와 `metadata.annotations`만 보낸다. Kubernetes RBAC은 고칠 수 있는 필드를 가르지 못하므로, scheduler가 Pod의 spec과 worker 라벨을 바꾸지 못하게 하는 것은 아래 "Pod 모양의 규칙"이다. chart는 데운 Pod가 뜨는 현재 worker namespace의 Role에만 patch를 넣고, 이전 namespace와 docker namespace의 Role에는 넣지 않는다.
 
 ## 종료 사유와 로그 tail
 
@@ -52,20 +51,17 @@ scheduler는 Pod를 지우기 전에 이 값을 자기 로그 한 줄로 남긴�
 
 worker 컨테이너의 `ephemeral-storage` requests와 limits는 같은 값이고, `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB`(기본 1024, chart `worker.ephemeralStorageMb`)로 정한다. root filesystem은 읽기 전용이고 `/tmp`·HOME은 메모리 emptyDir이라, 이 값이 막는 것은 주로 컨테이너 로그다. 넘으면 kubelet이 Pod를 evict하고, 종료 사유는 `Evicted`로 보인다. 이 값은 isolation stamp에 들어가므로, 바꾸면 실행 중인 Pod는 이전 계약으로 보고 교체한다.
 
-Secret의 ownerReference에는 `blockOwnerDeletion`을 넣지 않는다. 넣으면 `pods/finalizers` update 권한이 필요하기 때문이다.
+## 등록
 
-## nonce
+worker는 자기 Pod의 ServiceAccount token으로 등록한다. token은 Werft에 등록하는 데만 쓸 수 있다.
 
-nonce가 저장되는 곳은 Pod별 Secret(`stringData.nonce`, immutable) 하나뿐이다. worker는 `env.valueFrom.secretKeyRef`로 이 값을 받는다.
+- Pod는 projected volume 하나로 `/var/run/secrets/werft/worker/token`을 받는다. audience는 `werft-worker`이고, Kubernetes API는 이 token을 받지 않는다. 기본 token은 마운트하지 않는다(`automountServiceAccountToken: false`).
+- 어느 launch의 Pod인지는 nonce의 지문으로 말한다(annotation `werft.bootstrap-fingerprint`, env `WORKER_LAUNCH_FINGERPRINT`). nonce 자체는 Pod에도 클러스터에도 남지 않는다.
+- 이전 릴리스가 만든, nonce를 Secret에서 읽는 Pod가 아직 Pending이면 `ensureExecution`이 새 모양으로 바꾼다. 이미 도는 Pod는 그대로 둔다.
 
-- Pod spec과 annotation에는 nonce의 지문(`werft.bootstrap-fingerprint`)만 들어간다.
-- 오류 메시지에서는 nonce를 가린다.
+## Pod 모양의 규칙
 
-생성 순서는 Pod가 먼저, Secret이 나중이다. Secret을 Pod에 소유시키려면 Pod의 UID가 필요하기 때문이다.
-
-- 두 생성 사이에는 kubelet이 컨테이너를 `CreateContainerConfigError` 상태로 두고 재시도한다.
-- Secret 생성이 거부되면 Pod를 UID 조건으로 지운다.
-- Secret이 끝내 생기지 않아 Pending으로 남은 Pod는 다음 pass가 교체한다.
+chart는 scheduler가 만들고 고치는 worker Pod의 모양을 ValidatingAdmissionPolicy로 제한한다(`deploy/helm/werft/templates/_worker-pods.tpl`, Kubernetes 1.30 이상). `podFor()`가 만드는 모양만 받으므로, Pod에 필드를 더하면 그 규칙도 함께 고친다.
 
 ## pidsLimit
 
@@ -89,7 +85,7 @@ kubeconfig에 `exec` 플러그인이나 `insecure-skip-tls-verify`가 있으면 
 | env | 뜻 |
 | --- | --- |
 | `EXECUTION_K8S_NAMESPACE` | worker namespace. 기본값은 scheduler 자신의 namespace |
-| `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | worker Pod의 ServiceAccount. token은 늘 마운트하지 않는다 |
+| `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | worker Pod의 ServiceAccount. 기본 token은 마운트하지 않는다 |
 | `EXECUTION_K8S_STORAGE_CLASS` | workspace PVC의 StorageClass. 비우면 클러스터 기본값 |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 쉼표로 구분한 Secret 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | JSON object |

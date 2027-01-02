@@ -1,7 +1,7 @@
 /**
  * One light worker in a Pod of its own, for measuring the Kubernetes path
  * without an engine: it reads what the execution backend hands every worker
- * Pod (the launch nonce from its Secret, the execution, the gateway, the
+ * Pod (its own token and launch fingerprint, the execution, the gateway, the
  * idle timeout, and the proxy variables fetch follows to the gateway, as the
  * real worker's does) and holds the session as fake-workers.ts's workers do
  * (worker-session.ts). Never shipped: pod-worker-image.sh builds it into an
@@ -15,6 +15,10 @@
  */
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import { ENV } from "@werft-ai/contracts/execution";
+import {
+  type LaunchProof,
+  launchProofFromEnv,
+} from "../../apps/worker/src/launch-proof.ts";
 import type { Reply } from "./worker-metrics.ts";
 import {
   lognormal,
@@ -27,7 +31,7 @@ import {
 export type PodLaunch = {
   executionId: string;
   generation: number;
-  nonce: string;
+  proof: LaunchProof;
   gatewayUrl: string;
   idleMs: number;
 };
@@ -53,7 +57,7 @@ export function podLaunchFromEnv(env: Environment): PodLaunch {
   return {
     executionId: required(ENV.executionId),
     generation,
-    nonce: required(ENV.bootstrapNonce),
+    proof: launchProofFromEnv(env),
     gatewayUrl: gatewayUrl.replace(/\/$/, ""),
     idleMs: idleSec * 1000,
   };

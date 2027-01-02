@@ -20,6 +20,11 @@ import type {
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
+  type LaunchProof,
+  launchBearer,
+  launchCredential,
+} from "../../apps/worker/src/launch-proof.ts";
+import {
   beatWhileLeased,
   LeaseClock,
   type Reply,
@@ -64,7 +69,7 @@ export type Role = 0 | 1 | 2;
 export type SessionOptions = {
   executionId: string;
   generation: number;
-  nonce: string;
+  proof: LaunchProof;
   /** Sends one call to `/internal/worker<path>`; throws when nothing answered. */
   send(role: Role, path: string, token: string, body: unknown): Promise<Reply>;
   /** This worker stopped: nothing more is sent. */
@@ -101,12 +106,12 @@ export const lognormal = (median: number, sigma: number) => {
 export function claimRequest(options: {
   executionId: string;
   generation: number;
-  nonce: string;
+  proof: LaunchProof;
 }): BootstrapClaimRequest {
   return {
     execution_id: options.executionId,
     execution_generation: options.generation,
-    credential: { kind: "launch_nonce", nonce: options.nonce },
+    credential: launchCredential(options.proof),
   };
 }
 
@@ -128,10 +133,16 @@ export async function runSession(options: SessionOptions): Promise<SessionEnd> {
   // later until the claim timeout, then the worker leaves.
   const claimBy = now() + t.claimTimeoutMs;
   let claimSentAt = 0;
+  const bearer = launchBearer(options.proof);
   const claim = await sendUntilSettled(
     () => {
       claimSentAt = now();
-      return send(0, "/bootstrap-claim", options.nonce, claimRequest(options));
+      return send(
+        0,
+        "/bootstrap-claim",
+        typeof bearer === "string" ? bearer : bearer(),
+        claimRequest(options),
+      );
     },
     {
       intervalMs: t.claimRetryMs,

@@ -143,9 +143,12 @@ describe("KubernetesClient", () => {
     const { client, requests } = recording(404);
     expect(await client.get("ns", "pods", "nope")).toBeNull();
     const listing = recording(200, JSON.stringify({ items: [] }));
-    await listing.client.list("ns", "secrets", { a: "1", b: "2" });
+    await listing.client.list("ns", "persistentvolumeclaims", {
+      a: "1",
+      b: "2",
+    });
     expect(listing.requests[0]?.url).toBe(
-      "https://k8s/api/v1/namespaces/ns/secrets?labelSelector=a%3D1%2Cb%3D2",
+      "https://k8s/api/v1/namespaces/ns/persistentvolumeclaims?labelSelector=a%3D1%2Cb%3D2",
     );
     await listing.client.list("ns", "pods", { a: "1", gone: null });
     expect(listing.requests[1]?.url).toBe(
