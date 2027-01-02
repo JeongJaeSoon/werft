@@ -30,6 +30,37 @@ describe("markdownToSlackMrkdwn", () => {
     expect(markdownToSlackMrkdwn("(**ok**).")).toBe("(*ok*).");
   });
 
+  test.each([
+    ["Korean", "앞", "굵게", "뒤"],
+    ["Japanese", "前 ", "太字", "後"],
+    ["English", "before", "bold", "after"],
+  ])(
+    "%s: bold is set apart from what follows, unless Slack takes it as it is",
+    (_, before, bold, after) => {
+      const said = (next: string, marks = "**") =>
+        markdownToSlackMrkdwn(`${before} ${marks}${bold}${marks}${next}`);
+      for (const next of ["(", "（", "[", "［", "{", "「", "『", "【", "“"]) {
+        for (const marks of ["**", "*"]) {
+          expect(said(`${next}${after}`, marks)).toBe(
+            `${before} *${bold}*${ZW}${next}${after}`,
+          );
+        }
+        expect(said(`${next}${after}`, "~~")).toBe(
+          `${before} ~${bold}~${ZW}${next}${after}`,
+        );
+      }
+      for (const next of [after[0], "1", "+", "`x`", "😀"]) {
+        expect(said(`${next}`)).toBe(`${before} *${bold}*${ZW}${next}`);
+      }
+      for (const next of ["", " ", ".", ",", "!", "?", ":", ")", "）", "」"]) {
+        expect(said(next)).toBe(`${before} *${bold}*${next}`);
+      }
+      for (const next of ["。", "、", "！", "？", "…", "”", "/", "-"]) {
+        expect(said(next)).toBe(`${before} *${bold}*${next}`);
+      }
+    },
+  );
+
   test("bold and emphasis that end in a mark still show before Korean, Japanese and Chinese", () => {
     for (const [end, next] of [")」\"'.。!", "는はカ的"]
       .map((all) => [...all])

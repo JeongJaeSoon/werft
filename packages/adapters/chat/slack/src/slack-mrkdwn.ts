@@ -13,10 +13,14 @@ const TABLE_OPEN = "\uE002";
 const TABLE_CLOSE = "\uE003";
 const TABLE_MARK = /\n?\uE002(\d+)\uE003\n?/;
 
-// Slack formats `*x*` and `~x~` only next to a space or punctuation; a
-// zero-width space in between is enough (checked in 94soon-dev, 2026-11-02).
+// Slack formats `*x*` and `~x~` only next to a space or punctuation, and not
+// right before a bracket that opens; a zero-width space in between is enough
+// (checked in 94soon-dev, 2026-11-02).
 const ZWSP = "\u200B";
 const WORD = /[\p{L}\p{N}]/u;
+const OPENS = /[\p{Ps}\p{Pi}]/u;
+// What may come right after a closing marker as it is.
+const AFTER_MARKER = /^(?:$|[\s\u200B\p{Pe}\p{Pf}\p{Po}\p{Pd}\p{Pc}~])/u;
 
 // Slack turns ▪, ▫ and ☑ into emoji; these stay text.
 const BULLETS = ["•", "◦", "▸"];
@@ -173,9 +177,9 @@ function wrap(text: string, pattern: RegExp, marker: string): string {
     pattern,
     (whole, inner: string, offset: number, all: string) => {
       const before = all[offset - 1];
-      const after = all[offset + whole.length];
+      const after = all[offset + whole.length] ?? "";
       const lead = before !== undefined && WORD.test(before) ? ZWSP : "";
-      const trail = after !== undefined && WORD.test(after) ? ZWSP : "";
+      const trail = AFTER_MARKER.test(after) ? "" : ZWSP;
       return `${lead}${marker}${inner}${marker}${trail}`;
     },
   );
@@ -203,7 +207,8 @@ function setEmphasisApart(text: string): string {
       const lead = WORD.test(before);
       if (lead && (!CJK.test(before) || /^[\p{L}\p{N}([{（［｛]/u.test(inner)))
         return whole;
-      return `${lead ? ZWSP : ""}${whole}${CJK.test(after) ? ZWSP : ""}`;
+      const trail = CJK.test(after) || OPENS.test(after) ? ZWSP : "";
+      return `${lead ? ZWSP : ""}${whole}${trail}`;
     },
   );
 }
