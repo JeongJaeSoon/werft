@@ -49,7 +49,6 @@ export const RETIRED_LINES = {
     until: "wrapped_up",
     emptied: "gone",
   },
-  workStarted: { kind: "log", sign: "note", emptied: "gone" },
   routeStandalone: { kind: "log", sign: "note", emptied: "gone" },
   mentionRetrying: {
     kind: "going",

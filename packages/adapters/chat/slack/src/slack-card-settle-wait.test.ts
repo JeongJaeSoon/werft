@@ -135,7 +135,7 @@ describe("the line of a wait in the card settle pass", () => {
   test("while an emergency stop holds the wait the same post says so, over its [Turn off]", async () => {
     const calls = await settleWith(null, undefined, { stopped: true });
     expect(edited(calls)).toEqual({
-      text: expect.stringContaining("긴급 정지로 PR #412 일을 멈췄어요."),
+      text: expect.stringContaining("긴급 정지로 PR #412 일을 멈췄습니다."),
       rendered: "waitStopped",
       button: true,
     });
@@ -145,7 +145,7 @@ describe("the line of a wait in the card settle pass", () => {
     const calls = await settleWith(null, undefined, { heldForWords: true });
     expect(edited(calls)).toEqual({
       text: expect.stringMatching(
-        /^<!date\^\d+\^.*> 리마인드는 멈춰 있어요\. 다시 말하면 그 말과 함께 전해요\.$/,
+        /^<!date\^\d+\^.*> 리마인드는 멈춰 있습니다\./,
       ),
       rendered: "waitForWords",
       button: true,

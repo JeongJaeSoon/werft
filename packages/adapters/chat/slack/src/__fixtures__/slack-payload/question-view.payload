@@ -1054,7 +1054,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "We couldn't process the request right now. Try again shortly",
+            "text": "Your request couldn't be handled because of an error. Try again in a moment.",
             "type": "plain_text"
           },
           "type": "section"
@@ -1077,7 +1077,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
+            "text": "エラーのためリクエストを処理できませんでした。しばらくしてからもう一度お試しください。",
             "type": "plain_text"
           },
           "type": "section"
@@ -1100,7 +1100,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
+            "text": "오류로 요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
             "type": "plain_text"
           },
           "type": "section"

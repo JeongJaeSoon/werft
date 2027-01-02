@@ -9,6 +9,7 @@ import {
 import {
   routineNoticeSaid,
   routineNoticeText,
+  SLACK_NOTICE_MESSAGES,
   type SlackNoticeName,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -261,37 +262,21 @@ describe("a look-around's line once it paused for ignored runs", () => {
 });
 
 describe("a run's first line once the run is over", () => {
-  const lines = {
-    ko: [
-      "이 회차는 끝났어요",
-      "이 회차는 멈췄어요",
-      "이 회차는 실패했어요",
-      "이 회차는 건너뛰었어요",
-    ],
-    ja: [
-      "この回は終了しました",
-      "この回は停止しました",
-      "この回は失敗しました",
-      "この回はスキップしました",
-    ],
-    en: [
-      "This run finished",
-      "This run was stopped",
-      "This run failed",
-      "This run was skipped",
-    ],
-  } as const;
-  const outcomes = ["ended", "stopped", "failed", "skipped"] as const;
+  const outcomes = [
+    ["ended", "routineRunEnded", "✅"],
+    ["stopped", "routineRunStopped", "🛑"],
+    ["failed", "routineRunFailed", "🚫"],
+    ["skipped", "routineRunSkipped", "ℹ️"],
+  ] as const;
 
   test.each(
     (["ko", "ja", "en"] as const).flatMap((locale) =>
-      outcomes.map(
-        (outcome, i) => [locale, outcome, lines[locale][i]] as const,
-      ),
+      outcomes.map((outcome) => [locale, ...outcome] as const),
     ),
   )(
     "in %s, %s, keeps its words, opens with how it went and says so where [Pause] was",
-    async (locale, outcome, line) => {
+    async (locale, outcome, name, sign) => {
+      const line = SLACK_NOTICE_MESSAGES[locale][name];
       const text = routineNoticeText(locale, {
         kind: "run_started",
         name: "매일 보고",
@@ -304,7 +289,6 @@ describe("a run's first line once the run is over", () => {
         tells: "routineLabel",
         routineId: crypto.randomUUID(),
       });
-      const sign = { ended: "✅", stopped: "🛑", failed: "🚫", skipped: "ℹ️" };
       const now = await slackNoticeNow(
         claim as unknown as SurfaceCardClaim,
         "routineLabel",
@@ -316,7 +300,7 @@ describe("a run's first line once the run is over", () => {
           elements: [
             {
               type: "mrkdwn",
-              text: `${sign[outcome]} ${text}`,
+              text: `${sign} ${text}`,
               verbatim: true,
             },
           ],
@@ -332,26 +316,15 @@ describe("a run's first line once the run is over", () => {
 
 describe("a grey line about a routine", () => {
   test("has no [Pause] and no AI line", () => {
-    const claim = routineRow({
-      threadTs: THREAD_TS,
-      text: routineNoticeText("en", {
-        kind: "run_token_max",
-        tokens: 2_000_000,
-      }),
-    });
+    const text = "A note on this run.";
+    const claim = routineRow({ threadTs: THREAD_TS, text });
     expect(slackOutboxPresentation(claim)).toEqual({
       kind: "blocks",
       fallback: true,
       blocks: [
         {
           type: "context",
-          elements: [
-            {
-              type: "mrkdwn",
-              text: "ℹ️ This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
-              verbatim: true,
-            },
-          ],
+          elements: [{ type: "mrkdwn", text: `ℹ️ ${text}`, verbatim: true }],
         },
       ],
     });

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import { type NoticeText, say } from "../notices/definition.ts";
+import { slackLineSentences } from "../notices/slack-lines.ts";
 
 /**
  * Work outside that its people were told nobody could confirm, and that was
@@ -19,109 +21,101 @@ export type LateWork = z.infer<typeof lateWorkSchema>;
 export type LateWorkCameOut = LateWork["came_out"][number];
 export type LateWorkName = LateWorkCameOut["work"];
 
-type Said = Record<LateWorkCameOut["result"], string>;
-
-const COPY: Record<
-  UserLocale,
-  Record<LateWorkName, Said & { cutOff: string }>
+const CAME_OUT: Record<
+  LateWorkName,
+  Record<LateWorkCameOut["result"], NoticeText>
 > = {
-  ko: {
-    comment: {
-      cutOff: "GitHub에 댓글을 쓰던 중에 끊겼어요.",
-      done: "댓글은 올라갔어요.",
-      not_done: "댓글은 올라가지 않았어요.",
-    },
-    merge: {
-      cutOff: "PR을 병합하던 중에 끊겼어요.",
-      done: "PR은 병합됐어요.",
-      not_done: "PR은 병합되지 않았어요.",
-    },
-    workflow_run: {
-      cutOff: "워크플로를 실행하던 중에 끊겼어요.",
-      done: "실행은 시작됐어요.",
-      not_done: "실행은 시작되지 않았어요.",
-    },
+  comment: {
+    done: say(
+      "GitHub 댓글은 올라갔습니다.",
+      "The GitHub comment was posted.",
+      "GitHubのコメントは投稿されました。",
+    ),
+    not_done: say(
+      "GitHub 댓글은 올라가지 않았습니다.",
+      "The GitHub comment was not posted.",
+      "GitHubのコメントは投稿されませんでした。",
+    ),
   },
-  en: {
-    comment: {
-      cutOff: "I was cut off while posting a GitHub comment.",
-      done: "The comment was posted.",
-      not_done: "The comment was not posted.",
-    },
-    merge: {
-      cutOff: "I was cut off while merging the PR.",
-      done: "The PR was merged.",
-      not_done: "The PR was not merged.",
-    },
-    workflow_run: {
-      cutOff: "I was cut off while starting a workflow.",
-      done: "The run was started.",
-      not_done: "The run was not started.",
-    },
+  merge: {
+    done: say(
+      "PR은 병합되었습니다.",
+      "The PR was merged.",
+      "PRはマージされました。",
+    ),
+    not_done: say(
+      "PR은 병합되지 않았습니다.",
+      "The PR was not merged.",
+      "PRはマージされませんでした。",
+    ),
   },
-  ja: {
-    comment: {
-      cutOff: "GitHubにコメントしている途中で途切れました。",
-      done: "コメントは投稿されました。",
-      not_done: "コメントは投稿されませんでした。",
-    },
-    merge: {
-      cutOff: "PRをマージしている途中で途切れました。",
-      done: "PRはマージされました。",
-      not_done: "PRはマージされませんでした。",
-    },
-    workflow_run: {
-      cutOff: "ワークフローを実行している途中で途切れました。",
-      done: "実行は開始されました。",
-      not_done: "実行は開始されませんでした。",
-    },
+  workflow_run: {
+    done: say(
+      "워크플로 실행은 시작되었습니다.",
+      "The workflow run was started.",
+      "ワークフローの実行は開始されました。",
+    ),
+    not_done: say(
+      "워크플로 실행은 시작되지 않았습니다.",
+      "The workflow run was not started.",
+      "ワークフローの実行は開始されませんでした。",
+    ),
   },
 };
+const ANY = Object.values(CAME_OUT).flatMap((said) => Object.values(said));
 
-const SPACE: Record<UserLocale, string> = { ko: " ", en: " ", ja: "" };
-
-/** What a thread hears of one: what was cut off, and how it came out. */
-const sayOne = (
-  locale: UserLocale,
-  { work, result }: LateWorkCameOut,
-): string => {
-  const copy = COPY[locale][work];
-  return `${copy.cutOff}${SPACE[locale]}${copy[result]}`;
-};
-
-/** What came out, then `unsure` while some work is left. */
-const lateWorkSaid = (
-  locale: UserLocale,
-  { came_out, left }: LateWork,
-  unsure: string,
-): string =>
-  [
-    ...new Set(came_out.map((one) => sayOne(locale, one))),
-    ...(left ? [unsure] : []),
-  ].join("\n");
-
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** What a line calls the calls of its outside tools nobody could confirm. */
+export const UNCONFIRMED_TOOL = say(
+  "바깥 도구 사용",
+  "using an outside tool",
+  "外部ツールの使用",
+);
+/** The line of its own that a post of an earlier version has for them. */
+const EARLIER_TOOL = say(
+  "바깥 도구를 쓰던 중에 끊겼어요. 그 일이 됐는지는 확인하지 못했어요.",
+  "I was cut off while using an outside tool. I couldn't confirm whether that work was done.",
+  "外部ツールを使っている途中で途切れました。その作業が終わったかどうかは確認できませんでした。",
+);
 
 /**
- * A thread's line that said `unsure` of its work, or what some of it came to
- * since then, with what is known now in that place. Its other words stay.
+ * A thread's `save.waits` with what is known now of its outside tools: what
+ * came out on lines of its own, and the tools no longer among what nobody
+ * could confirm once nothing of theirs is left. Its other words stay.
  */
 export function withLateWork(
   locale: UserLocale,
   text: string,
-  late: LateWork,
-  unsure: string,
+  { came_out, left }: LateWork,
 ): string {
-  const works = Object.keys(COPY[locale]) as LateWorkName[];
-  const known = [
-    unsure,
-    ...works.flatMap((work) =>
-      (["done", "not_done"] as const).map((result) =>
-        sayOne(locale, { work, result }),
-      ),
+  const came = [
+    ...new Set(
+      came_out.map(({ work, result }) => CAME_OUT[work][result][locale]),
     ),
   ];
-  const one = `(?:${known.map(literal).join("|")})`;
-  const run = new RegExp(`${one}(?:\\n${one})*`);
-  return text.replace(run, () => lateWorkSaid(locale, late, unsure));
+  const lines = text
+    .split("\n")
+    .filter((line) => !ANY.some((said) => said[locale] === line));
+  const at = lines.indexOf(EARLIER_TOOL[locale]);
+  if (at !== -1) {
+    lines.splice(at, left ? 0 : 1, ...came);
+    return lines.join("\n");
+  }
+  const said = lines.join("\n");
+  const [decide = "", effect = ""] = slackLineSentences("save.waits").map(
+    (sentence) => sentence[locale],
+  );
+  const [before = "", after = ""] = decide.split("{doing}");
+  const effectAt = said.indexOf(effect.split("{time}")[0] ?? "");
+  const head = said.slice(0, effectAt).trimEnd();
+  if (left || !head.startsWith(before)) return [...came, said].join("\n");
+  const rest = head
+    .slice(before.length, -after.length)
+    .split(", ")
+    .filter((doing) => doing !== UNCONFIRMED_TOOL[locale])
+    .join(", ");
+  const kept =
+    rest === ""
+      ? said.slice(effectAt)
+      : `${before}${rest}${after}${said.slice(head.length)}`;
+  return [...came, kept].join("\n");
 }

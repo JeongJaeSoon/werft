@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { McpRefusal } from "@werft-ai/contracts";
+import { type McpRefusal, SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxBody,
   SurfaceOutboxEntry,
@@ -77,31 +77,34 @@ function drawn(row: { kind: string; body: SurfaceOutboxBody } | undefined) {
 
 const AI = "> AI 에이전트 · Werft";
 
+const UNNAMED = "연결된 도구 하나를 쓰지 못했습니다.";
+const ASKER_NEEDED = "<@U0ASKER> 님의 확인이 필요한 부분은 하지 못했습니다.";
+
 describe("[보안] a server that did not take a call, as the thread reads it", () => {
   const CASES: [string, McpRefusal, string, string][] = [
     [
       "the agent's account signed out",
       { server: "Linear", reason: "reconnect", account: "agent" },
-      "🚫 연결된 도구 하나를 쓰지 못했어요",
-      "🚫 Linear 연결이 풀려 있었어요",
+      `🚫 ${UNNAMED}`,
+      "🚫 Linear 연결이 풀려 있어 쓰지 못했습니다.",
     ],
     [
       "no account of the agent's",
       { server: "Linear", reason: "no_account" },
-      "🚫 연결된 도구 하나를 쓰지 못했어요",
-      "🚫 Linear 연결이 없어요",
+      `🚫 ${UNNAMED}`,
+      "🚫 Linear 연결이 없어 쓰지 못했습니다.",
     ],
     [
       "refused to the workspace's account",
       { server: "Linear", reason: "forbidden", account: "workspace" },
-      "🚫 연결된 도구 하나를 쓰지 못했어요",
-      "🚫 Linear에서 이 일을 거절했어요",
+      `🚫 ${UNNAMED}`,
+      "🚫 Linear에서 이 일을 거절했습니다.",
     ],
     [
       "a tool set not to be used",
       { server: "Linear", reason: "blocked" },
-      "🚫 연결된 도구 하나를 쓰지 못했어요",
-      "🚫 Linear의 이 도구는 쓰지 못하게 설정되어 있어요. 필요하면 에이전트 관리자에게 물어봐 주세요.",
+      `🚫 ${UNNAMED}`,
+      "🚫 Linear의 이 도구는 쓰지 못하게 설정되어 있습니다. 필요하면 에이전트 관리자에게 물어봐 주세요.",
     ],
     ...(
       [
@@ -112,8 +115,8 @@ describe("[보안] a server that did not take a call, as the thread reads it", (
     ).map(([name, refusal]): (typeof CASES)[number] => [
       `an account of the asker's own, ${name}`,
       { server: "Linear", ...refusal },
-      "🚫 <@U0ASKER> 님의 확인이 필요한 부분은 하지 못했어요.",
-      "🚫 <@U0ASKER> 님의 확인이 필요한 부분은 하지 못했어요.",
+      `🚫 ${ASKER_NEEDED}`,
+      `🚫 ${ASKER_NEEDED}`,
     ]),
   ];
   test.each(CASES)("%s", async (_name, refusal, outside, members) => {
@@ -144,9 +147,7 @@ describe("[보안] a server that did not take a call, as the thread reads it", (
       requesterSlackUserId: null,
       mcpRefusals: [{ server: "Linear", reason: "not_connected" }],
     });
-    expect(row?.body.text).toBe(
-      "다 했어요.\n\n연결된 도구 하나를 쓰지 못했어요",
-    );
+    expect(row?.body.text).toBe(`다 했어요.\n\n${UNNAMED}`);
   });
 
   test("two of them that read the same to all are said once, and each to members", async () => {
@@ -157,11 +158,9 @@ describe("[보안] a server that did not take a call, as the thread reads it", (
       })),
     });
     if (row === undefined) throw new Error("no row");
-    expect(row.body.text).toBe(
-      "다 했어요.\n\n연결된 도구 하나를 쓰지 못했어요",
-    );
+    expect(row.body.text).toBe(`다 했어요.\n\n${UNNAMED}`);
     expect(forMembers(row.body).text).toBe(
-      "다 했어요.\n\nJira 연결이 없어요\n\nLinear 연결이 없어요",
+      "다 했어요.\n\nJira 연결이 없어 쓰지 못했습니다.\n\nLinear 연결이 없어 쓰지 못했습니다.",
     );
   });
 });
@@ -176,23 +175,19 @@ test("[보안] a server used on another account is named to members alone, and t
   });
   if (row === undefined || alone === undefined) throw new Error("no row");
   expect(rest).toEqual([]);
-  expect(drawn(row)).toEqual([
-    "다 했어요.",
-    "> 🚫 <@U0ASKER> 님의 확인이 필요한 부분은 하지 못했어요.",
-    AI,
-  ]);
+  expect(drawn(row)).toEqual(["다 했어요.", `> 🚫 ${ASKER_NEEDED}`, AI]);
   expect(drawn({ ...row, body: forMembers(row.body) })).toEqual([
     "다 했어요.",
-    "> `docs`: 에이전트 계정으로 했어요",
-    "> ℹ️ `mail`: 워크스페이스 계정으로 했어요",
-    "> 🚫 <@U0ASKER> 님의 확인이 필요한 부분은 하지 못했어요.",
+    "> `docs`: 에이전트 계정으로 했습니다.",
+    "> ℹ️ `mail`: 워크스페이스 계정으로 했습니다.",
+    `> 🚫 ${ASKER_NEEDED}`,
     AI,
   ]);
   expect(JSON.stringify(row.body)).not.toMatch(/sheets|다시 로그인/);
   expect([alone.kind, alone.surfaceUserId]).toEqual(["notice", "U0ASKER"]);
   expect(drawn(alone)).toEqual([
-    "> ℹ️ `mail`: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
-    "> 👉 `sheets`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+    expect.stringMatching(/^> ℹ️ `mail`: .*다시 로그인/),
+    expect.stringMatching(/^> 👉 `sheets`에 다시 로그인/),
   ]);
 });
 
@@ -204,8 +199,8 @@ test("the text says each fact without its sign, and a fact the guard changed sta
   if (row === undefined) throw new Error("no row");
   const said = [
     "다 했어요.",
-    "앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
-    "GitHub 도구는 쓰지 않았어요",
+    SLACK_NOTICE_MESSAGES.ko.startedFresh,
+    SLACK_NOTICE_MESSAGES.ko["everyone.githubUnused"],
   ];
   expect(slackOutboxText(row.body)).toBe(said.join("\n\n"));
   expect(drawn(row)).toEqual([

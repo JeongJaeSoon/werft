@@ -312,13 +312,12 @@ async function expiredNotice(
   tx: Database,
   wait: PlacedWait,
 ): Promise<WaitNotice> {
-  const { state, heldReason, heldAt } = wait;
+  const { state, heldReason } = wait;
   if (
     state === "held" &&
-    heldAt !== null &&
     (heldReason === "budget" || heldReason === "session_limit")
   ) {
-    return { is: "expired", while: heldReason, heldAt };
+    return { is: "expired", while: heldReason };
   }
   // Something it has not carried on from leaves it nothing more to check.
   const waiting = wait.state === "waiting" && wait.nextCheckAt !== null;
@@ -1220,20 +1219,6 @@ async function resumeHeld(
           AND ${sessionLimitLifted(sessionBudget)}`),
     );
     if (lifted === undefined) return null;
-  }
-  if (heldReason === "budget" || heldReason === "session_limit") {
-    const armedBy = rootOfWait(wait, await armingTurnOf(tx, wait));
-    const { root } = await askerNow(tx, wait.workspaceId, armedBy, parts);
-    const { sessionId } = wait.place;
-    if (
-      wait.heldAt !== null &&
-      !(await waitsForWords(tx, wait)) &&
-      !(await carryingOnNeedsPerson(tx, { sessionId, root }))
-    ) {
-      const { heldAt } = wait;
-      const resumed = { is: "resumed", from: heldReason, heldAt, now } as const;
-      await parts.tell(tx, wait, resumed, now);
-    }
   }
   await moveWait(tx, wait.workspaceId, wait.id, {
     to: "waiting",

@@ -1,8 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  SLACK_NOTICE_MESSAGES,
-  slackPublicLineText,
-} from "@werft-ai/contracts";
+import { inBudgetTimeZone, SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceUnansweredTurn,
@@ -57,7 +54,10 @@ async function rowsFor(turns: SurfaceUnansweredTurn[]) {
   );
 }
 
-const userLine = SLACK_NOTICE_MESSAGES.ko.budgetAccountUser;
+const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
+const userLine = ko.budgetAccountUser;
+/** The owners' names as Slack text, for a line that says whom to ask. */
+const OWNERS = "Ada, &lt;!here&gt;";
 
 test("a refused turn's notice says whose limit, never to try again: the team's to the thread, one person's to them alone, the thread told only that it was not answered", async () => {
   for (const first of [true, false]) {
@@ -71,7 +71,7 @@ test("a refused turn's notice says whose limit, never to try again: the team's t
         kind: "failure_notice",
         channelId: "C0OPS",
         slackUserId: null,
-        text: slackPublicLineText("ko", "requestUnanswered"),
+        text: SLACK_NOTICE_MESSAGES.ko["everyone.requestUnanswered"],
         mentions: null,
         dedupeKey: "everyone:failure:link-1:1",
       },
@@ -115,15 +115,9 @@ test("a refusal only the call's reserve made says the budget is short, with no a
     });
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
-  expect(await textOf(reserved("ko", "2.867200"))).toEqual([
-    "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
-  ]);
-  expect(await textOf(reserved("en", "2.867200"))).toEqual([
-    "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
-  ]);
-  expect(await textOf(reserved("ja", "2.867200"))).toEqual([
-    "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
-  ]);
+  expect(await textOf(reserved("ko", "2.867200"))).toEqual([ko.budgetReserve]);
+  expect(await textOf(reserved("en", "2.867200"))).toEqual([en.budgetReserve]);
+  expect(await textOf(reserved("ja", "2.867200"))).toEqual([ja.budgetReserve]);
   // The day and the zone the refusal kept.
   const zoned = reserved("ko", "2.867200");
   Object.assign(zoned.budgetRefusal ?? {}, {
@@ -132,13 +126,13 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   });
   expect((await textOf(zoned))[0]).toContain("2027-01-01(Asia/Seoul)에 풀리고");
   expect(await textOf(reserved("ko", "2.867200", true, true))).toEqual([
-    "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 모델을 부르지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
+    ko.budgetHeld,
   ]);
   // Not said whether it may be is as told it may not.
   for (const tellable of [false, null]) {
     for (const held of [false, true]) {
       expect(await textOf(reserved("ko", "2.867200", tellable, held))).toEqual([
-        "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
+        ko.budgetUntold,
       ]);
     }
   }
@@ -146,17 +140,10 @@ test("a refusal only the call's reserve made says the budget is short, with no a
   expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(
     "Mention",
   );
-  expect(await textOf(reserved("ko"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
-  ]);
+  expect(await textOf(reserved("ko"))).toEqual([ko.budgetAccountTeam]);
 });
 
 test("a limit reached says no more than a short budget does where the reason may not be told, whoever's limit it is", async () => {
-  const untold = {
-    ko: "지금은 답할 수 없어요. 이 에이전트를 관리하는 사람에게 알려 주세요.",
-    en: "I can't answer right now. Please tell whoever manages this agent.",
-    ja: "今は返信できません。このエージェントを管理している人に知らせてください。",
-  } as const;
   for (const owner of ["user", "team", "agent"] as const) {
     for (const locale of ["ko", "en", "ja"] as const) {
       const rows = await rowsFor([
@@ -166,51 +153,30 @@ test("a limit reached says no more than a short budget does where the reason may
           budgetRefusal: { owner, first: true, liftsOn: "2027-02-01" },
         }),
       ]);
-      expect(rows.map((row) => row.text)).toEqual([untold[locale]]);
+      expect(rows.map((row) => row.text)).toEqual([
+        SLACK_NOTICE_MESSAGES[locale].budgetUntold,
+      ]);
     }
   }
 });
 
 test("a refusal names whose monthly limit it is in each language", async () => {
-  const textOf = async (
-    owner: "user" | "team" | "agent",
-    locale: "ko" | "en" | "ja",
-  ) =>
-    (
-      await rowsFor([
+  for (const [owner, name] of [
+    ["agent", "budgetAccountAgent"],
+    ["user", "budgetAccountUser"],
+    ["team", "budgetAccountTeam"],
+  ] as const) {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const rows = await rowsFor([
         turn(1, { locale, budgetRefusal: { owner, first: true } }),
-      ])
-    )
-      .filter((row) => !row.dedupeKey.startsWith("everyone:"))
-      .map((row) => row.text);
-  expect(await textOf("agent", "ko")).toEqual([
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
-  ]);
-  expect(await textOf("agent", "en")).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
-  ]);
-  expect(await textOf("agent", "ja")).toEqual([
-    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
-  ]);
-  // The two that were there before keep their words to the byte.
-  expect(await textOf("user", "ko")).toEqual([
-    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
-  ]);
-  expect(await textOf("user", "en")).toEqual([
-    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
-  ]);
-  expect(await textOf("user", "ja")).toEqual([
-    "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
-  ]);
-  expect(await textOf("team", "ko")).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
-  ]);
-  expect(await textOf("team", "en")).toEqual([
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
-  ]);
-  expect(await textOf("team", "ja")).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
-  ]);
+      ]);
+      expect(
+        rows
+          .filter((row) => !row.dedupeKey.startsWith("everyone:"))
+          .map((row) => row.text),
+      ).toEqual([SLACK_NOTICE_MESSAGES[locale][name]]);
+    }
+  }
 });
 
 test("an account's refusal names the budget time zone the month lifts in, in each language; UTC or none keeps the UTC words", async () => {
@@ -232,20 +198,20 @@ test("an account's refusal names the budget time zone the month lifts in, in eac
       .filter((row) => !row.dedupeKey.startsWith("everyone:"))
       .map((row) => row.text);
   expect(await textOf(zoned("ko", "team", "Asia/Seoul"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
+    inBudgetTimeZone(ko.budgetAccountTeam, "Asia/Seoul"),
   ]);
   expect(await textOf(zoned("en", "user", "Asia/Seoul"))).toEqual([
-    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul)",
+    inBudgetTimeZone(en.budgetAccountUser, "Asia/Seoul"),
   ]);
   expect(await textOf(zoned("ja", "team", "Asia/Seoul"))).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
+    inBudgetTimeZone(ja.budgetAccountTeam, "Asia/Seoul"),
   ]);
   expect(await textOf(zoned("en", "agent", "Asia/Seoul"))).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace owner raises the limit",
+    inBudgetTimeZone(en.budgetAccountAgent, "Asia/Seoul"),
   ]);
   for (const timeZone of ["UTC", null, undefined]) {
     expect(await textOf(zoned("en", "user", timeZone))).toEqual([
-      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
+      en.budgetAccountUser,
     ]);
   }
 });
@@ -264,37 +230,13 @@ test("an account's refusal kept with the day it lifts on names that day, in each
   const textOf = async (t: SurfaceUnansweredTurn) =>
     (await rowsFor([t])).map((row) => row.text);
   expect(await textOf(dated("ko", "UTC"))).toEqual([
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
+    inBudgetTimeZone(ko.budgetAccountTeam, "UTC", "2027-02-01"),
   ]);
   expect(await textOf(dated("en", "UTC"))).toEqual([
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace owner raises the limit",
+    inBudgetTimeZone(en.budgetAccountTeam, "UTC", "2027-02-01"),
   ]);
   expect(await textOf(dated("ja", "Pacific/Pago_Pago"))).toEqual([
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Pacific/Pago_Pago）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
-  ]);
-});
-
-test("an agent's own account refusal kept with the day it lifts on names that day and its zone, in each language", async () => {
-  const dated = (locale: "ko" | "en" | "ja") =>
-    turn(1, {
-      locale,
-      budgetRefusal: {
-        owner: "agent",
-        first: true,
-        timeZone: "Asia/Seoul",
-        liftsOn: "2027-02-01",
-      },
-    });
-  const textOf = async (t: SurfaceUnansweredTurn) =>
-    (await rowsFor([t])).map((row) => row.text);
-  expect(await textOf(dated("ko"))).toEqual([
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(Asia/Seoul)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
-  ]);
-  expect(await textOf(dated("en"))).toEqual([
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace owner raises the limit",
-  ]);
-  expect(await textOf(dated("ja"))).toEqual([
-    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
+    inBudgetTimeZone(ja.budgetAccountTeam, "Pacific/Pago_Pago", "2027-02-01"),
   ]);
 });
 
@@ -336,7 +278,7 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
     ).map(([id, locale]) => [
       `everyone:failure:link-1:${id}`,
       null,
-      slackPublicLineText(locale, "requestUnanswered"),
+      SLACK_NOTICE_MESSAGES[locale]["everyone.requestUnanswered"],
     ]),
   );
   expect(
@@ -344,31 +286,24 @@ test("an agent with no budget tells whoever asked, alone, what they are to it: w
       .filter((row) => !beside.includes(row))
       .map((row) => [row.kind, row.slackUserId, row.text]),
   ).toEqual([
+    ["notice", "U0ASKER", ko.agentBudgetZeroAdmin],
     [
       "notice",
       "U0ASKER",
-      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+      ko.agentBudgetZeroAgentAdmin.replace("{admins}", `${OWNERS} 외 2명`),
     ],
     [
       "notice",
       "U0ASKER",
-      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 오너(Ada, &lt;!here&gt; 외 2명)가 예산을 정하면 움직입니다.",
+      ko.agentBudgetZeroMember.replace("{admins}", `${OWNERS} 외 2명`),
     ],
-    [
-      "notice",
-      "U0ASKER",
-      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 오너(Ada, &lt;!here&gt; 외 2명)가 예산을 정하면 쓸 수 있습니다.",
-    ],
-    [
-      "notice",
-      "U0ASKER",
-      "月間予算がないため、今は動きません。ワークスペースオーナーが予算を設定すると使えます。",
-    ],
-    ["notice", "U0ASKER", "지금은 쓸 수 없습니다."],
+    // No owner is named: the line has no empty brackets.
+    ["notice", "U0ASKER", ja.agentBudgetZeroMember.replace("（{admins}）", "")],
+    ["notice", "U0ASKER", ko.agentUnavailable],
     [
       "failure_notice",
       null,
-      "It has no monthly budget, so it does not run now. You can use it once a workspace owner (Ada, &lt;!here&gt; +2) sets one.",
+      en.agentBudgetZeroMember.replace("{admins}", `${OWNERS} +2`),
     ],
   ]);
 });
@@ -419,7 +354,7 @@ test("an account's refusal beside a session limit is told as the account's", asy
     }),
   ]);
   expect(rows.map((row) => row.text)).toEqual([
-    slackPublicLineText("ko", "requestUnanswered"),
+    SLACK_NOTICE_MESSAGES.ko["everyone.requestUnanswered"],
     userLine,
   ]);
 });

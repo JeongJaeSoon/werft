@@ -74,8 +74,6 @@ export type BoundReplyPost = {
 export type ClosedWork = {
   /** `settling`: it may still be running, a close draining or a turn being cut. */
   state: "settling" | "done";
-  /** The control that ends it; receiptIdSchema parsed, null when none is open. */
-  endReceiptId: string | null;
   /** A person ended it, so its thread lets go of it whatever the settings say. */
   endedByPerson: boolean;
 };

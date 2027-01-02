@@ -1308,8 +1308,8 @@ describe("Slack payload fixtures: what the drain sends", () => {
           kind: "conversation_reply",
           sessionId: null,
           body: asWerftNotice({
-            tells: "mentionRetrying",
-            text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
+            tells: "mentionLate",
+            text: SLACK_NOTICE_MESSAGES.ko.mentionLate,
             locale: "ko",
           }),
         }),
@@ -1398,7 +1398,6 @@ describe("Slack payload fixtures: what the drain sends", () => {
       "grey-lines-thread": await Promise.all(
         (
           [
-            { kind: "skips_continue", name, count: 2 },
             {
               kind: "paused_itself",
               name,
@@ -1406,8 +1405,6 @@ describe("Slack payload fixtures: what the drain sends", () => {
               count: 3,
               mentionUserIds: ["U0MAKER", "U0ADMIN"],
             },
-            { kind: "run_interrupted", name },
-            { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },

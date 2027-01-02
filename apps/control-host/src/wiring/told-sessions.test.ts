@@ -905,7 +905,7 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     );
     return at;
   }
-  async function mention(line: "retrying" | "failed" | "budget") {
+  async function mention(line: "failed" | "budget") {
     const at = await searched(null);
     await client.query(
       `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
@@ -969,7 +969,6 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
       },
       "taskFailed",
     ],
-    ["that it is tried again", () => mention("retrying"), "mentionRetrying"],
     ["that it was tried in vain", () => mention("failed"), "mentionFailed"],
     // Its words hold the date the budget starts over.
     ["that its budget is used up", () => mention("budget"), null],

@@ -987,7 +987,7 @@ export async function tellWaitEnded(
   if (!session || !turn) return;
   const left = await expiredTurnCalls(tx, session, turn);
   const cut = left.length > 0;
-  await tellParkExpired(tx, parts.approvals, at, { stage: "ended", cut });
+  await tellParkExpired(tx, parts.approvals, at, cut ? "cut" : "ended");
   if (!cut || (await hidden(tx, session.id))) return;
   const now = await dbNow(tx);
   const [ending] = await tx

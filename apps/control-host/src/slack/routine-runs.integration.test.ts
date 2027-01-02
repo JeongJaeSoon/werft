@@ -1294,7 +1294,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           work: "routine",
           name: "Monday pull requests",
           why: "spent",
-          agentName: "Notes",
         }).text,
       ],
     ]);

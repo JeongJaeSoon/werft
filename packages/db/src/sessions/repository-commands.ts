@@ -653,11 +653,7 @@ export async function finishRepositoryCommands(
         reason: outcome,
       },
     });
-    await notices.enqueueRepositoryStop(tx, {
-      sessionId,
-      repository,
-      reason: outcome,
-    });
+    await notices.enqueueRepositoryStop(tx, { sessionId, repository });
   }
 }
 

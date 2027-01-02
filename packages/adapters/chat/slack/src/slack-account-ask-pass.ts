@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   type SlackNoticeName,
   type SlackSaid,
   slackMcpRefusalSaid,
@@ -18,7 +19,6 @@ import {
 import {
   type McpAskCardKind,
   mcpAskOffered,
-  ownAccountWordAt,
   slackMcpAskCard,
 } from "./slack-account-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
@@ -88,21 +88,22 @@ export function createSlackAccountAskPass(deps: {
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
     const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-    const word =
+    const [tells, word] =
       turn.post === undefined
-        ? "silent"
+        ? (["account.silent", "silent"] as const)
         : turn.post.end === "unreviewed"
-          ? "changed"
-          : "dropped";
+          ? (["account.changed", "changed"] as const)
+          : (["account.dropped", "notSent"] as const);
     const said =
       turn.post?.end === "unconfirmed"
         ? lineOf("answer.unconfirmed", SLACK_OUTBOX_MESSAGES[locale].uncertain)
         : lineOf(
-            `account.${word}`,
+            tells,
             slackOwnAccountText(
               locale,
-              ownAccountWordAt(turn.threadTs, word),
+              word,
               web === undefined ? {} : { web },
+              isChannelThread(turn.threadTs),
             ),
           );
     await deps.outbox.enqueue({
@@ -138,11 +139,15 @@ export function createSlackAccountAskPass(deps: {
         }
         return;
       case "tell_declined": {
-        const still = ownAccountWordAt(due.threadTs, "still");
-        const text = slackOwnAccountText(locale, still, {
-          name: mention(due.requesterSlackUserId),
-          server: escapeMrkdwn(due.serverName),
-        });
+        const text = slackOwnAccountText(
+          locale,
+          "still",
+          {
+            name: mention(due.requesterSlackUserId),
+            server: escapeMrkdwn(due.serverName),
+          },
+          isChannelThread(due.threadTs),
+        );
         await deps.outbox.enqueue(
           toRequester(due, "mcp_ask_still", lineOf("account.declined", text)),
         );

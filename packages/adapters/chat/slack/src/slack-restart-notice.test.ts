@@ -8,6 +8,7 @@ import {
   type SlackBlockActionsPayload,
   type SlackRearmResult,
   type SlackRestartedItem,
+  slackRearmSaid,
   USER_LOCALE_VALUES,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -92,7 +93,7 @@ describe("a restart's line", () => {
       ],
       ja: [
         `PR #7 · CIが終わったら · ${day}まで`,
-        `新しい PR · レビューが付いたら · ${day}まで`,
+        `新しいPR · レビューが付いたら · ${day}まで`,
         `PR #7 · マージされたら · ${day}まで`,
         `${commit} · CIが終わったら · ${day}まで`,
         `スレッドをもう一度確認 · ${time}`,
@@ -130,7 +131,7 @@ describe("a restart's line", () => {
       const [listed] = sections(lineOf([wait("pr_checks", block)]).blocks);
       expect(listed?.accessory).toBeUndefined();
       expect(listed?.text.text).toEndWith(
-        ` · ${SLACK_RESTART_MESSAGES.en.told[block]}`,
+        ` · ${slackRearmSaid("en", block).text}`,
       );
     },
   );
@@ -233,38 +234,21 @@ describe("the [Wait again] button", () => {
       false,
       true,
     ]);
-    expect(shown[0]?.text.text).toEndWith("까지 · 다시 걸었어요.");
-    expect(seen.told).toEqual([
-      { tells: "restart.put_back", text: "Waiting for it again." },
-    ]);
+    expect(shown[0]?.text.text).toEndWith(
+      `까지 · ${slackRearmSaid("ko", "rearmed").text}`,
+    );
+    // The message shows it.
+    expect(seen.told).toEqual([]);
     expect(seen.results).toEqual(["rearm:armed"]);
   });
 
   test.each([
-    [
-      "refused",
-      {
-        tells: "restart.not_put_back",
-        text: "Only people who can write to this task can do this.",
-      },
-    ],
+    ["refused", slackRearmSaid("en", "refused")],
     [
       "unlinked",
-      [
-        {
-          tells: "restart.link_first",
-          text: "Only people with a linked Slack account can do this. Link your account, then press it again",
-        },
-        "https://app.example/link",
-      ],
+      [slackRearmSaid("en", "unlinked"), "https://app.example/link"],
     ],
-    [
-      "closed",
-      {
-        tells: "restart.not_put_back",
-        text: "The task is closed, so it can't wait for anything.",
-      },
-    ],
+    ["closed", slackRearmSaid("en", "closed")],
   ] as const)(
     "%s is told to the presser alone and leaves the message",
     async (result, told) => {
@@ -281,12 +265,7 @@ describe("the [Wait again] button", () => {
       { result: "armed" },
       true,
     );
-    expect(seen.told).toEqual([
-      {
-        tells: "restart.not_put_back",
-        text: "This didn't work right now. Press it again in a moment",
-      },
-    ]);
+    expect(seen.told).toEqual([slackRearmSaid("en", "unavailable")]);
     expect(seen.edits).toEqual([]);
   });
 

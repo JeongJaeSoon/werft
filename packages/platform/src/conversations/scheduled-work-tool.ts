@@ -95,9 +95,11 @@ export type ScheduledWorkAsker = {
   >;
   /**
    * Werft's line in the turn's thread: that this person stopped it, or what
-   * the button under the line asks for. None where there is no such thread.
+   * the button under a reminder's asks for. None where there is no such thread.
    */
-  say(work: ScheduledWork, what: "stopped" | "asked"): Promise<void>;
+  say(
+    ...told: [work: ScheduledWork, what: "stopped"] | [LookBack, "asked"]
+  ): Promise<void>;
 };
 
 export type ScheduledWorkToolOutcome =

@@ -112,14 +112,10 @@ export async function routineMentions(
 async function lineWriter(
   db: Database,
   routine: RoutineRecord,
-): Promise<{ appId: string; agentName: string; locale: UserLocale }> {
-  const [where] = rowsOf<{
-    app_id: string;
-    agent_name: string;
-    locale: UserLocale | null;
-  }>(
+): Promise<{ appId: string; locale: UserLocale }> {
+  const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
     await db.execute(sql`
-      SELECT sa.id AS app_id, a.name AS agent_name, ${noticeLocale(
+      SELECT sa.id AS app_id, ${noticeLocale(
         sql`a.active_release_id`,
         sql`(SELECT u.locale FROM users u
           WHERE u.id = ${routine.createdByUserId}::uuid)`,
@@ -133,11 +129,7 @@ async function lineWriter(
   if (where === undefined) {
     throw new Error("routine line: the agent has no Slack app there");
   }
-  return {
-    appId: where.app_id,
-    agentName: where.agent_name,
-    locale: where.locale ?? DEFAULT_USER_LOCALE,
-  };
+  return { appId: where.app_id, locale: where.locale ?? DEFAULT_USER_LOCALE };
 }
 
 /**
@@ -227,7 +219,7 @@ export function createPostgresRoutineBudgetLines(
     }
     const once = routine.schedule.kind === "once";
     if (!once && (await restToldOf(db, routine, run))) return;
-    const { appId, locale, agentName } = await lineWriter(db, routine);
+    const { appId, locale } = await lineWriter(db, routine);
     const [maker] = once
       ? await routineMentions(db, routine, { managers: false })
       : [];
@@ -239,7 +231,6 @@ export function createPostgresRoutineBudgetLines(
         routine,
         end === null ? undefined : end === "no_budget" ? "spent" : "short",
       ),
-      agentName,
     });
     await outbox.enqueue({
       workspaceId: routine.workspaceId,

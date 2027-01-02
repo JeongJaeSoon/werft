@@ -625,10 +625,7 @@ describe("a DM session's parked turn, in its thread", () => {
       });
     }
     expect(undated((rows[0]?.body as { text: string }).text)).toBe(
-      TEXT.approvalWaitParked.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueThread,
-      ),
+      TEXT.approvalWaitParked,
     );
   });
 
@@ -712,14 +709,7 @@ describe("a parked turn of a session kept private", () => {
 
   test("a DM's session, shared as it opens, is told in its thread; one from the console, in a DM", async () => {
     for (const [channel, thread, said] of [
-      [
-        "slack",
-        true,
-        TEXT.approvalWaitParked.replace(
-          "{continue}",
-          TEXT.approvalWaitContinueThread,
-        ),
-      ],
+      ["slack", true, TEXT.approvalWaitParked],
       ["web", false, CALL_DM],
     ] as const) {
       const w = await world({ channel, thread });
@@ -1729,10 +1719,7 @@ describe("a parked group that lapses with no answer", () => {
       ["approval_dm", w.keyOf("expired", w.requester)],
     ]);
     expect((told[0]?.body as { text: string }).text).toBe(
-      TEXT.approvalWaitExpired.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueWeb,
-      ),
+      TEXT.approvalWaitExpired,
     );
     // Once: a second pass finds nothing left to expire.
     expect(await expireParkedGroups(db, PASS)).toEqual([]);
@@ -1756,10 +1743,7 @@ describe("a parked group that lapses with no answer", () => {
       ["failure_notice", w.keyOf("expired", w.requester, true)],
     ]);
     expect((told[0]?.body as { text: string }).text).toBe(
-      TEXT.approvalWaitExpired.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueThread,
-      ),
+      TEXT.approvalWaitExpired,
     );
     await createPostgresSlackOutboxStore(db).closeUnaddressed();
     expect(

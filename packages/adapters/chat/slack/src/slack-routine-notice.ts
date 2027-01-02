@@ -5,7 +5,7 @@ import {
   type RoutineResumeResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
-  SLACK_SCHEDULED_LINE,
+  SLACK_WAIT_MESSAGES,
   type SlackNoticeMessage,
   type SlackRoutineValue,
   type UserLocale,
@@ -81,16 +81,19 @@ const ROUTINE_PAUSE_NOTICES: Record<RoutinePauseResult, SlackNoticeMessage> = {
   unavailable: "routinePauseUnavailable",
 };
 
-/** What the presser alone is told, by the button and what came of it. */
+/**
+ * What the presser alone is told, by the button and what came of it; null for
+ * what the thread is told itself.
+ */
 export const ROUTINE_PRESS_NOTICES = {
   pause: ROUTINE_PAUSE_NOTICES,
   resume: ROUTINE_RESUME_NOTICES,
   stopLookBack: {
-    stopped: "followUpStopped",
+    stopped: null,
     refused: "followUpStopRefused",
     unlinked: "followUpStopUnlinked",
     unavailable: "followUpStopUnavailable",
-  } satisfies Record<LookBackStopResult, SlackNoticeMessage>,
+  } satisfies Record<LookBackStopResult, SlackNoticeMessage | null>,
 };
 
 /**
@@ -116,7 +119,7 @@ export function slackRoutineRunBlocks(input: {
       SLACK_INTERACTION_ACTIONS.routineContinue,
     ],
     stop: [
-      SLACK_SCHEDULED_LINE[input.locale].stopLookBack,
+      SLACK_WAIT_MESSAGES[input.locale].turnOff,
       SLACK_INTERACTION_ACTIONS.followUpStop,
     ],
   }[input.action] as [string, string];

@@ -124,7 +124,6 @@ function pass(options: {
         gaveUp: log("gaveUp"),
         providerRefused: log("providerRefused"),
         requesterRefused: log("requesterRefused"),
-        waitedPast: async () => [],
         latePast: async () => [],
       },
       answers: {
@@ -133,9 +132,8 @@ function pass(options: {
           return true;
         },
       },
-      retry: async (turnId, queuing) => {
+      retry: async (turnId) => {
         if (options.notRetried) return options.notRetried;
-        await queuing();
         calls.push(`retry ${short(turnId)}`);
         return {
           outcome: "queued",
@@ -451,7 +449,7 @@ describe("a turn a new runtime's first poll ended, its own runtime gone", () => 
     reason: "lease_expired",
   };
 
-  test("decided, its answer goes and no try follows; a mention undecided has its second try 10 s after its end, the retry line said; an unasked one ends with nothing said and no try", async () => {
+  test("decided, its answer goes and no try follows; a mention undecided has its second try 10 s after its end, with nothing said; an unasked one ends with nothing said and no try", async () => {
     const decided = dueOf();
     const attemptOfDecided = mock(() => ({}));
     const answered = pass({
@@ -496,7 +494,6 @@ describe("a turn a new runtime's first poll ended, its own runtime gone", () => 
     });
     expect(await due.run()).toMatchObject({ retried: 1, gaveUp: 0 });
     expect(due.calls.filter((call) => /^(retry|tell)/.test(call))).toEqual([
-      `tell retrying ${id}`,
       `retry ${id}`,
     ]);
 
@@ -759,7 +756,6 @@ describe("unasked turns placed again, with the queue's order", () => {
                 },
                 providerRefused: async () => {},
                 requesterRefused: async () => {},
-                waitedPast: async () => [],
                 latePast: async () => [],
               },
               answers: {

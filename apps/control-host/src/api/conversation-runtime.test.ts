@@ -242,9 +242,9 @@ describe("a mention's conversation turn", () => {
       expect(
         await mentions.start(mention as never, async () => {}),
       ).toMatchObject({ outcome: "queued" });
-      expect(
-        await mentions.retry(crypto.randomUUID() as never, async () => {}),
-      ).toMatchObject({ outcome: "queued" });
+      expect(await mentions.retry(crypto.randomUUID() as never)).toMatchObject({
+        outcome: "queued",
+      });
 
       expect(
         queued.map((entry) => ({
@@ -331,7 +331,7 @@ describe("a mention's conversation turn", () => {
       queuedTurns.length = 0;
       const channel = mentionsIn("channel", waking);
       await channel.start(mention as never, async () => {});
-      await channel.retry(crypto.randomUUID() as never, async () => {});
+      await channel.retry(crypto.randomUUID() as never);
       await mentionsIn("dm", waking).start(mention as never, async () => {});
       return queuedTurns.map((turn) => turn.follow_up_tools);
     };

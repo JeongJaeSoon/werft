@@ -421,7 +421,7 @@ export async function remindParkedGroups(
         .limit(1);
       return (
         held !== undefined &&
-        tellExpired(tx, deps.notices, { ...group, to }, { stage: "expired" })
+        tellExpired(tx, deps.notices, { ...group, to }, "expired")
       );
     });
     if (sent) told.add(parseSessionId(group.sessionId));
@@ -461,8 +461,6 @@ export async function remindParkedGroups(
           approvalWaitSaid(locale, {
             stage: stage === "parked" || stage === "last" ? stage : "reminder",
             expiresAt: group.expiresAt,
-            place: to.place,
-            inThread: true,
           }),
         dm: {
           kind: "approval_waiting",
@@ -499,19 +497,18 @@ export async function tellParkExpired(
   return to !== null && tellExpired(tx, deps.notices, { ...input, to }, how);
 }
 
-type Lapse = { stage: "expired" } | { stage: "ended"; cut: boolean };
+type Lapse = "expired" | "ended" | "cut";
 
 const tellExpired = (
   tx: Database,
   notices: ApprovalWaitNotices,
   input: Omit<Parameters<typeof tell>[2], "said" | "dm">,
-  how: Lapse,
+  stage: Lapse,
 ) => {
-  const at = { ...how, place: input.to.place };
+  const said = (locale: UserLocale) => approvalWaitSaid(locale, { stage });
   return tell(tx, notices, {
     ...input,
-    said: (_stage, locale) =>
-      approvalWaitSaid(locale, { ...at, inThread: true }),
-    dm: (locale) => approvalWaitSaid(locale, { ...at, inThread: false }),
+    said: (_stage, locale) => said(locale),
+    dm: said,
   });
 };

@@ -10,7 +10,6 @@ import {
   stoppedForWorkerChange,
   type UnsavedLeftFor,
   type UserLocale,
-  type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
@@ -33,6 +32,17 @@ export type ModelCut = {
   turnId?: string | null;
 };
 
+/** A stretch of failing saves, as its thread is told of it. */
+export type SavesFailing = FailingSaves & {
+  sessionId: string;
+  /** Over what a checkpoint holds, which its own line may have said already. */
+  tooLarge: boolean;
+  /** A push can keep the work. */
+  pushable: boolean;
+  /** Why, where that is known. */
+  block: SaveBlock | null;
+};
+
 /**
  * The lines the session runtime has a session's thread told, in the caller's
  * transaction so each commits with what it tells. The surface that holds the
@@ -42,11 +52,7 @@ export type ModelCut = {
 export type SessionThreadNotices = {
   enqueueRepositoryStop(
     tx: Database,
-    input: {
-      sessionId: string;
-      repository: string;
-      reason: WerftConfigFailureReason;
-    },
+    input: { sessionId: string; repository: string },
   ): Promise<number>;
   /** A request refused because no one may answer it where it was asked. */
   enqueueNoApproverNotice(
@@ -149,7 +155,6 @@ export type SessionThreadNotices = {
   enqueueTranscriptNearFullNotices(
     tx: Database,
     sessionId: string,
-    transcriptBytes: number,
   ): Promise<number>;
   enqueueCheckpointUnrestoredNotices(
     tx: Database,
@@ -204,19 +209,9 @@ export type SessionThreadNotices = {
   ): Promise<number>;
   /**
    * Has the thread told, once a stretch, that its work is not being saved and
-   * its worker keeps trying (`tooLarge`: over what a checkpoint holds, which
-   * its own line may have said already; `pushable`: a push can keep it).
+   * its worker keeps trying.
    */
-  tellNotSaved(
-    tx: Database,
-    input: FailingSaves & {
-      sessionId: string;
-      tooLarge: boolean;
-      pushable: boolean;
-      /** Why, where that is known. */
-      block: SaveBlock | null;
-    },
-  ): Promise<void>;
+  tellNotSaved(tx: Database, input: SavesFailing): Promise<void>;
   /** Has a thread that was told so told of another cause, once a stretch. */
   tellSaveCause(
     tx: Database,
@@ -230,16 +225,11 @@ export type SessionThreadNotices = {
    */
   tellSavesFailing(
     tx: Database,
-    input: FailingSaves & {
-      sessionId: string;
-      pushable: boolean;
-      block: SaveBlock | null;
-    },
+    input: SavesFailing,
   ): Promise<Date | null | "undelivered">;
   /**
    * Has the thread told, once a turn, that this one waits until the work
    * before it is saved, which failed, and how a person starts over without it.
-   * `files`: what then becomes of the files that are not saved.
    */
   tellTurnWaitsForSave(
     tx: Database,
@@ -247,13 +237,7 @@ export type SessionThreadNotices = {
       sessionId: string;
       turnSequence: number;
       block: SaveBlock | null;
-      files: "kept" | "lost";
     },
-  ): Promise<number>;
-  /** Has the thread told, once a turn, that it starts once that is saved. */
-  tellTurnAfterSave(
-    tx: Database,
-    input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
   /** A worker went without what it could not save after that turn. */
   enqueueUnsavedWorkNotice(
@@ -263,7 +247,6 @@ export type SessionThreadNotices = {
       turnSequence: number;
       savedAt: Date | null;
       leftFor: UnsavedLeftFor;
-      repository: boolean;
     },
   ): Promise<number>;
   /** Only a muted thread: the others hear the cut turn's own line. */

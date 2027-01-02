@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
-import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
-  type SurfaceOutboxEntry,
-  type SurfaceUnansweredTurn,
-  stoppedUnsavedText,
-  wentOnFromSaveText,
+  SLACK_NOTICE_MESSAGES,
+  slackDateTime,
+  slackLineText,
+} from "@werft-ai/contracts";
+import type {
+  SurfaceOutboxEntry,
+  SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
 import {
   enqueueSlackTurnAnswers,
@@ -68,9 +70,7 @@ test("a turn of unknown outcome with no save point is told in one line with no b
   ]);
   expect(row?.kind).toBe("failure_notice");
   expect(row?.dedupeKey).toBe("failure:link-1:1");
-  expect(row?.body.text).toBe(
-    "답하기 전에 작업이 끊겼어요. 이 스레드에 이어서 말하면 새로 시작해요.",
-  );
+  expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.startFresh);
   expect(row?.body.blocks).toBeUndefined();
   expect(refused?.surfaceUserId).toBeNull();
   expect(refused?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.startFresh);
@@ -90,18 +90,14 @@ test("the first answer after it tells under it of the earlier attempt, and of wh
     ]);
     return row?.body.text;
   };
-  expect(await said("ko", false)).toBe(
-    "Done.\n\n앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요.",
-  );
-  expect(await said("ko", true)).toBe(
-    "Done.\n\n앞의 시도는 답하기 전에 끊겼어요. 이 스레드를 읽고 새로 시작했어요. 바깥에 한 일이 있는지는 확인하지 못했어요.",
-  );
-  expect(await said("en", true)).toBe(
-    "Done.\n\nThe earlier attempt was cut off before it answered. I read this thread and started again. I could not confirm whether it had already done anything outside.",
-  );
-  expect(await said("ja", true)).toBe(
-    "Done.\n\n前回は返答する前に中断されました。このスレッドを読んで、新しく始めました。それまでに外部で何か行ったかどうかは確認できませんでした。",
-  );
+  for (const locale of ["ko", "en", "ja"] as const) {
+    const { startedFresh, startedFreshOutsideUnknown } =
+      SLACK_NOTICE_MESSAGES[locale];
+    expect(await said(locale, false)).toBe(`Done.\n\n${startedFresh}`);
+    expect(await said(locale, true)).toBe(
+      `Done.\n\n${startedFresh}${locale === "ja" ? "" : " "}${startedFreshOutsideUnknown}`,
+    );
+  }
   const [next] = await rowsFor([
     turn(3, { state: "completed", events: answer("Done.") }),
   ]);
@@ -123,24 +119,18 @@ test("the first answer after a session went on from its last save says so under 
   };
   for (const locale of ["ko", "en", "ja"] as const) {
     expect(await said(locale)).toBe(
-      `Done.\n\n${wentOnFromSaveText(locale, wentOnFrom)}`,
+      `Done.\n\n${slackLineText(locale, "save.fell_back", { time: slackDateTime(wentOnFrom) }, "last_save")}`,
     );
   }
-  expect(await said("ko")).toMatch(
-    /마지막으로 저장한 때\(.+\)부터 이어서 했어요\. 그 뒤에 바꾼 파일은 남아 있지 않아요\.$/,
-  );
   const [failed] = await rowsFor([
     turn(2, { terminalReason: "execution_gone", wentOnFrom }),
   ]);
   expect(failed?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
 });
 
-test.each([
-  [new Date("2026-12-26T05:02:00Z"), /긴급 정지로 .*마지막으로 저장한 때\(/],
-  [null, /긴급 정지로 .*저장된 것이 없어서 새로 시작했어요\./],
-])(
+test.each([[new Date("2026-12-26T05:02:00Z")], [null]])(
   "the first answer after an emergency stop says under it what was not saved: last save %p",
-  async (savedAt, says) => {
+  async (savedAt) => {
     for (const locale of ["ko", "en", "ja"] as const) {
       const [row] = await rowsFor([
         turn(2, {
@@ -150,11 +140,17 @@ test.each([
           stoppedUnsaved: { savedAt },
         }),
       ]);
-      expect(row?.body.text).toBe(
-        `Done.\n\n${stoppedUnsavedText(locale, savedAt)}`,
-      );
+      const said =
+        savedAt === null
+          ? slackLineText(locale, "save.fell_back", {}, "stopped_never")
+          : slackLineText(
+              locale,
+              "save.fell_back",
+              { time: slackDateTime(savedAt) },
+              "stopped",
+            );
+      expect(row?.body.text).toBe(`Done.\n\n${said}`);
     }
-    expect(stoppedUnsavedText("ko", savedAt)).toMatch(says);
   },
 );
 

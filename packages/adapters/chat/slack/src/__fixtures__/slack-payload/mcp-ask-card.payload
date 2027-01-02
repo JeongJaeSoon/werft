@@ -4,7 +4,7 @@
       "blocks": [
         {
           "text": {
-            "text": "*This needs your linear account.*\nConnect it on the web, and you'll be asked whether to use it in this thread.",
+            "text": "*This needs your linear account.*\nConnect it on the web, and I'll ask whether to use it in this thread.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -36,13 +36,13 @@
           "type": "actions"
         }
       ],
-      "text": "This needs your linear account.\nConnect it on the web, and you'll be asked whether to use it in this thread."
+      "text": "This needs your linear account.\nConnect it on the web, and I'll ask whether to use it in this thread."
     },
     "ja": {
       "blocks": [
         {
           "text": {
-            "text": "*この作業には<@U0ASKER>さんのlinearアカウントが必要です。*\nウェブでアカウントを連携すると、このスレッドで使うかどうかをお聞きします。",
+            "text": "*この作業にはlinearアカウントが必要です。*\nWebで連携すると、このスレッドで使うかどうかをお聞きします。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -74,13 +74,13 @@
           "type": "actions"
         }
       ],
-      "text": "この作業には<@U0ASKER>さんのlinearアカウントが必要です。\nウェブでアカウントを連携すると、このスレッドで使うかどうかをお聞きします。"
+      "text": "この作業にはlinearアカウントが必要です。\nWebで連携すると、このスレッドで使うかどうかをお聞きします。"
     },
     "ko": {
       "blocks": [
         {
           "text": {
-            "text": "*이 일에는 <@U0ASKER> 님의 linear 계정이 필요해요.*\n웹에서 계정을 연결하면, 이 스레드에서 쓸지 여쭤볼게요.",
+            "text": "*이 일에는 linear 계정이 필요합니다.*\n웹에서 연결하면 이 스레드에서 쓸지 묻겠습니다.",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -112,7 +112,7 @@
           "type": "actions"
         }
       ],
-      "text": "이 일에는 <@U0ASKER> 님의 linear 계정이 필요해요.\n웹에서 계정을 연결하면, 이 스레드에서 쓸지 여쭤볼게요."
+      "text": "이 일에는 linear 계정이 필요합니다.\n웹에서 연결하면 이 스레드에서 쓸지 묻겠습니다."
     }
   },
   "open": {

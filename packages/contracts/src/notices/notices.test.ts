@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
-import { SLACK_NOTICE_KINDS } from "../domain/slack-notice-kinds.ts";
+import {
+  SLACK_NOTICE_NAMES,
+  slackNoticeShown,
+} from "../domain/slack-notice-kinds.ts";
 import {
   drawListedNotice,
   drawNotice,
@@ -270,9 +273,9 @@ test("each name a notice had before is in exactly one definition", () => {
     (definition): readonly string[] => definition.old,
   );
   expect(new Set(old).size).toBe(old.length);
-  const inDm = Object.entries(SLACK_NOTICE_KINDS)
-    .filter(([, kind]) => "to" in kind && kind.to === "dm")
-    .map(([name]) => name)
+  const inDm = SLACK_NOTICE_NAMES.filter(
+    (name) => slackNoticeShown(name).to === "dm",
+  )
     // A line of the talk it is posted in, not a notice to a person.
     .filter((name) => name !== "routineDraftsDeleted");
   expect(inDm.filter((name) => !old.includes(name))).toEqual([]);

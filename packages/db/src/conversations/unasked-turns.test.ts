@@ -1233,9 +1233,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       )
     ).rows;
 
-  const AGENT_LIMIT_LINE = toldNow(
-    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
-  );
+  const AGENT_LIMIT_LINE = toldNow(SLACK_NOTICE_MESSAGES.en.budgetAccountAgent);
 
   test("a person's reply (m1_engaged) is told the agent's budget line once, in the post's thread", async () => {
     const turnId = await refused("m1_engaged");
@@ -1265,9 +1263,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: toldNow(
-          "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
-        ),
+        text: toldNow(SLACK_NOTICE_MESSAGES.en.budgetReserveUnasked),
         thread_ts: "100.000001",
       },
     ]);
@@ -1320,11 +1316,14 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       .insert(installationConfig)
       .values({ key: "budget_time_zone", value: "Asia/Seoul" });
     const turnId = await refused("m1_engaged");
-    await keptAs(turnId, { reserve: null, unknownPriceToo: true });
+    await keptAs(turnId, { reserve: null });
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner`,
+        text: SLACK_NOTICE_MESSAGES.en.budgetAccountAgent.replace(
+          "the 1st of next month (UTC)",
+          `${nextFirstIn("Asia/Seoul")} (Asia/Seoul)`,
+        ),
         thread_ts: "100.000001",
       },
     ]);
@@ -1352,9 +1351,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: toldNow(
-          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
-        ),
+        text: SLACK_NOTICE_MESSAGES.en.budgetAccountAgentAndUnknownPrice,
         thread_ts: "100.000001",
       },
     ]);

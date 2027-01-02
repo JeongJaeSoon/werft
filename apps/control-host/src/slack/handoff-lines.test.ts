@@ -66,7 +66,7 @@ const REQUEST = "Add up the third quarter's sales.";
 const TITLE = "The third quarter";
 const RESULT = "It came to 412.";
 const words = SLACK_HANDOFF_MESSAGES.en;
-const HANDED = words.head.handed.replace("{agents}", "");
+const HANDED = "I handed work to ";
 
 let w: WokenTurnWorld;
 let h: ThreadHandoffs;
@@ -572,9 +572,7 @@ describe("the line of handed-on work", () => {
       expect(post.title).toContain(HANDED);
       const waits = only(await soon());
       expect(waits.edits).toBe(post.edits);
-      expect(waits.title).toContain(
-        words.head.approval.replace(/^.*\{agents\}/, ""),
-      );
+      expect(waits.title).toContain("waits for a person");
       expect(holds(waits, "|Open on the web>")).toBe(true);
       expect(waits.tasks.map(({ status }) => status)).toEqual(["complete"]);
       // What is to be allowed is not for the thread.

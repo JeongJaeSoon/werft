@@ -97,7 +97,7 @@ describe("the line under a post", () => {
   test("says whose decision the work waits for, and that it stopped, with nothing of what for or why", async () => {
     const progress = { url: link(PROGRESS), label: "진행 글 보기" };
     expect((await read({ ...NONE, asked }))?.foot).toEqual({
-      text: "<@U0MINJI> 님의 확인을 기다립니다",
+      text: "<@U0MINJI> 님의 확인을 기다립니다.",
     });
     const stopped = { ...asked, state: "stopped" } as const;
     const said = await read({ ...NONE, asked: stopped, progressTs: PROGRESS });
@@ -274,7 +274,7 @@ async function redrawn(input: {
 }
 
 describe("a reply that only said the work waits for its person", () => {
-  const WAITING = "<@U0MINJI> 님의 확인을 기다립니다";
+  const WAITING = "<@U0MINJI> 님의 확인을 기다립니다.";
   const alone = (state: "waiting" | "stopped" | "done") => ({
     ...NONE,
     rendered: `foot:${state}` as SurfacePostFoot["rendered"],

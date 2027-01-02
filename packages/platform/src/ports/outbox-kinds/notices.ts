@@ -58,7 +58,10 @@ export type NoticeBody = {
    * [Ask to allow] asks for, and the agent's reason as the card shows it.
    */
   address_ask?: { host: string; port: number; why: string };
-  /** A `failure_notice` that only says work goes on: a muted thread gets none. */
+  /**
+   * A `failure_notice` of an earlier release that only said work went on: a
+   * muted thread gets none.
+   */
   progress_only?: true;
   /**
    * On the thread line of stopped work, written with the row and moved by

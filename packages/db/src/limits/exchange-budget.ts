@@ -1,5 +1,5 @@
 import {
-  BUDGET_ACCOUNT_NOTICE,
+  BUDGET_ACCOUNT_EVENT_MESSAGE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_HELD_EVENT_MESSAGE,
   BUDGET_OWNER_KIND_VALUES,
@@ -12,7 +12,6 @@ import {
   inBudgetTimeZone,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
-  SLACK_NOTICE_MESSAGES,
   slackNoticeText,
 } from "@werft-ai/contracts";
 import {
@@ -249,7 +248,7 @@ export async function recordBudgetAccountRefusal(
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message: inBudgetTimeZone(
       reserve === undefined
-        ? SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]]
+        ? BUDGET_ACCOUNT_EVENT_MESSAGE[owner]
         : input.budgetHeld
           ? BUDGET_HELD_EVENT_MESSAGE
           : BUDGET_SHORT_EVENT_MESSAGE,

@@ -197,13 +197,6 @@ describe("a routine's pause line", () => {
         )
       ).rows;
     const keys = async () => (await told()).map((line) => line.dedupe_key);
-    const agentName = async () =>
-      (
-        await client.query<{ name: string }>(
-          "SELECT name FROM agents WHERE id = $1",
-          [world.agentId],
-        )
-      ).rows[0]?.name ?? "";
 
     test("its channel is told once for all the agent's routines there, until one got past the budget and is stopped by it anew", async () => {
       const routine = await routineMadeBy(await member("U0MAKER"));
@@ -223,7 +216,6 @@ describe("a routine's pause line", () => {
               work: "routine",
               name: routine.name,
               why: "spent",
-              agentName: await agentName(),
             }).text,
             locale: "en",
           },
@@ -484,18 +476,16 @@ describe("a routine's pause line", () => {
       const { workspaceId, agentId, channelId, closedToGuests } = routine;
       const [work] = await scheduled.routines(workspaceId, agentId);
       if (work === undefined) throw new Error("no routine");
-      const by = { stopped: { by: "U0MAKER", at: new Date() } };
-      for (const line of [{}, by]) {
-        await scheduled.say(
-          { workspaceId, agentId, teamId: "T1", channelId, threadTs: "" },
-          { ...work, closedToGuests } as typeof work,
-          { ...line, userId: null, dedupeKey: randomUUID() },
-        );
-      }
+      const stopped = { by: "U0MAKER", at: new Date() };
+      await scheduled.say(
+        { workspaceId, agentId, teamId: "T1", channelId, threadTs: "" },
+        { ...work, closedToGuests, stopped },
+        { userId: null, dedupeKey: randomUUID() },
+      );
       const { rows } = await client.query<{ alone: boolean }>(
         "SELECT body ? 'members_only' AS alone FROM slack_outbox",
       );
-      expect(rows).toEqual(Array(7).fill({ alone }));
+      expect(rows).toEqual(Array(6).fill({ alone }));
     }
   });
 

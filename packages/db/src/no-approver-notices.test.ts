@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import {
   type AgentError,
   agentError,
@@ -69,28 +72,6 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-
-// The words each language gives, as the thread and the page read them.
-const GOLDEN = {
-  ko: {
-    noApprover:
-      "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
-    noApproverChannel:
-      "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
-  },
-  en: {
-    noApprover:
-      "No one can approve this request, so it was not carried out. Please assign a manager to this agent.",
-    noApproverChannel:
-      "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
-  },
-  ja: {
-    noApprover:
-      "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
-    noApproverChannel:
-      "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
-  },
-} as const;
 
 let client: PGlite;
 let db: Database;
@@ -524,12 +505,12 @@ describe("noteNoApprover in a session's Slack thread", () => {
       const admin = byKey[`no_approver:${w.linkId}:toolu_admin`];
       expect(channel?.body).toEqual({
         tells: "noApproverChannel",
-        text: GOLDEN[language].noApproverChannel,
+        text: SLACK_NOTICE_MESSAGES[language].noApproverChannel,
         locale: language,
       });
       expect(admin?.body).toEqual({
         tells: "noApprover",
-        text: GOLDEN[language].noApprover,
+        text: SLACK_NOTICE_MESSAGES[language].noApprover,
         locale: language,
       });
       expect(channel).toMatchObject({
@@ -550,7 +531,7 @@ describe("noteNoApprover in a session's Slack thread", () => {
       expect((await w.outbox()).map((row) => row.body)).toEqual([
         {
           tells: "noApprover",
-          text: GOLDEN[DEFAULT_USER_LOCALE].noApprover,
+          text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].noApprover,
           locale: DEFAULT_USER_LOCALE,
         },
       ]);

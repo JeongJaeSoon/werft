@@ -143,13 +143,15 @@ export async function unsavedAtPoll(
       ? UNSAVED_RULES.tellAfterMs
       : UNSAVED_RULES.tellWaitingAfterMs;
     if (!facts.stayed && !past(facts.idleForSec, tellAfterMs)) return null;
-    const said = { ...stretch, pushable: pushKeepsWork(session), block };
+    const said = {
+      ...stretch,
+      pushable: pushKeepsWork(session),
+      block,
+      tooLarge:
+        pending === checkpointBlockReasonSchema.enum.workspace_too_large,
+    };
     if (!leaves) {
-      await notices.tellNotSaved(tx, {
-        ...said,
-        tooLarge:
-          pending === checkpointBlockReasonSchema.enum.workspace_too_large,
-      });
+      await notices.tellNotSaved(tx, said);
       return null;
     }
     const told = await notices.tellSavesFailing(tx, said);
@@ -357,7 +359,6 @@ export async function leaveUnsaved(
     sessionId: session.id,
     turnSequence: lastRanTurn,
     savedAt,
-    repository: hasRepository(session),
     leftFor,
   });
   return {

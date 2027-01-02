@@ -1,6 +1,7 @@
 import {
   brandedSessionIdSchema,
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   type PendingQuestion,
   type QuestionAnswer,
   SLACK_INTERACTION_ACTIONS,
@@ -17,7 +18,6 @@ import type {
   ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
-import { ownAccountWordAt } from "./slack-account-ask.ts";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -202,8 +202,9 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
               tells: "account.dropped",
               text: slackOwnAccountText(
                 locale,
-                ownAccountWordAt(postTo, "dropped"),
+                "dropped",
                 { web },
+                isChannelThread(postTo),
               ),
             }
           : result === "answered"

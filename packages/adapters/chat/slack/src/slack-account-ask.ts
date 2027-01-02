@@ -2,7 +2,6 @@ import {
   isChannelThread,
   type McpAskChoice,
   SLACK_INTERACTION_ACTIONS,
-  SLACK_OWN_ACCOUNT_MESSAGES,
   type SlackNoticeMessage,
   type SlackOwnAccountWord,
   slackAccountDocsUrl,
@@ -41,21 +40,6 @@ export const MCP_ASK_TAKEN: Readonly<
  * `connect`: there is no account to use yet.
  */
 export type McpAskCardKind = "open" | "connect";
-
-const isOwnAccountWord = (word: string): word is SlackOwnAccountWord =>
-  word in SLACK_OWN_ACCOUNT_MESSAGES.en;
-
-/**
- * The word as it is said at `threadTs`: a code channel is called a channel,
- * where one of the words names the place.
- */
-export function ownAccountWordAt(
-  threadTs: string,
-  word: SlackOwnAccountWord,
-): SlackOwnAccountWord {
-  const there = `${word}InChannel`;
-  return isChannelThread(threadTs) && isOwnAccountWord(there) ? there : word;
-}
 
 /**
  * The choices the card offers, in the order it shows them. Using the account
@@ -106,7 +90,7 @@ export function slackMcpAskCard(input: {
     ),
   };
   const say = (word: SlackOwnAccountWord) =>
-    slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
+    slackOwnAccountText(locale, word, said, isChannelThread(input.threadTs));
   const head = say(kind === "connect" ? "needs" : "head");
   const how = [
     ...(kind === "open" && input.movedOn ? [say("earlier")] : []),

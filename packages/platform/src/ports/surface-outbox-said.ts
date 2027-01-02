@@ -51,7 +51,7 @@ export function asWerftNotice<
 
 /**
  * What a new row may say: one of Werft's names the notice it is, and so who
- * sees it and how it looks (`SLACK_NOTICE_KINDS`); one of the agent's or a
+ * sees it and how it looks (`SLACK_LINES`); one of the agent's or a
  * person's names none.
  */
 export type SurfaceOutboxSaid =

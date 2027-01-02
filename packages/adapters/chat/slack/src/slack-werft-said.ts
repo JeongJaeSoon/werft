@@ -1,5 +1,5 @@
 import {
-  SLACK_NOTICE_KINDS,
+  isSlackNoticeName,
   SLACK_NOTICE_SIGNS,
   type SlackNoticeName,
   slackNoticeShown,
@@ -10,10 +10,6 @@ import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 export const slackSigned = (tells: SlackNoticeName, text: string) =>
   `${SLACK_NOTICE_SIGNS[slackNoticeShown(tells).sign]} ${text}`;
 
-/** False for the name of a notice only a newer release's queued row knows. */
-const known = (tells: SlackNoticeName) =>
-  Object.hasOwn(SLACK_NOTICE_KINDS, tells);
-
 /** A fact under an answer: a grey line, with its notice's sign when it is one. */
 export function slackFactLine(
   tells: SlackNoticeName | null,
@@ -21,7 +17,9 @@ export function slackFactLine(
   guard: (text: string) => string = (text) => text,
 ): unknown[] {
   const text = guard(
-    tells === null || !known(tells) ? mrkdwn : slackSigned(tells, mrkdwn),
+    tells === null || !isSlackNoticeName(tells)
+      ? mrkdwn
+      : slackSigned(tells, mrkdwn),
   );
   const grey = slackContextLine(text);
   return grey === null ? (slackTextSections(text) ?? []) : [grey];
@@ -40,7 +38,9 @@ export function slackWerftSaid(
   guard: (text: string) => string = (text) => text,
 ): unknown[] | null {
   const shown =
-    tells === undefined || !known(tells) ? null : slackNoticeShown(tells);
+    tells === undefined || !isSlackNoticeName(tells)
+      ? null
+      : slackNoticeShown(tells);
   const text = guard(`${SLACK_NOTICE_SIGNS[shown?.sign ?? "note"]} ${mrkdwn}`);
   const grey = shown?.look === "message" ? null : slackContextLine(text);
   // Longer than a grey line holds, it goes as a message.

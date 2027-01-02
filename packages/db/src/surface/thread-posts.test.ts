@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { deriveRuntimeSpec, type SpecSource } from "@werft-ai/contracts";
+import {
+  deriveRuntimeSpec,
+  SLACK_NOTICE_MESSAGES,
+  type SpecSource,
+} from "@werft-ai/contracts";
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -1189,7 +1193,7 @@ describe("a post nobody approved", () => {
         session_link_id: null,
         body: {
           tells: "account.changed",
-          text: "올리는 방식이 바뀌어서 이번 답은 올리지 않았어요. 다시 부탁하면 먼저 보여 드릴게요.",
+          text: SLACK_NOTICE_MESSAGES.ko["account.changed"],
           locale: "ko",
         },
         dedupe_key: `thread_post_unreviewed:${of.sessionId}:${of.attemptId}:1`,

@@ -41,7 +41,6 @@ import {
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
-  MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnAttempt,
   type MentionTurnLine,
   type MentionTurnRetryStore,
@@ -484,8 +483,6 @@ export type MentionTurnEndings = {
    * topic's place, their next try queued in the same class, uncounted.
    */
   placedAgain: number;
-  /** Mention tries still waiting for a cell whose thread was told so. */
-  waiting: number;
   /** Mention tries still waiting past the late line's time whose thread was told so. */
   late: number;
   /** Mention turns tried again, their next try queued. */
@@ -546,19 +543,10 @@ export async function endMentionTurns(deps: {
   retries: MentionTurnRetryStore;
   /** Where an unasked turn's end is written on its judgment. */
   answers: Pick<JudgmentAnswerStore, "ended">;
-  /**
-   * Writes and queues the next try of the turn's input. `queuing` runs once
-   * the next try is written, before a runtime can take it.
-   */
-  retry(
-    turnId: ConversationTurnId,
-    queuing: () => Promise<void>,
-  ): Promise<MentionTurnRetryStart>;
+  /** Writes and queues the next try of the turn's input. */
+  retry(turnId: ConversationTurnId): Promise<MentionTurnRetryStart>;
   /** Writes and queues the next try of a web input turn's input. */
-  retryWeb(
-    turnId: ConversationTurnId,
-    queuing: () => Promise<void>,
-  ): Promise<WebInputTurnRetryStart>;
+  retryWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /** Queues once more a web input's try its writer never queued. */
   requeueWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /**
@@ -597,7 +585,6 @@ export async function endMentionTurns(deps: {
     spawned: 0,
     routed: 0,
     placedAgain: 0,
-    waiting: 0,
     late: 0,
     retried: 0,
     requeued: 0,
@@ -629,7 +616,6 @@ export async function endMentionTurns(deps: {
     at: Date,
     retry: (
       turnId: ConversationTurnId,
-      queuing: () => Promise<void>,
     ) => Promise<MentionTurnRetryStart | WebInputTurnRetryStart>,
   ): Promise<"retried" | "wait" | "told" | "none"> {
     // Never queued, decided, voided by a delete, stopped by an owner, or
@@ -730,20 +716,7 @@ export async function endMentionTurns(deps: {
       await deps.retries.closeCalls(turnId);
     }
     if (attempt.endedAt !== null && at.getTime() < nextAt) return "wait";
-    // Said once the next try's permit is written and the mention moved to
-    // it, before it is queued: a try that cannot be issued never says it,
-    // and the line comes before the next try can answer. A line that cannot
-    // be written does not stop the try: the mention is the next try's now.
-    const started = await retry(turnId, async () => {
-      try {
-        await deps.retries.tell(turnId, "retrying");
-      } catch (error) {
-        deps.logger.warn("Mention turn retry line not written", {
-          conversation_turn_id: turnId,
-          error,
-        });
-      }
-    });
+    const started = await retry(turnId);
     deps.logger.info("Mention turn tried again", {
       conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
@@ -1013,31 +986,21 @@ export async function endMentionTurns(deps: {
   if (Date.now() >= deps.deadline) return result;
   // After the endings: a try this pass ended is no longer waiting. Each line
   // is keyed by its input, so a pass beside this one adds none.
-  const lines = [
-    [
-      "waiting",
-      () => deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit),
-    ],
-    [
-      "late",
-      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
-    ],
-  ] as const;
-  for (const [line, due] of lines) {
+  for (const turnId of await deps.retries.latePast(
+    MENTION_TURN_LATE_LINE_MS,
+    deps.limit,
+  )) {
     if (Date.now() >= deps.deadline) return result;
-    for (const turnId of await due()) {
-      if (Date.now() >= deps.deadline) return result;
-      try {
-        if ((await deps.retries.tell(turnId, line)) === "enqueued") {
-          result[line] += 1;
-        }
-      } catch (error) {
-        result.failed += 1;
-        deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
-          conversation_turn_id: turnId,
-          error_name: error instanceof Error ? error.name : "UnknownError",
-        });
+    try {
+      if ((await deps.retries.tell(turnId, "late")) === "enqueued") {
+        result.late += 1;
       }
+    } catch (error) {
+      result.failed += 1;
+      deps.logger.warn("Mention turn late line failed; tried again", {
+        conversation_turn_id: turnId,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+      });
     }
   }
   if (Date.now() >= deps.deadline) return result;

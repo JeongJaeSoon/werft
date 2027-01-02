@@ -579,9 +579,9 @@ export const SCHEDULE_LINES = {
       routineRunStopped: {
         sign: "stopped",
         done: say(
-          "이 회차는 누가 멈췄습니다.",
-          "Somebody stopped this run.",
-          "この回は人が停止しました。",
+          "이 회차는 멈췄습니다.",
+          "This run was stopped.",
+          "この回は停止しました。",
         ),
       },
       routineRunFailed: {
@@ -598,10 +598,13 @@ export const SCHEDULE_LINES = {
       },
       routineRunSkipped: {
         sign: "note",
-        reason: say(
-          "제때 시작하지 못해 이 회차는 건너뛰었습니다.",
-          "This run couldn't start in time, so it was skipped.",
-          "時間内に開始できず、この回はスキップしました。",
+        reason: unknown(
+          say(
+            "이 회차는 건너뛰었습니다.",
+            "This run was skipped.",
+            "この回はスキップしました。",
+          ),
+          "Why is said where the run's own line has it.",
         ),
         next: "none",
       },

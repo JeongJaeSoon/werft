@@ -341,20 +341,11 @@ describe("the line of work paused for heavy token use", () => {
     language: null,
   };
 
-  test("is its own key, which says a line carries the work on, in each language", () => {
+  test("is its own key", () => {
     expect(stoppedWorkNotice(paused)).toBe("workPausedHeavyTokenUse");
     expect(stoppedWorkNotice({ ...paused, admission: "pausing" })).toBe(
       "workPausedHeavyTokenUse",
     );
-    expect(
-      (["ko", "en", "ja"] as const).map((locale) =>
-        slackNoticeText(locale, { message: "workPausedHeavyTokenUse" }),
-      ),
-    ).toEqual([
-      "토큰을 많이 썼어요. 계속하려면 한 줄 남겨 주세요",
-      "This work has used a lot of tokens. Reply here to keep going.",
-      "トークンを多く使いました。続けるには一言残してください。",
-    ]);
   });
 
   const post = {
@@ -387,15 +378,6 @@ describe("the line of work paused for heavy token use", () => {
       stoppedWorkKeptNotice({ ...paused, episode: "ep-2" }, held, post)
         ?.onceKey,
     ).toBe("inst:C1:1.0:stopped_work:sess:ep-2:held");
-    expect(
-      (["ko", "en", "ja"] as const).map((locale) =>
-        slackNoticeText(locale, { message: "workPausedOverBudget" }),
-      ),
-    ).toEqual([
-      "오너가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 오너에게 한도를 올려 달라고 해 주세요.",
-      "This work has reached the limit an owner set, so it can't continue. Ask an owner to raise the limit.",
-      "オーナーが設定したこの作業の上限に達したため、続けられません。オーナーに上限を上げるよう依頼してください。",
-    ]);
   });
 
   test("work parked for an answer keeps its line: kept, once a post, and none once woken", () => {

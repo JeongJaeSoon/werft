@@ -176,7 +176,7 @@ describe("the line of handed-on work as Slack draws it", () => {
     const { plan, rest } = drawn(lineOf(work()));
     expect(plan).toMatchObject({
       type: "plan",
-      title: "Work handed to Numbers · 1 message",
+      title: "I handed work to Numbers · 1 message",
     });
     // No row says that it goes on: it may as well wait for an approval.
     expect(plan.tasks).toMatchObject([
@@ -262,14 +262,14 @@ describe("the line of handed-on work as Slack draws it", () => {
   test.each<[Partial<HandoffLineWork>, string]>([
     [
       { standing: "failed", failure: "not_answered" },
-      "Numbers could not do the work: Nobody gave the approval or answer it needed in time.",
+      "Numbers couldn't do the work: Nobody gave the approval or answer it needed in time.",
     ],
     [
       { standing: "stopped", failure: "stopped" },
-      "Work handed to Numbers stopped: The agent's work was stopped.",
+      "The work handed to Numbers stopped: The agent's work was stopped.",
     ],
     // Its result reached nobody.
-    [{ standing: "stopped" }, "Work handed to Numbers stopped"],
+    [{ standing: "stopped" }, "The work handed to Numbers stopped"],
   ])("ends with why, where the agent did not say: %p", (over, title) => {
     for (const one of [work(over), closed(over)]) {
       expect(drawn(lineOf(one)).plan.tasks.at(-1)).toEqual({
@@ -387,7 +387,7 @@ describe("[보안] a line not everyone in the channel may read", () => {
 
   test("of two agents shows the words of the one all may read, and the button", () => {
     const { plan, rest } = drawn(lineOf(work(), closed()));
-    expect(plan.title).toBe("Work handed to 2 agents · 2 messages");
+    expect(plan.title).toBe("I handed work to 2 agents · 2 messages");
     expect(plan.tasks.filter((task) => task.details)).toHaveLength(1);
     expect(rest).toHaveLength(1);
   });
@@ -407,9 +407,13 @@ describe("[보안] a line not everyone in the channel may read", () => {
   });
 
   test.each([
-    ["ko", "Numbers에게 맡긴 일이 사람의 답을 기다리는 중", "웹에서 열기"],
-    ["en", "Work handed to Numbers waits for a person", "Open on the web"],
-    ["ja", "Numbers に依頼した作業が人の回答を待っています", "Webで開く"],
+    [
+      "ko",
+      "Numbers에게 맡긴 일이 사람의 답을 기다리고 있습니다",
+      "웹에서 열기",
+    ],
+    ["en", "The work handed to Numbers waits for a person", "Open on the web"],
+    ["ja", "Numbersに任せた作業が人の回答を待っています", "Webで開く"],
   ] as const)(
     "says that a person is waited for and links where they answer, naming no session they may not see: %s",
     (locale, title, label) => {
@@ -445,7 +449,7 @@ describe("[보안] a line not everyone in the channel may read", () => {
       consoleOrigin: "https://werft.example",
     });
     expect(JSON.stringify(blocks)).toContain(
-      "Work handed to Numbers waits for a person",
+      "The work handed to Numbers waits for a person",
     );
   });
 });

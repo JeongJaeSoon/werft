@@ -194,7 +194,7 @@ describe("a press by the person whose card it is", () => {
     expect(cards).toEqual([
       {
         tells: "account.dropped",
-        text: `채널에 올리지 않았습니다. 답은 <${WEB}|웹에서 볼 수 있습니다>.`,
+        text: slackOwnAccountText("ko", "dropped", { web: WEB }, true),
       },
     ]);
   });

@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import {
   ownAccountsUnusedLines,
   SLACK_NOTICE_MESSAGES,
-  slackPublicLineText,
 } from "@werft-ai/contracts";
 import {
   type SurfaceOutboxEntry,
@@ -58,6 +57,7 @@ async function textsFor(turns: SurfaceUnansweredTurn[]) {
 }
 
 const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
+const ACCOUNT_PAGE = "https://console.example/account#linked-accounts";
 const answer = async (locale: "ko" | "ja" = "ko") =>
   (await textsFor([turn(1, { locale })]))[0]?.text ?? "";
 
@@ -67,7 +67,7 @@ const under = async (
 ) =>
   [
     await answer(locale),
-    ...lines.map((line) => slackPublicLineText(locale, line)),
+    ...lines.map((line) => SLACK_NOTICE_MESSAGES[locale][`everyone.${line}`]),
   ].join("\n\n");
 
 test("a turn whose workspace tools went unused says so to everyone under its answer, and why to whoever asked for it alone, in the thread's language", async () => {
@@ -95,18 +95,14 @@ test("a turn whose workspace tools went unused says so to everyone under its ans
     { kind: "notice", text: ja.workspaceToolsRequester, to: "U0ASKER" },
     {
       kind: "failure_notice",
-      text: `${en.failed}\n\nThe connected tools were not used`,
+      text: `${en.failed}\n\n${en["everyone.toolsUnused"]}`,
       to: null,
     },
     { kind: "notice", text: en.workspaceToolsSharedChannel, to: "U0ASKER" },
     { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
     { kind: "notice", text: ko.workspaceToolsUnconfirmed, to: "U0ASKER" },
     { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
-    {
-      kind: "notice",
-      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
-      to: "U0ASKER",
-    },
+    { kind: "notice", text: ko.workspaceToolsEarlierRequester, to: "U0ASKER" },
     { kind: "reply", text: await under("ja", "toolsUnused"), to: null },
     { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
     { kind: "reply", text: await under("ko", "toolsUnused"), to: null },
@@ -133,11 +129,6 @@ test("a turn no one in Slack asked for tells no one why, and one in a direct mes
 });
 
 test("the GitHub tools' line goes where the connected tools' does, in each language, and both in one", async () => {
-  expect([ko.githubRefused, en.githubRefused, ja.githubRefused]).toEqual([
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 멤버가 이어서 요청하면 쓸 수 있어요",
-    "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
-    "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
-  ]);
   const both = `${ko.workspaceToolsRequester}\n\n${ko.githubRefused}`;
   expect(
     await textsFor([
@@ -172,45 +163,29 @@ test("a direct message's answer says once, under it, which servers were called o
     { server: "tracker", reason: "sign_in_again", used: "agent" },
   ] as const;
   const inDm = { channelId: "D0ASKER", ownAccountsUnused };
-  expect(await textsFor([turn(1, inDm)])).toEqual([
-    {
-      kind: "reply",
-      text: [
-        await answer(),
-        "`docs`, `sheets`: 에이전트 계정으로 했어요",
-        "`mail`: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
-        "`tracker`: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
-      ].join("\n\n"),
-      to: null,
-    },
-  ]);
-  for (const [locale, said] of [
-    ["en", "`docs`, `sheets`: done on the agent's account"],
-    ["ja", "`docs`, `sheets`: エージェントのアカウントで行いました"],
-  ] as const) {
+  for (const locale of ["ko", "en", "ja"] as const) {
+    const copy = SLACK_NOTICE_MESSAGES[locale];
+    const filled = (text: string, servers: string) =>
+      text
+        .replace("{servers}", servers)
+        .replace("{account}", `[${copy.ownAccountPage}](${ACCOUNT_PAGE})`);
     const [reply] = await textsFor([turn(1, { ...inDm, locale })]);
-    expect(reply?.text).toContain(said);
+    expect(reply?.text.split("\n\n").slice(1)).toEqual([
+      filled(copy.ownAccountNone, "`docs`, `sheets`"),
+      filled(copy.ownAccountSignInWorkspace, "`mail`"),
+      filled(copy.ownAccountSignInAgent, "`tracker`"),
+    ]);
   }
 });
 
 test("a server with no other account to call it on is asked to be signed in to again, with a link to where", async () => {
   const signIn = (server: string) =>
     ({ server, reason: "sign_in_again", used: "none" }) as const;
-  const page = "https://console.example/account#linked-accounts";
-  for (const [locale, said] of [
-    [
-      "ko",
-      `\`docs\`, \`mail\`에 다시 로그인해야 해요. 웹 콘솔의 [내 계정](${page})에서 로그인하면 다음 메시지부터 쓸 수 있어요`,
-    ],
-    [
-      "en",
-      `You need to sign in again to \`docs\`, \`mail\`. Do so under [My account](${page}) in the web console, and it works from your next message`,
-    ],
-    [
-      "ja",
-      `\`docs\`, \`mail\`に再ログインが必要です。Webコンソールの[「アカウント」](${page})からログインすると、次のメッセージから使えます`,
-    ],
-  ] as const) {
+  for (const locale of ["ko", "en", "ja"] as const) {
+    const copy = SLACK_NOTICE_MESSAGES[locale];
+    const said = copy.ownAccountSignIn
+      .replace("{servers}", "`docs`, `mail`")
+      .replace("{account}", `[${copy.ownAccountPage}](${ACCOUNT_PAGE})`);
     const [reply, ...rest] = await textsFor([
       turn(1, {
         channelId: "D0ASKER",
@@ -225,25 +200,23 @@ test("a server with no other account to call it on is asked to be signed in to a
     {
       tells: "ownAccountSignIn",
       servers: "`docs`",
-      text: "`docs`에 다시 로그인해야 해요. 웹 콘솔의 내 계정에서 로그인하면 다음 메시지부터 쓸 수 있어요",
+      text: ko.ownAccountSignIn
+        .replace("{servers}", "`docs`")
+        .replace("{account}", ko.ownAccountPage),
     },
   ]);
 });
 
-test.each(["again", "gave_up"] as const)(
-  "a turn cut off with its worker (%s) says only that",
-  async (cutTurnRetry) => {
-    const cut: Partial<SurfaceUnansweredTurn> = {
-      state: "failed",
-      events: [],
-      terminalReason: WORKER_OWNERSHIP_LOST_REASON,
-      cutTurnRetry,
-    };
-    expect(await textsFor([turn(1, { ...cut, githubRefused: true })])).toEqual(
-      await textsFor([turn(1, cut)]),
-    );
-  },
-);
+test("a turn cut off with its worker says only that", async () => {
+  const cut: Partial<SurfaceUnansweredTurn> = {
+    state: "failed",
+    events: [],
+    terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+  };
+  expect(await textsFor([turn(1, { ...cut, githubRefused: true })])).toEqual(
+    await textsFor([turn(1, cut)]),
+  );
+});
 
 test("a line said to the person who asked alone carries no such line", async () => {
   expect(
@@ -258,7 +231,11 @@ test("a line said to the person who asked alone carries no such line", async () 
       }),
     ]),
   ).toEqual([
-    { kind: "failure_notice", text: "이 부탁에는 답하지 못했어요", to: null },
+    {
+      kind: "failure_notice",
+      text: ko["everyone.requestUnanswered"],
+      to: null,
+    },
     { kind: "notice", text: ko.budgetAccountUser, to: "U0ASKER" },
   ]);
 });

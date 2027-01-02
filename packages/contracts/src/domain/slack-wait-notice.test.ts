@@ -1,296 +1,125 @@
 import { expect, test } from "bun:test";
 import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
-import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 import {
   type WaitNotice,
   type WaitNoticeSubject,
   waitHeldForWordsText,
-  waitNoticeText,
+  waitNoticeSaid,
+  waitTurnOffSaid,
 } from "./slack-wait-notice.ts";
 
-const day = (at: string) => new Date(`${at}T03:00:00Z`);
-const shown = (at: string) =>
-  `<!date^${day(at).getTime() / 1000}^{date_short}|${at} UTC>`;
+const expiresAt = new Date("2026-10-10T03:00:00Z");
+const UNTIL = `<!date^${expiresAt.getTime() / 1000}^{date_short}|2026-10-10 UTC>`;
+const dueAt = new Date("2026-10-09T03:00:00Z");
+const DUE = `<!date^${dueAt.getTime() / 1000}^{date_short} {time}|2026-10-09 03:00 UTC>`;
 
-const UNTIL = shown("2026-10-10");
-const HELD = shown("2026-10-03");
-const NOW = shown("2026-10-05");
-const heldAt = day("2026-10-03");
-const now = day("2026-10-05");
+const pr = { kind: "pr_checks", pullRequestNumber: 412, expiresAt } as const;
+const reply = {
+  kind: "slack_reply",
+  pullRequestNumber: null,
+  expiresAt,
+} as const;
+const time = {
+  kind: "time",
+  pullRequestNumber: null,
+  dueAt,
+  expiresAt,
+} as const;
+const UNFILLED = /\{(?:pr|until|due|held|now)\}/;
 
-const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
-  [
-    "pr_checks",
-    { is: "armed" },
-    `PR #412의 CI가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
-  ],
-  [
-    "pr_review",
-    { is: "armed" },
-    `PR #412의 리뷰가 오면 이어서 할게요. ${UNTIL}까지 기다려요.`,
-  ],
-  [
-    "pr_merged",
-    { is: "armed" },
-    `PR #412의 병합이 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure" },
-    `같은 실패가 세 번 이어져 PR #412 일을 멈췄어요. 이 스레드에 글을 쓰면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "budget" },
-    `이번 달 에이전트 예산이 모자라 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너가 월 예산을 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "session_limit" },
-    `세션 한도에 닿아 PR #412 일을 이어 가지 못해 멈췄어요. 세션 한도를 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "unknown_price" },
-    `모델의 단가를 알 수 없어 PR #412 일을 이어 가지 못해 멈췄어요. 워크스페이스 오너에게 알려 주세요. 고친 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "limits" },
-    `예산이나 한도에 닿아 PR #412 일을 이어 가지 못해 멈췄어요. 예산이나 한도를 올린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "same_failure", cause: "mixed" },
-    `PR #412 일을 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "budget" },
-    `이번 달 에이전트 예산이 부족해 PR #412 일을 멈췄어요. 예산이 다시 열리면 ${UNTIL}까지 이어서 해요. 워크스페이스 오너에게 월 예산을 올려 달라고 해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "work_stopped" },
-    `작업이 멈춰 있어 PR #412 일을 이어서 하지 못했어요. 작업이 다시 이어지면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "emergency_stopped" },
-    `긴급 정지로 PR #412 일을 멈췄어요. 정지가 풀린 뒤 이 스레드에서 다시 부르면 ${UNTIL}까지 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "resumed", from: "budget", heldAt, now },
-    `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "held", reason: "session_limit", cause: "session_limit" },
-    `세션 한도에 닿아 PR #412 일을 멈췄어요. 세션 한도가 오르면 ${UNTIL}까지 이어서 해요. 워크스페이스 오너에게 세션 한도를 올려 달라고 해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "resumed", from: "session_limit", heldAt, now },
-    `${HELD} 세션 한도에 닿아 멈췄다가 ${NOW} 한도가 올라 이어서 해요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "expired", while: "session_limit", heldAt },
-    `${HELD}부터 세션 한도에 닿아 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "expired", while: "waiting" },
-    `${UNTIL}까지 PR #412의 CI가 끝나지 않아서 그만 기다려요. 더 기다리려면 말해 주세요.`,
-  ],
-  [
-    "pr_review",
-    { is: "expired", while: "waiting" },
-    `${UNTIL}까지 PR #412의 리뷰가 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
-  ],
-  [
-    "pr_merged",
-    { is: "expired", while: "waiting" },
-    `${UNTIL}까지 PR #412의 병합이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "expired", while: "budget", heldAt },
-    `${HELD}부터 예산이 없어 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 오너에게 월 예산을 올려 달라고 한 뒤 말해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "expired", while: "unfinished" },
-    `${UNTIL} 끝나는 날이 지나 PR #412 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.`,
-  ],
-  [
-    "pr_checks",
-    { is: "expired", while: "connection" },
-    `모델 연결에 문제가 있어 PR #412 일을 이어서 하지 못했고, ${UNTIL} 끝나는 날이 지나 그만 기다려요. 이어 가려면 워크스페이스 오너에게 알린 뒤 말해 주세요.`,
-  ],
-  [
-    "pr_review",
-    { is: "ci_stopped" },
-    "고쳐 올려도 PR #412의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요.",
-  ],
-  [
-    "pr_review",
-    { is: "ci_stopped", asked: true },
-    "고쳐 올려도 PR #412의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
-  ],
-  [
-    "pr_checks",
-    { is: "checks_over" },
-    "PR #412의 같은 커밋에서 CI가 거듭 실패했어요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
-  ],
-  [
-    "pr_checks",
-    { is: "asker_gone" },
-    "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 PR #412 일을 이어서 하지 않아요.",
-  ],
-  [
-    "pr_checks",
-    { is: "needs_person", seen: "checks" },
-    "PR #412의 CI가 끝났어요. 여기에 글을 쓰면 이어서 해요.",
-  ],
-  [
-    "pr_review",
-    { is: "needs_person", seen: "review" },
-    "PR #412에 리뷰가 왔어요. 여기에 글을 쓰면 이어서 해요.",
-  ],
-  [
-    "pr_merged",
-    { is: "needs_person", seen: "merged" },
-    "PR #412의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
-  ],
-  [
-    "pr_merged",
-    { is: "needs_person", seen: "closed" },
-    "PR #412: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
-  ],
-  [
-    "pr_checks",
-    { is: "needs_person", seen: "push_failed" },
-    "PR #412 일의 push가 됐는지 알 수 없어요. 여기에 글을 쓰면 이어서 해요.",
-  ],
-];
+const held = (
+  reason: Extract<WaitNotice, { is: "held" }>["reason"],
+  cause?: Extract<WaitNotice, { is: "held" }>["cause"],
+): WaitNotice => ({ is: "held", reason, ...(cause && { cause }) });
 
-test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
-  const subject = {
-    kind,
-    pullRequestNumber: 412,
-    expiresAt: day("2026-10-10"),
-  };
-  expect(waitNoticeText("ko", subject, notice)).toBe(text);
+test.each<[WaitNotice, string]>([
+  [{ is: "armed" }, "wait.armed"],
+  [{ is: "armed", followed: true }, "wait.armed"],
+  [held("same_failure"), "wait.held"],
+  [held("same_failure", "budget"), "wait.refused"],
+  [held("same_failure", "session_limit"), "wait.refused"],
+  [held("same_failure", "unknown_price"), "wait.refused"],
+  [held("same_failure", "limits"), "wait.refused"],
+  [held("same_failure", "mixed"), "wait.refused"],
+  [held("budget"), "wait.held"],
+  [held("session_limit"), "wait.held"],
+  [held("work_stopped"), "wait.held"],
+  [held("emergency_stopped"), "wait.held"],
+  [{ is: "expired", while: "waiting" }, "wait.expired"],
+  [{ is: "expired", while: "budget" }, "wait.expired"],
+  [{ is: "expired", while: "session_limit" }, "wait.expired"],
+  [{ is: "expired", while: "unfinished" }, "wait.expired"],
+  [{ is: "expired", while: "connection" }, "wait.expired"],
+  [{ is: "expired", while: "not_opened" }, "wait.expired"],
+  [{ is: "ci_stopped" }, "wait.fixes_stopped"],
+  [{ is: "ci_stopped", asked: true }, "wait.fixes_stopped"],
+  [{ is: "checks_over" }, "wait.ended"],
+  [{ is: "asker_gone" }, "wait.ended"],
+  [{ is: "needs_person", seen: "checks" }, "wait.needs_person"],
+  [{ is: "needs_person", seen: "closed" }, "wait.needs_person"],
+  [{ is: "needs_person", seen: "push_failed" }, "wait.needs_person"],
+])("%o is %s, and names the pull request", (notice, tells) => {
   for (const locale of USER_LOCALE_VALUES) {
-    expect(waitNoticeText(locale, subject, notice)).not.toMatch(
-      /\{(pr|until|held|now)\}/,
-    );
+    const said = waitNoticeSaid(locale, pr, notice);
+    expect(said.tells).toBe(tells as typeof said.tells);
+    expect(said.text).not.toMatch(UNFILLED);
+    if (!(notice.is === "expired" && notice.while === "not_opened"))
+      expect(said.text).toContain("PR #412");
   }
 });
 
-test.each([...USER_LOCALE_VALUES])(
-  "where the reason is withheld, it is the line any refusal of the budget gets there: %s",
-  (locale) => {
+test("[보안] where the reason is withheld, neither the budget nor the work is spoken of", () => {
+  for (const locale of USER_LOCALE_VALUES)
     expect(
-      waitNoticeText(
-        locale,
-        {
-          kind: "pr_checks",
-          pullRequestNumber: 412,
-          expiresAt: day("2026-10-10"),
-        },
-        { is: "held", reason: "same_failure", cause: "withheld" },
+      waitNoticeSaid(locale, pr, held("same_failure", "withheld")).text,
+    ).not.toMatch(/예산|한도|budget|limit|予算|上限|PR/i);
+});
+
+test.each<[WaitNoticeSubject, RegExp]>([
+  [reply, /PR|pull request/],
+  // It is told by that time, and not by the day it is given up.
+  [time, /PR|pull request|2026-10-10/],
+])("a wait on no pull request names none: %o", (subject, other) => {
+  for (const locale of USER_LOCALE_VALUES)
+    for (const notice of [
+      { is: "armed" },
+      { is: "expired", while: "waiting" },
+      { is: "asker_gone" },
+    ] as const) {
+      const { text } = waitNoticeSaid(locale, subject, notice);
+      expect(text).not.toMatch(other);
+      expect(text).not.toMatch(UNFILLED);
+    }
+});
+
+test("a line that waits says until when, and one for a time which", () => {
+  for (const locale of USER_LOCALE_VALUES) {
+    expect(waitNoticeSaid(locale, pr, { is: "armed" }).text).toContain(UNTIL);
+    expect(waitNoticeSaid(locale, time, { is: "armed" }).text).toContain(DUE);
+    expect(waitHeldForWordsText(locale, dueAt)).toContain(DUE);
+  }
+});
+
+test("a pull request not opened yet is named as the new one", () => {
+  const unopened = { ...pr, pullRequestNumber: null };
+  expect(waitNoticeSaid("ko", unopened, { is: "armed" }).text).toStartWith(
+    "새 PR의 CI가 끝나면",
+  );
+});
+
+test("the presser of [Turn off] hears only why it is not off: its line goes once it is", () => {
+  for (const locale of USER_LOCALE_VALUES) {
+    expect(waitTurnOffSaid(locale, "turned_off")).toBeNull();
+    expect(waitTurnOffSaid(locale, "turned_off_at_work")).toBeNull();
+    expect(
+      (["already_ended", "unlinked", "refused", "unavailable"] as const).map(
+        (result) => waitTurnOffSaid(locale, result)?.tells,
       ),
-    ).toBe(SLACK_NOTICE_MESSAGES[locale].budgetUntold);
-  },
-);
-
-test("a wait for a reply is told as one, naming no pull request, in every language", () => {
-  const subject = {
-    kind: "slack_reply" as const,
-    pullRequestNumber: null,
-    expiresAt: day("2026-10-10"),
-  };
-  expect(waitNoticeText("ko", subject, { is: "armed" })).toBe(
-    `이 스레드에 답글이 오면 이어서 할게요. ${UNTIL}까지 기다려요.`,
-  );
-  const stopped = { is: "held", reason: "same_failure" } as const;
-  expect(waitNoticeText("ko", subject, stopped)).toBe(
-    `같은 실패가 세 번 이어져 답글 뒤의 일을 멈췄어요. 이 스레드에 글을 쓰면 ${UNTIL}까지 이어서 해요.`,
-  );
-  expect(waitNoticeText("ja", subject, stopped)).toStartWith(
-    "同じ失敗が3回続いたため、返信の対応を止めました。",
-  );
-  for (const locale of USER_LOCALE_VALUES) {
-    for (const said of [
-      waitNoticeText(locale, subject, { is: "armed" }),
-      waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
-      waitNoticeText(locale, subject, { is: "asker_gone" }),
-    ]) {
-      expect(said).not.toMatch(/PR|pull request|\{(pr|until)\}/);
-    }
+    ).toEqual([
+      "wait.already_ended",
+      "wait.unlinked",
+      "wait.not_turned_off",
+      "wait.not_turned_off",
+    ]);
   }
-});
-
-test("a time to look again is told by that time, naming no pull request and no end date, in every language", () => {
-  const at = Date.parse("2026-10-09T03:00:00Z") / 1000;
-  const subject = {
-    kind: "time" as const,
-    pullRequestNumber: null,
-    dueAt: new Date(at * 1000),
-    expiresAt: day("2026-10-10"),
-  };
-  const armed = waitNoticeText("ko", subject, { is: "armed" });
-  expect(armed).toStartWith(`<!date^${at}^`);
-  expect(armed).toEndWith(">에 다시 볼게요.");
-  const stopped = { is: "held", reason: "same_failure" } as const;
-  expect(waitNoticeText("ko", subject, stopped)).toStartWith(
-    "같은 실패가 세 번 이어져 다시 보기로 한 일을 멈췄어요.",
-  );
-  for (const locale of USER_LOCALE_VALUES) {
-    for (const said of [
-      waitNoticeText(locale, subject, { is: "armed" }),
-      waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
-      waitNoticeText(locale, subject, { is: "needs_person", seen: "time" }),
-      waitNoticeText(locale, subject, { is: "asker_gone" }),
-      waitHeldForWordsText(locale, subject.dueAt),
-    ]) {
-      expect(said).not.toMatch(/PR|pull request|\{(pr|until|due)\}|2026-10-10/);
-    }
-  }
-});
-
-test("one for a time whose work is stopped says so, when it was for and what it goes with", () => {
-  const dueAt = new Date("2026-12-30T19:16:00Z");
-  const at = `<!date^${dueAt.getTime() / 1000}^{date_short} {time}|2026-12-30 19:16 UTC>`;
-  expect(
-    USER_LOCALE_VALUES.map((locale) => waitHeldForWordsText(locale, dueAt)),
-  ).toEqual(
-    USER_LOCALE_VALUES.map(
-      (locale) =>
-        ({
-          ko: `${at} 리마인드는 멈춰 있어요. 다시 말하면 그 말과 함께 전해요.`,
-          ja: `${at} のリマインドは停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます。`,
-          en: `The reminder for ${at} is paused. Write again, and it goes to the agent with your message.`,
-        })[locale],
-    ),
-  );
-});
-
-test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
-  const subject = {
-    kind: "pr_checks" as const,
-    pullRequestNumber: null,
-    expiresAt: day("2026-10-10"),
-  };
-  expect(waitNoticeText("ko", subject, { is: "armed" })).toBe(
-    `새 PR의 CI가 끝나면 이어서 할게요. ${UNTIL}까지 기다려요.`,
-  );
-  expect(
-    waitNoticeText("ko", subject, { is: "expired", while: "not_opened" }),
-  ).toBe(
-    `${UNTIL}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.`,
-  );
 });

@@ -89,10 +89,10 @@ const hasButtons = (block: unknown) =>
   (block as { type?: unknown }).type === "actions";
 
 /**
- * What the post of a notice that stands shows now, by the one standard
- * (`SLACK_NOTICE_STANDARD`): as its row says while its thing holds; once it
- * does not, a person's turn keeps its words and says how it came out where its
- * buttons were, and a line on what was under way goes. What lapsed says what is
+ * What the post of a notice that stands shows now, by the one standard its line
+ * was written to: as its row says while its thing holds; once it does not, a
+ * person's turn keeps its words and says how it came out where its buttons
+ * were, and a line on what was under way goes. What lapsed says what is
  * so without what its answer would have brought. What waits for a person's next
  * words says so over its buttons. A muted thread's line on progress says that it
  * stopped.

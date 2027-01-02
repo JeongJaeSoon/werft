@@ -29,11 +29,7 @@ import {
   turnToldOfUpdate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import {
-  cameInLate,
-  mentionOf,
-  retryLineWritten,
-} from "../surface/ports/mentions-waiting.ts";
+import { cameInLate, mentionOf } from "../surface/ports/mentions-waiting.ts";
 import {
   sessionHiddenAt,
   topicHiddenAt,
@@ -135,10 +131,9 @@ const turnRows = (where: SQL, tail: SQL) => sql`
     ct.ended_at, ct.state, ct.limit_reached, ct.limit_reached_by,
     CASE WHEN ct.state = 'running' THEN (
       SELECT CASE
-        WHEN q.attempt > 1 AND ${retryLineWritten(sql`q.input_id`)}
-          THEN 'retrying'
-        WHEN q.state = 'queued' AND ${mentionOf(sql`ct.id`)}
-          AND ${cameInLate(sql`q.input_id`)} THEN 'late'
+        WHEN NOT ${mentionOf(sql`ct.id`)} THEN NULL
+        WHEN q.attempt > 1 THEN 'retrying'
+        WHEN q.state = 'queued' AND ${cameInLate(sql`q.input_id`)} THEN 'late'
       END
       FROM conversation_turn_queue q WHERE q.turn_id = ct.id
     ) END AS waiting,

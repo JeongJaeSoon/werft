@@ -3,7 +3,7 @@ import {
   DEFAULT_USER_LOCALE,
   type SessionId,
   type SlackMessageRef,
-  slackMcpWaitText,
+  slackMcpPassedSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -240,8 +240,7 @@ async function tellPassed(
       ...surfaceOutboxSaid({
         kind: direct ? "failure_notice" : "notice",
         body: {
-          tells: "tool.passed",
-          text: slackMcpWaitText(locale, "passed", {
+          ...slackMcpPassedSaid(locale, {
             server: wait.serverName,
             again: wait.again,
           }),

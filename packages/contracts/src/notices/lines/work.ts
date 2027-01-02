@@ -46,7 +46,7 @@ const KEEP_ON_GITHUB = say(
 /** `why` is a clause that what follows from it is said after. */
 const failing = (why: NoticeText, next: NoticeText) => ({
   reason: say(
-    `${why.ko} 바꾼 것을 저장하지 못하고 있어 사라질 수 있습니다.`,
+    `${why.ko} 바꾼 것을 저장하지 못하고 있으며, 사라질 수 있습니다.`,
     `What changed can't be saved and may be lost, because ${why.en}.`,
     `${why.ja}、変更した内容を保存できておらず、失われる可能性があります。`,
   ),
@@ -292,6 +292,11 @@ const overLimit = (what: NoticeText, next: NoticeText) => ({
   ),
   next,
 });
+const FILES_SINCE_GONE = say(
+  "그 뒤에 바꾼 파일은 남아 있지 않습니다.",
+  "Files changed after that are gone.",
+  "その後に変更したファイルは残っていません。",
+);
 const FREE_LARGE = say(
   "큰 파일을 지우거나 작업 공간 밖으로 옮기고, 커밋했다면 그 커밋도 되돌려 주세요.",
   "Delete large files or move them out of the workspace, and undo any commit that added one.",
@@ -417,7 +422,6 @@ export const WORK_LINES = {
     emptied: "stopped",
     says: {
       workerGone: {
-        emptied: "own",
         decide: unknown(
           say(
             "답이 중간에 끊겼습니다.",
@@ -458,7 +462,6 @@ export const WORK_LINES = {
         ),
       },
       cutTurnGaveUp: {
-        emptied: "own",
         decide: unknown(
           say(
             "작업이 끊겨 다시 시도했지만 잇지 못했습니다.",
@@ -802,16 +805,48 @@ export const WORK_LINES = {
     emptied: "gone",
     says: {
       "save.fell_back": {
-        done: say(
-          "마지막 저장을 되살리지 못해 그 전 저장에서 이어 갑니다.",
-          "The last save couldn't be restored, so this goes on from the one before it.",
-          "最後の保存を復元できなかったため、その前の保存から続けます。",
-        ),
-        next: say(
-          "그 뒤에 바뀐 파일과 에이전트가 기억하던 대화는 남아 있지 않습니다.",
-          "Files changed since then, and what the agent remembered since then, are gone.",
-          "その後に変わったファイルと、エージェントが覚えていた会話は残っていません。",
-        ),
+        of: {
+          earlier_save: {
+            done: say(
+              "마지막 저장을 되살리지 못해 그 전 저장에서 이어 갑니다.",
+              "The last save couldn't be restored, so this goes on from the one before it.",
+              "最後の保存を復元できなかったため、その前の保存から続けます。",
+            ),
+            next: say(
+              "그 뒤에 바뀐 파일과 에이전트가 기억하던 대화는 남아 있지 않습니다.",
+              "Files changed since then, and what the agent remembered since then, are gone.",
+              "その後に変わったファイルと、エージェントが覚えていた会話は残っていません。",
+            ),
+          },
+          last_save: {
+            done: say(
+              "마지막 저장({time})부터 이어서 했습니다.",
+              "I went on from the last save ({time}).",
+              "最後の保存（{time}）から続けました。",
+            ),
+            next: FILES_SINCE_GONE,
+          },
+          stopped: {
+            done: say(
+              "긴급 정지로 끊겨 마지막 저장({time})부터 이어서 했습니다.",
+              "An emergency stop cut me off, so I went on from the last save ({time}).",
+              "緊急停止で中断されたため、最後の保存（{time}）から続けました。",
+            ),
+            next: FILES_SINCE_GONE,
+          },
+          stopped_never: {
+            done: say(
+              "긴급 정지로 끊겼을 때 저장된 것이 없어 새로 시작했습니다.",
+              "An emergency stop cut me off before anything was saved, so I made a new start.",
+              "緊急停止で中断されたとき、保存されたものがなかったため新しく始めました。",
+            ),
+            next: say(
+              "그 전에 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다.",
+              "I don't remember the work before it, and the files I changed may be gone.",
+              "それまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
+            ),
+          },
+        },
       },
       "save.not_restored": {
         of: {

@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  SLACK_NOTICE_MESSAGES,
-  slackPublicLineText,
-} from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceOutboxStore,
@@ -155,7 +152,7 @@ test("a refusal the thread hears of says there only that it was not done, once, 
   ]);
   const [everyone, alone] = [...rows.values()].map(({ body }) => body.text);
   expect(alone).not.toBe(everyone);
-  expect(everyone).toBe(slackPublicLineText("en", "taskNotStarted"));
+  expect(everyone).toBe(SLACK_NOTICE_MESSAGES.en["everyone.taskNotStarted"]);
 });
 
 test("[보안] a line is marked by what an emergency stop of its agent makes of it", async () => {

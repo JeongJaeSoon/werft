@@ -2,12 +2,12 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_WAIT_MESSAGES,
   type SlackBlockActionsPayload,
-  type SlackNoticeName,
   type SlackWaitValue,
   slackWaitValueSchema,
   type UserLocale,
   type WaitId,
   type WaitTurnOffResult,
+  waitTurnOffSaid,
 } from "@werft-ai/contracts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
 import type { PressApp, PressHost } from "./slack-press-host.ts";
@@ -45,18 +45,10 @@ export function slackWaitArmedBlocks(input: {
   ];
 }
 
-const TURN_OFF_TELLS = {
-  turned_off: "wait.turned_off",
-  turned_off_at_work: "wait.turned_off",
-  already_ended: "wait.already_ended",
-  unlinked: "wait.not_turned_off",
-  refused: "wait.not_turned_off",
-  unavailable: "wait.not_turned_off",
-} as const satisfies Record<WaitTurnOffResult, SlackNoticeName>;
-
 /**
  * [Turn off], from the service it is pressed in: answered at once, then the
- * presser judged and the wait ended by the turner, and the presser alone told.
+ * presser judged and the wait ended by the turner. Its line goes once it is;
+ * the presser alone is told why where it was not.
  */
 export function createWaitPress(
   host: PressHost,
@@ -100,23 +92,23 @@ export function createWaitPress(
       } catch (error) {
         host.failed(pressed, error);
       }
-      await host.tell(
-        pressed,
-        {
-          tells: TURN_OFF_TELLS[result],
-          text: SLACK_WAIT_MESSAGES[locale].told[result],
-        },
-        result === "unlinked"
-          ? deps.connectUrl
-          : // Slack cannot tell an agent's manager apart; the console, where
-            // one can turn it off, judges who opens it.
-            result === "refused"
-            ? new URL(
-                `/agents/${agentId}?tab=routines#watching`,
-                deps.connectUrl,
-              ).toString()
-            : undefined,
-      );
+      const said = waitTurnOffSaid(locale, result);
+      if (said !== null) {
+        await host.tell(
+          pressed,
+          said,
+          result === "unlinked"
+            ? deps.connectUrl
+            : // Slack cannot tell an agent's manager apart; the console, where
+              // one can turn it off, judges who opens it.
+              result === "refused"
+              ? new URL(
+                  `/agents/${agentId}?tab=routines#watching`,
+                  deps.connectUrl,
+                ).toString()
+              : undefined,
+        );
+      }
       host.handled(agentId, host.ok(`wait:${result}`));
     });
     return host.ok("accepted");

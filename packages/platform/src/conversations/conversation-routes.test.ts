@@ -238,11 +238,11 @@ function standalone(options: {
 }
 
 describe("routeConversationTurn to a DM person's standalone session", () => {
-  test("binds the DM thread before the input, then tells the thread it is a task", async () => {
+  test("binds the DM thread before the input, with no line of it", async () => {
     const h = standalone({ found: { kind: "standalone" } });
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["bind", "append", "settle:routed"]);
-    expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+    expect(h.settled).toEqual([["routed", null, null]]);
   });
 
   test("a turn an emergency stop met is neither bound nor handed on, its line left to the store", async () => {
@@ -291,7 +291,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(h.told).toEqual(["workViewOnly"]);
   });
 
-  test("a run after a crash finds its own binding: not bound again, still told", async () => {
+  test("a run after a crash finds its own binding: not bound again, and handed on", async () => {
     const h = standalone({
       found: {
         kind: "linked",
@@ -303,7 +303,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["append", "settle:routed"]);
-    expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+    expect(h.settled).toEqual([["routed", null, null]]);
   });
 
   test("a task already open in the thread is handed to as before, with no line", async () => {

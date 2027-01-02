@@ -601,19 +601,6 @@ export const runtimeThere = () =>
           reported_at)
         VALUES (gen_random_uuid(), 'full', sha256('full'), 'env', '2030-01-01')`);
 
-/** The words of the thread's posts that are still up. */
-export const upIn = (threadTs: string) =>
-  postsIn(threadTs)
-    .filter(({ ts }) => !slack.deletions.some((gone) => gone.ts === ts))
-    .map(({ text }) => text);
-
-/** Sends what is due: the one line the thread hears meanwhile. */
-export const toldMeanwhile = async (threadTs: string, text: string) => {
-  slack.messages.length = 0;
-  await sendOutbox();
-  expect(upIn(threadTs)).toEqual([text]);
-};
-
 // v1-b/F1: a mention's try that ends with no decision is tried again.
 /** The call a try's model request asks for, as the proxy asks it. */
 export const callOn = async (turn: Awaited<ReturnType<typeof leased>>) => {

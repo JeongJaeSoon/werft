@@ -44,7 +44,6 @@ import { budgetZeroReader } from "../access-control/index.ts";
 import {
   conversationKindOf,
   countedTries,
-  createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
   inputTexts,
   keepUnansweredInput,
@@ -55,7 +54,6 @@ import {
   placeRefusedTry,
   releaseKeptTurnRequest,
   turnClosedToAsker,
-  turnsHeldByToken,
 } from "../conversations/index.ts";
 import {
   budgetTimeZoneNow,
@@ -65,12 +63,10 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
-import { changeMentionLine } from "./muted-lines.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import {
   MENTION_LATE_NOTICE_KEY_PREFIX,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
-  MENTION_WAIT_NOTICE_KEY_PREFIX,
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
@@ -78,35 +74,28 @@ import { forMemberInside, readByOutsider } from "./read-by-members.ts";
 import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-export {
-  MENTION_LATE_NOTICE_KEY_PREFIX,
-  MENTION_RETRY_NOTICE_KEY_PREFIX,
-  MENTION_WAIT_NOTICE_KEY_PREFIX,
-};
+export { MENTION_LATE_NOTICE_KEY_PREFIX, MENTION_RETRY_NOTICE_KEY_PREFIX };
 const lateNoticeKeyOf = (inputId: SQL) =>
   sql`${MENTION_LATE_NOTICE_KEY_PREFIX} || ${inputId}::text`;
-// One that came to say it runs late took the key of that.
-const waitNoticeKeyOf = (inputId: SQL) =>
-  sql`${MENTION_WAIT_NOTICE_KEY_PREFIX} || ${inputId}::text, ${lateNoticeKeyOf(inputId)}`;
-const lineKey: Partial<
-  Record<MentionTurnLine, (inputId: ConversationInputId) => string>
-> = {
-  waiting: (inputId) => `${MENTION_WAIT_NOTICE_KEY_PREFIX}${inputId}`,
-  late: (inputId) => `${MENTION_LATE_NOTICE_KEY_PREFIX}${inputId}`,
-  retrying: (inputId) => `${MENTION_RETRY_NOTICE_KEY_PREFIX}${inputId}`,
-};
+/** The lines that say one thing wherever they go. */
+const SAID = {
+  late: "mentionLate",
+  failed: "mentionFailed",
+  too_large: "mentionTooLarge",
+  unfinished: "mentionUnfinished",
+  author_unconfirmed: "authorUnconfirmed",
+  agent_inactive: "agentInactive",
+} as const satisfies Partial<Record<MentionTurnLine, SlackNoticeMessage>>;
 /**
  * The mention tries still in their queue `waitMs` after their mention came
- * in whose line on the wait, keyed by one of `keysOf`, is not written yet. With
- * `runtimeSeen`, only those whose wait a runtime started again lately.
+ * in whose late line is not written yet, while a runtime is there: with none,
+ * the line to the caller is what is said instead.
  */
-async function waitedPastFor(
+async function waitedPast(
   db: Database,
-  keysOf: (inputId: SQL) => SQL,
   waitMs: number,
   limit: number,
   at: SQL,
-  runtimeSeen = false,
 ): Promise<ConversationTurnId[]> {
   return rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
@@ -120,50 +109,21 @@ async function waitedPastFor(
         AND t.slack_installation_id IS NOT NULL
         AND ${receivedAt(sql`q.input_id`)}
           <= ${at} - ${waitMs}::int * interval '1 millisecond'
-        ${
-          runtimeSeen
-            ? sql`AND q.take_by >= ${at} + (q.take_ms - ${PERSON_TURN_RUNTIME_SEEN_MS}::int)
-                * interval '1 millisecond'`
-            : sql``
-        }
+        AND q.take_by >= ${at} + (q.take_ms - ${PERSON_TURN_RUNTIME_SEEN_MS}::int)
+          * interval '1 millisecond'
         AND ${mentionOf(sql`t.id`)}
-        -- One such line per mention; none once its thread was told it is
-        -- tried again, which says it is on its way.
         AND NOT EXISTS (SELECT 1 FROM slack_outbox o
-          WHERE o.dedupe_key IN (
-            ${keysOf(sql`q.input_id`)},
-            ${MENTION_RETRY_NOTICE_KEY_PREFIX} || q.input_id::text))
+          WHERE o.dedupe_key = ${lateNoticeKeyOf(sql`q.input_id`)})
         -- One line per wait of the thread: none while a mention of it
         -- told so is still queued or out.
         AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue w
-          JOIN slack_outbox o ON o.dedupe_key IN (${keysOf(sql`w.input_id`)})
+          JOIN slack_outbox o ON o.dedupe_key = ${lateNoticeKeyOf(sql`w.input_id`)}
           WHERE w.topic_id = q.topic_id AND w.ended_at IS NULL
             AND w.input_id <> q.input_id)
       ORDER BY q.topic_id, t.created_at, t.id) first_of_thread
       ORDER BY created_at
       LIMIT ${limit}`),
   ).map((row) => row.id);
-}
-
-/**
- * Whether it is known that no runtime is there: none asked in the last minute
- * or holds a turn. False when that cannot be read.
- */
-async function noRuntimeThere(db: Database, at: Date): Promise<boolean> {
-  try {
-    const held = await turnsHeldByToken(db, at);
-    const rows = await createPostgresConversationRuntimeTokenStore(db).list();
-    return !rows.some(
-      (row) =>
-        row.revokedAt === null &&
-        ((held.get(row.id) ?? 0) > 0 ||
-          (row.reportedAt !== null &&
-            at.getTime() - row.reportedAt.getTime() <=
-              PERSON_TURN_RUNTIME_SEEN_MS)),
-    );
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -304,9 +264,8 @@ export function createPostgresMentionTurnRetries(
     },
 
     async tell(turnId, line: MentionTurnLine, slackUserId?: string) {
-      // A line a try ends on, with no try again: the turn's one line.
-      const keyOfInput = lineKey[line];
-      const last = keyOfInput === undefined;
+      // Every other is a line a try ends on, with no try again: the turn's one.
+      const late = line === "late";
       const reader = {
         installationId: sql`t.slack_installation_id`,
         channelId: sql`tp.slack_channel_id`,
@@ -427,23 +386,20 @@ export function createPostgresMentionTurnRetries(
         turn.slack_app_id === null ||
         turn.channel_id === null ||
         turn.thread_ts === null ||
-        (!last && turn.input_id === null)
+        (late && turn.input_id === null)
       ) {
         return "no_thread";
       }
       // A try an emergency stop ended, read by its pass before the stop,
       // says nothing, the channel on again or not; nor does a last line of
-      // a try whose mention another pass moved to the next try, nor a
-      // waiting or late line of one out of its queue since: its answer may be
-      // next.
+      // a try whose mention another pass moved to the next try, nor the late
+      // line of one out of its queue since: its answer may be next.
       // A person's reply the agent chose to answer is told its budget's
       // refusal as a mention is; an overheard post's turn, nothing.
       if (
         turn.stopped ||
-        (line !== "retrying" &&
-          !turn.engaged &&
-          !(line === "budget" && turn.engaged_reply)) ||
-        ((line === "waiting" || line === "late") && !turn.queued) ||
+        (!turn.engaged && !(line === "budget" && turn.engaged_reply)) ||
+        (late && !turn.queued) ||
         // Never queued as the rollout went down: its lowering's to tell.
         (line === "unfinished" && turn.rollout !== "on")
       ) {
@@ -479,45 +435,31 @@ export function createPostgresMentionTurnRetries(
               ? "mentionExpired"
               : null;
       const text: SlackNoticeMessage =
-        line === "waiting"
-          ? "mentionWaiting"
-          : line === "late"
-            ? "mentionLate"
-            : line === "retrying"
-              ? "mentionRetrying"
-              : line === "failed"
-                ? "mentionFailed"
-                : line === "too_large"
-                  ? "mentionTooLarge"
-                  : line === "provider_refused"
-                    ? direct && turn.for_member
-                      ? "mentionProviderRefused"
-                      : "mentionExpiredShort"
-                    : line === "expired"
-                      ? !direct || turn.outsider
-                        ? "mentionExpiredShort"
-                        : "mentionExpired"
-                      : line === "unfinished"
-                        ? "mentionUnfinished"
-                        : line === "author_unconfirmed"
-                          ? "authorUnconfirmed"
-                          : line === "agent_inactive"
-                            ? "agentInactive"
-                            : zeroNotice
-                              ? zeroNotice.message
-                              : turn.refused_by === "unknown_price_tokens"
-                                ? "unknownPriceTokens"
-                                : short
-                                  ? budgetReserveNotice(
-                                      turn.budget_tellable && !turn.outsider,
-                                      turn.unasked_root,
-                                      turn.budget_held,
-                                    )
-                                  : !turn.budget_tellable || turn.outsider
-                                    ? "budgetUntold"
-                                    : turn.unknown_price_too
-                                      ? "budgetAccountAgentAndUnknownPrice"
-                                      : "budgetAccountAgent";
+        line === "provider_refused"
+          ? direct && turn.for_member
+            ? "mentionProviderRefused"
+            : "mentionExpiredShort"
+          : line === "expired"
+            ? !direct || turn.outsider
+              ? "mentionExpiredShort"
+              : "mentionExpired"
+            : line !== "budget"
+              ? SAID[line]
+              : zeroNotice
+                ? zeroNotice.message
+                : turn.refused_by === "unknown_price_tokens"
+                  ? "unknownPriceTokens"
+                  : short
+                    ? budgetReserveNotice(
+                        turn.budget_tellable && !turn.outsider,
+                        turn.unasked_root,
+                        turn.budget_held,
+                      )
+                    : !turn.budget_tellable || turn.outsider
+                      ? "budgetUntold"
+                      : turn.unknown_price_too
+                        ? "budgetAccountAgentAndUnknownPrice"
+                        : "budgetAccountAgent";
       // A bot reads no message of its own: one that called is told nothing of
       // a wait that ran out or of no budget at all, and the rest in the thread.
       const readerId = slackUserId ?? turn.caller_id;
@@ -534,8 +476,8 @@ export function createPostgresMentionTurnRetries(
       // others who asked in it, each is told alone, or all by one line.
       const own = conversationReplyDedupeKey(turnId);
       const dedupeKey =
-        turn.input_id !== null && keyOfInput !== undefined
-          ? keyOfInput(turn.input_id)
+        late && turn.input_id !== null
+          ? `${MENTION_LATE_NOTICE_KEY_PREFIX}${turn.input_id}`
           : slackUserId !== undefined && !toCaller
             ? `${own}:everyone`
             : readerId === turn.caller_id
@@ -590,13 +532,6 @@ export function createPostgresMentionTurnRetries(
         }),
         ...(link_url === undefined ? {} : { link_url }),
       });
-      if (
-        !last &&
-        turn.input_id !== null &&
-        (await changeMentionLine(db, turn.input_id, { dedupeKey, body }))
-      ) {
-        return "enqueued";
-      }
       const enqueued = await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
@@ -698,16 +633,7 @@ export function createPostgresMentionTurnRetries(
       };
     },
 
-    async waitedPast(waitMs, limit) {
-      // "I'll answer soon" is not said while no runtime is there to.
-      if (await noRuntimeThere(db, now?.() ?? new Date())) return [];
-      return waitedPastFor(db, waitNoticeKeyOf, waitMs, limit, clock());
-    },
-
-    latePast(waitMs, limit) {
-      // With none there, the line to the caller is what is said instead.
-      return waitedPastFor(db, lateNoticeKeyOf, waitMs, limit, clock(), true);
-    },
+    latePast: (waitMs, limit) => waitedPast(db, waitMs, limit, clock()),
 
     async requestOf(
       turnId,

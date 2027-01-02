@@ -2,7 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   slackMessageUrl,
   waitHeldForWordsText,
-  waitNoticeText,
+  waitNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
@@ -217,10 +217,10 @@ async function drawChoice(
       const [rendered, text] = wait.stopped
         ? ([
             "waitStopped",
-            waitNoticeText(locale, wait, {
+            waitNoticeSaid(locale, wait, {
               is: "held",
               reason: "emergency_stopped",
-            }),
+            }).text,
           ] as const)
         : wait.heldForWords && wait.dueAt !== undefined
           ? ([

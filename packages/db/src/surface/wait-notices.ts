@@ -4,8 +4,7 @@ import {
   DEFAULT_USER_LOCALE,
   type UserLocale,
   type WaitNotice,
-  waitNoticeName,
-  waitNoticeText,
+  waitNoticeSaid,
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid, type WaitAskerOfAgent } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
@@ -41,7 +40,7 @@ type PlacedWait = Parameters<WaitNotices>[1];
  */
 export const WAIT_TOLD_KEY_PREFIX = "wait-told:";
 
-/** One line for each time the wait is armed until a day, held, resumed or ended. */
+/** One line for each time the wait is armed until a day, held or ended. */
 function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
   const line = (told: boolean, calls: boolean, what: string) => ({
     told,
@@ -59,8 +58,6 @@ function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
       );
     case "ci_stopped":
       return line(true, true, `ci-stopped:${now.getTime()}`);
-    case "resumed":
-      return line(false, false, `resumed:${notice.heldAt.getTime()}`);
     case "expired":
     case "asker_gone":
     case "channel_shared":
@@ -254,19 +251,16 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
   }
   const saysLimit =
     (notice.is === "held" && notice.cause) ||
-    (notice.is === "resumed" && notice.from === "session_limit") ||
     (notice.is === "expired" && notice.while === "session_limit");
   if (saysLimit && (await readBy(readByOutsider, tx, wait, link, asker))) {
-    // Going on speaks for itself: the turn's reply follows.
-    if (notice.is === "resumed") return;
     shown =
       notice.is === "held"
         ? { ...notice, cause: "withheld" }
         : { is: "expired", while: "unfinished" };
   }
   const pullRequest = pullRequestOf(wait.target);
-  const textOf = (said: WaitNotice) => {
-    const text = waitNoticeText(
+  const saidOf = (said: WaitNotice) => {
+    const { tells, text } = waitNoticeSaid(
       locale,
       {
         kind: wait.target.kind,
@@ -277,7 +271,7 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       },
       said,
     );
-    return asker === null ? text : `<@${asker}> ${text}`;
+    return { tells, text: asker === null ? text : `<@${asker}> ${text}` };
   };
   await tx
     .insert(slackOutbox)
@@ -290,9 +284,8 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       ...surfaceOutboxSaid({
         kind: "failure_notice",
         body: {
-          tells: waitNoticeName(shown),
-          text: textOf(shown),
-          ...(forMembers && { for_members: textOf(forMembers) }),
+          ...saidOf(shown),
+          ...(forMembers && { for_members: saidOf(forMembers).text }),
           locale,
           ...(asker === null ? {} : { mention_user_ids: [asker] }),
           ...(notice.is === "armed" ? { wait_id: wait.id } : {}),

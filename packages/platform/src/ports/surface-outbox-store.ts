@@ -366,10 +366,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      * the person who asked waited for, and calls them.
      */
     endsWait?: boolean;
-    /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
+    /** Why a failed turn ended; null or absent when unsaid. */
     terminalReason?: string | null;
-    /** The session is paused: a resume that found no room went back to it. */
-    sessionPaused?: boolean;
     /** Outcome unknown, no checkpoint: the thread's next message starts over. */
     startFreshOffered?: boolean;
     /** Of the first answer after a session started over; else null or absent. */
@@ -385,12 +383,10 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      */
     stoppedUnsaved?: { savedAt: Date | null };
     /**
-     * Of a turn whose worker went away: `again`, its input runs again by
-     * itself, so its notice says that in place of [Continue]; `gave_up`, the
-     * turn was the last such run, so its notice says the runs did not get it
-     * going. Null or absent for any other turn.
+     * The turn ran a cut-off turn's input again, and is not itself run again:
+     * cut off too, its notice says the runs did not get it going.
      */
-    cutTurnRetry?: "again" | "gave_up" | null;
+    lastRun?: true;
     /**
      * The routine a cut-off turn ran for, when it is not known to be a
      * member's: its notice says so to whoever may go on from it. `name` is as

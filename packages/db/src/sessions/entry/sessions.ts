@@ -167,7 +167,11 @@ export { surfacePromptOf } from "../surface-prompt.ts";
 export { writeSystemReceipt } from "../system-receipts.ts";
 export { readTaskFields } from "../task-fields.ts";
 export { threadAttachedOf } from "../thread-attachment.ts";
-export type { ModelCut, SessionThreadNotices } from "../thread-notices.ts";
+export type {
+  ModelCut,
+  SavesFailing,
+  SessionThreadNotices,
+} from "../thread-notices.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,

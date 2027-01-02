@@ -256,7 +256,7 @@ function harness(
       retries,
       answers: schema.createPostgresJudgmentAnswers(db),
       retry: noSlack("retry"),
-      retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
+      retryWeb: (turnId) => webTurns.retry(turnId),
       requeueWeb: (turnId) => webTurns.requeue(turnId),
       retryUnasked: noSlack("retryUnasked"),
       setStatus: noSlack("setStatus"),

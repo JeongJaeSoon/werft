@@ -4,8 +4,8 @@ import {
   SESSION_TITLE_MAX_GRAPHEMES,
   titleGraphemes,
 } from "../api/session.ts";
+import { slackLineText } from "../notices/slack-lines.ts";
 import type { SlackNoticeMessage, SlackSaid } from "./slack-notice-kinds.ts";
-import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
 
 export type BudgetMissed = {
   /**
@@ -21,8 +21,6 @@ export type BudgetMissed = {
    * not spoken of.
    */
   why: "spent" | "short" | "untold";
-  /** Of a routine that runs again: whose others rest in the channel too. */
-  agentName?: string;
 };
 
 const TELLS = {
@@ -73,21 +71,16 @@ function shown(name: string | null): string | null {
  */
 export function budgetMissedSaid(
   locale: UserLocale,
-  { work, name, why, agentName }: BudgetMissed,
+  { work, name, why }: BudgetMissed,
 ): SlackSaid {
   const [told, untold] = TELLS[work];
   const tells = why === "untold" ? untold : told;
   const line = shown(name);
-  const given: Record<string, string> = {
-    budget: why === "untold" ? "" : BUDGET[locale][why],
-    name: line === null ? "" : QUOTED[locale](line),
-    agent: agentName ?? "",
-  };
   return {
     tells,
-    text: SLACK_NOTICE_MESSAGES[locale][tells].replace(
-      /\{(budget|name|agent)\}/g,
-      (_, key: string) => given[key] ?? "",
-    ),
+    text: slackLineText(locale, tells, {
+      budget: why === "untold" ? "" : BUDGET[locale][why],
+      name: line === null ? "" : QUOTED[locale](line),
+    }),
   };
 }

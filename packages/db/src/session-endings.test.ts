@@ -3538,10 +3538,13 @@ describe("a session cut off after its last save", () => {
             settleRendered: "said:save.waits",
           })
           .where(eq(slackOutbox.agentId, w.agentId));
+        /** What it says of the calls, each time before how it goes on. */
         const lines = async () => {
-          const [text, ...others] = await threadLines(w);
+          const [text = "", ...others] = await threadLines(w);
           expect(others).toHaveLength(0);
-          return text?.split("\n").slice(0, -1);
+          const [said = "", goesOn] = text.split("Check it and write here");
+          expect(goesOn).toContain("I go on from the last save");
+          return said.trim().split("\n");
         };
         expect(await lines()).toEqual([UNSURE]);
         const ends = (at: number, failed?: Record<string, unknown>) => {
@@ -3565,20 +3568,15 @@ describe("a session cut off after its last save", () => {
       type GitHubWrite = keyof typeof GITHUB_TOOL_END_RECEIPTS;
       const HERE = { channel_id: "C0PRIVATE", ts: "100.9", thread_ts: "100.1" };
       const UNSURE =
-        "I was cut off while using an outside tool. I couldn't confirm whether that work was done.";
-      const COMMENTED =
-        "I was cut off while posting a GitHub comment. The comment was posted.";
-      const MERGED = "I was cut off while merging the PR. The PR was merged.";
-      const NOT_MERGED =
-        "I was cut off while merging the PR. The PR was not merged.";
+        "I was cut off and couldn't confirm whether this went through: using an outside tool.";
+      const COMMENTED = "The GitHub comment was posted.";
+      const MERGED = "The PR was merged.";
+      const NOT_MERGED = "The PR was not merged.";
 
       test.each([
         ["comment_pull_request", COMMENTED],
         ["merge_pull_request", MERGED],
-        [
-          "dispatch_workflow",
-          "I was cut off while starting a workflow. The run was started.",
-        ],
+        ["dispatch_workflow", "The workflow run was started."],
       ] as const)(
         "%s was done: the same line, and still only a person's message takes the work on",
         async (tool, said) => {
@@ -3649,7 +3647,7 @@ describe("a session cut off after its last save", () => {
         expect(await lines()).toEqual([NOT_MERGED, UNSURE]);
         await ends(2);
         await pass();
-        const all = (await lines()) ?? [];
+        const all = await lines();
         expect(all.at(-1)).toBe(UNSURE);
         expect([...all].sort()).toEqual([NOT_MERGED, COMMENTED, UNSURE].sort());
       });

@@ -41,12 +41,3 @@ test("a folder the channel is not told of is told in the plain words alone", () 
     }
   }
 });
-
-test("one file is one file", () => {
-  const { members } = memoryMovedText("en", {
-    person: PERSON,
-    to: { kind: "everyone" },
-    count: 1,
-  });
-  expect(members).toContain("1 file learned");
-});

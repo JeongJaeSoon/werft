@@ -26,7 +26,7 @@ import {
 import { goneTurnWork } from "./session-endings.ts";
 import { recordStatus } from "./session-events.ts";
 import { startedOverOfTurn } from "./stopped-before-answer.ts";
-import { cutTurnRetryOf } from "./turn-projections.ts";
+import { turnIsRetry } from "./turn-projections.ts";
 
 type TurnRow = typeof turns.$inferSelect;
 
@@ -188,19 +188,19 @@ export async function messageGoesOnFromSave(
 export const turnGoesOnColumns = () => ({
   startedOver: startedOverOfTurn,
   wentOn: wentOnOfTurn,
-  cutTurnRetry: cutTurnRetryOf,
+  lastRun: turnIsRetry('"turns"'),
 });
 
 /** A row of `turnGoesOnColumns` with what it says, and nothing for the rest. */
 export function withHowItGoesOn<Rest>({
   startedOver,
   wentOn,
-  cutTurnRetry,
+  lastRun,
   ...rest
 }: Rest & {
   startedOver: boolean | null;
   wentOn: WentOnSaid | null;
-  cutTurnRetry: "again" | "gave_up" | null;
+  lastRun: boolean;
 }) {
   const savedAt =
     wentOn === null || wentOn.savedMs === null
@@ -214,7 +214,7 @@ export function withHowItGoesOn<Rest>({
     ...(wentOn?.stopped
       ? { stoppedUnsaved: { savedAt } }
       : savedAt !== null && { wentOnFrom: savedAt }),
-    ...(cutTurnRetry !== null && { cutTurnRetry }),
+    ...(lastRun && { lastRun }),
   };
 }
 

@@ -68,6 +68,27 @@ export const CHANNEL_LINES = {
       },
     },
   }),
+  // For a thread no message of a person's opened: one that did has the emoji.
+  workStarted: anchor({
+    on: "work.started",
+    sign: "note",
+    to: "thread",
+    emptied: "gone",
+    says: {
+      workStarted: {
+        what: say(
+          "작업을 시작했습니다.",
+          "Started this task.",
+          "作業を始めました。",
+        ),
+        where: say(
+          "끝나면 이 스레드에 결과를 올립니다.",
+          "The result comes in this thread.",
+          "終わったら、このスレッドに結果を投稿します。",
+        ),
+      },
+    },
+  }),
   threadMovedOn: anchor({
     on: "thread.moved",
     sign: "note",
@@ -656,6 +677,7 @@ export const CHANNEL_LINES = {
       },
       codeChannelArchived: {
         sign: "stopped",
+        emptied: "stopped",
         reason: say(
           "코드 채널이 보관되어 작업이 멈췄습니다.",
           "The code channel was archived, so the task stopped.",

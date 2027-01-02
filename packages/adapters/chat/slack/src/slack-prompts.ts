@@ -6,7 +6,6 @@ import {
   type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
-  SLACK_CUT_TURN_OUTSIDE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
@@ -14,14 +13,18 @@ import {
   type SlackNoticeName,
   type SlackQuestionViewMetadata,
   type SlackSaid,
-  slackCutOffWords,
   spelledOut,
   THREAD_POST_REQUEST_TOOL,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_GONE_REASON,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
-import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
+import type {
+  SurfacePromptCard,
+  SurfaceUnansweredTurn,
+  ToolSummaryContext,
+} from "@werft-ai/platform";
 import { maskForReader } from "@werft-ai/system";
 import {
   confirmAsked,
@@ -431,9 +434,11 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * The notice of a cut-off turn a person goes on from: what happened, the
  * button that goes on from it, and the console link.
  * `gaveUp`: the turn was the platform's last run of the input again, which
- * the first line says; what may remain is added whatever the reason.
+ * the first line says.
  * `reachedOutside`: the turn may have done something outside, which whoever
  * goes on from it is told is looked for first.
+ * `outsideRoutine`: whose routine the turn was of takes the place of what
+ * happened, but for files that were not saved.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -443,9 +448,9 @@ export function slackOwnershipLostNotice(input: {
   linkUrl?: string;
   gaveUp?: boolean;
   reachedOutside?: boolean;
+  outsideRoutine?: SurfaceUnansweredTurn["outsideRoutine"];
 }): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
@@ -459,31 +464,44 @@ export function slackOwnershipLostNotice(input: {
     ),
     ...consoleLink(SLACK_PROMPT_MESSAGES[input.locale].link, input.linkUrl),
   ];
-  const said = input.gaveUp
-    ? copy.cutTurnGaveUp
-    : (own?.said ?? copy.ownershipLost);
-  const left = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
-  const note = !input.reachedOutside
-    ? left
-    : left === ""
-      ? SLACK_CUT_TURN_OUTSIDE[input.locale].alone
-      : [left, SLACK_CUT_TURN_OUTSIDE[input.locale].afterNote].join(
-          input.locale === "ja" ? "" : " ",
-        );
-  const tells = input.gaveUp
+  const cut = input.gaveUp
     ? "cutTurnGaveUp"
-    : own === undefined
-      ? "ownershipLost"
-      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-        ? "storageUnavailable"
-        : "workerGone";
+    : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+      ? "storageUnavailable"
+      : input.reason === TURN_WORKER_GONE_REASON
+        ? "workerGone"
+        : "ownershipLost";
+  const routine = input.outsideRoutine;
+  const note = input.reachedOutside ? copy.cutTurnOutside : null;
+  const actions = { type: "actions", elements };
+  const beside =
+    note === null ? [] : [{ type: "context", elements: [plain(note)] }];
+  const saidOfCut = slackWerftSaid(cut, escapeMrkdwn(copy[cut])) ?? [];
+  if (routine === undefined) {
+    return {
+      tells: cut,
+      text: note === null ? copy[cut] : `${copy[cut]} ${note}`,
+      blocks: [...saidOfCut, ...beside, actions],
+    };
+  }
+  const tells =
+    routine.by === "guest" ? "cutRoutineOfGuest" : "cutRoutineUnconfirmed";
+  const line =
+    routine.name === null ? copy[tells] : `'${routine.name}' · ${copy[tells]}`;
+  const unsaved = cut === "storageUnavailable";
   return {
     tells,
-    text: note === "" ? said : `${said} ${note}`,
+    // Read as mrkdwn, unlike the plain block: a routine's name is a person's.
+    text: [
+      ...(unsaved ? [copy[cut]] : []),
+      escapeMrkdwn(line),
+      ...(note === null ? [] : [note]),
+    ].join("\n"),
     blocks: [
-      ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
-      ...(note === "" ? [] : [{ type: "context", elements: [plain(note)] }]),
-      { type: "actions", elements },
+      ...(unsaved ? saidOfCut : []),
+      { type: "section", text: plain(slackSigned(tells, line)) },
+      ...beside,
+      actions,
     ],
   };
 }

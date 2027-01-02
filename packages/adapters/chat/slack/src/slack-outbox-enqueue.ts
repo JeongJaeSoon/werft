@@ -23,7 +23,6 @@ import {
   slackWerftWord,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
-  TURN_TOOL_CALL_LIMIT_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -75,7 +74,6 @@ import {
   consoleLink,
   escapeMrkdwn,
   mention,
-  plain,
   slackOwnershipLostNotice,
   slackPromptMessage,
 } from "./slack-prompts.ts";
@@ -738,32 +736,6 @@ export async function enqueueSlackLateStarts(deps: {
   });
 }
 
-/**
- * A cut-off turn's notice with whose routine's run it was, after the
- * routine's name, under what happened and above the button.
- */
-function withOutsideRoutine(
-  notice: ReturnType<typeof slackOwnershipLostNotice>,
-  locale: UserLocale,
-  routine: SurfaceUnansweredTurn["outsideRoutine"],
-): typeof notice {
-  if (routine === undefined) return notice;
-  const copy = SLACK_NOTICE_MESSAGES[locale];
-  const whose =
-    routine.by === "guest"
-      ? copy.cutRoutineOfGuest
-      : copy.cutRoutineUnconfirmed;
-  const line = routine.name === null ? whose : `'${routine.name}' · ${whose}`;
-  const [happened, ...rest] = notice.blocks;
-  return {
-    tells:
-      routine.by === "guest" ? "cutRoutineOfGuest" : "cutRoutineUnconfirmed",
-    // Read as mrkdwn, unlike the plain block: a routine's name is a person's.
-    text: `${notice.text}\n${escapeMrkdwn(line)}`,
-    blocks: [happened, { type: "section", text: plain(line) }, ...rest],
-  };
-}
-
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
   outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
@@ -833,28 +805,21 @@ export async function enqueueSlackTurnAnswers(deps: {
       !turn.channelId.startsWith("D")
         ? turn.requesterSlackUserId
         : null;
-    // A cut-off turn the platform runs again by itself says only that, once:
-    // there is nothing for a person to press.
-    const retrying = ownershipLost && turn.cutTurnRetry === "again";
     // A turn its worker's lost lease ended says so in place of "try again",
     // with the button that goes on from it; the last run of a cut-off turn's
     // input says it was tried.
-    const card =
-      ownershipLost && !retrying
-        ? withOutsideRoutine(
-            slackOwnershipLostNotice({
-              locale,
-              sessionId: turn.sessionId,
-              turnId: turn.turnId,
-              reason: turn.terminalReason,
-              ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
-              ...(turn.reachedOutside ? { reachedOutside: true } : {}),
-              ...(link_url === undefined ? {} : { linkUrl: link_url }),
-            }),
-            locale,
-            turn.outsideRoutine,
-          )
-        : null;
+    const card = ownershipLost
+      ? slackOwnershipLostNotice({
+          locale,
+          sessionId: turn.sessionId,
+          turnId: turn.turnId,
+          reason: turn.terminalReason,
+          outsideRoutine: turn.outsideRoutine,
+          ...(turn.lastRun ? { gaveUp: true } : {}),
+          ...(turn.reachedOutside ? { reachedOutside: true } : {}),
+          ...(link_url === undefined ? {} : { linkUrl: link_url }),
+        })
+      : null;
     // A workspace owner reading a budget line no one else does is given the
     // page that sets the budget, in place of the session's link.
     const budgetUrl =
@@ -880,32 +845,24 @@ export async function enqueueSlackTurnAnswers(deps: {
               tells: "answer.empty",
               text: SLACK_OUTBOX_MESSAGES[locale].emptyReply,
             }
-        : retrying
-          ? notice("cutTurnRetrying")
-          : card !== null
-            ? { tells: card.tells, text: card.text }
-            : startFresh
-              ? notice("startFresh")
-              : refused !== null
-                ? refused
-                : sessionLimit !== null
-                  ? notice(
-                      sessionLimit === "spend"
-                        ? "sessionLimitSpend"
-                        : "sessionLimitUnknownPrice",
-                    )
-                  : turn.terminalReason === "no_capacity"
-                    ? notice(
-                        turn.sessionPaused ? "noCapacityPaused" : "noCapacity",
-                      )
-                    : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                      ? notice("toolCallLimit")
-                      : turn.terminalReason === TURN_STALLED_REASON
-                        ? notice("turnStalled")
-                        : notice("failed");
+        : card !== null
+          ? { tells: card.tells, text: card.text }
+          : startFresh
+            ? notice("startFresh")
+            : refused !== null
+              ? refused
+              : sessionLimit !== null
+                ? notice(
+                    sessionLimit === "spend"
+                      ? "sessionLimitSpend"
+                      : "sessionLimitUnknownPrice",
+                  )
+                : turn.terminalReason === TURN_STALLED_REASON
+                  ? notice("turnStalled")
+                  : notice("failed");
     const text = said?.text ?? answer;
     const facts =
-      card !== null || retrying || alone !== null
+      card !== null || alone !== null
         ? { under: [], alone: [], links: [] }
         : slackTurnFacts(turn, locale, deps.consoleOrigin);
     const ownLinks = (of: readonly SurfaceOutboxFact[]) => {
@@ -939,9 +896,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       ...(link_url === undefined ? {} : { link_url }),
       ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
       ...(card === null ? {} : { blocks: card.blocks }),
-      ...(retrying ? { progress_only: true as const } : {}),
-      // Nothing is asked of whoever asked while the turn runs again.
-      ...(turn.requesterSlackUserId === null || alone !== null || retrying
+      ...(turn.requesterSlackUserId === null || alone !== null
         ? {}
         : { mention_user_ids: [turn.requesterSlackUserId] }),
     };

@@ -306,15 +306,7 @@ describe("a web input's turn start", () => {
     const asked = request();
     const d = doubles({ webRequest: { ...asked, attempt: 1 } });
     const followed = conversationTurnIdSchema.parse(randomUUID());
-    const steps: string[] = [];
-    const started = await d.turns.retry(followed, async () => {
-      // Written, not queued yet.
-      steps.push(
-        `queuing after ${d.issued.length} issued, ${d.queued.length} queued`,
-      );
-    });
-    expect(started).toMatchObject({ outcome: "queued" });
-    expect(steps).toEqual(["queuing after 1 issued, 0 queued"]);
+    expect(await d.turns.retry(followed)).toMatchObject({ outcome: "queued" });
     expect(d.issued).toMatchObject([
       { inputId: asked.inputId, retryOf: followed },
     ]);
@@ -346,20 +338,14 @@ describe("a web input's turn start", () => {
     ] as const) {
       const d = doubles({ webRequest });
       expect(
-        await d.turns.retry(
-          conversationTurnIdSchema.parse(randomUUID()),
-          async () => {},
-        ),
+        await d.turns.retry(conversationTurnIdSchema.parse(randomUUID())),
       ).toEqual({ outcome });
       expect(d.issued).toEqual([]);
       expect(d.queued).toEqual([]);
     }
     const unread = doubles();
     expect(
-      await unread.turns.retry(
-        conversationTurnIdSchema.parse(randomUUID()),
-        async () => {},
-      ),
+      await unread.turns.retry(conversationTurnIdSchema.parse(randomUUID())),
     ).toEqual({ outcome: "input_gone" });
   });
 });

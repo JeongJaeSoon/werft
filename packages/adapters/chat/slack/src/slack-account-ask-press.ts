@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   type SlackEphemeralBlockActionsPayload,
   slackNoticeSaid,
   slackOwnAccountText,
@@ -13,7 +14,6 @@ import {
   MCP_ASK_PRESS_NOTICES,
   MCP_ASK_TAKEN,
   type McpAskPress,
-  ownAccountWordAt,
 } from "./slack-account-ask.ts";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -80,20 +80,21 @@ export function createMcpAskPress(
         press = { result: "unavailable" };
       }
       if (press.result === "chosen") {
-        const taken = ownAccountWordAt(
-          input.threadTs,
-          MCP_ASK_TAKEN[press.choice],
-        );
         const card =
           press.channelId === input.channelId
             ? pressed
             : { ...pressed, askedIn: press.channelId };
         await deps.closeCard(card, payload.response_url, {
           tells: "account.chosen",
-          text: slackOwnAccountText(locale, taken, {
-            name: mention(input.userId),
-            server: escapeMrkdwn(press.serverName),
-          }),
+          text: slackOwnAccountText(
+            locale,
+            MCP_ASK_TAKEN[press.choice],
+            {
+              name: mention(input.userId),
+              server: escapeMrkdwn(press.serverName),
+            },
+            isChannelThread(input.threadTs),
+          ),
         });
         try {
           await deps.mcpAsks?.carryOut(press.askId);

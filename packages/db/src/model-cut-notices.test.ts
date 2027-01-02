@@ -2,18 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   slackDateTime,
-  UNSAVED_LEFT_FOR,
+  slackLineText,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
-  drainHeldNoticeText,
-  remoteBaseRefusedNoticeText,
   savesFailingNoticeText,
-  turnAfterSaveText,
-  turnWaitsForSaveText,
-  unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -29,7 +24,6 @@ import * as schema from "./schema.ts";
 import {
   agentAdmins,
   agentReleases,
-  agents,
   attempts,
   checkpoints,
   events,
@@ -318,7 +312,6 @@ describe("enqueueModelCutNotices", () => {
     expect(row?.sessionId).toBe(w.sessionId);
     expect(row?.installationId).toBe(w.installationId);
     expect(row?.agentId).toBe(w.agentId);
-    expect(row?.body.text).toStartWith("このセッションが使っていたモデル");
     expect(row?.body.text).toContain("claude-opus-5-5");
     expect(row?.body.locale).toBe("ja");
     expect(row?.dedupeKey).toBe(
@@ -460,7 +453,7 @@ describe("enqueueModelCutNotices", () => {
     ]);
     const [post] = await w.outbox();
     expect(post?.body).toMatchObject({
-      text: expect.stringMatching(/claude-opus-5-5.* is gone/),
+      text: expect.stringMatching(/claude-opus-5-5.* off or gone/),
     });
   });
 });
@@ -496,7 +489,7 @@ test("a restore's replaced base and its repository's refusal are each posted onc
   ).toEqual(
     [
       workspaceReplacedNoticeText("en", replacedBase),
-      remoteBaseRefusedNoticeText("en"),
+      slackLineText("en", "repository.base_refused", {}, "own"),
     ].sort(),
   );
 });
@@ -575,7 +568,9 @@ describe("a session held as runtime_retired", () => {
         slackUserId: null,
       },
     ]);
-    expect(rows[0]?.body.text).toContain("worker イメージが撤回され");
+    expect(rows[0]?.body.text).toBe(
+      slackLineText("ja", "session.runtime_retired", {}),
+    );
     expect(rows[0]?.body.locale).toBe("ja");
   });
 
@@ -632,15 +627,11 @@ describe("a session held as runtime_retired", () => {
   });
 });
 
-test.each([
-  ["ja", "worker イメージを 1 日待ちました", "active"],
-  ["ko", "worker 이미지를 하루 동안 기다렸지만", "resuming"],
-  ["en", "It waited a day for a worker image", "active"],
-] as const)(
+test.each(["active", "resuming"] as const)(
   "a session that waited a day for a worker that can take it on tells its thread why it stopped (%s)",
-  async (locale, said, admissionState) => {
+  async (admissionState) => {
     const w = await world();
-    const creator = await w.person("creator", { locale });
+    const creator = await w.person("creator", { locale: "ja" });
     await w.startSession(creator);
     await w.thread(creator);
     const due = new Date(Date.now() - 1_000);
@@ -669,7 +660,9 @@ test.each([
 
     const [told, ...more] = await w.outbox();
     expect(more).toHaveLength(0);
-    expect(told?.body.text).toContain(said);
+    expect(told?.body.text).toBe(
+      slackLineText("ja", "session.worker_outdated", {}),
+    );
     const [held] = await db
       .select({
         admissionState: sessions.admissionState,
@@ -763,8 +756,8 @@ describe("a restore that falls back to an earlier checkpoint", () => {
         slackUserId: null,
       },
     ]);
-    expect(rows[0]?.body.text).toContain(
-      "その前のチェックポイントから続けます",
+    expect(rows[0]?.body.text).toBe(
+      slackLineText("ja", "save.fell_back", {}, "earlier_save"),
     );
     expect(rows[0]?.body.locale).toBe("ja");
   });
@@ -935,7 +928,7 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
     expect(await lines(w.sessionId)).toEqual([]);
     const rows = await w.outbox();
     expect(posts(rows)).toHaveLength(1);
-    expect(rows[0]?.body.text).toContain("싣지 못한 stash가 3개");
+    expect(rows[0]?.body.text).toMatch(/stash.* 1개, .* 2개/);
   });
 
   test("another revision brought back tells the stash again", async () => {
@@ -1094,9 +1087,7 @@ describe("a workspace over what one checkpoint may pin", () => {
         slackUserId: null,
       },
     ]);
-    expect(rows[0]?.body.text).toContain(
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
-    );
+    expect(rows[0]?.body.text).toStartWith("저장본이 10GB를 넘어");
     expect(
       (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
         ?.checkpointPendingReason,
@@ -1138,7 +1129,7 @@ describe("a workspace over what one checkpoint may pin", () => {
     expect(await w.outbox()).toEqual([]);
   });
 
-  test("names what went over, with the count and what a checkpoint carries", async () => {
+  test("names what went over, with what a checkpoint carries", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
@@ -1159,11 +1150,11 @@ describe("a workspace over what one checkpoint may pin", () => {
 
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
-      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
+      expect.stringMatching(/^추적하지 않는 파일이 10,000개를 넘어/),
     ]);
   });
 
-  test("a detail it cannot read, as from an older worker, tells the thread in the earlier words", async () => {
+  test("a detail it cannot read, as from an older worker, tells the thread of the limit on the whole save", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
@@ -1183,7 +1174,7 @@ describe("a workspace over what one checkpoint may pin", () => {
     });
 
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 저장하지 못했어요. 계속 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경은 사라져요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+      expect.stringMatching(/^저장본이 10GB를 넘어/),
     ]);
   });
 });
@@ -1201,7 +1192,7 @@ describe("a transcript over what a checkpoint holds", () => {
       },
     });
 
-  test("tells its thread how far it went and how to carry on, once for the session", async () => {
+  test("tells its thread that it ended and how to carry on, once for the session", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
@@ -1221,30 +1212,7 @@ describe("a transcript over what a checkpoint holds", () => {
 
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
-      "대화 기록이 600MB로, 담을 수 있는 512MB를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
-    ]);
-  });
-
-  test("a detail it cannot read tells the thread without a number", async () => {
-    const w = await world();
-    const creator = await w.person("creator", { locale: "ko" });
-    await w.startSession(creator);
-    await checkpointAt(w.sessionId, 1);
-    await w.thread(creator);
-
-    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
-      fence: await bind(w.sessionId, "att-1"),
-      now: NOW,
-      pendingReason: "transcript_too_large",
-      preparation: {
-        status: "rejected",
-        reason: "transcript_too_large",
-        detail: "the transcript is too large to checkpoint",
-      },
-    });
-
-    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+      expect.stringMatching(/더 이어 갈 수 없습니다\..*\[새로 시작\]/),
     ]);
   });
 
@@ -1317,7 +1285,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
 
     await committed(2, WARN);
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새로 시작'으로 이어 가 주세요.",
+      expect.stringContaining("80%"),
     ]);
 
     // start_fresh retires the warning event, so a new transcript past it is
@@ -1504,7 +1472,7 @@ describe("a session stopped at a claim because its model left the list", () => {
     connectionId: TEST_CONNECTION_ID,
   };
 
-  test("tells its thread which model left which connection and where to list it again, in the language of whoever started it", async () => {
+  test("tells its thread which model left its connection and how to go on, in the language of whoever started it", async () => {
     const w = await world();
     const creator = await w.person("creator", { locale: "ko" });
     await w.startSession(creator);
@@ -1523,18 +1491,9 @@ describe("a session stopped at a claim because its model left the list", () => {
     expect(row?.sessionLinkId).toBe(link);
     expect(row?.body.locale).toBe("ko");
     const text = String(row?.body.text);
-    expect(text).toContain(
-      `모델 claude-sonnet-5이(가) 연결 ${TEST_CONNECTION_ID}의 사용할 모델에서 빠져 멈췄어요`,
-    );
-    expect(text).toContain(
-      "워크스페이스 설정 > 기본 > AI 모델에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
-    );
-    // The agent saved on another model goes on in the same session.
-    expect(
-      text.endsWith(
-        "에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 돌아요.",
-      ),
-    ).toBe(true);
+    expect(text).toContain("모델 claude-sonnet-5이(가)");
+    // Another model for the agent goes on in the same session too.
+    expect(text).toMatch(/모델을 다시 켜거나 에이전트의 모델을 바꾼 뒤/);
     expect(row?.dedupeKey).toBe(
       `model-not-allowed:${w.workspaceId}:${w.sessionId}:${link}:41`,
     );
@@ -1584,6 +1543,7 @@ describe("a session whose saves keep failing", () => {
       sessionId,
       pointerRevision: 1,
       unsavedTurn: null,
+      tooLarge: false,
       pushable,
       block: null,
     });
@@ -1642,7 +1602,7 @@ describe("a session whose saves keep failing", () => {
     },
   );
 
-  test("no thread, no post written and a post Slack never took are each undelivered", async () => {
+  test("no thread and a post Slack never took are each undelivered", async () => {
     const w = await world();
     const creator = await w.person("creator");
     await w.startSession(creator);
@@ -1650,13 +1610,6 @@ describe("a session whose saves keep failing", () => {
     expect(await w.outbox()).toEqual([]);
 
     await w.thread(creator);
-    // With no agent to speak as, nothing is written.
-    const agent = await db.select().from(agents);
-    await db.delete(agents);
-    expect(await failing(w.sessionId)).toBe("undelivered");
-    expect(await w.outbox()).toEqual([]);
-    await db.insert(agents).values(agent);
-
     expect(await failing(w.sessionId)).toBeNull();
     for (const status of ["failed", "uncertain"] as const) {
       await db.update(slackOutbox).set({ status });
@@ -1664,56 +1617,23 @@ describe("a session whose saves keep failing", () => {
     }
   });
 
-  test.each([
-    [
-      "ko",
-      true,
-      "작업을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 GitHub에 올리거나 여기에 보내 달라고 말해 주세요.",
-    ],
-    [
-      "ko",
-      false,
-      "작업을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 여기에 보내 달라고 말해 주세요.",
-    ],
-    [
-      "en",
-      true,
-      "I can't save this work right now. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to push it to GitHub or post it here now.",
-    ],
-    [
-      "en",
-      false,
-      "I can't save this work right now. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to post it here now.",
-    ],
-    [
-      "ja",
-      true,
-      "現在、作業を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐGitHubにプッシュするか、ここに投稿するよう伝えてください。",
-    ],
-    [
-      "ja",
-      false,
-      "現在、作業を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
-    ],
-  ] as const)(
-    "says once a stretch that nothing is saved, in a muted thread too (%s, pushable: %p)",
-    async (locale, pushable, text) => {
-      const w = await world();
-      const creator = await w.person("creator", { locale });
-      await w.startSession(creator);
-      await w.thread(creator, { muted: true });
-      await notSaved(w.sessionId, { pushable });
-      const post = await sending();
-      expect(post.texts).toEqual([text]);
-      await post.taken("1762650000.000100");
-      await notSaved(w.sessionId, { pushable });
-      expect(await w.outbox()).toHaveLength(1);
+  test("says once a stretch that nothing is saved, in a muted thread too", async () => {
+    const text = savesFailingNoticeText("ja", true, null);
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ja" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    await notSaved(w.sessionId);
+    const post = await sending();
+    expect(post.texts).toEqual([text]);
+    await post.taken("1762650000.000100");
+    await notSaved(w.sessionId);
+    expect(await w.outbox()).toHaveLength(1);
 
-      // Saved since, and failing again.
-      await notSaved(w.sessionId, { pushable, pointerRevision: 2 });
-      expect((await sending()).texts).toEqual([text]);
-    },
-  );
+    // Saved since, and failing again.
+    await notSaved(w.sessionId, { pointerRevision: 2 });
+    expect((await sending()).texts).toEqual([text]);
+  });
 
   test("no other line about a failed save counts as the warning that work is given up", async () => {
     const w = await world();
@@ -1752,9 +1672,11 @@ describe("a session whose saves keep failing", () => {
     await tell("vendor/lib");
     await tell("vendor/other");
     expect((await sending()).texts).toEqual(
-      ["vendor/lib", "vendor/other"].map(
-        (path) =>
-          `아직 저장하지 못하고 있는데, 이번에는 까닭이 달라요. submodule \`${path}\`에 원격에 없는 커밋이나 stash가 있어요. submodule의 원격 저장소에 올리거나, 필요 없으면 없애 달라고 말해 주세요.`,
+      ["vendor/lib", "vendor/other"].map((path) =>
+        savesFailingNoticeText("ko", false, {
+          kind: "submodule_unpushed",
+          path,
+        }),
       ),
     );
   });
@@ -1795,6 +1717,19 @@ describe("a session whose saves keep failing", () => {
 
     await notSaved(w.sessionId, { tooLarge: true });
     expect(await w.outbox()).toHaveLength(1);
+    // Nor once it is given up, the post being up.
+    await (await sending()).taken("1762650000.000100");
+    expect(
+      await tellSavesFailing(db, {
+        sessionId: w.sessionId,
+        pointerRevision: 1,
+        unsavedTurn: null,
+        tooLarge: true,
+        pushable: true,
+        block: null,
+      }),
+    ).toBeInstanceOf(Date);
+    expect(await w.outbox()).toHaveLength(1);
     // A worker that went without its work since began another stretch.
     await notSaved(w.sessionId, { tooLarge: true, unsavedTurn: 2 });
     expect(await w.outbox()).toHaveLength(2);
@@ -1823,46 +1758,14 @@ describe("a session whose saves keep failing", () => {
         sessionId: w.sessionId,
         turnSequence,
         block,
-        files: "kept",
       });
     await tell(4);
     await tell(4);
     expect((await sending()).texts).toEqual([
-      turnWaitsForSaveText("ko", block, "kept"),
+      slackLineText("ko", "save.turn_waits", {}, "stuck"),
     ]);
     await tell(5);
     expect(await w.outbox()).toHaveLength(2);
-  });
-
-  test.each(["ko", "en", "ja"] as const)(
-    "a turn that starts after a save under way is told so once (%s)",
-    async (locale) => {
-      const w = await world();
-      const creator = await w.person("creator", { locale });
-      await w.startSession(creator);
-      await w.thread(creator);
-      await inLine(w.sessionId, 4);
-      const tell = () =>
-        slackSessionThreadNotices.tellTurnAfterSave(db, {
-          sessionId: w.sessionId,
-          turnSequence: 4,
-        });
-      await tell();
-      await tell();
-      expect((await sending()).texts).toEqual([turnAfterSaveText(locale)]);
-    },
-  );
-
-  test("a muted thread is not told that a turn starts after a save under way", async () => {
-    const w = await world();
-    const creator = await w.person("creator");
-    await w.startSession(creator);
-    await w.thread(creator, { muted: true });
-    await slackSessionThreadNotices.tellTurnAfterSave(db, {
-      sessionId: w.sessionId,
-      turnSequence: 4,
-    });
-    expect(await w.outbox()).toEqual([]);
   });
 
   test("once given up, the thread hears from when it goes on, once for the turn", async () => {
@@ -1875,98 +1778,22 @@ describe("a session whose saves keep failing", () => {
       turnSequence: 4,
       savedAt: NOW,
       leftFor: "worker_replaced" as const,
-      repository: true,
     };
     await enqueueUnsavedWorkNotice(db, input);
     await enqueueUnsavedWorkNotice(db, input);
+    const [said, ...more] = (await sending()).texts;
+    expect(said).toContain(slackDateTime(NOW));
+    expect(more).toEqual([]);
+
+    await enqueueUnsavedWorkNotice(db, {
+      ...input,
+      turnSequence: 5,
+      savedAt: null,
+    });
     expect((await sending()).texts).toEqual([
-      unsavedWorkNoticeText("ko", NOW, "worker_replaced", true),
+      slackLineText("ko", "save.dropped", {}, "worker_replaced_never"),
     ]);
   });
-
-  const at = slackDateTime(NOW);
-  test.each([
-    [
-      "ko",
-      "이 작업에서 바꾼 것을 저장하지 못하고 있어요. 저장하지 못한 까닭은 확인하지 못했어요. 계속 이러면 Werft를 운영하는 분에게 알려 주세요. 계속 다시 저장해 볼게요. 끝내 저장하지 못하면 작업을 멈추고, 저장하지 못한 변경과 대화는 사라져요. 꼭 남겨야 하는 것이 있으면 지금 여기에 보내 달라고 말해 주세요.",
-      `저장이 계속 실패해서 이 작업을 멈춰 두었어요. 다시 말을 걸면 마지막으로 저장한 때(${at})부터 이어 가요. 그 뒤에 바꾼 파일, 나눈 이야기는 에이전트에게 남아 있지 않아요.`,
-      "저장이 계속 실패해서 이 작업을 멈춰 두었어요. 저장된 것이 없어서, 다시 말을 걸면 새로 시작해요. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있어요.",
-    ],
-    [
-      "en",
-      "I can't save what changed in this work. I couldn't find out why it can't be saved. If this goes on, tell the people who run Werft. I'll keep trying. If it still can't be saved, the work stops, and the changes and conversation that weren't saved are lost. If there is anything you need to keep, ask me to post it here now.",
-      `This work was stopped because it kept failing to save. Send a message and it goes on from the last save (${at}). The agent no longer has the files changed or the conversation held after that.`,
-      "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone.",
-    ],
-    [
-      "ja",
-      "この作業で変更した内容を保存できていません。保存できなかった理由は確認できませんでした。続くようなら、Werft の運用担当者に知らせてください。保存は引き続き試します。最後まで保存できないと作業を止め、保存できなかった変更と会話は失われます。残しておきたいものがあれば、今のうちにここに投稿するよう伝えてください。",
-      `保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（${at}）から続けます。その後に変更したファイル、やり取りした内容はエージェントに残っていません。`,
-      "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。",
-    ],
-  ] as const)(
-    "with no repository, none of the three lines speaks of GitHub (%s)",
-    async (locale, failingText, droppedText, neverSavedText) => {
-      const w = await world();
-      const creator = await w.person("creator", { locale });
-      await w.startSession(creator);
-      await w.thread(creator);
-      const { sessionId } = w;
-      await failing(sessionId, false);
-      expect((await sending()).texts).toEqual([failingText]);
-      const dropped = {
-        sessionId,
-        repository: false,
-        leftFor: "saves_failing" as const,
-      };
-      await enqueueUnsavedWorkNotice(db, {
-        ...dropped,
-        turnSequence: 4,
-        savedAt: NOW,
-      });
-      expect((await sending()).texts).toEqual([droppedText]);
-      await enqueueUnsavedWorkNotice(db, {
-        ...dropped,
-        turnSequence: 5,
-        savedAt: null,
-      });
-      expect((await sending()).texts).toEqual([neverSavedText]);
-    },
-  );
-
-  test.each([
-    [
-      "ko",
-      " 꼭 남겨야 하는 변경이 있으면 지금 GitHub에 올려 달라고 말해 주세요.",
-      "파일과 커밋, ",
-      " GitHub에 올려 둔 것이 있으면 그대로 있어요.",
-    ],
-    [
-      "en",
-      " If there are changes you need to keep, ask me to push them to GitHub now.",
-      "files and commits changed",
-      " Anything already pushed to GitHub is still there.",
-    ],
-    [
-      "ja",
-      "残しておきたい変更があれば、今のうちに GitHub へ push するよう伝えてください。",
-      "ファイルとコミット、",
-      "GitHub に push 済みのものがあれば、そのまま残っています。",
-    ],
-  ] as const)(
-    "with a repository, all three still say what is on GitHub (%s)",
-    (locale, failingEnd, commits, pushed) => {
-      expect(savesFailingNoticeText(locale, true, null)).toEndWith(failingEnd);
-      for (const leftFor of UNSAVED_LEFT_FOR) {
-        const dropped = unsavedWorkNoticeText(locale, NOW, leftFor, true);
-        expect(dropped).toContain(commits);
-        expect(dropped).toEndWith(pushed);
-        expect(unsavedWorkNoticeText(locale, null, leftFor, true)).toEndWith(
-          pushed,
-        );
-      }
-    },
-  );
 });
 
 describe("a session held after repeated drains", () => {
@@ -1989,7 +1816,7 @@ describe("a session held after repeated drains", () => {
           sent.push(claim.body.text);
         }
       }
-      expect(sent).toEqual([drainHeldNoticeText("en")]);
+      expect(sent).toEqual([slackLineText("en", "save.held_by_shutdown", {})]);
     },
   );
 });

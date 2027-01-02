@@ -29,14 +29,12 @@ export * from "./session-state.ts";
 export * from "./settings-file.ts";
 export * from "./slack-budget-missed.ts";
 export * from "./slack-budget-notices.ts";
-export { slackCutOffWords } from "./slack-cut-off-words.ts";
-export * from "./slack-cut-turn-outside.ts";
 export * from "./slack-dated-notices.ts";
 export * from "./slack-emoji.ts";
 export * from "./slack-emptied-notice.ts";
 export * from "./slack-filled-notices.ts";
 export * from "./slack-handoff-line.ts";
-export { slackMcpRefusalSaid, slackMcpWaitText } from "./slack-mcp-refusal.ts";
+export * from "./slack-mcp-refusal.ts";
 export * from "./slack-member-cache.ts";
 export * from "./slack-memory-notices.ts";
 export * from "./slack-notice.ts";
@@ -44,10 +42,6 @@ export * from "./slack-notice-kinds.ts";
 export * from "./slack-notices.ts";
 export * from "./slack-own-account.ts";
 export { ownAccountsUnusedLines } from "./slack-own-account-notice.ts";
-export {
-  type SlackPublicLine,
-  slackPublicLineText,
-} from "./slack-public-lines.ts";
 export * from "./slack-restart-notice.ts";
 export * from "./slack-routine-notice.ts";
 export * from "./slack-scheduled-line.ts";

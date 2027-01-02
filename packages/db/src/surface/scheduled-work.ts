@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   type RoutineRunReason,
+  type SlackScheduledLine,
   slackScheduledSaid,
   type TurnStatus,
   type UserLocale,
@@ -218,18 +219,15 @@ export function createPostgresScheduledWork(db: Database) {
 
     /**
      * Werft's line about one, in the thread: `stopped`, that this Slack user
-     * stopped it now, with a routine's [Turn back on]; else what its button
-     * asks for. In the language the agent's notices take, else the one of the
-     * person `userId`; once for its key. Nothing once the agent's app is gone.
+     * stopped it now, with a routine's [Turn back on]; else what the button of
+     * a reminder asks for. In the language the agent's notices take, else the
+     * one of the person `userId`; once for its key. Nothing once the agent's
+     * app is gone.
      */
     async say(
       thread: ScheduledWorkThread,
-      work: ScheduledWork,
-      line: {
-        stopped?: { by: string; at: Date };
-        userId: string | null;
-        dedupeKey: string;
-      },
+      work: ScheduledWork & SlackScheduledLine,
+      line: { userId: string | null; dedupeKey: string },
     ): Promise<void> {
       const [as] = rowsOf<{
         slack_app_id: string;
@@ -253,7 +251,7 @@ export function createPostgresScheduledWork(db: Database) {
       );
       if (as === undefined) return;
       const locale = as.locale ?? DEFAULT_USER_LOCALE;
-      const { stopped } = line;
+      const { stopped } = work;
       await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: thread.workspaceId,
         agentId: thread.agentId,
@@ -266,10 +264,7 @@ export function createPostgresScheduledWork(db: Database) {
         sessionLinkId: null,
         sessionId: null,
         body: asWerftNotice({
-          ...slackScheduledSaid(locale, {
-            ...work,
-            ...(stopped === undefined ? {} : { stopped }),
-          }),
+          ...slackScheduledSaid(locale, work),
           locale,
           ...(thread.threadTs === "" &&
             thread.channelId.startsWith("D") && { in_talk: true as const }),

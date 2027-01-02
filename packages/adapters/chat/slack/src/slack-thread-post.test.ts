@@ -80,7 +80,9 @@ async function deliver(aiLabel?: SurfaceAiLabel, refuseBlocks = false) {
 
 describe("a thread post as it is sent", () => {
   test("names each server once, and none as a Slack control", () => {
-    expect(USED).toBe("<@U0OWNER> 님의 Linear, &lt;!channel&gt; 계정을 씀");
+    expect(USED).toBe(
+      "<@U0OWNER> 님의 Linear, &lt;!channel&gt; 계정을 썼습니다.",
+    );
   });
 
   test("goes to its thread as a post everyone there reads, over whose account it used", async () => {

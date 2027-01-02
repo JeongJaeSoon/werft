@@ -107,7 +107,6 @@ export const CALL_LINES = {
           "Split it up and mention me again.",
           "分けてから、もう一度メンションしてください。",
         ),
-        emptied: "own",
       },
       mentionProviderRefused: {
         reason: say(
@@ -776,21 +775,18 @@ export const CALL_LINES = {
       },
     },
   }),
-  "session.limitAsked": ask({
+  "session.limitAsked": answer({
     on: "session.limit_asked",
     sign: "stopped",
     to: "one",
-    act: { by: "owner" },
-    until: "session_goes_on",
-    emptied: "stopped",
     says: {
       workPausedOverBudget: {
-        decide: say(
+        reason: say(
           "이 작업이 정해진 한도에 닿아 이어 갈 수 없습니다.",
           "This task reached the limit set for it, so it can't go on.",
           "この作業は決められた上限に達したため、続けられません。",
         ),
-        effect: say(
+        next: say(
           "워크스페이스 오너에게 한도를 올려 달라고 해 주세요.",
           "Ask a workspace owner to raise the limit.",
           "ワークスペースオーナーに上限を上げるよう依頼してください。",

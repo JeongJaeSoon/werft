@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
+import {
+  SLACK_CHANNEL_THREAD_TS,
+  slackOwnAccountText,
+} from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskStanding,
@@ -192,9 +195,8 @@ describe("asking a turn's requester about their own account", () => {
       kind: "notice",
       surfaceUserId: "U0ASKED",
     });
-    // In a block: a plain line's mention would be shown as it is written.
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
-      "<@U0ASKED> 님의 Linear 계정을 쓰지 않기로 했어요",
+      "Linear 계정을 쓰지 않기로 했습니다.",
     );
   });
 
@@ -216,25 +218,9 @@ describe("asking a turn's requester about their own account", () => {
     ]);
   });
 
-  test.each([
-    [
-      "ko",
-      "일은 끝났지만 채널에 올린 글은 없어요.",
-      "채널에 올리지 않았습니다.",
-    ],
-    [
-      "en",
-      "The work has ended, but nothing was posted to the channel.",
-      "Not posted.",
-    ],
-    [
-      "ja",
-      "作業は終わりましたが、チャンネルには何も投稿していません。",
-      "チャンネルには投稿しませんでした。",
-    ],
-  ] as const)(
+  test.each(["ko", "en", "ja"] as const)(
     "in a code channel one with nothing posted is told of the channel (%s)",
-    async (locale, silent, dropped) => {
+    async (locale) => {
       const turn: AttachedTurnUnposted = {
         sessionId: crypto.randomUUID(),
         turn: 2,
@@ -252,8 +238,11 @@ describe("asking a turn's requester about their own account", () => {
         due: [],
         unposted: [turn, { ...turn, post }],
       });
-      expect(cards[0]?.body.text).toStartWith(silent);
-      expect(cards[1]?.body.text).toStartWith(dropped);
+      const web = `https://app.example/sessions/${turn.sessionId}`;
+      expect(cards.map(({ body }) => body.text)).toEqual([
+        slackOwnAccountText(locale, "silent", { web }, true),
+        slackOwnAccountText(locale, "notSent", { web }, true),
+      ]);
     },
   );
 
@@ -282,7 +271,7 @@ describe("asking a turn's requester about their own account", () => {
       dedupeKey: `thread_post_none:${turn.sessionId}:2`,
     });
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
-      `<https://app.example/sessions/${turn.sessionId}|see what was done on the web>`,
+      `<https://app.example/sessions/${turn.sessionId}|You can see what was done on the web.>`,
     );
     const nowhere = await pass({
       due: [],
@@ -295,7 +284,7 @@ describe("asking a turn's requester about their own account", () => {
   });
 
   test.each([
-    ["failed", "Not posted."],
+    ["failed", "Slack didn't take the answer"],
     ["unreviewed", "How answers are posted has changed"],
     ["unconfirmed", "We couldn't confirm the answer was sent."],
   ] as const)(

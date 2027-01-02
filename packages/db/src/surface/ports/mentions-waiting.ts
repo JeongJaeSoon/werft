@@ -4,21 +4,13 @@ import { type SQL, sql } from "drizzle-orm";
 // Imports nothing else from surface: the usage reader reads it, and
 // surface/index.ts reaches the sessions domain, which reaches usage.
 
-/** A mention's "trying again" line: one per input, however many tries. */
-export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
 /**
- * A mention's "answered after what came first" line: one per input. Under
- * the retry line's prefix, so every slack role, an older one too, reads it
- * as a line about the try, not one of it; as are the lines below.
+ * What the key of a line about a mention's try opens with, so every slack
+ * role, an older one too, reads it as that and not as an answer of the try.
  */
-export const MENTION_WAIT_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}wait:`;
+export const MENTION_RETRY_NOTICE_KEY_PREFIX = "mention_retry_notice:";
 /** A mention's "running late" line: one per input. */
 export const MENTION_LATE_NOTICE_KEY_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}late:`;
-
-/** Whether the input's "trying again" line was written, sent or not. */
-export const retryLineWritten = (inputId: SQL) =>
-  sql`EXISTS (SELECT 1 FROM slack_outbox o
-    WHERE o.dedupe_key = ${MENTION_RETRY_NOTICE_KEY_PREFIX} || ${inputId}::text)`;
 
 /** Whether the input's mention came in long enough ago to run late. */
 export const cameInLate = (inputId: SQL, at: SQL = sql`now()`) =>

@@ -325,32 +325,21 @@ test("turned off there is no runtime, and a mention's thread is told it cannot b
   await testOps("start", "--no-conversation-runtime");
   expect(await runtimes()).toEqual([]);
   const thread = await mention("turned-off");
-  // Everyone in the thread is told that it waits, then that it ends.
+  // Everyone in the thread is told once: that it ends.
   const posts = await poll("the line that it ends", 300_000, async () => {
     const all = await postsIn(thread);
-    return all.length > 1 ? all : null;
-  });
-  // The line that it waited does not stay beside the one that it ended.
-  const removed = await poll("the waiting line's removal", 60_000, async () => {
-    const { deletions } = await json<{ deletions: { ts: string }[] }>(
-      `${slackUrl}/fake/updates`,
-    );
-    const gone = posts.filter(({ ts }) => deletions.some((d) => d.ts === ts));
-    return gone.length > 0 ? gone : null;
+    return all.length > 0 ? all : null;
   });
   show("turned-off", posts, await triesOf(thread));
-  const inThread = (text: string) =>
+  expect(posts).toEqual([
     expect.objectContaining({
       method: "chat.postMessage",
       userId: null,
-      text: expect.stringContaining(text),
-    });
-  const { mentionWaiting, mentionExpiredShort } = SLACK_NOTICE_MESSAGES.ko;
-  expect(posts).toEqual([
-    inThread(mentionWaiting),
-    inThread(mentionExpiredShort),
+      text: expect.stringContaining(
+        SLACK_NOTICE_MESSAGES.ko.mentionExpiredShort,
+      ),
+    }),
   ]);
-  expect(removed).toEqual([posts[0] as Posted]);
   // No one is told anything alone, in the thread or beside the mention.
   expect(
     (await posted()).filter((post) => post.method === "chat.postEphemeral"),

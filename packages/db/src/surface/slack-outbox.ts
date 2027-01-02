@@ -108,14 +108,12 @@ import {
   previousAfterTurnResult,
   questionAskedAgain,
   requestsAskedIn,
-  retryRunAgain,
   saidAfterTurn,
   sessionAlias,
   sessionAwaitsRecovery,
   sessionLimitOfTurn,
   sessionNeedsInput,
   sessionOpen,
-  sessionPaused,
   sessionRuntimeKind,
   sessionsJoined,
   startFreshOffered,
@@ -124,6 +122,7 @@ import {
   taskCloseReason,
   titleSources,
   turnGoesOnColumns,
+  turnRunAgain,
   turnsJoined,
   turnUnasked,
   waitsAtSave,
@@ -920,7 +919,7 @@ export function createPostgresSlackOutboxStore(
                      || ':' || l2.id || ':' || t.sequence
                  )))
                  OR ${completedPassed("t", sql.raw("l2"))}
-                 OR ${retryRunAgain("t")}
+                 OR ${turnRunAgain("t")}
                )),
             (SELECT max(t.sequence) ${fromTurns("t")} WHERE t.session_id = l2.session_id),
             0
@@ -976,7 +975,7 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")} AND NOT ${cutTurnAtSave("t", "told")}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${turnRunAgain("t")} AND NOT ${cutTurnAtSave("t", "told")}
                   AND NOT (l2.muted AND t.status = 'completed')
               )
               -- A progress message that went up says the work closed
@@ -1228,7 +1227,6 @@ export function createPostgresSlackOutboxStore(
             sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
             status: joinedTurns.status,
             terminalReason: joinedTurns.terminalReason,
-            sessionPaused,
             startFreshOffered,
             ...turnGoesOnColumns(),
             attemptId: joinedTurns.attemptId,
@@ -1290,7 +1288,7 @@ export function createPostgresSlackOutboxStore(
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
                   AND NOT ${completedWaits(db, "ot", sql.raw("ol"))}
-                  AND NOT ${retryRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
+                  AND NOT ${turnRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1551,7 +1549,8 @@ export function createPostgresSlackOutboxStore(
             CROSS JOIN LATERAL (
               -- notify_only: one line once its first turn is asked, never
               -- edited. Not for a link whose first turn was answered
-              -- before it (one open when the mode was set).
+              -- before it (one open when the mode was set), nor for one
+              -- opened by a message that shows its work's emoji.
               SELECT 'started' AS report, NULL::int AS turn_id, NULL::int AS round
               FROM (
                 ${firstTurnFrom(session, expression(sql`session_links.created_at`))}
@@ -1559,6 +1558,12 @@ export function createPostgresSlackOutboxStore(
               WHERE ${reportsStartOnly(sql.raw('"session_links"'))}
                 AND session_links.role = 'primary'
                 AND session_links.thread_id <> ''
+                AND NOT EXISTS (
+                  SELECT 1 FROM slack_request_marks m
+                  WHERE m.agent_id = session_links.agent_id
+                    AND m.team_id = i.team_id
+                    AND m.channel_id = session_links.channel_id
+                    AND m.ask_ts = session_links.opened_by_ts)
                 AND NOT EXISTS (
                   SELECT 1 FROM ${t} fo
                   WHERE fo.dedupe_key IN (

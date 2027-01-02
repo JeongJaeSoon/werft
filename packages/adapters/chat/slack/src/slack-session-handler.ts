@@ -1057,7 +1057,7 @@ export function createSlackSessionHandler(
     /**
      * A mention, or any DM message, bound to closed work whose link is still
      * open waits until nothing of the work runs and the link is closed, or
-     * the close failed; the thread is told once meanwhile. True when the
+     * the close failed; the emoji on it says it was taken. True when the
      * thread keeps the ended work and its writer is told so.
      *
      * `refused`: the session just refused this mention as closing or
@@ -1065,7 +1065,6 @@ export function createSlackSessionHandler(
      * waited out too, so the next look appends to it, not a failed line.
      */
     const waitOutClosedWork = async (
-      link: SessionLinkRecord,
       sessionId: string,
       refused = false,
       // A reply its hold sent to the work waits unsaid: nobody asked.
@@ -1087,26 +1086,6 @@ export function createSlackSessionHandler(
       ) {
         if (say) await notice("work_ended", { message: "workEnded" });
         return true;
-      }
-      if (closed.state === "settling" && !fromBot && say) {
-        await deps.notices.recordInThread({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
-          sessionId,
-          sessionLinkId: link.id,
-          notice: { message: "taskClosingWait" },
-          // An end found by its receipt; one with none found (a rule's close)
-          // is keyed by the session, so a later one of it says nothing.
-          onceKey: `${agent.installationId}:${surfaceRef}:closing_wait:${
-            closed.endReceiptId ?? sessionId
-          }`,
-          readerSlackUserId: event.user,
-        });
       }
       deps.logger.info("Slack input waits for its thread's work to close", {
         ...ids,
@@ -2472,7 +2451,7 @@ export function createSlackSessionHandler(
       if (dm) await leaveShared(deps, writer, bound.link.id, bound.sessionId);
       if (
         (dm || mentioned) &&
-        (await waitOutClosedWork(bound.link, bound.sessionId, false, calls))
+        (await waitOutClosedWork(bound.sessionId, false, calls))
       ) {
         return;
       }
@@ -2688,7 +2667,7 @@ export function createSlackSessionHandler(
         (mentioned || heldReply || dm) &&
         link.sessionId !== null &&
         link.openedByTs !== event.ts &&
-        (await waitOutClosedWork(link, link.sessionId, true, calls))
+        (await waitOutClosedWork(link.sessionId, true, calls))
       ) {
         return;
       }

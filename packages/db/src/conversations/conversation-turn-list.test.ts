@@ -703,7 +703,7 @@ describe("an agent's conversation turns, for its owners", () => {
     expect(await traceOf(untraced)).toBeNull();
   });
 
-  test("a running turn names a try again its thread was told of, or a mention waiting late; an ended one neither", async () => {
+  test("a running turn names that it is tried again, or a mention waiting late; an ended one neither", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const turnId = await turn({
@@ -755,24 +755,8 @@ describe("an agent's conversation turns, for its owners", () => {
          turn_ciphertext = 'c'`,
     );
 
-    await client.exec("UPDATE conversation_turn_queue SET attempt = 2");
-    // No "trying again" line was written for it: still only late.
     expect(await waiting()).toBe("late");
-    await client.query(
-      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
-         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-         conversation_turn_id)
-       VALUES ($1, $2, $3, $1, $1, 'conversation_reply', $4, '1.1', '{}', $5,
-         $6)`,
-      [
-        randomUUID(),
-        WORKSPACE,
-        AGENT,
-        PUBLIC,
-        `mention_retry_notice:${inputId}`,
-        turnId,
-      ],
-    );
+    await client.exec("UPDATE conversation_turn_queue SET attempt = 2");
     expect(await waiting()).toBe("retrying");
   });
 

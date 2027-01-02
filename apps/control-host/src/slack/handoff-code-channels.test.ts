@@ -5,7 +5,6 @@ import {
   type HandoffId,
   type SessionId,
   SLACK_CHANNEL_THREAD_TS,
-  SLACK_HANDOFF_MESSAGES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -27,7 +26,7 @@ import { cutOffIn, hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
 const REQUEST = "Add up the third quarter's sales.";
 const RESULT = "It came to 412.";
 const TITLE = "The third quarter";
-const HANDED = SLACK_HANDOFF_MESSAGES.en.head.handed.replace("{agents}", "");
+const HANDED = "I handed work to ";
 const HELD = SLACK_NOTICE_MESSAGES.en.codeChannelHeld;
 const HELD_IN_THREAD = SLACK_NOTICE_MESSAGES.en.codeChannelHeldInThread;
 const MINUTE = 60_000;

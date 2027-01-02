@@ -335,7 +335,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("a turn that ends with text but no decision is tried again: the retry line alone, not its text", async () => {
+    test("a turn that ends with text but no decision is tried again, and its text is not posted", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -345,12 +345,9 @@ describe.each(ENGINES)(
         replied: 0,
         retried: 1,
       });
-      // No answer: the one line says it is tried again.
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        SLACK_NOTICE_MESSAGES.en.mentionRetrying,
-      ]);
+      expect(postsIn("100.000100")).toEqual([]);
     });
 
     test("a turn that left its person unanswered when asked once more is not tried again: one line says so", async () => {
@@ -1811,7 +1808,6 @@ describe.each(ENGINES)(
       await sendOutbox();
       return postsIn(threadTs).map((post) => post.text);
     };
-    const WAIT_LINE = SLACK_NOTICE_MESSAGES.en.taskClosingWait;
     const admissionOf = async (sessionId: string) =>
       (
         await db
@@ -1820,25 +1816,21 @@ describe.each(ENGINES)(
           .where(eq(sessions.id, sessionId))
       )[0]?.admission;
 
-    test("a mention while its task drains waits past a 31-minute drain, told once, then opens the work again in a new session", async () => {
+    test("a mention while its task drains waits past a 31-minute drain with nothing posted, then opens the work again in a new session", async () => {
       slack.messages.length = 0;
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { task, finish } = await drainingTask(fixture);
       expect(await admissionOf(task)).toBe("closing");
+      const before = await linesIn("100.000100");
       const { handle } = outboxHandler();
       await deliver(
         fixture,
         mention("100.000300", { thread_ts: "100.000100" }),
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1, processed: 0 });
-      // Looked at again while the drain goes on: still waiting, no new line.
-      for (let pass = 0; pass < 3; pass += 1) {
-        await dueNow();
-        expect(await drain(handle)).toMatchObject({ deferred: 1 });
-      }
-      const said = await linesIn("100.000100");
-      expect(said.filter((text) => text === WAIT_LINE)).toHaveLength(1);
-      expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
+      await dueNow();
+      expect(await drain(handle)).toMatchObject({ deferred: 1 });
+      expect(await linesIn("100.000100")).toEqual(before);
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       expect(await taskTurns(task)).toHaveLength(1);
       // The drain runs past 31 minutes: neither the inbox nor the buffer's
@@ -1863,39 +1855,11 @@ describe.each(ENGINES)(
       const [, next] = await sessionsOf(fixture);
       expect(next?.id).toBeDefined();
       expect(next?.id).not.toBe(task);
-      // Its wait was said once in all: spawnDecided cleared the posts.
-      const waits = await db
-        .select({ id: schema.slackOutbox.id })
-        .from(schema.slackOutbox)
-        .where(sql`${schema.slackOutbox.dedupeKey} LIKE '%:closing_wait:%'`);
-      expect(waits).toHaveLength(1);
       expect(
         (await linesIn("100.000100")).some((text) =>
           text.includes(FAILED_LINE),
         ),
       ).toBe(false);
-    });
-
-    test("two mentions in one closing: one line in the thread", async () => {
-      slack.messages.length = 0;
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await drainingTask(fixture);
-      const { handle } = outboxHandler();
-      await deliver(
-        fixture,
-        mention("100.000300", { thread_ts: "100.000100" }),
-      );
-      await deliver(
-        fixture,
-        mention("100.000400", { thread_ts: "100.000100" }),
-      );
-      for (let pass = 0; pass < 3; pass += 1) {
-        await dueNow();
-        await drain(handle);
-      }
-      const said = await linesIn("100.000100");
-      expect(said.filter((text) => text === WAIT_LINE)).toHaveLength(1);
-      expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
     });
 
     // 94S-2544: closing as closeAtomic leaves it, a live worker draining
@@ -1929,9 +1893,6 @@ describe.each(ENGINES)(
         ["m1", true],
       ]);
       expect(await taskTurns(task)).toHaveLength(1);
-      expect(
-        (await linesIn("100.000100")).some((text) => text === WAIT_LINE),
-      ).toBe(false);
     });
 
     test("a mention after its task closed, before its link did (94S-2506 gap 1): it waits for the link, unsaid, then is the thread's conversation turn", async () => {
@@ -1953,7 +1914,6 @@ describe.each(ENGINES)(
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1 });
       const said = await linesIn("100.000100");
-      expect(said.some((text) => text === WAIT_LINE)).toBe(false);
       expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
       expect(await closeLinks()).toBe(1);
       await dueNow();
@@ -2047,7 +2007,6 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toHaveLength(2);
       expect(await taskTurns(task)).toHaveLength(1);
       const said = await linesIn("100.000100");
-      expect(said.filter((text) => text === WAIT_LINE)).toHaveLength(1);
       expect(said.some((text) => text.includes(FAILED_LINE))).toBe(false);
     });
 
@@ -2413,12 +2372,9 @@ describe.each(ENGINES)(
         [2, "carry on with that session"],
       ]);
       await sendOutbox();
-      // The line once in the DM itself, and the task's report (its progress
-      // message, the DM's mode) in the message's thread; the session's earlier
-      // turn is not posted.
-      expect(dmPosts(null).map((post) => post.text)).toEqual([
-        SLACK_NOTICE_MESSAGES.en.routeStandalone,
-      ]);
+      // The task's report (its progress message, the DM's mode) in the
+      // message's thread alone; the session's earlier turn is not posted.
+      expect(dmPosts(null)).toEqual([]);
       expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
         `${QUEUED}\n\nAI agent · Werft · ${QUEUED}`,
       ]);
@@ -2463,7 +2419,7 @@ describe.each(ENGINES)(
       expect(dmPosts(null)).toEqual([]);
     });
 
-    test("a standalone hand-off written before a crash is settled on the next run: one input, one link, one line", async () => {
+    test("a standalone hand-off written before a crash is settled on the next run: one input, one link, nothing said beside the thread", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const task = await standaloneOf(fixture);
       const turn = await dmToStandalone(fixture, task);
@@ -2490,11 +2446,7 @@ describe.each(ENGINES)(
       expect(await taskTurns(task)).toHaveLength(2);
       expect(await boundTo(task)).toEqual([["D0OWNER", "100.000100", null]]);
       await sendOutbox();
-      expect(
-        dmPosts(null).filter((post) =>
-          post.text.includes(SLACK_NOTICE_MESSAGES.en.routeStandalone),
-        ),
-      ).toHaveLength(1);
+      expect(dmPosts(null)).toEqual([]);
     });
 
     test("runs of one turn: a second bind is the first's, an unhanded end takes it back, and nothing binds after the end", async () => {

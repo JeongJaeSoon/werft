@@ -615,7 +615,7 @@ describe("a tool call an MCP server did not take", () => {
         thread_ts: THREAD,
         slack_user_id: "U0MINJI",
         session_link_id: of.linkId,
-        text: "linear 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
+        text: "linear 연결이 풀려 쓰지 못했습니다. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
       },
     ]);
     // The same reason of another server is told too.
@@ -1066,7 +1066,7 @@ describe("work that stopped for want of an account", () => {
         channel_id: "C0ROOM",
         slack_user_id: "U0MINJI",
         tells: "tool.passed",
-        text: "linear에 다시 연결됐어요. 그 사이 다른 이야기를 하고 있어서 앞의 일은 이어서 하지 않았어요. 필요하면 다시 부탁해 주세요.",
+        text: "linear에 다시 연결됐습니다. 그 사이 다른 이야기를 해서 앞의 일은 이어서 하지 않았으니, 필요하면 다시 부탁해 주세요.",
         connects: null,
       },
     ]);
@@ -1242,7 +1242,7 @@ describe("work that stopped for want of an account", () => {
         slack_user_id: "U0MINJI",
         connects: can ? { account, again: true, server: "linear" } : null,
       });
-      const goesOn = "다시 연결하면 이 일을 이어서 해요.";
+      const goesOn = "다시 연결하면 이 일을 이어서 합니다.";
       if (can) expect(line?.text).toContain(goesOn);
       else expect(line?.text).not.toContain(goesOn);
       // Whoever connects it, the work goes on.
@@ -1275,7 +1275,7 @@ describe("work that stopped for want of an account", () => {
           kind: "notice",
           slack_user_id: "U0MINJI",
           text: can
-            ? "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요."
+            ? "linear 계정이 연결되어 있지 않아 쓰지 못했습니다. 연결하면 이 일을 이어서 합니다."
             : expect.stringContaining("관리자"),
           connects: can
             ? { account: "agent", again: false, server: "linear" }
@@ -1302,7 +1302,7 @@ describe("work that stopped for want of an account", () => {
     expect(await lines()).toMatchObject([
       {
         kind: "failure_notice",
-        text: "linear 연결이 필요해요. 연결하면 이 일을 이어서 해요.",
+        text: "linear 계정이 연결되어 있지 않아 쓰지 못했습니다. 연결하면 이 일을 이어서 합니다.",
         connects: { account: "own", again: false },
       },
     ]);
@@ -1553,7 +1553,7 @@ describe("work that stopped for want of an account", () => {
     expect(await states()).toEqual([{ state: "waiting", account: "own" }]);
     expect(await lines()).toMatchObject([
       {
-        text: "linear 연결이 필요해요. 다시 연결하면 이 일을 이어서 해요.",
+        text: "linear 연결이 풀려 쓰지 못했습니다. 다시 연결하면 이 일을 이어서 합니다.",
         connects: { account: "own", again: true },
       },
     ]);
@@ -2582,7 +2582,7 @@ describe("work that stopped for want of an account", () => {
       expect(await turns()).toEqual([{ sequence: 2, status: "queued" }]);
       expect(await states()).toMatchObject([{ state: "ended" }]);
       expect((await lines()).slice(before)).toMatchObject([
-        { text: expect.stringContaining("이어서 하지 않았어요") },
+        { text: expect.stringContaining("이어서 하지 않았") },
       ]);
       await run("UPDATE turns SET status = 'completed' WHERE sequence = 2");
       expect(await goOnWith({})).toEqual({ wentOn: 0 });

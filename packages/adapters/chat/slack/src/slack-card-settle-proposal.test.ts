@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { UserLocale } from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardProposal,
@@ -129,9 +129,7 @@ describe("a task proposal's post in the card settle pass", () => {
           text: `${WORDS}\n\nAI 에이전트 · Werft`,
           blocks: [
             section,
-            aiLabel(
-              "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
-            ),
+            aiLabel(SLACK_NOTICE_MESSAGES.ko.proposalExpired),
             aiLabel("AI 에이전트 · Werft"),
           ],
         },

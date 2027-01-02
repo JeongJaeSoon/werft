@@ -225,16 +225,6 @@ export async function routeConversationTurn(
     agent_id: route.agentId,
     session_id: route.sessionId,
   };
-  // This turn bound a standalone session to its thread, now or on a run
-  // before this one. The post a woken turn goes on from may have opened the
-  // thread's task itself.
-  const boundHere = (found: ConversationRouteTask | null) =>
-    route.wokenBy === null &&
-    found?.kind === "linked" &&
-    found.channelId === route.thread.channelId &&
-    found.threadTs === route.thread.threadTs &&
-    found.openedByTs === route.thread.messageTs;
-  let bound = false;
   const told = async (
     effect: ConversationRouteEffect,
     line: SlackNoticeMessage | null,
@@ -254,7 +244,6 @@ export async function routeConversationTurn(
   const routed = async (
     task: ConversationRouteTask | null,
   ): Promise<ConversationRouteOutcome> => {
-    const standalone = bound || boundHere(task);
     const elsewhere =
       task?.kind === "linked" &&
       (task.channelId !== route.thread.channelId ||
@@ -263,7 +252,7 @@ export async function routeConversationTurn(
       !(await deps.store.settle(
         route,
         "routed",
-        standalone ? "routeStandalone" : null,
+        null,
         elsewhere
           ? { channelId: task.channelId, threadTs: task.threadTs }
           : null,
@@ -276,7 +265,6 @@ export async function routeConversationTurn(
   };
 
   const task = await deps.store.openTask(route);
-  bound = boundHere(task);
   // Written before a crash: it is the hand-off, whatever has changed since.
   if (await deps.store.handed(route)) return routed(task);
   // Deleted before the hand-off: nothing is written, and nothing is said.
@@ -368,7 +356,6 @@ export async function routeConversationTurn(
     if (binding !== "bound") {
       return told("failed", "routeFailed", `standalone_${binding}`);
     }
-    bound = true;
   }
   try {
     await deps.sessions.appendMessage(

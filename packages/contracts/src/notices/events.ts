@@ -148,7 +148,7 @@ export const NOTICE_EVENTS = {
   "session.paused": { into: ["session", "stopped"] },
   "session.pause_failed": { into: ["session", "stopped"] },
   "session.over_limit": { into: ["session", "stopped"] },
-  "session.limit_asked": { into: ["session", "stopped"] },
+  "session.limit_asked": { into: ["person", "called"] },
   "session.recovery": { into: ["session", "needs_look"] },
   "session.needs_input": { into: ["session", "needs_input"] },
   "session.input_held": { into: ["session", "needs_input"] },
@@ -218,6 +218,7 @@ export const NOTICE_EVENTS = {
   "thread.returns_unconfirmed": { into: ["turn", "failed"] },
   "call.routed": { into: ["thread", "moved"] },
   "work.proposed": { into: ["thread", "opened"] },
+  "work.started": { into: ["thread", "opened"] },
   "handoff.opened": { into: ["handoff", "working"] },
 
   // Waits, routines and reminders.

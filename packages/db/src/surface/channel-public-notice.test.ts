@@ -185,7 +185,7 @@ test("a private channel turned public hears one line counting the widened sessio
       thread_ts: "",
       slack_app_id: w.appRowId,
       session_id: null,
-      text: "이 채널이 공개로 바뀌어, 이 채널의 세션 2개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.\nこのチャンネルが公開になったため、このチャンネルのセッション2件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
+      text: "채널이 공개로 바뀌어, 이 채널의 세션 2개를 이제 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.\nこのチャンネルが公開になったため、ここでのセッション2件を、エージェントを使える人がWebコンソールで見られるようになりました。",
       dedupe_key: w.key("Ev1"),
     },
   ]);

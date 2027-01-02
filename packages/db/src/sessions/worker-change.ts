@@ -128,17 +128,14 @@ async function asksWorkerChange(
 /**
  * The stop for a worker with a turn in line that someone who may not ask any
  * more has asked for a turn, or null when there is no such person. It is
- * never handed the turn, which waits for its save or for the next worker, and
- * the thread is told so. Once the worker has heard and its save failed, it is
- * told why, and that a person may start over without it: a restart asked for
- * is that choice, and the worker then drains (`leavesAtBoundary`).
+ * never handed the turn, which waits for its save or for the next worker. Once
+ * the worker has heard and its save failed, the thread is told so, and that a
+ * person may start over without it: a restart asked for is that choice, and
+ * the worker then drains (`leavesAtBoundary`).
  */
 export async function savesBeforeTurn(
   tx: Database,
-  notices: Pick<
-    SessionThreadNotices,
-    "tellTurnAfterSave" | "tellTurnWaitsForSave"
-  >,
+  notices: Pick<SessionThreadNotices, "tellTurnWaitsForSave">,
   { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   turn: Pick<typeof turns.$inferSelect, "id" | "sequence">,
 ): Promise<typeof WORKER_CHANGE | null> {
@@ -148,19 +145,15 @@ export async function savesBeforeTurn(
   ) {
     return null;
   }
-  const waits = { sessionId: session.id, turnSequence: turn.sequence };
   if (
     !(await toldToGo(tx, attempt, turn.id)) &&
     session.checkpointPendingReason !== null
   ) {
     await notices.tellTurnWaitsForSave(tx, {
-      ...waits,
+      sessionId: session.id,
+      turnSequence: turn.sequence,
       block: saveBlockOfRow(session),
-      // The mark of a worker on a volume that goes with it.
-      files: session.workspaceAwayAttemptId === attempt.id ? "lost" : "kept",
     });
-  } else {
-    await notices.tellTurnAfterSave(tx, waits);
   }
   return WORKER_CHANGE;
 }

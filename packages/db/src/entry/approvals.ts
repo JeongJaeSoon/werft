@@ -46,5 +46,5 @@ export const expireParkedGroups = (
   options: Parameters<typeof expireParkedGroupsWith>[2],
 ) =>
   expireParkedGroupsWith(db, continuationSources, options, (tx, input) =>
-    tellParkExpired(tx, approvalWaitDeps(tx), input, { stage: "expired" }),
+    tellParkExpired(tx, approvalWaitDeps(tx), input, "expired"),
   );

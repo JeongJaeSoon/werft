@@ -23,6 +23,8 @@ import {
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
 
 const HOUR_MS = 60 * 60_000;
+/** The look for tries to tell they run late, two minutes after they came in. */
+const LATE_ASKED = "latePast 120000";
 
 /** One pass over `due`, each turn's queue answering `queued`. */
 function pass(
@@ -31,8 +33,6 @@ function pass(
     queued: ConversationTurnOutcome | "pending" | null;
     refusal?: ConversationTurnCallRefusal;
     attempt?: Partial<MentionTurnAttempt>;
-    /** The tries waitedPast() names. */
-    waited?: ConversationTurnId[];
     /** The tries latePast() names. */
     late?: ConversationTurnId[];
     /** What a web turn's next try does. */
@@ -50,7 +50,6 @@ function pass(
   },
 ) {
   const calls: string[] = [];
-  const lateAsked: number[] = [];
   const kept: Date[] = [];
   const forgetLimits: number[] = [];
   const logged: { level: string; message: string; fields: unknown }[] = [];
@@ -158,12 +157,8 @@ function pass(
         requesterRefused: async (turnId, refusal) => {
           calls.push(`requesterRefused ${refusal} ${turnId}`);
         },
-        waitedPast: async (waitMs) => {
-          calls.push(`waitedPast ${waitMs}`);
-          return options.waited ?? [];
-        },
         latePast: async (waitMs) => {
-          lateAsked.push(waitMs);
+          calls.push(`latePast ${waitMs}`);
           return options.late ?? [];
         },
       },
@@ -173,16 +168,14 @@ function pass(
           return true;
         },
       },
-      retry: async (turnId, queuing) => {
-        await queuing();
+      retry: async (turnId) => {
         calls.push(`retry ${turnId}`);
         return {
           outcome: "queued",
           turnId: conversationTurnIdSchema.parse(randomUUID()),
         };
       },
-      retryWeb: async (turnId, queuing) => {
-        await queuing();
+      retryWeb: async (turnId) => {
         calls.push(`retryWeb ${turnId}`);
         const outcome = options.retriedWeb ?? "queued";
         return outcome === "queued"
@@ -213,7 +206,7 @@ function pass(
       deadline: Date.now() + 10_000,
       logger,
     });
-  return { run, calls, lateAsked, kept, forgetLimits, logged };
+  return { run, calls, kept, forgetLimits, logged };
 }
 
 const dueOf = (
@@ -239,42 +232,22 @@ describe("endMentionTurns and a turn that waits for its place", () => {
       const result = await run();
 
       // Only the look for tries to tell they wait: none here.
-      expect([unsolicited, calls]).toEqual([unsolicited, ["waitedPast 10000"]]);
+      expect([unsolicited, calls]).toEqual([unsolicited, [LATE_ASKED]]);
       expect(result).toMatchObject({ ended: 0, gaveUp: 0, reset: 0 });
     }
   });
 
-  test("a mention's try waiting 10 s for its cell gets the waiting line, and nothing else: not ended, not tried again, its thread not set back", async () => {
-    const turn = dueOf({ ageMs: 10_001 });
-    const { run, calls } = pass([turn], {
-      queued: "pending",
-      waited: [turn.turnId],
-    });
-
-    const result = await run();
-
-    expect(calls).toEqual(["waitedPast 10000", `tell waiting ${turn.turnId}`]);
-    expect(result).toMatchObject({
-      waiting: 1,
-      ended: 0,
-      retried: 0,
-      reset: 0,
-    });
-  });
-
   test("a mention's try still waiting past the late line's time gets the late line: nothing ended, tried again, set back or taken down", async () => {
     const waiting = dueOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 1 });
-    const { run, calls, lateAsked } = pass([waiting], {
+    const { run, calls } = pass([waiting], {
       queued: "pending",
       late: [waiting.turnId],
     });
 
     const result = await run();
 
-    expect(lateAsked).toEqual([MENTION_TURN_LATE_LINE_MS]);
-    expect(calls).toEqual(["waitedPast 10000", `tell late ${waiting.turnId}`]);
+    expect(calls).toEqual([LATE_ASKED, `tell late ${waiting.turnId}`]);
     expect(result).toMatchObject({
-      waiting: 0,
       late: 1,
       ended: 0,
       retried: 0,
@@ -306,10 +279,6 @@ describe("endMentionTurns and a turn that waits for its place", () => {
       expect(calls.includes(`confirmReset ${turn.turnId}`)).toBe(done);
     },
   );
-
-  test("the late line comes two minutes after a mention came in", () => {
-    expect(MENTION_TURN_LATE_LINE_MS).toBe(120_000);
-  });
 
   test("a try refused a place is written again, uncounted, whatever its number, and never ends on the failure line", async () => {
     const turn = dueOf({ ageMs: HOUR_MS });
@@ -481,11 +450,7 @@ describe("endMentionTurns and a turn that waits for its place", () => {
       );
     }
 
-    expect(tried).toEqual([
-      ["tell retrying", "retry"],
-      ["tell retrying", "retry"],
-      ["gaveUp", "tell failed"],
-    ]);
+    expect(tried).toEqual([["retry"], ["retry"], ["gaveUp", "tell failed"]]);
   });
 
   test("an unasked turn dropped stale is counted as one; one that ended untaken is not", async () => {
@@ -542,7 +507,7 @@ describe("endMentionTurns and a turn of a DM's own talk", () => {
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
     expect(result).toMatchObject({ ended: 1, reset: 0 });
   });
@@ -564,7 +529,7 @@ describe("endMentionTurns and a web input's turn", () => {
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
     expect(result).toMatchObject({ ended: 1, reset: 0, retried: 0 });
   });
@@ -584,7 +549,7 @@ describe("endMentionTurns and a web input's turn", () => {
       `spawn ${turn.turnId}`,
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
     expect(first).toMatchObject({ replied: 0, retried: 0 });
 
@@ -600,7 +565,7 @@ describe("endMentionTurns and a web input's turn", () => {
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
   });
 
@@ -618,7 +583,7 @@ describe("endMentionTurns and a web input's turn", () => {
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
   });
 
@@ -631,8 +596,6 @@ describe("endMentionTurns and a web input's turn", () => {
     const result = await run();
 
     expect(calls).toContain(`retryWeb ${turn.turnId}`);
-    // The retry line is asked of the store, which has no thread to say it in.
-    expect(calls).toContain(`tell retrying ${turn.turnId}`);
     expect(slackOnly(calls)).toEqual([]);
     // Ended once its next try is written: not picked again.
     expect(calls).toContain(`confirmReset ${turn.turnId}`);
@@ -685,7 +648,7 @@ describe("endMentionTurns and a web input's turn", () => {
 
     const result = await run();
 
-    expect(calls).toEqual(["waitedPast 10000"]);
+    expect(calls).toEqual([LATE_ASKED]);
     expect(result).toMatchObject({ ended: 0, retried: 0 });
   });
 });
@@ -697,7 +660,7 @@ describe("a try its writer never queued", () => {
 
     const result = await run();
 
-    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, "waitedPast 10000"]);
+    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, LATE_ASKED]);
     expect(result).toMatchObject({ requeued: 1, ended: 0, retried: 0 });
   });
 
@@ -710,7 +673,7 @@ describe("a try its writer never queued", () => {
 
     const result = await run();
 
-    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, "waitedPast 10000"]);
+    expect(calls).toEqual([`requeueWeb ${turn.turnId}`, LATE_ASKED]);
     expect(result).toMatchObject({ requeued: 0, ended: 0 });
   });
 
@@ -731,7 +694,7 @@ describe("a try its writer never queued", () => {
       `route ${turn.turnId}`,
       `reply ${turn.turnId}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
     expect(result).toMatchObject({ requeued: 0, ended: 1, retried: 0 });
   });
@@ -742,7 +705,7 @@ describe("a try its writer never queued", () => {
 
       const result = await run();
 
-      expect(calls).toEqual(["waitedPast 10000"]);
+      expect(calls).toEqual([LATE_ASKED]);
       expect(result).toMatchObject({ requeued: 0, ended: 0 });
     }
   });
@@ -770,7 +733,7 @@ describe("a try its writer never queued", () => {
           `route ${turn.turnId}`,
           `reply ${turn.turnId}`,
           `confirmReset ${turn.turnId}`,
-          "waitedPast 10000",
+          LATE_ASKED,
         ],
       ]);
       expect(result).toMatchObject({ requeued: 0, ended: 1, retried: 0 });
@@ -792,7 +755,7 @@ describe("a try its writer never queued", () => {
       `claimReset ${turn.turnId}`,
       `setStatus ${turn.thread?.threadTs}`,
       `confirmReset ${turn.turnId}`,
-      "waitedPast 10000",
+      LATE_ASKED,
     ]);
     expect(result).toMatchObject({ unfinished: 1, retried: 0, gaveUp: 0 });
   });

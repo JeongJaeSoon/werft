@@ -1,4 +1,9 @@
-import type { RoutineRunOutcome, SlackStandingName } from "@werft-ai/contracts";
+import {
+  type RoutineRunOutcome,
+  type SlackStandingName,
+  type SlackStandingRule,
+  slackNoticeUntil,
+} from "@werft-ai/contracts";
 
 /**
  * What the database can say of the thing a standing notice is about. Each is
@@ -124,195 +129,89 @@ type Rule = readonly (
 const HIDDEN = ["session_hidden", "over", "for_now"] as const;
 const SESSION = [HIDDEN, ["session_over", "over"]] as const satisfies Rule;
 const WORK = [...SESSION, ["later_turn", "went_on"]] as const satisfies Rule;
-/**
- * A cut-off turn's, which a [Continue] or a person's words take on. It says
- * how what went on came out, and until that is done, how it stands.
- */
-const CUT = [
-  HIDDEN,
-  ["later_turn_done", "finished"],
-  ["session_over", "over"],
-  ["later_turn_open", "went_on", "for_now"],
-  ["later_turn", "broke_off", "for_now"],
-  ["gone_on", "broke_off", "for_now"],
-] as const satisfies Rule;
-const HELD = [
-  ...SESSION,
-  ["session_goes_on", "went_on"],
-] as const satisfies Rule;
-const REQUEST = [HIDDEN, ["request_settled", "over"]] as const satisfies Rule;
-const WAIT = [["wait_over", "over"]] as const satisfies Rule;
-const MENTION = [
-  ["mention_over", "over"],
-  ["thread_muted", "muted"],
-] as const satisfies Rule;
-const SAVE = [...SESSION, ["saved", "went_on"]] as const satisfies Rule;
-const START = [["start_over", "over"]] as const satisfies Rule;
-const RUN = [["run_over", "over"]] as const satisfies Rule;
-const ROUTINE = [
-  ["routine_on", "went_on"],
-  ["routine_over", "over"],
-] as const satisfies Rule;
-const ASK = [["ask_over", "over"]] as const satisfies Rule;
-const ACCOUNT = [
-  ["ask_taken", "went_on"],
-  ["ask_lapsed", "lapsed"],
-  ["ask_over", "over"],
-] as const satisfies Rule;
-const CLEANUP = [["cleanup_over", "over"]] as const satisfies Rule;
-const HANDED = [["handed_work_over", "over"]] as const satisfies Rule;
-/**
- * The turn that offers it ends right after, and later work may need the
- * address as well: no turn ends it, and it has no deadline.
- */
-const ADDRESS = [
-  ...SESSION,
-  ["address_settled", "over"],
-  ["reader_out", "over"],
-] as const satisfies Rule;
 
 /**
- * When each notice that stands comes down. One table for every surface and
- * for both ends of a notice's life: a row is checked against it before it is
- * sent, and again for as long as it is up. A standing notice with no rule
- * here does not compile.
+ * What each `until` of a line's definition asks of the database. One table for
+ * every surface and for both ends of a notice's life: a row is checked against
+ * it before it is sent, and again for as long as it is up.
  */
-export const STANDING_RULES = {
-  workerGone: CUT,
-  ownershipLost: CUT,
-  storageUnavailable: CUT,
-  cutTurnRetrying: [
-    ...SESSION,
-    ["thread_muted", "muted"],
-    ["later_turn", "went_on"],
+export const STANDING_RULES: Readonly<Record<SlackStandingRule, Rule>> = {
+  // How what went on came out, and until that is done, how it stands.
+  cut_turn_goes_on: [
+    HIDDEN,
+    ["later_turn_done", "finished"],
+    ["session_over", "over"],
+    ["later_turn_open", "went_on", "for_now"],
+    ["later_turn", "broke_off", "for_now"],
+    ["gone_on", "broke_off", "for_now"],
   ],
-  cutTurnGaveUp: CUT,
-  cutRoutineOfGuest: WORK,
-  cutRoutineUnconfirmed: WORK,
-  startFresh: WORK,
-  toolCallLimit: WORK,
-  turnStalled: WORK,
-  noCapacityPaused: HELD,
-  sessionLimitSpend: WORK,
-  replyUndelivered: WORK,
-  botTalkWaitsForPerson: WORK,
-  "model.removed": WORK,
-  "session.runtime_retired": WORK,
-  "session.worker_outdated": WORK,
-  "repository.base_refused": WORK,
-  "transcript.full": WORK,
-  "save.dropped": WORK,
-  "save.waits": CUT,
-  "save.held_by_shutdown": WORK,
-
-  taskClosingWait: [["wrapped_up", "over"]],
-  workStopped: HELD,
-  workPaused: HELD,
-  workPausedAwaitingInput: HELD,
-  workPausedInputHeld: HELD,
-  workPausedEmergencyStop: HELD,
-  workPausedHeavyTokenUse: HELD,
-  workPausedOverBudget: HELD,
-  outsidePaused: HELD,
-  outsidePausedBy: HELD,
-  outsidePauseFailed: WORK,
-  outsidePauseBlocked: HELD,
-  needsPersonInput: [
+  work_goes_on: WORK,
+  session_goes_on: [...SESSION, ["session_goes_on", "went_on"]],
+  session_over: SESSION,
+  request_settled: [HIDDEN, ["request_settled", "over"]],
+  turn_answered: [
     ...SESSION,
     ["turn_answered", "went_on"],
     ["request_settled", "over"],
   ],
-  needsPersonRecovery: HELD,
-
-  "save.limit": SAVE,
-  "save.failing": SAVE,
-  "save.turn_waits": [
+  account_settled: [
+    ["ask_taken", "went_on"],
+    ["ask_lapsed", "lapsed"],
+    ["ask_over", "over"],
+  ],
+  account_asked_over: [["ask_over", "over"]],
+  // The turn that offers it ends right after, and later work may need the
+  // address as well: no turn ends it, and it has no deadline.
+  address_settled: [
+    ...SESSION,
+    ["address_settled", "over"],
+    ["reader_out", "over"],
+  ],
+  mention_over: [
+    ["mention_over", "over"],
+    ["thread_muted", "muted"],
+  ],
+  start_over: [["start_over", "over"]],
+  saved: [...SESSION, ["saved", "went_on"]],
+  saved_or_over: [
     ["saved", "went_on"],
     ["start_over", "over"],
   ],
-  "save.under_way": START,
-  "ending.failing": SAVE,
-
-  startLate: START,
-  mentionWaiting: MENTION,
-  mentionLate: MENTION,
-  mentionRetrying: MENTION,
-
-  "request.permission": REQUEST,
-  "request.push": REQUEST,
-  "request.on_web": REQUEST,
-  approvalWaitParked: REQUEST,
-  approvalWaitReminder: REQUEST,
-  approvalWaitLastDay: REQUEST,
-  approvalCallDm: REQUEST,
-  approvalWaitExpired: WORK,
-  approvalWaitEnded: WORK,
-  approvalWaitCut: WORK,
-
-  "tool.reconnect_own": ACCOUNT,
-  "tool.connect_own": ACCOUNT,
-  "tool.reconnect": ACCOUNT,
-  "tool.unconnected": ACCOUNT,
-  "account.asked": ASK,
-  "account.ask": ACCOUNT,
-  "account.connect": ACCOUNT,
-  "account.hold": REQUEST,
-  "everyone.confirmationAwaited": ASK,
-  "emoji.pick": ASK,
-
-  agentAccountGuestPaused: [["guest_pause_over", "over"]],
-  agentAccountGuestsLeftAdmin: [["guest_pause_over", "over"]],
-  channelSharedAdmin: [["channel_unshared", "over"]],
-
-  routineLabel: RUN,
-  routineRunEnded: RUN,
-  routineRunStopped: RUN,
-  routineRunFailed: RUN,
-  routineRunSkipped: RUN,
-  routinePausedMissed: ROUTINE,
-  routinePausedIgnored: ROUTINE,
-  routinePausedRunTokenMax: ROUTINE,
-  routinePausedThreadGone: ROUTINE,
-  routinePausedMakerUnseen: ROUTINE,
-  routineRunInterrupted: WORK,
-  routineRunTokenMax: WORK,
-  // Given back where the session does not take what was asked.
-  "routine.not_done": [...WORK, ["run_continued", "went_on", "for_now"]],
-  "schedule.resume_asked": ROUTINE,
-  "schedule.routine_stopped": ROUTINE,
-  "schedule.stop_asked": [
-    ["look_back_over", "over"],
-    ["look_back_held", "held", "for_now"],
-  ],
-  listenChanged: [["listen_changed", "over"]],
-
-  "wait.armed": WAIT,
-  "wait.held": [
+  wait_over: [["wait_over", "over"]],
+  held_wait_goes_on: [
     ["wait_over", "over"],
     ["wait_goes_on", "went_on"],
   ],
-  "wait.refused": WORK,
-  "wait.needs_person": WORK,
-  "wait.fixes_stopped": WORK,
-
-  cleanupNoticeOwn: CLEANUP,
-  cleanupNoticeSession: CLEANUP,
-
-  codeChannelHeld: SESSION,
-  codeChannelHeldInThread: SESSION,
-
-  "handoff.under_way": HANDED,
-  "handoff.done": HANDED,
-  "handoff.not_done": HANDED,
-  "handoff.stopped": HANDED,
-
-  "repository.docker_on": [["docker_settled", "over"]],
-  addressAsk: ADDRESS,
-} as const satisfies Record<SlackStandingName, Rule>;
+  run_over: [["run_over", "over"]],
+  // Given back where the session does not take what was asked.
+  run_continued: [...WORK, ["run_continued", "went_on", "for_now"]],
+  routine_on: [
+    ["routine_on", "went_on"],
+    ["routine_over", "over"],
+  ],
+  reminder_over: [
+    ["look_back_over", "over"],
+    ["look_back_held", "held", "for_now"],
+  ],
+  listening_changed: [["listen_changed", "over"]],
+  guest_pause_over: [["guest_pause_over", "over"]],
+  channel_unshared: [["channel_unshared", "over"]],
+  docker_settled: [["docker_settled", "over"]],
+  cleanup_over: [["cleanup_over", "over"]],
+  handed_work_over: [["handed_work_over", "over"]],
+  wrapped_up: [["wrapped_up", "over"]],
+  retry_goes_on: [
+    ...SESSION,
+    ["thread_muted", "muted"],
+    ["later_turn", "went_on"],
+  ],
+};
 
 /** The facts the rule of `name` reads, in the order they decide. */
-export const standingRule = (name: SlackStandingName): Rule =>
-  STANDING_RULES[name];
+export const standingRule = (name: SlackStandingName): Rule => {
+  const until = slackNoticeUntil(name);
+  return until === null ? [] : STANDING_RULES[until];
+};
 
 /** Whether the notice still holds, and what became of its thing if not. */
 export function noticeStandingOf(

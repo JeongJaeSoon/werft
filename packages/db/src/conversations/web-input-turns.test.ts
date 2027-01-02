@@ -426,13 +426,7 @@ describe("a web input's turn ending", () => {
     ]);
     // No thread to tell, whatever the line.
     const retries = createPostgresMentionTurnRetries(db, secret());
-    for (const line of [
-      "retrying",
-      "failed",
-      "budget",
-      "waiting",
-      "unfinished",
-    ] as const) {
+    for (const line of ["late", "failed", "budget", "unfinished"] as const) {
       expect(await retries.tell(ended, line), line).toBe("no_thread");
     }
     await statuses.confirmReset(ended);

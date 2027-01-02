@@ -139,9 +139,6 @@ export const laterTurnEnded = (turn: PassedTurnAlias, place: TurnPlace) => {
       AND ${samePlace(place, sql`pt`, at)})`;
 };
 
-/** Whether the outer statement's `sessions` row is paused. */
-export const sessionPaused = sql<boolean>`${sessions.admissionState} = 'paused'`;
-
 // Of the outer statement's `turns` row:
 // The refusal recordBudgetAccountRefusal kept on a failed turn, and whether
 // it is the session's first while the limit holds: no refusal told before
@@ -627,13 +624,14 @@ export const attemptChecksFiles = (attemptId: SQL) =>
 
 /**
  * Whether the platform runs the outer statement's cut-off turn `as` again by
- * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
+ * itself: a `retry` turn goes on from it (cut-turn-retry.ts). Its thread hears
+ * of the last run alone; the progress message says the rest.
  */
-const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
-  sql<boolean>`EXISTS (SELECT 1 FROM turns rt
+export const turnRunAgain = (as: "ot" | "t") =>
+  sql<boolean>`(${sql.raw(as)}.status = 'failed' AND EXISTS (SELECT 1 FROM turns rt
     WHERE rt.session_id = ${sql.raw(as)}.session_id
       AND rt.prepended_turn = ${sql.raw(as)}.sequence
-      AND rt.prepend_skip_reason = 'retry')`;
+      AND rt.prepend_skip_reason = 'retry'))`;
 
 /**
  * Whether turn `as` is itself such a run of a cut-off turn's input, which
@@ -641,19 +639,6 @@ const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
  */
 export const turnIsRetry = (as: '"turns"' | "ot" | "t") =>
   sql<boolean>`(${sql.raw(as)}.prepend_skip_reason IS NOT DISTINCT FROM 'retry')`;
-
-/**
- * A run again that failed and was itself run again: its thread hears once
- * that a request goes on by itself, and of its last run, not of this one.
- */
-export const retryRunAgain = (as: "ot" | "t") =>
-  sql<boolean>`(${sql.raw(as)}.status = 'failed' AND ${turnIsRetry(as)} AND ${turnRunAgain(as)})`;
-
-/** What the thread hears of cut-off turn "turns": it runs again, or the runs ended. */
-export const cutTurnRetryOf = sql<"again" | "gave_up" | null>`CASE
-  WHEN ${turnRunAgain('"turns"')} THEN 'again'
-  WHEN ${turnIsRetry('"turns"')} THEN 'gave_up'
-END`;
 
 /** Turn `turnId` joined to the outer statement under `as`. */
 export const joinTurn = (

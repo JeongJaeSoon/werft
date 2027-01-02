@@ -182,7 +182,7 @@ describe("the mention-only button through its changer", () => {
       () =>
         ({
           outcome: "deny",
-          reason_code: "credential_unbound",
+          reason_code: "restricted_by_policy",
           effective_scopes: [],
         }) as unknown as AuthorizationDecision,
     );
@@ -190,7 +190,7 @@ describe("the mention-only button through its changer", () => {
     // The policy's own words, not the store's refusal of a presser it drops.
     expect(await change(slackUserId)).toEqual({
       kind: "told",
-      message: "credentialUnbound",
+      message: "restrictedByAdmin",
     });
     expect(await listenOf(stage)).toBe("free");
     expect(await outboxLines(stage)).toBe(0);

@@ -688,7 +688,7 @@ test("what stopped work is said once though it would not go on, with no promise 
   const [first, ...more] = await going();
   expect([first?.how, more]).toEqual(["alone", []]);
   expect(first?.row.body.text).toBe(
-    "linear 연결이 풀려서 쓰지 못했어요. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
+    "linear 연결이 풀려 쓰지 못했습니다. 에이전트 관리자에게 다시 연결해 달라고 해 주세요.",
   );
   expect(first?.row.body).not.toContainAnyKeys(["connects", "over"]);
   expect(await listed()).toEqual([]);
@@ -710,7 +710,7 @@ test("one its person could not be shown is said by direct message instead", asyn
   });
   const [dm, ...more] = await going();
   expect([dm?.how, more]).toEqual(["dm", []]);
-  expect(dm?.row.body.text).not.toContain("이어서 해요");
+  expect(dm?.row.body.text).not.toContain("이어서 합니다");
 });
 
 test.each([
@@ -841,7 +841,7 @@ test.each([
     const [dm] = await going();
     expect(dm?.how).toBe("dm");
     expect(dm?.row.body.connects?.account ?? null).toBe(way(now));
-    const goesOn = "다시 연결하면 이 일을 이어서 해요.";
+    const goesOn = "다시 연결하면 이 일을 이어서 합니다.";
     expect(dm?.row.body.text.includes(goesOn)).toBe(now === "owner");
   },
 );

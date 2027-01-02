@@ -41,7 +41,14 @@ export const CODE_CHANNEL_REFUSALS = [
   "not_permitted",
   "open_failed",
 ] as const;
-export type CodeChannelRefusal = (typeof CODE_CHANNEL_REFUSALS)[number];
+/**
+ * Why a person's ask was refused. `not_permitted` calls off the move of one
+ * whose access ended, which no one is told.
+ */
+export type CodeChannelRefusal = Exclude<
+  (typeof CODE_CHANNEL_REFUSALS)[number],
+  "not_permitted"
+>;
 /** What an ask is refused for at once; Slack's failure to open comes later. */
 export type CodeChannelAskRefusal = Exclude<CodeChannelRefusal, "open_failed">;
 
@@ -57,7 +64,6 @@ export const CODE_CHANNEL_REFUSAL_NOTICE = {
   kind_unknown: "codeChannelKindUnknown",
   no_thread: "codeChannelNoThread",
   ended: "codeChannelEnded",
-  not_permitted: "codeChannelNotPermitted",
   open_failed: "codeChannelOpenFailed",
 } as const satisfies Record<CodeChannelRefusal, `codeChannel${string}`>;
 

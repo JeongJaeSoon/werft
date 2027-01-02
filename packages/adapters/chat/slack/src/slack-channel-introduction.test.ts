@@ -127,7 +127,7 @@ describe("an introduction's post", () => {
     ]);
     expect(shown[1]?.accessory).toBeUndefined();
     expect(shown[2]?.elements?.[0]?.text).toBe(
-      "This proposal expired and is closed. Mention me to ask again if you still need it",
+      "This proposal expired and is closed. Mention me to ask again if you still need it.",
     );
     expect(shown[3]?.accessory?.action_id).toBe("proposal.start");
   });

@@ -7,7 +7,7 @@
           {
             "elements": [
               {
-                "text": "🚫 <@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴을 하지 못했어요. 한 번만 하는 루틴이니 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 다시 부탁해 주세요.",
+                "text": "🚫 <@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴이 돌지 못했습니다. 한 번만 도는 루틴이라 다시 돌지 않습니다.",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -17,7 +17,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-        "text": "<@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴을 하지 못했어요. 한 번만 하는 루틴이니 워크스페이스 오너가 예산을 올리거나 다음 달이 되면 다시 부탁해 주세요.",
+        "text": "<@U0MAKER> 이번 달 에이전트 예산을 다 써서 ‘월요일 PR 정리’ 루틴이 돌지 못했습니다. 한 번만 도는 루틴이라 다시 돌지 않습니다.",
         "threadTs": "",
         "username": "Werft · Notes Agent"
       }
@@ -39,7 +39,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ '월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+                  "text": "ℹ️ 회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER> <@U0ADMIN>",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -49,7 +49,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "'월요일 PR 정리' 루틴의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+          "text": "회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER> <@U0ADMIN>",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }
@@ -70,7 +70,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ '월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+                  "text": "ℹ️ 정한 시각에서 10분 안에 시작하지 못해 '월요일 PR 정리' 루틴의 회차를 4번 건너뛰었습니다. 다음 회차는 정해진 시각에 돕니다.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -80,7 +80,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "'월요일 PR 정리' 루틴을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+          "text": "정한 시각에서 10분 안에 시작하지 못해 '월요일 PR 정리' 루틴의 회차를 4번 건너뛰었습니다. 다음 회차는 정해진 시각에 돕니다.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }
@@ -101,7 +101,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ '월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+                  "text": "ℹ️ 코드 채널의 사람이 모두 이 채널에 있는 것은 아니라 '월요일 PR 정리' 루틴이 이번 일을 맡기지 못했습니다. 다음 회차에 다시 확인하며, 급하면 코드 채널에 직접 써 주세요.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -111,7 +111,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "'월요일 PR 정리' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+          "text": "코드 채널의 사람이 모두 이 채널에 있는 것은 아니라 '월요일 PR 정리' 루틴이 이번 일을 맡기지 못했습니다. 다음 회차에 다시 확인하며, 급하면 코드 채널에 직접 써 주세요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }
@@ -132,7 +132,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ 이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+                  "text": "ℹ️ 코드 채널의 사람이 모두 이 채널에 있는 것은 아니라 '월요일 PR 정리' 루틴이 이번 일을 맡기지 못했습니다. 필요하면 코드 채널에 직접 써 주세요.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -142,7 +142,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+          "text": "코드 채널의 사람이 모두 이 채널에 있는 것은 아니라 '월요일 PR 정리' 루틴이 이번 일을 맡기지 못했습니다. 필요하면 코드 채널에 직접 써 주세요.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }
@@ -163,7 +163,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ 서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+                  "text": "ℹ️ 메시지가 삭제되어 그 메시지로 만든 루틴 초안도 삭제했습니다.",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -173,100 +173,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ '월요일 PR 정리' 루틴이 이번 회차를 코드 채널의 작업에 맡기지 못했어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "'월요일 PR 정리' 루틴이 이번 회차를 코드 채널의 작업에 맡기지 못했어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 다음 회차에 다시 확인해요. 그 전에 필요하면 코드 채널에 직접 써 주세요.",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ '월요일 PR 정리' 루틴이 이번 회차를 코드 채널의 작업에 맡기지 못했어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "'월요일 PR 정리' 루틴이 이번 회차를 코드 채널의 작업에 맡기지 못했어요. 코드 채널에 있는 사람이 모두 이 채널에도 있을 때만 여기에서 내용을 주고받아요. 필요하면 코드 채널에 직접 써 주세요.",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ 메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
+          "text": "메시지가 삭제되어 그 메시지로 만든 루틴 초안도 삭제했습니다.",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }

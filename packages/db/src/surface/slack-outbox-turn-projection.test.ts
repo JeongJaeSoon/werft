@@ -661,7 +661,6 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
         sources: SCENES[name]?.turns[0]?.sources,
         terminalReason: null,
         endsWait: false,
-        sessionPaused: false,
         startFreshOffered: false,
         requesterSlackUserId: "U0A2ASKER",
         locale: "ja",
@@ -679,15 +678,12 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
     ]);
   });
 
-  test("the agent's fixed language, the thread starter's language, a lost worker, a pause and each refusal reach their rows", () => {
+  test("the agent's fixed language, the thread starter's language, a lost worker and each refusal reach their rows", () => {
     expect(
       owed["checkpoint retired, a turn since lost its worker"],
     ).toMatchObject([
-      { terminalReason: WORKER_OWNERSHIP_LOST_REASON, sessionPaused: false },
+      { terminalReason: WORKER_OWNERSHIP_LOST_REASON },
       { terminalReason: null },
-    ]);
-    expect(owed["a paused session's unknown turn"]).toMatchObject([
-      { sessionPaused: true },
     ]);
     expect(owed["a release that fixes its language"]).toMatchObject([
       { requesterSlackUserId: "U0A2FIXED", locale: "ko" },

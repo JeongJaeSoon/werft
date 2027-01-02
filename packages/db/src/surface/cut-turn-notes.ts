@@ -18,14 +18,10 @@ export async function cutTurnNotesOf(
     turnId: number;
     workspaceId: string;
     terminalReason: string | null;
-    cutTurnRetry: SurfaceUnansweredTurn["cutTurnRetry"];
   }[],
 ): Promise<Map<number, Noted>> {
   const found = new Map<number, Noted>();
-  const cut = ended.filter(
-    (turn) =>
-      isCutOffTurnReason(turn.terminalReason) && turn.cutTurnRetry !== "again",
-  );
+  const cut = ended.filter((turn) => isCutOffTurnReason(turn.terminalReason));
   for (const { turnRowId, sessionId, turnId, workspaceId } of cut) {
     const noted: Noted = {};
     const trace = await cutRequestTrace(db, { sessionId, sequence: turnId });

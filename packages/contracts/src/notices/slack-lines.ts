@@ -6,6 +6,7 @@ import {
   type LineDefinition,
   type LineForm,
   type LineSaid,
+  lineSentences,
   lineText,
   type SlackNoticeSign,
   type Until,
@@ -64,8 +65,14 @@ export type SlackNoticeMessage = {
 }[keyof Words] &
   string;
 
+type Retired = typeof RETIRED_LINES;
 /** A name that is up only while what it says still holds. */
-export type SlackStandingName = {
+export type SlackStandingName =
+  | StandingToday
+  | {
+      [N in keyof Retired]: Retired[N] extends { until: Until } ? N : never;
+    }[keyof Retired];
+type StandingToday = {
   [K in keyof Lines]: Lines[K] extends { until: "redrawn" }
     ? never
     : Lines[K] extends { form: "anchor"; until: Until }
@@ -258,7 +265,7 @@ export const isSlackNoticeName = (name: string): name is SlackNoticeName =>
 
 export const SLACK_STANDING_NAMES = SLACK_NOTICE_NAMES.filter(
   (name) => entryNamed(name).until !== null,
-) as readonly (SlackStandingName | keyof typeof RETIRED_LINES)[];
+) as readonly SlackStandingName[];
 
 export const slackNoticeShown = (name: SlackNoticeName): SlackNoticeShown =>
   entryNamed(name);
@@ -275,18 +282,48 @@ export const slackNoticeLeft = (name: SlackNoticeName): Emptied =>
 export const slackNoticeMayFallToThread = (name: SlackNoticeName): boolean =>
   entryNamed(name).falls;
 
-/** A line's words in every language, before anything is filled in. */
-export function slackLineWords<N extends keyof Words & string>(
-  name: N,
-  ...of: SlackLineCase<N> extends never ? [] : [of: SlackLineCase<N>]
-): NoticeText {
+/** A name that has words here; those of a letter are in `NOTICES`. */
+export type SlackWordedName = keyof Words & string;
+/** The case to say, asked for only where the name has cases. */
+export type SlackSaidOf<N extends SlackWordedName> = [
+  SlackLineCase<N>,
+] extends [never]
+  ? []
+  : [of: SlackLineCase<N>];
+
+function saidOf(name: string, of: string | undefined): LineSaid {
   const { said } = entryNamed(name as SlackNoticeName);
   if (said === null) throw new Error(`${name} has no words of its own`);
-  if (!("of" in said)) return lineText(said);
-  const one = said.of[of[0] as string];
-  if (one === undefined) throw new Error(`${name} has no case ${of[0]}`);
-  return lineText(one);
+  if (!("of" in said)) return said;
+  const one = said.of[of ?? ""];
+  if (one === undefined) throw new Error(`${name} has no case ${of}`);
+  return one;
 }
+
+/** A line's words in every language, before anything is filled in. */
+export const slackLineWords = <N extends SlackWordedName>(
+  name: N,
+  ...of: SlackSaidOf<N>
+): NoticeText => lineText(saidOf(name, of[0]));
+
+/** The same a sentence at a time, for a card that sets them apart. */
+export const slackLineSentences = <N extends SlackWordedName>(
+  name: N,
+  ...of: SlackSaidOf<N>
+): NoticeText[] => lineSentences(saidOf(name, of[0]));
+
+/** What the name may say, one for each of its cases; none for an old name. */
+export function slackLineWordings(name: SlackNoticeName): NoticeText[] {
+  const { said } = entryNamed(name);
+  if (said === null) return [];
+  return ("of" in said ? Object.values(said.of) : [said]).map(lineText);
+}
+
+/** The names with one wording, which need no case to be said. */
+export const SLACK_MESSAGE_NAMES = SLACK_NOTICE_NAMES.filter((name) => {
+  const { said } = entryNamed(name);
+  return said !== null && !("of" in said);
+}) as readonly SlackNoticeMessage[];
 
 /** The words given for each `{slot}`, in one pass: what is filled in is never read for another. */
 export const filledIn = (
@@ -298,9 +335,9 @@ export const filledIn = (
   );
 
 /** A line in one language with its values in. */
-export const slackLineText = <N extends keyof Words & string>(
+export const slackLineText = <N extends SlackWordedName>(
   locale: UserLocale,
   name: N,
   values: Readonly<Record<string, string | number>>,
-  ...of: SlackLineCase<N> extends never ? [] : [of: SlackLineCase<N>]
+  ...of: SlackSaidOf<N>
 ): string => filledIn(slackLineWords(name, ...of)[locale], values);

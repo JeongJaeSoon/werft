@@ -2,14 +2,15 @@
 // (`STANDING_RULES`), asked of what is stored now. The one reading of it for a
 // row still to go and for one that is up.
 import {
+  SLACK_STANDING_NAMES,
   type SlackStandingName,
   slackNoticeShown,
+  slackNoticeUntil,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
   routineRunOutcome,
-  STANDING_RULES,
   type StandingEnd,
   type StandingFact,
   type StandingMark,
@@ -68,8 +69,6 @@ const ROWS = {
 };
 export type StandingAlias = keyof typeof ROWS;
 
-const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
-
 /** What is said while a turn is parked on a request, past its expiry too. */
 const PARKED = [
   "approvalWaitParked",
@@ -79,7 +78,7 @@ const PARKED = [
 
 /** Whether outbox row `row` says something that stands only for a while. */
 export const standsForAWhile = (row: SQL) =>
-  sql`${row}.body ->> 'tells' IN (${sqlLiterals(NAMES)})`;
+  sql`${row}.body ->> 'tells' IN (${sqlLiterals(SLACK_STANDING_NAMES)})`;
 
 // The request id of a card's key: whatever follows the link id, or the session
 // id, neither of which holds a colon (slackPromptDedupeKey).
@@ -336,12 +335,10 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
 };
 
 // The names under each rule, so a rule is written out once in a statement.
-const BY_RULE = [
-  ...NAMES.reduce((rules, name) => {
-    const key = JSON.stringify(standingRule(name));
-    return rules.set(key, [...(rules.get(key) ?? []), name]);
-  }, new Map<string, SlackStandingName[]>()).values(),
-];
+const BY_RULE = [...new Set(SLACK_STANDING_NAMES.map(slackNoticeUntil))].map(
+  (rule) =>
+    SLACK_STANDING_NAMES.filter((name) => slackNoticeUntil(name) === rule),
+);
 
 /**
  * How the thing outbox row `row` tells of stands (`StandingMark`): `up` for a
@@ -419,7 +416,7 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
 };
 
 /** The notices whose posts go with their thing: taken down, none comes back. */
-const TAKEN_DOWN = NAMES.filter(
+const TAKEN_DOWN = SLACK_STANDING_NAMES.filter(
   (name) => slackNoticeShown(name).later === "gone",
 );
 

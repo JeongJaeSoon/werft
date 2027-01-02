@@ -188,9 +188,9 @@ describe("which places a look-around run read, and what its channel is told", ()
       dedupe_key: `look_around_unread:${first}`,
       body: {
         tells: "look_around.unread",
-        text: "The 'morning rounds' look-around could not look at some places. See its runs in the console",
+        text: "The look-around 'morning rounds' couldn't look at some places. See its runs in the console.",
         for_members:
-          "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (GitHub refused the read)",
+          "The look-around 'morning rounds' couldn't look at: issues and pull requests of acme/app (GitHub refused the read).",
         locale: "en",
         look: "notice",
       },
@@ -296,9 +296,9 @@ describe("which places a look-around run read, and what its channel is told", ()
       lookAroundProposalKey(proposed),
     ]);
     expect(rows[0]?.body.foot).toEqual({
-      text: "Some places were not looked at this time. See this run in the console",
+      text: "Some places were not looked at this time. See this run in the console.",
       for_members:
-        "Not looked at this time: workspace MCP server tracker (reading it failed)",
+        "Not looked at this time: workspace MCP server tracker (reading it failed).",
     });
   });
 
@@ -712,7 +712,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     await post();
     expect(await readsOf(second)).toEqual([null, undefined]);
     expect((await said()).map(({ body }) => body.for_members)).toEqual([
-      "The 'morning rounds' look-around could not look at: issues and pull requests of acme/app (it could not be read, or was not read, this time)",
+      "The look-around 'morning rounds' couldn't look at: issues and pull requests of acme/app (it could not be read, or was not read, this time).",
     ]);
   });
 
@@ -889,7 +889,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     await judge();
     await post();
     expect((await said())[1]?.body.for_members).toBe(
-      "The 'morning rounds' look-around could not look at: this agent's past tasks (reading it failed)",
+      "The look-around 'morning rounds' couldn't look at: this agent's past tasks (reading it failed).",
     );
     await run(id);
     await judge();
@@ -940,7 +940,7 @@ describe("which places a look-around run read, and what its channel is told", ()
     await watched(["private_channel", "unavailable", "not_in_channel"]);
     const [told] = await said();
     expect(told?.body.for_members).toBe(
-      "The 'morning rounds' look-around could not look at: a Slack channel (it is private, or the agent cannot see it), a Slack channel (it could not be read in time), a Slack channel (the agent is not in it)",
+      "The look-around 'morning rounds' couldn't look at: a Slack channel (it is private, or the agent cannot see it), a Slack channel (it could not be read in time), a Slack channel (the agent is not in it).",
     );
     // The name goes beside the line, for the post to use if it still may.
     expect(JSON.stringify(told?.body.look_around_news)).toContain("name-2");

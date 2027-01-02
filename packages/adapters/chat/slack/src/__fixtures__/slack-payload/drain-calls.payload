@@ -7,7 +7,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ We couldn't process the request right now. Try again shortly",
+                "text": "ℹ️ Your request couldn't be handled because of an error. Try again in a moment.",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -17,7 +17,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-        "text": "We couldn't process the request right now. Try again shortly",
+        "text": "Your request couldn't be handled because of an error. Try again in a moment.",
         "threadTs": "100.000100",
         "username": "Werft · Notes Agent"
       }
@@ -75,7 +75,7 @@
           {
             "elements": [
               {
-                "text": "⏳ 지금 답하지 못했어요. 다시 해 볼게요",
+                "text": "⏳ 답이 늦어지고 있습니다. 차례가 되면 이 스레드에 답하겠습니다.",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -85,7 +85,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-        "text": "지금 답하지 못했어요. 다시 해 볼게요",
+        "text": "답이 늦어지고 있습니다. 차례가 되면 이 스레드에 답하겠습니다.",
         "threadTs": "100.000100",
         "username": "Werft"
       }
@@ -106,7 +106,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ <@U0ASKER> 開始が遅れています。準備ができしだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+                "text": "ℹ️ <@U0ASKER> 回答が遅れています。順番が来たら、このスレッドで回答します。\n\n<https://console.example/sessions/019a0000|Webで開く>",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -116,7 +116,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-        "text": "<@U0ASKER> 開始が遅れています。準備ができしだい始めます\n\n<https://console.example/sessions/019a0000|Webで開く>",
+        "text": "<@U0ASKER> 回答が遅れています。順番が来たら、このスレッドで回答します。\n\n<https://console.example/sessions/019a0000|Webで開く>",
         "threadTs": "100.000100",
         "username": "Werft"
       }
@@ -356,7 +356,7 @@
           {
             "elements": [
               {
-                "text": "ℹ️ Link your Slack account on the web",
+                "text": "ℹ️ Your Slack account isn't linked, so your request was not taken. Link it on the web.",
                 "type": "mrkdwn",
                 "verbatim": true
               }
@@ -366,7 +366,7 @@
         ],
         "channelId": "C0OPS",
         "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-        "text": "Link your Slack account on the web",
+        "text": "Your Slack account isn't linked, so your request was not taken. Link it on the web.",
         "threadTs": "100.000100",
         "userId": "U0READER",
         "username": "Werft"

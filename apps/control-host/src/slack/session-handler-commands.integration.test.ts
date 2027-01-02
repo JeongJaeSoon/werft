@@ -44,7 +44,6 @@ import {
   emptyPermissionPolicy,
   SessionServiceError,
   type SurfaceInboundEventStore,
-  unsavedDrainNoticeText,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { settingsCatalog } from "../testing/settings.ts";
@@ -2034,9 +2033,9 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       );
       expect(told).toHaveLength(1);
       expect(told[0]?.text).toBe(
-        muted
-          ? unsavedDrainNoticeText("en")
-          : `${SLACK_NOTICE_MESSAGES.en.workerGone} ${SLACK_NOTICE_MESSAGES.en.workerGoneNote}`,
+        SLACK_NOTICE_MESSAGES.en[
+          muted ? "save.unsaved_by_shutdown" : "workerGone"
+        ],
       );
     },
   );

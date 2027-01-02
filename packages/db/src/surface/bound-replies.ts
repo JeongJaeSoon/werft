@@ -4,7 +4,6 @@ import {
   type ConversationJudgmentId,
   type ConversationTurnId,
   formatSurfaceRef,
-  receiptIdSchema,
 } from "@werft-ai/contracts";
 import type {
   BoundReplyStore,
@@ -33,7 +32,6 @@ import {
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
-  CLOSE,
   endedByPerson,
   fromSessions,
   hiddenSession,
@@ -44,7 +42,6 @@ import {
   sessionHidingOf,
   stopKeyedAfter,
   stoppedWork,
-  TERMINATE,
   waitsForPerson,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -395,37 +392,20 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     },
 
     async closedWork(sessionId) {
-      // The receipt its end waits on, by the owner's index: a control writes
-      // it under the session owner's partition, whoever asked (another owner
-      // is not_found). Read only while it settles, newest first, so the scan
-      // stops at it.
-      const settling = sql`(s.admission_state = 'closing'
-        OR s.execution_id IS NOT NULL)`;
       const [session] = rowsOf<{
         admission_state: string;
         settling: boolean;
-        receipt_id: string | null;
         by_person: boolean;
       }>(
         await db.execute(sql`
-          SELECT s.admission_state, ${settling} AS settling,
-            ${endedByPerson(sessionAlias("s"))} AS by_person,
-            CASE WHEN ${settling} THEN (
-              SELECT r.id FROM receipts r
-              WHERE r.owner_id = s.owner_id::text
-                AND r.operation IN (${CLOSE}, ${TERMINATE})
-                AND r.status = 'accepted'
-                AND r.target_ref->>'session_id' = s.id::text
-              ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id
+          SELECT s.admission_state, (s.admission_state = 'closing'
+              OR s.execution_id IS NOT NULL) AS settling,
+            ${endedByPerson(sessionAlias("s"))} AS by_person
           ${fromSessions("s")} WHERE s.id = ${sessionId}::uuid`),
       );
       if (!session || !sessionWorkClosed(session.admission_state)) return null;
       return {
         state: session.settling ? "settling" : "done",
-        endReceiptId:
-          session.receipt_id === null
-            ? null
-            : receiptIdSchema.parse(session.receipt_id),
         endedByPerson: session.by_person,
       };
     },

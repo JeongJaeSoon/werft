@@ -4,8 +4,10 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   SLACK_NOTICE_MESSAGES,
+  SLACK_STANDING_NAMES,
   type SlackStandingName,
   slackNoticeShown,
+  slackNoticeUntil,
   slackWerftWord,
 } from "@werft-ai/contracts";
 import {
@@ -17,7 +19,7 @@ import {
 } from "@werft-ai/platform";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
-const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
+const NAMES = SLACK_STANDING_NAMES;
 const SAID = "What it says";
 
 const claimOf = (
@@ -79,9 +81,9 @@ test.each(NAMES)(
 );
 
 const lapses = (name: SlackStandingName) =>
-  (STANDING_RULES[name] as readonly (readonly string[])[]).some(
-    ([fact]) => fact === "ask_lapsed",
-  );
+  (
+    STANDING_RULES[slackNoticeUntil(name)] as readonly (readonly string[])[]
+  ).some(([fact]) => fact === "ask_lapsed");
 
 test.each(NAMES.filter(lapses))(
   "%s: a day on, its post says what is needed and nothing of what an answer brings, with nothing to press",
@@ -159,7 +161,7 @@ test("one that still holds is left alone, and drawn again only where its post ma
 
 test("a muted thread's line on progress says that it stops there", async () => {
   expect(
-    await slackNoticeNow(claimOf("mentionWaiting"), "mentionWaiting", {
+    await slackNoticeNow(claimOf("mentionLate"), "mentionLate", {
       standing: "muted",
     }),
   ).toMatchObject({
