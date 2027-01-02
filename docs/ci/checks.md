@@ -425,6 +425,18 @@ main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 
 
 ### 새 시험과 새 gate
 
+새 기능의 시험은 그 판단을 볼 수 있는 가장 싼 층에 둔다.
+
+| 보려는 것 | 층 |
+| --- | --- |
+| 값만 받아 답하는 판단, 문구, 오류의 갈래, 다시 시도하는 규칙 | 단위 시험. 모든 경우를 여기서 표로 본다 |
+| SQL이 내리는 판단, 트랜잭션, 제약, 삭제와 보관 | `migratedPGlite()`를 쓰는 시험 |
+| 잠금과 동시 실행, DB role이 막는 권한, 실행 계획, migration | 실제 PostgreSQL을 쓰는 `*.integration.test.ts` |
+| 프로세스와 화면을 지나는 한 길 | `e2e`, `web-e2e` |
+
+- 판단을 단위 시험으로 내렸으면, 부르는 자리가 그 함수를 쓰는 것을 보는 시험을 위층에 하나 남긴다.
+- DB에서 보는 표의 줄들이 준비와 pass를 똑같이 되풀이하면, 줄마다 세션이나 스레드를 만들고 pass는 함께 돌린다. 실패에는 줄의 이름이 나오게 한다(`background-news.test.ts`).
+- 필요한 행만 쓰고 외래 키를 끄는 시험은 `migratedPGlite({ replica: true })`로 연다. 시험 안에서 끄면 긴 문의 실행 계획을 매번 새로 세운다.
 - `bun run test`가 도는 폴더(`tests`, `packages`, `apps`, `examples`)의 새 시험 파일은 integration domain 하나에 속해야 한다. 어디에도 속하지 않으면 그 run에서 도는 모든 `integration (<domain>)` job이 실패한다.
 - 경로 한정 gate를 새로 더할 때는 야간 schedule과 실패 이슈를 함께 넣고, 위 두 표에 줄을 더한다.
 - secret, 보안, 타입, 시험 gate는 빠르게 하려고 약하게 하지 않는다.

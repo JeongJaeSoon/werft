@@ -335,8 +335,8 @@ async function openMigrated(kind: Kind): Promise<Opened> {
 }
 
 /**
- * The databases closed by their tests, the last one at the end. Two: some tests
- * hold two at a time, and each takes a few hundred megabytes.
+ * The databases closed by their tests, the next to use in front. Two: some
+ * tests hold two at a time, and each takes a few hundred megabytes.
  */
 const idle: Opened[] = [];
 const MOST_IDLE = 2;
@@ -381,8 +381,8 @@ function lease(opened: Opened): PGlite {
     } else if (spent || running > 0 || client.isInTransaction()) {
       await shutDown(opened);
     } else {
-      idle.push(opened);
-      if (idle.length > MOST_IDLE) await shutDown(idle.shift() as Opened);
+      idle.unshift(opened);
+      if (idle.length > MOST_IDLE) await shutDown(idle.pop() as Opened);
     }
   };
 
