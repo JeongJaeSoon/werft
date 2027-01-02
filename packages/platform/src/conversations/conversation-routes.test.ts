@@ -535,7 +535,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
   });
 
-  test("a person Slack could not tell alone is told in the thread they asked in", async () => {
+  test("a person Slack could not tell alone leaves the thread a line with no reason", async () => {
     const h = standalone({
       found: {
         kind: "linked",
@@ -549,7 +549,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       route: ROUTE,
     });
     expect(await h.run()).toBe("refused");
-    expect(h.settled).toEqual([["refused", "codeChannelInputHeld", null]]);
+    expect(h.settled).toEqual([["refused", "routeFailed", null]]);
   });
 
   test("the input it hands on carries what it was asked by, not what the turn read, and what the authors are now, asked before anything is bound", async () => {

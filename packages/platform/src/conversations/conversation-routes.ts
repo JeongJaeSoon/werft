@@ -299,12 +299,14 @@ export async function routeConversationTurn(
     });
     if (await deps.store.handed(route)) return routed(task);
     const heard = await deps.tellRequester(route, notice);
-    const line =
-      notice.message === "codeChannelInputHeld" ? notice.message : undelivered;
-    if (await deps.store.settle(route, "refused", heard ? null : line, null)) {
-      return "refused" as const;
-    }
-    return settledElsewhere();
+    return (await deps.store.settle(
+      route,
+      "refused",
+      heard ? null : undelivered,
+      null,
+    ))
+      ? ("refused" as const)
+      : settledElsewhere();
   };
   if (
     task.kind === "linked" &&

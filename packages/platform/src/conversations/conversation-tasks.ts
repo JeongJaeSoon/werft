@@ -579,7 +579,15 @@ async function openPendingTask(
         throw new Error("A message the task was told of was deleted");
       }
     }
-    return told(opened.effect, opened.line, opened.reason);
+    if (opened.line !== "taskRepository" || task.dm) {
+      return told(opened.effect, opened.line, opened.reason);
+    }
+    // Which repository was read into the request is for who asked. They may
+    // not be there as a turn wakes.
+    const heard =
+      task.wokenBy === null &&
+      (await deps.tellRequester(task, { message: opened.line }));
+    return told(opened.effect, heard ? null : "taskFailed", opened.reason);
   }
   await deps.store.settle(
     task,

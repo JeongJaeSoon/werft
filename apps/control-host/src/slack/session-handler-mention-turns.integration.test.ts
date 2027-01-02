@@ -1172,7 +1172,7 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("a repository outside the agent's is refused with a line in the thread, nothing opened (G3)", async () => {
+    test("a repository outside the agent's is refused to who asked, alone, nothing opened (G3)", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -1185,10 +1185,12 @@ describe.each(ENGINES)(
         nonce: null,
         keptUntil: null,
       });
-      await sendOutbox();
-      expect(threadPosts().map((post) => post.text)).toEqual([
+      expect(ephemerals()).toMatchObject([{ userId: PERSON }]);
+      expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskRepository,
-      ]);
+      );
+      await sendOutbox();
+      expect(threadPosts()).toEqual([]);
     });
 
     test("a conversation's fourth open task is made as the first three were", async () => {
@@ -1563,6 +1565,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await spawnDecided({ repository: "another-agents-repo" });
+      slack.failures.set("chat.postEphemeral", "user_not_in_channel");
       // Settling fails once, after the line is queued.
       await db.execute(
         sql.raw(`CREATE FUNCTION fail_settle() RETURNS trigger LANGUAGE plpgsql
@@ -1585,12 +1588,13 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(threadPosts()).toEqual([]);
       await endings();
+      slack.failures.delete("chat.postEphemeral");
       expect(await taskOfTurn(turn.turn_id)).toMatchObject({
         effect: "refused",
       });
       await sendOutbox();
       expect(threadPosts().map((post) => post.text)).toEqual([
-        SLACK_NOTICE_MESSAGES.en.taskRepository,
+        SLACK_NOTICE_MESSAGES.en.taskFailed,
       ]);
     });
 

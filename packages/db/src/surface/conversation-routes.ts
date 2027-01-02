@@ -247,7 +247,6 @@ const LOCK_NOT_AVAILABLE = "55P03";
 /** What another thread is told of work that goes on in a code channel. */
 const CODE_CHANNEL_LINES: readonly SlackNoticeMessage[] = [
   "codeChannelRouted",
-  "codeChannelInputHeld",
   "codeChannelWokenHeld",
 ];
 
