@@ -16,7 +16,10 @@ import type { QueuedConversationTurn } from "@werft-ai/platform";
  */
 export const QUEUED_TURN_FIELDS_ADDED: Partial<
   Record<keyof QueuedConversationTurn, "left_out" | "needed">
-> = {};
+> = {
+  // A runtime of an older release runs the turn without it too.
+  answer_expected: "left_out",
+};
 
 export const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,

@@ -229,6 +229,8 @@ export const marksAsTheyStand = (db: Database, which: SQL) => sql`
         WHEN marks.said IN ('failed', 'voided_by_delete') THEN ${STUCK}
         -- Answered on the web alone, its thread being muted.
         WHEN marks.kept_quiet THEN ${DONE}
+        -- Read, and nothing to answer: all its person sees of it.
+        WHEN marks.decision = 'no_reply' THEN ${DONE}
         WHEN marks.decision IN ('reply', 'spawn_task', 'route_to_task')
           THEN ${EYES}
         ELSE ${NONE} END

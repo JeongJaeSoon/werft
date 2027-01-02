@@ -29,7 +29,11 @@ const RUN = crypto.randomUUID().slice(0, 8);
 const asks = write(".kube/note.txt", "one");
 
 type Wait = { park_after_seconds: number; expire_after_seconds?: number };
-type Answered = { resumed?: boolean; waiting_for?: number };
+type Answered = {
+  receipt_id: string;
+  resumed?: boolean;
+  waiting_for?: number;
+};
 type TurnSummary = {
   started_at: string | null;
   status: string;
@@ -124,7 +128,7 @@ describe("a permission request nobody answers in time", () => {
         waiting_for: 0,
       });
       await api.settledTurn(id, "3");
-      const inOrder = (await turns(id)).toSorted(
+      const inOrder = [...(await turns(id))].sort(
         (a, b) => Date.parse(`${a.started_at}`) - Date.parse(`${b.started_at}`),
       );
       expect(inOrder.map((turn) => [turn.turn_id, turn.status])).toEqual([

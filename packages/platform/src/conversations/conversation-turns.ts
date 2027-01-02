@@ -678,6 +678,10 @@ export async function endMentionTurns(deps: {
     // whatever key, never turns this into the failure line.
     if (attempt.waitedOut) return giveUp("expired");
     if (attempt.wentOut) return giveUp("failed");
+    // Asked once more in the try itself.
+    if (outcome.outcome === "completed" && outcome.unanswered) {
+      return giveUp("failed");
+    }
     // Looked at while the next try is waited for too: on again before its
     // time, the agent does not take up what it had when it was paused.
     if (attempt.agentInactive) return tellInactive(turnId);
@@ -1255,6 +1259,7 @@ export function createConversationRuntimeTurns(deps: {
       draft_unclear_tasks: draftUnclearTasks,
       reply_calls_asker: replyCallsAsker,
       tasks_keep_times: tasksKeepTimes,
+      answer_expected: answerExpected,
       ...checked
     } = deps.topicSessions === undefined
       ? turn
@@ -1295,6 +1300,9 @@ export function createConversationRuntimeTurns(deps: {
         : {}),
       ...(takes("tasks_keep_times") && tasksKeepTimes !== undefined
         ? { tasks_keep_times: tasksKeepTimes }
+        : {}),
+      ...(takes("answer_expected") && answerExpected !== undefined
+        ? { answer_expected: answerExpected }
         : {}),
     };
     // Names that cannot be read are left out the same way: the turn

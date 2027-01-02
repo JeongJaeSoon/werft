@@ -339,6 +339,7 @@ export function createMentionConversationTurns(deps: {
             ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
           ],
           ...(issued.place === "dm" && { tasks_keep_times: true as const }),
+          answer_expected: true,
           channel_read_tools: givenChannelReadTools(app),
           ...tasksReadFiles(app),
         },
@@ -558,6 +559,7 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
+        answer_expected: true,
         // What one person may read or change is not the team's to hear of.
         ...(issued.place === "dm" && {
           // Slack lets no one search from the web.
