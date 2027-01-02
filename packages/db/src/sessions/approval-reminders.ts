@@ -18,6 +18,7 @@ import {
   reminderRecipients,
   remindersDue,
   requesterAt,
+  viewsOnlyIn,
 } from "@werft-ai/platform";
 import {
   and,
@@ -183,6 +184,7 @@ async function recipientsOf(
     at,
     candidates,
     inThread,
+    viewsOnlyIn(shares, workspaceId, sessionId),
     await groupApprovalBar(db, { workspaceId, sessionId, turnRowId }),
   );
   const told = stages.map((stage) => ({

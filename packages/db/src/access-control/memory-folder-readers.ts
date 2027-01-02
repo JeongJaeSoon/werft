@@ -3,6 +3,7 @@ import {
   SLACK_MEMBER_CACHE_TTL_MS,
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -173,6 +174,30 @@ export async function sessionsOnlyViewedBy(
   );
   return new Set(rows.map(({ id }) => id));
 }
+
+/** Whether the viewer is among those who only view the session. */
+export const onlyViewed = readEach(
+  async (
+    db,
+    asked: [sessionId: string, viewer: Viewer & { userId: string | null }][],
+  ): Promise<boolean[]> => {
+    const ids = asked.map(([id]) => id);
+    const viewers = new Map(
+      asked.map(([, viewer]) => [JSON.stringify(viewer), viewer]),
+    );
+    const viewed = new Map(
+      await Promise.all(
+        [...viewers].map(
+          async ([key, viewer]) =>
+            [key, await sessionsOnlyViewedBy(db, ids, viewer)] as const,
+        ),
+      ),
+    );
+    return asked.map(
+      ([id, viewer]) => viewed.get(JSON.stringify(viewer))?.has(id) === true,
+    );
+  },
+);
 
 /**
  * What `SessionShareStore.accessOf` answers. A team nobody is in now only

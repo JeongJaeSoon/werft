@@ -4,6 +4,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
+  agentRelationToAnswer,
   approverRule,
   type Principal,
   type RequestPlace,
@@ -39,6 +40,7 @@ import {
   relationColumns,
   rolesInTeams,
 } from "./locked-relations.ts";
+import { sessionsOnlyViewedBy } from "./memory-folder-readers.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import { lockPermissionRevision } from "./permission-store.ts";
 import {
@@ -440,11 +442,13 @@ export const holdsSession = (
  * turn was asked. Whether they are in a private channel is the policy's
  * call, made just before for this person: Slack cannot be asked under the
  * lock. Seeing the session is not asked: an agent's manager answers without.
+ * Whether they may only view it is, as that keeps a team member from it.
  */
 export async function lockApprover(
   tx: Database,
   principal: Principal,
   requester: Requester,
+  sessionId: string,
   at: Omit<RequestPlace, "channels">,
 ): Promise<"ok" | "role"> {
   const { userId } = requester;
@@ -464,20 +468,20 @@ export async function lockApprover(
     relationHolds("workspace", requester.role, rule.workspace)
   )
     return "ok";
-  if (
-    rule.agent !== undefined &&
-    at.workspaceId !== null &&
-    at.agentId !== null &&
+  if (at.workspaceId === null || at.agentId === null) return "role";
+  const needed = agentRelationToAnswer(
+    at.place,
+    (await sessionsOnlyViewedBy(tx, [sessionId], requester)).size > 0,
+  );
+  return needed !== undefined &&
     (await lockedHoldsAgent(
       tx,
       { workspaceId: at.workspaceId, agentId: at.agentId, userId },
-      rule.agent,
+      needed,
       "share",
     ))
-  ) {
-    return "ok";
-  }
-  return "role";
+    ? "ok"
+    : "role";
 }
 
 /** `readAgentStanding` where only the teams themselves are asked about. */

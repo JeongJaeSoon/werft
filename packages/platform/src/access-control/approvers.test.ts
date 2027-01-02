@@ -10,14 +10,25 @@ import type {
   ChannelMemberCheckable,
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
+import * as approvers from "./approvers.ts";
 import {
   type ApproverCandidate,
-  anyApprover,
-  approval,
   approverRule,
-  approves,
   turnNoApprover,
 } from "./approvers.ts";
+
+// Of people who go on with the session, unless a test says otherwise.
+const goesOn: approvers.ViewsOnly = async () => false;
+const anyApprover = (
+  at: RequestPlace,
+  people: readonly ApproverCandidate[],
+  check: approvers.AnswerMembershipCheck | undefined,
+) => approvers.anyApprover(at, people, check, goesOn);
+type Judged = Parameters<typeof approvers.approval>;
+const approval = (at: Judged[0], person: Judged[1], check: Judged[2]) =>
+  approvers.approval(at, person, check, goesOn);
+const approves = async (...asked: Parameters<typeof approval>) =>
+  (await approval(...asked)) === "ok";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
@@ -211,6 +222,119 @@ describe("who answers a tool permission or question, by where it was asked", () 
     expect(asked).toBe(0);
     expect(await approves(placeAt("console"), person, everyoneIn)).toBe(true);
     expect(asked).toBe(1);
+  });
+});
+
+describe("[보안] a session people may only view", () => {
+  const AT = { conversationId: "conv-2", agentId: AGENT, channelId: "C0CODE" };
+  const CAST = {
+    requester: { role: "member", agentRelation: "team_member" },
+    owner: { role: "owner", agentRelation: null },
+    "agent's manager": { role: "member", agentRelation: "manager" },
+    "team member": { role: "member", agentRelation: "team_member" },
+  } as const satisfies Record<string, Omit<ApproverCandidate, "userId">>;
+  const who = (name: string) =>
+    name === "requester" ? PEOPLE.requester : PEOPLE.other;
+  const PLACES: ApprovalPlace[] = [
+    "private_session",
+    "public_channel",
+    "private_channel",
+    "dm",
+    "console",
+    "api",
+    "scheduled",
+  ];
+  const judged = async (at: RequestPlace, viewsOnly: approvers.ViewsOnly) =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.entries(CAST).map(async ([name, { role, agentRelation }]) => [
+          name,
+          await approvers.approval(
+            at,
+            {
+              userId: who(name),
+              role,
+              relationToAgent: async () => agentRelation,
+            },
+            everyoneIn,
+            viewsOnly,
+          ),
+        ]),
+      ),
+    );
+
+  test("is not answered by a team member of its agent, and is by everyone else who was", async () => {
+    for (const place of PLACES) {
+      const before = await judged(placeAt(place), goesOn);
+      const after = await judged(placeAt(place), async () => true);
+      const { agent, requester } = approverRule(place);
+      const teamMember = agent === undefined ? "role" : "share_view_only";
+      expect([place, before["team member"], after]).toEqual([
+        place,
+        agent === undefined ? "role" : "ok",
+        {
+          ...before,
+          // Named as a team member alone where nobody asked.
+          requester: requester ? "ok" : teamMember,
+          "team member": teamMember,
+        },
+      ]);
+    }
+  });
+
+  test("always has someone left to answer: where a team member did, a manager does, and anywhere a person asks, the one who asked", async () => {
+    for (const place of PLACES) {
+      const at = placeAt(place);
+      const left = (people: ApproverCandidate[]) =>
+        approvers.anyApprover(at, people, everyoneIn, async () => true);
+      const all = Object.entries(CAST).map(([name, person]) => ({
+        userId: who(name),
+        ...person,
+      }));
+      expect([place, await left(all)]).toEqual([place, true]);
+      // With nobody who asked, as for a key or a routine.
+      if (approverRule(place).agent !== undefined) {
+        expect([place, await left(all.slice(1))]).toEqual([place, true]);
+      }
+    }
+  });
+
+  test("sends nobody it keeps from answering to the code channel of its work", async () => {
+    const moved: RequestPlace = {
+      ...placeAt("console"),
+      channels: [{ ...AT, openedFromChannelId: "C0PRIV" }],
+    };
+    expect((await judged(moved, async () => true))["team member"]).toBe(
+      "share_view_only",
+    );
+  });
+
+  test("is asked about only for whom it decides", async () => {
+    const asked: string[] = [];
+    await judged(placeAt("console"), async (userId) => {
+      asked.push(userId);
+      return false;
+    });
+    expect(asked).toEqual([PEOPLE.other]);
+  });
+
+  test("calls no one to a request they may not answer", async () => {
+    const people = Object.values(CAST).map((person, i) => ({
+      userId: `person-${i}`,
+      ...person,
+    }));
+    const called = await approvers.approversOf(
+      placeAt("console"),
+      people,
+      everyoneIn,
+      async (userId) => userId !== "person-0",
+    );
+    // The first goes on with it, as a team member; the last only views it.
+    expect(called.map(({ userId }) => userId)).toEqual([
+      "person-0",
+      "person-1",
+      "person-2",
+    ]);
   });
 });
 

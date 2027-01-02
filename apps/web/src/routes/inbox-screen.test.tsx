@@ -1650,7 +1650,7 @@ describe("answering", () => {
     await user.click(press);
     // In a DM the owner may not answer either, so it does not point there.
     expect((await refusalNote()).textContent).toBe(
-      "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+      "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다. 보기만 할 수 있는 팀 멤버는 답할 수 없습니다.",
     );
     expect(press.isConnected).toBe(true);
     expect(document.activeElement === press).toBe(true);

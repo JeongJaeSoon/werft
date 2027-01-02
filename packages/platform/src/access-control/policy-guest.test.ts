@@ -288,6 +288,11 @@ const requestAt = (session: string): RequestPlace => {
   };
 };
 
+const waitingIn = (sessionId: string) => ({
+  sessionId,
+  place: requestAt(sessionId),
+});
+
 /** The conversations open by each way there is to read one; they must agree. */
 async function open(options: World): Promise<string[]> {
   const { policy, subject, reason } = world(options);
@@ -474,8 +479,8 @@ describe("a guest's use of an agent", () => {
     );
     expect(
       await policy.answerableAmong?.(subject(), WORKSPACE, [
-        requestAt(CONSOLE),
-        requestAt(session),
+        waitingIn(CONSOLE),
+        waitingIn(session),
       ]),
     ).toEqual([false, false]);
   });
@@ -524,7 +529,7 @@ describe("a guest's use of an agent", () => {
     // Counted one at a time, so the count keeps to the same answers.
     expect(
       await policy.answerableAmong?.(subject(), WORKSPACE, [
-        requestAt(CONSOLE),
+        waitingIn(CONSOLE),
       ]),
     ).toBeNull();
   });
@@ -679,7 +684,7 @@ describe("an approval, by whose work the session is", () => {
     // Asked one at a time, by the same decision a press gets.
     expect(
       await policy.answerableAmong?.(subject(), WORKSPACE, [
-        requestAt(session),
+        waitingIn(session),
       ]),
     ).toBeNull();
   });
@@ -854,7 +859,7 @@ describe("an answer to a public channel's work in a code channel", () => {
       });
       expect(
         await policy.answerableAmong?.(subject(), WORKSPACE, [
-          requestAt(sessionOf.get(JOINED) as string),
+          waitingIn(sessionOf.get(JOINED) as string),
         ]),
       ).toBeNull();
     }

@@ -69,7 +69,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). Someone in one of those teams who may only view the session may not. A key never may, and nobody while a pause other than `awaiting_input` holds the session: the request takes an answer again once it is resumed. A hint; the answer is judged again.",
   }),
   closed_reason: z
     .enum([
@@ -240,7 +240,7 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners do; someone who only sees it through its share, or is in one of those teams and may only view it, does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
   cancelled: z.array(pendingRequestSchema).optional().meta({
     description:

@@ -610,26 +610,14 @@ describe("Slack channel member check for an answer", () => {
       role: "owner" as const,
       agentRelation: null,
     });
+    const waits = (t: ReturnType<typeof setup>, ...userIds: string[]) =>
+      anyApprover(at(t), userIds.map(admin), t.members, async () => false);
     const unlinked = setup();
-    expect(
-      await anyApprover(at(unlinked), [admin(UNLINKED)], unlinked.members),
-    ).toBe(false);
-    expect(
-      await anyApprover(
-        at(unlinked),
-        [admin(UNLINKED), admin(MEMBER)],
-        unlinked.members,
-      ),
-    ).toBe(true);
+    expect(await waits(unlinked, UNLINKED)).toBe(false);
+    expect(await waits(unlinked, UNLINKED, MEMBER)).toBe(true);
     const limited = setup();
     limited.slack.rateLimit("conversations.members", 30);
-    expect(
-      await anyApprover(
-        at(limited),
-        [admin(UNLINKED), admin(MEMBER)],
-        limited.members,
-      ),
-    ).toBe(true);
+    expect(await waits(limited, UNLINKED, MEMBER)).toBe(true);
   });
 });
 

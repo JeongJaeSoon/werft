@@ -139,6 +139,7 @@ export function approvalRefusedFor(
   | "memberApprovalOnly"
   | "lastingChoice"
   | "codeChannelOnly"
+  | "answerViewOnly"
   | "noApproveRight" {
   switch (reasonCodeOf(error.details)) {
     case "member_approval_only":
@@ -147,6 +148,8 @@ export function approvalRefusedFor(
       return "lastingChoice";
     case "code_channel_only":
       return "codeChannelOnly";
+    case "share_view_only":
+      return "answerViewOnly";
     default:
       return "noApproveRight";
   }

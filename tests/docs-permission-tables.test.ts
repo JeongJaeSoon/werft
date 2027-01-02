@@ -340,7 +340,13 @@ test("who answers a request, by where it was asked", async () => {
   const requester = randomUUID();
   const answer = async (place: ApprovalPlace, userId: string) => {
     const answers = await Promise.all(
-      (["member", "not_member"] as const).map((membership) =>
+      (
+        [
+          ["member", false],
+          ["not_member", false],
+          ["member", true],
+        ] as const
+      ).map(([membership, viewsOnly]) =>
         approves(
           {
             place,
@@ -361,6 +367,7 @@ test("who answers a request, by where it was asked", async () => {
                   : null,
           },
           { answerMembership: async () => membership },
+          async () => viewsOnly,
         ),
       ),
     );

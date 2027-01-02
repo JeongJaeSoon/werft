@@ -410,6 +410,8 @@ describe("an agent's managing team keeps an active member, who administers it", 
       channels: [],
     };
     const candidates = () => allCandidates(db, w.ws, agentId);
+    const waits = async (at = scheduled) =>
+      anyApprover(at, await candidates(), undefined, async () => false);
     expect(await candidates()).toContainEqual({
       userId: idOf(member),
       role: "member",
@@ -418,9 +420,7 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect((await candidates()).map((c) => c.userId)).not.toContain(
       idOf(outsider),
     );
-    expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
-      true,
-    );
+    expect(await waits()).toBe(true);
 
     expect(await disable(w, member)).toMatchObject({
       outcome: "changed",
@@ -429,17 +429,9 @@ describe("an agent's managing team keeps an active member, who administers it", 
     expect((await candidates()).some((c) => c.agentRelation !== null)).toBe(
       false,
     );
-    expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
-      false,
-    );
+    expect(await waits()).toBe(false);
     // Where the table names the workspace's owners, they still answer.
-    expect(
-      await anyApprover(
-        { ...scheduled, place: "console" },
-        await candidates(),
-        undefined,
-      ),
-    ).toBe(true);
+    expect(await waits({ ...scheduled, place: "console" })).toBe(true);
   });
 
   test("a disable that leaves another active manager names nothing; one that leaves plain members alone names the agent", async () => {

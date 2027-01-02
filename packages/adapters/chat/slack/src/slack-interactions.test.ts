@@ -1305,6 +1305,7 @@ describe("Slack interactions", () => {
       ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
       ["lasting_choice", SLACK_NOTICE_MESSAGES.en.lastingChoice],
       ["code_channel_only", SLACK_NOTICE_MESSAGES.en.codeChannelOnly],
+      ["share_view_only", SLACK_NOTICE_MESSAGES.en.answerViewOnly],
       ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
     ] as const) {
       calls.length = 0;

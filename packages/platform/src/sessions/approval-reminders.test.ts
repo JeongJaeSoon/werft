@@ -269,6 +269,7 @@ describe("approversOf", () => {
         [ADMIN]: "unconfirmed",
         [MANAGER]: "member",
       }),
+      async () => false,
     );
     expect(may.map((p) => p.userId)).toEqual([REQUESTER, MANAGER]);
   });
@@ -278,6 +279,7 @@ describe("approversOf", () => {
       { ...privateAt, place: "console", channels: [] },
       candidates,
       undefined,
+      async () => false,
     );
     expect(may.map((p) => p.userId)).toEqual([REQUESTER, ADMIN, MANAGER]);
   });

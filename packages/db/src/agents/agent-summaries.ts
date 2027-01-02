@@ -6,7 +6,11 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
-import { approversOf, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
+import {
+  approversOf,
+  IN_FLIGHT_STATUSES,
+  viewsOnlyIn,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -20,6 +24,7 @@ import {
 } from "drizzle-orm";
 import {
   agentsHeldBy,
+  createPostgresSessionShareStore,
   insideAgent,
   sessionVisibleTo,
   shownName,
@@ -409,11 +414,7 @@ export async function agentSummaries(
         eq(memberships.userId, userId),
       ),
     );
-  const viewerAsAdmin = {
-    userId,
-    role: (standing?.role ?? "member") as WorkspaceRole,
-    agentRelation: "team_member" as const,
-  };
+  const shares = createPostgresSessionShareStore(db);
   // Found first, in a read of their own: in one statement PostgreSQL judges
   // every session of the workspace for the viewer before it looks for these.
   const parkedTurns = await db
@@ -446,7 +447,19 @@ export async function agentSummaries(
   )) {
     if (at.agentId === null) continue;
     const barred = await groupApprovalBar(db, { ...at, workspaceId });
-    const may = await approversOf(at, [viewerAsAdmin], undefined, barred);
+    const may = await approversOf(
+      at,
+      [
+        {
+          userId,
+          role: (standing?.role ?? "member") as WorkspaceRole,
+          agentRelation: approves.has(at.agentId) ? "manager" : "team_member",
+        },
+      ],
+      undefined,
+      viewsOnlyIn(shares, workspaceId, at.sessionId),
+      barred,
+    );
     if (may.length === 0) continue;
     const sessionIds = parked.get(at.agentId) ?? new Set<string>();
     sessionIds.add(at.sessionId);

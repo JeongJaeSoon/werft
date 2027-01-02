@@ -7,6 +7,8 @@ const ko = {
   noUseRight:
     "이 에이전트를 쓸 권한이 없어요. 에이전트 관리자에게 문의해 주세요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  answerViewOnly:
+    "이 세션은 보기만 할 수 있어 답할 수 없습니다. 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀에서 이 세션에 메시지를 보낼 수 있는 팀 멤버, 워크스페이스 오너가 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만 답합니다.",
   memberApprovalOnly: "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
   lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
   restrictedByAdmin:
@@ -58,6 +60,8 @@ export const SLACK_REFUSAL_NOTICES: Record<
     noUseRight:
       "このエージェントを使う権限がありません。エージェントの管理者に問い合わせてください",
     noApproveRight: "このリクエストを承認する権限がありません",
+    answerViewOnly:
+      "このセッションは閲覧のみのため回答できません。回答できるのは、依頼した人、エージェント管理者、このエージェントを担当するチームのうちこのセッションでメッセージを送れるチームメンバー、ワークスペースオーナーです。プライベートチャンネルでは、そのチャンネルにいる人だけが回答できます。",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
     lastingChoice: "常に許可できるのは、このアカウントを管理する人だけです",
@@ -100,6 +104,8 @@ export const SLACK_REFUSAL_NOTICES: Record<
     noUseRight:
       "You don't have permission to use this agent. Contact the agent's manager",
     noApproveRight: "You don't have permission to approve this request",
+    answerViewOnly:
+      "You can only view this session, so you cannot answer. The person who asked, the agent's managers, the team members of its teams who can send messages in this session, and the workspace's owners can. In a private channel, only people in that channel can answer.",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
     lastingChoice: "Only whoever manages this account can always allow",

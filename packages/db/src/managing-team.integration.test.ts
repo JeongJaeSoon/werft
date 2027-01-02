@@ -863,6 +863,7 @@ integration("the managing team on PostgreSQL", () => {
             slackBotUserId: null,
             routineId: null,
           },
+          randomUUID(),
           { workspaceId, place, agentId, requesterUserId: idOf(owner) },
         ),
       );

@@ -206,11 +206,12 @@ function answeringAmong(refused: string[] = [], surface = "web") {
   const { policy, asked } = answering(refused);
   const among: AuthorizationPolicy = {
     ...policy,
-    answerableAmong: async (_subject, _owner, places) =>
+    answerableAmong: async (_subject, _owner, requests) =>
       surface === "slack"
         ? null
-        : places.map(
-            (at) => !refused.includes((at as unknown as { id: string }).id),
+        : requests.map(
+            ({ place }) =>
+              !refused.includes((place as unknown as { id: string }).id),
           ),
   };
   return { policy: among, asked };

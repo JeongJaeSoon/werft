@@ -654,7 +654,7 @@ async function fleetCounted(
   const judged = await authorization.answerableAmong?.(
     caller.subject,
     caller.ownerId,
-    open.map((ref) => ref.place),
+    open,
   );
   const byAgent = new Map<string | null, number>();
   for (const [index, ref] of open.entries()) {
@@ -813,7 +813,7 @@ async function bothWays(
   const judged = await authorization.answerableAmong?.(
     caller.subject,
     caller.ownerId,
-    open.map((ref) => ref.place),
+    open,
   );
   const together: Record<string, boolean> = {};
   const alone: Record<string, boolean> = {};
@@ -1224,7 +1224,7 @@ describe("what the count reads", () => {
           (await authorization.answerableAmong?.(
             caller.subject,
             w.workspaceId,
-            open.map((ref) => ref.place),
+            open,
           )) ?? null;
       });
       return {

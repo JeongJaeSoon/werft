@@ -394,7 +394,7 @@ export function PendingAnswers({
   const [titleHeld, setTitleHeld] = useState(false);
   const answer = useAnswer(sessionId);
   const waiting = useSlowPending(answer.isPending);
-  const refused = useRefusal(refusal);
+  const refused = useAnswerRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<
     | (Outcome & {

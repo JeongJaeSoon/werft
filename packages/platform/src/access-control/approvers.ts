@@ -110,16 +110,58 @@ export const requesterAt = (
 const same = (a: string | null, b: string) =>
   a !== null && a.toLowerCase() === b.toLowerCase();
 
+/**
+ * Who someone has to be to the agent to answer at `place`; undefined where
+ * that names no one. Of those who may only view the session, its managers
+ * answer and its team members do not.
+ */
+export function agentRelationToAnswer(
+  place: ApprovalPlace,
+  viewsOnly: boolean,
+): RelationTo<"agent"> | undefined {
+  const { agent } = APPROVERS[place];
+  return agent !== undefined && viewsOnly ? "manager" : agent;
+}
+
+/** Whether the person may only view the request's session (`shareAccess`). */
+export type ViewsOnly = (userId: string) => Promise<boolean>;
+
+export const viewsOnlyIn =
+  (
+    sessions: Pick<SessionShareStore, "shareAccess">,
+    workspaceId: string,
+    sessionId: string,
+  ): ViewsOnly =>
+  async (userId) =>
+    (await sessions.shareAccess?.(workspaceId, sessionId, {
+      userId,
+      apiKeyId: null,
+      agentIds: [],
+    })) === "view";
+
 /** Whether the rule names this person, before any channel is checked. */
-function named(at: RequestPlace, person: ApproverCandidate): boolean {
+async function named(
+  at: RequestPlace,
+  person: ApproverCandidate,
+  viewsOnly: ViewsOnly,
+): Promise<boolean> {
   const rule = APPROVERS[at.place];
-  return (
+  if (
     (rule.requester && same(requesterAt(at), person.userId)) ||
     (rule.workspace !== undefined &&
-      relationHolds("workspace", person.role, rule.workspace)) ||
-    (rule.agent !== undefined &&
-      relationHolds("agent", person.agentRelation, rule.agent))
-  );
+      relationHolds("workspace", person.role, rule.workspace))
+  ) {
+    return true;
+  }
+  const holds = (views: boolean) => {
+    const needed = agentRelationToAnswer(at.place, views);
+    return (
+      needed !== undefined &&
+      relationHolds("agent", person.agentRelation, needed)
+    );
+  };
+  // Asked only where it decides.
+  return holds(true) || (holds(false) && !(await viewsOnly(person.userId)));
 }
 
 const inCodeChannel = (at: RequestPlace) =>
@@ -170,8 +212,9 @@ async function mayAnswer(
   at: RequestPlace,
   person: ApproverCandidate,
   channelMembers: AnswerMembershipCheck | undefined,
+  viewsOnly: ViewsOnly,
 ): Promise<"yes" | "no" | "unknown"> {
-  if (!named(at, person)) return "no";
+  if (!(await named(at, person, viewsOnly))) return "no";
   // Work in a code channel is answered by those in it, wherever it was asked.
   if (!APPROVERS[at.place].inChannel && !inCodeChannel(at)) return "yes";
   switch (await membershipIn(at, person.userId, channelMembers)) {
@@ -194,9 +237,10 @@ async function mayApprove(
   at: RequestPlace,
   person: ApproverCandidate,
   channelMembers: AnswerMembershipCheck | undefined,
+  viewsOnly: ViewsOnly,
   barred: ApprovalBar | undefined,
 ): ReturnType<typeof mayAnswer> {
-  const answer = await mayAnswer(at, person, channelMembers);
+  const answer = await mayAnswer(at, person, channelMembers, viewsOnly);
   return answer !== "no" && (await barred?.(person)) === true ? "no" : answer;
 }
 
@@ -216,15 +260,22 @@ export async function approval(
   at: RequestPlace,
   person: Answerer,
   channelMembers: AnswerMembershipCheck | undefined,
-): Promise<"ok" | "role" | "code_channel_only"> {
+  viewsOnly: ViewsOnly,
+): Promise<"ok" | "role" | "code_channel_only" | "share_view_only"> {
   const agentRelation =
     APPROVERS[at.place].agent !== undefined && at.agentId !== null
       ? await person.relationToAgent()
       : null;
   const who = { userId: person.userId, role: person.role, agentRelation };
-  if ((await mayAnswer(at, who, channelMembers)) === "yes") return "ok";
-  return named(at, who) &&
-    inCodeChannel(at) &&
+  if ((await mayAnswer(at, who, channelMembers, viewsOnly)) === "yes") {
+    return "ok";
+  }
+  if (!(await named(at, who, viewsOnly))) {
+    return (await named(at, who, async () => false))
+      ? "share_view_only"
+      : "role";
+  }
+  return inCodeChannel(at) &&
     (await membershipIn(at, who.userId, channelMembers, "asked")) === "member"
     ? "code_channel_only"
     : "role";
@@ -233,17 +284,21 @@ export async function approval(
 export const approves = async (...asked: Parameters<typeof approval>) =>
   (await approval(...asked)) === "ok";
 
+/** A request by where it was asked, and the session it is in. */
+export type PlacedRequest = { sessionId: string; place: RequestPlace };
+
 /**
- * `approves` for each of `places`, for one person: who they are to each
+ * `approves` for each of `requests`, for one person: who they are to each
  * agent and each channel's members are asked once, however many requests wait there.
  * A judgement that fails is `refused`'s to answer, or to throw.
  */
 export async function approvesEach(
-  places: readonly RequestPlace[],
+  requests: readonly PlacedRequest[],
   person: {
     userId: string;
     role: WorkspaceRole;
     relationToAgent: (agentId: string) => Promise<RelationTo<"agent"> | null>;
+    viewsOnly: (sessionId: string) => Promise<boolean>;
   },
   channelMembers: AnswerMembershipCheck | undefined,
   refused: (error: unknown) => boolean,
@@ -274,7 +329,7 @@ export async function approvesEach(
             ),
         };
   return Promise.all(
-    places.map((at) =>
+    requests.map(({ sessionId, place: at }) =>
       approves(
         at,
         {
@@ -290,6 +345,7 @@ export async function approvesEach(
           },
         },
         memberCheck,
+        () => person.viewsOnly(sessionId),
       ).catch(refused),
     ),
   );
@@ -310,12 +366,15 @@ export async function anyApprover(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: AnswerMembershipCheck | undefined,
+  viewsOnly: ViewsOnly,
   barred?: ApprovalBar,
 ): Promise<boolean> {
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
-      batch.map((person) => mayApprove(at, person, channelMembers, barred)),
+      batch.map((person) =>
+        mayApprove(at, person, channelMembers, viewsOnly, barred),
+      ),
     );
     if (answers.some((answer) => answer !== "no")) return true;
   }
@@ -325,7 +384,7 @@ export async function anyApprover(
 type TurnApproverDeps = {
   sessions: Pick<
     SessionShareStore,
-    "turnPlace" | "approverCandidatePages" | "guestsAlone"
+    "turnPlace" | "approverCandidatePages" | "guestsAlone" | "shareAccess"
   >;
   channelMembers?: ChannelMemberCheckable | undefined;
   outsiders: OutsiderReads;
@@ -381,12 +440,15 @@ export async function turnNoApprover(
         sessionId: turn.sessionId,
       })
     : undefined;
+  const viewsOnly = viewsOnlyIn(deps.sessions, at.workspaceId, turn.sessionId);
   for await (const page of deps.sessions.approverCandidatePages(
     at.workspaceId,
     at.agentId,
     requesterAt(at),
   )) {
-    if (await anyApprover(at, page, deps.channelMembers, barred)) return null;
+    if (await anyApprover(at, page, deps.channelMembers, viewsOnly, barred)) {
+      return null;
+    }
   }
   return { place: at.place };
 }
@@ -400,13 +462,16 @@ export async function approversOf(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
   channelMembers: AnswerMembershipCheck | undefined,
+  viewsOnly: ViewsOnly,
   barred?: ApprovalBar,
 ): Promise<ApproverCandidate[]> {
   const may: ApproverCandidate[] = [];
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
     const answers = await Promise.all(
-      batch.map((person) => mayApprove(at, person, channelMembers, barred)),
+      batch.map((person) =>
+        mayApprove(at, person, channelMembers, viewsOnly, barred),
+      ),
     );
     batch.forEach((person, index) => {
       if (answers[index] === "yes") may.push(person);
