@@ -402,22 +402,25 @@ describe("[보안] importing a settings file", () => {
     );
   });
 
-  for (const [locale, heading, lost, later] of [
+  for (const [locale, heading, scope, lost, later] of [
     [
       "ko",
       "가져오기",
+      /^이 워크스페이스에만 적용됩니다\. /,
       "기간이 지나 삭제된 파일은 되살릴 수 없습니다.",
       "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.",
     ],
     [
       "en",
       "Import",
+      /^Applies to this workspace only\. /,
       "Files deleted after this period cannot be recovered.",
       "A change applies to output files collected from now on. It does not apply to those already collected.",
     ],
     [
       "ja",
       "取り込み",
+      /^このワークスペースにのみ適用されます。/,
       "期間が過ぎて削除されたファイルは復元できません。",
       "変更は、これから集まる成果物に適用されます。すでに集まっている成果物には適用されません。",
     ],
@@ -446,8 +449,10 @@ describe("[보안] importing a settings file", () => {
         await choose(fileOf(DOCUMENT), heading);
         await screen.findAllByRole("table");
         expect(
-          [lost, later].map((text) => screen.queryAllByText(text).length),
-        ).toEqual(days === null ? [0, 0] : [1, 1]);
+          [scope, lost, later].map(
+            (text) => screen.queryAllByText(text).length,
+          ),
+        ).toEqual(days === null ? [0, 0, 0] : [1, 1, 1]);
         // Only the check was asked for: nothing is saved yet.
         expect(imports(api).map((query) => query.get("dry_run"))).toEqual([
           "true",

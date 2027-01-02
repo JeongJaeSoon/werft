@@ -1,5 +1,16 @@
 ### Release that lets you choose how long output files are kept [#결과물-보존-기간을-고를-수-있는-릴리스]
 
-The primary owner can choose [how long output files are kept](/run-server/self-hosting/reference/storage#결과물-보존-기간). After the upgrade it is still "Not deleted", so nothing is deleted and there is nothing to do.
+The primary owner can choose [how long output files are kept](/run-server/self-hosting/reference/storage#결과물-보존-기간). After the upgrade it is still "Not deleted", so nothing is deleted and there is nothing to do. If no period was chosen, or no output file was deleted yet, you can go back to `vPREVIOUS` as usual.
 
-Choose a period once you no longer expect to go back to `vPREVIOUS`. That release takes an output file deleted after its period for a lost one. A session with such a file may stop with `CHECKPOINT_UNAVAILABLE` while you are back on it. Once you have upgraded again, [send `retry_restore`](/run-server/self-hosting/recover#recovery-decision) for a session that stopped. If no period was chosen, or nothing was deleted yet, you can go back as usual.
+**If you go back after output files were deleted, a session with even one deleted output file may continue from an earlier saved state. The conversation and work after that state do not come back, even once you upgrade again.** An earlier release takes a deleted output file for a lost one. This was verified on `v0.8.0` and `v0.10.0`.
+
+- Choose a period once you no longer expect to go back. After output files were deleted, it is safest not to go back.
+- If you still have to, look for such sessions right before you do. This command only reads, and prints one session id per line. If it prints nothing, you can go back as usual.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 \
+  -c "SELECT DISTINCT session_id FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL"
+```
+
+- Do not continue the sessions it prints while you are back on the earlier release. Do not write in them or in their Slack threads, and do not restart them. Nothing happens to a session that is not continued.
+- If every saved state left names a deleted output file, the session stops with `CHECKPOINT_UNAVAILABLE`. Once you have upgraded again, [send `retry_restore`](/run-server/self-hosting/recover#recovery-decision), and it continues from its last state.

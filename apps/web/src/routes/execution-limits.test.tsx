@@ -1460,6 +1460,27 @@ describe("how long output files are kept", () => {
     );
   });
 
+  test("the row and its window say it is for this workspace, beside a page that is for them all", async () => {
+    kept(null);
+    const user = await setupUser();
+    const row = (await button()).closest("li");
+    expect(row?.textContent).toContain("이 워크스페이스에만 적용됩니다.");
+    const { dialog } = await openPeriods(user);
+    expect(described(dialog)).toContain("이 워크스페이스에만 적용됩니다.");
+    for (const [page, rows] of [
+      [executionLimitsKo, settingRowsKo],
+      [executionLimitsEn, settingRowsEn],
+      [executionLimitsJa, settingRowsJa],
+    ] as const) {
+      expect(page["limits.description"]).toMatch(
+        /따로 적힌 설정이 아니면|unless a setting says otherwise|個別に記載のある設定を除き/,
+      );
+      expect(rows["setting.output_retention_days.hint"]).toMatch(
+        /^(이 워크스페이스에만|Applies to this workspace only\.|このワークスペースにのみ)/,
+      );
+    }
+  });
+
   test("going back to keeping them says every scheduled deletion is canceled", async () => {
     const sent = kept(7);
     const user = await setupUser();

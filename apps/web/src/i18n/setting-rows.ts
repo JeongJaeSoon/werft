@@ -202,7 +202,7 @@ export const settingRowsKo = {
     "안 쓰는 세션을 삭제하지 않습니다.",
   "setting.output_retention_days.name": "결과물 보존 기간",
   "setting.output_retention_days.hint":
-    "기간이 지나면 버전째 삭제되어 내려받을 수 없습니다. 세션의 작업 파일과 Slack에 이미 올린 파일은 남습니다.",
+    "이 워크스페이스에만 적용됩니다. 기간이 지나면 버전째 삭제되어 내려받을 수 없습니다. 세션의 작업 파일과 Slack에 이미 올린 파일은 남습니다.",
   "setting.output_retention_days.never": "삭제하지 않음",
   "setting.output_retention_days.lost":
     "기간이 지나 삭제된 파일은 되살릴 수 없습니다.",
@@ -458,7 +458,7 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.refused": "no unused session is deleted.",
   "setting.output_retention_days.name": "How long output files are kept",
   "setting.output_retention_days.hint":
-    "After this long, every version is deleted and can no longer be downloaded. The session's working files and files already posted to Slack stay.",
+    "Applies to this workspace only. After this long, every version is deleted and can no longer be downloaded. The session's working files and files already posted to Slack stay.",
   "setting.output_retention_days.never": "Not deleted",
   "setting.output_retention_days.lost":
     "Files deleted after this period cannot be recovered.",
@@ -716,7 +716,7 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
     "使っていないセッションを削除しません。",
   "setting.output_retention_days.name": "成果物の保存期間",
   "setting.output_retention_days.hint":
-    "期間が過ぎるとすべてのバージョンが削除され、ダウンロードできなくなります。セッションの作業ファイルと、Slack に投稿済みのファイルは残ります。",
+    "このワークスペースにのみ適用されます。期間が過ぎるとすべてのバージョンが削除され、ダウンロードできなくなります。セッションの作業ファイルと、Slack に投稿済みのファイルは残ります。",
   "setting.output_retention_days.never": "削除しない",
   "setting.output_retention_days.lost":
     "期間が過ぎて削除されたファイルは復元できません。",

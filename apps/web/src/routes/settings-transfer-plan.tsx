@@ -343,9 +343,11 @@ export function OutputPeriod({
     <Alert variant="amber" role="status">
       <AlertTitle>{t("setting.output_retention_days.name")}</AlertTitle>
       <AlertDescription>
-        {periodNotes(t).map((note) => (
-          <p key={note}>{note}</p>
-        ))}
+        {[t("setting.output_retention_days.hint"), ...periodNotes(t)].map(
+          (note) => (
+            <p key={note}>{note}</p>
+          ),
+        )}
       </AlertDescription>
     </Alert>
   ) : null;
