@@ -227,6 +227,9 @@ async function callTool(
   };
   const { parts } = wireAgentStatus({
     ...asked,
+    pendingRequests: {
+      listAnswerable: async () => ({ items: [], more: false }),
+    },
     version: "test",
     objectStoreUrl: null,
     minReleaseAgeDays: async () => 7,

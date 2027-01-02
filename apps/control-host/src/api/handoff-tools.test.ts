@@ -24,9 +24,7 @@ import {
   users,
 } from "@werft-ai/db";
 import * as schema from "@werft-ai/db/schema";
-import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf } from "@werft-ai/db/testing/people";
-import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -39,10 +37,11 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { testCatalog } from "../testing/catalog.ts";
 import {
   callTool,
+  differing,
   endLastTurn,
+  givenToWorker,
   type HandoffWorld,
   handoffRow,
   handoffWorld,
@@ -141,18 +140,6 @@ async function nextTurn(as: Partial<typeof turns.$inferInsert>) {
     createdAt: new Date(),
     ...as,
   });
-}
-
-/** Every value in it, by where it is. */
-function leavesOf(value: unknown, at = ""): Map<string, string> {
-  if (typeof value !== "object" || value === null || value instanceof Date) {
-    return new Map([[at, String(value)]]);
-  }
-  return new Map(
-    Object.entries(value).flatMap(([key, inner]) => [
-      ...leavesOf(inner, `${at}/${key}`),
-    ]),
-  );
 }
 
 const asRequester = (requesterKind: string, requesterAuth: unknown) =>
@@ -301,23 +288,9 @@ test("[보안] the receiver's worker is handed what the person's own session wit
     idempotencyKey: randomUUID(),
     body: { agent_id: world.receiver.agentId, message: "Add up the sales." },
   });
-  const gateway = testWorkerGateway(db, testCatalog());
-  const given = async (id: string) => {
-    const { claimed, worker } = await claimLaunch(db, gateway, id);
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    return { claimed, next };
-  };
-  const handedOn = leavesOf(await given(sessionId));
-  const direct = leavesOf(await given(own));
-  const differ = [...new Set([...handedOn.keys(), ...direct.keys()])].filter(
-    (path) => handedOn.get(path) !== direct.get(path),
-  );
-  // Beside each session's own ids, times and tokens, only the words differ.
-  const perSession =
-    /\/((session|attempt|input)_id|\w+_at|lease_remaining_ms|token|session_credential|object_prefix)$/;
-  expect(differ.filter((path) => !perSession.test(path))).toEqual([
-    "/next/input/message",
-  ]);
+  const handedOn = await givenToWorker(db, sessionId);
+  const direct = await givenToWorker(db, own);
+  expect(differing(handedOn, direct)).toEqual(["/next/input/message"]);
   const all = [...handedOn.values()].join("\n");
   expect(all).toContain("Add up the third quarter's sales.");
   for (const mine of ["Get the numbers and a plan.", world.giver.releaseId]) {

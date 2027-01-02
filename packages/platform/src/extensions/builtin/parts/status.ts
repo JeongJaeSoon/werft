@@ -1,4 +1,7 @@
-import type { AuthorizationRequest } from "@werft-ai/contracts";
+import type {
+  AuthorizationRequest,
+  ListAnswerablePendingRequestsResponse,
+} from "@werft-ai/contracts";
 import {
   AGENT_WHERE,
   type AgentPlace,
@@ -11,6 +14,7 @@ import {
 import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import { z } from "zod";
 import type { AuthorizationPolicy } from "../../../access-control/index.ts";
+import { maskSecretsIn } from "../../../text-checks.ts";
 import { agentMcpToolsShown } from "../../ports/agent-workspace-mcp-store.ts";
 import type {
   StatusAddress,
@@ -31,6 +35,7 @@ import {
 import {
   addressReaderOf,
   personHolds,
+  personReads,
   personSubject,
   unlessUndecided,
 } from "../person-holds.ts";
@@ -188,6 +193,64 @@ const listed = <T>(name: string, items: readonly T[]) => ({
 });
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** All that waits on the person the assistant works for. */
+async function waitingTold(
+  { items, account_notices = [], more }: ListAnswerablePendingRequestsResponse,
+  linkOf: (sessionId: string) => Promise<string | null>,
+): Promise<Told> {
+  const of = async (item: {
+    session_id: string;
+    session_title: string | null;
+    agent_name: string | null;
+  }) => ({
+    agent: item.agent_name,
+    session: item.session_title,
+    link: await linkOf(item.session_id),
+  });
+  const shown = items.slice(0, LISTED_MAX);
+  const accounts = account_notices.slice(0, LISTED_MAX);
+  const requests = await Promise.all(
+    shown.map(async (item) => ({
+      kind: item.request.kind,
+      what:
+        item.request.kind === "question"
+          ? item.request.questions.map(({ prompt }) => prompt).join("\n")
+          : item.request.tool,
+      since: item.request.created_at,
+      ...(await of(item)),
+    })),
+  );
+  const signIns = await Promise.all(
+    accounts.map(async (item) => ({
+      kind: "account" as const,
+      what: item.server_name,
+      need: item.need,
+      since: item.asked_at,
+      ...(await of(item)),
+    })),
+  );
+  const waiting = maskSecretsIn([...requests, ...signIns]);
+  const total = items.length + account_notices.length;
+  return {
+    line:
+      total === 0
+        ? "Nothing waits on the person you work for."
+        : `${count(total, "thing")} the person you work for has to settle.`,
+    section: {
+      state: total === 0 ? "none_waiting" : "waiting",
+      waits_for_them: waiting,
+      ...(more || waiting.length < total ? { not_all: true } : {}),
+      note: "Give each with its link. The person settles it there: you cannot allow or answer it for them.",
+    },
+    attention: waiting
+      .slice(0, 5)
+      .map((item) => ({ waits_for_a_person: item })),
+    words: [...shown, ...accounts].map(({ session_id }) => ({
+      sessionId: session_id,
+    })),
+  };
+}
 
 const stoppedView = ({ error, at, still, request }: StatusStopped) => ({
   ...error,
@@ -439,7 +502,7 @@ const input = z
       .enum(STATUS_ABOUT_VALUES)
       .optional()
       .describe(
-        "One part in full, such as `connections` (GitHub, Slack, MCP servers, skills, tools), `network` (addresses refused and allowed) or `approvals` (what a person has to answer). Left out: a line of each, and what needs attention.",
+        "One part in full, such as `connections` (GitHub, Slack, MCP servers, skills, tools), `network` (addresses refused and allowed) or `approvals` (what a person has to answer; for the assistant, all that waits on the person it works for, in every agent's sessions). Left out: a line of each, and what needs attention.",
       ),
     error: z
       .string()
@@ -486,6 +549,14 @@ export type StatusToolDeps<Call> = {
    * is nothing it hears.
    */
   keepHeard(call: Call, from: readonly WordsWriter[]): Promise<boolean>;
+  /**
+   * What waits on a person in any session, as their inbox lists it: told where
+   * the assistant answers the person it works for.
+   */
+  waitingFor?(
+    person: { workspaceId: string; userId: string },
+    requestId: string,
+  ): Promise<ListAnswerablePendingRequestsResponse>;
   version: string;
   /** Where the screens it names are; null when no console is known. */
   consoleOrigin: string | null;
@@ -502,7 +573,12 @@ export function statusTool<Call extends { requestId: string }>(
 
   const READS: Record<
     StatusAbout,
-    (ask: StatusAsk, judge: Judge, lately: Lately) => Promise<Told | null>
+    (
+      ask: StatusAsk,
+      judge: Judge,
+      lately: Lately,
+      requestId: string,
+    ) => Promise<Told | null>
   > = {
     async connections(ask, judge) {
       const facts = await store.connections(ask);
@@ -683,7 +759,31 @@ export function statusTool<Call extends { requestId: string }>(
       };
     },
 
-    async approvals(ask) {
+    async approvals(ask, _judge, _lately, requestId) {
+      if (ask.assistantOf !== undefined && deps.waitingFor !== undefined) {
+        const person = {
+          workspaceId: ask.workspaceId,
+          userId: ask.assistantOf,
+        };
+        return waitingTold(
+          await deps.waitingFor(person, requestId),
+          // An agent's manager may answer in a session they cannot open.
+          async (sessionId) =>
+            consoleOrigin === null
+              ? null
+              : new URL(
+                  (await personReads(
+                    authorization,
+                    person,
+                    sessionId,
+                    requestId,
+                  ))
+                    ? `/sessions/${sessionId}`
+                    : "/inbox",
+                  consoleOrigin,
+                ).toString(),
+        );
+      }
       const open = await store.approvals(ask);
       if (!ask.opens && open.length > 0) {
         return {
@@ -783,10 +883,11 @@ export function statusTool<Call extends { requestId: string }>(
     ask: StatusAsk,
     judge: Judge,
     lately: Lately,
+    requestId: string,
   ): Promise<Told | null> =>
     ask.outsiders && about !== "connections"
       ? { line: "Not told here.", section: OUTSIDERS }
-      : READS[about](ask, judge, lately);
+      : READS[about](ask, judge, lately, requestId);
 
   const NO_AGENT = () =>
     errorResult(
@@ -853,7 +954,7 @@ export function statusTool<Call extends { requestId: string }>(
         return read;
       };
       if (about !== undefined) {
-        const told = await tellOne(about, ask, judge, lately);
+        const told = await tellOne(about, ask, judge, lately, call.requestId);
         return told === null
           ? NO_AGENT()
           : answer({ about, ...told.section }, told.words);
@@ -861,7 +962,10 @@ export function statusTool<Call extends { requestId: string }>(
       const all = await Promise.all(
         STATUS_ABOUT_VALUES.map(
           async (each) =>
-            [each, await tellOne(each, ask, judge, lately)] as const,
+            [
+              each,
+              await tellOne(each, ask, judge, lately, call.requestId),
+            ] as const,
         ),
       );
       const told = all.flatMap(([each, one]) =>

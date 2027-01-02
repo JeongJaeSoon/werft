@@ -34,8 +34,10 @@ import {
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import {
   type Caller,
   createAgentService,
@@ -577,3 +579,36 @@ export async function cutOffIn(
     continuedAt: now,
   });
 }
+
+/** Every value in it, by where it is. */
+function leavesOf(value: unknown, at = ""): Map<string, string> {
+  if (typeof value !== "object" || value === null || value instanceof Date) {
+    return new Map([[at, String(value)]]);
+  }
+  return new Map(
+    Object.entries(value).flatMap(([key, inner]) => [
+      ...leavesOf(inner, `${at}/${key}`),
+    ]),
+  );
+}
+
+/** All that the session's worker is given to start its first turn with. */
+export async function givenToWorker(db: Database, sessionId: string) {
+  const gateway = testWorkerGateway(db, testCatalog());
+  const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  return leavesOf({ claimed, next });
+}
+
+/** Where two of those differ, beside each session's own ids, times and tokens. */
+export const differing = (
+  one: ReadonlyMap<string, string>,
+  other: ReadonlyMap<string, string>,
+): string[] =>
+  [...new Set([...one.keys(), ...other.keys()])].filter(
+    (path) =>
+      one.get(path) !== other.get(path) &&
+      !/\/((session|attempt|input)_id|\w+_at|lease_remaining_ms|token|session_credential|object_prefix)$/.test(
+        path,
+      ),
+  );

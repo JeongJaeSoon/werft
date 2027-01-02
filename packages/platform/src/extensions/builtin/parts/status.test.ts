@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import { agentError, agentWhoOf } from "@werft-ai/contracts/agent-error";
 import { ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import type { AuthorizationPolicy } from "../../../access-control/index.ts";
 import { createAuthorizationPolicy } from "../../../access-control/policy.ts";
 import type {
   StatusAsk,
@@ -9,7 +10,11 @@ import type {
   StatusStopped,
   WerftStatusStore,
 } from "../../ports/status-store.ts";
-import { STATUS_ABOUT_VALUES, statusTool } from "./status.ts";
+import {
+  STATUS_ABOUT_VALUES,
+  type StatusToolDeps,
+  statusTool,
+} from "./status.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -305,7 +310,8 @@ const asking =
   (
     ask: Partial<StatusAsk> | null,
     over: Partial<WerftStatusStore> = {},
-    authorization = policy(),
+    authorization: AuthorizationPolicy = policy(),
+    waitingFor?: StatusToolDeps<unknown>["waitingFor"],
   ) =>
   async (args: Record<string, unknown> = {}): Promise<Answer> => {
     const { store } = storeOf(over);
@@ -315,6 +321,7 @@ const asking =
       askOf: async () =>
         ask === null ? null : { ...place, alone: null, ...ask },
       keepHeard: async () => true,
+      ...(waitingFor === undefined ? {} : { waitingFor }),
       version: "v9.9.9",
       consoleOrigin: "https://werft.example",
     }).call(args, { requestId: "request-1" });
@@ -758,6 +765,103 @@ describe("[보안] who is told what of an agent's standing", () => {
       (await asking({ alone: MEMBER }, over)({ about: "session" })).state;
     expect(await stateOf({})).toBe("waits_for_a_person");
     expect(await stateOf({ approvals: async () => [] })).toBe("running");
+  });
+
+  test("[보안] only the assistant tells all that waits on its person, and links each to where they may open it", async () => {
+    const SEEN = crypto.randomUUID();
+    const UNSEEN = crypto.randomUUID();
+    const on = (session_id: string) => ({
+      session_id,
+      session_title: "Release notes",
+      agent_name: "Deploys",
+    });
+    const asked: unknown[] = [];
+    const waitingFor = async (person: unknown) => {
+      asked.push(person);
+      return {
+        items: [
+          {
+            ...on(SEEN),
+            request: {
+              kind: "question",
+              created_at: AT.toISOString(),
+              questions: [{ prompt: "Which one?" }, { prompt: "And when?" }],
+            },
+          },
+          {
+            ...on(UNSEEN),
+            request: {
+              kind: "permission",
+              tool: "Bash",
+              created_at: AT.toISOString(),
+            },
+          },
+        ],
+        account_notices: [
+          {
+            ...on(SEEN),
+            server_name: "Linear",
+            need: "reconnect",
+            asked_at: AT.toISOString(),
+          },
+        ],
+        more: false,
+      } as never;
+    };
+    const reads = policy();
+    const authorization: AuthorizationPolicy = {
+      ...reads,
+      authorize: async (request) =>
+        request.resource.kind === "session"
+          ? ({
+              outcome: request.resource.id === SEEN ? "allow" : "deny",
+            } as never)
+          : reads.authorize(request),
+    };
+    const tell = (ask: Partial<StatusAsk>) =>
+      asking(ask, {}, authorization, waitingFor)({ about: "approvals" });
+    const place = {
+      since: AT.toISOString(),
+      agent: "Deploys",
+      session: "Release notes",
+    };
+    const opened = `https://werft.example/sessions/${SEEN}`;
+    expect(await tell({ alone: MEMBER, assistantOf: MEMBER })).toMatchObject({
+      state: "waiting",
+      waits_for_them: [
+        {
+          kind: "question",
+          what: "Which one?\nAnd when?",
+          ...place,
+          link: opened,
+        },
+        {
+          kind: "permission",
+          what: "Bash",
+          ...place,
+          link: "https://werft.example/inbox",
+        },
+        {
+          kind: "account",
+          what: "Linear",
+          need: "reconnect",
+          ...place,
+          link: opened,
+        },
+      ],
+    });
+    expect(asked).toEqual([
+      { workspaceId: expect.any(String), userId: MEMBER },
+    ]);
+
+    for (const ask of [
+      { alone: MEMBER },
+      { alone: null },
+      { alone: null, outsiders: true, opens: false, assistantOf: MEMBER },
+    ]) {
+      expect(JSON.stringify(await tell(ask))).not.toContain("Release notes");
+    }
+    expect(asked).toHaveLength(1);
   });
 
   test("whose account of a server is connected where: the agent's on its page, a person's on their own", async () => {

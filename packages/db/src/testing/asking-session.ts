@@ -131,6 +131,7 @@ export async function askingSession(
   world: AskingWorld,
   by: Caller,
   request: RegisterPendingRequest["request"],
+  carries?: Parameters<typeof claimLaunch>[3],
 ) {
   const sessionId = await queuedSession(db, {
     principal: by,
@@ -138,7 +139,7 @@ export async function askingSession(
     agentReleaseId: world.releaseId,
     repository: "none",
   });
-  return { sessionId, ...(await asks(db, sessionId, request)) };
+  return { sessionId, ...(await asks(db, sessionId, request, carries)) };
 }
 
 /** The session's next turn, taken by a worker, waits on `request`. */
@@ -146,12 +147,13 @@ export async function asks(
   db: Database,
   sessionId: string,
   request: RegisterPendingRequest["request"],
+  carries?: Parameters<typeof claimLaunch>[3],
 ) {
   const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
     authorization: createAuthorizationPolicy(),
     pending: createPostgresWorkerPendingStore(db),
   });
-  const { worker } = await claimLaunch(db, gateway, sessionId);
+  const { worker } = await claimLaunch(db, gateway, sessionId, carries);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const requestId = `req_${randomUUID()}`;

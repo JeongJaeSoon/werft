@@ -249,6 +249,9 @@ beforeEach(async () => {
       consoleOrigin: null,
       readers: { settle: async () => {} },
       authorization,
+      pendingRequests: {
+        listAnswerable: async () => ({ items: [], more: false }),
+      },
       version: WERFT_VERSION,
       objectStoreUrl: null,
       minReleaseAgeDays: async () => 7,

@@ -3,22 +3,35 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
+  agentUsage,
   createPostgresAssistantDraftStore,
   createPostgresHandoffStore,
   createPostgresLookAroundProposals,
+  createPostgresPendingRequests,
   createPostgresSessionReader,
   type Database,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "@werft-ai/db";
 import {
+  askingSession,
+  PERMISSION,
+  QUESTION,
+} from "@werft-ai/db/testing/asking-session";
+import {
   callGateway,
   type NotesWorker,
   workingOnNotes,
 } from "@werft-ai/db/testing/assistant-calls";
+import { signedIn } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
+  makeFixtureRelease,
+  releaseAgent,
+} from "@werft-ai/db/testing/spec-pins";
+import {
   assistantDraftsPart,
+  createPendingRequestService,
   createWerftMcpServer,
   handoffPart,
 } from "@werft-ai/platform";
@@ -28,6 +41,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { saidWorkParts } from "./said-work.ts";
+import { wireAccountNotices } from "./waits.ts";
 import { wireWebReads } from "./web-read.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 import { wireDocumentPlaces } from "./workspace-mcp.ts";
@@ -99,6 +113,11 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
     wireWorkFinding({ ...asked, events: createPostgresSessionReader(db) }).part,
     ...wireAgentStatus({
       ...asked,
+      pendingRequests: createPendingRequestService({
+        authorization: asked.authorization,
+        store: createPostgresPendingRequests(db),
+        accountNotices: wireAccountNotices(db, asked.authorization),
+      }),
       version: "test",
       objectStoreUrl: null,
       minReleaseAgeDays: async () => 7,
@@ -223,6 +242,56 @@ const structured = async (
       structuredContent: Record<string, unknown>;
     }
   ).structuredContent;
+
+test("[보안] the assistant tells its person all that waits on them, and nothing that waits on someone else alone", async () => {
+  await running(assistant);
+  const { workspaceId } = assistant.world;
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  await db.insert(agentUsage).values(await releaseAgent(db, releaseId));
+  const world = { workspaceId, releaseId, installationId: "" };
+  const carries = { egress_start_bind: true, workspace_mcp: true } as const;
+  const waiting = async () => {
+    const told = await structured(assistant, "get_status", {
+      about: "approvals",
+    });
+    return {
+      state: told.state,
+      waits: (told.waits_for_them as { link: string }[]).map(
+        ({ link, ...wait }) => ({ ...wait, link: new URL(link).pathname }),
+      ),
+    };
+  };
+  const other = await assistant.world.person({ linked: false });
+  const theirs = await askingSession(
+    db,
+    world,
+    signedIn(workspaceId, "member", other.userId),
+    PERMISSION,
+    carries,
+  );
+  expect(await waiting()).toEqual({ state: "none_waiting", waits: [] });
+
+  const mine = signedIn(workspaceId, "member", assistant.dm.userId);
+  const allow = await askingSession(db, world, mine, PERMISSION, carries);
+  const question = await askingSession(db, world, mine, QUESTION, carries);
+  const { state, waits } = await waiting();
+  expect(state).toBe("waiting");
+  expect(waits).toEqual([
+    expect.objectContaining({
+      kind: "permission",
+      what: "Bash",
+      link: `/sessions/${allow.sessionId}`,
+      since: expect.any(String),
+      agent: expect.any(String),
+    }),
+    expect.objectContaining({
+      kind: "question",
+      what: "Which environment?",
+      link: `/sessions/${question.sessionId}`,
+    }),
+  ]);
+  expect(JSON.stringify(waits)).not.toContain(theirs.sessionId);
+});
 
 test("[보안] of the assistant, its person is told the servers it uses and their own sign-ins, and an owner the rest", async () => {
   await running(assistant);

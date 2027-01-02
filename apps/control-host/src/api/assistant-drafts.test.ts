@@ -55,9 +55,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import {
   callTool,
+  differing,
   endLastTurn,
+  givenToWorker,
   type HandoffWorld,
   handoffWorld,
+  hidingBy,
   joinTeamOf,
   makeReceiverPrivate,
   passOf,
@@ -421,6 +424,21 @@ describe("[보안] where others read", () => {
     expect(card?.state).toBe("refused");
   });
 
+  test("a hidden session is as one that is not there, also once its person sent it", async () => {
+    const none = await gone();
+    const target = await sessionOf(world.asker, "workspace");
+    const draft = await offered(sendTo(target));
+    await allowed(draft);
+    await hidingBy(
+      db,
+      world.workspaceId,
+      await person(db, world.workspaceId, "owner"),
+    ).hide(target);
+    expect(await sendTo(target, "Another text.")).toEqual(none);
+    expect(await confirm(draft)).toEqual(none);
+    expect(await messagesOf(target)).toHaveLength(1);
+  });
+
   test("a stopped session is not written to, and the card says no more than that", async () => {
     const target = await sessionOf(world.asker, "workspace");
     const draft = await offered(sendTo(target));
@@ -570,6 +588,26 @@ describe("a new session the team sees", () => {
     expect(told[1]).toContain(made);
     // What it says is read as its person sees it then.
     expect(told[1]).not.toContain("A secret of theirs.");
+  });
+
+  test("its worker is given what one its person began is given", async () => {
+    const draft = await offered(startWith());
+    await allowed(draft);
+    await confirm(draft);
+    const { session_id: own } = await world.sessions.createSession(
+      world.asker,
+      {
+        idempotencyKey: randomUUID(),
+        body: { agent_id: world.receiver.agentId, message: TEXT },
+      },
+    );
+    const { toSessionId } = await rowOf(draft);
+    expect(
+      differing(
+        await givenToWorker(db, toSessionId as SessionId),
+        await givenToWorker(db, own),
+      ),
+    ).toEqual([]);
   });
 
   test("[보안] an agent its person may not use is as one that is not there", async () => {

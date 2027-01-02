@@ -62,6 +62,7 @@ export function wireWerftMcp(
     slackChannelKinds,
     egressAuthorizer,
     secretKey,
+    pendingRequests,
   } = parts;
   const slackDeps = {
     ...slackReads,
@@ -85,6 +86,7 @@ export function wireWerftMcp(
   const work = wireWorkFinding({ ...asked, events: sessionReader });
   const agentStatus = wireAgentStatus({
     ...asked,
+    pendingRequests,
     version: werftVersion,
     objectStoreUrl,
     minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),

@@ -10,6 +10,8 @@ import {
   type WerftStatusReads,
 } from "@werft-ai/db";
 import {
+  askerCaller,
+  type createPendingRequestService,
   createWorkFinder,
   findWorkPart,
   PUBLIC_PACKAGE_HOSTS,
@@ -29,15 +31,27 @@ export function wireAgentStatus({
   db,
   objectStoreUrl,
   minReleaseAgeDays,
+  pendingRequests,
   ...asked
-}: Omit<PartDeps, "store" | "reads"> &
+}: Omit<PartDeps, "store" | "reads" | "waitingFor"> &
   Pick<WerftStatusReads, "minReleaseAgeDays"> & {
     db: Database;
     objectStoreUrl: string | null;
+    pendingRequests: Pick<
+      ReturnType<typeof createPendingRequestService>,
+      "listAnswerable"
+    >;
   }) {
   const credential = egressCredentialRoutesOf(db, objectStoreUrl);
   const deps = {
     ...asked,
+    waitingFor: (
+      { workspaceId, userId }: { workspaceId: string; userId: string },
+      requestId: string,
+    ) =>
+      pendingRequests.listAnswerable(
+        askerCaller(workspaceId, { userId, auth: null }, requestId),
+      ),
     store: createPostgresWerftStatusStore(db, {
       minReleaseAgeDays,
       routesOf: async (workspaceId) => {
