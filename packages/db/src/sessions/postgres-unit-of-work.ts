@@ -81,7 +81,7 @@ import {
   talkOpenTo,
   writeStartShare,
 } from "../access-control/index.ts";
-import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { characterOf, earlierInSecond, releaseLabel } from "../agents/index.ts";
 import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
@@ -1220,6 +1220,8 @@ export function createPostgresSessionReader(
               name: agents.name,
               activeReleaseId: agents.activeReleaseId,
               status: agents.status,
+              characterKind: agents.characterKind,
+              characterColor: agents.characterColor,
               createdAt: agentReleases.createdAt,
               earlier: earlierInSecond(agentReleases),
             })
@@ -1273,6 +1275,7 @@ export function createPostgresSessionReader(
                 settings_label: releaseLabel(saved.createdAt, saved.earlier),
                 ...releaseStanding(row, saved),
                 archived: saved.status === "archived",
+                character: characterOf(saved),
               }
             : null,
         created_by:

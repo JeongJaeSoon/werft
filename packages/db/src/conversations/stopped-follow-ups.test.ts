@@ -15,6 +15,7 @@ import type {
 import {
   type Caller,
   dataBlock,
+  EARLIER_POSTS_LABEL,
   type FollowUpRecord,
   messageOrigin,
   receiptActorOf,
@@ -336,6 +337,7 @@ describe("whoever reads a turn sees what its person wrote", () => {
     { worker, world }: Awaited<ReturnType<typeof inThread>>,
     message: string,
     ownMessageLength?: number,
+    carried: readonly string[] = [],
   ) {
     const ts = `${1_700_000_100 + added++}.000100`;
     const appended = await createPostgresSessionUnitOfWork(
@@ -365,6 +367,17 @@ describe("whoever reads a turn sees what its person wrote", () => {
             engagement: "bound",
           },
           ...(ownMessageLength === undefined ? {} : { ownMessageLength }),
+          ...(carried.length > 0 && {
+            sources: {
+              direct: carried.map((ts) => ({
+                team_id: FOLLOW_UP_TEAM,
+                channel_id: FOLLOW_UP_CHANNEL,
+                ts,
+              })),
+              inherited: [],
+            },
+            standings: [],
+          }),
         },
       ),
       limits: { storageLimitBytes: 1e15 },
@@ -399,6 +412,23 @@ describe("whoever reads a turn sees what its person wrote", () => {
       expect(await shown(at.worker.sessionId)).toContain(`on the web${under}`);
     },
   );
+
+  test("without the earlier posts a turn carries, also one stored before its person's length was", async () => {
+    const at = await inThread();
+    const under = `\n\n${EARLIER_POSTS_LABEL}\n${dataBlock("book it for two")}`;
+    const written = `yes, do that${under}`;
+    // Typed by the person, and carrying nothing.
+    await replies(at, written);
+    expect(await shown(at.worker.sessionId)).toContain(written);
+    // The platform's own comes last, whatever the person wrote before it.
+    await replies(at, `${written}${under}`, undefined, ["1700000000.000050"]);
+    await replies(at, `again${under}`, "again".length, ["1700000000.000050"]);
+    expect((await shown(at.worker.sessionId))?.slice(-3)).toEqual([
+      written,
+      written,
+      "again",
+    ]);
+  });
 
   test("also as the platform runs it again, and as a person has it go on", async () => {
     const under = HELD_REPLIES[0] ?? "";

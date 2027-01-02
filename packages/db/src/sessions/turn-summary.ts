@@ -7,6 +7,7 @@ import {
   turnStatusSchema,
 } from "@werft-ai/contracts";
 import {
+  EARLIER_POSTS_LABEL,
   publicStatus,
   type StandingFact,
   type StartPlace,
@@ -93,6 +94,23 @@ export function slackPlaceOf(
   return agentId && message ? { agentId, channelId: message.channel_id } : null;
 }
 
+/**
+ * Where the posts the platform carried along begin in a turn stored without
+ * its person's length. The turn names those posts as sources beside its own,
+ * which one whose person only typed the same words does not.
+ */
+function earlierPostsAt({
+  message,
+  slackMessage,
+  sources,
+}: typeof turns.$inferSelect): number | undefined {
+  if ((sources?.direct.length ?? 0) <= (slackMessage === null ? 0 : 1))
+    return undefined;
+  // A line of a carried post is quoted, so the last one is the platform's.
+  const at = message.lastIndexOf(`\n\n${EARLIER_POSTS_LABEL}\n`);
+  return at === -1 ? undefined : at;
+}
+
 export async function summarizeTurn(
   db: Database,
   {
@@ -148,7 +166,7 @@ export async function summarizeTurn(
     // What the platform put under it for the agent is not its person's.
     message:
       sourceDeletedAt === null
-        ? row.message.slice(0, row.ownMessageLength ?? undefined)
+        ? row.message.slice(0, row.ownMessageLength ?? earlierPostsAt(row))
         : "",
     source_deleted_at: sourceDeletedAt?.toISOString() ?? null,
     // One a newer build wrote reads as none.

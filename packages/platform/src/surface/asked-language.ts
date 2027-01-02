@@ -8,7 +8,7 @@ import {
   STARTER_WORDS_LABEL,
   WOKEN_TASK_LINE,
 } from "../conversations/index.ts";
-import { EARLIER_POSTS_LABEL } from "./own-account-work.ts";
+import { EARLIER_POSTS_LABEL } from "../data-block.ts";
 
 /** What the platform puts after a person's words in the message of a turn. */
 const AFTER_WORDS = [READING_LABEL, ASKED_BACK_LINE, EARLIER_POSTS_LABEL];

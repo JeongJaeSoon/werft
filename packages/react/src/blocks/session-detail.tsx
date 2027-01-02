@@ -836,6 +836,7 @@ export function SessionDetail({
             )}
             agentName={detail.agent?.name}
             agentId={detail.agent?.id}
+            agentCharacter={detail.agent?.character}
             viewerUserId={viewerUserId}
             routine={
               detail.routine_source
@@ -895,14 +896,17 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
-                <TalkState
-                  agent={detail.agent}
-                  state={state}
-                  onSeen={setStateSeen}
-                >
-                  {standing}
-                  <StreamRestMark rest={events.rest} onWake={events.wake} />
-                </TalkState>
+                {/* What a thread asks for stands right under it. */}
+                {thread && requested ? null : (
+                  <TalkState
+                    agent={detail.agent}
+                    state={state}
+                    onSeen={setStateSeen}
+                  >
+                    {standing}
+                    <StreamRestMark rest={events.rest} onWake={events.wake} />
+                  </TalkState>
+                )}
                 {/* `RecoveryDecisions` says it, with what to do about it. */}
                 {unopenedOf(detail) && turns.data !== undefined ? null : (
                   <SessionBlocked session={said} steps={steps} />

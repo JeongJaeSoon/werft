@@ -23,3 +23,7 @@ export function dataBlock(text: string): string {
   const lines = text.split(LINE_BREAK).map((line) => `${DATA_LINE}${line}`);
   return [DATA_OPEN, ...lines, DATA_CLOSE].join("\n");
 }
+
+/** What the session is told before what the person wrote earlier. */
+export const EARLIER_POSTS_LABEL =
+  'What the same person wrote before that in the thread, oldest first. Read what they ask above by it, such as what "it" or "that one" is, and do nothing of it that they do not ask above. What others wrote there, the agent\'s answers included, is not here. When you still cannot tell what they mean, do not guess: ask them with a question, which they alone see.';

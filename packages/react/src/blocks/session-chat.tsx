@@ -1,4 +1,5 @@
 import {
+  type AgentCharacter,
   addEventText,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   continuesText,
@@ -42,7 +43,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import { Clock } from "lucide-react";
 import {
   Fragment,
   type JSX,
@@ -88,6 +88,7 @@ import {
 } from "./session-instruction.tsx";
 import { failedWords, modelFailures } from "./session-model-failures.ts";
 import { CutTurnLine } from "./session-notices.tsx";
+import { RemindedLine } from "./session-reminded-line.tsx";
 import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCallsAndAsks } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
@@ -867,6 +868,8 @@ export interface SessionChatProps {
   readonly agentName?: string | undefined;
   /** Finds the agent's face; by its name alone without it. */
   readonly agentId?: string | undefined;
+  /** The face itself, for a reader whose own list lacks the agent. */
+  readonly agentCharacter?: AgentCharacter | undefined;
   /** The reader, by user id: their own messages alone are on the right. */
   readonly viewerUserId?: string | undefined;
   /** At the chat's end, full width. */
@@ -1048,27 +1051,6 @@ function ReminderLine({
   );
 }
 
-/** "12월 15일 09:00 리마인드 …": a reminder that went to the thread. */
-function RemindedLine({
-  item,
-  when,
-}: {
-  readonly item: SessionReminder;
-  readonly when: ReactNode;
-}) {
-  const { t } = useBlockText();
-  return (
-    <ChatNotice
-      data-slot="session-reminded"
-      mark={<Clock className="size-4" strokeWidth={1.75} aria-hidden="true" />}
-      time={when}
-      detail={item.text}
-    >
-      {t("session.chat.reminded")}
-    </ChatNotice>
-  );
-}
-
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
@@ -1132,6 +1114,7 @@ export function SessionChat({
   handoffs,
   agentName,
   agentId,
+  agentCharacter,
   viewerUserId,
   after,
   failedAttempts = 0,
@@ -1252,7 +1235,11 @@ export function SessionChat({
   const agent = agentName || t("session.chat.agent");
   const agentFace = (
     <AgentFace
-      agent={{ ...(agentId ? { id: agentId } : {}), name: agent }}
+      agent={{
+        ...(agentId ? { id: agentId } : {}),
+        ...(agentCharacter ? { character: agentCharacter } : {}),
+        name: agent,
+      }}
       size="lg"
     />
   );

@@ -1,5 +1,5 @@
 export { OutsideError, UsageError } from "@werft-ai/runtime-core";
-export { dataBlock } from "../data-block.ts";
+export { dataBlock, EARLIER_POSTS_LABEL } from "../data-block.ts";
 export * from "../list-change.ts";
 export * from "../outside-image.ts";
 export { payloadHash } from "../payload-hash.ts";
