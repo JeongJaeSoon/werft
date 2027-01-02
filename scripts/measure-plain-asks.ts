@@ -295,6 +295,7 @@ function cameBack({ refused, other }: NonNullable<Scene["back"]>): string {
           endReason: "stopped",
           cutOff: null,
           denied: { tool: "Bash", by: null },
+          notForAll: false,
           text: null,
           sources: null,
         },

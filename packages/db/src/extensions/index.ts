@@ -59,6 +59,7 @@ export {
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
   agentToolRulesOf,
+  heldToolListOf,
   listedTo,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";

@@ -153,7 +153,6 @@ import {
 } from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
-import { claimedBuiltinTools } from "./builtin-tools.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
@@ -300,7 +299,7 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
-import { webToolSwitchesOf } from "./web-search.ts";
+import { claimedToolSwitches } from "./web-search.ts";
 import {
   leavesAtBoundary,
   leavesIdle,
@@ -1154,8 +1153,7 @@ async function bindingOf(
     }))
       ? { askedOnGitHub: true }
       : {}),
-    ...(await webToolSwitchesOf(tx, session)),
-    ...claimedBuiltinTools(attempt),
+    ...(await claimedToolSwitches(tx, session, attempt)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),

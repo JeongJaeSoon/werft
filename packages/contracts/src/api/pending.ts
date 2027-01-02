@@ -139,6 +139,21 @@ export const toolRequestPresentationSchema = z.object({
         "Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none.",
     }),
 });
+export const connectedToolCallSchema = z.object({
+  does: z.string().min(1).nullable().meta({
+    description:
+      "The first line of what the MCP server says the tool does, untrusted text; null when it says nothing.",
+  }),
+  account: z.object({
+    owner: z.enum(["workspace", "agent", "user"]),
+    name: z.string().min(1).nullable().meta({
+      description:
+        "Who connected the account, by the name they have now; null when that is not known.",
+    }),
+  }),
+});
+export type ConnectedToolCall = z.infer<typeof connectedToolCallSchema>;
+
 export const pendingRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     ...pendingRequestBase,
@@ -165,6 +180,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     confirm: mcpConfirmViewSchema.optional().meta({
       description:
         "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+    }),
+    connected_tool: connectedToolCallSchema.optional().meta({
+      description:
+        "Present on a call to a connected MCP server's tool: what the tool does, and whose connection the server would know the call by as it was asked about. Judged again when the call goes out. Absent when no connection was there and from a server older than the field.",
     }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:

@@ -382,7 +382,7 @@ export function werftServer(scene: Scene, seen: Seen) {
         },
         note: async ({ server }) => {
           seen.needs.push(server);
-          return PERSONAL_SERVERS.includes(server);
+          return PERSONAL_SERVERS.includes(server) && { insideOnly: false };
         },
         unconnected: async () => [],
         waitFor: async () => false,
@@ -397,6 +397,7 @@ export function werftServer(scene: Scene, seen: Seen) {
                 agentId: "measure-agent",
                 channelId: "measure-channel",
                 place: "internal",
+                onWeb: false,
               }
             : null,
         post: async ({ text }) => {

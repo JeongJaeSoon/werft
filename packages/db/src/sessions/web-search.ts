@@ -1,10 +1,11 @@
 import { webSearchDomainsSchema } from "@werft-ai/contracts";
-import type { WebSearchState } from "@werft-ai/platform";
+import type { WebSearchState, WorkerBinding } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, workspaces } from "../schema.ts";
 import { isAssistantSession } from "./assistant-session.ts";
-import type { SessionRow } from "./fence.ts";
+import { claimedBuiltinTools } from "./builtin-tools.ts";
+import type { AttemptRow, SessionRow } from "./fence.ts";
 import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 
 /**
@@ -49,16 +50,20 @@ export async function readWebSearchOfSession(
   return webSearchStateOf(row?.webSearch);
 }
 
-/** The claim's switches of the engine's own web tools. */
-export async function webToolSwitchesOf(
+/** What the claim says of the engine's own tools. */
+export async function claimedToolSwitches(
   tx: Database,
   session: SessionRow,
-): Promise<{
-  skipWebFetchPreflight: boolean;
-  webFetchOff: boolean;
-  webSearchOff: boolean;
-}> {
+  attempt: AttemptRow,
+): Promise<
+  Pick<WorkerBinding, "builtinTools"> & {
+    skipWebFetchPreflight: boolean;
+    webFetchOff: boolean;
+    webSearchOff: boolean;
+  }
+> {
   return {
+    ...claimedBuiltinTools(attempt),
     // Its worker reaches no address: it reads pages through Werft's own tool.
     webFetchOff: await isAssistantSession(tx, session.id),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),

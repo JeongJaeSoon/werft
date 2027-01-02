@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { GOOGLE_DRIVE_MCP, type McpConfirmRequest } from "@werft-ai/contracts";
+import {
+  GOOGLE_DRIVE_MCP,
+  type McpConfirmRequest,
+  type UserId,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   createMcpConnections,
@@ -28,6 +32,9 @@ import {
   memberTeamMembers,
   pendingRequests,
   turns,
+  users,
+  workspaceMcpConnections,
+  workspaceMcpServers,
 } from "../schema.ts";
 import {
   type AskingWorld,
@@ -595,6 +602,101 @@ describe("the choice", () => {
     expect(JSON.stringify(open)).toContain('"lasting_days":90');
   });
 });
+
+test.each(["workspace", "agent", "user"] as const)(
+  "the list names who connected the %s's account the call goes by, and what its server says to it",
+  async (owner) => {
+    const agentId = randomUUID();
+    const { serverId } = STATE_OF_SERVER;
+    connected = {
+      agentId,
+      place: { kind: "personal", insideAgent: true },
+      ...(owner === "agent"
+        ? {
+            agentConnection: {
+              state: "active",
+              generation: 1,
+              authKind: "oauth",
+              tools: [],
+              toolBlocks: {},
+            },
+          }
+        : {}),
+      ...(owner === "user"
+        ? {
+            personConnection: {
+              userId: idOf(member) as UserId,
+              generation: 1,
+              authKind: "oauth",
+              tools: [],
+              toolBlocks: {},
+            },
+          }
+        : {}),
+    };
+    await db.insert(workspaceMcpServers).values({
+      id: serverId,
+      workspaceId: world.workspaceId,
+      name: SERVER,
+      url: GOOGLE_DRIVE_MCP.url,
+      authKind: "bearer",
+      acceptedAuthKinds: ["bearer"],
+      tools: [{ name: TOOL, description: "For the workspace." }],
+    });
+    for (const [subject, connector] of [
+      ["workspace", admin],
+      [`agent:${agentId}`, admin],
+      [`user:${idOf(member)}`, member],
+    ] as const) {
+      const [whose] = subject.split(":");
+      await db.insert(workspaceMcpConnections).values({
+        serverId,
+        subject,
+        authKind: subject === "workspace" ? null : "bearer",
+        state: "active",
+        generation: 1,
+        connectedByUserId: idOf(connector),
+        connectedAt: new Date(),
+        toolList: {
+          tools: [
+            { name: TOOL, description: `For the ${whose}.`, readOnly: false },
+          ],
+          off: {},
+          skipped: 0,
+          unlistable: null,
+          incomplete: null,
+          generation: 1,
+          readAt: new Date().toISOString(),
+        },
+      });
+    }
+    for (const [caller, displayName] of [
+      [admin, "Admin"],
+      [member, "Member"],
+    ] as const) {
+      await db
+        .update(users)
+        .set({ displayName })
+        .where(eq(users.id, idOf(caller)));
+    }
+
+    const run = await started();
+    await ask(run);
+    expect(
+      await createPostgresPendingRequests(db).listOpen(
+        world.workspaceId,
+        run.sessionId,
+      ),
+    ).toMatchObject([
+      {
+        connected_tool: {
+          does: `For the ${owner}.`,
+          account: { owner, name: owner === "user" ? "Member" : "Admin" },
+        },
+      },
+    ]);
+  },
+);
 
 describe("a confirmation nobody is asked about", () => {
   test.each<[string, Parameters<typeof ask>[1]]>([

@@ -6,11 +6,14 @@ import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPendingRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentMcpServerSettings,
   pendingRequests,
+  users,
+  workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { answerAs } from "../testing/asking-session.ts";
@@ -20,6 +23,7 @@ import {
   type NotesWorker,
   workingOnNotes,
 } from "../testing/assistant-calls.ts";
+import { idOf } from "../testing/people.ts";
 
 // A tool set to always ask goes out on a person's allow for that very call,
 // whichever side set it, whatever the worker and the proxy know of it.
@@ -120,6 +124,54 @@ test.each([
   },
   60_000,
 );
+
+/** What the list says of the connected tool the request asks about. */
+const listedTool = async (from: NotesWorker, requestId: string) =>
+  (
+    (await createPostgresPendingRequests(db).listOpen(
+      from.world.workspaceId,
+      from.sessionId,
+    )) ?? []
+  ).find(({ request_id }) => request_id === requestId) as
+    | { connected_tool?: unknown }
+    | undefined;
+
+test("a request says what its tool does and who connected the account, as it was asked about", async () => {
+  const agent = await workingOnNotes(db, gateway, "agent", {
+    choices: { look: "ask" },
+  });
+  const userId = idOf(agent.caller);
+  await db
+    .update(users)
+    .set({ displayName: "Kim" })
+    .where(eq(users.id, userId));
+  await db
+    .update(workspaceMcpConnections)
+    .set({ connectedByUserId: userId })
+    .where(eq(workspaceMcpConnections.serverId, agent.serverId));
+  const describe = (description: string) =>
+    db
+      .update(workspaceMcpServers)
+      .set({ tools: [{ name: "look", description }] })
+      .where(eq(workspaceMcpServers.id, agent.serverId));
+  await describe("\n  Looks a note up.  \n\nArgs: text");
+  const requestId = await asked(agent, "look", {});
+  await describe("Something else.");
+  expect(await listedTool(agent, requestId)).toMatchObject({
+    connected_tool: {
+      does: "Looks a note up.",
+      account: { owner: "workspace", name: "Kim" },
+    },
+  });
+
+  await db
+    .update(workspaceMcpConnections)
+    .set({ state: "none" })
+    .where(eq(workspaceMcpConnections.serverId, agent.serverId));
+  const unconnected = await listedTool(agent, await asked(agent, "look", {}));
+  expect(unconnected).toBeDefined();
+  expect(unconnected).not.toHaveProperty("connected_tool");
+}, 60_000);
 
 test("[보안] a worker that knows of no such tools gets none of their calls out", async () => {
   const agent = await workingOnNotes(db, gateway, "agent", {

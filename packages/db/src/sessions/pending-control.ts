@@ -64,6 +64,7 @@ import {
   openBoundaryStopQuery,
 } from "./boundary-stop.ts";
 import { asksAboutBuiltin } from "./builtin-tools.ts";
+import { connectedToolKept } from "./connected-tool.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
 import {
   acquireFence,
@@ -511,6 +512,16 @@ export function createPostgresWorkerPendingStore(
           payload: {
             ...(await keptPayloadOf(tx, fenced, input.request)),
             ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
+            ...(input.account === undefined ||
+            input.request.kind !== "permission"
+              ? {}
+              : {
+                  connected: await connectedToolKept(
+                    tx,
+                    input.account,
+                    input.request.tool,
+                  ),
+                }),
           },
           inputHash: input.inputHash,
           expiresAt,
