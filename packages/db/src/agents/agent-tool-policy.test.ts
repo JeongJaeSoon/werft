@@ -806,7 +806,7 @@ test.each(BEFORE_V0110)(
         continue;
       if (how === "opened first") await savedByV0110(id, ["two"]);
       await savedByV0110(id, ["one", "two"]);
-      const blocked = { one: "block", two: "block" };
+      const blocked = { one: "block", two: "block" } as const;
       expect([how, await asV0110Read(id)]).toEqual([how, blocked]);
       expect([how, await screen(id)]).toEqual([how, blocked]);
     }
@@ -823,7 +823,7 @@ test("[보안] of the tools always asked about, the one a person opens on v0.11.
     three: "allow",
   });
   await savedByV0110(id, ["three", "two"]);
-  const after = { one: "allow", two: "ask", three: "block" };
+  const after = { one: "allow", two: "ask", three: "block" } as const;
   expect(await screen(id)).toEqual(after);
   await save(undefined, "words after the upgrade");
   await relist(id, ["one", "two", "three", "later"]);
@@ -960,7 +960,7 @@ test.each(["tool rules", "settings file"])(
     expect(await screen(id)).toEqual({ one: "block", two: "block" });
     // A list with a tool more is there what it is here.
     await relist(id, ["one", "two", "later"]);
-    const blocked = { one: "block", two: "block", later: "block" };
+    const blocked = { one: "block", two: "block", later: "block" } as const;
     expect(await asV0110Read(id)).toEqual(blocked);
     expect(await screen(id)).toEqual(blocked);
   },
