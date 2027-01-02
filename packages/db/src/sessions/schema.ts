@@ -342,13 +342,10 @@ export const sessions = pgTable(
     // trigger (migration paused_at) sets it on entering and clears it on
     // leaving, on every write path; null means the workspace is kept.
     pausedAt: timestamp("paused_at", { withTimezone: true }),
-    // When an active or stopped session was left with no worker, the clock of
-    // its workspace TTL. A trigger (migration rested_at) sets it then and
-    // clears it while the session has one, on every write path; null on one
-    // that came to rest before the column, which goes by updated_at.
+    // The same clock of one active or stopped with no worker, by migration
+    // rested_at; null on one at rest before it, which goes by updated_at.
     restedAt: timestamp("rested_at", { withTimezone: true }),
-    // When its wait on a recovery decision began: the trigger of migration
-    // recovery_since keeps it. Null on a wait begun before the column.
+    // Kept by the trigger of migration recovery_since.
     recoverySince: timestamp("recovery_since", { withTimezone: true }),
     // The session's own park and expiry waits, as given at create. Resolved
     // against the installation's values and cap whenever a request is

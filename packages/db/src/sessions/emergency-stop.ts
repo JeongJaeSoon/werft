@@ -11,9 +11,9 @@ import {
   REQUEST_CANCELLED_BY_AGENT_STOP,
   type REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_HIDING,
-  type REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
+  type RequestWithdrawnReason,
   receiptActorOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -196,12 +196,12 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
 };
 
 /**
- * A change of managing team stops no session (team-change-requests.ts), and a
- * denial only the turn that asked (request-denial.ts).
+ * A withdrawn request stops no session (withdrawn-requests.ts), and a denial
+ * only the turn that asked (request-denial.ts).
  */
 type SessionStopReason = Exclude<
   RequestStopReason,
-  typeof REQUEST_CANCELLED_BY_TEAM_CHANGE | typeof REQUEST_CANCELLED_BY_DENIAL
+  RequestWithdrawnReason | typeof REQUEST_CANCELLED_BY_DENIAL
 >;
 const REQUEST_STOPPED_BY: Record<SessionStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",

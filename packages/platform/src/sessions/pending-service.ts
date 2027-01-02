@@ -32,6 +32,8 @@ import {
   REQUEST_CANCELLED_BY_AGENT_STOP,
   REQUEST_CANCELLED_BY_DENIAL,
   REQUEST_CANCELLED_BY_HIDING,
+  REQUEST_CANCELLED_BY_LOST_PLACE,
+  REQUEST_CANCELLED_BY_SHARING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
@@ -46,6 +48,8 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "The deletion of the agent",
   [REQUEST_CANCELLED_BY_HIDING]: "Hiding the conversation",
   [REQUEST_CANCELLED_BY_TEAM_CHANGE]: "A change of the agent's managing team",
+  [REQUEST_CANCELLED_BY_SHARING]: "A change of who reads where it was to go",
+  [REQUEST_CANCELLED_BY_LOST_PLACE]: "The loss of the place it was to go",
   [REQUEST_CANCELLED_BY_DENIAL]: "The denial of another request beside it",
 };
 

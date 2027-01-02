@@ -12,6 +12,8 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CallerLimitDimension,
+  REQUEST_CANCELLED_BY_LOST_PLACE,
+  REQUEST_CANCELLED_BY_SHARING,
   REQUEST_CANCELLED_BY_TEAM_CHANGE,
   type WorkerFence,
 } from "@werft-ai/platform";
@@ -822,6 +824,12 @@ function linesOf(rows: GroupRow[]): AnswerLine[] {
       subagent === undefined
         ? `- Your ${tool} call`
         : `- The ${tool} call of your subagent ${subagent}`;
+    if (row.settledReason === REQUEST_CANCELLED_BY_SHARING) {
+      return `${call}: people outside the company read that place now, so it is denied.`;
+    }
+    if (row.settledReason === REQUEST_CANCELLED_BY_LOST_PLACE) {
+      return `${call}: it can no longer be posted there, so it is denied.`;
+    }
     if (row.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
       return payload.kind === "permission"
         ? `${call}: the agent's managing team changed before anyone answered, so it is denied.`

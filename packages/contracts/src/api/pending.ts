@@ -78,11 +78,13 @@ const pendingRequestBase = {
       "agent_deleted",
       "conversation_hidden",
       "managing_team_changed",
+      "place_shared",
+      "place_gone",
     ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team; or, of a post it asked about, that people outside the company now read the place it was to go (`place_shared`) or that it can go there no more (`place_gone`). It takes no answer again, turned on again or not.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;

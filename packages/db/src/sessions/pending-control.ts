@@ -27,7 +27,7 @@ import {
   ALLOW_WITHDRAWN,
   mcpConfirmOf,
   publicStatus,
-  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_WITHDRAWN_REASONS,
 } from "@werft-ai/platform";
 import {
   and,
@@ -222,14 +222,14 @@ export function undelivered(fence: WorkerFence) {
 }
 
 /**
- * This attempt's open requests a change of managing team cancelled, which it
- * has not settled yet.
+ * This attempt's open requests that were withdrawn, which it has not settled
+ * yet.
  */
 function cancelledUnder(fence: WorkerFence) {
   return and(
     eq(pendingRequests.sessionId, fence.sessionId),
     eq(pendingRequests.attemptId, fence.attemptId),
-    eq(pendingRequests.settledReason, REQUEST_CANCELLED_BY_TEAM_CHANGE),
+    inArray(pendingRequests.settledReason, [...REQUEST_WITHDRAWN_REASONS]),
     isNull(pendingRequests.settledAt),
     isNull(pendingRequests.parkedAt),
   );
