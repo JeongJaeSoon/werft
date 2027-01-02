@@ -61,7 +61,6 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
-import * as tables from "@werft-ai/db/schema";
 import { pinnedRelease } from "@werft-ai/db/testing/pinned-release";
 import { createLogger } from "@werft-ai/observability";
 import {
@@ -76,15 +75,7 @@ import {
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
-import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import {
-  createTempDatabase,
-  testDatabaseUrl,
-} from "@werft-ai/testkit/postgres";
 import { asc, eq, sql } from "drizzle-orm";
-import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
-import { drizzle } from "drizzle-orm/pglite";
-import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import {
   seedSettings,
@@ -96,6 +87,7 @@ import { slackCatalog } from "./catalog.ts";
 import { slackConversationTasks } from "./conversation-tasks.ts";
 import { slackMentionTurnEndings } from "./mention-turn-endings.ts";
 import { slackSessionHandler } from "./session-handler.ts";
+import { ENGINES, openDatabase } from "./test-support/database.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -148,25 +140,10 @@ afterAll(() => {
 
 let db: Database;
 
-const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
-
 function useDatabase(engine: string) {
   let close = async () => {};
   beforeEach(async () => {
-    if (engine === "PGlite") {
-      const client = await migratedPGlite();
-      const pglite = drizzle(client, { schema: tables });
-      db = pglite as unknown as Database;
-      close = () => client.close();
-    } else {
-      const database = await createTempDatabase({ prefix: "slack_session" });
-      const pool = new Pool({ connectionString: database.url, max: 8 });
-      db = drizzlePostgres(pool, { schema: tables });
-      close = async () => {
-        await pool.end();
-        await database.drop();
-      };
-    }
+    ({ db, close } = await openDatabase(engine));
     await seedSettings(db, SETTINGS);
     slack.statuses.length = 0;
     slack.failures.clear();

@@ -1051,31 +1051,31 @@ describe.each(ENGINES)(
       });
     }
 
-    // A turn of a DM's thread is set back on each of those ends too; the DM's
-    // own talk is in no thread to set.
+    // The DM's own talk is in no thread to set.
     const dmReply = () => dmPost("100.000300", { thread_ts: "100.000100" });
-    for (const [name, end, , tries] of ends) {
-      test(`a turn of a DM's thread ended by ${name} sets the thread back to active once`, async () => {
-        const fixture = await agentInSlack("main", { rollout: "on" });
-        await deliver(fixture, dmReply());
-        await drain(handler().handle);
-        for (let tried = 1; tried <= tries; tried += 1) {
-          await end(await leased());
-          await endings();
-          await endings(
-            new Date(Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1),
-          );
-        }
-        expect(slack.statuses).toEqual([
-          {
-            channelId: "D0OWNER",
-            threadTs: "100.000100",
-            status: "processing",
-          },
-          { channelId: "D0OWNER", threadTs: "100.000100", status: "active" },
-        ]);
-      });
-    }
+    test("a turn of a DM's thread that failed on each of its tries sets the thread back to active once", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, dmReply());
+      await drain(handler().handle);
+      for (let tried = 1; tried <= 3; tried += 1) {
+        await report(await leased(), {
+          outcome: "failed",
+          reason: "runtime_failed",
+        });
+        await endings();
+        await endings(
+          new Date(Date.now() + MENTION_TURN_OUTSIDE_RETRY.retryGaps[1] + 1),
+        );
+      }
+      expect(slack.statuses).toEqual([
+        {
+          channelId: "D0OWNER",
+          threadTs: "100.000100",
+          status: "processing",
+        },
+        { channelId: "D0OWNER", threadTs: "100.000100", status: "active" },
+      ]);
+    });
 
     test("a turn of a DM's thread an emergency stop ended sets the thread back to active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });

@@ -196,10 +196,10 @@ function namedNodes(fs: FsState): FsNode[] {
  * catalogs, roles, WAL). Both go back byte for byte, whatever was run in
  * between, so nothing has to be listed to be reset.
  *
- * Returns false, with the database left as it was, when a library was loaded
- * since: it stays linked into the module, outside those two.
+ * It cannot put back a library loaded since (`watchLibraries`): that stays
+ * linked into the module, outside those two.
  */
-function remember(client: PGlite): () => boolean {
+function remember(client: PGlite): () => void {
   const wasm = client.Module;
   const fs = wasm.FS as unknown as FsState;
 
@@ -208,13 +208,6 @@ function remember(client: PGlite): () => boolean {
     const chunk = wasm.HEAPU8.subarray(at, at + HEAP_CHUNK);
     heap.push(sameBytes(chunk, NO_BYTES) ? NO_BYTES : chunk.slice());
   }
-
-  let libraryLoaded = false;
-  const open = fs.open;
-  fs.open = (path, ...rest) => {
-    if (String(path).endsWith(".so")) libraryLoaded = true;
-    return open(path, ...rest);
-  };
 
   const { nextInode, currentPath } = fs;
   const nameTable = [...fs.nameTable];
@@ -245,7 +238,6 @@ function remember(client: PGlite): () => boolean {
   };
 
   return () => {
-    if (libraryLoaded) return false;
     // Memory that grew since stays, empty, as if there had been more of it
     // from the start.
     for (let at = 0; at < wasm.HEAPU8.length; at += HEAP_CHUNK) {
@@ -278,14 +270,33 @@ function remember(client: PGlite): () => boolean {
       }
       fs.streams.push(kept?.stream);
     }
-    return true;
   };
+}
+
+/** Tells whether `client` loaded a library from now on. */
+function watchLibraries(client: PGlite): () => boolean {
+  const fs = client.Module.FS as unknown as FsState;
+  const open = fs.open;
+  let loaded = false;
+  fs.open = (path, ...rest) => {
+    if (String(path).endsWith(".so")) loaded = true;
+    return open(path, ...rest);
+  };
+  return () => loaded;
+}
+
+/** What a caller chooses of a database, and another may not be given. */
+interface Kind {
+  readonly agentBudgets: boolean;
+  readonly replica: boolean;
 }
 
 /** An open database and what returns it to the state it was opened in. */
 interface Opened {
   readonly client: PGlite;
-  putBack: () => boolean;
+  readonly kind: Kind;
+  /** False when it cannot be: the database is of no more use. */
+  putBack: () => Promise<boolean>;
 }
 
 /**
@@ -294,34 +305,40 @@ interface Opened {
  * WebAssembly memory it writes to: together a few hundred megabytes.
  */
 function shutDown(opened: Opened): Promise<void> {
-  opened.putBack = () => false;
+  opened.putBack = async () => false;
   return opened.client.close();
 }
 
-async function openMigrated(agentBudgets: boolean): Promise<Opened> {
+async function openMigrated(kind: Kind): Promise<Opened> {
   migrated ??= migratedDataDir();
   const client = new PGlite({ loadDataDir: await migrated });
   await client.waitReady;
   // Before the state is remembered: almost every test fires a trigger, and a
   // library loaded later would keep the database from being used again.
   await client.exec("LOAD 'plpgsql'");
-  if (agentBudgets) await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
-  const putBack = remember(client);
-  const forgetPlans = keepLongPlans(client);
+  if (kind.agentBudgets) await client.exec(DEFAULT_AGENT_BUDGETS_SQL);
+  if (kind.replica) await client.exec("SET session_replication_role = replica");
+  const libraryLoaded = watchLibraries(client);
+  let restore = remember(client);
+  const plans = keepLongPlans(client);
   return {
     client,
-    putBack: () => {
-      forgetPlans();
-      return putBack();
+    kind,
+    putBack: async () => {
+      if (libraryLoaded()) return false;
+      restore();
+      plans.forget();
+      if (await plans.settle()) restore = remember(client);
+      return true;
     },
   };
 }
 
 /**
- * The databases closed by their tests, by `agentBudgets`. Two of a kind: some
+ * The databases closed by their tests, the next to use in front. Two: some
  * tests hold two at a time, and each takes a few hundred megabytes.
  */
-const idle = { true: [] as Opened[], false: [] as Opened[] };
+const idle: Opened[] = [];
 const MOST_IDLE = 2;
 
 /**
@@ -348,7 +365,7 @@ const REUSABLE_AFTER: ReadonlySet<PropertyKey> = new Set([
  * database of the next one. What a test assigns to it (a spy) stays on this
  * object.
  */
-function lease(opened: Opened, kept: Opened[]): PGlite {
+function lease(opened: Opened): PGlite {
   const { client } = opened;
   let ended = false;
   let running = 0;
@@ -361,15 +378,11 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
     if (stopped) {
       // It may not shut down either, which is nothing to the test it served.
       await shutDown(opened).catch(() => {});
-    } else if (
-      spent ||
-      running > 0 ||
-      client.isInTransaction() ||
-      kept.length >= MOST_IDLE
-    ) {
+    } else if (spent || running > 0 || client.isInTransaction()) {
       await shutDown(opened);
     } else {
-      kept.push(opened);
+      idle.unshift(opened);
+      if (idle.length > MOST_IDLE) await shutDown(idle.pop() as Opened);
     }
   };
 
@@ -461,14 +474,22 @@ function lease(opened: Opened, kept: Opened[]): PGlite {
  * Agents inserted into it get a monthly budget (DEFAULT_AGENT_BUDGETS_SQL);
  * `agentBudgets: false` leaves the schema as the migrations made it, with
  * every agent at the product's own budget of 0.
+ *
+ * `replica: true` opens it with foreign keys and triggers turned off, for a
+ * test that writes only the rows it reads. A test that turns them off itself
+ * has every statement planned anew, which for those of the Slack outbox takes
+ * longer than the rest of the test.
  */
-export async function migratedPGlite(
-  options: { agentBudgets?: boolean } = {},
-): Promise<PGlite> {
-  const agentBudgets = options.agentBudgets !== false;
-  const kept = idle[`${agentBudgets}`];
-  const last = kept.pop();
-  if (last?.putBack()) return lease(last, kept);
+export async function migratedPGlite({
+  agentBudgets = true,
+  replica = false,
+}: Partial<Kind> = {}): Promise<PGlite> {
+  const at = idle.findIndex(
+    ({ kind }) =>
+      kind.agentBudgets === agentBudgets && kind.replica === replica,
+  );
+  const [last] = at < 0 ? [] : idle.splice(at, 1);
+  if (await last?.putBack()) return lease(last as Opened);
   if (last) await shutDown(last);
-  return lease(await openMigrated(agentBudgets), kept);
+  return lease(await openMigrated({ agentBudgets, replica }));
 }

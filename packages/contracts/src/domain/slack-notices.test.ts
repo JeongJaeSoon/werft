@@ -42,6 +42,18 @@ test("a full installation's notice asks an owner to raise the setting by its nam
   );
 });
 
+test("a request a stop cancelled is told, once the stop is over, that it can be asked again", () => {
+  expect(SLACK_NOTICE_MESSAGES.ko.taskStopOver).toBe(
+    "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
+  );
+  expect(SLACK_NOTICE_MESSAGES.en.taskStopOver).toBe(
+    "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
+  );
+  expect(SLACK_NOTICE_MESSAGES.ja.taskStopOver).toBe(
+    "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
+  );
+});
+
 describe("slackNoticeFor", () => {
   test.each([
     ["unlinked", "session.submit", "connect", true],

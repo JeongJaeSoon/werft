@@ -105,9 +105,8 @@ const codeIs = (kind: "public_channel" | "private_channel") =>
   );
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // Only the rows the store reads; their foreign keys are not under test.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
   await run(
     `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)

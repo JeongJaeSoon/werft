@@ -105,9 +105,8 @@ const slackTs = (ms: number) =>
   `${Math.floor(ms / SEC)}.${String((ms % SEC) * 1_000).padStart(6, "0")}`;
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // Only the rows these paths read; foreign keys are not what is under test.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
   workspaceId = randomUUID();
   agentId = randomUUID();
@@ -282,6 +281,8 @@ function serverOf(
           },
         },
         logger: { info: () => {}, warn: () => {} },
+        // A pass looks once more before it ends, by default a second later.
+        recheckMs: 5,
       }).runOnce();
     },
   };
@@ -1373,42 +1374,30 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(inThread(await sent())).toEqual([[threadTs, cancelledLine()]]);
   });
 
-  test.each([
-    [
-      "ko",
-      "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
-    ],
-    [
-      "en",
-      "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
-    ],
-    [
-      "ja",
-      "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
-    ],
-  ])(
-    "sent after it has ended, the thread's line says in %s that the agent can be asked again, and nothing starts by itself",
-    async (locale, text) => {
-      const turnId = await asked("spawn_task");
-      await client.query(
-        "UPDATE users SET locale = $1 WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $2)",
-        [locale, turnId],
-      );
-      const turnsNow = async () =>
-        (await client.query("SELECT id FROM conversation_turns ORDER BY id"))
-          .rows;
-      const before = await turnsNow();
-      await halt.stop();
-      await settleCancelled(turnId);
-      await halt.end();
-      // The channel's own line does not go: nothing is stopped any more.
-      expect(await sent()).toEqual([[threadTs, text]]);
-      expect(await tasks().pending(turnId)).toBeNull();
-      await serverOf().pass();
-      expect(await turnsNow()).toEqual(before);
-      expect(await sent()).toEqual([]);
-    },
-  );
+  test("sent after it has ended, the thread's line says in the asker's language that the agent can be asked again, and nothing starts by itself", async () => {
+    const turnId = await asked("spawn_task");
+    // One language each, neither of them the default.
+    const locale = kind === "the channel" ? "ja" : "ko";
+    await client.query(
+      "UPDATE users SET locale = $1 WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $2)",
+      [locale, turnId],
+    );
+    const turnsNow = async () =>
+      (await client.query("SELECT id FROM conversation_turns ORDER BY id"))
+        .rows;
+    const before = await turnsNow();
+    await halt.stop();
+    await settleCancelled(turnId);
+    await halt.end();
+    // The channel's own line does not go: nothing is stopped any more.
+    expect(await sent()).toEqual([
+      [threadTs, SLACK_NOTICE_MESSAGES[locale].taskStopOver],
+    ]);
+    expect(await tasks().pending(turnId)).toBeNull();
+    await serverOf().pass();
+    expect(await turnsNow()).toEqual(before);
+    expect(await sent()).toEqual([]);
+  });
 
   test("the channel's own line goes out late while it holds, and not once it has ended", async () => {
     const own =

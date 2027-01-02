@@ -1678,6 +1678,21 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
+    // A serial test lets what runs side by side before it end first. The next
+    // three run upgrade nine times each, one after another: between this one
+    // and the next serial ones they share the CPU with each other alone.
+    test.serial(
+      "a start that leaves LocalStack as it is goes up",
+      async () => {
+        const { env, steps } = await installation({});
+        const result = await run(["start"], env);
+        expect(result.stderr).toContain("start: done");
+        expect(result.exitCode).toBe(0);
+        expect(await steps()).toEqual([APPS]);
+      },
+      SHARED_MS,
+    );
+
     // What `upgrade` says of the loss names the list it wrote.
     const listOf = (stderr: string) =>
       /--approve-lost-files (\S+\.lost):/.exec(stderr)?.[1] ?? "no list named";
@@ -1809,7 +1824,7 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
-    test.each([
+    test.serial.each([
       [
         "from another folder names the one it runs from",
         { "hash-running": "old" },
@@ -1838,18 +1853,6 @@ exec "${process.execPath}" "$@"
         expect(result.stderr).toContain("nothing was changed");
         expect(result.exitCode).toBe(1);
         expect(await steps()).toEqual([]);
-      },
-      SHARED_MS,
-    );
-
-    test(
-      "a start that leaves LocalStack as it is goes up",
-      async () => {
-        const { env, steps } = await installation({});
-        const result = await run(["start"], env);
-        expect(result.stderr).toContain("start: done");
-        expect(result.exitCode).toBe(0);
-        expect(await steps()).toEqual([APPS]);
       },
       SHARED_MS,
     );

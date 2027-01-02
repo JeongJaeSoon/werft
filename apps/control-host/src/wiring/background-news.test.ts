@@ -34,29 +34,69 @@ const LEFT_ON = `${DONE} · 켜 둔 배경 명령은 멈췄습니다.`;
 const session = (at: Work, set: string) =>
   query(`UPDATE sessions SET ${set} WHERE id = $1`, [at.session]);
 
-/** A turn asked, begun and shown at work, whose reply left work running. */
-async function leavesWork(at: Work, sequence = 1) {
+/** In each thread a turn asked, begun and shown at work, whose reply left work running. */
+async function leavesWork(...threads: Work[]) {
   await query("UPDATE users SET locale = 'ko'");
-  await turn(at, sequence, "running");
-  await query(
-    `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
-       execution_generation, auth_revision, state, lease_expires_at)
-     VALUES ($1, $2, 'exe-1', 1, 1, 0, 'running', now() + interval '1 hour')`,
-    [attemptOf(at, sequence), at.session],
-  );
+  for (const at of threads) {
+    await turn(at, 1, "running");
+    await query(
+      `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+         execution_generation, auth_revision, state, lease_expires_at)
+       VALUES ($1, $2, 'exe-1', 1, 1, 0, 'running', now() + interval '1 hour')`,
+      [attemptOf(at, 1), at.session],
+    );
+  }
   await passes();
-  await write(at, sequence, [said("started"), ["result", {}]], null);
-  await query(
-    `UPDATE turns SET status = 'completed', ended_at = now()
-     WHERE session_id = $1 AND sequence = $2`,
-    [at.session, sequence],
+  for (const at of threads) {
+    await write(at, 1, [said("started"), ["result", {}]], null);
+    await query(
+      `UPDATE turns SET status = 'completed', ended_at = now()
+       WHERE session_id = $1 AND sequence = 1`,
+      [at.session],
+    );
+    await session(
+      at,
+      `execution_id = 'exe-1', checkpoint_pending_reason = 'background_writer',
+       checkpoint_pending_attempt_id = '${attemptOf(at, 1)}'`,
+    );
+  }
+  expect((await passes()).sort()).toEqual(
+    threads.flatMap((at) => inThread(at, "started")).sort(),
   );
-  await session(
-    at,
-    `execution_id = 'exe-1', checkpoint_pending_reason = 'background_writer',
-     checkpoint_pending_attempt_id = '${attemptOf(at, sequence)}'`,
-  );
-  expect(await passes()).toEqual(inThread(at, "started"));
+}
+
+// The passes go over every thread there is, so the rows of a table below are
+// threads of one outbox and share them.
+type Row = { what: string; at: Work };
+/** Each row with a thread of its own, whose first reply left work running. */
+async function leftRunning<R extends { what: string; mode?: string }>(
+  rows: readonly R[],
+) {
+  const threads: (R & Row)[] = [];
+  for (const row of rows) {
+    threads.push({ ...row, at: await work(row.mode ?? null) });
+  }
+  await leavesWork(...threads.map(({ at }) => at));
+  return threads;
+}
+/** What `read` says of each row, by what the row is. */
+async function ofEach<R extends Row, T>(
+  rows: readonly R[],
+  read: (row: R) => T | Promise<T>,
+) {
+  const all: Record<string, T> = {};
+  for (const row of rows) all[row.what] = await read(row);
+  return all;
+}
+/** What the passes post in each row's thread. */
+async function told(rows: readonly Row[]) {
+  const posted = await passes();
+  return ofEach(rows, ({ at }) => {
+    const [place = ""] = inThread(at, "");
+    return posted
+      .filter((line) => line.startsWith(place))
+      .map((line) => line.slice(place.length));
+  });
 }
 
 const calls = (
@@ -307,32 +347,41 @@ describe("what cannot wait is posted while other work runs, and says that it doe
     expect(await progress(at)).toBe(`${GOING} · ${RUNNING}`);
   });
 
-  test.each([
-    ["its worker saved", saved],
-    ["it was idle too long", stoppedFor()],
-    ["its worker's seat", stoppedFor("seat_handover")],
-    ["its worker was gone", gone],
-  ] as const)(
-    "a server left on that stops as %s is a line of the message alone, once the whole result was told",
-    async (_why, end) => {
-      const at = await work();
-      await leavesWork(at);
-      await says(at, { running: true }, tells, said("24 tests passed."));
-      expect(await passes()).toEqual(inThread(at, "24 tests passed."));
-      await end(at);
-      expect(await passes()).toEqual([]);
-      expect(await progress(at)).toBe(LEFT_ON);
-
-      // What was told with work still to do is no whole result.
-      const part = await work();
-      await leavesWork(part);
-      await says(part, { running: true }, tellsPart, said("Which one?"));
-      expect(await passes()).toEqual(inThread(part, "Which one?"));
-      await end(part);
-      expect(await passes()).toEqual([]);
-      expect(await progress(part)).toBe(HALTED);
-    },
-  );
+  test("a server left on that stops is a line of the message alone, once the whole result was told", async () => {
+    const rows = await leftRunning(
+      [
+        { why: "its worker saved", end: saved },
+        { why: "it was idle too long", end: stoppedFor() },
+        { why: "its worker's seat", end: stoppedFor("seat_handover") },
+        { why: "its worker was gone", end: gone },
+      ].flatMap(({ why, end }) => [
+        {
+          what: why,
+          end,
+          tell: tells,
+          text: "24 tests passed.",
+          stands: LEFT_ON,
+        },
+        // What was told with work still to do is no whole result.
+        {
+          what: `${why}, told in part`,
+          end,
+          tell: tellsPart,
+          text: "Which one?",
+          stands: HALTED,
+        },
+      ]),
+    );
+    for (const { at, tell, text } of rows) {
+      await says(at, { running: true }, tell, said(text));
+    }
+    expect(await told(rows)).toEqual(await ofEach(rows, ({ text }) => [text]));
+    for (const { at, end } of rows) await end(at);
+    expect(await passes()).toEqual([]);
+    expect(await ofEach(rows, ({ at }) => progress(at))).toEqual(
+      await ofEach(rows, ({ stands }) => stands),
+    );
+  });
 });
 
 describe("a server left on past more turns, once the whole result was told", () => {
@@ -341,38 +390,66 @@ describe("a server left on past more turns, once the whole result was told", () 
     "system",
     { type: "system", subtype: "background_tasks_changed" },
   ];
-  test.each<[string, Said, Said[], string]>([
-    ["only thanks were said", tells, [], LEFT_ON],
-    [
-      "the agent ran a command to its end",
-      tells,
-      [calls({ command: "date" }, "Bash")],
-      LEFT_ON,
-    ],
-    ["more was left running", tells, [CHANGED], HALTED],
-    ["the result was told in part", tellsPart, [], HALTED],
-  ])("and stopped: %s", async (_what, tell, events, stands) => {
-    const at = await work();
-    await leavesWork(at);
-    // What changed before the result was told is told of with it.
-    await write(at, 1, [CHANGED], { after_turn: true });
-    await says(at, { running: true }, tell, said("24 tests passed."));
+  test("and stopped is left on, unless more was left running or the result was told in part", async () => {
+    const rows = await leftRunning<{
+      what: string;
+      tell: Said;
+      events: Said[];
+      stands: string;
+    }>([
+      {
+        what: "only thanks were said",
+        tell: tells,
+        events: [],
+        stands: LEFT_ON,
+      },
+      {
+        what: "the agent ran a command to its end",
+        tell: tells,
+        events: [calls({ command: "date" }, "Bash")],
+        stands: LEFT_ON,
+      },
+      {
+        what: "more was left running",
+        tell: tells,
+        events: [CHANGED],
+        stands: HALTED,
+      },
+      {
+        what: "the result was told in part",
+        tell: tellsPart,
+        events: [],
+        stands: HALTED,
+      },
+    ]);
+    for (const { at, tell } of rows) {
+      // What changed before the result was told is told of with it.
+      await write(at, 1, [CHANGED], { after_turn: true });
+      await says(at, { running: true }, tell, said("24 tests passed."));
+    }
     await passes();
-    await nextTurn(at, "completed");
-    await answers(at, ...events, said("You are welcome."));
-    await turn(at, 3, "running");
-    await query(
-      `UPDATE turns SET status = 'completed', started_at = now(),
-         ended_at = now(), attempt_id = $2
-       WHERE session_id = $1 AND sequence = 3`,
-      [at.session, attemptOf(at, 1)],
+    for (const { at, events } of rows) {
+      await nextTurn(at, "completed");
+      await answers(at, ...events, said("You are welcome."));
+      await turn(at, 3, "running");
+      await query(
+        `UPDATE turns SET status = 'completed', started_at = now(),
+           ended_at = now(), attempt_id = $2
+         WHERE session_id = $1 AND sequence = 3`,
+        [at.session, attemptOf(at, 1)],
+      );
+      await write(at, 3, [said("Bye."), ["result", {}]], null);
+    }
+    const posted = await told(rows);
+    for (const { what } of rows) expect(posted[what], what).toContain("Bye.");
+    expect(await ofEach(rows, ({ at }) => progress(at))).toEqual(
+      await ofEach(rows, () => `${GOING} · ${RUNNING}`),
     );
-    await write(at, 3, [said("Bye."), ["result", {}]], null);
-    expect((await passes()).join()).toContain("Bye.");
-    expect(await progress(at)).toBe(`${GOING} · ${RUNNING}`);
-    await stoppedFor(undefined, 3)(at);
+    for (const { at } of rows) await stoppedFor(undefined, 3)(at);
     expect(await passes()).toEqual([]);
-    expect(await progress(at)).toBe(stands);
+    expect(await ofEach(rows, ({ at }) => progress(at))).toEqual(
+      await ofEach(rows, ({ stands }) => stands),
+    );
   });
 });
 
@@ -393,22 +470,25 @@ describe("the last words held", () => {
     expect(await passes()).toEqual([]);
   };
 
-  test.each([
-    "cancelled",
-    "failed",
-    "interrupted",
-    "outcome_unknown",
-    "queued",
-  ])(
-    "are posted once where the next turn is %s, not answered",
-    async (status) => {
-      const at = await held();
-      await nextTurn(at, status);
+  test("are posted once where the next turn is not answered", async () => {
+    const rows = await leftRunning(
+      ["cancelled", "failed", "interrupted", "outcome_unknown", "queued"].map(
+        (what) => ({ what }),
+      ),
+    );
+    for (const { at } of rows) await says(at, { running: true }, said(RESULT));
+    expect(await passes()).toEqual([]);
+    for (const { at, what } of rows) {
+      await nextTurn(at, what);
       await answers(at, said("On it."));
       await saved(at);
-      await postedOnce(at);
-    },
-  );
+    }
+    expect(await told(rows)).toEqual(await ofEach(rows, () => [RESULT]));
+    expect(await ofEach(rows, ({ at }) => lastReply(at))).toEqual(
+      await ofEach(rows, () => `${CUT}\n\n${RESULT}`),
+    );
+    expect(await passes()).toEqual([]);
+  });
 
   test("are left to a next turn of the same worker, while it runs and once it has answered", async () => {
     const at = await held();
@@ -434,47 +514,82 @@ describe("the last words held", () => {
       [at.session, sequence, status, attemptOf(at, 1)],
     );
   const THEIRS = "They passed, as I said.";
-  /** Two more are asked at once, and the first of them is answered. */
-  async function twoAsked(mode: string | null) {
-    const at = await work(mode);
-    await leavesWork(at);
-    await says(at, { running: true }, said(RESULT));
-    await turn(at, 2, "queued");
-    await turn(at, 3, "queued");
+  test("are posted once unless an answer that knows them is, of two turns asked at once", async () => {
+    const rows = await leftRunning<{
+      what: string;
+      mode?: string;
+      status: string;
+      events: Said[];
+      tells: string;
+    }>([
+      {
+        what: "the second fails",
+        status: "failed",
+        events: [],
+        tells: RESULT,
+      },
+      {
+        what: "the second fails, with no progress message",
+        mode: "notify_only",
+        status: "failed",
+        events: [],
+        tells: RESULT,
+      },
+      {
+        what: "the second has no words",
+        status: "completed",
+        events: [calls({ steps: [] })],
+        tells: RESULT,
+      },
+      {
+        what: "the second answers",
+        status: "completed",
+        events: [said("Did that.")],
+        tells: "Did that.",
+      },
+      {
+        what: "the second is interrupted",
+        status: "interrupted",
+        events: [],
+        tells: THEIRS,
+      },
+      {
+        what: "the second is cancelled",
+        status: "cancelled",
+        events: [],
+        tells: THEIRS,
+      },
+    ]);
+    for (const { at } of rows) {
+      await says(at, { running: true }, said(RESULT));
+      await turn(at, 2, "queued");
+      await turn(at, 3, "queued");
+    }
     expect(await passes()).toEqual([]);
-    await comesTo(at, 2, "running");
-    await answers(at, said(THEIRS));
-    await comesTo(at, 2, "completed");
-    return at;
-  }
-
-  test.each<[string, string | null, string, Said[], string[]]>([
-    ["fails", null, "failed", [], [RESULT]],
-    ["fails, with no progress message", "notify_only", "failed", [], [RESULT]],
-    ["has no words", null, "completed", [calls({ steps: [] })], [RESULT]],
-    ["answers", null, "completed", [said("Did that.")], ["Did that."]],
-    ["is interrupted", null, "interrupted", [], [THEIRS]],
-    ["is cancelled", null, "cancelled", [], [THEIRS]],
-  ])(
-    "are posted once unless an answer that knows them is: of two asked at once, the second %s",
-    async (_how, mode, status, events, told) => {
-      const at = await twoAsked(mode);
-      expect(await passes()).toEqual([]);
-      await comesTo(at, 3, "running");
-      expect(await passes()).toEqual([]);
+    for (const { at } of rows) {
+      await comesTo(at, 2, "running");
+      await answers(at, said(THEIRS));
+      await comesTo(at, 2, "completed");
+    }
+    expect(await passes()).toEqual([]);
+    for (const { at } of rows) await comesTo(at, 3, "running");
+    expect(await passes()).toEqual([]);
+    for (const { at, status, events } of rows) {
       await write(at, 3, [...events, ["result", {}]], null);
       await comesTo(at, 3, status);
-      const posted = await passes();
-      await saved(at);
-      posted.push(...(await passes()));
-      expect(
-        posted.filter((line) =>
-          [RESULT, THEIRS, "Did that."].some((text) => line.endsWith(text)),
+    }
+    const first = await told(rows);
+    for (const { at } of rows) await saved(at);
+    const then = await told(rows);
+    expect(
+      await ofEach(rows, ({ what }) =>
+        [...(first[what] ?? []), ...(then[what] ?? [])].filter((text) =>
+          [RESULT, THEIRS, "Did that."].includes(text),
         ),
-      ).toEqual(inThread(at, ...told));
-      expect(await passes()).toEqual([]);
-    },
-  );
+      ),
+    ).toEqual(await ofEach(rows, (row) => [row.tells]));
+    expect(await passes()).toEqual([]);
+  });
 
   test("are left to an answer once posted, whatever is asked after it", async () => {
     for (const mode of [null, "per_step"]) {
@@ -622,33 +737,36 @@ describe("the last words held", () => {
 });
 
 describe("work that ends with no word of its end", () => {
-  test.each<[string, (at: Work) => Promise<unknown>]>([
-    ["its worker saved", saved],
-    [
-      "its worker could save nothing",
-      (at) => session(at, "checkpoint_pending_reason = 'publish_failed'"),
-    ],
-    ["its worker was gone", gone],
-    ["it was idle too long", stoppedFor()],
-    ["it was stopped for its worker's seat", stoppedFor("seat_handover")],
-    ["it was stopped for a new worker", stoppedFor("worker_change")],
-  ])(
-    "once %s, the post and the message both say that it stopped",
-    async (_how, end) => {
-      const at = await work();
-      await leavesWork(at);
+  test("the post and the message both say that it stopped, whatever stopped it", async () => {
+    const rows = await leftRunning([
+      { what: "its worker saved", end: saved },
+      {
+        what: "its worker could save nothing",
+        end: (at: Work) =>
+          session(at, "checkpoint_pending_reason = 'publish_failed'"),
+      },
+      { what: "its worker was gone", end: gone },
+      { what: "it was idle too long", end: stoppedFor() },
+      { what: "its worker's seat", end: stoppedFor("seat_handover") },
+      { what: "a new worker", end: stoppedFor("worker_change") },
+    ]);
+    for (const { at } of rows) {
       await says(at, { running: true }, said("earlier"));
       await says(at, { running: true }, said("The tests passed."));
-      expect(await passes()).toEqual([]);
-      await end(at);
-      expect(await passes()).toEqual(inThread(at, "The tests passed."));
-      expect(await lastReply(at)).toBe(
-        `${CUT}\n\nearlier\n\nThe tests passed.`,
-      );
-      expect(await progress(at)).toBe(HALTED);
-      expect(await passes()).toEqual([]);
-    },
-  );
+    }
+    expect(await passes()).toEqual([]);
+    for (const { at, end } of rows) await end(at);
+    expect(await told(rows)).toEqual(
+      await ofEach(rows, () => ["The tests passed."]),
+    );
+    expect(await ofEach(rows, ({ at }) => lastReply(at))).toEqual(
+      await ofEach(rows, () => `${CUT}\n\nearlier\n\nThe tests passed.`),
+    );
+    expect(await ofEach(rows, ({ at }) => progress(at))).toEqual(
+      await ofEach(rows, () => HALTED),
+    );
+    expect(await passes()).toEqual([]);
+  });
 
   test("a turn that ended well stands done, though work of an earlier asker was stopped while it ran", async () => {
     const at = await work();

@@ -53,9 +53,8 @@ let client: PGlite;
 let db: Database;
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // What a call hangs on is not under test: no foreign keys, no triggers.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
 });
 
