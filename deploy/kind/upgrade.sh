@@ -701,6 +701,9 @@ if [ -n "$FROM_RELEASE" ]; then
   pause_session "$s_unused"
   turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
     SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    FROM sessions WHERE id = '${s_unused}';
+    INSERT INTO hidden_conversations (id, workspace_id, only_session_id, state, reason, hider_saw, hidden_at, deletion_hid)
+    SELECT gen_random_uuid(), workspace_id, id, 'delete_scheduled', 'other', false, now() - interval '2 days', true
     FROM sessions WHERE id = '${s_unused}'"
   # unused_booked <when>: it is booked still, and nobody is shown it.
   unused_booked() {
