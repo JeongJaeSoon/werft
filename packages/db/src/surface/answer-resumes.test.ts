@@ -105,9 +105,8 @@ const slackTs = (ms: number) =>
   `${Math.floor(ms / SEC)}.${String((ms % SEC) * 1_000).padStart(6, "0")}`;
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // Only the rows these paths read; foreign keys are not what is under test.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
   workspaceId = randomUUID();
   agentId = randomUUID();
@@ -282,6 +281,8 @@ function serverOf(
           },
         },
         logger: { info: () => {}, warn: () => {} },
+        // A pass looks once more before it ends, by default a second later.
+        recheckMs: 5,
       }).runOnce();
     },
   };

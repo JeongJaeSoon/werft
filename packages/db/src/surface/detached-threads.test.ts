@@ -97,9 +97,8 @@ async function openWork(channel: string, thread: string): Promise<Work> {
 }
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // Only the rows the outbox reads; their foreign keys are not under test.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
   await client.query(
     `INSERT INTO agents (id, workspace_id, slug, name, managing_team_id)

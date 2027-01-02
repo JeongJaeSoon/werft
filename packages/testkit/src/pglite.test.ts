@@ -595,8 +595,67 @@ describe("a migrated database used again", () => {
         await client.transaction((tx) => ask(tx as unknown as PGlite, "tx")),
       ).toBe("tx1");
       expect(
-        (await client.query("SELECT name FROM pg_prepared_statements")).rows,
+        (
+          await client.query(
+            "SELECT name FROM pg_prepared_statements WHERE statement = $1",
+            [long],
+          )
+        ).rows,
       ).toHaveLength(1);
+      await client.close();
+    }
+  });
+
+  /** The plans a database has of `statement`, for the values given and for any. */
+  const plansOf = async (client: PGlite, statement: string) =>
+    (
+      await client.query(
+        `SELECT custom_plans::int AS given, generic_plans::int AS any
+         FROM pg_prepared_statements WHERE statement = $1`,
+        [statement],
+      )
+    ).rows;
+
+  test.each([false, true])(
+    "finds a long statement two tests asked planned already (replica: %p)",
+    async (replica) => {
+      const long = `SELECT count(*) AS answer FROM sessions WHERE id = $1 -- ${replica} ${"x".repeat(20_000)}`;
+      for (const before of [[], [], [{ given: 0, any: 1 }]]) {
+        const client = await migratedPGlite({ replica });
+        expect(await plansOf(client, long)).toEqual(before);
+        await client.query(long, [crypto.randomUUID()]);
+        await client.close();
+      }
+    },
+  );
+
+  test("plans any other statement for the values it is given, after a rollback too", async () => {
+    const long = `SELECT 1 / $1::int AS answer -- ${"x".repeat(20_000)}`;
+    const mode = async (client: PGlite) =>
+      answer(client, "SELECT current_setting('plan_cache_mode') AS answer");
+    const client = await migratedPGlite();
+    try {
+      await expect(
+        client.transaction((tx) => tx.query(long, [0])),
+      ).rejects.toThrow("division by zero");
+      expect(await mode(client)).toBe("auto");
+      expect(await answer(client, "SELECT 1 AS answer")).toBe(1);
+      await client.query(long, [1]);
+      expect(await mode(client)).toBe("auto");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("keeps the databases with triggers and those without apart", async () => {
+    for (const replica of [true, false, true, false]) {
+      const client = await migratedPGlite({ replica });
+      expect(
+        await answer(
+          client,
+          "SELECT current_setting('session_replication_role') AS answer",
+        ),
+      ).toBe(replica ? "replica" : "origin");
       await client.close();
     }
   });

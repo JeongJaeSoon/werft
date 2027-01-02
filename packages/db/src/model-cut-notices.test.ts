@@ -77,9 +77,8 @@ let client: PGlite;
 let db: Database;
 
 beforeEach(async () => {
-  client = await migratedPGlite();
   // The rows seeded below are not what is under test; skip their foreign keys.
-  await client.exec("SET session_replication_role = replica");
+  client = await migratedPGlite({ replica: true });
   db = drizzle(client, { schema }) as unknown as Database;
 });
 
