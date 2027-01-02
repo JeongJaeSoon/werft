@@ -11,9 +11,8 @@ import ts from "typescript";
 
 export type Guard = {
   file: string;
-  /** 1-based lines of the condition. */
+  /** 1-based. */
   line: number;
-  endLine: number;
   /** What tells a moved condition from a new one: its function and its text. */
   key: string;
   /** Offsets of the condition in the file. */
@@ -230,8 +229,6 @@ export function findGuards(file: string, text: string): Guard[] {
     file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const found: Guard[] = [];
-  const lineOf = (offset: number) =>
-    source.getLineAndCharacterOfPosition(offset).line + 1;
   const add = (
     node: ts.Node,
     start: number,
@@ -241,8 +238,7 @@ export function findGuards(file: string, text: string): Guard[] {
   ) => {
     found.push({
       file,
-      line: lineOf(start),
-      endLine: lineOf(end),
+      line: source.getLineAndCharacterOfPosition(start).line + 1,
       key: `${placeOf(node)}: ${normal(text.slice(start, end))}`,
       start,
       end,
