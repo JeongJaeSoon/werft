@@ -66,6 +66,7 @@ export function wireGitHubApp(
   const githubAppStore = createPostgresGitHubAppStore(db, secretKey);
   const registeredGitHub = wireGitHubRegistry({
     appStore: githubAppStore,
+    db,
     logger,
     ...outbound.github,
   });

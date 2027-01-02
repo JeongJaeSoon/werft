@@ -108,7 +108,9 @@ export function createInstallationCredentials(deps: {
     if (previous !== undefined && previous !== installation)
       tokens.delete(previous);
     repositoryInstallations.set(repositoryKey, installation);
-    const key = `${repos.map(repoKeyOf).sort()}|${Object.entries(permissions)
+    const key = `${repos.map((one) => `${repoKeyOf(one)}#${one.githubId ?? ""}`).sort()}|${Object.entries(
+      permissions,
+    )
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, level]) => `${name}:${level}`)
       .join(",")}|${use}`;

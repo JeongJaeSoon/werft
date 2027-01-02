@@ -36,6 +36,7 @@ import {
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
+  RepositoryReplacedError,
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
@@ -214,6 +215,8 @@ type ConnectionOptions = {
   /** What sends each request; the global `fetch` when omitted. */
   fetch?: typeof fetch;
   bound?: RequestBound;
+  /** Told GitHub's number of a repository asked for without one. */
+  numbered?: (repo: Required<RepoRef>) => void;
   /** Tests only: scale of a retry or rate-limit wait (GitHub's is seconds). */
   retryAfterBaseMs?: number;
   /** Tests only: false drops the pause between writes. */
@@ -250,6 +253,7 @@ export function createGitHubConnection(
     client,
     credentials,
     logger,
+    options.numbered,
   );
   const { installationChanged, installationOf, credentialFor } =
     createInstallationCredentials({
@@ -875,6 +879,7 @@ function issuer(
   client: Client,
   credentials: GitHubCredentials,
   logger: Logger | undefined,
+  numbered: ConnectionOptions["numbered"],
 ): {
   issue: (
     installationId: number,
@@ -911,19 +916,21 @@ function issuer(
     try {
       // The library's own cache knows nothing of the refresh margin, so
       // every issue is a fresh request and the connection keeps the cache.
-      const { token, expiresAt } = await auth({
+      const { token, expiresAt, ...cut } = await auth({
         type: "installation",
         installationId,
         repositoryNames: repos.map(({ name }) => name),
         permissions,
         refresh: true,
       });
+      requireRegistered(repos, cut, numbered);
       return {
         username: "x-access-token",
         password: token,
         expiresAt: new Date(expiresAt),
       };
     } catch (error) {
+      if (error instanceof RepositoryReplacedError) throw error;
       // GitHub refuses a permission the installation was not granted with
       // 422; that is the App's settings, not GitHub failing.
       if (statusOf(error) === 422) {
@@ -948,6 +955,37 @@ function issuer(
     );
   }
   return { issue, findInstallation, granted };
+}
+
+/**
+ * Refuses a token GitHub cut to another repository than the one registered
+ * under the name. GitHub holds the token to the repositories themselves, so
+ * one that passes stays with them whatever their names become.
+ */
+function requireRegistered(
+  repos: RepoBundle,
+  cut: { repositoryIds?: number[]; repositoryNames?: string[] },
+  numbered: ConnectionOptions["numbered"],
+) {
+  const numbers = new Map(
+    cut.repositoryNames?.map((name, at) => [
+      name.toLowerCase(),
+      cut.repositoryIds?.[at],
+    ]),
+  );
+  const numberOf = ({ name }: RepoRef) => numbers.get(name.toLowerCase());
+  const replaced = repos.filter(
+    (repo) => repo.githubId !== undefined && repo.githubId !== numberOf(repo),
+  );
+  if (replaced.length > 0) {
+    throw new RepositoryReplacedError(replaced.map(repoKeyOf));
+  }
+  for (const repo of repos) {
+    const githubId = numberOf(repo);
+    if (repo.githubId === undefined && githubId !== undefined) {
+      numbered?.({ ...repo, githubId });
+    }
+  }
 }
 
 type AppAuth = ReturnType<typeof createAppAuth>;

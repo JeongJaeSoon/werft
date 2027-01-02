@@ -5,6 +5,7 @@ import {
   createPostgresGitHubGateStore,
   createPostgresWaitArmStore,
   type Database,
+  numberRepository,
 } from "@werft-ai/db";
 import { currentDeadline } from "@werft-ai/db/pool";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -33,6 +34,7 @@ export interface GitHubRegistryDeps {
   appStore: NonNullable<
     Parameters<typeof createRegisteredGitHubConnections>[0]["store"]
   >;
+  db: Database;
   logger: StructuredLogger;
   fetch: typeof fetch;
 }
@@ -47,6 +49,13 @@ export function wireGitHubRegistry(deps: GitHubRegistryDeps): GitHubRegistry {
     logger: deps.logger,
     fetch: deps.fetch,
     bound: currentDeadline,
+    // The next token asks again, so a failed write costs nothing.
+    numbered: (repo) =>
+      void numberRepository(deps.db, repo).catch((error: unknown) =>
+        deps.logger.warn("GitHub's number of a repository was not stored", {
+          error_name: error instanceof Error ? error.name : typeof error,
+        }),
+      ),
   });
 }
 

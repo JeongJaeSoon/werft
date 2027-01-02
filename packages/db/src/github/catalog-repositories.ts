@@ -4,7 +4,16 @@ import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  notExists,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   holdsRight,
   lockedRole,
@@ -116,6 +125,40 @@ const auditOf = (row: CatalogRepositoryRow) => ({
 
 type ResolveInput = Parameters<CatalogRepositoryStore["resolve"]>[0];
 type ResolveResult = ReturnType<CatalogRepositoryStore["resolve"]>;
+
+/**
+ * Ties the console App's repository of that name to GitHub's number of it,
+ * unless it is tied already or another row holds the number.
+ */
+export async function numberRepository(
+  db: Database,
+  found: { owner: string; name: string; githubId: number },
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCatalogWrites(tx);
+    const held = tx
+      .select({ id: catalogRepositories.id })
+      .from(catalogRepositories)
+      .where(
+        and(
+          isNull(catalogRepositories.removedAt),
+          eq(catalogRepositories.githubRepositoryId, found.githubId),
+        ),
+      );
+    await tx
+      .update(catalogRepositories)
+      .set({ githubRepositoryId: found.githubId })
+      .where(
+        and(
+          isNull(catalogRepositories.removedAt),
+          githubAppRows,
+          isNull(catalogRepositories.githubRepositoryId),
+          sql`lower(${catalogRepositories.owner}) = lower(${found.owner}) AND lower(${catalogRepositories.name}) = lower(${found.name})`,
+          notExists(held),
+        ),
+      );
+  });
+}
 
 export type PostgresCatalogRepositoryStore = CatalogRepositoryStore & {
   resolve(input: ResolveInput, joined?: Database): ResolveResult;

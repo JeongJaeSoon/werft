@@ -19,6 +19,8 @@ import {
   GitHubCallError,
   type GitHubConnectionSource,
   GitHubPermissionError,
+  type RepoRef,
+  RepositoryReplacedError,
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
@@ -58,12 +60,19 @@ afterAll(async () => {
   await github.stop();
 });
 
-function appConnection(options: { now?: () => Date; apiBase?: string } = {}) {
+function appConnection(
+  options: {
+    now?: () => Date;
+    apiBase?: string;
+    numbered?: (repo: Required<RepoRef>) => void;
+  } = {},
+) {
   const warnings: Array<Record<string, unknown>> = [];
   const connection = createGitHubConnection({
     apiBase: options.apiBase ?? github.origin,
     credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.numbered === undefined ? {} : { numbered: options.numbered }),
     retryAfterBaseMs: 1,
     paced: false,
     logger: {
@@ -219,6 +228,43 @@ describe("a GitHub App connection", () => {
     expect(
       await clone(`${github.origin}/acme/outside.git`, authorization),
     ).toBe(null);
+  });
+
+  test("a token is for the repository GitHub numbers as the catalog does, and none is handed out for another under its name", async () => {
+    const numbers: Required<RepoRef>[] = [];
+    const { connection } = appConnection({
+      numbered: (found) => numbers.push(found),
+    });
+    const other = { owner: "acme", name: "other" };
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    await issue([repo, other], READ);
+    const [app, second] = numbers;
+    if (app === undefined || second === undefined) throw new Error("no number");
+    expect(numbers.map(({ name }) => name)).toEqual(["app", "other"]);
+    expect(app.githubId).not.toBe(second.githubId);
+
+    expect((await connection.credential(app, READ, "session")).fresh).toBe(
+      true,
+    );
+    // The number of what was deleted under the name, or renamed away from it.
+    const gone = { ...repo, githubId: second.githubId };
+    for (const ask of [
+      () => connection.credential(gone, READ, "session"),
+      () => issue([other, gone], READ),
+    ]) {
+      const refused = await ask().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(RepositoryReplacedError);
+      expect(refused).toMatchObject({
+        repositories: ["acme/app"],
+        noAccess: true,
+      });
+    }
+    // Only what was asked for without a number is told.
+    expect(numbers.length).toBe(2);
   });
 
   test("a session token is cached for its whole bundle: a smaller bundle with the same permissions asks anew", async () => {

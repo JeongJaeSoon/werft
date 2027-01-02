@@ -8,7 +8,10 @@ import * as schema from "../schema.ts";
 import { createRepositoryNetworkCarry } from "../sessions/settings-document.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { createPostgresCatalogRepositoryStore } from "./catalog-repositories.ts";
+import {
+  createPostgresCatalogRepositoryStore,
+  numberRepository,
+} from "./catalog-repositories.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -72,6 +75,39 @@ test("what grants read carries each row's network; what the console lists does n
   for (const row of await store.listActive()) {
     expect([row.id, "network" in row]).toEqual([row.id, false]);
   }
+});
+
+test("a repository is tied to GitHub's number once, by its name in any case, and never to one another row holds", async () => {
+  const database = db as unknown as Database;
+  const numbers = async () =>
+    Object.fromEntries(
+      (
+        await client.query<{ id: string; number: number | null }>(
+          "SELECT id, github_repository_id::int AS number FROM catalog_repositories",
+        )
+      ).rows.map(({ id, number }) => [id, number]),
+    );
+  await numberRepository(database, { owner: "Org", name: "SAID", githubId: 7 });
+  expect(await numbers()).toEqual({
+    dotcom: null,
+    ghe: null,
+    gone: null,
+    said: 7,
+  });
+  // Another repository took the name: the row stays with the one it had.
+  await numberRepository(database, { owner: "org", name: "said", githubId: 8 });
+  await numberRepository(database, {
+    owner: "org",
+    name: "dotcom",
+    githubId: 7,
+  });
+  await numberRepository(database, { owner: "org", name: "gone", githubId: 9 });
+  expect(await numbers()).toEqual({
+    dotcom: null,
+    ghe: null,
+    gone: null,
+    said: 7,
+  });
 });
 
 test("a rename to another git host drops the network judged for the old one; a rename on the same host keeps it", async () => {
