@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # Sourced by lost-objects.sh after its helpers: the page's lines for a bucket
-# that lost its objects, each once, with what must not change.
+# that lost its objects, each once, with what must not change. SCENE lost-quick
+# has the bucket empty already, and goes from the page's delete straight on to
+# its two commands; lost takes the minutes a reader may.
 decide() { # name decision [turn]
   local sid="${S[$1]}"
   api POST "/v1/sessions/$sid/recovery-decisions" "$(jq -nc --arg d "$2" --arg t "${3:-}" --argjson r "$(rev "$sid")" '{decision: $d, expected_revision: $r, reason: "t"} + (if $t == "" then {} else {target_turn_id: $t} end)')" | cut -c1-400
@@ -33,12 +35,15 @@ workers
 pass
 
 step "the api down and the workers gone, as the page says"
+[ "$SCENE" = lost ] || wipe_bucket
 down
-sleep 90
+deleted_at=$SECONDS
+[ "$SCENE" != lost ] || sleep 90
 versions
 state | tee "$STATE_DIR/state.before"
 pass
 
+if [ "$SCENE" = lost ]; then
 step "with objects left in the bucket"
 run_line "${lines[5]//<bucket>/claude-sessions}"
 check "objects left: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes
@@ -47,8 +52,9 @@ state >"$STATE_DIR/state.now"
 check "objects left: sessions and checkpoints" "$(cmp -s "$STATE_DIR/state.before" "$STATE_DIR/state.now" && echo same || echo changed)" same
 pass
 
-step "an empty bucket, with no name given and with another one"
 wipe_bucket
+fi
+step "an empty bucket, with no name given and with another one"
 dump "$STATE_DIR/dump.before"
 run_line "${lines[4]}"
 bucket="$(sed -n 's/.*Checkpoint bucket \([^ ]*\) is .*/\1/p' <<<"$said" | head -n 1)"
@@ -65,6 +71,7 @@ pass
 
 step "given up with the name it showed"
 rows busy
+echo "the page's delete was $((SECONDS - deleted_at)) s ago"
 run_line "${lines[5]//<bucket>/$bucket}"
 check "given up: exit code" "$code" 0
 for n in idle busy; do check "given up: $n" "$(grep -c "recovery_required ${S[$n]}" <<<"$said")" 1; done
@@ -89,11 +96,19 @@ for n in idle busy; do
   asked=$SECONDS
   for look in $(seq 1 24); do
     [ "${answer:0:1}" != 2 ] || break
-    # A worker that came after the page's delete: the same line once more.
+    # A worker that came after the page's delete: the same line once more,
+    # and then the other decisions the page names.
     if [ "$look" = 9 ]; then
       echo "$n: still refused after $((SECONDS - asked)) s"
       rows "$n"
+      kubectl -n werft-workers logs -l "werft.session-id=${S[$n]}" --tail=6 2>&1 | cut -c1-400
       run_line "${lines[3]}"
+    fi
+    if [ "$look" = 17 ]; then
+      echo "$n: refused after the second delete too, $((SECONDS - asked)) s"
+      get "/v1/sessions/${S[$n]}" | jq -c '{status, admission_state, available_actions, start_fresh_available, attention}'
+      turn="$(get "/v1/sessions/${S[$n]}/turns/$(last_turn "$n")" | jq -r .turn_id)"
+      echo "$n abandon: $(decide "$n" abandon "$turn")"
     fi
     sleep 15
     answer="$(decide "$n" start_fresh)"
@@ -101,6 +116,13 @@ for n in idle busy; do
   echo "$n start_fresh after $((SECONDS - asked)) s: $answer"
   rows "$n"
   check "$n: start_fresh is taken" "${answer:0:1}" 2
+  if [ "${answer:0:1}" != 2 ]; then
+    echo "$n close: $(decide "$n" close)"
+    sleep 30
+    rows "$n"
+    get "/v1/sessions/${S[$n]}" | jq -c '{status, admission_state, available_actions}'
+    continue
+  fi
   next=$(($(last_turn "$n") + 1))
   say "${S[$n]}" "$(spec "$n-after" 0)"
   wait_turn "${S[$n]}" "$next"

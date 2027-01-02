@@ -144,7 +144,7 @@ jobs:
           } >>"$GITHUB_ENV"
           [ "$bad" = 0 ]
       - name: Upgrade and way back
-        if: "!contains(fromJSON('[\"replicas\",\"netpol\",\"fresh\",\"lost\"]'), matrix.scene)"
+        if: "!contains(fromJSON('[\"replicas\",\"netpol\",\"fresh\",\"lost\",\"lost-quick\"]'), matrix.scene)"
         id: upgrade
         env:
           UPGRADE_RUNTIME_REPLICAS: '2'
@@ -154,7 +154,7 @@ jobs:
         if: matrix.scene == 'fresh'
         run: CHART_PACKAGE="$TARGET_CHART" deploy/kind/fresh.sh
       - name: A bucket that lost its objects
-        if: matrix.scene == 'lost'
+        if: startsWith(matrix.scene, 'lost')
         run: CHART_PACKAGE="$TARGET_CHART" deploy/kind/lost-objects.sh
       - name: The suite, on the target
         if: "contains(fromJSON('[\"replicas\",\"netpol\"]'), matrix.scene)"
