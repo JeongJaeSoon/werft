@@ -15,6 +15,7 @@ import type {
 const WORKSPACE = crypto.randomUUID();
 const AGENT = { id: crypto.randomUUID(), name: "Backend" };
 const OTHER = { id: crypto.randomUUID(), name: "Docs" };
+const SECOND = { id: crypto.randomUUID(), name: "Web" };
 const UNUSABLE = { id: crypto.randomUUID(), name: "Theirs" };
 const SESSION = crypto.randomUUID();
 const PLAN = {
@@ -108,7 +109,7 @@ function screen(
       ...policy,
       privateChannelsOf: async () => ({
         conversationIds: [],
-        agentIds: [AGENT.id, OTHER.id],
+        agentIds: [AGENT.id, SECOND.id, OTHER.id],
         pending: false,
       }),
     },
@@ -130,7 +131,7 @@ function screen(
     },
     repositories: {
       agentsUsing: async () =>
-        new Map([["web", { author: [AGENT, UNUSABLE], reviewer: [] }]]),
+        new Map([["web", { author: [AGENT, SECOND, UNUSABLE], reviewer: [] }]]),
       listActive: async () =>
         [
           { id: "web", owner: "acme", name: "web", branch: "main" },
@@ -332,9 +333,10 @@ describe("who sees and does what", () => {
 
   test("only the agents one may use that use the repository can be asked", async () => {
     const at = screen();
-    expect((await at.get(person("owner"), "web", undefined)).agents).toEqual([
-      AGENT,
-    ]);
+    const asked = async (from?: string) =>
+      (await at.get(person("owner"), "web", from)).agents;
+    expect(await asked()).toEqual([AGENT, SECOND]);
+    expect(await asked(AGENT.id)).toEqual([AGENT]);
     for (const agent_id of [OTHER.id, UNUSABLE.id]) {
       expect(
         await codeOf(

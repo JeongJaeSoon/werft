@@ -192,6 +192,8 @@ export const createPostgresEnvironmentRunStore = (
       return;
     }
     const ran = await egressProxiesSince(db, build.claimedAt);
+    // Without the one that answers, the list is not all of them.
+    if (!ran.includes(proxy)) return;
     if (!ran.every((one) => build.witnesses.includes(one))) return;
     await db
       .update(environmentBuilds)

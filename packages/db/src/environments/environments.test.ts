@@ -309,6 +309,14 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
     expect((await build.state()).state).toBe("stopped");
   });
 
+  test("nor where the one that answers is on no list", async () => {
+    const build = await started(workspaceId);
+    await runs().finish(build.token, MADE);
+    await db.delete(schema.installationComponentAddresses);
+    await runs().witnessed(PROXY, witness(build.id));
+    expect((await build.state()).state).toBe("running");
+  });
+
   test("nor where the worker was cut before it told", async () => {
     const build = await started(workspaceId);
     await runs().witnessed(PROXY, witness(build.id));
@@ -405,6 +413,8 @@ describe("who starts from it", () => {
   test("not once the repository is disconnected", async () => {
     await db.update(schema.catalogRepositories).set({ removedAt: new Date() });
     expect(await mine.find()).toBeNull();
+    // Nor is it prepared, before anything lets go of it.
+    expect(await candidates()).toEqual([]);
   });
 
   test("not where the agent's public packages are off", async () => {
