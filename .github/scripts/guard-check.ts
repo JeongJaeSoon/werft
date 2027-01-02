@@ -27,19 +27,21 @@ import { suiteFiles } from "./test-files.ts";
 const root = join(import.meta.dir, "../..");
 
 /** One runner for this many conditions, and no more than MAX_SHARDS of them. */
-const PER_SHARD = 20;
-const MAX_SHARDS = 3;
+const PER_SHARD = 15;
+const MAX_SHARDS = 4;
 /** Test files that came to a condition and passed without it: it is untested. */
-const ENOUGH_TRIES = 5;
+const ENOUGH_TRIES = 4;
 /** Test files looked at for one condition, nearest first. */
 const ENOUGH_LOOKS = 30;
+/** The same for a condition that one of them came to. */
+const ENOUGH_ONCE_REACHED = 12;
 /** Of those, the ones whose skipped or failing tests leave it undecided. */
 const NEAREST = 5;
 /** No run starts after this; a condition still open then is told as such. */
-const MINUTES = 9;
+const MINUTES = 10;
 /** As ci.yml's suite steps give a test that sets none. */
 const TEST_MS = 15_000;
-const FILE_MS = 180_000;
+const FILE_MS = 120_000;
 
 export type Verdict =
   /** A test failed without the condition. */
@@ -245,11 +247,14 @@ export async function tryAll(
         look?.exit === 0 && look.seen.has(state.id) && !state.tries.has(test)
       );
     });
-  const toLook = (state: State) =>
-    state.tests.filter((test) => looks.get(test)?.seen.has(state.id)).length <
-    ENOUGH_TRIES
-      ? state.tests.find((test) => !looks.has(test))
+  const toLook = ({ id, tests }: State) => {
+    const reached = tests.filter((test) => looks.get(test)?.seen.has(id));
+    return reached.length < ENOUGH_TRIES
+      ? tests
+          .slice(0, reached.length > 0 ? ENOUGH_ONCE_REACHED : ENOUGH_LOOKS)
+          .find((test) => !looks.has(test))
       : undefined;
+  };
 
   /** What is left to try of a file; `failed` is the one test to run of it. */
   type Group = { test: string; group: State[]; failed?: string | undefined };
