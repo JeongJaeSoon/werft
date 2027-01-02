@@ -271,7 +271,7 @@ export async function unpackPrepared(of: {
     tar.stdin,
     { signal },
   );
-  const code = await exitBeside(written, tar);
+  const code = await exitBeside(written, tar, closedByTar);
   if (code !== 0) throw new Error(`tar exited with ${code}`);
   if (hash.digest("hex") !== sha256) {
     throw new Error("The prepared files are not the ones that were kept");
@@ -331,11 +331,13 @@ const passing = (seen: (chunk: Uint8Array) => void) =>
 
 /**
  * How `tar` ended, once it has and `streams` are through. Both are waited for
- * whichever fails: nothing is left writing, and no failure goes unheard.
+ * whichever fails: nothing is left writing, and no failure goes unheard but
+ * one that is `harmless` beside a `tar` that ended well.
  */
 async function exitBeside(
   streams: Promise<void>,
   tar: ReturnType<typeof spawn>,
+  harmless: (error: unknown) => boolean = () => false,
 ): Promise<number | null> {
   const exited = new Promise<number | null>((resolve, reject) => {
     tar.once("error", (error) => {
@@ -344,8 +346,20 @@ async function exitBeside(
     });
     tar.once("close", resolve);
   });
-  const [, exit] = await Promise.allSettled([streams, exited]);
-  await streams;
+  const [sent, exit] = await Promise.allSettled([streams, exited]);
+  const well = exit.status === "fulfilled" && exit.value === 0;
+  if (sent.status === "rejected" && !(well && harmless(sent.reason))) {
+    throw sent.reason;
+  }
   if (exit.status === "rejected") throw exit.reason;
   return exit.value;
 }
+
+/**
+ * `tar` may be gone before its input is known to have ended. Whether it was
+ * sent everything is the digest's to say. What it writes is another matter:
+ * output that closes early may lack something.
+ */
+const closedByTar = (error: unknown) =>
+  (error as NodeJS.ErrnoException | null)?.code ===
+  "ERR_STREAM_PREMATURE_CLOSE";

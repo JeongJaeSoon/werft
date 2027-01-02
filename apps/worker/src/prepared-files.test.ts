@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+import { ChildProcess } from "node:child_process";
 import {
   chmod,
   lstat,
@@ -187,6 +196,116 @@ describe("a preparation's files", () => {
     await symlink(elsewhere, join(root, ".git/werft-prepared.json"));
     await packPrepared({ root, home, signal });
     expect(await read(elsewhere)).toBe("as it was");
+  });
+});
+
+describe("a tar that ends", () => {
+  const { PATH } = process.env;
+  afterEach(() => {
+    mock.restore();
+    process.env.PATH = PATH;
+  });
+  /** In tar's place from here on: `script`, where `$TAR` is the real one. */
+  async function tarIs(script: string) {
+    const bin = join(base, "bin");
+    await write(
+      join(bin, "tar"),
+      `#!/bin/sh\nTAR=${Bun.which("tar")}\n${script}`,
+    );
+    await chmod(join(bin, "tar"), 0o755);
+    process.env.PATH = `${bin}:${PATH}`;
+  }
+  /** `bytes`, whose end is known only once the next process told of its own. */
+  async function* outlasting(bytes: Uint8Array) {
+    const gone = Promise.withResolvers<void>();
+    const { emit } = ChildProcess.prototype;
+    spyOn(ChildProcess.prototype, "emit").mockImplementation(function (
+      this: ChildProcess,
+      ...told: Parameters<typeof emit>
+    ) {
+      if (String(told[0]) === "close") setImmediate(gone.resolve);
+      return emit.apply(this, told);
+    });
+    yield bytes;
+    await gone.promise;
+  }
+  const KILLED = "kill -9 $$";
+
+  /** What comes of a tar that ends while its input is still open. */
+  async function first(
+    ending: string,
+    over: { sha256?: string; part?: number } = {},
+  ) {
+    const from = await prepared();
+    const to = await worker("session");
+    const whole = await new Response(from.file.open() as never).bytes();
+    const { part = 1, ...rest } = over;
+    await tarIs(
+      part === 1
+        ? `head -c ${from.size} | "$TAR" "$@"\n${ending}`
+        : `sleep 0.2\n${ending}`,
+    );
+    const body = outlasting(whole.subarray(0, whole.length * part));
+    const error = await unpack(to, from, { body, ...rest }).then(
+      () => null,
+      (thrown: Error) => thrown.message,
+    );
+    return { error, built: await read(join(to.root, "dist/app.js")) };
+  }
+
+  test("well before its input does has unpacked all of it", async () => {
+    expect(await first("exit 0")).toEqual({ error: null, built: "built" });
+  });
+
+  test.each([
+    ["with a failure", "exit 2", {}, "Premature close"],
+    ["by a signal", KILLED, {}, "Premature close"],
+    [
+      "well, with other files",
+      "exit 0",
+      { sha256: "0".repeat(64) },
+      "not the ones",
+    ],
+    ["well, with a part of them", "exit 0", { part: 0.5 }, "not the ones"],
+  ])(
+    "before its input does changes nothing: %s",
+    async (_, ending, over, why) => {
+      const { error, built } = await first(ending, over);
+      expect([error, built]).toEqual([expect.stringContaining(why), null]);
+    },
+  );
+
+  test.each([
+    ["with a failure", "exit 2", "tar exited with 2"],
+    ["by a signal", KILLED, "tar exited with null"],
+  ])("after its input did changes nothing: %s", async (_, ending, why) => {
+    const from = await prepared();
+    const to = await worker("session");
+    await tarIs(`"$TAR" "$@"\ncat >/dev/null\nsleep 0.2\n${ending}`);
+    await expect(unpack(to, from)).rejects.toThrow(why);
+    expect(await read(join(to.root, "dist/app.js"))).toBeNull();
+  });
+
+  test("well after its input broke off changes nothing", async () => {
+    const from = await prepared();
+    const to = await worker("session");
+    await tarIs("cat >/dev/null\nexit 0");
+    async function* body() {
+      yield* from.file.open() as AsyncIterable<Uint8Array>;
+      throw new Error("the connection closed");
+    }
+    await expect(unpack(to, from, { body: body() })).rejects.toThrow(
+      "the connection closed",
+    );
+    expect(await read(join(to.root, "dist/app.js"))).toBeNull();
+  });
+
+  test.each([
+    ["with a failure", "exit 2", "tar exited with 2"],
+    ["by a signal", KILLED, "tar exited with null"],
+  ])("while it packs keeps nothing: %s", async (_, ending, why) => {
+    await tarIs(`"$TAR" "$@"\n${ending}`);
+    await expect(prepared()).rejects.toThrow(why);
   });
 });
 
