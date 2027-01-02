@@ -820,8 +820,7 @@ export function TableFacts({
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: a row's facts keep their order
             key={at}
-            // Cut sideways only, as the summary is.
-            className="relative min-w-0 max-w-full truncate overflow-x-clip overflow-y-visible pl-4"
+            className="relative min-w-0 max-w-full whitespace-normal pl-4 [overflow-wrap:anywhere]"
           >
             {at === 0 ? null : (
               <span aria-hidden="true" className="absolute left-1.5">

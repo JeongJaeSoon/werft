@@ -113,7 +113,7 @@ const lines = (grid: HTMLElement): string[][] =>
         }),
     );
 
-/** The labelled values the panel shows, first row's unless one was picked. */
+/** The labelled values the panel shows. */
 function facts(panel: HTMLElement): Record<string, string> {
   return Object.fromEntries(
     [...panel.querySelectorAll("dt")].map((label) => [
@@ -122,7 +122,21 @@ function facts(panel: HTMLElement): Record<string, string> {
     ]),
   );
 }
-const beside = () => screen.getByRole("complementary", { name: "기록 상세" });
+/** What the row at that place opens, the head being the first. */
+async function opened(at = 1): Promise<Record<string, string>> {
+  const line = within(screen.getByRole("table")).getAllByRole("row")[at];
+  await (await setupUser()).click(
+    within(line as HTMLElement).getByRole("button"),
+  );
+  return facts(await page());
+}
+/** What stands in the list's place. */
+const page = () =>
+  waitFor(() => {
+    const held = document.querySelector("[data-slot=detail-panel-page]");
+    if (!held) throw new Error("nothing is open");
+    return held as HTMLElement;
+  });
 
 describe("감사 기록의 표", () => {
   test("다섯 열이고, 동작은 읽는 글로 대상은 이름으로 보이며 코드와 번호는 줄에 없다", async () => {
@@ -366,8 +380,7 @@ describe("감사 기록의 표", () => {
       expect(actions).toHaveLength(3);
       expect(actions[0]).toBe(`${actions[1]}${said}`);
       expect(actions[2]).toBe(actions[1] as string);
-      const panel = screen.getByRole("complementary");
-      expect(facts(panel)[said]).toBeString();
+      expect((await opened())[said]).toBeString();
     },
   );
 });
@@ -402,7 +415,7 @@ describe("이어진 같은 기록", () => {
       expect(run.getAttribute("aria-expanded")).toBe("true");
       expect(lines(grid)).toHaveLength(4);
       await user.click(within(grid).getAllByRole("button")[2] as HTMLElement);
-      expect(facts(beside())["요청 ID"]).toBe("b");
+      expect(facts(await page())["요청 ID"]).toBe("b");
       await user.click(run);
       expect(lines(grid)).toHaveLength(2);
     }));
@@ -592,7 +605,7 @@ describe("Werft가 저절로 한 일", () => {
       ]);
       expect(lines(grid)[0]?.[1]).toBe("Werft");
       expect(lines(grid)[0]?.[4]).toBe(said);
-      expect(facts(beside())).toMatchObject({
+      expect(await opened()).toMatchObject({
         실행자: "Werft",
         결과: said,
         이유: why,
@@ -610,7 +623,7 @@ describe("Werft가 저절로 한 일", () => {
         token_revocation: { server: null, outcome: "revoked" },
       }),
     ]);
-    const shown = facts(beside());
+    const shown = await opened();
     expect(shown).toMatchObject({ 실행자: "Werft", 결과: "폐기함" });
     expect(shown).not.toHaveProperty("MCP 서버");
   });
@@ -656,7 +669,7 @@ describe("Werft가 저절로 한 일", () => {
       expect(
         grid.querySelector("[data-slot=table-summary]")?.textContent,
       ).toContain(`Werft · ${note}`);
-      expect(facts(beside())).toMatchObject({ 실행자: "Werft", 까닭: why });
+      expect(await opened()).toMatchObject({ 실행자: "Werft", 까닭: why });
     },
   );
 
@@ -675,7 +688,7 @@ describe("Werft가 저절로 한 일", () => {
       ],
       locale,
     );
-    expect(facts(screen.getByRole("complementary"))[label]).toBe(why);
+    expect((await opened())[label]).toBe(why);
   });
 
   test("사람이 비활성화한 줄에는 까닭 칸이 없다", async () => {
@@ -683,7 +696,7 @@ describe("Werft가 저절로 한 일", () => {
       receipt({ action: "disable_member" }),
       receipt({ action: "disable_member", actor: nobody, automatic: true }),
     ]);
-    expect(facts(beside())).not.toHaveProperty("까닭");
+    expect(await opened()).not.toHaveProperty("까닭");
     expect(lines(grid)[1]?.[1]).toBe("Werft"); // No cause is known.
   });
 
@@ -714,7 +727,7 @@ describe("감사 기록의 상세", () => {
         target: { kind: "workspace", id: target, name: "Acme" },
       }),
     ]);
-    const denied = facts(beside());
+    const denied = await opened();
     expect(denied).toMatchObject({
       대상: "Acme",
       결과: "거절",
@@ -727,7 +740,7 @@ describe("감사 기록의 상세", () => {
     cleanup();
 
     await show([row({})]);
-    const allowed = facts(beside());
+    const allowed = await opened();
     expect(allowed).toMatchObject({ 결과: "허용", "접속 경로": "웹 콘솔" });
     expect(Object.keys(allowed)).not.toContain("거절한 까닭");
   });
@@ -739,14 +752,14 @@ describe("감사 기록의 상세", () => {
         mcp: { server: "linear", tool: "create_issue" },
       }),
     ]);
-    expect(facts(beside())).toMatchObject({
+    expect(await opened()).toMatchObject({
       "MCP 서버": "linear",
       도구: "create_issue",
     });
     cleanup();
 
     await show([row({})]);
-    const other = Object.keys(facts(beside()));
+    const other = Object.keys(await opened());
     expect(other).not.toContain("MCP 서버");
     expect(other).not.toContain("도구");
   });
@@ -759,7 +772,7 @@ describe("감사 기록의 상세", () => {
         reason_code: "more_refusals",
       }),
     ]);
-    expect(facts(beside())["거절한 까닭"]).toContain(
+    expect((await opened())["거절한 까닭"]).toContain(
       "하나씩 기록하지 않았습니다",
     );
   });
@@ -772,13 +785,13 @@ describe("감사 기록의 상세", () => {
         reason_code: "LAST_OWNER",
       }),
     ]);
-    const failed = facts(beside());
+    const failed = await opened();
     expect(failed["오류 코드"]).toBe("LAST_OWNER");
     expect(Object.keys(failed)).not.toContain("거절한 까닭");
     cleanup();
 
     await show([receipt({ action: "update_member", outcome: "failed" })]);
-    expect(Object.keys(facts(beside()))).not.toContain("오류 코드");
+    expect(Object.keys(await opened())).not.toContain("오류 코드");
   });
 
   test("push의 결과를 사람이 정한 줄은 그렇게 말하고, 거절한 까닭으로 읽히지 않는다", async () => {
@@ -789,7 +802,7 @@ describe("감사 기록의 상세", () => {
         reason_code: "said_by_person",
       }),
     ]);
-    const said = facts(beside());
+    const said = await opened();
     expect(said["결과"]).toContain("사람이 GitHub에서 확인하고 고른");
     expect(Object.keys(said)).not.toContain("거절한 까닭");
   });
@@ -802,7 +815,7 @@ describe("감사 기록의 상세", () => {
         justification_reference: "SEC-1",
       }),
     ]);
-    expect(facts(beside())).toMatchObject({
+    expect(await opened()).toMatchObject({
       "사유 종류": "보안 사고",
       "사유 번호": "SEC-1",
       "남긴 사유": "<b>유출</b>\n확인",
@@ -810,14 +823,14 @@ describe("감사 기록의 상세", () => {
     cleanup();
 
     await show([row({ justification: "예전 사유" })]);
-    const old = facts(beside());
+    const old = await opened();
     expect(old["남긴 사유"]).toBe("예전 사유");
     expect(Object.keys(old)).not.toContain("사유 종류");
     expect(Object.keys(old)).not.toContain("사유 번호");
     cleanup();
 
     await show([row({})]);
-    expect(Object.keys(facts(beside()))).not.toContain("남긴 사유");
+    expect(Object.keys(await opened())).not.toContain("남긴 사유");
   });
 
   test("다른 사람의 키를 폐기한 줄은 키 이름과 까닭을 보인다", async () => {
@@ -838,12 +851,10 @@ describe("감사 기록의 상세", () => {
       "배포 점검",
       auditLogKo["auditLog.target.api_key"],
     ]);
-    expect(facts(beside())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
-    const user = await setupUser();
-    const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
-    await user.click(within(withheld).getByRole("button"));
-    expect(facts(beside())["이벤트 이름"]).toBe("revoke_api_key");
-    expect(Object.keys(facts(beside()))).not.toContain("키를 폐기한 까닭");
+    expect((await opened())["키를 폐기한 까닭"]).toBe("저장소에 올라감");
+    const withheld = await opened(2);
+    expect(withheld["이벤트 이름"]).toBe("revoke_api_key");
+    expect(Object.keys(withheld)).not.toContain("키를 폐기한 까닭");
   });
 
   test("워크스페이스 이름을 바꾼 줄은 목록과 상세에 앞뒤 이름을 보인다", async () => {
@@ -855,12 +866,12 @@ describe("감사 기록의 상세", () => {
       }),
     ]);
     expect(lines(grid)[0]?.[3]).toBe("옛 이름 → 새 이름");
-    expect(facts(beside()).대상).toBe("옛 이름 → 새 이름");
+    expect((await opened()).대상).toBe("옛 이름 → 새 이름");
   });
 
   test("받지 않은 패키지의 줄은 무엇을 왜 거절했는지 상세에 보이고, 알 수 없으면 그 칸이 없다", async () => {
     const action = "fetch_package";
-    const grid = await show([
+    await show([
       receipt({
         action,
         package: {
@@ -872,15 +883,13 @@ describe("감사 기록의 상세", () => {
       }),
       receipt({ action }),
     ]);
-    expect(facts(beside())).toMatchObject({
+    expect(await opened()).toMatchObject({
       패키지: "example-lib@1.0.7",
       "거절한 까닭": "악성으로 알려진 패키지",
     });
-    const user = await setupUser();
-    const withheld = within(grid).getAllByRole("row")[2] as HTMLElement;
-    await user.click(within(withheld).getByRole("button"));
-    expect(Object.keys(facts(beside()))).not.toContain("패키지");
-    expect(Object.keys(facts(beside()))).not.toContain("거절한 까닭");
+    const withheld = Object.keys(await opened(2));
+    expect(withheld).not.toContain("패키지");
+    expect(withheld).not.toContain("거절한 까닭");
   });
 
   test("한 턴의 도구 내용을 읽은 줄은 어느 턴인지 상세에 보인다", async () => {
@@ -891,14 +900,14 @@ describe("감사 기록의 상세", () => {
         turn_id: 3,
       }),
     ]);
-    expect(facts(beside()).대상).toBe("배포 확인턴 3의 도구 내용");
+    expect((await opened()).대상).toBe("배포 확인턴 3의 도구 내용");
   });
 
   test("한 시간 묶음으로 센 읽기는 몇 번이었는지 보인다", async () => {
     await show([
       row({ counted: { count: 12, last_at: "2026-11-20T06:58:00.000Z" } }),
     ]);
-    expect(facts(beside())["같은 읽기"]).toContain("12번");
+    expect((await opened())["같은 읽기"]).toContain("12번");
   });
 
   const pair = () => [
@@ -906,21 +915,24 @@ describe("감사 기록의 상세", () => {
     row({ request_id: "req-1", action: "workspace.manage" }),
   ];
 
-  test("옆 칸은 첫 줄을 보이다가, 고른 줄로 바뀐다", () =>
+  test("누른 줄의 상세가 목록 자리에 열리고, 위의 화면 이름이 목록으로 돌아간다", () =>
     atWidth(1200, async () => {
-      const grid = await show(pair());
-      expect(facts(beside())["이벤트 이름"]).toBe("member.manage");
-      expect(facts(beside())["요청 ID"]).toBe("req-1");
-      const user = await setupUser();
-      const second = within(grid).getAllByRole("row")[2] as HTMLElement;
-      await user.click(within(second).getByRole("button"));
-      expect(facts(beside())["이벤트 이름"]).toBe("workspace.manage");
-      expect(facts(beside())["요청 ID"]).toBe("req-1바로 위 기록과 같은 요청");
-      expect(second.getAttribute("aria-current")).toBe("true");
-      expect(second.getAttribute("data-selected")).toBe("true");
-      const first = within(grid).getAllByRole("row")[1];
-      expect(first?.getAttribute("aria-current")).toBe(null);
-      expect(first?.getAttribute("data-selected")).toBe(null);
+      await show(pair());
+      expect(
+        document.querySelector("[data-slot=detail-panel-page]") === null,
+      ).toBe(true);
+      expect(await opened(2)).toMatchObject({
+        "이벤트 이름": "workspace.manage",
+        "요청 ID": "req-1바로 위 기록과 같은 요청",
+      });
+      await (await setupUser()).click(
+        within(await page()).getByRole("button", { name: "감사 기록" }),
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=detail-panel-page]") === null,
+        ).toBe(true),
+      );
     }));
 
   test("좁으면 누른 줄의 상세가 창으로 열리고, 닫으면 초점이 그 줄로 돌아온다", () =>

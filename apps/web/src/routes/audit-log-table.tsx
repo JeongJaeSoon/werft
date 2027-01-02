@@ -21,11 +21,11 @@ import {
   TableRow,
   TableTime,
   Text,
-  useDetailPanelColumn,
 } from "@werft-ai/ui";
 import { Bot, ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { MemberPhoto } from "../components/agent-avatar.tsx";
+import { PanelTitle } from "../components/panel-title.tsx";
 import { useOpened } from "../components/window-steps.tsx";
 import {
   isMessageKey,
@@ -337,7 +337,7 @@ function spanOf(
     : `${from} – ${to}`;
 }
 
-/** The rows, and beside them everything the picked one holds. */
+/** The rows, and in their place everything the picked one holds. */
 export function AuditTable({
   rows,
   people,
@@ -351,14 +351,15 @@ export function AuditTable({
   readonly foot?: ReactNode;
 }) {
   const { t } = useI18n();
-  const opened = useOpened("event");
-  // Unpicked, or on another page than the pick, the panel shows the first row.
+  const opened = useOpened("event", "open");
+  // Closing, the panel still holds a row.
   const found = rows.findIndex((row) => keyOf(row) === opened.id);
   const at = Math.max(0, found);
   const row = rows[at];
   if (row === undefined) return null;
   return (
     <DetailPanelRoot
+      page
       open={opened.open && found >= 0}
       onOpenChange={opened.setOpen}
     >
@@ -368,7 +369,6 @@ export function AuditTable({
             rows={rows}
             people={people}
             agents={agents}
-            picked={row}
             onPick={(next) => opened.show(keyOf(next))}
           />
           {foot}
@@ -392,18 +392,14 @@ function Rows({
   rows,
   people,
   agents,
-  picked,
   onPick,
 }: {
   readonly rows: readonly AuditEvent[];
   readonly people: People;
   readonly agents: Names;
-  readonly picked: AuditEvent;
   readonly onPick: (row: AuditEvent) => void;
 }) {
   const { t, locale } = useI18n();
-  // The pick is marked only where the column shows what it holds.
-  const column = useDetailPanelColumn();
   const now = Date.now();
   const [openRuns, setOpenRuns] = useState<ReadonlySet<string>>(new Set());
   const runs = runsOf(rows);
@@ -426,12 +422,9 @@ function Rows({
     const notes = notesOf(t, row);
     const run = open !== undefined;
     const Icon = open ? ChevronDown : ChevronRight;
-    const chosen = !run && row === picked;
     return (
       <TableRow
         key={run ? `run:${keyOf(row)}` : keyOf(row)}
-        aria-current={column && chosen ? "true" : undefined}
-        selected={chosen}
         className="cursor-pointer"
         onClick={(event) => {
           onPress();
@@ -445,6 +438,7 @@ function Rows({
           className={cn(inside && "as-rows:pl-4")}
           summary={
             <TableFacts
+              oneLine={false}
               facts={[
                 <time key="at" dateTime={row.at}>
                   {at}
@@ -482,7 +476,7 @@ function Rows({
             </time>
             <span
               data-slot="phone-title"
-              className="hidden truncate font-medium as-rows:inline"
+              className="hidden whitespace-normal font-medium [overflow-wrap:anywhere] as-rows:inline"
             >
               {action}
             </span>
@@ -615,9 +609,9 @@ function Detail({
       : null;
   return (
     <div className="grid gap-4">
-      <h2 className="m-0 font-medium text-body [overflow-wrap:anywhere]">
+      <PanelTitle under="menu.auditLog">
         {actionLabel(t, locale, row)}
-      </h2>
+      </PanelTitle>
       <KeyValueList
         variant="grid"
         className="border-t pt-4"
