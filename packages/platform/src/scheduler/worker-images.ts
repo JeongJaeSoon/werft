@@ -477,7 +477,7 @@ export function canRestoreCheckpoint(
  * keeps running until it is drained. Empty when none names any.
  */
 export function restorableRuntimesFor(
-  images: readonly ImageRuntime[],
+  images: readonly Omit<ImageRuntime, "profileDigestScheme">[],
   build: Pick<ImageRuntime, "engine" | "sdkVersion" | "cliVersion">,
 ): RestorableRuntime[] {
   const found: RestorableRuntime[] = [];

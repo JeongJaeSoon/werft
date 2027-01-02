@@ -59,8 +59,8 @@ export type StagedCheckpoint = CheckpointBundleRefs & {
 export const RESTORED_CHECKPOINT_DIRECTORY = "werft-checkpoint";
 
 /**
- * The earlier builds the claim says this worker's image resumes: what its
- * release recorded, which the image itself cannot know.
+ * The earlier builds the claim says this worker's image resumes, which the
+ * API knows and the image does not say.
  */
 export function claimRestorable(
   claim: Pick<BootstrapClaimResponse, "restorable_runtimes">,

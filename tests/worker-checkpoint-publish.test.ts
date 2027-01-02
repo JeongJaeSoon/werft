@@ -29,7 +29,12 @@ import {
   type CommitCheckpoint,
   finalizeCheckpoint,
 } from "@werft-ai/platform/testing/checkpoints";
-import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { CLAUDE_RESTORABLE_RUNTIMES } from "@werft-ai/runtime-claude-codec";
+import {
+  parseImageRuntime,
+  type RestorableRuntime,
+  WorkerGatewayRequestError,
+} from "@werft-ai/runtime-core";
 import {
   createGitWorkspaceBundleVerifier,
   scopedCheckpointObjectStore,
@@ -51,6 +56,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
+import { restorableRuntimesFromEnv } from "../apps/control-host/src/api/catalog-config.ts";
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import {
   checkpointFingerprints,
@@ -337,6 +343,7 @@ function workerOn(input: {
       id: input.launch?.executionId ?? `exec-${input.generation}`,
     },
     gateway,
+    imageRuntime: parseImageRuntime(imageRuntime().imageFingerprint()),
     logger,
     runtimes: workerRuntimeRegistry(config, engines),
     timeouts,
@@ -775,8 +782,9 @@ describe("the worker's checkpoints against the control plane's service", () => {
     );
   }, 180_000);
 
-  test("a session whose resume failed goes on from its checkpoint once that is fixed, the change it never pushed included", async () => {
-    isolated = await createIsolatedWorkspace({ prefix: "resume-failed-" });
+  /** A session in a database of its own, and the workers the api hands it to. */
+  async function sessionOnApi(prefix: string) {
+    isolated = await createIsolatedWorkspace({ prefix });
     const { root, workspace } = isolated;
     // Where the worker's relay takes the claim's repository.
     const origin = join(root, "repository");
@@ -789,11 +797,12 @@ describe("the worker's checkpoints against the control plane's service", () => {
     git(["push", "--quiet", "origin", "HEAD:main"], seed);
 
     // The first turn edits the readme and commits nothing.
-    server = startFakeAnthropicServer(async (_request, index) => {
+    const model = startFakeAnthropicServer(async (_request, index) => {
       if (index === 0)
         await writeFile(join(workspace, "README.md"), "edited\n");
       return textReply("done");
     });
+    server = model;
     const client = await migratedPGlite();
     const { db, fire, principal, reach, rowOf } =
       await sessionLifecycle(client);
@@ -802,7 +811,15 @@ describe("the worker's checkpoints against the control plane's service", () => {
 
     let runs = 0;
     /** A new worker on an empty volume, until it goes; the api reads `objects`. */
-    const run = async (objects: MemoryCheckpointObjectStore) => {
+    const run = async (
+      objects: MemoryCheckpointObjectStore,
+      {
+        restorableRuntimes = () => [],
+        ...stamp
+      }: Pick<Parameters<typeof workerOn>[0], "stampedWith"> & {
+        restorableRuntimes?: ReturnType<typeof restorableRuntimesFromEnv>;
+      } = {},
+    ) => {
       const service = createCheckpointService({
         codecs: { claude: imageRuntime().checkpointCodec },
         objects,
@@ -812,6 +829,7 @@ describe("the worker's checkpoints against the control plane's service", () => {
       const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
         checkpointProtocol: service,
         checkpoints: serviceCheckpointVerifier(service),
+        restorableRuntimes,
         options: {
           sessionBudget: { costUsd: 1_000, tokens: null },
           leaseTtlMs: 60_000,
@@ -851,6 +869,7 @@ describe("the worker's checkpoints against the control plane's service", () => {
         repositoryTransport: () => `file://${root}`,
         sessionId,
         workspace,
+        ...stamp,
       }).runLoop();
       await confirmExecutionGone(db, launch.executionId);
       return { recorded, summary };
@@ -860,11 +879,24 @@ describe("the worker's checkpoints against the control plane's service", () => {
       expect(observed?.refused).toBeNull();
       return observed?.to;
     };
+    return {
+      bucket,
+      client,
+      does,
+      model,
+      row: () => rowOf(db, sessionId),
+      run,
+      say: (message: string) => sendInput(db, principal, sessionId, message),
+      workspace,
+    };
+  }
 
+  test("a session whose resume failed goes on from its checkpoint once that is fixed, the change it never pushed included", async () => {
+    const { bucket, client, does, model, row, run, say, workspace } =
+      await sessionOnApi("resume-failed-");
     const first = await run(bucket);
     expect(first.recorded.failures).toEqual([]);
-    const saved = (await rowOf(db, sessionId)).checkpointRevision;
-    expect(saved).not.toBeNull();
+    expect((await row()).checkpointRevision).not.toBeNull();
     expect(await does("pause")).toBe("paused");
     expect(await does("resume")).toBe("resuming");
 
@@ -873,12 +905,10 @@ describe("the worker's checkpoints against the control plane's service", () => {
       createMemoryCheckpointObjectStore({ versioned: true }),
     );
     expect(failed.summary.outcome).toBe("failed");
-    expect((await rowOf(db, sessionId)).admissionState).toBe(
-      "recovery_required",
-    );
+    expect((await row()).admissionState).toBe("recovery_required");
 
     expect(await does("retry_restore")).toBe("active");
-    await sendInput(db, principal, sessionId, "go on");
+    await say("go on");
     const again = await run(bucket);
     expect(again.recorded.failures).toEqual([]);
     expect(again.summary.turns).toEqual([
@@ -889,9 +919,77 @@ describe("the worker's checkpoints against the control plane's service", () => {
     );
     expect(git(["status", "--porcelain"], workspace)).toBe(" M README.md\n");
     // The engine goes on in the same conversation.
-    expect(JSON.stringify(server.requests.at(-1)?.body.messages)).toContain(
+    expect(JSON.stringify(model.requests.at(-1)?.body.messages)).toContain(
       "first input",
     );
+    await client.close();
+  }, 180_000);
+
+  /** The stamp of an image on another engine build, its profile digest the same. */
+  const stampedOn =
+    (build: RestorableRuntime) =>
+    (config: WorkerConfig): ReturnType<typeof stampedUnderParagraph> => {
+      const { fingerprint } = checkpointFingerprints(config);
+      return (claim) => ({ ...fingerprint(claim), ...build });
+    };
+  // An installation that configures no image runtime.
+  const unconfigured = restorableRuntimesFromEnv({});
+
+  test.each([...CLAUDE_RESTORABLE_RUNTIMES.restorableRuntimes])(
+    "with no image runtime configured, a session saved on the verified earlier engine %o and already stopped for it goes on after retry_restore",
+    async (earlier) => {
+      const { bucket, client, does, model, row, run, say, workspace } =
+        await sessionOnApi("earlier-engine-");
+      const first = await run(bucket, { stampedWith: stampedOn(earlier) });
+      expect(first.recorded.failures).toEqual([]);
+      const { checkpointRevision } = await row();
+      expect(checkpointRevision).not.toBeNull();
+
+      // An api that names no earlier build stops it.
+      await say("go on");
+      await run(bucket);
+      expect(await row()).toMatchObject({
+        admissionState: "recovery_required",
+        checkpointRevision,
+        restoreFailureReason: "incompatible_checkpoint",
+      });
+
+      // The message that met the refusal is still queued, and runs.
+      expect(await does("retry_restore")).toBe("active");
+      const again = await run(bucket, { restorableRuntimes: unconfigured });
+      expect(again.recorded.failures).toEqual([]);
+      expect(again.summary.turns).toEqual([
+        { turnId: "2", status: "completed", reason: null },
+      ]);
+      expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+        "edited\n",
+      );
+      const sent = JSON.stringify(model.requests.at(-1)?.body.messages);
+      expect(sent).toContain("first input");
+      expect(sent).toContain("go on");
+      await client.close();
+    },
+    180_000,
+  );
+
+  test("with no image runtime configured, a session saved on an engine nobody verified stops as before and keeps its checkpoint", async () => {
+    const { bucket, client, row, run, say } =
+      await sessionOnApi("unverified-engine-");
+    await run(bucket, {
+      stampedWith: stampedOn({ sdkVersion: "0.3.1", cliVersion: "2.1.1" }),
+    });
+    const { checkpointRevision } = await row();
+    expect(checkpointRevision).not.toBeNull();
+    const saved = bucket.keys();
+
+    await say("go on");
+    await run(bucket, { restorableRuntimes: unconfigured });
+    expect(await row()).toMatchObject({
+      admissionState: "recovery_required",
+      checkpointRevision,
+      restoreFailureReason: "incompatible_checkpoint",
+    });
+    expect(bucket.keys()).toEqual(saved);
     await client.close();
   }, 180_000);
 });

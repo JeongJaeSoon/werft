@@ -19,6 +19,7 @@ import {
 import {
   equivalentToolCatalogVersions,
   installedDescriptors,
+  installedRestorableRuntimes,
   installedToolCatalogs,
 } from "@werft-ai/runtime-codecs";
 
@@ -87,13 +88,15 @@ export function runtimeVersionsFromEnv(
 
 /**
  * The earlier builds the configured images of a worker's build name as
- * ones they resume (`restorableRuntimesFor`), read once; with no image
- * runtime configured, none.
+ * ones they resume (`restorableRuntimesFor`), read once. With no image
+ * runtime configured, the ones this build's own engine pin resumes: a
+ * configured runtime that names none resumes none.
  */
 export function restorableRuntimesFromEnv(
   env: Record<string, string | undefined>,
 ) {
-  const runtimes = configuredImageRuntimesFromEnv(env) ?? [];
+  const runtimes =
+    configuredImageRuntimesFromEnv(env) ?? installedRestorableRuntimes;
   return (build: Parameters<typeof restorableRuntimesFor>[1]) =>
     restorableRuntimesFor(runtimes, build);
 }
