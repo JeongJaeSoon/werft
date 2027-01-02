@@ -22,6 +22,9 @@ import {
   createPostgresConversationStore,
   createPostgresPersonRunLines,
   createPostgresSessionReader,
+  createPostgresWaitArmStore,
+  createPostgresWaitReadStore,
+  runWaitWakes,
   threadOfRoutineRun,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -33,10 +36,11 @@ import { rowsOf } from "../statement-rows.ts";
 import { callGateway } from "../testing/assistant-calls.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
-import { finishTurn } from "../testing/gateway.ts";
+import { deliverTurn, finishTurn } from "../testing/gateway.ts";
 import { personRoutines, ROUTINE_WORDS } from "../testing/person-routines.ts";
 import { claimLaunch } from "../testing/sessions.ts";
 import { saidInTurn } from "../testing/turn-events.ts";
+import { WAIT_SESSION_BUDGET } from "../testing/waits.ts";
 import { namedPersonRuns } from "./person-routine-names.ts";
 
 let client: PGlite;
@@ -480,6 +484,79 @@ test("[보안] nothing is asked in a run: what needs an allow is refused, and is
   await work.saidInThread(dm, sessionId, "then send it");
   const next = await gateway.nextInput(worker.principal, worker.scope);
   expect(await ask(next.input?.turn_id as string)).toBe("asked");
+});
+
+test("[보안] what a run reminds itself of asks nothing either; what its person asked to be reminded of asks them", async () => {
+  const dm = await person({ linked: false });
+  const { sessionId } = await opened(dm);
+  const { worker } = await claimLaunch(db, gateway, sessionId);
+  const { session_id, attempt_id } = worker.scope;
+  /** The turn first in line: what becomes of a question and of an allow. */
+  const asks = async () => {
+    const turnId = await deliverTurn(gateway, worker);
+    const requests = [
+      { kind: "permission", tool: "Write", input: { text: "one" } },
+      { kind: "question", questions: [{ question: "Which one?" }] },
+    ] as const;
+    const answers = [];
+    for (const request of requests) {
+      answers.push(
+        await gateway
+          .registerPending(worker.principal, {
+            ...worker.scope,
+            turn_id: turnId,
+            request_id: `req_${randomUUID()}`,
+            input_hash: "a".repeat(64),
+            request: request as never,
+          })
+          .then(
+            () => "asked",
+            (error: { code?: string }) => error.code,
+          ),
+      );
+    }
+    return { turnId, answers };
+  };
+  /** The turn sets a reminder and ends, and its time comes. */
+  const reminds = async (turnId: string) => {
+    const armed = await createPostgresWaitArmStore(db).armTime(
+      { sessionId: session_id as SessionId, attemptId: attempt_id as never },
+      {
+        id: randomUUID() as never,
+        at: { afterMinutes: 5 } as never,
+        note: "look once more",
+      },
+      (async () => "Asia/Seoul") as never,
+    );
+    expect(armed).toMatchObject({ outcome: "armed" });
+    await finishTurn(gateway, worker, turnId);
+    await db.execute(sql`
+      UPDATE agent_waits SET due_at = now(),
+        due_check_at = now() - interval '1 second'
+      WHERE session_id = ${sessionId}::uuid AND state = 'waiting'`);
+    const reads = createPostgresWaitReadStore(db);
+    for (const due of await reads.claimDue({ limit: 10, leaseMs: 60_000 })) {
+      if (due.look.at !== "time") throw new Error(due.look.at);
+      await reads.record(due, due.look.reading);
+    }
+    const { woken } = await runWaitWakes(
+      db,
+      WAIT_SESSION_BUDGET,
+      (_, error) => {
+        throw error;
+      },
+    );
+    expect(woken).toBe(1);
+  };
+
+  await reminds(await deliverTurn(gateway, worker));
+  const reminded = await asks();
+  expect(reminded.answers).toEqual(["NO_APPROVER", "NO_APPROVER"]);
+
+  await finishTurn(gateway, worker, reminded.turnId);
+  await work.saidInThread(dm, sessionId, "remind me in five minutes");
+  await reminds(await deliverTurn(gateway, worker));
+  expect((await asks()).answers).toEqual(["asked", "asked"]);
 });
 
 test("[보안] an address in the instructions is its person's word, in each run's own session", async () => {

@@ -122,6 +122,20 @@ const IN_A_SESSION = {
   },
 } as const;
 
+/** Of a session whose package tools reach their registries, in the handshake. */
+export const PACKAGES_DOWNLOAD =
+  "Package tools (`npm`, `pip`, `go`, `cargo` and the like) already download from the public registries: leave their registry settings as they are and where they are. A release only a few days old may be held back, and one known to be malicious is refused: pick another version.";
+
+/**
+ * The `package-installs` of the assistant's sessions, which reach no registry
+ * and have no manager or setting that could open one.
+ */
+export const NO_PACKAGES_TEXT = `# Packages in this session
+
+- Nothing can be downloaded or installed here, and no setting changes that: do not try another address or ask anyone to turn it on.
+- Do the work with what is installed already. When it needs more than that, say what is missing.
+`;
+
 export const GUIDE_TEXTS: Readonly<
   Record<GuideTopic, { when: string; text: string }>
 > = { ...ANYWHERE, ...IN_A_SESSION };

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
+  type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftMcpPrompt,
@@ -12,6 +13,8 @@ import {
   GUIDE_TOPICS,
   guideFile,
   guideIndex,
+  NO_PACKAGES_TEXT,
+  PACKAGES_DOWNLOAD,
   TURN_GUIDE_TOPICS,
   WERFT_SKILL,
   WERFT_SKILL_DESCRIPTION,
@@ -21,6 +24,8 @@ import {
 const SKILL_ROOT = `skill://${WERFT_SKILL_NAME}`;
 /** Where the skill's `SKILL.md` is read, as the Skills over MCP extension maps it. */
 export const WERFT_SKILL_URI = `${SKILL_ROOT}/SKILL.md`;
+
+const PACKAGES_URI = `${SKILL_ROOT}/${guideFile("package-installs")}`;
 
 const FILES: ReadonlyMap<string, string> = new Map([
   [WERFT_SKILL_URI, WERFT_SKILL],
@@ -56,6 +61,7 @@ export const READ_SKILL_TOOL = "read_skill";
 /** One part of the usage guide at a time, for an engine that takes no skill from an MCP server. */
 export function readSkillTool<Call>(
   topics: typeof GUIDE_TOPICS = TURN_GUIDE_TOPICS,
+  noPackages: (call: Call) => Promise<boolean> = async () => false,
 ): WerftMcpTool<Call> {
   return {
     ...werftTool({
@@ -70,14 +76,16 @@ export function readSkillTool<Call>(
             `${topics.map((topic) => `\`${topic}\`: ${GUIDE_TEXTS[topic].when}.`).join(" ")} Left out: this list.`,
           ),
       }),
-      call: async ({ topic }) => ({
+      call: async ({ topic }, call) => ({
         content: [
           {
             type: "text",
             text:
               topic === undefined
                 ? guideIndex(topics)
-                : GUIDE_TEXTS[topic].text,
+                : topic === "package-installs" && (await noPackages(call))
+                  ? NO_PACKAGES_TEXT
+                  : GUIDE_TEXTS[topic].text,
           },
         ],
       }),
@@ -133,9 +141,16 @@ const PROMPTS: WerftMcpPrompt[] = [
 ];
 
 /** How to use this server: the usage guide (also as a tool, for an engine that takes no skill) and the prompts for common checks. */
-export function guidePart(_context: WerftMcpPartContext): WerftMcpPart {
+export function guidePart(
+  _context: WerftMcpPartContext,
+  /** Whether the session is the assistant's, which reaches no registry. */
+  ofAssistant: (sessionId: string) => Promise<boolean>,
+): WerftMcpPart {
+  const noPackages = ({ sessionId }: WerftMcpCall) => ofAssistant(sessionId);
   return {
-    tools: [readSkillTool(GUIDE_TOPICS)],
+    instructions: async (call) =>
+      (await noPackages(call)) ? null : PACKAGES_DOWNLOAD,
+    tools: [readSkillTool(GUIDE_TOPICS, noPackages)],
     resources: {
       list: async () => [
         {
@@ -146,8 +161,11 @@ export function guidePart(_context: WerftMcpPartContext): WerftMcpPart {
           mimeType: "text/markdown",
         },
       ],
-      read: async (uri) => {
-        const text = FILES.get(uri);
+      read: async (uri, call) => {
+        const text =
+          uri === PACKAGES_URI && (await noPackages(call))
+            ? NO_PACKAGES_TEXT
+            : FILES.get(uri);
         return text === undefined
           ? null
           : [{ uri, mimeType: "text/markdown", text }];

@@ -69,6 +69,8 @@ export const pushRootSchema = z.object({
    * turn that carries the root on keeps it.
    */
   mention_id: z.uuid().optional(),
+  /** The person's own routine the work goes on for: nobody waits on it. */
+  routine_id: z.uuid().optional(),
 });
 export type PushRoot = z.infer<typeof pushRootSchema>;
 

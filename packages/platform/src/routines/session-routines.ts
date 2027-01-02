@@ -269,11 +269,15 @@ export function sessionRoutinesPart(deps: {
         const { schedule } = args;
         if (args.channel === undefined && thread === null) {
           if (schedule.kind === "once") return jsonResult(ONE_TIME_BY.session);
+          const alone = aloneThere(audiences, askers);
           const told = ownWorkAnswer(
             { ...args, schedule },
             {
               timeZone: own,
-              assistant: await deps.hasAssistant(workspaceId, asker),
+              assistant:
+                alone === null
+                  ? null
+                  : await deps.hasAssistant(workspaceId, alone),
               hasApp: await deps.hasSlackApp(workspaceId, agentId),
             },
             now(),

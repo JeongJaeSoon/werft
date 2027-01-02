@@ -257,8 +257,8 @@ function slackTaskHowTo(asked: {
   /** Whether it starts later than how often it repeats would have it. */
   startsLater: boolean;
   thisYear: number;
-  /** Whether they have the assistant to ask. */
-  assistant: boolean;
+  /** Whether they have the assistant to ask; null says nothing of it. */
+  assistant: boolean | null;
 }): string {
   const { instructions, schedule, timeZone, first } = asked;
   const { locale } = asked;
@@ -288,7 +288,12 @@ function slackTaskHowTo(asked: {
   return [
     joined(how),
     toPaste(`${copy.doItNow}\n${instructions}`),
-    joined([copy.noTab[asked.assistant ? "assistant" : "none"], copy.channel]),
+    joined([
+      ...(asked.assistant === null
+        ? []
+        : [copy.noTab[asked.assistant ? "assistant" : "none"]]),
+      copy.channel,
+    ]),
   ].join("\n\n");
 }
 
@@ -324,7 +329,11 @@ export function ownWorkAnswer(
   },
   person: {
     timeZone: string | null;
-    assistant: boolean;
+    /**
+     * Whether they have the assistant to ask; null where others read the
+     * answer too, or may, and nothing is said of it.
+     */
+    assistant: boolean | null;
     /** Whether the agent's own Slack app is there to hold a task. */
     hasApp: boolean;
   },

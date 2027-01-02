@@ -322,6 +322,27 @@ describe("a routine drafted in a session", () => {
     expect(english.answer).toStartWith("To get this just for yourself");
   });
 
+  test("[보안] the assistant is named only where its person alone reads the answer, and nothing says it was left out", async () => {
+    const at = async (audiences: MemoryAudience[], slackApp: boolean) => {
+      const { use } = rig({ thread: false, slackApp, audiences });
+      const asked = { ...DRAFT, language: "ko" };
+      return String((await use("propose_routine", asked)).answer);
+    };
+    for (const slackApp of [true, false]) {
+      expect(await at([person(ada)], slackApp)).toContain("비서");
+      for (const others of [
+        [person(ada), person(ben)],
+        [person(ben)],
+        [inChannel("workspace")],
+        [],
+      ]) {
+        const answer = await at(others, slackApp);
+        expect(answer).not.toContain("비서");
+        expect(answer).not.toContain("보이지 않으면");
+      }
+    }
+  });
+
   test("one time alone is set in the session itself, and is no routine", async () => {
     const schedule = { kind: "once", date: "2027-01-05", time: "09:00" };
     const { use, offered } = rig({ thread: false });

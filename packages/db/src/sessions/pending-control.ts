@@ -72,6 +72,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import {
   mentionIdOf,
+  ofPersonRoutine,
   onceAllowCovers,
   sessionAllowCovers,
 } from "./request-places.ts";
@@ -391,7 +392,7 @@ export function createPostgresWorkerPendingStore(
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.switchedOff === true) return { outcome: "switched_off" };
         const auth = turn.requesterAuth as RequesterAuth | null;
-        if (auth?.method === "person_routine") {
+        if (ofPersonRoutine(auth)) {
           return { outcome: "no_approver", scheduled: true };
         }
         // Asked for on GitHub, where nobody can press a card: the agent says

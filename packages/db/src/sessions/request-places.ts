@@ -40,6 +40,14 @@ export function mentionIdOf(turnAuth: unknown): string | null {
 }
 
 /**
+ * Whether the turn is a run of a person's own routine, or goes on with one,
+ * as what the run waited for does.
+ */
+export const ofPersonRoutine = (turnAuth: unknown): boolean =>
+  objectOf(turnAuth)?.method === "person_routine" ||
+  rootOf(turnAuth)?.routine_id !== undefined;
+
+/**
  * What a turn the platform queues keeps as its root: the requester of the
  * turn it carries on, or that turn's own root when it has one, so roots
  * never nest and later work traces back to the person who asked.
@@ -49,9 +57,13 @@ export function requesterRootOf(turn: {
   requesterId: string | null;
   requesterAuth: unknown;
 }): PushRoot {
-  const inherited = rootOf(turn.requesterAuth);
-  if (inherited !== null) return inherited as PushRoot;
+  const inherited = rootOf(turn.requesterAuth) as PushRoot | null;
   const auth = objectOf(turn.requesterAuth);
+  if (inherited !== null) {
+    return auth?.method === "person_routine"
+      ? { ...inherited, routine_id: auth.routine_id as string }
+      : inherited;
+  }
   const { carried_from: _carried, via, ...credential } = auth ?? {};
   return {
     requester_kind: turn.requesterKind,

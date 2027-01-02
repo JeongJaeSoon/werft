@@ -18,6 +18,7 @@ import {
   GUIDE_TEXTS,
   GUIDE_TOPICS,
   guideFile,
+  PACKAGES_DOWNLOAD,
   TURN_GUIDE_TOPICS,
   WERFT_SKILL,
   WERFT_SKILL_NAME,
@@ -30,9 +31,9 @@ type Answer = {
   error?: { code: number; message: string };
 };
 
-function ask() {
+function ask(ofAssistant = false) {
   const handle = createWerftMcpServer({
-    parts: [guidePart({ version: "v9.9.9" })],
+    parts: [guidePart({ version: "v9.9.9" }, async () => ofAssistant)],
     version: "v9.9.9",
   });
   return async (method: string, params?: unknown): Promise<Answer> =>
@@ -101,6 +102,32 @@ describe("the guide part of the built-in werft server", () => {
     expect(first.content[0]?.text).toBe(WERFT_SKILL);
     for (const topic of GUIDE_TOPICS) expect(WERFT_SKILL).toContain(topic);
     expect((await read({ topic: "other" })).isError).toBe(true);
+  });
+
+  test("the assistant's session, which reaches no package registry, is told of none and sent to no manager", async () => {
+    const told = async (ofAssistant: boolean) => {
+      const server = ask(ofAssistant);
+      const topic = "package-installs";
+      const uri = `skill://${WERFT_SKILL_NAME}/${guideFile(topic)}`;
+      const answers = [
+        await server("initialize", {}),
+        await server("tools/call", {
+          name: "read_skill",
+          arguments: { topic },
+        }),
+        await server("resources/read", { uri }),
+      ];
+      return answers.map(({ result }) => JSON.stringify(result));
+    };
+    const [start = "", ...guides] = await told(false);
+    expect(start).toContain(PACKAGES_DOWNLOAD);
+    for (const guide of guides) expect(guide).toContain("a manager of the");
+    for (const text of await told(true)) {
+      expect(text).not.toMatch(/registr|manager of/);
+    }
+    const [, ...own] = await told(true);
+    for (const guide of own)
+      expect(guide).toContain("Nothing can be downloaded");
   });
 
   test("serves the same guide as the skill's files, with an entry that binds their bytes", async () => {

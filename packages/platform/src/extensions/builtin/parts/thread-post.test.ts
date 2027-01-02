@@ -110,7 +110,7 @@ describe("what an engine is told as it connects", () => {
 describe("the post tool as an engine lists it", () => {
   test("is marked for a person's approval of every call; the tools that read only are not", async () => {
     const handle = createWerftMcpServer({
-      parts: [guidePart({ version: "v1" }), posting().part],
+      parts: [guidePart({ version: "v1" }, async () => false), posting().part],
       version: "v1",
     });
     const listed = (await handle(
@@ -127,7 +127,10 @@ describe("the post tool as an engine lists it", () => {
 
 describe("the post tool of the werft server", () => {
   test("is judged: no claim trusts it, and it is not listed as read-only", async () => {
-    const parts = [guidePart({ version: "v1" }), posting().part];
+    const parts = [
+      guidePart({ version: "v1" }, async () => false),
+      posting().part,
+    ];
     expect(werftMcpToolNames(parts)).toEqual(["read_skill"]);
     const handle = createWerftMcpServer({ parts, version: "v1" });
     const listed = (await handle(

@@ -97,11 +97,13 @@ export const MEMORY_SEEN_FROM_HERE =
 /**
  * What the worker image carries for building and testing
  * (apps/worker/Dockerfile), and what a session goes by before it installs.
- * What to do once an install fails is in the server's guides
+ * Where packages come from is said by the `werft` server, which knows whether
+ * the session may download any, and what to do once an install fails is in its
+ * guides
  * (packages/platform/src/extensions/builtin/parts/guide-texts.ts).
  */
 export const SESSION_TOOLS =
-  "Installed here: `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one. Package tools (`npm`, `pip`, `go`, `cargo` and the like) already download from the public registries: leave their registry settings as they are and where they are. A release only a few days old may be held back, and one known to be malicious is refused: pick another version.";
+  "Installed here: `git`, `curl`, `jq`, `make`, `gcc`, `g++`, Python 3 with `pip` and `venv`, Node.js with `npm` and `npx`, Bun, and Go. Run a repository's own tests before you say that they pass. There is no root and no `apt`: when the work needs a system package that is missing, say which one.";
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own

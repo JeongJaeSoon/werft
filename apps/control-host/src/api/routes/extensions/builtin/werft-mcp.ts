@@ -91,7 +91,7 @@ export function werftMcpParts(
 
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.
-    guidePart(context),
+    guidePart(context, (sessionId) => deps.ownRoutines.availableTo(sessionId)),
     repositoryCommandsPart(deps.repositoryCommands),
 
     // Where the session's work stands, for its thread and the web, and whom

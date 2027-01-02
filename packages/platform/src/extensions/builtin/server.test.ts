@@ -6,6 +6,7 @@ import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
+import { PACKAGES_DOWNLOAD } from "./parts/guide-texts.ts";
 import { repositoryCommandsPart } from "./parts/repository-commands.ts";
 import {
   createWerftMcpServer,
@@ -583,10 +584,15 @@ describe("what the server does not serve", () => {
 describe("the parts as shipped", () => {
   test("each area has its own part, and together they make a server", async () => {
     const context = { version: "v9.9.9" };
-    const parts = [docsPart(context, []), guidePart(context)];
+    const parts = [
+      docsPart(context, []),
+      guidePart(context, async () => false),
+    ];
     const ask = serverOf(parts);
     const { result } = await ask("initialize");
-    expect(result?.instructions).toBe(WERFT_MCP_INSTRUCTIONS);
+    expect(result?.instructions).toBe(
+      `${WERFT_MCP_INSTRUCTIONS}\n\n${PACKAGES_DOWNLOAD}`,
+    );
     const listed = (await ask("tools/list")).result?.tools as {
       name: string;
     }[];
