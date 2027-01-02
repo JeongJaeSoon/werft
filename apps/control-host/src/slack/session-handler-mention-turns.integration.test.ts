@@ -59,6 +59,7 @@ import {
   dmToStandalone,
   dueNow,
   endings,
+  endingsPastWait,
   ephemerals,
   FAILED_LINE,
   followUp,
@@ -349,6 +350,27 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         SLACK_NOTICE_MESSAGES.en.mentionRetrying,
+      ]);
+    });
+
+    test("a turn that left its person unanswered when asked once more is not tried again: one line says so", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await report(await leased(), {
+        outcome: "completed",
+        text: "",
+        unanswered: true,
+      });
+      expect(await endings()).toMatchObject({ retried: 0, gaveUp: 1 });
+      await endingsPastWait();
+      expect(await mentionTurnsOf(fixture)).toMatchObject([
+        { state: "no_decision" },
+      ]);
+      slack.messages.length = 0;
+      await sendOutbox();
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        SLACK_NOTICE_MESSAGES.en.mentionFailed,
       ]);
     });
     const openedBy = async (turnId: ConversationTurnId) =>

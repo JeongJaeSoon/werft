@@ -518,6 +518,7 @@ describe("conversation turns over the memory queue", () => {
           draft_unclear_tasks: true,
           reply_calls_asker: true,
           tasks_keep_times: true,
+          answer_expected: true,
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -567,11 +568,13 @@ describe("conversation turns over the memory queue", () => {
       true,
     );
     // Nor that an unclear task is drafted, that its question calls who asked,
-    // or that its tasks keep a time, to a runtime that takes all but it.
+    // that its tasks keep a time, or that a person waits, to a runtime that
+    // takes all but it.
     for (const field of [
       "draft_unclear_tasks",
       "reply_calls_asker",
       "tasks_keep_times",
+      "answer_expected",
     ] as const) {
       expect(
         await taken(

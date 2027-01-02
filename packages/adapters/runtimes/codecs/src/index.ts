@@ -1,6 +1,7 @@
 import {
   type BuiltinToolCatalog,
   CLAUDE_DESCRIPTOR,
+  CLAUDE_RESTORABLE_RUNTIMES,
   CLAUDE_TOOL_CATALOGS,
   claudeCheckpointCodec,
   claudeEventCodec,
@@ -20,6 +21,11 @@ export const installedDescriptors: readonly RuntimeDescriptor[] = [
 ];
 
 export const installedEventCodecs: readonly EventCodec[] = [claudeEventCodec];
+
+/** The earlier builds each installed engine's pinned build resumes. */
+export const installedRestorableRuntimes = [
+  CLAUDE_RESTORABLE_RUNTIMES,
+] as const;
 
 export const installedToolCatalogs: readonly BuiltinToolCatalog[] = [
   ...CLAUDE_TOOL_CATALOGS,

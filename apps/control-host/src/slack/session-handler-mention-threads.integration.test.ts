@@ -926,7 +926,7 @@ describe.each(ENGINES)(
         { tool: "route_to_task", task_id: ZERO_ID, reason: "asked" },
         ["eyes"],
       ],
-      ["no_reply", { tool: "no_reply", reason: "quiet" }, []],
+      ["no_reply", { tool: "no_reply", reason: "quiet" }, ["white_check_mark"]],
       ["no decision", null, []],
     ];
 

@@ -117,6 +117,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는다. user, 경로, tmpfs �
 - **worker 이미지**: `WORKER_IMAGE`와 `WORKER_IMAGE_RUNTIME`을 짝으로 적고, 직전 이미지는 `WORKER_IMAGE_PREVIOUS`와 `WORKER_IMAGE_PREVIOUS_RUNTIME`에 적는다. 대신 JSON 배열 `WORKER_IMAGES`를 쓸 수 있지만 둘을 함께 쓰지 않는다. 배열은 엔진마다 철회하지 않은 이미지를 `2`개까지, `released_at`이 최근인 것부터 적는다.
 - **취약한 이미지**: 목록에서 빼지 말고 `"retracted": true`를 적는다. 도는 worker가 기한 안에 교체된다. 이어 갈 수 없는 세션은 `RESTORE_FAILED`(`runtime_retired`)나 `NO_WORKER_IMAGE`로 멈춘다.
 - **적은 runtime과 이미지가 다르면** `LAUNCH_FAILED`(`worker_image_mismatch`)로 거절한다. 직접 빌드한 이미지의 값은 아래 명령으로 읽는다.
+- **runtime을 적지 않으면** Werft가 이어지는 것을 확인한 앞 엔진의 세션도 이어 간다. 적으면 그 값의 `restorableRuntimes`에 있는 앞 엔진만 이어 간다. 릴리스의 값에는 이 목록이 들어 있고, 아래 명령의 출력에는 없다.
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

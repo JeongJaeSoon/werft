@@ -158,9 +158,9 @@ export const slackKo = {
   "slack.channelsLocked.title":
     "Request URL 확인 전에는 채널을 고를 수 없습니다",
   "slack.channelsLocked.bodyRecheck":
-    "Slack이 이 앱의 Request URL을 확인하기 전에는 초대·멘션·DM·채널 이벤트가 오지 않습니다. '다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요. 확인되면 이 안내는 저절로 사라집니다.",
+    "먼저 Slack에서 이 앱을 열어 보세요. Slack이 이벤트를 하나라도 보내면 바로 확인되고, 이 안내는 저절로 사라집니다. '다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 그래도 그대로면 이 앱의 Slack 설정을 열 수 있는 사람이 Event Subscriptions에서 Verify(또는 Retry)를 눌러야 합니다.",
   "slack.channelsLocked.body":
-    "Slack이 이 앱의 Request URL을 확인하기 전에는 초대·멘션·DM·채널 이벤트가 오지 않습니다. 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요. 확인되면 이 안내는 저절로 사라집니다.",
+    "먼저 Slack에서 이 앱을 열어 보세요. Slack이 이벤트를 하나라도 보내면 바로 확인되고, 이 안내는 저절로 사라집니다. 그래도 그대로면 이 앱의 Slack 설정을 열 수 있는 사람이 Event Subscriptions에서 Verify(또는 Retry)를 눌러야 합니다.",
   "slack.channelsLocked.open": "Event Subscriptions 열기",
   "slack.eventsUrl.title": "이벤트 Request URL",
   "slack.eventsUrl.hint":
@@ -175,7 +175,7 @@ export const slackKo = {
   "slack.eventsUrl.reinstall":
     "manifest를 Slack에 다시 보냈습니다. 앱에 새 권한이 더해져, 앱을 다시 설치해야 적용됩니다.",
   "slack.eventsUrl.sent":
-    "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
+    "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 Slack에서 이 앱을 열어 보세요.",
   "slack.manifestSync.needed": "갱신 필요",
   "slack.manifestSync.config_token_inactive":
     "App Configuration Token이 활성 상태가 아니어서 Werft가 이 앱의 Slack 설정을 확인하거나 갱신하지 못했습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 토큰을 다시 넣은 뒤 다시 확인을 누르세요.",

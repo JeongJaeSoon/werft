@@ -105,7 +105,8 @@ You are done when a reply comes in the thread of your mention. The reply shows t
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Create and install Slack app is disabled**: Read the reason below the button. Return to step 5 if the token is missing or must be registered again, or set `CONSOLE_ORIGIN` from step 1 if the console address is unknown.
-- **Events Request URL stays at Waiting for Slack or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** on the **Slack** page.
+- **Events Request URL stays at Waiting for Slack**: Open the app in Slack. It turns to **Checked by Slack** as soon as any event from Slack arrives. If nothing changes, check that Slack can reach the public entrance from step 2, and have someone who can open the app's settings in Slack press **Verify** (or **Retry**) under **Event Subscriptions**.
+- **Events Request URL fails registration**: The address could not be registered with Slack. Choose **Recheck** on the **Slack** page.
 - **No reply after mentioning the agent**: On the **Slack** page's channel table, check the connection state and the **Use** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack needs attention** link on the agents list collects what is left to do.
 - **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Do step 8.
 - **Error saying no usable key exists for the model connection**: Add a usable key to the model connection from step 4.

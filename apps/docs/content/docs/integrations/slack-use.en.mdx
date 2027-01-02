@@ -71,7 +71,7 @@ In a [shared channel](/integrations/slack#shared-channels), it posts files only 
 
 ## Replies and task reports
 
-The message that asked carries the current state as an emoji: 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished.
+The message that asked carries the current state as an emoji: 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished. When a mention or a DM needs no answer, such as "thanks", the agent posts nothing and only adds ✅.
 
 Work has one **progress message** in its thread, edited as its steps change. The first line is the current step; expand it for the steps done and left. When the work finishes, it reads `All 3 steps done` if the agent wrote every step as done, and only `Steps done`, with no count, if it did not. It also says whose answer it is waiting for. For more, open the session from the link under the answer.
 

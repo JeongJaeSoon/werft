@@ -409,9 +409,11 @@ describe("a mention's conversation turn", () => {
       const dm = mentionsIn("dm", undefined, [], team);
       await dm.start(mention as never, async () => {});
     }
-    expect(queuedTurns.map((turn) => turn.tasks_keep_times)).toEqual([
-      true,
-      true,
+    expect(
+      queuedTurns.map((turn) => [turn.tasks_keep_times, turn.answer_expected]),
+    ).toEqual([
+      [true, true],
+      [true, true],
     ]);
     // The assistant alone is not told how a person makes a task of their own.
     const scheduledWork = (newWork: boolean) =>
