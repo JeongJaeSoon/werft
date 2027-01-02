@@ -716,25 +716,27 @@ export function createAuthorizationPolicy(
     }
     if (subject.principal === null) return ["no_requester", []];
     const { surface } = subject;
+    const routine = surface.routine_id !== undefined;
+    // A routine's run names no one: no person, no linked account, no bot.
+    if (
+      routine &&
+      (subject.principal.kind !== "installation" ||
+        surface.agent_id === undefined ||
+        subject.linked_account !== undefined ||
+        subject.actor_user_id !== undefined ||
+        surface.slack_bot_user_id !== undefined)
+    ) {
+      return ["error", []];
+    }
     if (surface.kind === "slack") {
       // Only an installation speaks for Slack, and it always says who the
       // person is to Slack, save for a routine's run, which has no person to
       // name. Strangers go first: they are no one to link, and the guest
       // setting is not theirs to pass.
-      const routine = surface.routine_id !== undefined;
       if (
         subject.principal.kind !== "installation" ||
         (surface.slack_user_kind === undefined) !== routine ||
         surface.agent_id === undefined
-      ) {
-        return ["error", []];
-      }
-      // A routine's run names no one: no person, no linked account, no bot.
-      if (
-        routine &&
-        (subject.linked_account !== undefined ||
-          subject.actor_user_id !== undefined ||
-          surface.slack_bot_user_id !== undefined)
       ) {
         return ["error", []];
       }
@@ -765,8 +767,7 @@ export function createAuthorizationPolicy(
     // An allowed bot, and a routine's run, is let in as its agent and nothing
     // else.
     if (
-      (surface.slack_bot_user_id !== undefined ||
-        surface.routine_id !== undefined) &&
+      (surface.slack_bot_user_id !== undefined || routine) &&
       reading.keyAgentId?.toLowerCase() !== surface.agent_id?.toLowerCase()
     ) {
       return ["unlinked", []];

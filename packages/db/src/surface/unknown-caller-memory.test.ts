@@ -1676,7 +1676,7 @@ test("a routine a member started from its proposal runs what the proposal said, 
     world.workspaceId,
     rows[0]?.routine_id as string,
   );
-  if (routine === null) throw new Error("no routine");
+  if (routine?.talk !== null) throw new Error("no routine");
   expect(routine.instructions).toBe(draft.instructions);
   const { session_id: sessionId } = await work.createSession(
     routineRunCaller(

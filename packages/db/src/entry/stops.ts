@@ -17,7 +17,10 @@ import { continuationSources } from "./parts.ts";
 export * from "../sessions/execution-revocation.ts";
 export * from "../sessions/interrupt-control.ts";
 export * from "../sessions/stop-control.ts";
-export { endHandedSession } from "../sessions/system-terminate.ts";
+export {
+  endHandedSession,
+  endWriterGoneSession,
+} from "../sessions/system-terminate.ts";
 export { expireOverdueInterrupts } from "../sessions/turn-interrupts.ts";
 
 /** Interrupt active turns whose requesters may no longer submit input. */

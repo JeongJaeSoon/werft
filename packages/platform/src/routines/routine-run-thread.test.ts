@@ -5,8 +5,8 @@ import {
   formatSurfaceRef,
 } from "@werft-ai/contracts";
 import type {
+  ChannelRoutineRecord,
   RoutineJoinedSession,
-  RoutineRecord,
 } from "./ports/routine-store.ts";
 import type { RoutineRunPlace } from "./routine-pass.ts";
 import { routineRunThreads } from "./routine-run-thread.ts";
@@ -21,7 +21,7 @@ const routine = {
   installationId: crypto.randomUUID(),
   channelId: "C0OPS",
   threadTs: THREAD,
-} as RoutineRecord;
+} as ChannelRoutineRecord;
 const PLACE: RoutineRunPlace = {
   bindingId: crypto.randomUUID(),
   teamId: "T0ACME",

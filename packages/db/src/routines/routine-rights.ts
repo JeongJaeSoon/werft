@@ -2,14 +2,18 @@ import {
   ACTOR_INACTIVE,
   OUTRANKED,
   type RoutineAudit,
+  type RoutinePlace,
   type RoutineRight,
 } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
 import {
   holdsRight,
   lockedRole,
   lockWritePermission,
+  routineTalkOpen,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 type Refusal = "actor_inactive" | "outranked";
 
@@ -57,4 +61,27 @@ export async function requireRights(
   if (lost !== null) {
     throw lost === "outranked" ? OUTRANKED() : ACTOR_INACTIVE();
   }
+}
+
+/**
+ * Refuses a routine's runs in a team's talk its person may not write in: one
+ * of another team than manages the agent now, or none of their own. Asked with
+ * the agent's row held, so its team stays as read here.
+ */
+export async function requireTalkWriter(
+  tx: Database,
+  agentId: string,
+  { talk }: RoutinePlace,
+): Promise<void> {
+  if (talk === null) return;
+  const open = rowsOf(
+    await tx.execute(
+      sql`SELECT 1 WHERE ${routineTalkOpen(tx, {
+        agentId: sql`${agentId}::uuid`,
+        teamId: sql`${talk.teamId}::uuid`,
+        byUserId: sql`${talk.byUserId}::uuid`,
+      })}`,
+    ),
+  );
+  if (open.length === 0) throw OUTRANKED();
 }

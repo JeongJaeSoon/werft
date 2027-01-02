@@ -41,6 +41,7 @@ import {
   conversations,
   conversationTopics,
   conversationTurns,
+  memberTeams,
   sessions,
   slackInstallations,
   workspaces,
@@ -112,8 +113,9 @@ const LOCAL_TIME = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'";
 
 /**
  * An agent's task on a schedule, posting in a Slack channel of its install:
- * under a new notice each run, or in one thread when `thread_ts` is set. A
- * look-around one only reads its `sources` and is made in a channel.
+ * under a new notice each run, or in one thread when `thread_ts` is set; or
+ * in the agent's talk with the team `talk_team_id`, where each run is a new
+ * thread. A look-around one only reads its `sources` and is made in a channel.
  * Deleting keeps the row, so its runs stay its record.
  */
 export const routines = pgTable(
@@ -144,9 +146,16 @@ export const routines = pgTable(
     revision: integer().notNull().default(0),
     schedule: jsonb().$type<RoutineSchedule>().notNull(),
     timeZone: text("time_zone").$type<RoutineTimeZone>().notNull(),
-    installationId: uuid("installation_id").notNull(),
-    channelId: text("channel_id").notNull(),
+    installationId: uuid("installation_id"),
+    channelId: text("channel_id"),
     threadTs: text("thread_ts"),
+    talkTeamId: uuid("talk_team_id").references(() => memberTeams.id),
+    // Who put it in that talk, or last turned it on there: no run opens once
+    // they may not write in it. No foreign key, as of its maker.
+    talkByUserId: uuid("talk_by_user_id"),
+    // `next_run_at` of one in a talk, which a release that knows none leaves
+    // alone: it would look for a channel to run it in.
+    talkNextRunAt: timestamp("talk_next_run_at", { withTimezone: true }),
     runTokenMax: bigint("run_token_max", { mode: "number" }),
     kind: text().$type<RoutineKind>().notNull().default("task"),
     // A look-around routine's watched places; null on a task routine.
@@ -194,6 +203,9 @@ export const routines = pgTable(
     index("routines_due_idx")
       .on(table.nextRunAt)
       .where(sql`${table.state} = 'on' AND ${table.nextRunAt} IS NOT NULL`),
+    index("routines_talk_due_idx")
+      .on(table.talkNextRunAt)
+      .where(sql`${table.state} = 'on' AND ${table.talkNextRunAt} IS NOT NULL`),
     uniqueIndex("routines_updates_repository_key")
       .on(table.workspaceId, table.updatesRepositoryId)
       .where(
@@ -206,6 +218,10 @@ export const routines = pgTable(
     check(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
+    ),
+    check(
+      "routines_place_check",
+      sql`CASE WHEN ${table.talkTeamId} IS NULL THEN ${table.installationId} IS NOT NULL AND ${table.channelId} IS NOT NULL AND ${table.talkByUserId} IS NULL AND ${table.talkNextRunAt} IS NULL ELSE ${table.installationId} IS NULL AND ${table.channelId} IS NULL AND ${table.threadTs} IS NULL AND ${table.nextRunAt} IS NULL AND ${table.talkByUserId} IS NOT NULL AND ${table.kind} = 'task' END`,
     ),
     // An empty list is a look-around whose places no one chose yet.
     check(
@@ -397,6 +413,9 @@ export const routineRuns = pgTable(
     // when its time came. Apart from `reason`, whose values an older api
     // would fail on.
     updateUnderWay: jsonb("update_under_way").$type<UpdateUnderWay>(),
+    // The team whose talk its routine was in when its time came: where a run
+    // that got no session is told of. Null for one of a channel.
+    talkTeamId: uuid("talk_team_id"),
     // Who asked the session to go on with what the run left undone, once. No
     // foreign key: the record outlives the account.
     continuedByUserId: uuid("continued_by_user_id"),

@@ -5,7 +5,10 @@ import {
 } from "../access-control/index.ts";
 import type { ThreadSessionRouter } from "../conversations/index.ts";
 import type { BoundReplyStore } from "../surface/ports/bound-reply-store.ts";
-import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
+import type {
+  ChannelRoutineRecord,
+  RoutineStore,
+} from "./ports/routine-store.ts";
 import {
   type RoutineRunBlock,
   type RoutineRunPlace,
@@ -29,7 +32,7 @@ export function routineRunThreads(deps: {
   newRequestId?: () => string;
 }) {
   return async (
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
     threadTs: string,
     place: RoutineRunPlace,
   ): Promise<RoutineRunBlock | null> => {

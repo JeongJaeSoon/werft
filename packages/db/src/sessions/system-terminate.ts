@@ -54,3 +54,19 @@ export const endHandedSession = (
     reason: "giver_stopped",
     where: sql`handed_by_agent_id IS NOT NULL`,
   });
+
+/**
+ * Ends the session of a run in a talk its routine's person may write in no
+ * more. One a person asked something in since is theirs and goes on.
+ */
+export const endWriterGoneSession = (
+  db: Database,
+  controls: Pick<SessionControl, "terminateAtomic">,
+  sessionId: string,
+): Promise<void> =>
+  terminateAsSystem(db, controls, sessionId, {
+    reason: "writer_gone",
+    where: sql`NOT EXISTS (SELECT 1 FROM turns t
+      WHERE t.session_id = sessions.id
+        AND t.requester_kind IS DISTINCT FROM 'routine')`,
+  });

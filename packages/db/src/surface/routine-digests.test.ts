@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { TaskProposalId } from "@werft-ai/contracts";
-import type { RoutineCreateInput } from "@werft-ai/platform";
+import type { ChannelRoutineCreateInput } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -85,7 +85,7 @@ describe("what the overnight digest reads", () => {
   const read = () => store().runsIn(world, HOURS);
   const runs = async () => (await read()).flatMap((channel) => channel.runs);
 
-  const routine = async (over: Partial<RoutineCreateInput> = {}) =>
+  const routine = async (over: Partial<ChannelRoutineCreateInput> = {}) =>
     (
       await createPostgresRoutineStore(db).create(
         routineInput(world, { nextRunAt: NOW + 3_600_000, ...over }),

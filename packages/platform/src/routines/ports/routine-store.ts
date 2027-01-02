@@ -45,7 +45,35 @@ export type RoutinePausedReason =
  */
 export type RoutineRunState = "open" | "ended" | "skipped" | "failed";
 
-export type RoutineRecord = {
+/** The Slack channel a routine's runs post in. */
+export type ChannelRoutinePlace = {
+  installationId: string;
+  channelId: string;
+  /** The thread its runs write in; null: a new thread under a notice each run. */
+  threadTs: string | null;
+  talk: null;
+};
+
+/** The agent's talk with a team, where each run is a new thread. */
+export type TalkRoutinePlace = {
+  installationId: null;
+  channelId: null;
+  threadTs: null;
+  talk: {
+    /** The team; its talk is closed once another manages the agent. */
+    teamId: string;
+    /** Who put it there, or last turned it on there: no run opens without them. */
+    byUserId: string;
+  };
+};
+
+export type RoutinePlace = ChannelRoutinePlace | TalkRoutinePlace;
+
+export type ChannelRoutineRecord = RoutineFields & ChannelRoutinePlace;
+export type TalkRoutineRecord = RoutineFields & TalkRoutinePlace;
+export type RoutineRecord = ChannelRoutineRecord | TalkRoutineRecord;
+
+type RoutineFields = {
   id: string;
   workspaceId: string;
   agentId: string;
@@ -65,10 +93,6 @@ export type RoutineRecord = {
   closedToGuests: boolean;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
-  installationId: string;
-  channelId: string;
-  /** The thread its runs write in; null: a new thread under a notice each run. */
-  threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
   kind: RoutineKind;
@@ -97,8 +121,12 @@ export type RoutineRecord = {
   deletedAt: number | null;
 };
 
-export type RoutineCreateInput = Pick<
-  RoutineRecord,
+export type RoutineCreateInput = NewRoutine & RoutinePlace;
+/** One whose runs post in a Slack channel. */
+export type ChannelRoutineCreateInput = NewRoutine & ChannelRoutinePlace;
+
+type NewRoutine = Pick<
+  RoutineFields,
   | "id"
   | "workspaceId"
   | "agentId"
@@ -107,9 +135,6 @@ export type RoutineCreateInput = Pick<
   | "instructions"
   | "schedule"
   | "timeZone"
-  | "installationId"
-  | "channelId"
-  | "threadTs"
   | "runTokenMax"
   | "kind"
   | "sources"
@@ -117,7 +142,7 @@ export type RoutineCreateInput = Pick<
 > &
   Partial<
     Pick<
-      RoutineRecord,
+      RoutineFields,
       "foundBySearch" | "updatesRepositoryId" | "includesDependabotAlerts"
     >
   > & {
@@ -276,6 +301,8 @@ export type RoutineTurnOn = {
   nextRunAt: number | null;
   makerChecked: boolean;
   teamChangedAt: string | null;
+  /** Where its runs go from now on; left out, where they went. */
+  place?: RoutinePlace | undefined;
 };
 
 /** What a person saves of a routine; what is left out stays as it is. */
@@ -285,6 +312,8 @@ export type RoutineSave = {
   /** Another schedule than it had, with that one's next time. */
   times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
   includesDependabotAlerts?: boolean;
+  /** Where its runs go from now on. */
+  place?: RoutinePlace;
   /** The revision the person read; with another now, nothing is saved. */
   revision?: number | undefined;
 };
@@ -406,6 +435,12 @@ export interface RoutineStore {
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
   teamOf(routineId: string): Promise<RoutineTeam>;
+  /**
+   * Whether runs of a routine in a team's talk may open there now. `closed`:
+   * another team manages the agent, or none. `writer_gone`: the talk is open,
+   * and who put the routine in it may not write there.
+   */
+  talkStanding(routineId: string): Promise<"open" | "closed" | "writer_gone">;
   /** The same two for one read, dropped with it: many go together. */
   forOneRead?(): Pick<RoutineStore, "holdOf" | "teamOf">;
   /** When the agent's managing team last changed; null when it never did. */

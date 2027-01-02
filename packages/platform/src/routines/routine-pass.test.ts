@@ -31,9 +31,9 @@ import {
 } from "./look-around-rules.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
+  ChannelRoutineRecord,
   LookAroundRunMark,
   OpenRoutineRun,
-  RoutineRecord,
   RoutineRunRecord,
 } from "./ports/routine-store.ts";
 import {
@@ -71,7 +71,9 @@ import { nextFailStreak, type RoutineRunResult } from "./routine-stop.ts";
 const DUE = Date.parse("2026-12-14T00:00:00Z");
 const DAY = 24 * 3_600_000;
 
-function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
+function routineOf(
+  overrides: Partial<ChannelRoutineRecord> = {},
+): ChannelRoutineRecord {
   const time = parseRoutineLocalTime("09:00");
   const timeZone = parseRoutineTimeZone("Asia/Seoul");
   if (time === null || timeZone === null) throw new Error("fixture");
@@ -88,6 +90,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     installationId: crypto.randomUUID(),
     channelId: "C0OPS",
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "task",
     sources: null,
@@ -497,7 +500,7 @@ describe("routineRunCaller", () => {
 /** A pass's world in memory: one routine, its runs, and what was asked of Slack and the sessions. */
 function stage(
   options: {
-    routine?: Partial<RoutineRecord>;
+    routine?: Partial<ChannelRoutineRecord>;
     block?: RoutineRunBlock | null;
     place?: Partial<RoutineRunPlace>;
     notice?: RoutineRunNotice;
@@ -701,6 +704,7 @@ function stage(
         );
       },
       skipsBefore: async () => [],
+      talkStanding: async () => "open",
       openedSession: async ({ id }) =>
         world.createdUnder.get(id)?.sessionId ?? null,
       joinedSession: async (sessionId) => {
@@ -844,6 +848,12 @@ function stage(
     endSourceDeletedSession: async (sessionId) => {
       if (world.endFails) throw new Error("the database is down");
       world.sessionsEnded.push(sessionId);
+    },
+    talkPlaceOf: async () => {
+      throw new Error("not a routine of a talk");
+    },
+    endWriterGoneSession: async () => {
+      throw new Error("not a routine of a talk");
     },
     links: {
       closeUnlessPrivate: async ({ id }) => {
@@ -2208,7 +2218,7 @@ const THREAD = "1792700000.000900";
 describe("runRoutinePass for a routine not asked for its maker", () => {
   const unasked = (
     options: {
-      routine?: Partial<RoutineRecord>;
+      routine?: Partial<ChannelRoutineRecord>;
       block?: RoutineRunBlock;
       channelKind?: RoutineRunPlace["channelKind"];
     } = {},
@@ -2288,7 +2298,7 @@ describe("runRoutinePass for a routine not asked for its maker", () => {
 describe("runRoutinePass for a routine made in a thread", () => {
   const inThread = (options: Parameters<typeof stage>[0] = {}) =>
     stage({ ...options, routine: { threadTs: THREAD, ...options.routine } });
-  const INPUT = (routine: RoutineRecord) =>
+  const INPUT = (routine: ChannelRoutineRecord) =>
     `${ROUTINE_RUN_FIRST_LINE}\n\n${routine.instructions}`;
   /** An open link of the routine's thread, as the message at `openedByTs` took it. */
   const threadLink = (
@@ -2871,7 +2881,7 @@ describe("runRoutinePass for a routine made in a thread", () => {
   });
 });
 
-const SOURCES: NonNullable<RoutineRecord["sources"]> = [
+const SOURCES: NonNullable<ChannelRoutineRecord["sources"]> = [
   { id: "s-code", kind: "code", repositoryId: "werft" },
   { id: "s-past", kind: "past_tasks" },
 ];
@@ -2959,7 +2969,7 @@ const CHANNEL_SOURCE = {
 } as const;
 
 describe("runRoutinePass, a look-around routine that watches a channel", () => {
-  const watching = (sources: RoutineRecord["sources"]) =>
+  const watching = (sources: ChannelRoutineRecord["sources"]) =>
     stage({ routine: { kind: "look_around", sources } });
 
   test("[보안] its session waits until the channel was read, and is given what was found with its posts' links, as material", async () => {

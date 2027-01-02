@@ -12,6 +12,7 @@ import {
   ne,
   notExists,
   or,
+  sql,
 } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { readEach } from "../one-read.ts";
@@ -130,7 +131,8 @@ export const routineRunsNow = (db: Database) =>
 /**
  * The routine whose run may act now, as `agentId`'s in the workspace, posting
  * through the install that speaks for it: the channel it posts in, or null
- * when it is not. With `lock` its row is share-locked: a stop that commits
+ * when it is not. One that runs in a team's talk posts through no install: it
+ * is its own, and has no channel. With `lock` its row is share-locked: a stop that commits
  * later waits for the caller's transaction, and one that committed earlier is
  * seen.
  */
@@ -143,7 +145,7 @@ export async function routineOnFor(
     routineId: string;
   },
   lock = false,
-): Promise<{ channelId: string } | null> {
+): Promise<{ channelId: string | null } | null> {
   if (
     !UUID.test(run.installationId) ||
     !UUID.test(run.agentId) ||
@@ -158,7 +160,7 @@ export async function routineOnFor(
       and(
         eq(routines.id, run.routineId.toLowerCase()),
         eq(routines.workspaceId, run.workspaceId),
-        eq(routines.installationId, run.installationId.toLowerCase()),
+        sql`coalesce(${routines.installationId}, ${routines.id}) = ${run.installationId}::uuid`,
         eq(routines.agentId, run.agentId.toLowerCase()),
         routineRunsNow(db),
       ),
@@ -294,7 +296,6 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
       if (
         principal.kind === "installation" &&
         principal.workspace_id !== null &&
-        surface.kind === "slack" &&
         surface.routine_id !== undefined &&
         surface.agent_id !== undefined
       ) {
@@ -310,7 +311,9 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
               status: "ok",
               principal,
               keyAgentId: surface.agent_id.toLowerCase(),
-              routineChannelId: routine.channelId,
+              ...(routine.channelId !== null && {
+                routineChannelId: routine.channelId,
+              }),
             };
       }
       if (principal.kind === "installation") return { status: "unlinked" };

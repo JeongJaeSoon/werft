@@ -6,6 +6,7 @@ import {
   createPostgresRoutineStore,
   createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamTalkReadStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -63,9 +64,10 @@ export function wireConsoleRoutines(
     channelNames: channelNameGate(deps.startChannels),
     sharingOf,
     guestsIn,
+    teamTalk: createPostgresTeamTalkReadStore(db).teamTalk,
     watchChannel: deps.slackBindings.watchSlackChannel,
     runs: {
-      placeOf: wireRoutineRunPlaces({
+      ...wireRoutineRunPlaces({
         db,
         authorization,
         apps: deps.appStore,

@@ -1,7 +1,12 @@
 // Test fixtures only.
 import { randomUUID } from "node:crypto";
 import type { RoutineLocalTime, RoutineTimeZone } from "@werft-ai/contracts";
-import type { RoutineCreateInput, SessionViewer } from "@werft-ai/platform";
+import type {
+  ChannelRoutineCreateInput,
+  ChannelRoutineRecord,
+  RoutineRecord,
+  SessionViewer,
+} from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
@@ -53,11 +58,17 @@ export const RUN_READER: SessionViewer = {
   agentIds: [],
 };
 
+/** The routine as one that posts in a Slack channel. */
+export function inChannel(routine: RoutineRecord): ChannelRoutineRecord {
+  if (routine.talk !== null) throw new Error("fixture: it runs in a talk");
+  return routine;
+}
+
 /** A daily routine posting in channel C1, due a minute ago unless told. */
 export const routineInput = (
   world: RoutineWorld,
-  overrides: Partial<RoutineCreateInput> = {},
-): RoutineCreateInput => ({
+  overrides: Partial<ChannelRoutineCreateInput> = {},
+): ChannelRoutineCreateInput => ({
   id: randomUUID(),
   workspaceId: world.workspaceId,
   agentId: world.agentId,
@@ -69,6 +80,7 @@ export const routineInput = (
   installationId: world.installationId,
   channelId: "C1",
   threadTs: null,
+  talk: null,
   runTokenMax: null,
   kind: "task",
   sources: null,

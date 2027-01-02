@@ -183,9 +183,11 @@ describe("routines, with the real stores and policy", () => {
       sharingOf: async () => "internal",
       guestsIn: async () => "absent",
       watchChannel: async () => null,
+      teamTalk: async () => null,
       runs: {
         placeOf: async () =>
           block === null ? { block, place: {} as RoutineRunPlace } : { block },
+        talkPlaceOf: async () => ({ block: "place_unreachable" }),
         watched: async () => [],
         packageUpdates: async () => ({ block: "unchanged" }),
       },

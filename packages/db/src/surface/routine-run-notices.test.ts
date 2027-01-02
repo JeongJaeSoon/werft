@@ -9,7 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
-  RoutineRecord,
+  ChannelRoutineRecord,
   RoutineRunPlace,
   RoutineRunRecord,
 } from "@werft-ai/platform";
@@ -20,6 +20,7 @@ import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { agentBudgetStands } from "../testing/agent-budget.ts";
 import {
+  inChannel,
   type RoutineWorld,
   routineInput,
   routineWorld,
@@ -96,11 +97,13 @@ describe("a routine's pause line", () => {
     );
   };
 
-  const routineMadeBy = (createdByUserId: string | null) =>
-    createPostgresRoutineStore(db).create(
-      routineInput(world, { createdByUserId }),
+  const routineMadeBy = async (createdByUserId: string | null) =>
+    inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { createdByUserId }),
+      ),
     );
-  const calledOf = (routine: RoutineRecord) =>
+  const calledOf = (routine: ChannelRoutineRecord) =>
     routineMentions(db, routine, { managers: true });
 
   test("calls the maker and every manager of the agent, the people in its managing team among them, once each", async () => {
@@ -148,14 +151,14 @@ describe("a routine's pause line", () => {
       await agentBudgetStands(db, world, "spent");
     });
 
-    const say = (routine: RoutineRecord, run: RoutineRunRecord) =>
+    const say = (routine: ChannelRoutineRecord, run: RoutineRunRecord) =>
       createPostgresRoutineBudgetLines(db, createPostgresSlackOutboxStore(db))(
         routine,
         run,
       );
     /** The routine's next time, recorded as not run for `reason`. */
     const claimed = async (
-      routine: RoutineRecord,
+      routine: ChannelRoutineRecord,
       reason: NonNullable<RoutineRunRecord["reason"]>,
     ) => {
       const claim = await createPostgresRoutineStore(db).claim(
@@ -173,13 +176,15 @@ describe("a routine's pause line", () => {
       if (claim?.run == null) throw new Error("no run");
       return claim.run;
     };
-    const refuse = async (routine: RoutineRecord) => {
+    const refuse = async (routine: ChannelRoutineRecord) => {
       const run = await claimed(routine, "budget_refused");
       await say(routine, run);
       return routineBudgetShortKey(run.id);
     };
-    const routineOf = (input: Parameters<typeof routineInput>[1]) =>
-      createPostgresRoutineStore(db).create(routineInput(world, input));
+    const routineOf = async (input: Parameters<typeof routineInput>[1]) =>
+      inChannel(
+        await createPostgresRoutineStore(db).create(routineInput(world, input)),
+      );
     const told = async () =>
       (
         await client.query<{
@@ -371,7 +376,7 @@ describe("a routine's pause line", () => {
   });
 
   const pausedRun = (
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
     reason: RoutineRunRecord["reason"] = "budget_refused",
   ): RoutineRunRecord => ({
     id: randomUUID(),
@@ -500,8 +505,10 @@ describe("a routine's pause line", () => {
   });
 
   test("goes in the thread of a routine made in a thread, and with no one to call carries no mentions", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world, { threadTs: "100.000100" }),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { threadTs: "100.000100" }),
+      ),
     );
     const routine = { ...made, consecutiveMisses: 4 };
     await createPostgresRoutinePausedLines(
@@ -523,8 +530,10 @@ describe("a routine's pause line", () => {
   });
 
   test("goes to the top of the channel for a routine made in a thread when the run that paused it could not reach its thread", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world, { threadTs: "100.000100" }),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { threadTs: "100.000100" }),
+      ),
     );
     const routine = { ...made, consecutiveMisses: 3 };
     await createPostgresRoutinePausedLines(
@@ -555,8 +564,10 @@ describe("a routine's pause line", () => {
   });
 
   test("goes to the top of the channel when the thread is gone, whatever skipped the run that paused it", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world, { threadTs: "100.000100" }),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { threadTs: "100.000100" }),
+      ),
     );
     const routine = { ...made, consecutiveMisses: 3 };
     await createPostgresRoutinePausedLines(
@@ -568,8 +579,10 @@ describe("a routine's pause line", () => {
   });
 
   test("one paused for its maker says so at the top of the channel, having missed no run yet", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world, { threadTs: "100.000100" }),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { threadTs: "100.000100" }),
+      ),
     );
     await createPostgresRoutinePausedLines(
       db,
@@ -611,8 +624,8 @@ describe("a routine's pause line", () => {
   });
 
   test("one-time routine skipped for its maker says it was skipped, not paused", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(routineInput(world)),
     );
     const ended = { ...made, state: "ended" as const };
     await createPostgresRoutinePausedLines(
@@ -632,8 +645,10 @@ describe("a routine's pause line", () => {
   });
 
   test("a place_unreachable run that did not find the thread gone keeps the plain pause words", async () => {
-    const made = await createPostgresRoutineStore(db).create(
-      routineInput(world, { threadTs: "100.000100" }),
+    const made = inChannel(
+      await createPostgresRoutineStore(db).create(
+        routineInput(world, { threadTs: "100.000100" }),
+      ),
     );
     const routine = { ...made, consecutiveMisses: 3 };
     await createPostgresRoutinePausedLines(

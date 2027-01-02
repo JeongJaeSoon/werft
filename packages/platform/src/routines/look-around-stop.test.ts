@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { LookAroundProposalStanding } from "./look-around-rules.ts";
 import { stopIgnoredLookArounds } from "./look-around-stop.ts";
 import type { LookAroundStandings } from "./ports/look-around-stop-store.ts";
-import type { RoutineRecord, RoutineRunRecord } from "./ports/routine-store.ts";
+import type {
+  ChannelRoutineRecord,
+  RoutineRunRecord,
+} from "./ports/routine-store.ts";
 import {
   parseRoutineLocalTime,
   parseRoutineTimeZone,
@@ -10,7 +13,7 @@ import {
 
 const AT = Date.parse("2026-12-14T00:00:00Z");
 
-function routineOf(): RoutineRecord {
+function routineOf(): ChannelRoutineRecord {
   const time = parseRoutineLocalTime("09:00");
   const timeZone = parseRoutineTimeZone("Asia/Seoul");
   if (time === null || timeZone === null) throw new Error("fixture");
@@ -27,6 +30,7 @@ function routineOf(): RoutineRecord {
     installationId: crypto.randomUUID(),
     channelId: "C0OPS",
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "look_around",
     sources: null,
@@ -94,7 +98,11 @@ function fixture(
             };
       },
     },
-    paused: async (r: RoutineRecord, run: RoutineRunRecord, cause: string) => {
+    paused: async (
+      r: ChannelRoutineRecord,
+      run: RoutineRunRecord,
+      cause: string,
+    ) => {
       told.push([r.id, run.id, cause]);
     },
     logger: { info: (_m: string, f?: unknown) => logged.push(f) },

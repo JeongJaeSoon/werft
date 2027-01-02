@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SURFACE_CEILING } from "@werft-ai/contracts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
-import type { RoutineRecord } from "./ports/routine-store.ts";
+import type { ChannelRoutineRecord } from "./ports/routine-store.ts";
 import { routineRunPlaces } from "./routine-run-place.ts";
 
 type Deps = Parameters<typeof routineRunPlaces>[0];
@@ -44,7 +44,7 @@ const routine = {
   agentId: ids.agentId,
   installationId: ids.installationId,
   channelId: "C0OPS",
-} as RoutineRecord;
+} as ChannelRoutineRecord;
 const MAKER = crypto.randomUUID();
 const PRIVATE = { channelKind: "private_channel" } as const;
 

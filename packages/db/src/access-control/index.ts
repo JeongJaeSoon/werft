@@ -214,7 +214,10 @@ export {
 } from "./session-writer.ts";
 export { writeStartShare } from "./start-share.ts";
 export {
+  routineTalkOpen,
+  routineTalkStanding,
   seenByWholeTalk,
+  talkOpens,
   talkOpenTo,
   teamTalkOpen,
   teamTalkOpenTo,

@@ -310,7 +310,7 @@ async function routineChannels(
     .innerJoin(routines, eq(routines.id, routineRuns.routineId))
     .where(eq(routineRuns.sessionId, input.sessionId))
     .limit(1);
-  return routine === undefined
+  return routine === undefined || routine.channelId === null
     ? []
     : [await bindingOf(db, input.agentId, routine.channelId)];
 }

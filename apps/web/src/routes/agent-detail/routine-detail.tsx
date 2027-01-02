@@ -348,7 +348,9 @@ function RoutineView({
           ? "agent.routines.alreadyPaused"
           : "agent.routines.paused";
       }
-      const on = await unwrap(client.POST("/v1/routines/{id}/resume", path));
+      const on = await unwrap(
+        client.POST("/v1/routines/{id}/resume", { ...path, body: {} }),
+      );
       if (on.receipt_id === null) return "agent.routines.alreadyOn";
       return on.unposted
         ? "agent.routines.resumedUnposted"

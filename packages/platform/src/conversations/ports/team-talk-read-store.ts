@@ -5,7 +5,9 @@ import type {
   DmTalkItem,
   DmThreadGroup,
   ListTeamThreadsResponse,
+  RoutineRunReadReason,
   SessionId,
+  TeamTalkItem,
   TeamThread,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -20,8 +22,15 @@ export type TeamTalkMessage = Omit<DmMessage, "id"> & {
   threads: { topic_id: ConversationTopicId; session_id: SessionId }[];
 };
 
+/** A routine's run in the talk, its reason as the store keeps it. */
+export type TeamTalkRun = Omit<
+  Extract<TeamTalkItem, { kind: "routine_run" }>,
+  "reason"
+> & { reason: RoutineRunReadReason | null };
+
 export type TeamTalkEntry =
   | TeamTalkMessage
+  | TeamTalkRun
   | Extract<DmTalkItem, { kind: "answer" | "request" }>;
 
 /** Where the channel of a thread is named as its reader may see it. */

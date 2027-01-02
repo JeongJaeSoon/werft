@@ -359,6 +359,7 @@ async function routineMade(threadTs: string) {
     installationId: w.place.installationId,
     channelId: ORIGIN,
     threadTs,
+    talk: null,
     runTokenMax: null,
     kind: "task",
     sources: null,

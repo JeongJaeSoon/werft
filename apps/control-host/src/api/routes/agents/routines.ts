@@ -7,6 +7,7 @@ import {
   listRoutinesResponseSchema,
   pauseRoutineResponseSchema,
   previewRoutineRequestSchema,
+  resumeRoutineRequestSchema,
   resumeRoutineResponseSchema,
   routineCountsSchema,
   routineDetailSchema,
@@ -82,7 +83,16 @@ export function registerRoutineRoutes(
 
   apiRoute(router, "resumeRoutine", async (context) => {
     const params = requireParams(context, routineIdParamsSchema);
-    const resumed = await service.resume(context.get("caller"), params.id);
+    // A console from before a place could be named sends no body.
+    const body =
+      (await context.req.arrayBuffer()).byteLength === 0
+        ? {}
+        : await parseJsonBody(context, resumeRoutineRequestSchema);
+    const resumed = await service.resume(
+      context.get("caller"),
+      params.id,
+      body,
+    );
     return jsonWithSchema(context, resumeRoutineResponseSchema, resumed);
   });
 

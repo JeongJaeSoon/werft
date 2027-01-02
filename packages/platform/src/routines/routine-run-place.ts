@@ -12,7 +12,10 @@ import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readab
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
-import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
+import type {
+  ChannelRoutineRecord,
+  RoutineStore,
+} from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
   RoutineRunBlock,
@@ -43,7 +46,7 @@ export function routineRunPlaces(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   /** Why no run may work in the thread a routine was made in, as `routineRunThreads` reads it. */
   thread(
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
     threadTs: string,
     place: RoutineRunPlace,
   ): Promise<RoutineRunBlock | null>;
@@ -57,7 +60,7 @@ export function routineRunPlaces(deps: {
   /** Asked for one that updates a repository's packages, or no guest is to know of. */
   guestsIn: ChannelGuestsReadable["guestsIn"];
 }): RoutinePassDeps["placeOf"] {
-  return async (routine: RoutineRecord) => {
+  return async (routine: ChannelRoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
     const hold = await deps.holdOf(routine.id);
     if (hold !== null) return { block: hold };

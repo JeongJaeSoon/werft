@@ -9,12 +9,12 @@ import type {
   TaskProposalId,
 } from "@werft-ai/contracts";
 import {
+  type ChannelRoutineCreateInput,
   type ClaimedRoutine,
   LOOK_AROUND_CHANGE_UNREAD,
   type LookAroundProposalInput,
   lookAroundPart,
   lookAroundRunInput,
-  type RoutineCreateInput,
   type StoredSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -89,7 +89,7 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
  * session's first turn, opened at its time or by a person.
  */
 async function routineRun(
-  overrides: Partial<RoutineCreateInput> = {},
+  overrides: Partial<ChannelRoutineCreateInput> = {},
   opened: "at its time" | "by a person" = "at its time",
 ): Promise<{ routineId: string; runId: string }> {
   const store = createPostgresRoutineStore(db);
@@ -694,7 +694,7 @@ describe("a proposal of the agent's about the same thing, open in the channel", 
   const issue = { sourceId: "", item: { kind: "issue", number: 7 } as const };
   /** Another routine of the agent's, on the same issues under its own id. */
   const lookAround = async (
-    overrides: Partial<RoutineCreateInput> = {},
+    overrides: Partial<ChannelRoutineCreateInput> = {},
     input: Partial<LookAroundProposalInput> = {},
   ) => {
     const id = crypto.randomUUID();

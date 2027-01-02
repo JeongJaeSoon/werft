@@ -31,8 +31,8 @@ import { watchedChannels } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
+  ChannelRoutineRecord,
   RoutineAudit,
-  RoutineRecord,
   RoutineRunRead,
   RoutineSave,
   RoutineStore,
@@ -138,7 +138,9 @@ const daily = (time: string) => ({
   time: time as RoutineLocalTime,
 });
 
-function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
+function routine(
+  overrides: Partial<ChannelRoutineRecord> = {},
+): ChannelRoutineRecord {
   return {
     id: crypto.randomUUID(),
     workspaceId: WORKSPACE,
@@ -152,6 +154,7 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     installationId: INSTALL,
     channelId: "C1",
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "task",
     sources: null,
@@ -203,7 +206,7 @@ type Member = AnswerMembership | "pending";
 
 function world(
   allowed: readonly string[],
-  routines: RoutineRecord[] = [],
+  routines: ChannelRoutineRecord[] = [],
   threads: ThreadAnswers = {},
   reach: Reach = REACH,
   member: Member = "member",
@@ -216,7 +219,7 @@ function world(
   const nameAsks: string[] = [];
   /** The channels whose names a caller is told now: C-gone and C2 are public. */
   const named = new Set<string>(["C-gone", "C2"]);
-  const created: RoutineRecord[] = [];
+  const created: ChannelRoutineRecord[] = [];
   const moves: string[] = [];
   /** The rights each change was handed to the store with. */
   const rights: RoutineAudit["rights"][] = [];
@@ -265,6 +268,7 @@ function world(
     runBudgetRefused: unused,
     lastMarks: unused,
     skipRun: unused,
+    talkStanding: unused,
     runs: unused,
     find: async (workspaceId, id) =>
       [...routines, ...created].find(
@@ -302,6 +306,7 @@ function world(
       if (teamChangedAt !== (stored.get(input.agentId) ?? null)) {
         return { outcome: "team_changed" };
       }
+      if (input.talk !== null) throw new Error("not a channel's");
       const made = routine({ ...input, createdAt: NOW });
       created.push(made);
       return { outcome: "created", routine: made, receiptId: audit.receiptId };
@@ -464,9 +469,11 @@ function world(
         judged.block === null
           ? { block: null, place: {} as RoutineRunPlace }
           : { block: judged.block },
+      talkPlaceOf: unused,
       watched: async () => judged.watched,
       packageUpdates: async () => judged.updates,
     },
+    teamTalk: unused,
     now: () => NOW,
   });
   return {
@@ -534,7 +541,7 @@ const createBody = (
 
 /** The routine as its reader sends it back, with what they changed. */
 const editBody = (
-  made: RoutineRecord,
+  made: ChannelRoutineRecord,
   changed: Partial<EditRoutineRequest> = {},
 ): EditRoutineRequest => ({
   name: made.name,
@@ -1765,7 +1772,7 @@ describe("a routine in a private channel", () => {
     });
   const everything = async (
     { service }: ReturnType<typeof world>,
-    made: RoutineRecord,
+    made: ChannelRoutineRecord,
   ) => {
     const who = person(MANAGER);
     return {
@@ -2449,7 +2456,8 @@ describe("stopping, turning on again and deleting", () => {
 describe("editing a routine and running it now", () => {
   const manager = [resumeAgent(MANAGER), readAgent(MANAGER)];
   const works =
-    (at: ReturnType<typeof world>, who: string) => (made: RoutineRecord) => ({
+    (at: ReturnType<typeof world>, who: string) =>
+    (made: ChannelRoutineRecord) => ({
       edit: () => at.service.edit(person(who), made.id, editBody(made)),
       run: () => at.service.runNow(person(who), made.id),
     });

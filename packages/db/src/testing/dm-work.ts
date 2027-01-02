@@ -121,6 +121,11 @@ export function dmWork(db: Database, world: World) {
     if (taken.outcome === "conflict") {
       throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "conflict");
     }
+    if (taken.outcome === "talk_closed" || taken.outcome === "actor_inactive") {
+      throw new SessionServiceError("FORBIDDEN", taken.outcome, undefined, {
+        reason_code: taken.outcome,
+      });
+    }
     if (!("response" in taken)) throw new Error(taken.outcome);
     return taken.response;
   };

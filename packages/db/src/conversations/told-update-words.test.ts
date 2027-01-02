@@ -33,7 +33,7 @@ import { goesOnFromUpdate } from "../sessions/index.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
-import { routineInput } from "../testing/routines.ts";
+import { inChannel, routineInput } from "../testing/routines.ts";
 import { createPostgresTalkRecordStore } from "./context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { POST_WRITERS } from "./post-writers.ts";
@@ -451,7 +451,7 @@ describe("[보안] a routine's run holds the updates the routine was made of", (
     return {
       routine,
       caller: routineRunCaller(
-        routine,
+        inChannel(routine),
         { bindingId: randomUUID(), channelKind: null, ceiling: {} } as never,
         randomUUID(),
       ),

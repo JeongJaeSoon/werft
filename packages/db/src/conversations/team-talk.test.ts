@@ -399,9 +399,7 @@ describe("what was asked in a talk that closed to its writer since", () => {
       expect(await talk.writeOnWeb("hello?").catch(String)).toContain(
         "talk_closed",
       );
-      expect(
-        await s.work.effects(talk).spawn(asking.turnId).catch(String),
-      ).toContain("talk_closed");
+      expect(await s.work.effects(talk).spawn(asking.turnId)).toBe("refused");
       expect(await s.work.threadsOf(talk)).toEqual([]);
     },
   );

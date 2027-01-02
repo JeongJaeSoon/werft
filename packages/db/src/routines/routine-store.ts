@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
-  type AnswerChannelsRead,
   type LookAroundSource,
   type ReceiptOperation,
-  type RoutineKind,
   type RoutineRunReadReason,
   type RoutineRunReason,
-  type RoutineSchedule,
   type RoutineSkipReason,
-  type RoutineTimeZone,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type TurnStatus,
@@ -24,6 +20,7 @@ import {
   type Principal,
   type RoutineAudit,
   type RoutineCreateInput,
+  type RoutinePlace,
   type RoutineRecord,
   type RoutineRunRead,
   type RoutineRunRecord,
@@ -31,10 +28,8 @@ import {
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
-  type RoutineToldUpdate,
   RoutineTransitionRefusedError,
   receiptActorOf,
-  type UpdateUnderWay,
   watchedChannels,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -43,6 +38,7 @@ import {
   namedPeople,
   presentTeamSince,
   routineHoldOf,
+  routineTalkStanding,
   sessionCostSeenBy,
   sessionVisibleTo,
   userDisplayName,
@@ -87,9 +83,22 @@ import {
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
 import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
-import { requireRights } from "./routine-rights.ts";
+import { requireRights, requireTalkWriter } from "./routine-rights.ts";
+import {
+  type Big,
+  type Instant,
+  instant,
+  jsonOrNull,
+  ms,
+  msOrNull,
+  nextRunOf,
+  numberOrNull,
+  type RoutineRow,
+  type RunRow,
+  routineOf,
+  runOf,
+} from "./routine-rows.ts";
 import type { StoredPausedReason } from "./schema.ts";
-import { pausedReasonOf, type StoredPause } from "./shared-channel-routines.ts";
 import {
   lockedTeamStands,
   routineTeamOf,
@@ -111,56 +120,6 @@ const RUN_MOVES = {
   Record<RoutineRunState, readonly RoutineRunState[]>
 >;
 
-type Instant = Date | string;
-// node-postgres reads bigint as text.
-type Big = number | string;
-
-type RoutineRow = StoredPause & {
-  id: string;
-  workspace_id: string;
-  agent_id: string;
-  created_by_user_id: string | null;
-  name: string;
-  instructions: string;
-  found_by_search: AnswerChannelsRead | null;
-  told_updates: RoutineToldUpdate[] | null;
-  schedule: RoutineSchedule;
-  time_zone: RoutineTimeZone;
-  installation_id: string;
-  channel_id: string;
-  thread_ts: string | null;
-  run_token_max: Big | null;
-  kind: RoutineKind;
-  sources: LookAroundSource[] | null;
-  updates_repository_id: string | null;
-  includes_dependabot_alerts: boolean;
-  state: RoutineState;
-  next_run_at: Instant | null;
-  consecutive_misses: number;
-  maker_checked: boolean;
-  revision: number;
-  created_at: Instant;
-  deleted_at: Instant | null;
-};
-
-type RunRow = {
-  id: string;
-  routine_id: string;
-  scheduled_at: Instant;
-  manual: boolean;
-  state: RoutineRunState;
-  reason: RoutineSkipReason | null;
-  missed_count: number;
-  notice_ts: string | null;
-  session_id: string | null;
-  turn_sequence: number | null;
-  session_tokens_at_start: Big | null;
-  session_tokens_at_end: Big | null;
-  ended_at: Instant | null;
-  marks: LookAroundRunMark[] | null;
-  update_under_way: UpdateUnderWay | null;
-};
-
 // The receipt each console move writes.
 const MOVE_OPERATIONS = {
   paused: "pause_routine",
@@ -168,64 +127,6 @@ const MOVE_OPERATIONS = {
   deleted: "delete_routine",
 } as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
 export const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
-
-const ms = (at: Instant) => new Date(at).getTime();
-const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
-const numberOrNull = (value: Big | null) =>
-  value === null ? null : Number(value);
-const jsonOrNull = (value: object | undefined) =>
-  value === undefined ? null : JSON.stringify(value);
-const instant = (at: number | null) =>
-  at === null ? null : new Date(at).toISOString();
-
-function routineOf(row: RoutineRow): RoutineRecord {
-  return {
-    id: row.id,
-    workspaceId: row.workspace_id,
-    agentId: row.agent_id,
-    createdByUserId: row.created_by_user_id,
-    name: row.name,
-    instructions: row.instructions,
-    foundBySearch: row.found_by_search,
-    closedToGuests: row.told_updates !== null,
-    schedule: row.schedule,
-    timeZone: row.time_zone,
-    installationId: row.installation_id,
-    channelId: row.channel_id,
-    threadTs: row.thread_ts,
-    runTokenMax: numberOrNull(row.run_token_max),
-    kind: row.kind,
-    sources: row.sources,
-    updatesRepositoryId: row.updates_repository_id,
-    includesDependabotAlerts: row.includes_dependabot_alerts,
-    state: row.state,
-    pausedReason: pausedReasonOf(row),
-    nextRunAt: msOrNull(row.next_run_at),
-    consecutiveMisses: row.consecutive_misses,
-    makerChecked: row.maker_checked,
-    revision: row.revision,
-    createdAt: ms(row.created_at),
-    deletedAt: msOrNull(row.deleted_at),
-  };
-}
-
-function runOf(row: RunRow): RoutineRunRecord {
-  return {
-    id: row.id,
-    routineId: row.routine_id,
-    scheduledAt: ms(row.scheduled_at),
-    manual: row.manual,
-    state: row.state,
-    reason: row.reason,
-    missedCount: row.missed_count,
-    noticeTs: row.notice_ts,
-    sessionId: row.session_id,
-    turnSequence: row.turn_sequence,
-    sessionTokensAtStart: numberOrNull(row.session_tokens_at_start),
-    sessionTokensAtEnd: numberOrNull(row.session_tokens_at_end),
-    endedAt: msOrNull(row.ended_at),
-  };
-}
 
 /**
  * A run's reason as it is read. No run fails with none stored but one closed
@@ -274,11 +175,35 @@ const sessionPausedForInput = (sessionId: SQL, agentId: SQL) =>
           AND ask.resolved_at IS NULL
           AND ${turnCarriesRoutine(sql`pa.id`, sql`asking.sequence`, agentId)}))`;
 
+const IN_TALK = sql`(talk_team_id IS NOT NULL)`;
+
+/** The next run time, in the column of where the routine's runs go. */
+const nextRunSet = (nextRunAt: number | null, inTalk: SQL) =>
+  sql`next_run_at = CASE WHEN NOT ${inTalk}
+      THEN ${instant(nextRunAt)}::timestamptz END,
+    talk_next_run_at = CASE WHEN ${inTalk}
+      THEN ${instant(nextRunAt)}::timestamptz END`;
+
+/** Where the runs go and when the next one is, set together. */
+const movedSet = (place: RoutinePlace, nextRunAt: number | null) =>
+  sql`${placeSet(place)},
+    ${nextRunSet(nextRunAt, sql`${place.talk !== null}::boolean`)}`;
+
+const placeSet = (place: RoutinePlace) =>
+  sql`installation_id = ${place.installationId}::uuid,
+    channel_id = ${place.channelId}, thread_ts = ${place.threadTs},
+    talk_team_id = ${place.talk?.teamId ?? null}::uuid,
+    talk_by_user_id = ${place.talk?.byUserId ?? null}::uuid`;
+
 const pausedSet = (reason: StoredPausedReason) =>
   sql`paused_reason = ${reason}`;
-const resumedSet = (nextRunAt: number | null, makerChecked: boolean) =>
+const resumedSet = (
+  nextRunAt: number | null,
+  makerChecked: boolean,
+  place?: RoutinePlace,
+) =>
   sql`paused_reason = NULL,
-    next_run_at = ${instant(nextRunAt)}::timestamptz,
+    ${place ? movedSet(place, nextRunAt) : nextRunSet(nextRunAt, IN_TALK)},
     consecutive_misses = 0,
     resumed_at = now(),
     maker_checked = maker_checked OR ${makerChecked}`;
@@ -357,7 +282,7 @@ async function recordResult(
   // was, with its agent, while the run was open.
   if (
     counted.schedule.kind === "once" &&
-    counted.next_run_at === null &&
+    nextRunOf(counted) === null &&
     counted.state !== "deleted" &&
     counted.state !== "ended"
   ) {
@@ -397,9 +322,9 @@ export async function insertRoutine(
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
         found_by_search, told_updates, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, kind, sources,
-        updates_repository_id, includes_dependabot_alerts, state, next_run_at,
-        maker_checked, created_at)
+        channel_id, thread_ts, talk_team_id, talk_by_user_id, run_token_max,
+        kind, sources, updates_repository_id, includes_dependabot_alerts,
+        state, next_run_at, talk_next_run_at, maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
@@ -408,11 +333,15 @@ export async function insertRoutine(
         ${input.toldUpdates?.length ? JSON.stringify(input.toldUpdates) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
-        ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
+        ${input.threadTs}, ${input.talk?.teamId ?? null}::uuid,
+        ${input.talk?.byUserId ?? null}::uuid,
+        ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
         ${input.updatesRepositoryId ?? null},
         ${input.includesDependabotAlerts ?? false}, 'on',
-        ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
+        ${input.talk === null ? instant(input.nextRunAt) : null}::timestamptz,
+        ${input.talk === null ? null : instant(input.nextRunAt)}::timestamptz,
+        true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -447,6 +376,18 @@ async function replaceUpdatesRoutine(
     result: { state_before: present.state, state_after: "deleted" },
   });
 }
+
+/** Where its runs go, as a receipt keeps it. */
+const placeTold = ({ talk, channelId, threadTs }: RoutinePlace) =>
+  talk === null
+    ? { channel_id: channelId, thread_ts: threadTs }
+    : { talk_team_id: talk.teamId };
+
+const samePlace = (a: RoutinePlace, b: RoutinePlace) =>
+  a.installationId === b.installationId &&
+  a.channelId === b.channelId &&
+  a.threadTs === b.threadTs &&
+  a.talk?.teamId === b.talk?.teamId;
 
 const createScope = (workspaceId: string, agentId: string, key: string) => ({
   principal: workspaceId,
@@ -489,6 +430,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
     teamOf: (routineId) => routineTeamOf(db, routineId),
+    talkStanding: (routineId) => routineTalkStanding(db, routineId),
     forOneRead() {
       const one = oneRead(db);
       return {
@@ -511,8 +453,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
-          WHERE state = 'on' AND next_run_at <= now()
-          ORDER BY next_run_at, id
+          WHERE state = 'on'
+            AND (next_run_at <= now() OR talk_next_run_at <= now())
+          ORDER BY coalesce(next_run_at, talk_next_run_at), id
           LIMIT ${limit}`),
       ).map(routineOf);
     },
@@ -556,8 +499,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               )}
                 AS session_awaiting_input
             FROM routines r
-            WHERE r.state = 'on' AND r.next_run_at <= now() ${one}
-            ORDER BY r.next_run_at
+            WHERE r.state = 'on'
+              AND (r.next_run_at <= now() OR r.talk_next_run_at <= now()) ${one}
+            ORDER BY coalesce(r.next_run_at, r.talk_next_run_at)
             LIMIT 1
             FOR UPDATE OF r SKIP LOCKED`),
         );
@@ -591,10 +535,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             await tx.execute(sql`
               INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
                 reason, missed_count, ended_at, awaiting_input, marks,
-                update_under_way)
+                update_under_way, talk_team_id)
               VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values},
                 ${jsonOrNull(decision.marks)}::jsonb,
-                ${jsonOrNull(decision.underWay)}::jsonb)
+                ${jsonOrNull(decision.underWay)}::jsonb,
+                ${routine.talk?.teamId ?? null}::uuid)
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
@@ -606,7 +551,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines
-            SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz,
+            SET ${nextRunSet(decision.nextRunAt, IN_TALK)},
               maker_checked = maker_checked OR ${decision.maker === "in"}
             WHERE id = ${routine.id}::uuid
             RETURNING *`),
@@ -1126,6 +1071,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
           return { outcome: "team_changed" as const };
         }
+        await requireTalkWriter(tx, input.agentId, input);
         if (input.updatesRepositoryId) {
           await replaceUpdatesRoutine(tx, input, audit.principal);
         }
@@ -1144,8 +1090,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               name: routine.name,
               schedule_kind: routine.schedule.kind,
               time_zone: routine.timeZone,
-              channel_id: routine.channelId,
-              thread_ts: routine.threadTs,
+              ...placeTold(routine),
               run_token_max: routine.runTokenMax,
               ...(routine.updatesRepositoryId !== null && {
                 updates_repository_id: routine.updatesRepositoryId,
@@ -1188,6 +1133,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return "team_changed" as const;
         }
+        if (move.to === "on") {
+          await requireTalkWriter(tx, before.agentId, move.place ?? before);
+        }
         const routine = await moveRoutine(
           tx,
           routineId,
@@ -1195,7 +1143,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           move.to === "paused"
             ? pausedSet("person")
             : move.to === "on"
-              ? resumedSet(move.nextRunAt, move.makerChecked)
+              ? resumedSet(move.nextRunAt, move.makerChecked, move.place)
               : deletedSet,
         );
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {
@@ -1206,6 +1154,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           result: {
             state_before: before.state,
             state_after: routine.state,
+            ...(move.to === "on" && move.place && placeTold(routine)),
             ...askedOf(audit),
           },
         });
@@ -1285,9 +1234,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const {
           name = before.name,
           times = before,
+          place = before,
           includesDependabotAlerts = before.includesDependabotAlerts,
           instructions,
         } = save;
+        // One left in an earlier team's talk is mended where it is: no run of
+        // it opens there.
+        if (save.place !== undefined) {
+          await requireTalkWriter(tx, before.agentId, place);
+        }
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines SET name = ${name}, instructions = ${instructions},
@@ -1297,7 +1252,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                 THEN found_by_search END,
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
               time_zone = ${times.timeZone},
-              next_run_at = ${instant(times.nextRunAt)}::timestamptz,
+              ${movedSet(place, times.nextRunAt)},
               includes_dependabot_alerts = ${includesDependabotAlerts},
               revision = revision + 1
             WHERE id = ${routineId}::uuid
@@ -1311,6 +1266,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ...(includesDependabotAlerts === before.includesDependabotAlerts
             ? []
             : ["includes_dependabot_alerts"]),
+          ...(samePlace(before, place) ? [] : ["place"]),
         ];
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {
           id: audit.receiptId,
@@ -1322,6 +1278,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               ? {
                   changed,
                   ...changedValues(before, routineOf(row), changed),
+                  ...(changed.includes("place") && placeTold(place)),
                   ...askedOf(audit),
                 }
               : { changed: changed.length > 0 },
@@ -1339,6 +1296,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return "team_changed" as const;
         }
+        await requireTalkWriter(tx, routine.agentId, routine);
         const receipt = {
           id: audit.receiptId,
           operation: "run_routine" as const,
@@ -1365,9 +1323,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const runId = randomUUID();
         await tx.execute(sql`
           INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-            manual, marks)
+            manual, marks, talk_team_id)
           VALUES (${runId}::uuid, ${routineId}::uuid, now(), 'open', true,
-            ${jsonOrNull(way.marks)}::jsonb)`);
+            ${jsonOrNull(way.marks)}::jsonb,
+            ${routine.talk?.teamId ?? null}::uuid)`);
         await writeSucceededReceipt(tx, audit.principal, {
           ...receipt,
           result: { run_id: runId, ...askedOf(audit) },

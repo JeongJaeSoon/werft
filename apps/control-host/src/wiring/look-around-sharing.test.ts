@@ -7,12 +7,12 @@ import {
   scopesForRole,
 } from "@werft-ai/contracts";
 import {
+  type ChannelRoutineRecord,
   type ChannelSharingReadable,
   callerFor,
   channelSharingNow,
   createConversationReadTools,
   createRoutineService,
-  type RoutineRecord,
   routineRunPlaces,
   SessionServiceError,
   startRoutineProposal,
@@ -247,7 +247,7 @@ const run: Way = async (heard, sharing) => {
     threadTs: null,
     kind: "look_around",
     updatesRepositoryId: null,
-  } as RoutineRecord);
+  } as ChannelRoutineRecord);
   return at.block ?? "opens";
 };
 

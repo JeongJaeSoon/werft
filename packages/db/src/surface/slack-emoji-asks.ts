@@ -301,7 +301,7 @@ export function createPostgresSlackEmojiStore(db: Database) {
           SELECT CASE
               WHEN r.id IS NULL AND d.over THEN 'expired'
               WHEN r.id IS NULL THEN 'draft'
-              WHEN r.channel_id <> ${input.channelId} THEN 'unseen'
+              WHEN r.channel_id IS DISTINCT FROM ${input.channelId} THEN 'unseen'
               ELSE r.state END AS state
           FROM drafted d LEFT JOIN routines r ON r.id = d.routine_id
           WHERE NOT d.kept AND r.told_updates IS NULL

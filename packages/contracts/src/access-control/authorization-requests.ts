@@ -358,7 +358,8 @@ export const authorizationSurfaceSchema = z
     // the agent's allow list is read again instead of a linked account.
     slack_bot_user_id: opaqueIdSchema.optional(),
     // The routine whose run this is. It names no person and no bot: the
-    // routine is read again, and its agent is who acts.
+    // routine is read again, and its agent is who acts. Its installation is
+    // the routine itself where its runs open in a team's talk.
     routine_id: z.uuid().optional(),
     // No event of now: what one said earlier, judged again. Set by
     // `givenSubjectSchema`, and where a woken turn reads who asked.
@@ -367,6 +368,8 @@ export const authorizationSurfaceSchema = z
   .strict()
   .superRefine((surface, ctx) => {
     if (surface.kind === "slack") return;
+    // A routine whose runs open in a team's talk asks on the web.
+    const ofTalk = surface.kind === "web" && surface.routine_id !== undefined;
     for (const key of [
       "slack_user_kind",
       "ceiling",
@@ -376,6 +379,7 @@ export const authorizationSurfaceSchema = z
       "routine_id",
       "judged_again",
     ] as const) {
+      if (ofTalk && (key === "agent_id" || key === "routine_id")) continue;
       if (surface[key] !== undefined) {
         ctx.addIssue({
           code: "custom",

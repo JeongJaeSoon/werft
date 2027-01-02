@@ -71,12 +71,12 @@ import * as tables from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
+  type ChannelRoutineCreateInput,
   callerFor,
   createAgentService,
   createAuthorizationPolicy,
   ROUTINE_RUN_FIRST_LINE,
   ROUTINE_TURN_TAKE_MS,
-  type RoutineCreateInput,
   type RoutineRecord,
   SecretKey,
   SessionServiceError,
@@ -421,7 +421,10 @@ const halfADayAway = () =>
     .toISOString()
     .slice(11, 16) as RoutineLocalTime;
 
-const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
+const routineOf = (
+  fixture: Fixture,
+  more: Partial<ChannelRoutineCreateInput> = {},
+) =>
   createPostgresRoutineStore(db).create({
     id: randomUUID(),
     workspaceId: fixture.workspaceId,
@@ -434,6 +437,7 @@ const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
     installationId: fixture.installationId,
     channelId: CHANNEL,
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "task",
     sources: null,
@@ -2716,7 +2720,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     const THREAD = "1792700000.000900";
     const inThread = (
       fixture: Fixture,
-      more: Partial<RoutineCreateInput> = {},
+      more: Partial<ChannelRoutineCreateInput> = {},
     ) => routineOf(fixture, { threadTs: THREAD, ...more });
 
     /** The session's turns, oldest first, with who asked for each. */

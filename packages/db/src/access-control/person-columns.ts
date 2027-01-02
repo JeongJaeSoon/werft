@@ -50,6 +50,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   },
   // A personal key. An agent's key is the agent's.
   api_keys: { created_by_user_id: "ends" },
+  // Judged as theirs as it goes out.
+  assistant_drafts: { asked_by_user_id: "asked" },
   authz_decisions: { actor_user_id: "record" },
   auto_mode_allow_rules: { updated_by: "record" },
   catalog_repositories: {
@@ -145,7 +147,12 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   routine_proposals: { started_by_user_id: "record" },
   // What they asked for by it ends as their turn does.
   routine_runs: { continued_by_user_id: "record" },
-  routines: { created_by_user_id: "team", instructions_by_user_id: "team" },
+  // Each run in a team's talk asks; one whose person may not write there stops.
+  routines: {
+    created_by_user_id: "team",
+    instructions_by_user_id: "team",
+    talk_by_user_id: "asked",
+  },
   secret_values: { updated_by: "team" },
   session_achievements: { reviewed_by: "record" },
   session_carried_turns: { asked_by: "record" },

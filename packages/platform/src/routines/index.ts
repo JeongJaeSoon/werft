@@ -43,6 +43,7 @@ export {
   type RoutinesCovered,
   routineChangesOf,
   routinePages,
+  routineRefusalError,
   type ToldRoutine,
   toldChannelNames,
   toldRoutine,

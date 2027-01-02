@@ -7,8 +7,8 @@ import type {
   ListRoutinesResponse,
   LookAroundSource,
   PreviewRoutineRequest,
+  ResumeRoutineRequest,
   ResumeRoutineResponse,
-  Routine,
   RoutineAllowed,
   RoutineChannelRefusal,
   RoutineCounts,
@@ -25,7 +25,6 @@ import type {
 import {
   apiName,
   normalizeSessionTitle,
-  storedAgentGitHubSettingsSchema,
   TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -40,6 +39,7 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
+import type { TeamTalkReadStore } from "../conversations/ports/team-talk-read-store.ts";
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { agentWorkBudget } from "../limits/index.ts";
@@ -63,6 +63,9 @@ import { watchedChannels, watchesNothing } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
+  ChannelRoutinePlace,
+  ChannelRoutineRecord,
+  RoutinePlace,
   RoutineRecord,
   RoutineRight,
   RoutineRunRead,
@@ -72,8 +75,21 @@ import type {
 } from "./ports/routine-store.ts";
 import { packagesToUpdate, type RoutinePassDeps } from "./routine-pass.ts";
 import { routineCounts } from "./routine-schedule.ts";
+import { routineSources } from "./routine-sources.ts";
 import { runTokensUsed } from "./routine-stop.ts";
-import { badRequest, nextRunOf, scheduleOf } from "./routine-times.ts";
+import {
+  badRequest,
+  NOT_LOOK_AROUND,
+  nextRunOf,
+  scheduleOf,
+} from "./routine-times.ts";
+import {
+  iso,
+  routineView,
+  runChannels,
+  type ToldChannel,
+} from "./routine-views.ts";
+import { PLACE_NEEDED, talkRoutineRules } from "./talk-routine-rules.ts";
 import { instantOf, localDateTimeAt } from "./zoned-time.ts";
 
 /** What the judgements a list shows of each routine are read through. */
@@ -84,6 +100,8 @@ type RoutineReads = {
   members: Pick<ChannelMemberCheckable, "cachedMembership">;
   channelNames: ChannelNameGate;
 };
+
+type WatchedPlace = Parameters<typeof onlyMembersIn>[1];
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
 const personOf = (caller: Caller): string | null =>
@@ -104,34 +122,6 @@ const resumerOf = (caller: Caller): string | null =>
     ? (caller.subject.actor_user_id ?? null)
     : null);
 
-const iso = (ms: number) => new Date(ms).toISOString();
-
-const sourceView = (
-  source: LookAroundSource,
-  told: ToldChannel,
-): NonNullable<Routine["sources"]>[number] => {
-  switch (source.kind) {
-    case "code":
-    case "issues":
-    case "ci":
-      return {
-        id: source.id,
-        kind: source.kind,
-        repository_id: source.repositoryId,
-      };
-    case "connector":
-      return { id: source.id, kind: source.kind, server_id: source.serverId };
-    case "past_tasks":
-      return { id: source.id, kind: source.kind };
-    case "channel":
-      return {
-        id: source.id,
-        kind: source.kind,
-        channel_id: told(source.channelId) ? source.channelId : null,
-      };
-  }
-};
-
 /**
  * Whether the thread a routine is made in starts with a message of its
  * channel, as Slack answers the agent's app now. Slack takes a reply to a
@@ -149,92 +139,12 @@ export type RoutineThreadFinder = {
   >;
 };
 
-/** Whether the caller is told of a channel, by its id or its name. */
-type ToldChannel = (channelId: string) => boolean;
-
-/** A run over before a channel was read left it unread. */
-const runChannels = (
-  { state, channels }: Pick<RoutineRunRead, "state" | "channels">,
-  told: ToldChannel,
-): NonNullable<RoutineDetail["runs"][number]["channels"]> =>
-  channels.map(({ channelId, name, ...channel }) => ({
-    ...(told(channelId)
-      ? { channel_id: channelId, name }
-      : { channel_id: null, name: null, is_private: true }),
-    posts: channel.posts,
-    ...(channel.state === "read"
-      ? { state: channel.state, reason: null }
-      : channel.state === "skipped" || state !== "open"
-        ? { state: "skipped", reason: channel.reason ?? "unavailable" }
-        : { state: "waiting", reason: null }),
-  }));
-
 /** What was judged was judged for a team that manages the agent no more. */
 const TEAM_CHANGED = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
     "The agent's managing team changed meanwhile; try again",
   );
-
-/**
- * `readable`: the caller may read the agent; a start-only caller gets no
- * instructions or places. `guest`: a Slack guest, who is not told of the
- * channels among its places.
- */
-function routineView(
-  routine: RoutineRecord,
-  {
-    readable,
-    guest,
-    told,
-  }: {
-    readable: boolean;
-    guest: boolean;
-    told: ToldChannel;
-  },
-): Routine {
-  if (routine.state === "deleted") throw NOT_FOUND();
-  const found = readable && !guest ? routine.foundBySearch : null;
-  const toldOf = <Channel extends { id: string }>(channel: Channel) =>
-    told(channel.id)
-      ? channel
-      : { ...channel, id: null, name: null, is_private: true };
-  return {
-    id: routine.id,
-    agent_id: routine.agentId,
-    name: routine.name,
-    instructions: readable ? routine.instructions : null,
-    found_by_search: found && {
-      ...found,
-      history: found.history.map(toldOf),
-      search: found.search.map(toldOf),
-    },
-    schedule: routine.schedule as Routine["schedule"],
-    time_zone: routine.timeZone,
-    channel_id: told(routine.channelId) ? routine.channelId : null,
-    thread_ts: routine.threadTs,
-    run_token_max: routine.runTokenMax,
-    kind: routine.kind,
-    sources:
-      readable && routine.sources !== null
-        ? routine.sources
-            .filter((source) => !guest || source.kind !== "channel")
-            .map((source) => sourceView(source, told))
-        : null,
-    updates_repository_id: readable ? routine.updatesRepositoryId : null,
-    state: routine.state,
-    paused_reason: routine.pausedReason,
-    // A paused routine keeps its next time for resuming, but will not run then.
-    next_run_at:
-      routine.state === "paused" || routine.nextRunAt === null
-        ? null
-        : iso(routine.nextRunAt),
-    consecutive_misses: routine.consecutiveMisses,
-    created_by_user_id: routine.createdByUserId,
-    created_at: iso(routine.createdAt),
-    revision: routine.revision,
-  };
-}
 
 /** Whether the caller is a guest of the agent's; one who cannot be told is. */
 export async function isGuestOf(
@@ -295,10 +205,15 @@ export function createRoutineService(deps: {
     channel: WatchedChannel,
   ): Promise<RoutineChannelRefusal | null>;
   /** What a scheduled run is judged by, for one a person starts. */
-  runs: Pick<RoutinePassDeps, "placeOf" | "watched" | "packageUpdates">;
+  runs: Pick<
+    RoutinePassDeps,
+    "placeOf" | "talkPlaceOf" | "watched" | "packageUpdates"
+  >;
+  teamTalk: TeamTalkReadStore["teamTalk"];
   now?: () => number;
 }) {
-  const { authorization, store, bindings, github, workspaceMcp } = deps;
+  const { authorization, store, bindings } = deps;
+  const { repositoriesOf, sourcesOf } = routineSources(deps);
   const now = deps.now ?? Date.now;
 
   const pauses = (caller: Caller, agentId: string) =>
@@ -310,16 +225,31 @@ export function createRoutineService(deps: {
   const isGuest = (caller: Caller, agentId: string) =>
     isGuestOf(authorization, caller, agentId);
 
-  /** `routines` of the agent without those the caller, a guest, is not to know of. */
+  const talks = talkRoutineRules({
+    authorization,
+    teamTalk: deps.teamTalk,
+    isGuest,
+  });
+
+  /**
+   * `routines` of the agent without those the caller is not to know of: a
+   * guest some, and whoever is not in the agent's talk any made in one.
+   */
   const seenBy = async (
     caller: Caller,
     agentId: string,
-    routines: readonly RoutineRecord[],
-  ) =>
-    routines.some(({ closedToGuests }) => closedToGuests) &&
-    (await isGuest(caller, agentId))
+    all: readonly RoutineRecord[],
+  ) => {
+    const routines =
+      all.some(({ talk }) => talk !== null) &&
+      (await talks.teamOf(caller, agentId, personOf(caller))) === null
+        ? all.filter(({ talk }) => talk === null)
+        : all;
+    return routines.some(({ closedToGuests }) => closedToGuests) &&
+      (await isGuest(caller, agentId))
       ? routines.filter(({ closedToGuests }) => !closedToGuests)
       : routines;
+  };
 
   /** `routines` and `runs`: those it will be asked for, for their channels. */
   const viewFor = async (
@@ -333,7 +263,12 @@ export function createRoutineService(deps: {
       id: agentId,
     });
     const guest = await isGuest(caller, agentId);
-    const channels = new Set(routines.map(({ channelId }) => channelId));
+    const channels = new Set(
+      routines.flatMap(({ channelId }) => channelId ?? []),
+    );
+    const talkTeam = routines.some(({ talk }) => talk !== null)
+      ? await talks.teamOf(caller, agentId, resumerOf(caller))
+      : null;
     if (readable && !guest) {
       for (const { foundBySearch: found, sources } of routines) {
         for (const { id } of [
@@ -354,7 +289,7 @@ export function createRoutineService(deps: {
     const told: ToldChannel = (channelId) => named.has(channelId);
     return Object.assign(
       (routine: RoutineRecord) =>
-        routineView(routine, { readable, guest, told }),
+        routineView(routine, { readable, guest, told, talkTeam }),
       {
         guest,
         told,
@@ -376,7 +311,9 @@ export function createRoutineService(deps: {
         },
         // Whoever is told less than the whole routine is not told whose it is.
         maker: async (routine: RoutineRecord) =>
-          readable && !guest ? store.makerOf(routine) : [],
+          readable && !guest && (routine.talk === null || talkTeam !== null)
+            ? store.makerOf(routine)
+            : [],
       },
     );
   };
@@ -418,7 +355,7 @@ export function createRoutineService(deps: {
       makes: boolean;
     };
     const channels = new Map<string, Promise<LiveChannel>>();
-    const channelNow = (routine: RoutineRecord) => {
+    const channelNow = (routine: ChannelRoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
       if (known === undefined) {
@@ -441,7 +378,7 @@ export function createRoutineService(deps: {
     const liveIn = ({ binding }: LiveChannel) =>
       binding?.agentId.toLowerCase() === agentId ? binding : null;
     /** Out of the routine's private channel, or of one not told to be public. */
-    const outsideOf = async (routine: RoutineRecord) => {
+    const outsideOf = async (routine: ChannelRoutineRecord) => {
       const kind = liveIn(await channelNow(routine))?.channelKind;
       if (kind !== "private_channel") {
         return membersOnly(caller, routine, kind, channelNames);
@@ -458,8 +395,20 @@ export function createRoutineService(deps: {
       );
     };
     const reader = await wouldAllow(authorization, caller, "agent.read", agent);
+    let inTalk: ReturnType<typeof talks.allowedIn> | undefined;
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const maker = madeBy(caller, routine);
+      if (routine.talk !== null) {
+        const earlier =
+          maker && (await store.teamOf(routine.id)).madeForEarlier;
+        inTalk ??= talks.allowedIn(caller, agentId, personOf(caller), {
+          resume: resumer,
+          pause: pauser,
+          manage: manager,
+          read: reader,
+        });
+        return (await inTalk)(routine, { maker, earlier });
+      }
       const ended = routine.state === "ended";
       const lookAround = routine.kind === "look_around";
       const channel = await channelNow(routine);
@@ -546,7 +495,7 @@ export function createRoutineService(deps: {
    */
   const membersOnly = async (
     caller: Caller,
-    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
+    { agentId, channelId }: Pick<ChannelRoutineRecord, "agentId" | "channelId">,
     kind: SurfaceBindingRecord["channelKind"] | undefined,
     channelNames = deps.channelNames,
   ) =>
@@ -560,7 +509,7 @@ export function createRoutineService(deps: {
    */
   const requireInChannel = async (
     caller: Caller,
-    { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
+    { agentId, channelId }: Pick<ChannelRoutineRecord, "agentId" | "channelId">,
     userId = personOf(caller),
   ) => {
     const answer =
@@ -587,28 +536,6 @@ export function createRoutineService(deps: {
         { reason_code: "not_channel_member" },
       );
     }
-  };
-
-  /** Catalog ids of the repositories the agent may read now; none while its GitHub is off. */
-  const repositoriesOf = async (workspaceId: string, agentId: string) => {
-    if ((await github.enabled(workspaceId, agentId)) !== true) {
-      return new Set<string>();
-    }
-    const row = await github.settings(agentId);
-    const listed = storedAgentGitHubSettingsSchema.shape.repositories.safeParse(
-      row?.repositories,
-    );
-    return new Set(listed.success ? listed.data : []);
-  };
-
-  const serversOnOf = async (workspaceId: string, agentId: string) => {
-    const rows = await workspaceMcp.list(workspaceId, agentId);
-    if (rows === null) throw NOT_FOUND();
-    return new Set(
-      rows
-        .filter((row) => row.on && !row.unchecked)
-        .map((row) => row.serverId.toLowerCase()),
-    );
   };
 
   const requireOwner = (caller: Caller): Promise<void> =>
@@ -639,98 +566,178 @@ export function createRoutineService(deps: {
     }
   };
 
-  /** The places a look-around routine is made with, each under a new id; null for a task routine. */
-  const sourcesOf = async (
-    workspaceId: string,
+  const mayUpdate = async (
+    caller: Caller,
     agentId: string,
     body: CreateRoutineRequest,
-    place: Parameters<ChannelSharingNow>[0],
-  ): Promise<LookAroundSource[] | null> => {
-    if (body.kind === "task") {
-      if (body.sources !== null) {
-        throw badRequest(
-          "sources_not_look_around",
-          "Only a look-around routine watches places",
-        );
-      }
-      return null;
+  ) => {
+    if (
+      body.updates_repository_id !== undefined ||
+      body.includes_dependabot_alerts !== undefined
+    ) {
+      await requireMayUpdate(caller, agentId, body);
     }
-    if (body.sources === null) {
-      throw badRequest(
-        "no_sources",
-        "A look-around routine watches one place or more",
-      );
-    }
-    if (body.thread_ts !== null) {
-      throw badRequest(
-        "look_around_in_thread",
-        "A look-around routine is made in a channel, not in a thread",
-      );
-    }
-    const sharing = await deps.sharingOf(place, "listen");
-    if (sharing === null) {
-      throw new SessionServiceError(
-        "BACKEND_UNAVAILABLE",
-        "Slack could not say whether another organization shares the channel, retry later",
-        { afterSeconds: 1 },
-        { reason_code: "sharing_unconfirmed" },
-      );
-    }
-    if (sharing === "external") {
-      throw badRequest(
-        "look_around_shared_channel",
-        "A look-around routine is not made in a channel another organization shares",
-      );
-    }
-    const named = body.sources.map((source) =>
-      "repository_id" in source
-        ? { ...source, place: source.repository_id }
-        : "server_id" in source
-          ? { ...source, place: source.server_id.toLowerCase() }
-          : { ...source, place: null },
-    );
-    const seen = new Set<string>();
-    for (const [index, source] of named.entries()) {
-      const key = JSON.stringify([source.kind, source.place]);
-      if (seen.has(key)) {
-        throw badRequest(
-          "source_repeated",
-          `sources.${index} names a place named before it`,
-        );
-      }
-      seen.add(key);
-    }
-    const repositories = named.some((source) => "repository_id" in source)
-      ? await repositoriesOf(workspaceId, agentId)
-      : new Set<string>();
-    const servers = named.some((source) => "server_id" in source)
-      ? await serversOnOf(workspaceId, agentId)
-      : new Set<string>();
-    return named.map((source, index): LookAroundSource => {
-      const id = crypto.randomUUID();
-      if (source.kind === "past_tasks") return { id, kind: source.kind };
-      if (source.kind === "connector") {
-        if (!servers.has(source.place)) {
-          throw badRequest(
-            "source_unreadable",
-            `sources.${index} is not a workspace MCP server the agent has on`,
-          );
-        }
-        return { id, kind: source.kind, serverId: source.place };
-      }
-      if (!repositories.has(source.repository_id)) {
-        throw badRequest(
-          "source_unreadable",
-          `sources.${index} is not a repository the agent's GitHub settings turn on`,
-        );
-      }
-      return { id, kind: source.kind, repositoryId: source.repository_id };
-    });
   };
 
-  const liveRoutine = async (caller: Caller, routineId: string) => {
+  const newInTalk = async (
+    caller: Caller,
+    agentId: string,
+    body: CreateRoutineRequest,
+    teamId: string,
+  ) => {
+    const place = await talks.placeIn(
+      caller,
+      agentId,
+      teamId,
+      personOf(caller),
+    );
+    talks.requireTask(body);
+    if (body.thread_ts !== null || body.sources !== null) {
+      throw badRequest(
+        "slack_only",
+        "A thread and places to watch are for a routine of a Slack channel",
+      );
+    }
+    await mayUpdate(caller, agentId, body);
+    return { place, sources: null };
+  };
+
+  /** The binding's channel for what `updates` a repository, or refused. */
+  const requireMembersAlone = async (binding: WatchedPlace) => {
+    if (!(await onlyMembersIn(deps, binding))) {
+      throw badRequest(
+        "channel_guests",
+        "A guest or someone of another organization is in the channel, or Slack could not say that none is: choose another channel",
+      );
+    }
+  };
+
+  const newInChannel = async (
+    caller: Caller,
+    agentId: string,
+    body: CreateRoutineRequest,
+  ): Promise<{
+    place: ChannelRoutinePlace;
+    sources: LookAroundSource[] | null;
+  }> => {
+    const { binding, installationId, channelId } = await channelOf(
+      caller,
+      agentId,
+      body.binding_id ?? "",
+    );
+    await mayUpdate(caller, agentId, body);
+    if (body.kind === "look_around") {
+      // Its places are for those who see the agent: refused before they
+      // are judged, no refusal tells anyone else what the agent may read.
+      await requirePermitted(authorization, caller, "agent.read", {
+        kind: "agent",
+        id: agentId,
+      });
+    }
+    if (binding.channelKind === "private_channel") {
+      await requireInChannel(caller, { agentId, channelId });
+    }
+    if (body.updates_repository_id !== undefined) {
+      await requireMembersAlone({ ...binding, channelId });
+    }
+    if (body.thread_ts !== null) {
+      const thread = await deps.threads.find({
+        workspaceId: caller.ownerId,
+        agentId,
+        channelId,
+        threadTs: body.thread_ts,
+      });
+      if (thread === "not_found") {
+        throw badRequest(
+          "thread_not_found",
+          "The thread is not a message of the routine's channel",
+        );
+      }
+      if (thread !== "found") {
+        throw new SessionServiceError(
+          "BACKEND_UNAVAILABLE",
+          "Slack could not be asked for the thread, retry later",
+          {
+            afterSeconds:
+              thread === "unavailable" ? 1 : thread.retryAfterSeconds,
+          },
+        );
+      }
+    }
+    // A schedule that cannot run is told of before the places are.
+    scheduleOf(body.schedule, body.time_zone);
+    return {
+      place: {
+        installationId,
+        channelId,
+        threadTs: body.thread_ts,
+        talk: null,
+      },
+      sources: await sourcesOf(caller.ownerId, agentId, body, {
+        ...binding,
+        channelId,
+      }),
+    };
+  };
+
+  /**
+   * Where a routine goes from now on, when the request names another place:
+   * judged as one made there, by who moves it.
+   */
+  const movedTo = async (
+    caller: Caller,
+    routine: RoutineRecord,
+    to: { binding_id?: string | undefined; talk_team_id?: string | undefined },
+  ): Promise<RoutinePlace | undefined> => {
+    const agentId = routine.agentId.toLowerCase();
+    if (to.talk_team_id !== undefined) {
+      const place = await talks.placeIn(
+        caller,
+        agentId,
+        to.talk_team_id,
+        personOf(caller),
+      );
+      talks.requireTask(routine);
+      return place;
+    }
+    if (to.binding_id === undefined) return undefined;
+    const { binding, installationId, channelId } = await channelOf(
+      caller,
+      agentId,
+      to.binding_id,
+    );
+    if (
+      routine.installationId === installationId &&
+      routine.channelId === channelId
+    ) {
+      return undefined;
+    }
+    if (routine.kind !== "task") {
+      throw badRequest(
+        "look_around_stays",
+        "A look-around routine stays in the channel it was made in",
+      );
+    }
+    if (binding.channelKind === "private_channel") {
+      await requireInChannel(caller, { agentId, channelId });
+    }
+    if (routine.updatesRepositoryId !== null) {
+      await requireMembersAlone({ ...binding, channelId });
+    }
+    return { installationId, channelId, threadTs: null, talk: null };
+  };
+
+  /** `makers`: its maker too, in a talk they are not in any more. */
+  const liveRoutine = async (
+    caller: Caller,
+    routineId: string,
+    { makers = false } = {},
+  ) => {
     const routine = await store.find(caller.ownerId, routineId);
     if (routine === null || routine.state === "deleted") throw NOT_FOUND();
+    if (makers && routine.talk !== null && madeBy(caller, routine)) {
+      return routine;
+    }
     const seen = await seenBy(caller, routine.agentId.toLowerCase(), [routine]);
     if (seen.length === 0) throw NOT_FOUND();
     return routine;
@@ -776,7 +783,7 @@ export function createRoutineService(deps: {
     });
 
   /** The live binding of the routine's agent in its channel. */
-  const liveBindingOf = async (routine: RoutineRecord) => {
+  const liveBindingOf = async (routine: ChannelRoutineRecord) => {
     const found = await bindings.findLiveSlackChannel(
       routine.installationId,
       routine.channelId,
@@ -794,6 +801,18 @@ export function createRoutineService(deps: {
     let asked = false;
     let right: RoutineRight = "routine.resume";
     const team = await store.teamOf(routine.id);
+    if (routine.talk !== null) {
+      return {
+        makerChecked: true,
+        teamChangedAt: team.changedAt,
+        ...(await talks.requireToResume(
+          caller,
+          routine,
+          team,
+          resumerOf(caller),
+        )),
+      };
+    }
     await unlessUnseen(authorization, caller, routine.agentId, async () => {
       const live = await liveBindingOf(routine);
       const resumer = resumerOf(caller);
@@ -819,7 +838,12 @@ export function createRoutineService(deps: {
       }
       asked = live !== null;
     });
-    return { makerChecked: asked, teamChangedAt: team.changedAt, right };
+    return {
+      makerChecked: asked,
+      teamChangedAt: team.changedAt,
+      right,
+      closed: false,
+    };
   };
 
   /**
@@ -932,10 +956,14 @@ export function createRoutineService(deps: {
   ): Promise<
     Parameters<RoutineStore["runNowAudited"]>[2] & { underWay?: UpdateUnderWay }
   > => {
-    const { block } = await deps.runs.placeOf(routine);
+    const { block } =
+      routine.talk === null
+        ? await deps.runs.placeOf(routine)
+        : await deps.runs.talkPlaceOf(routine);
     if (block !== null) return { block };
     const updates = await packagesToUpdate(deps.runs.packageUpdates, routine);
     if (updates.block !== null) return updates;
+    if (routine.talk !== null) return { block };
     const { threadTs } = routine;
     if (
       threadTs !== null &&
@@ -997,7 +1025,16 @@ export function createRoutineService(deps: {
       body: PreviewRoutineRequest,
     ): Promise<RoutineCounts> {
       const agentId = rawAgentId.toLowerCase();
-      await channelOf(caller, agentId, body.binding_id);
+      if (body.talk_team_id !== undefined) {
+        await talks.placeIn(
+          caller,
+          agentId,
+          body.talk_team_id,
+          personOf(caller),
+        );
+      } else {
+        await channelOf(caller, agentId, body.binding_id ?? "");
+      }
       const adding = scheduleOf(body.schedule, body.time_zone);
       const all = await store.list(caller.ownerId, agentId);
       return countsOf(await seenBy(caller, agentId, all), adding);
@@ -1012,66 +1049,12 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
       const teamChangedAt = await store.teamChangedAt(agentId);
-      const place = await channelOf(caller, agentId, body.binding_id);
-      if (
-        body.updates_repository_id !== undefined ||
-        body.includes_dependabot_alerts !== undefined
-      ) {
-        await requireMayUpdate(caller, agentId, body);
-      }
-      if (body.kind === "look_around") {
-        // Its places are for those who see the agent: refused before they
-        // are judged, no refusal tells anyone else what the agent may read.
-        await requirePermitted(authorization, caller, "agent.read", {
-          kind: "agent",
-          id: agentId,
-        });
-      }
-      if (place.binding.channelKind === "private_channel") {
-        await requireInChannel(caller, { agentId, channelId: place.channelId });
-      }
-      if (
-        body.updates_repository_id !== undefined &&
-        !(await onlyMembersIn(deps, {
-          ...place.binding,
-          channelId: place.channelId,
-        }))
-      ) {
-        throw badRequest(
-          "channel_guests",
-          "A guest or someone of another organization is in the channel, or Slack could not say that none is: choose another channel",
-        );
-      }
-      if (body.thread_ts !== null) {
-        const thread = await deps.threads.find({
-          workspaceId: caller.ownerId,
-          agentId,
-          channelId: place.channelId,
-          threadTs: body.thread_ts,
-        });
-        if (thread === "not_found") {
-          throw badRequest(
-            "thread_not_found",
-            "The thread is not a message of the routine's channel",
-          );
-        }
-        if (thread !== "found") {
-          throw new SessionServiceError(
-            "BACKEND_UNAVAILABLE",
-            "Slack could not be asked for the thread, retry later",
-            {
-              afterSeconds:
-                thread === "unavailable" ? 1 : thread.retryAfterSeconds,
-            },
-          );
-        }
-      }
+      const { place, sources } =
+        body.talk_team_id === undefined
+          ? await newInChannel(caller, agentId, body)
+          : await newInTalk(caller, agentId, body, body.talk_team_id);
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
       const first = nextRunOf({ schedule, timeZone }, now());
-      const sources = await sourcesOf(caller.ownerId, agentId, body, {
-        ...place.binding,
-        channelId: place.channelId,
-      });
       const made = await store.createAudited(
         {
           id: crypto.randomUUID(),
@@ -1082,9 +1065,7 @@ export function createRoutineService(deps: {
           instructions: body.instructions,
           schedule,
           timeZone,
-          installationId: place.installationId,
-          channelId: place.channelId,
-          threadTs: body.thread_ts,
+          ...place,
           runTokenMax: body.run_token_max,
           kind: body.kind,
           sources,
@@ -1140,6 +1121,7 @@ export function createRoutineService(deps: {
       const lookAround = routine.kind === "look_around";
       // A pull request no session made is as open as the routine's channel.
       const toldOfUpdates =
+        routine.channelId === null ||
         view.told(routine.channelId) ||
         (personOf(caller) !== null &&
           (await wouldAllow(authorization, caller, "workspace.manage", {
@@ -1205,26 +1187,37 @@ export function createRoutineService(deps: {
       caller: Caller,
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
-      const routine = await liveRoutine(caller, routineId);
+      const routine = await liveRoutine(caller, routineId, { makers: true });
       if (!madeBy(caller, routine)) {
-        const binding = (await pauses(caller, routine.agentId))
-          ? null
-          : await bindings.findLiveSlackChannel(
-              routine.installationId,
-              routine.channelId,
-            );
+        const pauser = await pauses(caller, routine.agentId);
+        const binding =
+          pauser || routine.talk !== null
+            ? null
+            : await bindings.findLiveSlackChannel(
+                routine.installationId,
+                routine.channelId,
+              );
+        // Whoever is in a talk may make routines there.
+        const there =
+          binding !== null
+            ? ({
+                kind: "surface_binding",
+                id: binding.id,
+                channel_change: true,
+              } as const)
+            : !pauser && routine.talk !== null
+              ? ({
+                  kind: "session",
+                  id: null,
+                  agent_id: routine.agentId,
+                } as const)
+              : null;
         await unlessUnseen(authorization, caller, routine.agentId, () =>
           requirePermitted(
             authorization,
             caller,
-            binding === null ? "routine.pause" : "session.submit",
-            binding === null
-              ? { kind: "agent", id: routine.agentId }
-              : {
-                  kind: "surface_binding",
-                  id: binding.id,
-                  channel_change: true,
-                },
+            there === null ? "routine.pause" : "session.submit",
+            there ?? { kind: "agent", id: routine.agentId },
           ),
         );
       }
@@ -1235,23 +1228,44 @@ export function createRoutineService(deps: {
     async resume(
       caller: Caller,
       routineId: string,
+      to: ResumeRoutineRequest = {},
     ): Promise<ResumeRoutineResponse> {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
-      const { right, ...judged } = await requireToResume(caller, routine);
+      const { right, closed, ...judged } = await requireToResume(
+        caller,
+        routine,
+      );
+      const chosen = await movedTo(caller, routine, to);
+      if (closed && chosen === undefined) throw PLACE_NEEDED();
+      const byUserId = resumerOf(caller);
+      // A run opens in a talk for whoever last turned it on there.
+      const place =
+        chosen ??
+        (routine.talk !== null && byUserId !== null
+          ? {
+              installationId: null,
+              channelId: null,
+              threadTs: null,
+              talk: { ...routine.talk, byUserId },
+            }
+          : undefined);
       const next = nextRunOf(routine, now());
-      const live = routine.closedToGuests ? await liveBindingOf(routine) : null;
+      const at = { ...routine, ...place } as RoutineRecord;
+      const live =
+        at.closedToGuests && at.talk === null ? await liveBindingOf(at) : null;
       const unposted =
         live !== null &&
-        (await keptOffChannel(deps, routine.closedToGuests, {
+        at.channelId !== null &&
+        (await keptOffChannel(deps, at.closedToGuests, {
           ...live,
-          channelId: routine.channelId,
+          channelId: at.channelId,
         }));
       return {
         ...(await moved(
           caller,
           routine,
-          { to: "on", nextRunAt: next, ...judged },
+          { to: "on", nextRunAt: next, ...judged, place },
           right,
         )),
         ...(unposted && { unposted }),
@@ -1280,6 +1294,7 @@ export function createRoutineService(deps: {
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
+      if (routine.talk !== null) throw NOT_LOOK_AROUND();
       let right: RoutineRight = "routine.pause";
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
         const agent = { kind: "agent", id: routine.agentId } as const;
@@ -1296,12 +1311,7 @@ export function createRoutineService(deps: {
           await requireInChannel(caller, routine);
         }
       });
-      if (routine.kind !== "look_around") {
-        throw badRequest(
-          "sources_not_look_around",
-          "Only a look-around routine watches places",
-        );
-      }
+      if (routine.kind !== "look_around") throw NOT_LOOK_AROUND();
       const told = await deps.channelNames(caller, routine.agentId, [
         ...new Set([...added, ...(removed ?? []), ...(whole ?? [])]),
       ]);
@@ -1391,6 +1401,8 @@ export function createRoutineService(deps: {
         const next = nextRunOf({ schedule, timeZone }, now());
         changes.times = { schedule, timeZone, nextRunAt: next };
       }
+      const place = await movedTo(caller, routine, body);
+      if (place !== undefined) changes.place = place;
       return save(caller, judged, changes, "edit_routine");
     },
 
@@ -1432,7 +1444,7 @@ export function createRoutineService(deps: {
       caller: Caller,
       routineId: string,
     ): Promise<DeleteRoutineResponse> {
-      const routine = await liveRoutine(caller, routineId);
+      const routine = await liveRoutine(caller, routineId, { makers: true });
       await requireOwnerOrManager(caller, routine);
       const result = await store.moveAudited(
         caller.ownerId,

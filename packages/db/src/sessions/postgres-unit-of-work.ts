@@ -79,7 +79,7 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
-  talkOpenTo,
+  talkOpens,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -409,7 +409,7 @@ export function createPostgresSessionUnitOfWork(
         // The agent's row is held above, so its team stays as read here.
         if (
           input.talkId !== undefined &&
-          !(await talkOpenTo(tx, input.talkId, requester.userId))
+          !(await talkOpens(tx, input.talkId, requester))
         ) {
           return { outcome: "talk_closed" };
         }

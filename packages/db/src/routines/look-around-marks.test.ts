@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { LookAroundSource } from "@werft-ai/contracts";
 import type {
+  ChannelRoutineCreateInput,
   LookAroundMarkStore,
-  RoutineCreateInput,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -54,7 +54,7 @@ const source = (
 ): LookAroundSource => ({ id: crypto.randomUUID(), kind, repositoryId });
 const lookAround = (
   sources: LookAroundSource[],
-  over: Partial<RoutineCreateInput> = {},
+  over: Partial<ChannelRoutineCreateInput> = {},
 ) =>
   createPostgresRoutineStore(db).create(
     routineInput(world, { kind: "look_around", sources, ...over }),

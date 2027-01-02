@@ -34,6 +34,12 @@ export function scheduleOf(
   }
 }
 
+export const NOT_LOOK_AROUND = () =>
+  badRequest(
+    "sources_not_look_around",
+    "Only a look-around routine watches places",
+  );
+
 /** When it next runs, epoch ms; refused when no run is left. */
 export function nextRunOf(
   { schedule, timeZone }: ReturnType<typeof scheduleOf>,

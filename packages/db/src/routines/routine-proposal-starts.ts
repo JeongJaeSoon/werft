@@ -242,6 +242,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           installationId: proposal.installation_id,
           channelId: proposal.channel_id,
           threadTs: proposal.thread_ts,
+          talk: null,
           runTokenMax: draft.runTokenMax,
           kind: draft.sources === undefined ? "task" : "look_around",
           sources: draft.sources?.map(watchedSource) ?? null,

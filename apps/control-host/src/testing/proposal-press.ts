@@ -318,6 +318,7 @@ export async function lookAroundCardStage(
     installationId: stage.installationId,
     channelId: CHANNEL,
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "look_around",
     sources: [{ id: "src-issues", kind: "issues", repositoryId: randomUUID() }],

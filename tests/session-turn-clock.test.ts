@@ -53,6 +53,7 @@ const routineIn = async (timeZone: string) =>
       installationId: w.place.installationId,
       channelId: FOLLOW_UP_CHANNEL,
       threadTs: null,
+      talk: null,
       runTokenMax: null,
       kind: "task",
       sources: null,

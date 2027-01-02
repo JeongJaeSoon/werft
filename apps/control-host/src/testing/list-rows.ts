@@ -16,6 +16,7 @@ import {
   createPostgresRoutineStore,
   createPostgresSessionReader,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamTalkReadStore,
   type Database,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -441,7 +442,13 @@ export function listServices(
       sharingOf: unused,
       guestsIn: unused,
       watchChannel: unused,
-      runs: { placeOf: unused, watched: unused, packageUpdates: unused },
+      runs: {
+        placeOf: unused,
+        talkPlaceOf: unused,
+        watched: unused,
+        packageUpdates: unused,
+      },
+      teamTalk: createPostgresTeamTalkReadStore(db).teamTalk,
       budgets: createPostgresAgentBudgetStore(db),
     }),
   };

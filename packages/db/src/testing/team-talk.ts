@@ -181,14 +181,16 @@ export async function teamTalkScene(
   };
 }
 
-/** What a page of the talk says, in a line each: `> ` of an answer. */
+/** What a page of the talk says, in a line each: `> ` of an answer, `* ` of a routine's run. */
 export const talkLines = ({ items }: ReadTeamTalkResponse) =>
   items.map((item) =>
     item.kind === "message"
       ? item.body
       : item.kind === "answer"
         ? `> ${item.text}`
-        : `? ${item.asks}`,
+        : item.kind === "routine_run"
+          ? `* ${item.name} ${item.state}${item.reason === null ? "" : ` ${item.reason}`}`
+          : `? ${item.asks}`,
   );
 
 export const threadIds = ({ items }: ListTeamThreadsResponse) =>

@@ -7,7 +7,10 @@ import type {
   RoutineLocalTime,
   WaitId,
 } from "@werft-ai/contracts";
-import type { RoutineCreateInput, RoutineStore } from "@werft-ai/platform";
+import type {
+  ChannelRoutineCreateInput,
+  RoutineStore,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -79,7 +82,7 @@ beforeEach(async () => {
 });
 
 const routine = (
-  overrides: Partial<RoutineCreateInput> = {},
+  overrides: Partial<ChannelRoutineCreateInput> = {},
   at: World = world,
 ) =>
   store.create(

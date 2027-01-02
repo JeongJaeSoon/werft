@@ -33,6 +33,7 @@ export { routineScheduleText } from "../routines/routine-schedule.ts";
 export * from "../routines/routine-service.ts";
 export * from "../routines/routine-stop.ts";
 export * from "../routines/session-routines.ts";
+export * from "../routines/talk-routine-runs.ts";
 export type {
   NamedChannel,
   RoutineLastRun,

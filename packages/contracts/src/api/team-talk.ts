@@ -15,6 +15,7 @@ import {
   dmTalkRequestSchema,
   dmThreadSchema,
 } from "./dm-talk.ts";
+import { routineRunSchema } from "./routines.ts";
 
 // The one talk an agent has with the team that manages it: whoever is inside
 // the agent reads and writes in it. Each piece of work asked for there is a
@@ -51,6 +52,29 @@ const teamTalkItemSchema = z.discriminatedUnion("kind", [
     .strict(),
   dmTalkAnswerSchema.omit({ slack_late: true }).strict(),
   dmTalkRequestSchema,
+  z
+    .object({
+      kind: z.literal("routine_run"),
+      id: z.uuid(),
+      topic_id: conversationTopicIdSchema.nullable(),
+      session_id: sessionIdSchema.nullable(),
+      sent_at: timestampSchema,
+      routine_id: z.uuid(),
+      name: z.string().nullable().meta({
+        description: "The routine's name now; null once it is deleted.",
+      }),
+      state: routineRunSchema.shape.state,
+      reason: routineRunSchema.shape.reason,
+      stopped: z.boolean().meta({
+        description:
+          "The routine stopped with this run, having missed too many in a row, and was not turned on again since.",
+      }),
+    })
+    .strict()
+    .meta({
+      description:
+        "A run of a routine whose results go to this talk. `topic_id` and `session_id` are the thread it opened; null for a run that did not start: one that failed before it, one the budget did not take, and one that stopped its routine. Its answers stand in the talk once it ends.",
+    }),
 ]);
 
 export const readTeamTalkResponseSchema = z

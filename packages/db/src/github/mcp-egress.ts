@@ -136,6 +136,9 @@ const personActor = (userId: string, agentId: string): ReceiptActor => ({
   agent_id: agentId,
 });
 
+/** The install a routine posts through; one of a team's talk is its own. */
+const routineSpeaker = sql<string>`coalesce(${routines.installationId}, ${routines.id})`;
+
 /**
  * A session a routine opened names no person: it acts as the routine's
  * installation, for its agent, as its create_session receipt does. A turn a
@@ -150,7 +153,7 @@ async function routineSessionActorOf(
 ): Promise<ReceiptActor | null> {
   // routine_runs_session_idx keeps this to the session's own runs.
   const [run] = await db
-    .select({ installationId: routines.installationId })
+    .select({ installationId: routineSpeaker })
     .from(routineRuns)
     .innerJoin(routines, eq(routines.id, routineRuns.routineId))
     .where(
@@ -180,7 +183,7 @@ async function installationActorOfRoutine(
 ): Promise<ReceiptActor | null> {
   if (routineId === null) return null;
   const [routine] = await db
-    .select({ installationId: routines.installationId })
+    .select({ installationId: routineSpeaker })
     .from(routines)
     .where(
       and(

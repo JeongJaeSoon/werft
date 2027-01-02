@@ -13,8 +13,8 @@ import type {
   LookAroundChannel,
   LookAroundChannelStore,
 } from "./ports/look-around-channel-store.ts";
-import type { OpenRoutineRun, RoutineRecord } from "./ports/routine-store.ts";
-import type { RoutineRunPlace } from "./routine-pass.ts";
+import type { ChannelRoutineRecord } from "./ports/routine-store.ts";
+import type { OpenChannelRun, RoutineRunPlace } from "./routine-pass.ts";
 
 // Reads the channels a look-around run watches before its session opens. Each
 // is read by a conversation turn of its own, which hands back what may be
@@ -30,7 +30,7 @@ export const LOOK_AROUND_CHANNEL_DAY_MS = 24 * 60 * 60_000;
 /** Where a run reads from: its routine's channel, and that one's conversation. */
 export type LookAroundReader = {
   routine: Pick<
-    RoutineRecord,
+    ChannelRoutineRecord,
     "workspaceId" | "agentId" | "installationId" | "channelId" | "instructions"
   >;
   place: Pick<RoutineRunPlace, "teamId" | "channelKind">;
@@ -131,7 +131,7 @@ export function lookAroundChannelReads(deps: LookAroundChannelReadDeps) {
   }
 
   return async (
-    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+    { routine, run }: Pick<OpenChannelRun, "routine" | "run">,
     place: LookAroundReader["place"],
     conversationId: ConversationId,
   ): Promise<LookAroundChannel[] | null> => {

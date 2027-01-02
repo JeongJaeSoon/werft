@@ -50,6 +50,12 @@ export {
   pauseRoutinesOfChannel,
   type StoredPause,
 } from "./shared-channel-routines.ts";
+export {
+  openedByTalkRun,
+  sessionlessTalkRuns,
+  talkRunsTold,
+  toldByTalkRun,
+} from "./talk-run-reads.ts";
 export { updatesRoutine } from "./updates-routine.ts";
 
 export async function readStartingRoutines(

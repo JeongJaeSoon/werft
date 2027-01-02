@@ -33,7 +33,7 @@ import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { servedTitle } from "./deleted-sources.ts";
 import { iso, microsOf, shownTopic } from "./direct-message-reads.ts";
 import {
-  createPostgresDmTalkReadStore,
+  readTalk,
   type ThreadWork,
   threadSession,
   workStands,
@@ -97,7 +97,6 @@ const candidates = (db: Database, input: ThreadsInput) => {
 export function createPostgresTeamTalkReadStore(
   db: Database,
 ): TeamTalkReadStore {
-  const talks = createPostgresDmTalkReadStore(db);
   return {
     async teamTalk({ workspaceId, agentId, userId }) {
       const [row] = rowsOf<{
@@ -131,7 +130,7 @@ export function createPostgresTeamTalkReadStore(
     },
 
     async talk(input) {
-      const { items, open, nextCursor } = await talks.talk(input);
+      const { items, open, nextCursor } = await readTalk(db, input);
       const messages = items.flatMap((item) =>
         item.kind === "message" ? [item] : [],
       );

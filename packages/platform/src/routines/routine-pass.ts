@@ -57,6 +57,7 @@ import {
 import type { LookAroundWatch } from "./look-around-watch.ts";
 import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
+  ChannelRoutineRecord,
   ClaimedRoutine,
   LookAroundRunMark,
   OpenRoutineRun,
@@ -66,6 +67,7 @@ import type {
   RoutineRunSession,
   RoutineSkipCount,
   RoutineStore,
+  TalkRoutineRecord,
 } from "./ports/routine-store.ts";
 import { SKIP_WORDS } from "./routine-reasons.ts";
 import {
@@ -76,6 +78,11 @@ import {
 import type { RoutineThreadFinder } from "./routine-service.ts";
 import { nextFailStreak } from "./routine-stop.ts";
 import { type RoutineTick, routineTick } from "./routine-tick.ts";
+import {
+  type TalkRunPlaces,
+  talkClosed,
+  talkRunCaller,
+} from "./talk-routine-runs.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
 // come, records a run or why there is none, posts the run's line, queues the
@@ -374,6 +381,11 @@ export type RoutineRunPlace = {
   quiet?: true;
 };
 
+/** An open run of a routine that posts in a Slack channel. */
+export type OpenChannelRun = Pick<OpenRoutineRun, "run" | "createdByName"> & {
+  routine: ChannelRoutineRecord;
+};
+
 /** The run's line: not written yet, on its way, at `ts`, or never to arrive. */
 export type RoutineRunNotice = "pending" | "lost" | { ts: string };
 
@@ -391,6 +403,7 @@ export type RoutinePassDeps = {
     | "runBudgetRefused"
     | "skipRun"
     | "lastMarks"
+    | "talkStanding"
   >;
   /** A look-around routine's places as they are now. */
   watched: LookAroundWatch;
@@ -404,6 +417,8 @@ export type RoutinePassDeps = {
   sessions: Pick<SessionService, "createSession">;
   /** Ends the session of a run closed on a deleted source, as the system. */
   endSourceDeletedSession(sessionId: string): Promise<void>;
+  /** The same of a run in a talk its person may write in no more. */
+  endWriterGoneSession(sessionId: string): Promise<void>;
   links: Pick<SessionLinkStore, "closeUnlessPrivate">;
   /** Keeps which places the look-around runs that are over read. */
   judgeLookAroundRuns(limit: number): Promise<void>;
@@ -421,8 +436,9 @@ export type RoutinePassDeps = {
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
+  talkPlaceOf: TalkRunPlaces;
   placeOf(
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
   ): Promise<
     { block: RoutineRunBlock } | { block: null; place: RoutineRunPlace }
   >;
@@ -431,7 +447,7 @@ export type RoutinePassDeps = {
    * thread it was made in, written once however often it is asked for.
    */
   notice(
-    open: Pick<OpenRoutineRun, "routine" | "run" | "createdByName">,
+    open: OpenChannelRun,
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   /**
@@ -439,7 +455,7 @@ export type RoutinePassDeps = {
    * not go while the server was down.
    */
   serverDown(
-    open: Pick<OpenRoutineRun, "routine" | "run">,
+    open: OpenChannelRun,
     place: RoutineRunPlace,
     ts: string,
   ): Promise<void>;
@@ -450,7 +466,7 @@ export type RoutinePassDeps = {
    * `again`: another run is to come, which asks anew.
    */
   codeChannelHeld(
-    open: Pick<OpenRoutineRun, "routine" | "run">,
+    open: OpenChannelRun,
     place: RoutineRunPlace,
     ts: string,
     work: { sessionId: string; again: boolean },
@@ -463,7 +479,7 @@ export type RoutinePassDeps = {
    * not be reached leaves it at the top of the channel.
    */
   pausedMissed(
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
     run: RoutineRunRecord,
     cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
@@ -472,7 +488,10 @@ export type RoutinePassDeps = {
    * take: for routines that run again, one for all of them there until one
    * finds room in the budget. Nothing when a session's own limit ended it.
    */
-  budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
+  budgetShort(
+    routine: ChannelRoutineRecord,
+    run: RoutineRunRecord,
+  ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -491,7 +510,7 @@ export type RoutinePassDeps = {
 /** The caller a routine's run asks as: its installation, for its agent, no person. */
 export function routineRunCaller(
   routine: Pick<
-    RoutineRecord,
+    ChannelRoutineRecord,
     | "id"
     | "workspaceId"
     | "agentId"
@@ -553,6 +572,8 @@ export async function packagesToUpdate(
     : packageUpdates({ ...routine, updatesRepositoryId });
 }
 
+type OpenInput = Parameters<RoutinePassDeps["sessions"]["createSession"]>[1];
+
 export type RoutinePassResult = {
   /** Runs opened, and scheduled times recorded as not run. */
   opened: number;
@@ -581,6 +602,7 @@ export async function runRoutinePass(
   options: { limit: number; deadline: number; now?: () => number },
 ): Promise<RoutinePassResult> {
   const now = options.now ?? Date.now;
+  const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   const result: RoutinePassResult = {
     opened: 0,
     skipped: 0,
@@ -604,13 +626,15 @@ export async function runRoutinePass(
         misses: routine.consecutiveMisses,
       },
     );
-    await deps.pausedMissed(routine, run, cause);
+    // In a talk the run itself stands there, and says it.
+    if (routine.talk === null) await deps.pausedMissed(routine, run, cause);
   };
   const tellBudgetShort = async (
     routine: RoutineRecord,
     run: RoutineRunRecord,
   ) => {
     if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
+    if (routine.talk !== null) return;
     try {
       await deps.budgetShort(routine, run);
     } catch (error) {
@@ -623,7 +647,10 @@ export async function runRoutinePass(
   };
   // A routine turned on before its maker was asked for is asked at its next
   // run time. What cannot be told stops it.
-  const makerOf = async (routine: RoutineRecord, place: RoutineRunPlace) => {
+  const makerOf = async (
+    routine: ChannelRoutineRecord,
+    place: RoutineRunPlace,
+  ): Promise<"in" | "unseen" | undefined> => {
     if (routine.makerChecked) return undefined;
     if (place.channelKind !== "private_channel") return "in";
     const answer =
@@ -675,7 +702,7 @@ export async function runRoutinePass(
   // that cannot answer now lets the run go: one failed ask loses no run.
   // A Slack that asked to wait is not asked again by this pass.
   let slackAskedToWait = false;
-  const threadGone = async (routine: RoutineRecord) => {
+  const threadGone = async (routine: ChannelRoutineRecord) => {
     if (routine.threadTs === null || slackAskedToWait) return false;
     const answer = await deps.threadFinder.find({
       workspaceId: routine.workspaceId,
@@ -694,7 +721,7 @@ export async function runRoutinePass(
   // with an empty list of marks, which the store reads as `no_sources`, for an
   // older release knows no such reason.
   const lookAroundBlock = async (
-    routine: RoutineRecord,
+    routine: ChannelRoutineRecord,
   ): Promise<{
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
@@ -715,17 +742,33 @@ export async function runRoutinePass(
       : { block: "unchanged" };
   };
 
+  /** What its channel, or the talk, has against a run now. */
+  const placeBlock = async (routine: RoutineRecord) => {
+    if (routine.talk !== null) {
+      const read = await deps.talkPlaceOf(routine);
+      const gone = read.block !== null && read.writerGone === true;
+      return {
+        block: read.block,
+        maker: gone ? ("unseen" as const) : undefined,
+        gone: false,
+        look: null,
+      };
+    }
+    const read = await deps.placeOf(routine);
+    if (read.block !== null) {
+      return { block: read.block, maker: undefined, gone: false, look: null };
+    }
+    const maker = await makerOf(routine, read.place);
+    const gone = await threadGone(routine);
+    const look =
+      routine.kind === "look_around" ? await lookAroundBlock(routine) : null;
+    return { block: null, maker, gone, look };
+  };
+
   for (const routine of await deps.store.due(options.limit)) {
     if (now() >= options.deadline) return result;
     try {
-      const read = await deps.placeOf(routine);
-      const maker =
-        read.block === null ? await makerOf(routine, read.place) : undefined;
-      const gone = read.block === null && (await threadGone(routine));
-      const look =
-        read.block === null && routine.kind === "look_around"
-          ? await lookAroundBlock(routine)
-          : null;
+      const { maker, gone, look, ...read } = await placeBlock(routine);
       const updates =
         read.block === null
           ? await packagesToUpdate(deps.packageUpdates, routine)
@@ -794,41 +837,45 @@ export async function runRoutinePass(
   // same session service as any other. False when it did not open: the run
   // failed, or waits for the next pass, which finds no finding that rests on a
   // post deleted since.
-  const openAlone = async (
-    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+  const openAlone = (
+    open: OpenChannelRun,
     place: RoutineRunPlace,
     parentConversationId: ConversationId,
     message: string,
-    more: Pick<
-      Parameters<RoutinePassDeps["sessions"]["createSession"]>[1],
-      "closedToGuests" | "readBefore"
-    > = {},
+    more: Pick<OpenInput, "closedToGuests" | "readBefore"> = {},
   ): Promise<boolean> => {
     const shareScope = shareScopeOf({
       dm: false,
       channelKind: place.channelKind,
     });
+    return openSession(
+      open,
+      routineRunCaller(open.routine, place, newRequestId()),
+      place.releaseId,
+      message,
+      {
+        ...(shareScope === undefined ? {} : { shareScope }),
+        parentConversationId,
+        ...more,
+      },
+    );
+  };
+
+  const openSession = async (
+    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+    caller: Caller,
+    releaseId: string,
+    message: string,
+    more: Omit<OpenInput, "idempotencyKey" | "body">,
+  ): Promise<boolean> => {
     let sessionId: string;
     try {
-      ({ session_id: sessionId } = await deps.sessions.createSession(
-        routineRunCaller(
-          routine,
-          place,
-          deps.newRequestId?.() ?? crypto.randomUUID(),
-        ),
-        {
-          idempotencyKey: run.id,
-          body: {
-            agent_release_id: place.releaseId,
-            message,
-            title: routine.name,
-          },
-          ...(shareScope === undefined ? {} : { shareScope }),
-          parentConversationId,
-          ...foundBySearch(routine),
-          ...more,
-        },
-      ));
+      ({ session_id: sessionId } = await deps.sessions.createSession(caller, {
+        idempotencyKey: run.id,
+        body: { agent_release_id: releaseId, message, title: routine.name },
+        ...foundBySearch(routine),
+        ...more,
+      }));
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       if (
@@ -840,7 +887,11 @@ export async function runRoutinePass(
       await fail(
         run,
         error.code,
-        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        error.code === "BUDGET_EXCEEDED"
+          ? "budget_refused"
+          : talkClosed(error)
+            ? "place_unreachable"
+            : "failed",
         routine,
       );
       return false;
@@ -854,7 +905,7 @@ export async function runRoutinePass(
   // it watches were read; with nothing else to look at, one that found nothing
   // there is over with no session.
   const startLookAround = async (
-    { routine, run }: OpenRoutineRun,
+    { routine, run, createdByName }: OpenChannelRun,
     place: RoutineRunPlace,
   ) => {
     const parent = await deps.threads.conversationOf(
@@ -882,7 +933,7 @@ export async function runRoutinePass(
       read === null ? [] : await deps.carriedAuthors(routine, read);
     const handed = handedFindings(channels, place.teamId);
     const opened = await openAlone(
-      { routine, run },
+      { routine, run, createdByName },
       place,
       parent.id,
       [
@@ -922,9 +973,56 @@ export async function runRoutinePass(
     }
   };
 
+  /** A run's message, with what it is told of the packages it updates. */
+  const runMessage = async (
+    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+    updates: Extract<Awaited<ReturnType<PackageUpdates>>, { block: null }>,
+    unposted = false,
+  ) => {
+    const input = routineRunInput(
+      routine.instructions,
+      await deps.store.skipsBefore(run),
+      unposted,
+    );
+    const told = updates.say(
+      MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
+    );
+    return told === "" ? input : `${input}\n\n${told}`;
+  };
+
+  // The run's session and its thread in the talk are made in one
+  // transaction, which asks again whether the talk takes it.
+  const startInTalk = async (
+    open: Pick<OpenRoutineRun, "run"> & { routine: TalkRoutineRecord },
+  ) => {
+    const { routine, run } = open;
+    const read = await deps.talkPlaceOf(routine);
+    if (read.block !== null) return fail(run, read.block, read.block, routine);
+    const updates = await packagesToUpdate(deps.packageUpdates, routine);
+    if (updates.block !== null) {
+      return skip(run, updates.block, updates.underWay);
+    }
+    if (now() >= run.scheduledAt + ROUTINE_RUN_GRACE_MS) {
+      return skip(run, "server_down");
+    }
+    const message = await runMessage(open, updates);
+    if (!fitsMessage(message)) return fail(run, "message_too_long");
+    await openSession(
+      open,
+      talkRunCaller(routine, newRequestId()),
+      read.place.releaseId,
+      message,
+      { talkId: read.place.conversationId },
+    );
+  };
+
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
-    if (routine.kind === "look_around" || routine.closedToGuests) {
+    if (
+      routine.kind === "look_around" ||
+      routine.closedToGuests ||
+      routine.talk !== null
+    ) {
       // A pass that stopped before it noted the session it opened: whatever
       // became of the routine since, the run's work is there.
       const opened = await deps.store.openedSession(run, routine.workspaceId);
@@ -945,6 +1043,16 @@ export async function runRoutinePass(
     if (routine.state !== "on" && !(run.manual && routine.state === "paused")) {
       return failOpen(`routine_${routine.state}`);
     }
+    if (routine.talk !== null) return startInTalk({ routine, run });
+    return startInSlack({ ...open, routine }, leaveLine, failOpen);
+  };
+
+  const startInSlack = async (
+    open: OpenChannelRun,
+    leaveLine: () => Promise<void>,
+    failOpen: (why: string, reason?: RoutineSkipReason) => Promise<void>,
+  ) => {
+    const { routine, run } = open;
     const read = await deps.placeOf(routine);
     // A look-around has no line in Slack to close.
     if (
@@ -966,17 +1074,7 @@ export async function runRoutinePass(
       await leaveLine();
       return skip(run, updates.block, updates.underWay);
     }
-    const message = async () => {
-      const input = routineRunInput(
-        routine.instructions,
-        await deps.store.skipsBefore(run),
-        place.quiet,
-      );
-      const told = updates.say(
-        MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
-      );
-      return told === "" ? input : `${input}\n\n${told}`;
-    };
+    const message = () => runMessage(open, updates, place.quiet);
     // No session would take it, now or at the next pass.
     if (!fitsMessage(await message())) return failOpen("message_too_long");
     if (place.quiet) {
@@ -1109,11 +1207,7 @@ export async function runRoutinePass(
     if (next.do !== "effect") return;
 
     const { turnId, choice } = next.try;
-    const caller = routineRunCaller(
-      routine,
-      place,
-      deps.newRequestId?.() ?? crypto.randomUUID(),
-    );
+    const caller = routineRunCaller(routine, place, newRequestId());
     let work: Parameters<typeof continueThreadWork>[2];
     if (choice.kind === "spawn") {
       const found = await target();
@@ -1275,6 +1369,16 @@ export async function runRoutinePass(
       try {
         if (run.sessionId === null) {
           await start(open);
+          continue;
+        }
+        // Whether its person may still write in the talk is asked again before
+        // what the run says stands there for good.
+        if (
+          open.routine.talk !== null &&
+          (await deps.store.talkStanding(run.routineId)) === "writer_gone"
+        ) {
+          await deps.endWriterGoneSession(run.sessionId);
+          await fail(run, "talk_writer_gone", "place_unreachable");
           continue;
         }
         const end = routineRunEnd(open.turns);

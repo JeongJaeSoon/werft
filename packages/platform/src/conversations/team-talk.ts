@@ -1,4 +1,5 @@
 import {
+  apiName,
   type ConversationId,
   type ConversationTurnId,
   type ListTeamThreadsQuery,
@@ -170,6 +171,9 @@ export function createTeamTalkService(
         next_cursor: nextCursor,
         items: items.flatMap((item): TeamTalkItem[] => {
           if (item.kind === "request") return [item];
+          if (item.kind === "routine_run") {
+            return [{ ...item, reason: item.reason && apiName(item.reason) }];
+          }
           if (item.kind === "answer") {
             const { slack_late: _, ...answer } = item;
             return [answer];

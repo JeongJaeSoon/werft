@@ -13,6 +13,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   endSourceDeletedSession,
+  endWriterGoneSession,
   lookAroundRead,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -89,7 +90,7 @@ export function slackRoutineRuns(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
-    placeOf: wireRoutineRunPlaces({
+    ...wireRoutineRunPlaces({
       db,
       authorization,
       apps,
@@ -143,6 +144,8 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
+    endWriterGoneSession: (sessionId) =>
+      endWriterGoneSession(db, controls, sessionId),
     links,
     logger,
   };

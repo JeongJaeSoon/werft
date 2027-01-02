@@ -19,6 +19,7 @@ import {
   type DmTalkReadStore,
   IN_FLIGHT_STATUSES,
   type SessionViewer,
+  type TeamTalkRun,
   type TurnRecord,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -35,6 +36,10 @@ import {
   type NamedPersonRun,
   namedPersonRuns,
   openedByPersonRoutine,
+  openedByTalkRun,
+  sessionlessTalkRuns,
+  talkRunsTold,
+  toldByTalkRun,
 } from "../routines/index.ts";
 import {
   actionableOfSession,
@@ -190,13 +195,15 @@ export function threadSession(row: ThreadWork): DmThread["session"] {
   };
 }
 
+/** The talk answers, or a routine's run puts up in it, turn `t`'s words. */
+const toldInTalk = (t: SQL, asking?: { asking: true }) => {
+  const of = { session: sql`${t}.session_id`, turn: sql`${t}.sequence` };
+  return sql`(${answersTalk(of)} OR ${toldByTalkRun(of, asking)})`;
+};
+
 /** The talk has each answer to a message of its own as it is given. */
 const TOLD_IN_TALK: ToldIn = {
-  answers: (turn) =>
-    answersTalk({
-      session: sql`${turn}.session_id`,
-      turn: sql`${turn}.sequence`,
-    }),
+  answers: toldInTalk,
   gives: () => sql`true`,
 };
 
@@ -211,11 +218,16 @@ type TurnWork = { session_id: string; sequence: number; at: string } & (
       open: boolean;
     }
 );
-type Work = TurnWork | { session_id: string; at: string; kind: "routine" };
+type RunWork = { kind: "routine_run"; session_id: string | null; at: string };
+type Work =
+  | TurnWork
+  | { session_id: string; at: string; kind: "routine" }
+  | RunWork;
 type TalkRow = {
   key: string;
   us: string;
-  topic_id: ConversationTopicId;
+  /** Null for a run that opened no thread. */
+  topic_id: ConversationTopicId | null;
   work: Work | null;
 };
 
@@ -223,8 +235,8 @@ const turnName = (turn: { session_id: string; sequence: number }) =>
   `${turn.session_id}:${turn.sequence}`;
 
 function workItem(
-  row: TalkRow,
-  work: Work,
+  row: { key: string; topic_id: ConversationTopicId },
+  work: Exclude<Work, RunWork>,
   answers: Answers,
   runs: readonly NamedPersonRun[],
 ): DmTalkItem {
@@ -451,27 +463,22 @@ async function threadsOfMessages(
   );
 }
 
-export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
-  return {
-    async talk(input) {
-      const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
-      const person = await dmPerson(
-        db,
-        input.workspaceId,
-        input.conversationId,
-      );
-      const [floor] = rowsOf<{
-        id: ConversationTopicId;
-        slack_channel_id: string | null;
-      }>(
-        await db.execute(sql`
+/** A page of what stands in a talk, a person's own or a team's. */
+export async function readTalk(db: Database, input: Input) {
+  const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
+  const person = await dmPerson(db, input.workspaceId, input.conversationId);
+  const [floor] = rowsOf<{
+    id: ConversationTopicId;
+    slack_channel_id: string | null;
+  }>(
+    await db.execute(sql`
           SELECT tp.id, tp.slack_channel_id FROM conversation_topics tp
           WHERE ${shownTopic(input)} AND tp.floor`),
-      );
-      // A thread that began in the talk is shown under the message it began
-      // with; one from before there was a talk, by its own first message.
-      const rows = rowsOf<TalkRow>(
-        await db.execute(sql`
+  );
+  // A thread that began in the talk is shown under the message it began
+  // with; one from before there was a talk, by its own first message.
+  const rows = rowsOf<TalkRow>(
+    await db.execute(sql`
           WITH own_topics AS (
             SELECT tp.* FROM conversation_topics tp
             WHERE ${shownTopic(input)}
@@ -506,6 +513,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             FROM said JOIN own_topics o ON o.id = said.topic_id
             WHERE NOT o.floor
               AND NOT ${openedByPersonRoutine(sql`o.session_id`)}
+              AND NOT ${openedByTalkRun(sql`o`)}
               AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
                 WHERE mt.topic_id = o.id)
               AND NOT EXISTS (SELECT 1 FROM in_talk
@@ -524,13 +532,25 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             FROM work JOIN own_topics o ON o.id = work.topic_id
             WHERE ${openedByPersonRoutine(sql`work.session_id`)}
             UNION ALL
+            SELECT work.topic_id, rr.id, ${microsOf(sql`rr.created_at`)},
+              jsonb_build_object('kind', 'routine_run',
+                'session_id', work.session_id, 'at', rr.created_at)
+            FROM work JOIN own_topics o ON o.id = work.topic_id
+            JOIN routine_runs rr ON rr.session_id = work.session_id
+            WHERE ${openedByTalkRun(sql`o`)}
+            UNION ALL
+            SELECT NULL, run.id, ${microsOf(sql`run.created_at`)},
+              jsonb_build_object('kind', 'routine_run', 'session_id', NULL,
+                'at', run.created_at)
+            FROM (${sessionlessTalkRuns(input.conversationId)}) run
+            UNION ALL
             SELECT work.topic_id, ${idOf(sql`'answer:' || t.id`)},
               ${microsOf(sql`t.ended_at`)}, jsonb_build_object('kind', 'answer',
                 'session_id', t.session_id, 'sequence', t.sequence,
                 'at', t.ended_at, 'status', t.status)
             FROM work JOIN turns t ON t.session_id = work.session_id
             WHERE t.ended_at IS NOT NULL AND ${NOT_RUN_AGAIN}
-              AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
+              AND ${toldInTalk(sql`t`)}
             UNION ALL
             SELECT work.topic_id, ${idOf(sql`'after_turn:' || after_turn.id`)},
               ${microsOf(sql`after_turn.at`)}, jsonb_build_object('kind',
@@ -542,7 +562,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               ${afterTurnResults("e", "et")}
               WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
                 AND ${afterTurnTelling("e", TOLD_IN_TALK)} IS NOT NULL
-                AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
+                AND ${toldInTalk(sql`et`)}
             ) after_turn
             UNION ALL
             SELECT work.topic_id, ${idOf(sql`'request:' || p.request_id`)},
@@ -556,7 +576,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             JOIN turns t ON t.session_id = work.session_id
             JOIN pending_requests p ON p.turn_id = t.id
             WHERE p.kind IN ('permission', 'question')
-              AND ${answersTalk({ session: sql`t.session_id`, turn: sql`t.sequence` })}
+              AND ${toldInTalk(sql`t`, { asking: true })}
           )
           SELECT topic_id, key, us::text AS us, work FROM items
           ${
@@ -566,88 +586,128 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           }
           ORDER BY items.us DESC, key DESC
           LIMIT ${input.limit + 1}`),
-      );
-      const page = rows.slice(0, input.limit).reverse();
-      const messageRows = page.filter((row) => row.work === null);
-      const topics = await topicHeads(db, input, [
-        ...new Set(messageRows.map((row) => row.topic_id)),
-      ]);
-      const placed = await placedMessages(
-        db,
-        topics,
-        messageRows.map((row) => row.key),
-      );
-      const bodies = await withBodies(db, placed);
-      const messages = placed.map(({ topicId, key }, index) => ({
-        topicId,
-        key,
-        message: bodies[index] as DmMessage,
-      }));
-      const threads = await threadsOfMessages(
-        db,
-        input,
-        messages.map(({ message }) => message),
-      );
-      const answers = new Map([
-        ...(await answersOf(
+  );
+  const page = rows.slice(0, input.limit).reverse();
+  const messageRows = page.filter((row) => row.work === null);
+  const topics = await topicHeads(db, input, [
+    ...new Set(
+      messageRows.flatMap((row) =>
+        row.topic_id === null ? [] : [row.topic_id],
+      ),
+    ),
+  ]);
+  const placed = await placedMessages(
+    db,
+    topics,
+    messageRows.map((row) => row.key),
+  );
+  const bodies = await withBodies(db, placed);
+  const messages = placed.map(({ topicId, key }, index) => ({
+    topicId,
+    key,
+    message: bodies[index] as DmMessage,
+  }));
+  const threads = await threadsOfMessages(
+    db,
+    input,
+    messages.map(({ message }) => message),
+  );
+  const answers = new Map([
+    ...(await answersOf(
+      db,
+      input.workspaceId,
+      page.flatMap(({ work }) => (work?.kind === "answer" ? [work] : [])),
+    )),
+    ...(await saidAfterTurns(
+      db,
+      input.workspaceId,
+      page.flatMap(({ work }) =>
+        work?.kind === "after_turn" ? [work.result] : [],
+      ),
+    )),
+  ]);
+  const runs =
+    person === null
+      ? []
+      : await namedPersonRuns(
           db,
-          input.workspaceId,
-          page.flatMap(({ work }) => (work?.kind === "answer" ? [work] : [])),
-        )),
-        ...(await saidAfterTurns(
-          db,
-          input.workspaceId,
+          { workspaceId: input.workspaceId, userId: person },
           page.flatMap(({ work }) =>
-            work?.kind === "after_turn" ? [work.result] : [],
+            work?.kind === "routine" ? [work.session_id] : [],
           ),
-        )),
-      ]);
-      const runs =
-        person === null
+        );
+  const told = await talkRunsTold(
+    db,
+    page.flatMap(({ key, work }) =>
+      work?.kind === "routine_run" ? [key] : [],
+    ),
+  );
+  const [oldest] = page;
+  return {
+    topic_id: floor?.id ?? null,
+    in_slack:
+      floor?.slack_channel_id == null
+        ? null
+        : { url: `https://slack.com/archives/${floor.slack_channel_id}` },
+    hidden_topics: await hiddenTopics(db, input),
+    open: await turnOpen(db, input),
+    places: new Map(topics.map((topic) => [topic.id, placeOf(topic)])),
+    items: page.flatMap((row): (DmTalkItem | TeamTalkRun)[] => {
+      if (row.work?.kind === "routine_run") {
+        const run = told.get(row.key);
+        return run === undefined
           ? []
-          : await namedPersonRuns(
-              db,
-              { workspaceId: input.workspaceId, userId: person },
-              page.flatMap(({ work }) =>
-                work?.kind === "routine" ? [work.session_id] : [],
-              ),
-            );
-      const [oldest] = page;
+          : [
+              {
+                kind: "routine_run",
+                id: row.key,
+                topic_id: row.topic_id,
+                session_id: row.work.session_id,
+                sent_at: iso(row.work.at),
+                ...run,
+              },
+            ];
+      }
+      // Only a run of a routine is in the talk with no thread.
+      const { topic_id } = row;
+      if (topic_id === null) return [];
+      if (
+        row.work?.kind === "after_turn" &&
+        !answers.has(String(row.work.result))
+      )
+        return [];
+      if (row.work !== null)
+        return [workItem({ ...row, topic_id }, row.work, answers, runs)];
+      const found = messages.find((each) => each.key === row.key);
+      if (found === undefined) return [];
+      return [
+        {
+          ...found.message,
+          kind: "message",
+          topic_id,
+          threads:
+            topic_id === floor?.id
+              ? (threads.get(found.message) ?? [])
+              : [{ topic_id, placed_by: null }],
+        },
+      ];
+    }),
+    nextCursor:
+      rows.length > input.limit && oldest !== undefined
+        ? encodeMicrosCursor({ us: oldest.us, id: oldest.key })
+        : null,
+  };
+}
+
+export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
+  return {
+    async talk(input) {
+      const read = await readTalk(db, input);
       return {
-        topic_id: floor?.id ?? null,
-        in_slack:
-          floor?.slack_channel_id == null
-            ? null
-            : { url: `https://slack.com/archives/${floor.slack_channel_id}` },
-        hidden_topics: await hiddenTopics(db, input),
-        open: await turnOpen(db, input),
-        places: new Map(topics.map((topic) => [topic.id, placeOf(topic)])),
-        items: page.flatMap((row): DmTalkItem[] => {
-          if (
-            row.work?.kind === "after_turn" &&
-            !answers.has(String(row.work.result))
-          )
-            return [];
-          if (row.work !== null)
-            return [workItem(row, row.work, answers, runs)];
-          const found = messages.find((each) => each.key === row.key);
-          if (found === undefined) return [];
-          return [
-            {
-              ...found.message,
-              kind: "message",
-              topic_id: row.topic_id,
-              threads:
-                row.topic_id === floor?.id
-                  ? (threads.get(found.message) ?? [])
-                  : [{ topic_id: row.topic_id, placed_by: null }],
-            },
-          ];
-        }),
-        nextCursor:
-          rows.length > input.limit && oldest !== undefined
-            ? encodeMicrosCursor({ us: oldest.us, id: oldest.key })
-            : null,
+        ...read,
+        items: read.items.flatMap((item) =>
+          item.kind === "routine_run" ? [] : [item],
+        ),
       };
     },
 

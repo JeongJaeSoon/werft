@@ -129,13 +129,36 @@ export type RoutineChannelRefusal = Exclude<
 >;
 
 const placeFields = {
-  schedule: routineScheduleSchema,
-  time_zone: z.string().min(1),
-  /** The agent's Slack channel binding the routine posts in. */
-  binding_id: z.uuid(),
+  binding_id: z.uuid().optional().meta({
+    description:
+      "The agent's Slack channel binding the routine posts in. Either this or `talk_team_id`.",
+  }),
+  talk_team_id: z.uuid().optional().meta({
+    description:
+      "The team that manages the agent, whose talk with it the routine's runs go to: each opens a thread there. Only for someone in that talk; for anyone else, and for any other team, the answer is 404.",
+  }),
+};
+type Place = {
+  binding_id?: string | undefined;
+  talk_team_id?: string | undefined;
+};
+const placesIn = (body: Place) =>
+  Number(body.binding_id !== undefined) +
+  Number(body.talk_team_id !== undefined);
+const ONE_PLACE = {
+  message: "name one of `binding_id` and `talk_team_id`",
+  path: ["binding_id"],
 };
 
-export const previewRoutineRequestSchema = z.object(placeFields).strict();
+const timeFields = {
+  schedule: routineScheduleSchema,
+  time_zone: z.string().min(1),
+};
+
+export const previewRoutineRequestSchema = z
+  .object({ ...timeFields, ...placeFields })
+  .strict()
+  .refine((body) => placesIn(body) === 1, ONE_PLACE);
 export type PreviewRoutineRequest = z.infer<typeof previewRoutineRequestSchema>;
 
 const includesDependabotAlertsSchema = z.boolean().meta({
@@ -145,6 +168,7 @@ const includesDependabotAlertsSchema = z.boolean().meta({
 
 export const createRoutineRequestSchema = z
   .object({
+    ...timeFields,
     ...placeFields,
     name: sessionTitleSchema,
     instructions: messageInputSchema,
@@ -167,7 +191,8 @@ export const createRoutineRequestSchema = z
     }),
     includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => placesIn(body) === 1, ONE_PLACE);
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
 
 const routineRevisionSchema = z.int().min(0);
@@ -184,19 +209,33 @@ export type SaveRoutineInstructionsRequest = z.infer<
   typeof saveRoutineInstructionsRequestSchema
 >;
 
-/** Everything of a routine that can be edited, whole. */
+/**
+ * Everything of a routine that can be edited, whole, but for where its
+ * results go: left out, that stays.
+ */
 export const editRoutineRequestSchema = z
   .object({
     name: sessionTitleSchema,
     instructions: messageInputSchema,
-    schedule: placeFields.schedule,
-    time_zone: placeFields.time_zone,
+    ...timeFields,
+    ...placeFields,
     includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
     /** The `revision` the caller read. */
     revision: routineRevisionSchema,
   })
-  .strict();
+  .strict()
+  .refine((body) => placesIn(body) <= 1, ONE_PLACE);
 export type EditRoutineRequest = z.infer<typeof editRoutineRequestSchema>;
+
+/**
+ * Where its results go from now on; left out, where they went. One in the talk
+ * of a team that manages the agent no more is refused without it.
+ */
+export const resumeRoutineRequestSchema = z
+  .object(placeFields)
+  .strict()
+  .refine((body) => placesIn(body) <= 1, ONE_PLACE);
+export type ResumeRoutineRequest = z.infer<typeof resumeRoutineRequestSchema>;
 
 /** The agent's routines on, and their runs due within the next 24 hours. */
 export const routineCountsSchema = z
@@ -246,6 +285,17 @@ export const routineSchema = z
     channel_id: z.string().nullable().meta({
       description: CHANNEL_ID_WITHHELD,
     }),
+    talk: z
+      .object({
+        team: z.object({ id: z.uuid(), name: z.string() }).strict().nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set on a routine whose runs go to the agent's talk with a team, each as a thread of its own; `channel_id` is null then. `team` is null for the talk of a team that managed the agent before: the routine is stopped, and is turned on again only with a new place. Null for a routine of a Slack channel; absent from a server older than the field.",
+      }),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
     /** Absent from a server that predates look-around routines: read as `task`. */

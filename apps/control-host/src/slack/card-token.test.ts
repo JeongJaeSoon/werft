@@ -184,6 +184,7 @@ async function routineCard(): Promise<string> {
     installationId,
     channelId: FOLLOW_UP_CHANNEL,
     threadTs: null,
+    talk: null,
     runTokenMax: null,
     kind: "task" as const,
     sources: null,
