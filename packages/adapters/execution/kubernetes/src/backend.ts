@@ -94,8 +94,9 @@ export class WorkspaceClaimError extends CodedError {
 }
 
 /**
- * Worker Pods, one per launch, each with the session's workspace PVC mounted. Mirrors `LocalDockerBackend`'s rules
- * with the Pod UID as `providerRef`; see README.md for the RBAC it needs.
+ * Worker Pods, one per launch, each with the session's workspace PVC mounted.
+ * Mirrors `LocalDockerBackend`'s rules with the Pod UID as `providerRef`; see
+ * README.md for the RBAC it needs.
  */
 export class KubernetesBackend implements ExecutionBackend {
   readonly kind = "kubernetes" as const;

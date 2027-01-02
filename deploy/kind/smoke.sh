@@ -471,9 +471,15 @@ if [ -n "$created" ] && [ "$worker_namespace" = "$NAMESPACE" ]; then
   fail "a new install launches workers in the release namespace ${NAMESPACE}"
 fi
 scheduler_sa="system:serviceaccount:${NAMESPACE}:${fullname}-scheduler"
-# can <verb> <resource> <namespace>: yes or no, as the API server answers for
-# the scheduler.
-can() { kubectl auth can-i "$1" "$2" -n "$3" --as="$scheduler_sa" 2>/dev/null || true; }
+# can <verb> <resource>[/<subresource>] <namespace>: yes or no, as the API
+# server answers for the scheduler. can-i itself reads `pods/exec` as a Pod
+# named exec.
+can() {
+  local subresource=""
+  case "$2" in */*) subresource="--subresource=${2#*/}" ;; esac
+  kubectl auth can-i "$1" "${2%/*}" ${subresource:+"$subresource"} -n "$3" --as="$scheduler_sa" 2>/dev/null || true
+}
+[ "$(can get pods/log "$worker_namespace")" = yes ] || fail "the scheduler cannot read Pod logs in ${worker_namespace}"
 [ "$(can create pods "$worker_namespace")" = yes ] || fail "the scheduler cannot create Pods in ${worker_namespace}"
 for namespace in "$worker_namespace" "$NAMESPACE"; do
   for verb in get list watch create update patch delete; do

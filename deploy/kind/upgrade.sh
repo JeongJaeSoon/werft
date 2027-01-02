@@ -539,6 +539,7 @@ if [ -n "$FROM_RELEASE" ]; then
   if ! printf 'v0.11.0\n%s\n' "$FROM_RELEASE" | sort -V -C; then
     step "an upgrade from ${FROM_RELEASE}, which skips v0.11.0, stops and changes nothing"
     if said="$(helm upgrade "$RELEASE" "$work/target" --namespace "$NAMESPACE" "${installation[@]}" --timeout 10m \
+      --set-json "images.workers=$(jq -c . "$work/target/files/release-images.json")" \
       --set "images.controlHost.repository=${image_repo}-control-host,images.controlHost.digest=${control_host_new}" \
       --set "images.egressProxy.repository=${image_repo}-egress-proxy,images.egressProxy.digest=${egress_proxy_new}" 2>&1)"; then
       fail "the upgrade went through"
