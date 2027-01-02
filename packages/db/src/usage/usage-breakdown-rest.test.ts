@@ -187,18 +187,19 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
     agent: string;
     by: string | null;
     cost: number;
+    unpriced?: boolean;
   }) {
     await db.execute(sql`
       INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
         root_kind, requester_user_id, connection_id, path, model, max_tokens,
         max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
-        tokens, created_at, started_at, ended_at)
+        tokens, created_at, started_at, ended_at, reserve_priced_by)
       VALUES (${fakeId()}, ${c.workspace}, ${c.agent},
         convert_to(${fakeId()}, 'UTF8'), ${c.by ? "user" : "none"},
         ${c.by}, 'conn', '/v1/messages', 'model', 100, 1000, 'settled',
         ${fakeId()},${day}::timestamptz + interval '1 minute', '{}'::jsonb,
         ${c.cost}, 10, ${day}::timestamptz, ${day}::timestamptz,
-        ${day}::timestamptz)`);
+        ${day}::timestamptz, ${c.unpriced ? "unknown" : null})`);
   }
 
   beforeAll(async () => {
@@ -251,6 +252,8 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         agent: agentId,
         by: userId,
         cost: 0.010001 * (i + 1),
+        // On both sides of the first ten rows.
+        unpriced: i < 2 || i === count - 1,
       });
     }
     // No person asked: the agent's call, under no person.
@@ -345,6 +348,16 @@ describe("usage breakdown by person and team, its first rows and the rest", () =
         sum((row) => row.conversation?.call_count ?? 0) +
           (rest.conversation?.call_count ?? 0),
       ).toBe(top.totals.conversation?.call_count ?? -1);
+      const unpriced = (part: Pick<typeof rest, "conversation">) => {
+        const calls = part.conversation?.unknown_price_calls;
+        return [
+          calls?.call_count,
+          calls?.by_class.other,
+          calls?.by_requester.person,
+        ];
+      };
+      expect(unpriced(rest)).toEqual([2, 2, 2]);
+      expect(unpriced(top.totals)).toEqual([3, 3, 3]);
     },
   );
 

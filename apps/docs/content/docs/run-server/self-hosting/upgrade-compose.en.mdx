@@ -165,13 +165,7 @@ Read this only if your installation has a session that stopped in "Needs recover
 - For a session that you resumed while rolled back to `v0.8.0`, upgrading to this release removes the cause, so there is nothing else to fix.
 - You can roll back to `v0.9.0`. The database does not change. While rolled back, such a session does not offer the button, and it does again after you upgrade.
 
-**If you rolled back and upgraded again, confirm that the server and the worker are both on the new release before you choose it.** Run this from the checkout of the release you upgraded to.
-
-```bash
-scripts/test-ops.sh status
-```
-
-The `IMAGE` of the server containers, and `images.control_host`, `images.egress_proxy` and `images.worker` on the `release:` line, must match the release file you upgraded with, and there must be no `UNFINISHED upgrade to:` line. If you chose it before you confirmed this, wait until you see the pending reply end in failure, then send the message again. A message sent before that can fail along with it. This can take a few minutes even after you have confirmed the new release.
+**If you rolled back and are upgrading again, you can choose it before the worker is on the new release.** Until then the session waits for a worker that can take it on, and its page says so. Messages you sent keep waiting, so do not send them again. Once the worker is on the new release too, the session goes on by itself, which can take a few minutes. If there is no such worker after a day, the session stops in "Needs recovery" with its checkpoint and messages kept, and the reason is `worker_outdated` ([Recovery](/run-server/self-hosting/recover)).
 
 #### Release that saves only the settings you changed [#바꾼-설정만-저장하는-릴리스]
 

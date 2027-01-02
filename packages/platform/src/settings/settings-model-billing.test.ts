@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   listSettingsConnectionsResponseSchema,
+  MODEL_OF_FAMILY,
   type Principal,
   type SetConnectionModelBillingRequest,
   scopesForRole,
@@ -187,6 +188,46 @@ describe("an operator sets one model's charge", () => {
       reason_code: "invalid_entry",
     });
     expect(writes).toEqual([]);
+  });
+
+  test("a name that calls another model is refused, naming the model to set; that model is set though the list has only the other name", async () => {
+    const { settings, writes } = service([
+      row("relay", {
+        network: "private",
+        models: ["opus", "claude-haiku-5-5[1m]"],
+      }),
+    ]);
+    for (const [name, model] of [
+      ["opus", MODEL_OF_FAMILY.opus as string],
+      ["claude-haiku-5-5[1m]", "claude-haiku-5-5"],
+    ] as const) {
+      for (const set of [
+        { billing: "none" },
+        { billing: "per_token" },
+        { billing: "per_token", rates: { input: "1", output: "2" } as never },
+      ] as const) {
+        expect(
+          await refusal(
+            settings.setConnectionModelBilling(admin, "relay", {
+              model: name,
+              ...set,
+            }),
+          ),
+        ).toEqual({
+          code: "BAD_REQUEST",
+          message: `connections.relay.model_billing.${name}: calls under this name reach ${model}, which is charged by its own name; set it for ${model}`,
+          reason_code: "invalid_entry",
+        });
+      }
+      expect(writes).toEqual([]);
+      await settings.setConnectionModelBilling(admin, "relay", {
+        model,
+        billing: "none",
+      });
+      expect(writes.splice(0)).toMatchObject([
+        ["relay", { model, billing: "none" }],
+      ]);
+    }
   });
 
   test("a connection stored as public is refused none, though its endpoint's name looks internal", async () => {
@@ -447,6 +488,81 @@ describe("an operator gives a model no price table names its own rates", () => {
         priced: true,
         changed_by: null,
         changed_at: null,
+      },
+    ]);
+  });
+
+  test("a model written as its family's name is listed priced, by the table", async () => {
+    const families = Object.keys(MODEL_OF_FAMILY);
+    const { settings } = service([
+      row("relay", { network: "private", models: families }),
+    ]);
+    const listed = await settings.listConnections(admin);
+    expect(listed.items[0]?.model_billing).toEqual(
+      families.map((model) => ({
+        model,
+        called_model: MODEL_OF_FAMILY[model] as string,
+        billing: "per_token",
+        basis: "table",
+        priced: true,
+        changed_by: null,
+        changed_at: null,
+      })),
+    );
+  });
+
+  test("a name that calls another model is listed as that one is charged, and a charge kept under it as unused", async () => {
+    const at = "2026-12-15T09:00:00.000Z";
+    const set = (billing: "none" | "per_token", rates?: unknown) => ({
+      billing,
+      ...(rates === undefined ? {} : { rates: rates as never }),
+      changed_by: ADMIN as UserId,
+      changed_at: at,
+    });
+    const long = `${UNLISTED}[1m]`;
+    const { settings } = service([
+      row("relay", {
+        network: "private",
+        models: ["opus", "haiku", long],
+        billingOverrides: {
+          opus: set("none"),
+          "claude-haiku-5-5": set("none"),
+          [long]: set("per_token", { input: "9", output: "9" }),
+          [UNLISTED]: set("per_token", RATES),
+        },
+      }),
+    ]);
+    const listed = await settings.listConnections(admin);
+    expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
+    const byAdmin = { changed_by: ADMIN, changed_at: at };
+    expect(listed.items[0]?.model_billing as unknown).toEqual([
+      {
+        model: "opus",
+        called_model: MODEL_OF_FAMILY.opus as string,
+        unused: { billing: "none" },
+        billing: "per_token",
+        basis: "table",
+        priced: true,
+        changed_by: null,
+        changed_at: null,
+      },
+      {
+        model: "haiku",
+        called_model: "claude-haiku-5-5",
+        billing: "none",
+        basis: "admin",
+        priced: true,
+        ...byAdmin,
+      },
+      {
+        model: long,
+        called_model: UNLISTED,
+        unused: { billing: "per_token", rates: { input: "9", output: "9" } },
+        billing: "per_token",
+        basis: "admin",
+        rates: RATES,
+        priced: true,
+        ...byAdmin,
       },
     ]);
   });

@@ -37,7 +37,7 @@ const open = {
   now: new Date(ARMED.getTime() + DAY_MS),
   expiresAt: EXPIRES,
   place: "open" as const,
-  budgetTakesAgentWork: true,
+  budgetTakesWork: true,
   refusedBy: null as WaitRefusal | null,
   failureShapes: [] as readonly string[],
   turnsFailed: 0,
@@ -191,15 +191,15 @@ describe("the same failure three times", () => {
   });
 });
 
-describe("the agent's budget for its own work", () => {
+describe("the agent's budget", () => {
   test("closed when the thing happens: no turn, held for budget", () => {
-    expect(chain([failed(LINT)], { budgetTakesAgentWork: false })).toEqual({
+    expect(chain([failed(LINT)], { budgetTakesWork: false })).toEqual({
       turns: 0,
       last: { outcome: "hold", reason: "budget" },
     });
   });
 
-  test("a woken turn's call that takes the month to 80% is refused; a person's turn's call at the same time is not", () => {
+  test("a woken turn's call is taken past 80% of the month and refused at the whole of it, as a person's is", () => {
     const person = {
       requester_kind: "user",
       requester_id: randomUUID(),
@@ -216,18 +216,20 @@ describe("the agent's budget for its own work", () => {
       requesterId: person.requester_id,
       requesterAuth: person.requester_auth,
     });
-    const at79 = {
+    const at = (spent: number) => ({
       limit: { costUsd: 100, tokens: null },
       held: {
-        spent: { costUsd: 79, tokens: 0 },
+        spent: { costUsd: spent, tokens: 0 },
         reserved: { costUsd: 0, tokens: 0 },
       },
       reserve: { costUsd: 1, tokens: 0 },
-    };
+    });
     expect(woken?.kind).toBe("none");
     expect(persons?.kind).toBe("user");
-    expect(admitsBudgetReserve({ ...at79, rootKind: "none" })).toBe(false);
-    expect(admitsBudgetReserve({ ...at79, rootKind: "user" })).toBe(true);
+    for (const rootKind of ["none", "user"] as const) {
+      expect(admitsBudgetReserve({ ...at(90), rootKind })).toBe(true);
+      expect(admitsBudgetReserve({ ...at(99), rootKind })).toBe(false);
+    }
   });
 
   test("held for the budget, it is looked at next on the budget month's first moment, not before", () => {
@@ -263,7 +265,7 @@ describe("the agent's budget for its own work", () => {
       budgetHeldVerdict({
         now,
         expiresAt: EXPIRES,
-        budgetTakesAgentWork: true,
+        budgetTakesWork: true,
       }),
     ).toEqual({ outcome: "resume" });
     expect(chain([failed(LINT)], { now })).toEqual({
@@ -272,12 +274,12 @@ describe("the agent's budget for its own work", () => {
     });
   });
 
-  test("raised but still at 80%: stays held and tells no one again", () => {
+  test("raised but still used up: stays held and tells no one again", () => {
     expect(
       budgetHeldVerdict({
         now: open.now,
         expiresAt: EXPIRES,
-        budgetTakesAgentWork: false,
+        budgetTakesWork: false,
       }),
     ).toEqual({ outcome: "stay_held" });
   });
@@ -288,7 +290,7 @@ describe("the agent's budget for its own work", () => {
         budgetHeldVerdict({
           now,
           expiresAt: EXPIRES,
-          budgetTakesAgentWork: true,
+          budgetTakesWork: true,
         }),
       ).toEqual({ outcome: "end", reason: "expired" });
     }
@@ -354,7 +356,7 @@ describe("the order a wake is judged in", () => {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
       place: "closed" as const,
-      budgetTakesAgentWork: false,
+      budgetTakesWork: false,
       refusedBy: "session_limit" as const,
       failureShapes: three,
     };
@@ -380,7 +382,7 @@ describe("the order a wake is judged in", () => {
       ...all,
       now: open.now,
       place: "open",
-      budgetTakesAgentWork: true,
+      budgetTakesWork: true,
     } as const;
     expect(wakeVerdict(paid)).toEqual({
       outcome: "hold",

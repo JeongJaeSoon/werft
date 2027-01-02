@@ -809,11 +809,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const { routine, stopped } = await recordResult(
           tx,
           row,
-          state === "ended"
-            ? "succeeded"
-            : reason === "source_deleted"
-              ? reason
-              : "failed",
+          state === "ended" ? "succeeded" : (reason ?? "failed"),
         );
         return { run: runOf(row), stopped: stopped ? routine : null };
       }),

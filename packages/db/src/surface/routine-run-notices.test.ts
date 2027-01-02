@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
+import {
+  budgetMissedSaid,
+  type RoutineLocalDate,
+  type RoutineLocalTime,
+  routineNoticeText,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import type {
   RoutineRecord,
   RoutineRunPlace,
@@ -12,6 +18,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import { agentBudgetStands } from "../testing/agent-budget.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -23,8 +30,8 @@ import {
   createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   routineBudgetShortKey,
+  routineMentions,
   routinePausedKey,
-  routinePauseMentions,
 } from "./routine-run-notices.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -93,6 +100,8 @@ describe("a routine's pause line", () => {
     createPostgresRoutineStore(db).create(
       routineInput(world, { createdByUserId }),
     );
+  const calledOf = (routine: RoutineRecord) =>
+    routineMentions(db, routine, { managers: true });
 
   test("calls the maker and every manager of the agent, the people in its managing team among them, once each", async () => {
     const maker = await member("U0MAKER");
@@ -101,11 +110,7 @@ describe("a routine's pause line", () => {
     await admin(await member("U0ADMIN"));
     await inManagingTeam(await member("U0TEAM"));
     const routine = await routineMadeBy(maker);
-    expect(await routinePauseMentions(db, routine)).toEqual([
-      "U0ADMIN",
-      "U0MAKER",
-      "U0TEAM",
-    ]);
+    expect(await calledOf(routine)).toEqual(["U0ADMIN", "U0MAKER", "U0TEAM"]);
   });
 
   test("leaves out one with no active Slack account in the routine's team, one no longer a live member, and one taken off the managing team", async () => {
@@ -126,29 +131,39 @@ describe("a routine's pause line", () => {
       [maker],
     );
     const routine = await routineMadeBy(maker);
-    expect(await routinePauseMentions(db, routine)).toEqual(["U0KEPT"]);
+    expect(await calledOf(routine)).toEqual(["U0KEPT"]);
   });
 
   test("a routine with no maker left calls its agent's managers", async () => {
     await admin(await member("U0ADMIN"));
     const routine = await routineMadeBy(null);
-    expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);
+    expect(await calledOf(routine)).toEqual(["U0ADMIN"]);
   });
 
-  test("a run the budget did not take is told of once where its runs go, naming no amount, until a run got past the budget", async () => {
-    const store = createPostgresRoutineStore(db);
-    const routine = await routineMadeBy(null);
-    const say = createPostgresRoutineBudgetLines(
-      db,
-      createPostgresSlackOutboxStore(db),
-    );
-    const claimed = async (reason: RoutineRunRecord["reason"]) => {
-      const claim = await store.claim(
+  describe("when the budget did not take a run", () => {
+    beforeEach(async () => {
+      await client.query(
+        "UPDATE surface_bindings SET external_shared_at = now()",
+      );
+      await agentBudgetStands(db, world, "spent");
+    });
+
+    const say = (routine: RoutineRecord, run: RoutineRunRecord) =>
+      createPostgresRoutineBudgetLines(db, createPostgresSlackOutboxStore(db))(
+        routine,
+        run,
+      );
+    /** The routine's next time, recorded as not run for `reason`. */
+    const claimed = async (
+      routine: RoutineRecord,
+      reason: NonNullable<RoutineRunRecord["reason"]>,
+    ) => {
+      const claim = await createPostgresRoutineStore(db).claim(
         ({ routine: held }) => ({
           start: null,
           skipped: {
             at: held.nextRunAt ?? Date.now(),
-            reason: reason ?? "failed",
+            reason,
             count: 1,
           },
           nextRunAt: (held.nextRunAt ?? Date.now()) + 1_000,
@@ -158,41 +173,201 @@ describe("a routine's pause line", () => {
       if (claim?.run == null) throw new Error("no run");
       return claim.run;
     };
+    const refuse = async (routine: RoutineRecord) => {
+      const run = await claimed(routine, "budget_refused");
+      await say(routine, run);
+      return routineBudgetShortKey(run.id);
+    };
+    const routineOf = (input: Parameters<typeof routineInput>[1]) =>
+      createPostgresRoutineStore(db).create(routineInput(world, input));
     const told = async () =>
       (
         await client.query<{
           dedupe_key: string;
           channel_id: string;
-          body: { tells: string; text: string };
+          thread_ts: string;
+          body: {
+            tells: string;
+            text: string;
+            locale: UserLocale;
+            mention_user_ids?: string[];
+          };
         }>(
-          "SELECT dedupe_key, channel_id, body FROM slack_outbox WHERE dedupe_key LIKE 'routine-budget-short:%' ORDER BY seq",
+          "SELECT dedupe_key, channel_id, thread_ts, body FROM slack_outbox WHERE dedupe_key LIKE 'routine-budget-short:%' ORDER BY seq",
         )
       ).rows;
+    const keys = async () => (await told()).map((line) => line.dedupe_key);
+    const agentName = async () =>
+      (
+        await client.query<{ name: string }>(
+          "SELECT name FROM agents WHERE id = $1",
+          [world.agentId],
+        )
+      ).rows[0]?.name ?? "";
 
-    const first = await claimed("budget_refused");
-    await say(routine, first);
-    await say(routine, first);
-    expect(await told()).toEqual([
-      {
-        dedupe_key: routineBudgetShortKey(first.id),
-        channel_id: "C1",
-        body: expect.objectContaining({ tells: "routineBudgetShort" }),
+    test("its channel is told once for all the agent's routines there, until one got past the budget and is stopped by it anew", async () => {
+      const routine = await routineMadeBy(await member("U0MAKER"));
+      const other = await routineOf({ name: "friday report" });
+      const first = await claimed(routine, "budget_refused");
+      await say(routine, first);
+      await say(routine, first);
+      expect(await told()).toEqual([
+        {
+          dedupe_key: routineBudgetShortKey(first.id),
+          channel_id: "C1",
+          thread_ts: "",
+          // No one is called, and no amount is named.
+          body: {
+            tells: "routineBudgetShort",
+            text: budgetMissedSaid("en", {
+              work: "routine",
+              name: routine.name,
+              why: "spent",
+              agentName: await agentName(),
+            }).text,
+            locale: "en",
+          },
+        },
+      ]);
+
+      // Its next runs, another routine's, and one a server that was down let
+      // pass, which says nothing of the budget.
+      await refuse(routine);
+      await claimed(other, "server_down");
+      await refuse(other);
+      const zero = await claimed(routine, "budget_zero");
+      await say(routine, zero);
+      expect(await keys()).toEqual([routineBudgetShortKey(first.id)]);
+
+      // The other one got past it: the next refusal is a new one, for both.
+      await claimed(other, "unchanged");
+      const again = await refuse(routine);
+      await refuse(other);
+      expect(await keys()).toEqual([routineBudgetShortKey(first.id), again]);
+    });
+
+    test("another channel, and a thread a routine was made in, are told on their own", async () => {
+      await refuse(await routineMadeBy(null));
+      await refuse(await routineOf({ channelId: "C2" }));
+      const inThread = { threadTs: "1700000000.000100" };
+      await refuse(await routineOf(inThread));
+      await refuse(await routineOf(inThread));
+      expect(
+        (await told()).map((line) => [line.channel_id, line.thread_ts]),
+      ).toEqual([
+        ["C1", ""],
+        ["C2", ""],
+        ["C1", "1700000000.000100"],
+      ]);
+    });
+
+    test("one that runs once calls its maker alone each time, whatever was said of the others, and no one who left", async () => {
+      await refuse(await routineMadeBy(null));
+      await admin(await member("U0ADMIN"));
+      const maker = await member("U0MAKER");
+      const once = () =>
+        routineOf({
+          createdByUserId: maker,
+          schedule: {
+            kind: "once",
+            date: "2030-01-01" as RoutineLocalDate,
+            time: "09:00" as RoutineLocalTime,
+          },
+        });
+      await refuse(await once());
+      await client.query(
+        "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+        [maker],
+      );
+      await refuse(await once());
+      const text = budgetMissedSaid("en", {
+        work: "once",
+        name: "monday pull requests",
+        why: "spent",
+      }).text;
+      expect((await told()).slice(1).map(({ body }) => body)).toMatchObject([
+        { text: `<@U0MAKER> ${text}`, mention_user_ids: ["U0MAKER"] },
+        { text },
+      ]);
+      expect((await told())[2]?.body.mention_user_ids).toBeUndefined();
+      // One line for all the others is still what the channel was told.
+      await refuse(await routineMadeBy(null));
+      expect(await told()).toHaveLength(3);
+    });
+
+    test.each(["short", "zero"] as const)(
+      "with the budget %s, it ran short",
+      async (stands) => {
+        await agentBudgetStands(db, world, stands);
+        await refuse(await routineMadeBy(null));
+        expect((await told())[0]?.body.text).toStartWith(
+          "This agent doesn't have enough budget left this month, so the routine",
+        );
       },
-    ]);
-    expect((await told())[0]?.body.text).not.toMatch(/[$\d]/);
+    );
 
-    // A server that was down says nothing of the budget.
-    await claimed("server_down");
-    await say(routine, await claimed("budget_zero"));
-    expect(await told()).toHaveLength(1);
+    test("[보안] a channel another organization may read is told nothing of a budget", async () => {
+      const routine = await routineMadeBy(null);
+      for (const binding of [
+        "external_shared = true",
+        "external_shared = false, external_shared_at = NULL",
+      ]) {
+        await client.query("DELETE FROM slack_outbox");
+        await client.query(`UPDATE surface_bindings SET ${binding}`);
+        await refuse(routine);
+        const [line] = await told();
+        expect(line?.body.tells).toBe("missedRoutine");
+        expect(line?.body.text).not.toMatch(/budget/i);
+      }
+    });
 
-    await claimed("unchanged");
-    const again = await claimed("budget_refused");
-    await say(routine, again);
-    expect((await told()).map((line) => line.dedupe_key)).toEqual([
-      routineBudgetShortKey(first.id),
-      routineBudgetShortKey(again.id),
-    ]);
+    test.each([
+      ["all of it spent", { budget_owner: "agent" }, "has used all of"],
+      [
+        "too little left for the call",
+        { budget_owner: "agent", reserve_cost_usd: 2 },
+        "doesn't have enough budget left",
+      ],
+      [
+        "what other calls hold",
+        { budget_owner: "agent", reserve_cost_usd: 2, budget_held: true },
+        null,
+      ],
+      ["the session's own limit", { session_limit: "cost" }, null],
+      [
+        "a model of unknown price",
+        { session_limit: "unknown_price_tokens" },
+        null,
+      ],
+    ])(
+      "a run whose own call was refused for %s is told of when it is the month's budget alone",
+      async (_why, payload, says) => {
+        await agentBudgetStands(db, world, "nearly");
+        const routine = await routineMadeBy(null);
+        const run = {
+          ...(await claimed(routine, "budget_refused")),
+          sessionId: world.sessionId,
+          turnSequence: 7,
+        };
+        await client.query(
+          `WITH turn AS (
+             INSERT INTO turns (session_id, sequence, message, status,
+               requester_kind, requester_id)
+             VALUES ($1, 7, 'go', 'failed', 'routine', $2) RETURNING id)
+           INSERT INTO events (session_id, turn_id, type, payload)
+           SELECT $1, id, 'error', $3::jsonb FROM turn`,
+          [
+            world.sessionId,
+            routine.id,
+            JSON.stringify({ code: "BUDGET_EXCEEDED", ...payload }),
+          ],
+        );
+        await say(routine, run);
+        const text = (await told()).map(({ body }) => body.text);
+        expect(text).toHaveLength(says === null ? 0 : 1);
+        if (says !== null) expect(text[0]).toContain(says);
+      },
+    );
   });
 
   const pausedRun = (

@@ -394,6 +394,7 @@ export const slackJa = {
   "slack.channelId": "チャンネル ID: {id}",
   "slack.privateChannel": "非公開チャンネル",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
+  "slack.archivedPrivateChannel": "非公開チャンネル(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
   "slack.public": "公開",

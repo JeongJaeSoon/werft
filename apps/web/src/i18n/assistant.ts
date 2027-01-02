@@ -66,7 +66,7 @@ export const assistantKo = {
     "팀 목록을 읽지 못해 지금은 모두에게만 켤 수 있습니다.",
   "assistant.settings.budget": "월 예산 (USD)",
   "assistant.settings.budgetHint":
-    "모두 합친 예산입니다. 80%에 닿으면 루틴이, 100%에 닿으면 대화도 멈춥니다.",
+    "모두 합친 예산입니다. 다 쓰면 다음 달 1일까지 대화와 루틴이 모두 멈춥니다.",
   "assistant.settings.model": "모델",
   "assistant.settings.modelHint": "비서의 대화와 루틴이 모두 이 모델로 돕니다.",
   "assistant.settings.turnOn": "켜기",
@@ -156,7 +156,7 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
     "The teams couldn't be read, so for now it can only be turned on for everyone.",
   "assistant.settings.budget": "Monthly budget (USD)",
   "assistant.settings.budgetHint":
-    "One budget for everyone together. Routines stop at 80% of it, and talks too at 100%.",
+    "One budget for everyone together. Once it is used up, talks and routines all stop until the 1st of next month.",
   "assistant.settings.model": "Model",
   "assistant.settings.modelHint":
     "The assistant's talks and routines all run on this model.",
@@ -248,7 +248,7 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
     "チームの一覧を読み込めなかったため、今は全員に向けてのみオンにできます。",
   "assistant.settings.budget": "月間予算 (USD)",
   "assistant.settings.budgetHint":
-    "全員を合わせた予算です。80%に達するとルーティンが、100%に達すると会話も止まります。",
+    "全員を合わせた予算です。使い切ると、翌月1日まで会話もルーティンも止まります。",
   "assistant.settings.model": "モデル",
   "assistant.settings.modelHint":
     "アシスタントの会話とルーティンはすべてこのモデルで動きます。",

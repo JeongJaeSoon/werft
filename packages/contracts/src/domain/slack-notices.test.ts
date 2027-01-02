@@ -386,11 +386,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("an agent's own turn's says a mention makes it a person's request", () => {
+  test("an agent's own turn's says that it did not answer, and when it lifts: a mention would be refused too", () => {
     expect(reserve(true, true)).toEqual({
-      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 답하지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
+      en: "This agent has a little of this month's budget left, but too little for one call, so I did not answer. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
+      ja: "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、返信しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     });
   });
 
@@ -402,11 +402,11 @@ describe("a refusal only the call's reserve made is told apart from a limit reac
     });
   });
 
-  test("and on an agent's own turn, that it could not answer and that a mention makes it a person's request", () => {
+  test("and on an agent's own turn, that it could not answer", () => {
     expect(reserve(true, true, true)).toEqual({
-      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 멘션하면 사람 요청으로 처리돼요. 그래도 안 되면 워크스페이스 오너에게 월 예산을 올려 달라고 하세요",
-      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Mention me and it is handled as a person's request. If that doesn't work either, ask a workspace owner to raise its monthly budget",
-      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。メンションすると人の依頼として処理されます。それでも動かない場合は、ワークスペースオーナーに月間予算を上げてもらってください",
+      ko: "이 에이전트가 하고 있는 다른 일이 이번 달 남은 예산을 잡아 두고 있어 답하지 못했어요. 그 일이 끝난 뒤 다시 해 보세요",
+      en: "Other work this agent is doing is holding what is left of its budget for this month, so I could not answer. Try again once that work ends",
+      ja: "このエージェントが進めているほかの作業が今月の残りの予算を確保しているため、返信できませんでした。その作業が終わってから、もう一度お試しください",
     });
   });
 
@@ -648,8 +648,6 @@ describe("routineNoticeText", () => {
     run_token_max: { kind: "run_token_max", tokens: 2_000_000 },
     server_down: { kind: "server_down", name, count: 4 },
     drafts_deleted: { kind: "drafts_deleted" },
-    budget_short: { kind: "budget_short", name, once: false },
-    budget_short_once: { kind: "budget_short", name, once: true },
   };
 
   test.each([
@@ -678,10 +676,6 @@ describe("routineNoticeText", () => {
           "서버가 쉬는 동안 '월요일 PR 정리' 루틴의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
         drafts_deleted:
           "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
-        budget_short:
-          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 예산이 풀린 뒤의 회차부터 다시 돌고, 워크스페이스 오너가 예산을 올리면 풀려요.",
-        budget_short_once:
-          "예산이 모자라 '월요일 PR 정리' 루틴의 회차가 돌지 못했어요. 한 번짜리 실행이라 다시 돌지 않아요.",
       },
     ],
     [
@@ -709,10 +703,6 @@ describe("routineNoticeText", () => {
           "サーバーが止まっていた間に、ルーティン「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
         drafts_deleted:
           "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
-        budget_short:
-          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。予算が使えるようになった後の回から再び実行します。ワークスペースオーナーが予算を上げると使えるようになります。",
-        budget_short_once:
-          "予算が足りず、ルーティン「월요일 PR 정리」を実行できませんでした。1回だけの実行なので、もう実行されません。",
       },
     ],
     [
@@ -740,10 +730,6 @@ describe("routineNoticeText", () => {
           "4 runs of the routine '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
         drafts_deleted:
           "A message was deleted, so the routine drafts made from it were deleted too.",
-        budget_short:
-          "The budget ran short, so a run of the routine '월요일 PR 정리' did not go through. It runs again once the budget has room, which it does when a workspace owner raises it.",
-        budget_short_once:
-          "The budget ran short, so the routine '월요일 PR 정리' did not run. It was a one-time run, so it will not run again.",
       },
     ],
   ] as const)("%s: each line reads as written", (locale, expected) => {

@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
+  calledModel,
   conversationCallKeySchema,
   conversationDecisionToolsKnown,
   conversationIdSchema,
@@ -13,6 +14,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   TASK_PROPOSAL_OPEN_FOR_MS,
+  TURN_MAX_TOKENS,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
@@ -35,7 +37,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createUnsolicitedConversationTurns,
-  TURN_MAX_TOKENS,
   TURN_TAKE_MS,
 } from "./conversation-runtime.ts";
 
@@ -166,6 +167,20 @@ describe("an unasked turn's start", () => {
     const claude = on("claude_agent_sdk");
     expect((await claude.turns.start(claude.request)).outcome).toBe("queued");
     expect(claude.issued).toHaveLength(1);
+  });
+
+  test("is granted and run on the model its card's family name calls", async () => {
+    const h = harness({
+      release: {
+        id: "release-1",
+        connection_id: "anthropic",
+        runtime_config_snapshot: { model: "sonnet" },
+      },
+    });
+    expect((await h.turns.start(h.request)).outcome).toBe("queued");
+    const model = calledModel("sonnet");
+    expect(h.issued[0]).toMatchObject({ model });
+    expect(h.enqueued[0]?.[0]).toMatchObject({ model });
   });
 
   test("writes it on the judgment, queues it as the named post's first try, to answer, stay quiet or propose a task", async () => {

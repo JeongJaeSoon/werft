@@ -49,6 +49,7 @@ outcome: "止まったセッション、入れないログイン、漏れたマ�
 | `CHECKPOINT_UNAVAILABLE` | 保存した checkpoint がない、権限がない、または内容が合わない | 原因を直して `retry_restore` |
 | `incompatible_checkpoint` | 今の runtime か設定が checkpoint と合わない | runtime と設定を戻して `retry_restore`、または `start_fresh`・`close` |
 | `runtime_retired` | 続きに使うイメージを撤回した（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正したイメージを登録して `retry_restore`、または `start_fresh`・`close` |
+| `worker_outdated` | 起動する worker がすべて、このセッションを続けられない前の版。再試行の時刻があればまだ待っている途中で、送ったメッセージは失敗しない。24 時間たつと止まる | worker まで新しい版に上げる。待っている途中なら自動で続き、止まったら `retry_restore` か `start_fresh` |
 | `STARTUP_FAILED` | リポジトリの URL、branch、資格情報か proxy の設定が違う | 原因を直して `start_fresh` か `close` |
 | `worker_ownership_lost` / `worker_gone` | メモリ不足やノードの消失で worker がなくなった | ほとんどは自動で続きます。セッションが人の次のメッセージを待っていれば、外で行ったことを確認して新しいメッセージを送ります |
 

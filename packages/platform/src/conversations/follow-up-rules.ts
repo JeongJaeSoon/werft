@@ -133,7 +133,7 @@ export type FollowUpSetting =
  * woken turn, in a channel thread whose audience is known to be this
  * organization's: a Slack bot, an unasked turn, a routine and an operator
  * never set one. `author` is the person who asked: for a woken turn, the
- * first of its chain. The agent's budget must take its own work, and
+ * first of its chain. The agent's budget must take work, and
  * a woken turn's chain must not be held.
  */
 export function followUpSetting(

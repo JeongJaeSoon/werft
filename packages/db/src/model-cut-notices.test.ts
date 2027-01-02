@@ -47,8 +47,12 @@ import {
   workspaces,
 } from "./schema.ts";
 import { warnNearTranscriptLimit } from "./sessions/checkpoint-changes.ts";
-import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
+import {
+  holdIncompatibleBeforeLaunch,
+  startupFailedAttention,
+} from "./sessions/restore-failures.ts";
 import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
+import { WORKER_WAIT_MS, waitForWorker } from "./sessions/worker-wait.ts";
 import {
   enqueueCheckpointStorageLimitNotices,
   enqueueDrainHeldNotice,
@@ -627,6 +631,59 @@ describe("a session held as runtime_retired", () => {
     expect(await w.outbox()).toEqual([]);
   });
 });
+
+test.each([
+  ["ja", "worker イメージを 1 日待ちました", "active"],
+  ["ko", "worker 이미지를 하루 동안 기다렸지만", "resuming"],
+  ["en", "It waited a day for a worker image", "active"],
+] as const)(
+  "a session that waited a day for a worker that can take it on tells its thread why it stopped (%s)",
+  async (locale, said, admissionState) => {
+    const w = await world();
+    const creator = await w.person("creator", { locale });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const due = new Date(Date.now() - 1_000);
+    const [session] = await db
+      .update(sessions)
+      .set({
+        admissionState,
+        workerWaitSince: new Date(Date.now() - WORKER_WAIT_MS - 1_000),
+        restoreRetryAt: due,
+      })
+      .where(eq(sessions.id, w.sessionId))
+      .returning();
+    if (!session) throw new Error("the session vanished");
+    expect(startupFailedAttention({ ...session, status: "queued" })).toEqual({
+      code: "RESTORE_FAILED",
+      reason: "worker_outdated",
+      failures: 1,
+      retry_at: due.toISOString(),
+    });
+
+    await waitForWorker(db, slackSessionThreadNotices, {
+      session,
+      executionId: crypto.randomUUID(),
+      now: NOW,
+    });
+
+    const [told, ...more] = await w.outbox();
+    expect(more).toHaveLength(0);
+    expect(told?.body.text).toContain(said);
+    const [held] = await db
+      .select({
+        admissionState: sessions.admissionState,
+        // The save it goes on from stays.
+        checkpointRevision: sessions.checkpointRevision,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, w.sessionId));
+    expect(held).toEqual({
+      admissionState: "recovery_required",
+      checkpointRevision: 1,
+    });
+  },
+);
 
 describe("a restore that falls back to an earlier checkpoint", () => {
   /** A worker bound to the session, as a claim leaves it. */

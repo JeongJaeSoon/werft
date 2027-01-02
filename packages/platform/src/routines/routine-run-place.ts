@@ -2,7 +2,7 @@ import type { AgentIdentityStore } from "../access-control/ports/agent-identity-
 import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
-import { budgetTakesAgentWork } from "../limits/index.ts";
+import { budgetTakesWork } from "../limits/index.ts";
 import {
   type ChannelSharingNow,
   inboundHandling,
@@ -193,7 +193,7 @@ export async function agentRunBlock(
 } | null> {
   const budget = await deps.budgets.get(workspaceId, agentId);
   if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
-  if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
+  if (!budgetTakesWork(budget)) return { block: "budget_refused" };
   const { model } = release.runtime_config_snapshot;
   return (await deps.providerRefused({
     connectionId: release.connection_id,

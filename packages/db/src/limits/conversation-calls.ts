@@ -49,9 +49,9 @@ import {
   settleBudgetIn,
 } from "./budget-accounts.ts";
 import { budgetMonthStartInstant } from "./budget-month.ts";
+import { connectionRatesColumn } from "./budget-turn-call.ts";
 import {
   connectionNetworkColumns,
-  connectionRatesColumn,
   networkOf,
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";

@@ -148,18 +148,20 @@ const connections: TransferList<SettingsConnectionEntry> = {
           models: read.connection_models?.[id],
           modelBilling: read.connection_model_billing?.[id],
           modelRates: read.connection_model_rates?.[id],
+          unusedModels: read.connection_unused_models?.[id],
         },
       ]),
     );
   },
   file(held, last4) {
-    const entries: Required<SettingsEntries> = {
-      connections: {},
-      connection_models: {},
-      connection_model_billing: {},
-      connection_model_rates: {},
-      repositories: {},
-    };
+    const entries: Required<Omit<SettingsEntries, "connection_unused_models">> =
+      {
+        connections: {},
+        connection_models: {},
+        connection_model_billing: {},
+        connection_model_rates: {},
+        repositories: {},
+      };
     for (const [id, one] of held) {
       entries.connections[id] = one.entry;
       if (one.models?.models.length) entries.connection_models[id] = one.models;

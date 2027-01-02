@@ -396,6 +396,7 @@ export const slackEn = {
   "slack.channelId": "Channel ID: {id}",
   "slack.privateChannel": "Private channel",
   "slack.archivedChannel": "#{name} (archived)",
+  "slack.archivedPrivateChannel": "Private channel (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
   "slack.public": "Public",
