@@ -274,6 +274,7 @@ describe("judge", () => {
   test("only a test that failed on its own caught it", () => {
     expect(judge(failed("AssertionError"), "1")).toBe("caught");
     expect(judge(ran(), "1")).toBe("passed");
+    expect(judge(ran({ seen: new Set(["1 loaded"]) }), "1")).toBe("passed");
   });
   test("a cut run and a test past its time are timeouts", () => {
     expect(judge(ran({ exit: undefined }), "1")).toBe("timeout");

@@ -84,8 +84,10 @@ const SQL_BROKEN =
 export function judge(run: Run, id: string): Try {
   if (run.exit === undefined) return "timeout";
   const failures = run.junit.match(/<failure\b[^>]*>/g) ?? [];
+  // A schema built without its check is only ever "loaded".
+  const came = run.seen.has(id) || run.seen.has(`${id} loaded`);
   if (failures.length === 0)
-    return run.exit === 0 && run.seen.has(id) ? "passed" : "broken";
+    return run.exit === 0 && came ? "passed" : "broken";
   if (SQL_BROKEN.test(run.junit + run.output)) return "broken";
   return failures.every((tag) => tag.includes('type="TimeoutError"'))
     ? "timeout"
