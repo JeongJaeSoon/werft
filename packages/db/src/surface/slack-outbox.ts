@@ -1575,8 +1575,7 @@ export function createPostgresSlackOutboxStore(
                 AND NOT ${postsPrompts(sql.raw('"session_links"'))}
               UNION ALL
               -- Waiting on a person's recovery decision: no card asks it.
-              -- Once a hold, by when it began; a hold begun before that was
-              -- kept, once per turn.
+              -- Once a hold, by when it began; with none kept, once per turn.
               SELECT 'recovery', (
                 ${lastTurnSequence(session, "rt")}),
                 floor(extract(epoch FROM ${sessionAlias("sessions")}.recovery_since) * 1000)::bigint
