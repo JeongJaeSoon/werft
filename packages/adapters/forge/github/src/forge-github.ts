@@ -964,14 +964,15 @@ function issuer(
  */
 function requireRegistered(
   repos: RepoBundle,
-  cut: { repositoryIds?: number[]; repositoryNames?: string[] },
+  cut: {
+    repositoryIds?: (number | bigint)[] | undefined;
+    repositoryNames?: string[] | undefined;
+  },
   numbered: ConnectionOptions["numbered"],
 ) {
+  const ids = cut.repositoryIds?.map(Number);
   const numbers = new Map(
-    cut.repositoryNames?.map((name, at) => [
-      name.toLowerCase(),
-      cut.repositoryIds?.[at],
-    ]),
+    cut.repositoryNames?.map((name, at) => [name.toLowerCase(), ids?.[at]]),
   );
   const numberOf = ({ name }: RepoRef) => numbers.get(name.toLowerCase());
   const replaced = repos.filter(

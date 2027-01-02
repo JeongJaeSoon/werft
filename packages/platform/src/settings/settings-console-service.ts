@@ -314,7 +314,10 @@ export function createSettingsConsoleService(deps: {
     return { principal: caller, workspaceId, userId };
   }
 
-  function stateOf(kind: SettingsKind, row: SettingsRow): SettingsEntryState {
+  function stateOf(
+    kind: DocumentSettingsKind,
+    row: SettingsRow,
+  ): SettingsEntryState {
     if (row.disabledAt !== null) return "disabled";
     const auth = (row.entry as { auth?: { stored?: unknown } }).auth;
     if (typeof auth?.stored === "string" && row.last4 === null) {
@@ -326,7 +329,7 @@ export function createSettingsConsoleService(deps: {
   }
 
   async function rowItems<T>(
-    kind: SettingsKind,
+    kind: DocumentSettingsKind,
     view: (
       id: string,
       entry: unknown,
