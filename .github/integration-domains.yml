@@ -745,9 +745,9 @@ domains:
       - file: packages/adapters/execution/kubernetes/src/backend.integration.test.ts
         test: "terminating one generation leaves the next generation's Pod untouched"
       - file: packages/adapters/execution/kubernetes/src/backend.integration.test.ts
-        test: "the nonce is in the Pod's own Secret only, never in the Pod"
+        test: "the Pod holds a token of its own for Werft alone, and never the nonce"
       - file: packages/adapters/execution/kubernetes/src/backend.integration.test.ts
-        test: "terminate and workspace removal leave no Pod, Secret or PVC of the session"
+        test: "terminate and workspace removal leave no Pod or PVC of the session"
       - file: packages/adapters/execution/kubernetes/src/backend.contract.integration.test.ts
         test: "(unnamed)"
       - file: packages/adapters/execution/kubernetes/src/backend.contract.integration.test.ts
