@@ -314,6 +314,34 @@ describe("a run's first line once the run is over", () => {
   );
 });
 
+describe("a run's first line that says why it did no work", () => {
+  test.each([
+    ["failed", "Why: a &lt; b"],
+    ["skipped", "Why: a &lt; b"],
+    // It went through after all, or someone stopped it.
+    ["ended", SLACK_NOTICE_MESSAGES.en.routineRunEnded],
+    ["stopped", SLACK_NOTICE_MESSAGES.en.routineRunStopped],
+  ] as const)("once it %s", async (run, words) => {
+    const claim = routineRow({
+      threadTs: "",
+      text: "Routine",
+      locale: "en",
+      tells: "routineLabel",
+      routineId: crypto.randomUUID(),
+    });
+    claim.body = { ...claim.body, over: "Why: a < b" };
+    const now = await slackNoticeNow(
+      claim as unknown as SurfaceCardClaim,
+      "routineLabel",
+      { standing: "over", run },
+    );
+    expect(now === "keep" ? now : now.blocks.at(-1)).toEqual({
+      type: "context",
+      elements: [{ type: "mrkdwn", text: words, verbatim: true }],
+    });
+  });
+});
+
 describe("a grey line about a routine", () => {
   test("has no [Pause] and no AI line", () => {
     const text = "A note on this run.";

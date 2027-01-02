@@ -204,25 +204,22 @@ export function slackOutboxText(
     const link = outboxLink(body, cut);
     return link === "" ? "" : `\n\n${link}`;
   };
-  let link = linked(false);
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.
   let text = escaped(markdownToSlackMrkdwn(body.text));
-  let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
-  if (text.length <= room + 1) return text + link;
+  const whole = text + linked(false);
+  if (whole.length <= SLACK_TEXT_MAX - reserve) return whole;
   // Too long: the body is cut ahead of its last lines, which go whole.
   const said = `\n\n${slackCutLine(body)}`;
-  room += link.length;
-  link = linked(true);
-  let after = link;
-  room -= said.length + link.length;
+  let after = linked(true);
+  let room = SLACK_TEXT_MAX - reserve - 1 - said.length - after.length;
   if (body.tail !== undefined && body.text.endsWith(body.tail)) {
     const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
     text = escaped(
       markdownToSlackMrkdwn(body.text.slice(0, -body.tail.length).trimEnd()),
     );
     room -= tail.length;
-    after = tail + link;
+    after = tail + after;
   }
   let piece = text;
   let cut = room;
@@ -1498,16 +1495,4 @@ export function guardSlackOutboxBody(
   if (body.blocks !== undefined) return { body, dropped: [] };
   const { guard, dropped } = slackOutboxGuard(claim);
   return { body: { ...body, text: guard(body.text) }, dropped: [...dropped] };
-}
-
-export function slackInstructionFallbackText(
-  body: SurfaceOutboxBody,
-  text: string,
-  username: string,
-  guard?: SlackTextGuard,
-): string {
-  const named = `${username}\n`;
-  return body.text.startsWith(named)
-    ? text
-    : slackOutboxText({ ...body, text: named + body.text }, guard);
 }

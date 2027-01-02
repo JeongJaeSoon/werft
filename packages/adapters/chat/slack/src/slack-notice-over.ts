@@ -40,7 +40,13 @@ function resultOf(
   const { tells, over, locale = DEFAULT_USER_LOCALE } = body;
   if (run !== undefined) {
     const line = RUN_LINES[run];
-    return { tells: line, words: SLACK_NOTICE_MESSAGES[locale][line] };
+    return {
+      tells: line,
+      words:
+        over !== undefined && (run === "failed" || run === "skipped")
+          ? (guard) => slackOutboxText({ text: over, locale }, guard)
+          : SLACK_NOTICE_MESSAGES[locale][line],
+    };
   }
   if (
     over !== undefined &&

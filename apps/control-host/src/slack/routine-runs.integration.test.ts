@@ -463,6 +463,15 @@ async function pass() {
 }
 
 /** The role's outbox step, to the stand-in Slack. */
+/** What the run's first line says, under it, of why it did no work. */
+async function whyOnLine(runId: string) {
+  const [line] = await db
+    .select({ body: schema.slackOutbox.body })
+    .from(schema.slackOutbox)
+    .where(eq(schema.slackOutbox.dedupeKey, `routine-run:${runId}`));
+  return line?.body.over;
+}
+
 function sendOutbox() {
   const api = createSlackBotApi({ apiUrl: slack.url });
   const botToken = (workspaceId: string, slackAppId: string) =>
@@ -2190,7 +2199,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await missesOf(routine.id)).toBe(0);
   });
 
-  test("C9: a person's message that took the run's link after the run chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is skipped as server_down once with its try settled, the misses stay, one grey line goes in its thread, and the next time opens its own run", async () => {
+  test("C9: a person's message that took the run's link after the run chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is skipped as server_down once with its try settled, the misses stay, its first line says why, and the next time opens its own run", async () => {
     const fixture = await agentInSlack();
     await db.execute(
       sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
@@ -2233,14 +2242,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
     await sendOutbox();
-    const under = slack.messages.filter((message) => message.threadTs === ts);
-    expect(under.length).toBe(1);
-    expect(under[0]?.text).toContain(
-      routineNoticeText("en", {
-        kind: "server_down",
-        name: "Monday pull requests",
-        count: 1,
-      }),
+    expect(slack.messages.filter(({ threadTs }) => threadTs === ts)).toEqual(
+      [],
+    );
+    expect(await whyOnLine(runId)).toBe(
+      routineNoticeText("en", { kind: "server_down", once: false }),
     );
 
     await dueAgain(routine.id);
@@ -2330,7 +2336,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await rowOf(turnId))?.routed).toBe(somewhere);
   });
 
-  test("C7: past ten minutes after its time a run the server held and never ran is skipped as server_down once, the misses stay, and one grey line in its first line's language goes in its thread, none at the top", async () => {
+  test("C7: past ten minutes after its time a run the server held and never ran is skipped as server_down once, the misses stay, and its first line says why in that line's language, with no post of its own", async () => {
     const fixture = await agentInSlack();
     // Not the default, which a line that lost its language is in.
     await db.execute(
@@ -2359,17 +2365,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await sessionsOf(fixture)).toEqual([]);
 
     await sendOutbox();
-    expect(
-      slack.messages.filter((message) => message.threadTs === null).length,
-    ).toBe(1);
-    const under = slack.messages.filter((message) => message.threadTs === ts);
-    expect(under.length).toBe(1);
-    expect(under[0]?.text).toContain(
-      routineNoticeText("ja", {
-        kind: "server_down",
-        name: "Monday pull requests",
-        count: 1,
-      }),
+    expect(slack.messages.map((message) => message.ts)).toEqual([ts]);
+    expect(await whyOnLine(runId)).toBe(
+      routineNoticeText("ja", { kind: "server_down", once: false }),
     );
   });
 

@@ -435,14 +435,10 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   /**
-   * One grey line in the run's thread at `ts`, written once: the run did
-   * not go while the server was down.
+   * Has the run's first line say, once the run is over, that it did not go
+   * while the server was down.
    */
-  serverDown(
-    open: Pick<OpenRoutineRun, "routine" | "run">,
-    place: RoutineRunPlace,
-    ts: string,
-  ): Promise<void>;
+  serverDown(open: Pick<OpenRoutineRun, "routine" | "run">): Promise<void>;
   codeChannels: CodeChannelJudge;
   /**
    * One line in the run's thread at `ts`, written once: what it was to do did
@@ -468,9 +464,11 @@ export type RoutinePassDeps = {
     cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
   /**
-   * One line where the routine's runs go, of a run the agent's budget did not
-   * take: for routines that run again, one for all of them there until one
-   * finds room in the budget. Nothing when a session's own limit ended it.
+   * Says of a run that the agent's budget did not take it: on its first line,
+   * before the run is ended, or for one with none up in one line where the
+   * routine's runs go; for routines that run again, that is one for all of them
+   * there until one finds room in the budget. Nothing when a session's own
+   * limit ended it.
    */
   budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
@@ -609,8 +607,9 @@ export async function runRoutinePass(
   const tellBudgetShort = async (
     routine: RoutineRecord,
     run: RoutineRunRecord,
+    reason: RoutineRunReason | null = run.reason,
   ) => {
-    if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
+    if (reason !== "budget_refused" && reason !== "budget_zero") return;
     try {
       await deps.budgetShort(routine, run);
     } catch (error) {
@@ -645,6 +644,7 @@ export async function runRoutinePass(
     /** Of a run that may have failed for the agent's budget. */
     routine?: RoutineRecord,
   ) => {
+    if (routine !== undefined) await tellBudgetShort(routine, run, reason);
     const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
@@ -653,7 +653,6 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
-    if (routine !== undefined) await tellBudgetShort(routine, finished.run);
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -1014,9 +1013,9 @@ export async function runRoutinePass(
         last.endReason === "stale" ? "stale" : "not_taken",
       );
     };
-    // Not the routine's doing: one grey line, and no miss counted.
+    // Not the routine's doing: its line says so, and no miss is counted.
     const skipAsDown = async () => {
-      await deps.serverDown(open, place, threadId);
+      await deps.serverDown(open);
       await skip(run, "server_down");
     };
     let next = routineRunNext(
@@ -1298,18 +1297,18 @@ export async function runRoutinePass(
             continue;
           }
         }
-        const finished =
+        const reason =
           end === "ended"
+            ? undefined
+            : (await deps.store.runBudgetRefused(run))
+              ? "budget_refused"
+              : "failed";
+        await tellBudgetShort(open.routine, run, reason);
+        const finished =
+          reason === undefined
             ? await deps.store.finishRun(run.id, "ended")
-            : await deps.store.finishRun(
-                run.id,
-                "failed",
-                (await deps.store.runBudgetRefused(run))
-                  ? "budget_refused"
-                  : "failed",
-              );
+            : await deps.store.finishRun(run.id, "failed", reason);
         result[end] += 1;
-        await tellBudgetShort(open.routine, finished.run);
         await paused(finished.stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.

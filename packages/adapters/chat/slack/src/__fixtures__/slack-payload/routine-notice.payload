@@ -39,7 +39,7 @@
             {
               "elements": [
                 {
-                  "text": "ℹ️ 회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER> <@U0ADMIN>",
+                  "text": "ℹ️ 회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER>",
                   "type": "mrkdwn",
                   "verbatim": true
                 }
@@ -49,38 +49,7 @@
           ],
           "channelId": "C0OPS",
           "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER> <@U0ADMIN>",
-          "threadTs": "100.000100",
-          "username": "Werft · Notes Agent"
-        }
-      ],
-      [
-        "settle",
-        {
-          "slackTs": "200.000200",
-          "status": "sent"
-        }
-      ]
-    ],
-    [
-      [
-        "postMessage",
-        {
-          "blocks": [
-            {
-              "elements": [
-                {
-                  "text": "ℹ️ 정한 시각에서 10분 안에 시작하지 못해 '월요일 PR 정리' 루틴의 회차를 4번 건너뛰었습니다. 다음 회차는 정해진 시각에 돕니다.",
-                  "type": "mrkdwn",
-                  "verbatim": true
-                }
-              ],
-              "type": "context"
-            }
-          ],
-          "channelId": "C0OPS",
-          "iconUrl": "https://jeongjaesoon.github.io/werft/werft-face-512.png",
-          "text": "정한 시각에서 10분 안에 시작하지 못해 '월요일 PR 정리' 루틴의 회차를 4번 건너뛰었습니다. 다음 회차는 정해진 시각에 돕니다.",
+          "text": "회차가 3번 이어 돌지 못해 '월요일 PR 정리' 루틴을 멈췄습니다. 웹 콘솔에서 다시 켤 수 있습니다. <@U0MAKER>",
           "threadTs": "100.000100",
           "username": "Werft · Notes Agent"
         }

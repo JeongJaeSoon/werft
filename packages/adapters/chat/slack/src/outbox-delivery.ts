@@ -46,7 +46,6 @@ import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
-  slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
   slackOutboxPresentation,
@@ -123,6 +122,18 @@ export function slackOutboxSettleFor(
         retryInMs: slackInboundBackoffMs(attempts),
       };
   }
+}
+
+export function slackInstructionFallbackText(
+  body: SurfaceOutboxBody,
+  text: string,
+  username: string,
+  guard?: SlackTextGuard,
+): string {
+  const named = `${username}\n`;
+  return body.text.startsWith(named)
+    ? text
+    : slackOutboxText({ ...body, text: named + body.text }, guard);
 }
 
 /**

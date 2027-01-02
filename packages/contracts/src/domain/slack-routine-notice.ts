@@ -5,7 +5,7 @@ import type { SlackNoticeMessage, SlackSaid } from "./slack-notice-kinds.ts";
 /**
  * A line Werft posts about a routine where its runs go: a run's first line
  * (`run_started`, which carries the [Pause]), the routine pausing itself (with
- * the people it tells), runs a down server let pass, a run kept from its
+ * whoever it tells), a run a down server let pass, a run kept from its
  * thread's work for who is in that work's code channel, and drafts gone with
  * the message they came of, which names none of them.
  */
@@ -23,7 +23,7 @@ export type RoutineNotice =
       count: number;
       mentionUserIds: readonly string[];
     }
-  | { kind: "server_down"; name: string; count: number }
+  | { kind: "server_down"; once: boolean }
   | { kind: "code_channel_held"; name: string; again: boolean }
   | { kind: "drafts_deleted" };
 
@@ -44,7 +44,7 @@ function tellsOf(notice: RoutineNotice): SlackNoticeMessage {
     case "paused_itself":
       return PAUSED_TELLS[notice.cause];
     case "server_down":
-      return "routineServerDown";
+      return notice.once ? "routineServerDownOnce" : "routineServerDown";
     case "code_channel_held":
       return notice.again
         ? "routineCodeChannelHeld"

@@ -13,6 +13,7 @@ import {
 } from "./line.ts";
 import { CALL_LINES } from "./lines/calls.ts";
 import { CHANNEL_LINES } from "./lines/channels.ts";
+import { ENDING_LINES } from "./lines/endings.ts";
 import { LETTER_LINES } from "./lines/letters.ts";
 import { PRESS_LINES } from "./lines/presses.ts";
 import { REQUEST_LINES } from "./lines/requests.ts";
@@ -28,6 +29,7 @@ import { RETIRED_LINES } from "./retired.ts";
 export const SLACK_LINES = {
   ...CALL_LINES,
   ...WORK_LINES,
+  ...ENDING_LINES,
   ...REQUEST_LINES,
   ...PRESS_LINES,
   ...SCHEDULE_LINES,

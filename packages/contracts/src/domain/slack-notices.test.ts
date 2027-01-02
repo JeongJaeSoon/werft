@@ -332,7 +332,8 @@ describe("routineNoticeSaid", () => {
       { ...paused, cause: "once_maker_unseen", count: 0 },
       "routineSkippedMakerUnseen",
     ],
-    [{ kind: "server_down", name, count: 4 }, "routineServerDown"],
+    [{ kind: "server_down", once: false }, "routineServerDown"],
+    [{ kind: "server_down", once: true }, "routineServerDownOnce"],
     [{ kind: "drafts_deleted" }, "routineDraftsDeleted"],
   ] as const satisfies readonly (readonly [RoutineNotice, string])[])(
     "%o has one line, with nothing left to fill in",
@@ -356,9 +357,7 @@ describe("routineNoticeSaid", () => {
 
   test("a name is filled in as given, never read as a placeholder or a replacement pattern", () => {
     const odd = "{count} $& $' report";
-    expect(
-      routineNoticeText("en", { kind: "server_down", name: odd, count: 2 }),
-    ).toContain(odd);
+    expect(routineNoticeText("en", { ...paused, name: odd })).toContain(odd);
   });
 
   test.each([

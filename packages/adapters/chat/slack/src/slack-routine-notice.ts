@@ -97,6 +97,27 @@ export const ROUTINE_PRESS_NOTICES = {
 };
 
 /**
+ * Where what the presser is told leads: to a routine that is still there, or,
+ * for one not linked yet, to where to link.
+ */
+export const routinePressLink = (
+  result: string,
+  connectUrl: string,
+  { agentId, routineId }: RoutinePress,
+): string | undefined =>
+  result === "unlinked"
+    ? connectUrl
+    : [
+          "paused",
+          "already_paused",
+          "resumed",
+          "resumed_unposted",
+          "already_on",
+        ].includes(result)
+      ? routineUrl(new URL(connectUrl).origin, agentId, routineId)
+      : undefined;
+
+/**
  * A routine run's first line, the line of a routine that is paused, the one
  * about work a run left undone (`continue`), or that of a look back (`stop`):
  * the blocks that say it (Werft's grey line, or sections when it is too long

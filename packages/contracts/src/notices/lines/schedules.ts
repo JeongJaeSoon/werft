@@ -29,6 +29,11 @@ const TURN_BACK_ON = say(
   "You can turn it back on in the web console.",
   "Webコンソールで再開できます。",
 );
+const START_MISSED = say(
+  "정한 시각에서 10분 안에 시작하지 못해 이번 회차를 건너뛰었습니다.",
+  "This run couldn't start within 10 minutes of its time, so it was skipped.",
+  "予定の時刻から10分以内に開始できず、今回の実行をスキップしました。",
+);
 const ONCE_ONLY = say(
   "한 번만 도는 루틴이라 다시 돌지 않습니다.",
   "It was set to run once, so it won't run again.",
@@ -618,17 +623,14 @@ export const SCHEDULE_LINES = {
     emptied: "runSkipped",
     says: {
       routineServerDown: {
-        reason: say(
-          "정한 시각에서 10분 안에 시작하지 못해 '{name}' 루틴의 회차를 {count}번 건너뛰었습니다.",
-          "Runs of the routine '{name}' that couldn't start within 10 minutes of their time were skipped: {count}.",
-          "予定の時刻から10分以内に開始できず、ルーティン「{name}」の実行を{count}回スキップしました。",
-        ),
+        reason: START_MISSED,
         next: say(
           "다음 회차는 정해진 시각에 돕니다.",
           "The next run goes at its scheduled time.",
           "次の実行は予定の時刻に行います。",
         ),
       },
+      routineServerDownOnce: { reason: START_MISSED, next: ONCE_ONLY },
       routineSkippedMakerUnseen: {
         reason: say(
           "만든 사람이 이 비공개 채널에 있는지 확인하지 못해 '{name}' 루틴을 건너뛰었습니다.",

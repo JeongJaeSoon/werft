@@ -822,9 +822,8 @@ function stage(
       world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
     },
-    serverDown: async ({ run }, _place, ts) => {
-      const line = `${run.id} under ${ts}`;
-      if (!world.downLines.includes(line)) world.downLines.push(line);
+    serverDown: async ({ run }) => {
+      world.downLines.push(`${run.id} ${run.state}`);
     },
     codeChannels: {
       ofLink: async (linkId) => {
@@ -1856,7 +1855,7 @@ describe("runRoutinePass", () => {
     ]);
   });
 
-  test("C9: a person's message that took the run's link after it chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is the server's down time, once, with one grey line under its first line, its turn settled, no session and no miss counted", async () => {
+  test("C9: a person's message that took the run's link after it chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is the server's down time, once, said on its first line before it is over, its turn settled, no session and no miss counted", async () => {
     const { world, deps, pass } = stage({
       routine: { consecutiveMisses: 2 },
     });
@@ -1888,7 +1887,7 @@ describe("runRoutinePass", () => {
       sessionId: null,
     });
     expect(world.routine.consecutiveMisses).toBe(2);
-    expect(world.downLines).toEqual([`${run?.id} under 1792800000.000100`]);
+    expect(world.downLines).toEqual([`${run?.id} open`]);
     expect(world.tries).toMatchObject([
       { state: "decided", effect: "failed", queued: false },
     ]);
@@ -2065,7 +2064,7 @@ describe("runRoutinePass", () => {
     expect(world.routine.consecutiveMisses).toBe(0);
   });
 
-  test("C7: ten minutes after its scheduled time the run is in time no more: a try the line ended then is the server's down time, once, with one grey line under its first line, no session, and no miss counted", async () => {
+  test("C7: ten minutes after its scheduled time the run is in time no more: a try the line ended then is the server's down time, once, said on its first line before it is over, no session, and no miss counted", async () => {
     // A millisecond before: queued again.
     const before = stage({ routine: { consecutiveMisses: 2 } });
     before.world.ahead = true;
@@ -2093,7 +2092,7 @@ describe("runRoutinePass", () => {
       sessionId: null,
     });
     expect(world.routine.consecutiveMisses).toBe(2);
-    expect(world.downLines).toEqual([`${run?.id} under 1792800000.000100`]);
+    expect(world.downLines).toEqual([`${run?.id} open`]);
     expect(world.tries).toMatchObject([
       { attempt: 1, state: "no_decision", endReason: "not_taken" },
     ]);
@@ -2832,16 +2831,6 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.topicsAsked).toEqual([]);
     expect(world.appended).toEqual([]);
     expect(world.routine.consecutiveMisses).toBe(1);
-  });
-
-  test("C7 in a thread: past its time a try the line ended leaves its grey line in the routine's thread, where its first line is", async () => {
-    const { world, pass, lineEnds } = inThread();
-    world.ahead = true;
-    await pass();
-    lineEnds();
-    world.nowMs = DUE + ROUTINE_RUN_GRACE_MS;
-    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
-    expect(world.downLines).toEqual([`${world.runs[0]?.id} under ${THREAD}`]);
   });
 
   test("while its run's turn is not over the next time is skipped as previous_run_open, and once it is over the run ends though a person keeps the session", async () => {

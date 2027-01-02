@@ -138,7 +138,7 @@ import {
   ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
-  routineUrl,
+  routinePressLink,
 } from "./slack-routine-notice.ts";
 import {
   createRoutineProposalViewPress,
@@ -1082,26 +1082,13 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
       const notices: Partial<Record<string, SlackNoticeMessage | null>> =
         ROUTINE_PRESS_NOTICES[move];
       const message = notices[result];
-      // Only a routine that is still there has a page; one not linked yet
-      // is shown where to link.
-      const origin = new URL(deps.connectUrl).origin;
       if (message !== null) {
         await tell(
           pressed,
           slackNoticeSaid(pressed.locale, {
             message: message ?? "routineResumeUnavailable",
           }),
-          [
-            "paused",
-            "already_paused",
-            "resumed",
-            "resumed_unposted",
-            "already_on",
-          ].includes(result)
-            ? routineUrl(origin, agentId, routineId)
-            : result === "unlinked"
-              ? deps.connectUrl
-              : undefined,
+          routinePressLink(result, deps.connectUrl, press),
         );
       }
       handled(agentId, ok(`routine:${result}`));
