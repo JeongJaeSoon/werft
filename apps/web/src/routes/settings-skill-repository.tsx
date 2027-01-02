@@ -102,6 +102,7 @@ import {
 import { ApprovalFindings } from "./skill-repository-findings.tsx";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
 import { RemovalConsequence } from "./skill-repository-removal.tsx";
+import { removalOver, type Said } from "./skill-repository-said.ts";
 import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
 import {
   digestShort,
@@ -131,28 +132,6 @@ type Waiting = {
     /** The generation the call it waits on left the repository at. */
     readonly upTo?: number | undefined;
   } | null;
-};
-
-/** What the page says, and whether a removal said it. */
-type Said = {
-  readonly outcome: Outcome;
-  readonly removal: boolean;
-  /** The answer that said a removal, by the page's count of answers. */
-  readonly answer?: number;
-  /** A call the removal refused, not the removal itself. */
-  readonly refused?: boolean;
-  /** Shown while the page read the repository removed. */
-  readonly shown?: boolean;
-  /** Its write has read the page again since. */
-  readonly settled?: boolean;
-  /** A call refused by this page's own removal, said beside it. */
-  readonly also?: Outcome;
-  /** A removal of this page's that failed. */
-  readonly failedRemoval?: boolean;
-  /** The generation the call that said it left the repository at. */
-  readonly upTo?: number | undefined;
-  /** A refusal as removed: the generation its removal reached, at least. */
-  readonly removedUpTo?: number | undefined;
 };
 
 /** That the repository moved on under a write, and which write said it. */
@@ -261,16 +240,6 @@ const RepositoryWrites = createContext<{
   speaking: () => {},
   overtaken: () => false,
 });
-
-/**
- * What a removal said, once a later read finds the repository back: over,
- * but a call it refused that the page never showed still says why.
- */
-const removalOver = (now: Said, read: number | undefined): Said | null =>
-  now.refused && !now.shown
-    ? // Said for the registration read back, not for whatever follows it.
-      { outcome: now.outcome, removal: false, refused: true, upTo: read }
-    : null;
 
 /** Reads on for the rows, keeping what was already left running. */
 const reading =
@@ -484,10 +453,10 @@ function Repository({
       back && now?.failedRemoval
         ? null
         : now?.removal && now.settled
-          ? removalOver(now, highest.current)
+          ? removalOver(now, highest.current, t)
           : now,
     );
-  }, [state, readAt]);
+  }, [state, readAt, t]);
   readRemoved.current = state === "removed";
   useEffect(() => {
     if (state === "removed") sawRemoved.current = true;
@@ -550,11 +519,12 @@ function Repository({
             : removalOver(
                 settled,
                 later(highest.current, read.data.repository.generation),
+                t,
               );
         });
       },
     }),
-    [cache, client, repositoryId],
+    [cache, client, repositoryId, t],
   );
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
@@ -698,14 +668,7 @@ function Repository({
             said &&
             !outgrown(generation, said.upTo) &&
             (removed ? said.removal || said.failedRemoval : !said.removal)
-              ? said.refused && !removed && said.outcome.kind === "error"
-                ? // Registered again since: what became of the request, not
-                  // what the page shows now.
-                  {
-                    kind: "error",
-                    text: t("skills.repos.refused.repository_was_removed"),
-                  }
-                : said.outcome
+              ? said.outcome
               : null
           }
           also={removed && said?.removal ? (said.also ?? null) : null}

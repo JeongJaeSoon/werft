@@ -25,6 +25,7 @@ import { namedPeople } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests } from "../schema.ts";
 import { closedWithWait, pausedForGood } from "./pending-status.ts";
+import type { WithheldTurns } from "./readable-requests.ts";
 
 const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
   ENDED_ADMISSION_STATES,
@@ -47,11 +48,18 @@ export function deciderOf(
   return besideDenied(row) || typeof id !== "string" ? null : id;
 }
 
-/** How a request was settled; with what was typed only when `words` is set. */
+/**
+ * How a request was settled, with what was typed unless its turn is `held`
+ * back. What was typed in Slack is not kept up with the message there.
+ */
 export function settledAs(
-  row: AnsweredRow,
-  words: boolean,
+  row: AnsweredRow & { answerSurface: string | null; turnSequence: number },
+  held: Awaited<ReturnType<WithheldTurns>>,
 ): Omit<SettledRequest, "request" | "decided_by"> {
+  const words =
+    (row.answerSurface === "web" || row.answerSurface === "api") &&
+    held.all === null &&
+    !held.turns.has(row.turnSequence);
   const at = (besideDenied(row) ? row.resolvedAt : row.answeredAt) as Date;
   const decided_at = at.toISOString();
   if (besideDenied(row)) {

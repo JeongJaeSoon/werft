@@ -984,13 +984,7 @@ export function createPostgresPendingRequests(
         rows.reverse().map(
           async (row): Promise<SettledRequest> => ({
             request: await listedRequest(one, row),
-            // What was typed in Slack is not kept up with the message there.
-            ...settledAs(
-              row,
-              (row.answerSurface === "web" || row.answerSurface === "api") &&
-                held.all === null &&
-                !held.turns.has(row.turnSequence),
-            ),
+            ...settledAs(row, held),
             decided_by: deciders(row),
           }),
         ),
