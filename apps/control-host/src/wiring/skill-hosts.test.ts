@@ -38,6 +38,11 @@ const base = [
   skillMd("See https://docs.example.com/a.\n"),
   file("notes.md", "n\n"),
 ];
+const newUrl = (before: string, after: string) =>
+  check(
+    [...base, file("more.md", before)],
+    [...base, file("more.md", after)],
+  ).find((one) => one.rule === "new_url")?.samples;
 
 describe("new_url through the rendered reading", () => {
   test("the host is the one a client reaches: userinfo with parentheses, escapes and IDN spellings do not hide it", () => {
@@ -183,11 +188,6 @@ describe("new_url through the rendered reading", () => {
   });
 
   test("Codex round 12: one rendered reading for both versions, so no false host is approved and none is missed", () => {
-    const newUrl = (before: string, after: string) =>
-      check(
-        [...base, file("more.md", before)],
-        [...base, file("more.md", after)],
-      ).find((one) => one.rule === "new_url")?.samples;
     // Text after a link's ")" is not its destination: it approves nothing.
     expect(
       newUrl(
@@ -224,6 +224,26 @@ describe("new_url through the rendered reading", () => {
     ).toEqual(["evil.example"]);
     // A definition nothing uses is still a link a reader of the source sees.
     expect(newUrl("", "[x]: https://evil.example\n")).toEqual(["evil.example"]);
+  });
+
+  test.each([
+    ["a Markdown link", `[x](https://a${"%C2%AD".repeat(300)}.example/)`],
+    ["references", `[x](https://a${"&shy;".repeat(300)}.example/)`],
+    ["HTML", `<a href="//a${"%EF%B8%8F".repeat(300)}.example/">x</a>`],
+    ["plain text", `see https://a${"%C2%AD".repeat(300)}.example/ now`],
+  ])("a host too long to read is a new one, unreadable: %s", (_what, text) => {
+    expect(newUrl("", text)).toEqual([UNREADABLE]);
+  });
+
+  test("a link whose host is a long run of combining marks is unreadable, and told at once", () => {
+    const marks =
+      String.fromCharCode(0x315).repeat(32_768) +
+      String.fromCharCode(0x300).repeat(32_768);
+    const started = performance.now();
+    expect(newUrl("", `<a href="https://a${marks}.example/">x</a>`)).toEqual([
+      UNREADABLE,
+    ]);
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 
   test("a long authority is read whole, so a shared start hides no host", () => {

@@ -1201,6 +1201,7 @@ describe("repositories read as owner/repo", () => {
             app: { id: "conn-1", appId: 9 },
             base: "sample",
             url: "https://github.com/octo/Sample.git",
+            replaces: { id: "sample", now: null },
             pinning: true,
             reload: async () => {
               reloads += 1;
@@ -1222,6 +1223,7 @@ describe("repositories read as owner/repo", () => {
           url: "https://github.com/octo/Sample.git",
           branch: "trunk",
           receiptId: "id-1",
+          replaces: { id: "sample", now: null },
         },
         pin: { connectionId: "conn-1", appId: 9, receiptId: "id-2" },
       });

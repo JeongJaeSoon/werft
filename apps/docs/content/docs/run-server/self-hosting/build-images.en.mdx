@@ -98,16 +98,6 @@ Downloaded packages go on the workspace volume, not in memory. They are not in c
 
 Workers on a single server cannot run programs from `/tmp`. `go test` and `pip` builds work because they follow `TMPDIR`. Only a command that names `/tmp` itself is blocked.
 
-<a id="사설-패키지-registry-허용" />
-
-### Allow private package registries
-
-Do this only when you use private npm or RubyGems from GitHub Packages.
-
-1. Under **Workspace settings > Runtime > Website access**, put `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` in "Extra package file addresses", one per line.
-2. For GitHub Enterprise Server, also set `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
-3. Remove any line in the repository's `.npmrc` that sets `@<owner>:registry` to `https://npm.pkg.github.com`. Write the owner in lowercase in the `source` of a `Gemfile`.
-
 <a id="확인" />
 
 ## Verify

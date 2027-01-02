@@ -102,6 +102,16 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     message:
       "The branch's pull request is open into another branch than `base`; it was not changed",
   },
+  body_part_unclear: {
+    code: "REVISION_CONFLICT",
+    message:
+      "On GitHub, a code block, a comment or an HTML element in that part of the body has no end, or ends outside the part, so changing the part could take out other text; nothing was changed. Ask for it to be closed there, or give the whole text as `body`",
+  },
+  body_full: {
+    code: "REVISION_CONFLICT",
+    message:
+      "With that part the body would be longer than GitHub takes, so nothing was changed. Give a shorter part, or the whole text as `body`",
+  },
   secret_found: {
     code: "BAD_REQUEST",
     message:

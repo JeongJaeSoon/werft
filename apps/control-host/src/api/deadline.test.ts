@@ -104,6 +104,26 @@ describe("request deadline", () => {
     expect(ofItsOwn).toBeGreaterThan(0);
   });
 
+  test("what a handler sent outside is cut when its request times out, and not when it answers", async () => {
+    const signals: Record<string, AbortSignal | undefined> = {};
+    const { app } = appWith({
+      registerRoutes: (router) => {
+        router.get("/stuck", async () => {
+          signals.stuck = currentDeadline()?.signal;
+          return await never;
+        });
+        router.get("/quick", async (context) => {
+          signals.quick = currentDeadline()?.signal;
+          return context.json({ ok: true });
+        });
+      },
+    });
+    await app.request("/v1/quick", { headers: owner });
+    await app.request("/v1/stuck", { headers: owner });
+    expect(signals.stuck?.aborted).toBe(true);
+    expect(signals.quick?.aborted).toBe(false);
+  });
+
   test("statements see the budget while the handler runs and none once it has answered", async () => {
     let during: number | undefined;
     let afterward: number | undefined = -1;

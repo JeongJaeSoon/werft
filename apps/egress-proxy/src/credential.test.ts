@@ -793,8 +793,9 @@ describe("the registered-private mark", () => {
       expect(parsed).not.toBeNull();
       expect(parsed.deny).toEqual(["db", "10.0.0.7"]);
       expect(registeredPrivate(parsed)).toBe(false);
+      // One that came without it is held to what a regrant names.
       expect(registeredPublicDeny(parsed)).toBe(true);
-      expect(registeredPublicDeny(bare)).toBe(false);
+      expect(registeredPublicDeny(bare)).toBe(true);
       expect(upstreamPolicy(parsed, operator)).toEqual(
         upstreamPolicy(bare, operator),
       );
@@ -8680,53 +8681,78 @@ describe("startCredentialProxy", () => {
           }
         });
 
-        test("an address a regrant names while the body is still arriving is refused where the connection starts", async () => {
-          let deny: string[] = ["postgres"];
-          let asks = 0;
-          const made = marked(
-            () => {
-              asks += 1;
-              return grantOf("http://models.example:4010", { deny });
-            },
-            async () => ["93.184.215.31"],
+        test.each([
+          ["a grant with a list", ["postgres"], {}],
+          ["a grant that came without one", [], {}],
+          [
+            "a grant with limits, which waits for the whole body",
+            ["postgres"],
             {
-              selfAddresses: () => [],
-              regrantIntervalMs: 20,
-              policy: {
-                allow: [{ host: "models.example", port: 4010 }],
-                allowPrivate: [],
+              conversation_call_id: "call-slow",
+              request_limits: {
+                path: "/v1/messages",
+                model: "m",
+                max_tokens: 8,
+                max_request_bytes: 10_000,
               },
             },
-          );
-          const asked = async (count: number) => {
-            while (asks < count) await Bun.sleep(5);
-          };
-          let body: ReadableStreamDefaultController<Uint8Array> | undefined;
-          const slow = fetch(
-            `http://127.0.0.1:${made.server.port}/provider/v1/messages`,
-            {
-              method: "POST",
-              headers: { "x-api-key": PROVIDER_KEY },
-              body: new ReadableStream<Uint8Array>({
-                start(controller) {
-                  controller.enqueue(new TextEncoder().encode('{"model":'));
-                  body = controller;
+          ],
+        ] as const)(
+          "an address a regrant names while the body is still arriving is refused where the connection starts: %s",
+          async (_, first, call) => {
+            let deny: readonly string[] = first;
+            let asks = 0;
+            const made = marked(
+              () => {
+                asks += 1;
+                const granted = grantOf(
+                  "http://models.example:4010",
+                  deny.length === 0 ? {} : { deny: [...deny] },
+                );
+                return "conversation_call_id" in call
+                  ? { ...call, upstream: granted.upstream }
+                  : granted;
+              },
+              async () => ["93.184.215.31"],
+              {
+                selfAddresses: () => [],
+                regrantIntervalMs: 20,
+                policy: {
+                  allow: [{ host: "models.example", port: 4010 }],
+                  allowPrivate: [],
                 },
-              }),
-            },
-          );
-          // Judged with the address off the list; then two regrants name it.
-          await asked(1);
-          deny = ["postgres", "93.184.215.31"];
-          await asked(3);
-          // A later grant that no longer names it does not let it back in.
-          deny = ["postgres"];
-          await asked(asks + 2);
-          body?.enqueue(new TextEncoder().encode('"m"}'));
-          body?.close();
-          expect((await slow).status).toBe(403);
-          expect(made.lines.join("\n")).toContain(`93.184.215.31 ${OWN}`);
-        });
+              },
+            );
+            const asked = async (count: number) => {
+              while (asks < count) await Bun.sleep(5);
+            };
+            let body: ReadableStreamDefaultController<Uint8Array> | undefined;
+            const slow = fetch(
+              `http://127.0.0.1:${made.server.port}/provider/v1/messages`,
+              {
+                method: "POST",
+                headers: { "x-api-key": PROVIDER_KEY },
+                body: new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(new TextEncoder().encode('{"model":'));
+                    body = controller;
+                  },
+                }),
+              },
+            );
+            // Judged with the address off the list; then two regrants name it.
+            await asked(1);
+            deny = ["postgres", "93.184.215.31"];
+            await asked(3);
+            // A later grant that no longer names it does not let it back in.
+            deny = ["postgres"];
+            await asked(asks + 2);
+            body?.enqueue(new TextEncoder().encode('"m","max_tokens":8}'));
+            body?.close();
+            expect((await slow).status).toBe(403);
+            expect(made.lines.join("\n")).toContain(`93.184.215.31 ${OWN}`);
+          },
+        );
       });
 
       test("what another exchange learns of the authorizer counts for one already under way", async () => {

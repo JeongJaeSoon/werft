@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
+import type { GitHubWebhookUpdateFailure } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   callerFor,
@@ -44,7 +45,8 @@ const RECORD: GitHubAppRecord = {
   createdAt: new Date(0),
   updatedAt: new Date(0),
   privateKey: { updatedAt: new Date(0), updatedBy: null },
-  webhookSecretSet: false,
+  webhookSecretAt: null,
+  shared: false,
 };
 
 const caller = callerFor(
@@ -58,6 +60,168 @@ const caller = callerFor(
   { kind: "web" },
   crypto.randomUUID(),
 );
+
+describe("receiveWebhook", () => {
+  const URL = "https://hooks.example.test/v1/github/webhook";
+  const world = (
+    over: {
+      record?: Partial<GitHubAppRecord>;
+      url?: string | null;
+      github?: GitHubWebhookUpdateFailure;
+      unreadable?: boolean;
+      by?: typeof caller;
+    } = {},
+  ) => {
+    /** What each side holds as the App's webhook secret. */
+    const held = { github: "", here: "" };
+    const at = {
+      url: over.url === undefined ? URL : over.url,
+      github: over.github,
+      storeFails: false,
+      urlAfterHook: null as string | null,
+      seen: [] as unknown[],
+    };
+    const record = { ...RECORD, role: "author" as const, ...over.record };
+    const service = createGitHubAppService({
+      authorization: createAuthorizationPolicy(),
+      store: {
+        get: async () => record,
+        credentials: async () =>
+          over.unreadable ? [] : [{ ...record, privateKey: pem }],
+        setWebhookSecret: async (
+          _workspace: string,
+          _connection: string,
+          value: string,
+          _audit: unknown,
+          seen: unknown,
+        ) => {
+          at.seen.push(seen);
+          if (at.storeFails) throw new Error("the database is away");
+          held.here = value;
+          return { outcome: "stored", receiptId: RECEIPT };
+        },
+      } as unknown as GitHubAppStore,
+      directory: {} as GitHubAppDirectory,
+      apiBase: "https://api.github.com",
+      repositories: () => [],
+      changed: async () => {},
+      webhookUrl: async () => at.url,
+      setHook: async (app, url, value) => {
+        expect([app.appId, url]).toEqual([APP_ID, URL]);
+        if (at.github) return at.github;
+        held.github = value;
+        at.url = at.urlAfterHook ?? at.url;
+        return "updated";
+      },
+    });
+    const receive = async () => {
+      try {
+        return await service.receiveWebhook(
+          over.by ?? caller,
+          WORKSPACE,
+          CONNECTION,
+        );
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) return thrown;
+        return [
+          thrown.code,
+          (thrown.details as { reason_code?: string } | null)?.reason_code,
+        ];
+      }
+    };
+    return { held, at, receive };
+  };
+
+  test("sets one new secret in both places and answers without it", async () => {
+    const storedAt = new Date(5);
+    const { held, at, receive } = world({
+      record: { webhookSecretAt: storedAt },
+    });
+    const answer = await receive();
+    expect(answer).toEqual({ secret_set: true, receipt_id: RECEIPT });
+    expect(held.here).toMatch(/^[\w-]{43}$/);
+    expect(held.github).toBe(held.here);
+    expect(at.seen).toEqual([storedAt]);
+    const first = held.here;
+    await receive();
+    expect(held.here === first).toBe(false);
+  });
+
+  test("storing failed after GitHub took it: it fails, and a retry brings both together", async () => {
+    const { held, at, receive } = world();
+    at.storeFails = true;
+    expect(await receive()).toBeInstanceOf(Error);
+    expect(held.github === held.here).toBe(false);
+    at.storeFails = false;
+    expect(await receive()).toMatchObject({ secret_set: true });
+    expect(held.github).toBe(held.here);
+  });
+
+  for (const [github, answered] of [
+    ["github_rejected", ["BAD_REQUEST", "github_rejected"]],
+    ["url_refused", ["BAD_REQUEST", "url_refused"]],
+    ["github_unreachable", ["BACKEND_UNAVAILABLE", "github_unreachable"]],
+  ] as const) {
+    test(`GitHub answers ${github}: nothing is stored`, async () => {
+      const { held, receive } = world({ github });
+      expect(await receive()).toEqual(answered);
+      expect(held.here).toBe("");
+    });
+  }
+
+  for (const [what, over, answered] of [
+    [
+      "another workspace connects the App",
+      { record: { shared: true } },
+      ["GITHUB_APP_CONFLICT", "app_shared"],
+    ],
+    [
+      "no address is saved",
+      { url: null },
+      ["GITHUB_APP_CONFLICT", "webhook_url_unset"],
+    ],
+    [
+      "the App's key does not open",
+      { unreadable: true },
+      ["BAD_REQUEST", "key_unreadable"],
+    ],
+  ] as const) {
+    test(`${what}: GitHub is not asked`, async () => {
+      const { held, receive } = world(over);
+      expect(await receive()).toEqual([...answered]);
+      expect(held).toEqual({ github: "", here: "" });
+    });
+  }
+
+  test("an address saved meanwhile is told, since this App missed it", async () => {
+    const { at, receive } = world();
+    at.urlAfterHook = "https://moved.example.test/v1/github/webhook";
+    expect(await receive()).toEqual(["GITHUB_APP_CONFLICT", "webhook_moved"]);
+  });
+
+  test("only an owner signed in to the workspace may", async () => {
+    const person = (role: "member" | "owner", workspaceId: string) =>
+      callerFor(
+        {
+          kind: "user",
+          id: crypto.randomUUID(),
+          workspace_id: workspaceId,
+          role,
+          scopes: ["sessions:read", "sessions:write"],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      );
+    for (const [by, code] of [
+      [person("member", WORKSPACE), "FORBIDDEN"],
+      [person("owner", crypto.randomUUID()), "NOT_FOUND"],
+    ] as const) {
+      const { held, receive } = world({ by });
+      expect(await receive()).toMatchObject({ 0: code });
+      expect(held).toEqual({ github: "", here: "" });
+    }
+  });
+});
 
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RUN = {

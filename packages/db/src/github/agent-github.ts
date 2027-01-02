@@ -492,6 +492,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
           let githubRepositoryId: number | null;
           let authKind: string;
           let catalogReceiptId: string | null = null;
+          // The row whose place the picked repository took.
+          let replaced: string | undefined;
           // Turning off may name a repository the catalog dropped or never
           // held, when the settings still list it: the console shows it.
           let offAfterCatalog = false;
@@ -545,6 +547,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             githubRepositoryId = resolved.repository.github_repository_id;
             repository = resolved.repository;
             if (resolved.changed) catalogReceiptId = pick.resolve.receiptId;
+            replaced = resolved.removed;
           }
 
           const current = held === undefined ? null : settingsOf(held);
@@ -559,7 +562,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
             repository.owner !== "" && repository.name !== ""
               ? `${repository.owner}/${repository.name}`
               : repository.id;
-          const has = base.repositories.includes(repository.id);
+          const kept = base.repositories.filter((id) => id !== replaced);
+          const has = kept.includes(repository.id);
           // A typo or a long-gone id that nothing lists has nothing to turn off.
           if (offAfterCatalog && !has) {
             throw refused.abort({ outcome: "repository_not_found" });
@@ -570,16 +574,16 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
                 id: repository.id,
                 authKind,
                 via: pick === null ? "catalog" : "github",
-                heldCount: base.repositories.length,
+                heldCount: kept.length,
               },
               ceiling,
             );
           }
           const repositories = input.enabled
             ? has
-              ? base.repositories
-              : [...base.repositories, repository.id]
-            : base.repositories.filter((id) => id !== repository.id);
+              ? kept
+              : [...kept, repository.id]
+            : kept.filter((id) => id !== repository.id);
           const next = {
             repositories,
             features: base.features,
@@ -589,7 +593,11 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
 
           let revision: number;
           let receiptId: string | null = null;
-          if (held !== undefined && has === input.enabled) {
+          if (
+            held !== undefined &&
+            has === input.enabled &&
+            kept.length === base.repositories.length
+          ) {
             revision = held.revision;
           } else {
             const written = await writeSettings(tx, agentId, input, held, next);

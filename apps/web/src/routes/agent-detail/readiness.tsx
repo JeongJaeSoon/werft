@@ -47,7 +47,7 @@ export function AgentReadiness({
               state: saved ? "done" : "todo",
               description: saved
                 ? t("agent.ready.settingsDone", {
-                    count: detail.settings_history.length,
+                    count: `${detail.settings_history.length}${detail.settings_history_next_cursor ? "+" : ""}`,
                   })
                 : t("agent.ready.settingsTodo"),
             },

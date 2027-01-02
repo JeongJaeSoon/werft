@@ -66,6 +66,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "POST /v1/installation/settings/connections/{id}/disable",
     "POST /v1/installation/settings/connections/{id}/enable",
     "POST /v1/installation/settings/connections/{id}/retry",
+    "GET /v1/installation/settings/repositories",
     "POST /v1/installation/settings/repositories/{id}/credential",
   ],
   "routes/github/github-app-manifest.test.ts": [

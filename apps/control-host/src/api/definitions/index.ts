@@ -25,6 +25,7 @@ import { pullRequestsApi } from "./action/pull-requests.ts";
 import { agentBudgetApi } from "./agents/agent-budget.ts";
 import { agentBudgetAlertsApi } from "./agents/agent-budget-alerts.ts";
 import { agentEmergencyStopApi } from "./agents/agent-emergency-stop.ts";
+import { agentHistoryApi } from "./agents/agent-history.ts";
 import { agentsApi } from "./agents/agents.ts";
 import { assistantApi } from "./agents/assistant.ts";
 import { autoModeAllowRulesApi } from "./agents/auto-mode-allow-rules.ts";
@@ -43,7 +44,6 @@ import { skillRepositoriesApi } from "./extensions/skills/skill-repositories.ts"
 import { skillsApi } from "./extensions/skills/skills.ts";
 import { agentGithubApi } from "./github/agent-github.ts";
 import { githubAppApi } from "./github/github-app.ts";
-import { githubPackagesApi } from "./github/github-packages.ts";
 import { githubRepositoriesApi } from "./github/github-repositories.ts";
 import { githubSettingsApi } from "./github/github-settings.ts";
 import { githubWebhookApi } from "./github/github-webhook.ts";
@@ -136,7 +136,6 @@ export const API = {
   ...slackAppApprovalsApi,
   ...slackAppsApi,
   ...slackSystemAppApi,
-  ...githubPackagesApi,
   ...loginProvidersApi,
   ...loginDirectoriesApi,
   ...loginSettingsApi,
@@ -185,6 +184,7 @@ export const API = {
   ...apiKeysApi,
   ...linkedAccountsApi,
   ...agentsApi,
+  ...agentHistoryApi,
   ...shadowDayResultsApi,
   ...assistantApi,
   ...personRoutinesApi,

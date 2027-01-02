@@ -2064,7 +2064,9 @@ describe("a turn call whose upstream is refused before it is made", () => {
         repositories: {},
       } as never,
       meteredCalls: conversationCallGates(calls),
-      publicUpstream: { judge: async () => answer },
+      publicUpstream: {
+        judge: async () => (answer === "public" ? { deny: ["api"] } : answer),
+      },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 30_000,

@@ -71,7 +71,11 @@ Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-re
 2. If an App's row shows **Add on GitHub**, open **Permissions & events** in the App's settings on GitHub. Set **Issues** and **Checks** to **Read and write**, and turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite** and **Push**.
 3. The owner of each organization or account where the App is installed accepts the permission request on GitHub.
 
-For an App connected with its App ID and key, enter the URL (`<saved-origin>/v1/github/webhook`) and a secret in GitHub's webhook settings, and register the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner's login session. Failures of an external CI that uses only commit statuses, not Checks, are not noticed.
+The row of an App connected with its App ID and key says **Notifications late**. Click **Fix**, and Werft makes a webhook secret and sets it in the App's settings on GitHub with the receiving address. A server that received the App's notifications before no longer does. Then check in the App's settings on GitHub that **Active** is on under **Webhook**: Werft can neither see nor set it.
+
+For an App that another workspace also connects, or to choose the secret, use **Enter the secret myself**: enter the URL (`<saved-origin>/v1/github/webhook`) and a secret in GitHub's webhook settings, and save the same secret in the dialog. Change the secret later from the menu of the App's row.
+
+Failures of an external CI that uses only commit statuses, not Checks, are not noticed.
 
 ### Check that events arrive [#webhook-deliveries]
 

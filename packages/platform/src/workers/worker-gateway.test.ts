@@ -3910,7 +3910,7 @@ describe("authorizeEgress", () => {
       publicUpstream: {
         judge: async (url: string) => {
           judged.push(url);
-          return "public" as const;
+          return { deny: OWN };
         },
       },
     };

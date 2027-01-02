@@ -1,5 +1,8 @@
 import { githubRefusalStatus } from "@werft-ai/contracts";
-import { ForgeCredentialError } from "../action/ports/forge.ts";
+import {
+  ForgeCredentialError,
+  RepositoryReplacedError,
+} from "../action/ports/forge.ts";
 import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
 
 // A catalog that moved since the claim (a setting edited in the console)
@@ -25,7 +28,9 @@ export function forgeFailed(error: unknown): never {
   throw new WorkerGatewayError(
     githubRefusalStatus(null),
     "GITHUB_REFUSED",
-    "No GitHub App may read the repository",
+    error instanceof RepositoryReplacedError
+      ? error.message
+      : "No GitHub App may read the repository",
   );
 }
 

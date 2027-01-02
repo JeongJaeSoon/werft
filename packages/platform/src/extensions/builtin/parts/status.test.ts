@@ -1085,8 +1085,7 @@ describe("what the status tool answers", () => {
     const codes = Object.entries(ERROR_DEFINITIONS)
       .filter(
         ([code, { agent }]) =>
-          agent !== undefined &&
-          /^(PACKAGES?|RELEASE|GITHUB_PACKAGE)_/.test(code),
+          agent !== undefined && /^(PACKAGES?|RELEASE)_/.test(code),
       )
       .map(([code]) => code.toLowerCase());
     expect(codes).toContain("packages_stopped");

@@ -57,6 +57,11 @@ const upload = (name: string, body?: string) => ({
   ],
 });
 
+const BACK = {
+  version_id: crypto.randomUUID(),
+  expected_version_id: crypto.randomUUID(),
+};
+
 /** Passes everything: for content stored before uploads were judged. */
 const BEFORE_THE_GATE: RepositorySkillGate = {
   runner: {
@@ -84,6 +89,8 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
   const archives: Parameters<ExtensionBundleStore["archive"]>[0][] = [];
   const registers: Parameters<ExtensionBundleStore["register"]>[0][] = [];
   const refusals: Parameters<ExtensionBundleStore["recordRefusal"]>[0][] = [];
+  /** The decisions the store was asked to keep, by itself or with a write. */
+  const kept: unknown[] = [];
   const outcomes: {
     review?: ReviewExtensionBundleResult;
     archive?: ArchiveExtensionBundleResult;
@@ -103,6 +110,9 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     mayManage: async () => "ok",
     async recordRefusal(input) {
       refusals.push(input);
+    },
+    async keepDecision(decision) {
+      kept.push(decision);
     },
     async register(input) {
       registers.push(input);
@@ -133,6 +143,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
       return { outcome: "registered", bundle, receiptId: input.receiptId };
     },
     review: async (input) => {
+      kept.push(input.decision);
       if (outcomes.review) return outcomes.review;
       const row = rows.find((r) => r.id === input.bundleId);
       if (!row) return { outcome: "not_found" };
@@ -153,9 +164,12 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     listAttachments: async () => [...attachments],
     repositorySkills: async () => new Map(unavailable),
     agentsUsing: async (_ws, userId) =>
-      new Map([["research", [{ id: userId, name: "Triage" }]]]),
+      new Map([
+        ["research", [{ id: userId, name: "Triage", pinnedVersionId: null }]],
+      ]),
     async archive(input) {
       archives.push(input);
+      kept.push(input.decision);
       return outcomes.archive ?? { outcome: "not_found" };
     },
     async revert() {
@@ -180,6 +194,7 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     objects,
     registers,
     refusals,
+    kept,
     rows,
     attachments,
     unavailable,
@@ -387,7 +402,7 @@ describe("the skill service", () => {
     ).toBe("FORBIDDEN:self_review");
     for (const [result, expected] of [
       [{ outcome: "attached" }, "BAD_REQUEST:version_attached"],
-      [{ outcome: "in_use" }, "BAD_REQUEST:version_in_use"],
+      [{ outcome: "in_use", sessions: 2 }, "BAD_REQUEST:version_in_use"],
       [{ outcome: "self_review" }, "FORBIDDEN:self_review"],
     ] as const) {
       outcomes.archive = result;
@@ -473,14 +488,16 @@ describe("the skill service", () => {
       "BAD_REQUEST:version_current",
     );
     for (const [result, expected] of [
-      [{ outcome: "no_previous_version" }, "BAD_REQUEST:no_previous_version"],
+      [{ outcome: "moved" }, "REVISION_CONFLICT:version_moved"],
       [{ outcome: "not_found" }, "NOT_FOUND:"],
       [{ outcome: "outranked" }, "FORBIDDEN:role"],
     ] as const) {
       outcomes.revert = result;
-      expect(await refusal(service.revert(web, "research"))).toBe(expected);
+      expect(await refusal(service.revert(web, "research", BACK))).toBe(
+        expected,
+      );
     }
-    expect(await refusal(service.revert(caller("api"), "research"))).toBe(
+    expect(await refusal(service.revert(caller("api"), "research", BACK))).toBe(
       "FORBIDDEN:web_session_required",
     );
     const row = rows[0] as ExtensionBundle;
@@ -492,7 +509,7 @@ describe("the skill service", () => {
       to: after,
       receiptId: "r-1",
     };
-    expect(await service.revert(web, "research")).toMatchObject({
+    expect(await service.revert(web, "research", BACK)).toMatchObject({
       name: "research",
       from: { id: version.id, current: false },
       to: { current: true },
@@ -593,7 +610,7 @@ describe("the skill service", () => {
     expect(
       await service.deleteWorkspaceAttachment(web, "research"),
     ).toMatchObject({ receipt_id: uuid });
-    outcomes.archive = { outcome: "in_use" };
+    outcomes.archive = { outcome: "in_use", sessions: 1 };
     expect(await refusal(service.archive(web, version.id))).toBe(
       "BAD_REQUEST:version_in_use",
     );
@@ -613,7 +630,9 @@ describe("skills of a registered repository that are off or withdrawn", () => {
     const listed = await service.list(caller("web", "member"));
     expect(listed.items.map((item) => item.name)).toEqual(["research"]);
     // The names are read as the person asking, whom the store judges.
-    expect(listed.items[0]?.agents).toEqual([{ id: USER, name: "Triage" }]);
+    expect(listed.items[0]?.agents).toEqual([
+      { id: USER, name: "Triage", pinned_version_id: null },
+    ]);
   });
 
   test("an agent's skill list keeps the row and says why a new session leaves it out", async () => {
@@ -703,7 +722,7 @@ describe("a skill of a registered repository on the skill screens", () => {
       ).toBe(`REVISION_CONFLICT:${reason}`);
     }
     outcomes.revert = { outcome: "repository_skill" };
-    expect(await refusal(service.revert(web, "research"))).toBe(
+    expect(await refusal(service.revert(web, "research", BACK))).toBe(
       "BAD_REQUEST:repository_skill",
     );
   });
@@ -938,6 +957,45 @@ describe("an upload passes the checks a repository's version passes", () => {
     ).toEqual(expected);
   });
 
+  test("a review and a retirement hand the store the one allow they run under, wherever they end", async () => {
+    const { service, gate, kept, outcomes, objects, rows } = setup();
+    const first = await service.register(web, upload("notes"));
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    const approve = () =>
+      service.review(web, first.version.id, { decision: "approved" });
+    const allow = {
+      request: expect.objectContaining({
+        action: "workspace.manage",
+        request_id: web.requestId,
+      }),
+      decision: expect.objectContaining({ outcome: "allow" }),
+    };
+    const keeps = async (run: () => Promise<unknown>) => {
+      kept.length = 0;
+      await refusal(run());
+      return kept;
+    };
+    outcomes.review = { outcome: "self_review" };
+    outcomes.archive = { outcome: "self_review" };
+    expect(await keeps(approve)).toEqual([allow]);
+    expect(await keeps(() => service.archive(web, first.version.id))).toEqual([
+      allow,
+    ]);
+    // These end before the store is asked to write.
+    gate.answers = false;
+    expect(await keeps(approve)).toEqual([allow]);
+    gate.answers = true;
+    gate.secrets = [
+      { rule: "generic-api-key", path: "skills/notes/SKILL.md", line: 5 },
+    ];
+    expect(await keeps(approve)).toEqual([allow]);
+    objects.get = async () => {
+      throw new Error("object store down");
+    };
+    expect(await keeps(approve)).toEqual([allow]);
+    expect(rows[0]?.review).toBe("pending");
+  });
+
   test("a path collision names the clashing file without the stored skills/<name>/ prefix", async () => {
     const { service } = setup();
     const answer = await caught(
@@ -1044,7 +1102,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         return all.service.archive(web, bundle.id);
       case "revert":
         all.outcomes.revert = answer;
-        return all.service.revert(web, "notes");
+        return all.service.revert(web, "notes", BACK);
       case "attach":
         all.outcomes.attach = answer;
         return all.service.putWorkspaceAttachment(web, "notes", {
@@ -1259,10 +1317,11 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ],
     [
       "archive",
-      () => ({ outcome: "in_use" }),
+      () => ({ outcome: "in_use", sessions: 3 }),
       refused(
         "version_in_use",
         "A session that has not ended runs this version",
+        { sessions: 3 },
       ),
     ],
     [
@@ -1288,10 +1347,18 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     ["revert", () => ({ outcome: "outranked" }), OUTRANKED],
     [
       "revert",
-      () => ({ outcome: "no_previous_version" }),
+      () => ({ outcome: "not_approved" }),
       refused(
-        "no_previous_version",
-        "No approved version that is not archived comes before the current one",
+        "version_not_approved",
+        "Only an approved version becomes the current one",
+      ),
+    ],
+    [
+      "revert",
+      () => ({ outcome: "archived" }),
+      refused(
+        "version_archived",
+        "An archived version does not become the current one",
       ),
     ],
     [

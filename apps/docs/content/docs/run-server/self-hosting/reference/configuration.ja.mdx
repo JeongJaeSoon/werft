@@ -35,13 +35,9 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` 回 | ログイン・招待・setup・リセット token route へのネットワーク 1 つあたりのリクエスト数とその窓 |
 | `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400` 秒 | token route 要求集計ウィンドウ |
 | `CLIENT_IP_HEADER` | なし（ソケット peer アドレス） | HTTP ヘッダー名（英数字・`-`） | 前段 proxy が上書きするクライアント IP ヘッダー（例: `CF-Connecting-IP`） |
-| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
-| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
-| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
 | `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。ツールバージョンの一覧は同じフォルダーの `tool-versions-v1.gz` から取得するので、`tool-version-data` ブランチのそのファイルも並べて置く。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
 
 - **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
-- **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。
 - **受信アドレス**: オーナーがコンソールの **ワークスペース設定 > 接続 > GitHub** で決めます。
 - **DB のアドレス**: scheduler と reconciler は `DATABASE_URL` が空なら `QUEUE_DATABASE_URL` を使います。
 - **object store のアドレス**: `AWS_ENDPOINT_URL` が空なら `AWS_ENDPOINT_URL_S3` を使います。
@@ -312,9 +308,9 @@ usage がない応答や途中で切れた応答は、多めに見積もって `
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route URL（空で無効化） |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route URL。空にすると下の設定の既定値が `false` になり、成果を判定しません |
 
-タイトルを決めていないセッションは最初のメッセージの先頭 `80` 文字をタイトルに使い、最初のターンが終わるとモデルが一度だけ付け直します。人が決めたり直したりしたタイトルは上書きしません。
+タイトルを決めていないセッションは最初のメッセージの先頭 `80` 文字をタイトルに使います。**ワークスペース設定 > 実行環境 > セッションルール**の**セッションのタイトルをモデルが付ける**（`session_title_by_model`）がオンなら、最初のターンが終わった後にモデルをもう 1 回呼び出してタイトルを付け、その費用はセッションに加わります。人が決めたり直したりしたタイトルは上書きしません。
 
 ## 応答サーバー [#대화-런타임]
 

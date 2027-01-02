@@ -71,7 +71,11 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。
 3. App をインストールした組織やアカウントの所有者が、GitHub で権限の依頼を承認します。
 
-App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保存したアドレス>/v1/github/webhook`）と Secret を入れ、オーナーのログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` に同じ secret を登録します。Checks ではなく commit status だけを使う外部 CI の失敗は分かりません。
+App ID と鍵で接続した App の行には**通知が遅れます**と表示されます。**解消**を押すと、Werft が webhook シークレットを作成し、受信アドレスとともに GitHub の App 設定に入れます。その App の通知を別のサーバーが受け取っていた場合、そのサーバーには届かなくなります。その後、GitHub の App 設定で **Webhook** の **Active** がオンか確認します。これは Werft からは確認も変更もできません。
+
+別のワークスペースにも接続した App や、値を自分で決めたいときは**シークレットを自分で入力**を使います。GitHub の Webhook 設定に URL（`<保存したアドレス>/v1/github/webhook`）と Secret を入れ、同じ値をダイアログで保存します。シークレットは App の行のメニューから変更します。
+
+Checks ではなく commit status だけを使う外部 CI の失敗は分かりません。
 
 ### 通知が届いているか確認する [#webhook-deliveries]
 

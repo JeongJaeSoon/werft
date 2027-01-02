@@ -7,10 +7,6 @@ import {
   GitHubGateError,
   type GitHubGrant,
 } from "../github/ports/github-gate.ts";
-import type {
-  GitHubPackageFetchRecord,
-  GitHubPackagesStore,
-} from "../github/ports/github-packages.ts";
 import { testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { PUBLIC_ROUTE_ORIGINS } from "./package-registries.ts";
@@ -88,7 +84,6 @@ function gateway(
     record?: (access: EgressAccess) => Promise<unknown>;
     github?: GitHubGate;
     packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
-    githubPackages?: GitHubPackagesStore;
     toolsRefused?: SharedToolsRefusal;
   } = {},
 ) {
@@ -108,12 +103,8 @@ function gateway(
     ...(options.packagesSwitch === undefined
       ? {}
       : { packagesSwitch: options.packagesSwitch }),
-    ...(options.githubPackages === undefined
-      ? {}
-      : { githubPackages: { store: options.githubPackages } }),
-    connectedToolsRefusal: async ({ sessionId, attemptId }, asks) => {
+    connectedToolsRefusal: async ({ sessionId, attemptId }) => {
       expect([sessionId, attemptId]).toEqual([SESSION, ATTEMPT]);
-      expect(asks).toBe(started === "packages" ? "packages" : "repository");
       return options.toolsRefused ?? null;
     },
     options: {
@@ -299,14 +290,26 @@ describe("a public registry's grant and the access log", () => {
     expect(rows).toEqual([]);
   });
 
+  test("[보안] the copy of Maven Central is granted to no request of a session's own", async () => {
+    const { instance, rows } = gateway("packages");
+    await expect(
+      instance.authorizePackagesEgress({
+        token: "wek",
+        registry: "maven-copy",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(rows).toEqual([]);
+  });
+
   test("each registry writes its row before the grant, under its own name", async () => {
-    expect(REGISTRIES).toHaveLength(11);
+    expect(REGISTRIES).toHaveLength(12);
     const { instance, rows } = gateway("packages");
     for (const registry of REGISTRIES) {
       const grant = await instance.authorizePackagesEgress({
         token: "wek",
         registry,
         toolFiles: true,
+        regrant: true,
         path: "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query",
       });
       expect(grant.counted).toEqual({ route: "packages", route_ref: registry });
@@ -332,6 +335,7 @@ describe("a public registry's grant and the access log", () => {
             token: "wek",
             registry,
             toolFiles: true,
+            regrant: true,
           }),
         ),
       ]).toEqual([
@@ -356,6 +360,7 @@ describe("a public registry's grant and the access log", () => {
           token: "wek",
           registry,
           toolFiles: true,
+          regrant: true,
         })
         .catch((error: unknown) => error);
       expect(refused).toBe(unwritten);
@@ -389,57 +394,5 @@ describe("a public registry's grant and the access log", () => {
     }
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(rows[1] as EgressAccess);
-  });
-
-  test("a GitHub Packages request writes no row and keeps its receipt", async () => {
-    const receipts: GitHubPackageFetchRecord[] = [];
-    const entry = {
-      registry: "npm" as const,
-      owner: "acme",
-      name: "ui",
-      repository_id: null,
-      agent_id: null,
-    };
-    const served = {
-      githubPackages: {
-        sessionState: async () => ({
-          ownerId: "owner",
-          workspaceId: "owner",
-          agentId: null,
-          releaseId: null,
-          actor: null,
-          token: { value: "fake-bot-credential", expiresAt: null },
-          allowlist: [entry],
-        }),
-        recordFetch: async (record: GitHubPackageFetchRecord) => {
-          receipts.push(record);
-        },
-      } as unknown as GitHubPackagesStore,
-    };
-    const { instance, rows } = gateway("packages", served);
-    const off = gateway("packages", {
-      ...served,
-      toolsRefused: "shared_tools_channel_off",
-    });
-    for (const [registry, path] of [
-      ["github-npm", "/@acme%2fui"],
-      ["npm", "/download/@acme/ui/1.0.0/abcdef01"],
-    ] as const) {
-      const request = { token: "wek", registry, path };
-      // A channel that keeps connected tools off reads none of GitHub's.
-      await expect(
-        off.instance.authorizePackagesEgress(request),
-      ).rejects.toMatchObject({ reasonCode: "shared_tools_channel_off" });
-      const grant = await instance.authorizePackagesEgress(request);
-      expect(grant).not.toHaveProperty("counted");
-      expect(grant.upstream.headers).toEqual([
-        ["authorization", "Bearer fake-bot-credential"],
-      ]);
-    }
-    expect(rows).toEqual([]);
-    expect(receipts.map((receipt) => receipt.status)).toEqual([
-      "succeeded",
-      "succeeded",
-    ]);
   });
 });

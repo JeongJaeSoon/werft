@@ -125,10 +125,6 @@ function checkActionsAllow(
   }
 }
 
-/** A release pin a client sends. */
-export const agentGitHubInputSchema = agentGitHubSchema.superRefine(
-  (github, ctx) => checkActionsAllow(github.actions_allow, ctx),
-);
 /** Settings a client saves. */
 export const agentGitHubSettingsInputSchema =
   agentGitHubSettingsSchema.superRefine((settings, ctx) =>

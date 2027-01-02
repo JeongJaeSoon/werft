@@ -153,6 +153,34 @@ test("[보안] rejects a malformed key request without echoing its input", async
   expect(called).toBe(false);
 });
 
+test("[보안] an address sent whole reaches the service as its host and port, and one refused is not repeated", async () => {
+  const word = randomUUID();
+  const login = ["someone", word].join(":");
+  const asked: unknown[] = [];
+  const target = app({
+    create: async (_caller, level, request) => {
+      asked.push([level, request.hosts]);
+      return { id: connectionId };
+    },
+  });
+  for (const [level, path] of levels) {
+    asked.length = 0;
+    const sent = (host: string) =>
+      send(target, "POST", path, { ...registration, hosts: [{ host }] });
+    const made = await sent(
+      `https://${login}@api.example.invalid:8443/v1?key=${word}`,
+    );
+    expect(made.status).toBe(201);
+    expect(asked).toEqual([
+      [level, [{ host: "api.example.invalid", port: 8443 }]],
+    ]);
+    const refused = await sent(`https://${login}/`);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).not.toContain(word);
+    expect(asked).toHaveLength(1);
+  }
+});
+
 test("a change of the requests a key goes with reaches the service as sent, and one that names nothing to change is refused", async () => {
   const asked: unknown[] = [];
   const target = app({

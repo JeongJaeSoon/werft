@@ -217,15 +217,6 @@ const SPELLED: Record<string, unknown> = {
     repository_ids: ["app"],
     github_app_repositories: "listed",
   },
-  github_packages_allowlist: [
-    {
-      registry: "npm",
-      owner: "acme",
-      name: "ui",
-      agent_id: null,
-      repository_id: "app",
-    },
-  ],
   workspace_enforce: "fail",
   packages_redirect_hosts: ["cdn.example.com:443"],
   budget_time_zone: "Asia/Seoul",
@@ -361,7 +352,6 @@ describe("an export", () => {
         { kind: "api_connection", id: `${api?.id}:workspace:1` },
         "api_connection_key",
       ],
-      [{ kind: "workspace" }, "github_packages_token"],
       [{ kind: "workspace" }, "slack_config_token"],
     ] as const;
     const values: string[] = [];
@@ -516,7 +506,6 @@ describe("an import", () => {
     expect(noted("widens_access")).toEqual([
       "egress:allow status.example.com:443 GET,HEAD /api/*",
       "setting:github_ceiling",
-      "setting:github_packages_allowlist",
       "setting:github_repository_ceiling",
       "setting:new_agent_packages",
       "setting:packages_redirect_hosts",
@@ -812,15 +801,16 @@ describe("an import", () => {
       settings: {
         achievement_judge: SPELLED.achievement_judge,
         github_repository_ceiling: SPELLED.github_repository_ceiling,
-        github_packages_allowlist: SPELLED.github_packages_allowlist,
+        // A file of a release that still had it.
+        github_packages_allowlist: [],
         no_such_setting: true,
       },
     });
     expect(plan.add).toEqual([]);
     expect(plan.leave.map(({ id, reason }) => [id, reason])).toEqual([
       ["achievement_judge", "missing_ref"],
-      ["github_packages_allowlist", "missing_ref"],
       ["github_repository_ceiling", "missing_ref"],
+      ["github_packages_allowlist", "unknown"],
       ["no_such_setting", "unknown"],
     ]);
   });

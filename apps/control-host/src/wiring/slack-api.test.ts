@@ -180,12 +180,8 @@ test("a session's place decides what its attempt fetches, but for the repositori
     async () => ({ refused: "shared_tools_channel_off", shared: true }),
   );
   const restoring = { sessionId, attemptId: "att-now" };
-  const both = async () => [
-    await refusal(restoring, "repository"),
-    await refusal(restoring, "packages"),
-  ];
   const OFF = "shared_tools_channel_off";
-  expect(await both()).toEqual([OFF, OFF]);
+  expect(await refusal(restoring)).toBe(OFF);
   // The session and the attempt the turn names are not under test.
   await client.exec("SET session_replication_role = replica");
   const ran = (sequence: number, attemptId: string) =>
@@ -195,9 +191,9 @@ test("a session's place decides what its attempt fetches, but for the repositori
       [sessionId, sequence, attemptId],
     );
   await ran(1, "att-before");
-  expect(await both()).toEqual([null, OFF]);
+  expect(await refusal(restoring)).toBeNull();
   await ran(2, restoring.attemptId);
-  expect(await both()).toEqual([OFF, OFF]);
+  expect(await refusal(restoring)).toBe(OFF);
   await client.close();
 });
 

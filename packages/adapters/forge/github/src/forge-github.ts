@@ -1,13 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import { createAppAuth } from "@octokit/auth-app";
 import { Octokit } from "@octokit/core";
-import { retry } from "@octokit/plugin-retry";
-import { throttling } from "@octokit/plugin-throttling";
 import {
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppPermissions,
   type GitHubAppRole,
 } from "@werft-ai/contracts";
-import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BundleInputFile,
   type BundleLimits,
@@ -36,11 +34,19 @@ import {
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
+  RepositoryReplacedError,
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import {
+  type Client,
+  type ClientOptions,
+  clientOf,
+  clientsByBase,
+  type Logger,
+} from "./client.ts";
 import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
@@ -62,6 +68,7 @@ import {
   statusOf,
 } from "./once-failure.ts";
 import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
+import { boundedBy, type RequestBound } from "./request-bound.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
@@ -71,8 +78,6 @@ export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 
 /** GitHub's limit on a pull request or comment body, in characters. */
 const GITHUB_MAX_BODY_LENGTH = 65_536;
-export const RATE_LIMIT_RETRIES = 2;
-const RATE_LIMIT_MAX_WAIT_SECONDS = 60;
 const MAX_COMMENT_PAGES = 10;
 const COMMENTS_PER_PAGE = 100;
 
@@ -84,114 +89,13 @@ type GitHubCredentials = {
   privateKey: string;
 };
 
-type Logger = Pick<StructuredLogger, "warn">;
-
-const GitHubClient = Octokit.plugin(retry, throttling);
-type Client = InstanceType<typeof GitHubClient>;
-
-// Throttling's notification and write pacing waits between POSTs; tests that
-// drive many writes, and the skill reader, which writes nothing, turn it off
-// with a group that schedules at once.
-const unpaced = {
-  key: () => ({
-    schedule: (
-      _options: unknown,
-      task: (...args: unknown[]) => unknown,
-      ...args: unknown[]
-    ) => task(...args),
-  }),
-} as never;
-
-/** One client per API base, built on first use and kept by the returned lookup. */
-function clientsByBase(
-  logger: Logger | undefined,
-  pacing: { retryAfterBaseMs?: number; paced?: boolean },
-): (apiBase: string) => Client {
-  const clients = new Map<string, Client>();
-  return (apiBase) => {
-    const base = apiBase.replace(/\/+$/, "");
-    let client = clients.get(base);
-    if (client === undefined) {
-      client = clientOf(base, logger, pacing);
-      clients.set(base, client);
-    }
-    return client;
-  };
-}
-
-function clientOf(
-  apiBase: string,
-  logger: Logger | undefined,
-  pacing: Pick<ConnectionOptions, "retryAfterBaseMs" | "paced" | "fetch">,
-): Client {
-  const onLimit =
-    (limit: string) =>
-    (
-      retryAfter: number,
-      options: {
-        method?: string;
-        url?: string;
-        // Octokit's own type for it does not know the retry plugin's key.
-        request?: object;
-      },
-      _octokit: unknown,
-      retryCount: number,
-    ) => {
-      // A request that asked for no retry (a merge, a dispatch) may have
-      // taken effect: the throttling plugin would send it again on its own.
-      const asked = options.request as { retries?: number } | undefined;
-      const retrying =
-        asked?.retries !== 0 &&
-        retryCount < RATE_LIMIT_RETRIES &&
-        retryAfter <= RATE_LIMIT_MAX_WAIT_SECONDS;
-      // `url` is the route template: it never carries a token.
-      logger?.warn("GitHub rate limit", {
-        limit,
-        request: `${options.method} ${options.url}`,
-        retry_after_seconds: retryAfter,
-        retrying,
-      });
-      return retrying;
-    };
-  return new GitHubClient({
-    baseUrl: apiBase,
-    userAgent: "Werft",
-    // Octokit's own log would print request errors with their headers.
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: { fetch: sendTimed(pacing.fetch) },
-    // 429 is left to throttling, which waits the time GitHub names; this
-    // plugin's own backoff would not.
-    retry: {
-      retries: RATE_LIMIT_RETRIES,
-      doNotRetry: [400, 401, 403, 404, 410, 422, 429, 451],
-      ...(pacing.retryAfterBaseMs === undefined
-        ? {}
-        : { retryAfterBaseValue: pacing.retryAfterBaseMs }),
-    },
-    throttle: {
-      onRateLimit: onLimit("primary"),
-      onSecondaryRateLimit: onLimit("secondary"),
-      ...(pacing.retryAfterBaseMs === undefined
-        ? {}
-        : { retryAfterBaseValue: pacing.retryAfterBaseMs }),
-      ...(pacing.paced === false
-        ? { write: unpaced, notifications: unpaced }
-        : {}),
-    },
-  });
-}
-
-type ConnectionOptions = {
+type ConnectionOptions = ClientOptions & {
   apiBase: string;
   credentials: GitHubCredentials;
   now?: () => Date;
   logger?: Logger;
-  /** What sends each request; the global `fetch` when omitted. */
-  fetch?: typeof fetch;
-  /** Tests only: scale of a retry or rate-limit wait (GitHub's is seconds). */
-  retryAfterBaseMs?: number;
-  /** Tests only: false drops the pause between writes. */
-  paced?: boolean;
+  /** Told GitHub's number of a repository asked for without one. */
+  numbered?: (repo: Required<RepoRef>) => void;
 };
 
 /**
@@ -210,12 +114,15 @@ export function createGitHubConnection(
   const client = clientOf(apiBase, logger, options);
   // One request each, for the outcome refresher: its budget counts every
   // send, and a rate limit stops the unit rather than waiting here.
-  const once = new Octokit({
-    baseUrl: apiBase,
-    userAgent: "Werft",
-    log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: { fetch: sendOnce(options.fetch) },
-  });
+  const once = boundedBy(
+    new Octokit({
+      baseUrl: apiBase,
+      userAgent: "Werft",
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      request: { fetch: sendOnce(options.fetch) },
+    }),
+    options.bound,
+  );
   const keptReads = keptReadsOf(client, once, options.fetch);
   const { issue, findInstallation, granted } = issuer(
     client,
@@ -225,6 +132,7 @@ export function createGitHubConnection(
   const { installationChanged, installationOf, credentialFor } =
     createInstallationCredentials({
       issue,
+      numbered: options.numbered,
       findInstallation,
       now,
       lookupFailure: (error) => failure(logger, "installation lookup", error),
@@ -847,11 +755,7 @@ function issuer(
   credentials: GitHubCredentials,
   logger: Logger | undefined,
 ): {
-  issue: (
-    installationId: number,
-    repos: RepoBundle,
-    permissions: GitHubPermissions,
-  ) => Promise<GitCredential>;
+  issue: Parameters<typeof createInstallationCredentials>[0]["issue"];
   /** The App installation covering `repo`. */
   findInstallation: (repo: RepoRef) => ReturnType<typeof installationFor>;
   granted: NonNullable<GitHubConnection["grantedPermissions"]>;
@@ -859,7 +763,8 @@ function issuer(
   const auth = createAppAuth({
     appId: credentials.appId,
     privateKey: credentials.privateKey,
-    request: client.request,
+    // A token being issued is waited for by every request that needs it.
+    request: client.request.defaults({ request: { shared: true } }),
   });
   const fixed = credentials.installationId;
   const findInstallation = async (repo: RepoRef) => {
@@ -877,23 +782,26 @@ function issuer(
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
+    numbered: (repo: Required<RepoRef>) => void,
   ): Promise<GitCredential> => {
     try {
       // The library's own cache knows nothing of the refresh margin, so
       // every issue is a fresh request and the connection keeps the cache.
-      const { token, expiresAt } = await auth({
+      const { token, expiresAt, ...cut } = await auth({
         type: "installation",
         installationId,
         repositoryNames: repos.map(({ name }) => name),
         permissions,
         refresh: true,
       });
+      requireRegistered(repos, cut, numbered, fixed !== undefined);
       return {
         username: "x-access-token",
         password: token,
         expiresAt: new Date(expiresAt),
       };
     } catch (error) {
+      if (error instanceof RepositoryReplacedError) throw error;
       // GitHub refuses a permission the installation was not granted with
       // 422; that is the App's settings, not GitHub failing.
       if (statusOf(error) === 422) {
@@ -920,6 +828,47 @@ function issuer(
   return { issue, findInstallation, granted };
 }
 
+/**
+ * Refuses a token GitHub cut to another repository than the one registered
+ * under the name. GitHub holds the token to the repositories themselves, so
+ * one that passes stays with them whatever their names become.
+ */
+function requireRegistered(
+  repos: RepoBundle,
+  cut: {
+    repositoryIds?: (number | bigint)[] | undefined;
+    repositoryNames?: string[] | undefined;
+  },
+  numbered: (repo: Required<RepoRef>) => void,
+  ownApp: boolean,
+) {
+  const ids = cut.repositoryIds?.map(Number);
+  const numbers = new Map(
+    cut.repositoryNames?.map((name, at) => [name.toLowerCase(), ids?.[at]]),
+  );
+  // GitHub answers with the name a repository has now: one renamed since is
+  // told by its number, or, asked for alone, by being the only one.
+  const numberOf = ({ name, githubId }: RepoRef) =>
+    numbers.get(name.toLowerCase()) ??
+    (githubId === undefined
+      ? repos.length === 1 && ids?.length === 1
+        ? ids[0]
+        : undefined
+      : ids?.find((id) => id === githubId));
+  const replaced = repos.filter(
+    (repo) => repo.githubId !== undefined && repo.githubId !== numberOf(repo),
+  );
+  if (replaced.length > 0) {
+    throw new RepositoryReplacedError(replaced.map(repoKeyOf), null, ownApp);
+  }
+  for (const repo of repos) {
+    const githubId = numberOf(repo);
+    if (repo.githubId === undefined && githubId !== undefined) {
+      numbered({ ...repo, githubId });
+    }
+  }
+}
+
 type AppAuth = ReturnType<typeof createAppAuth>;
 
 async function appHeaders(auth: AppAuth) {
@@ -939,6 +888,7 @@ async function installationFor(
   id: number;
   permissions: GitHubAppPermissions;
   suspended: boolean;
+  updatedAt: string;
 } | null> {
   try {
     const { data } = await client.request(
@@ -949,6 +899,7 @@ async function installationFor(
       id: Number(data.id),
       permissions: permissionsOf(data.permissions),
       suspended: data.suspended_at !== null,
+      updatedAt: data.updated_at,
     };
   } catch (error) {
     if (statusOf(error) === 404) return null;
@@ -965,17 +916,23 @@ export type GitHubAppHookOutcome =
 
 /**
  * Sets an App's webhook URL (`PATCH /app/hook/config`), asked with its JWT.
- * Only the URL is sent: the secret and the content type stay as they are.
+ * Without a secret only the URL is sent: the secret and the content type stay
+ * as they are.
  */
 export function createGitHubAppHookConfig(
-  options: { logger?: Logger; retryAfterBaseMs?: number } = {},
+  options: {
+    logger?: Logger;
+    bound?: RequestBound;
+    retryAfterBaseMs?: number;
+  } = {},
 ): (
   app: { appId: number; apiBase: string; privateKey: string },
   url: string,
+  secret?: string,
 ) => Promise<GitHubAppHookOutcome> {
   const { logger } = options;
   const clientFor = clientsByBase(logger, options);
-  return async (app, url) => {
+  return async (app, url, secret) => {
     const client = clientFor(app.apiBase);
     try {
       const auth = createAppAuth({
@@ -986,7 +943,12 @@ export function createGitHubAppHookConfig(
       // `data`, not `url`: Octokit reads a `url` parameter as the request's
       // own address and would send the PATCH to the webhook URL.
       await client.request("PATCH /app/hook/config", {
-        data: { url },
+        data: {
+          url,
+          ...(secret === undefined
+            ? {}
+            : { secret, content_type: "json", insecure_ssl: "0" }),
+        },
         headers: await appHeaders(auth),
       });
       return "updated";
@@ -1012,7 +974,11 @@ const INSTALLATIONS_PER_PAGE = 100;
  * deleted App); anything else is GitHub not answering.
  */
 export function createGitHubAppDirectory(
-  options: { logger?: Logger; retryAfterBaseMs?: number } = {},
+  options: {
+    logger?: Logger;
+    bound?: RequestBound;
+    retryAfterBaseMs?: number;
+  } = {},
 ): GitHubAppDirectory {
   const { logger } = options;
   const clientFor = clientsByBase(logger, options);
@@ -1103,6 +1069,30 @@ export function createGitHubAppDirectory(
           ? null
           : { id: found.id, permissions: found.permissions };
       }),
+    branchExists: (app, repo, branch) =>
+      asking("Branch lookup", app, async (client, auth) => {
+        const found = await installationFor(client, auth, repo);
+        if (found === null) return null;
+        const { token } = await auth({
+          type: "installation",
+          installationId: found.id,
+        });
+        try {
+          // Its exact name: `/branches/{branch}` answers a renamed one too.
+          await client.request("GET /repos/{owner}/{repo}/git/ref/{ref}", {
+            owner: repo.owner,
+            repo: repo.name,
+            ref: `heads/${branch}`,
+            headers: { authorization: `token ${token}` },
+          });
+          return true;
+        } catch (error) {
+          // 409: a repository with no commit has no branch.
+          const status = statusOf(error);
+          if (status === 404 || status === 409) return false;
+          throw error;
+        }
+      }),
     installationRepositoriesPage: (app, installationId, { page, perPage }) =>
       asking("Installation repositories", app, async (client, auth) => {
         const { token } = await auth({ type: "installation", installationId });
@@ -1186,6 +1176,7 @@ function skillRepositoryOf(data: unknown): GitHubSkillRepository {
 export function createGitHubSkillReader(
   options: {
     logger?: Logger;
+    bound?: RequestBound;
     retryAfterBaseMs?: number;
     limits?: BundleLimits;
   } = {},
@@ -1713,43 +1704,52 @@ export function createRegisteredGitHubConnections(
 
 /**
  * The connection behind each catalog repository: a GitHub App repository's
- * own App (one connection each), the console's App for `{ kind: github_app }`,
- * Only `{ kind: github_app }`
- * repositories have a reviewer: the console's reviewer App.
+ * own App (one connection each), the console's App for `{ kind: github_app }`.
+ * Only these have a reviewer: the console's reviewer App.
  */
 export function connectionsOf(
   catalog: SessionCatalog,
-  options: Omit<ConnectionOptions, "apiBase" | "credentials"> & {
+  options: Omit<ConnectionOptions, "apiBase" | "credentials" | "numbered"> & {
     /** The console's Apps, for repositories written as `{ kind: github_app }`. */
     registered?: (role: GitHubAppRole) => readonly RegisteredGitHubConnection[];
+    /** Told GitHub's number of a repository with its own App, by its id here. */
+    numbered?: (repository: { id: string; githubId: number }) => void;
   } = {},
 ): GitHubConnections {
-  const { registered, ...connectionOptions } = options;
-  const connections = new Map<string, GitHubConnection>();
+  const { registered, numbered, ...connectionOptions } = options;
+  type Held = { app: object; connection: GitHubConnection };
+  let connections = new Map<string, Held>();
   let previous: SessionCatalog["repositories"] | undefined;
   function refresh(): void {
     const repositories = catalog.repositories;
     if (repositories === previous) return;
     previous = repositories;
-    connections.clear();
+    const before = connections;
+    connections = new Map();
     for (const [id, repository] of Object.entries(repositories)) {
       const { auth } = repository;
       // Only App entries carry credentials; the migration report still feeds
       // the gate a catalog with the legacy URL entries it reports on.
       if (auth?.kind !== "github_app" || "registered" in auth) continue;
-      connections.set(
-        id,
+      const app = {
+        apiBase: auth.api_base,
+        credentials: {
+          kind: "app" as const,
+          appId: auth.app_id,
+          installationId: auth.installation_id,
+          privateKey: auth.value,
+        },
+      };
+      // Kept with its tokens while its App is the same.
+      const held = before.get(id);
+      const kept = isDeepStrictEqual(held?.app, app) ? held : undefined;
+      const made = () =>
         createGitHubConnection({
           ...connectionOptions,
-          apiBase: auth.api_base,
-          credentials: {
-            kind: "app",
-            appId: auth.app_id,
-            installationId: auth.installation_id,
-            privateKey: auth.value,
-          },
-        }),
-      );
+          ...app,
+          numbered: ({ githubId }) => numbered?.({ id, githubId }),
+        });
+      connections.set(id, kept ?? { app, connection: made() });
     }
   }
   // Installation settings and console repositories refresh while the API runs.
@@ -1762,6 +1762,6 @@ export function connectionsOf(
       return { kind: "registered", candidates: registered?.(role) ?? [] };
     }
     const fixed = role === "author" ? connections.get(id) : undefined;
-    return fixed === undefined ? null : { kind: "fixed", connection: fixed };
+    return fixed ? { kind: "fixed", connection: fixed.connection } : null;
   };
 }

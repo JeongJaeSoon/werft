@@ -192,6 +192,12 @@ export const githubKo = {
   "github.table.approve": "GitHub에서 승인",
   "github.table.empty": "아직 GitHub App을 설치한 계정이 없습니다.",
   "github.table.readAt": "GitHub에서 읽음",
+  "github.ownApps.title": "자기 App을 쓰는 저장소",
+  "github.ownApps.hint":
+    "설정 파일로 가져온 저장소 중 자기 GitHub App으로 GitHub에 연결하는 저장소입니다. 키를 바꿔도 저장소와 App, 설치는 그대로이고 실행 중인 세션은 멈추지 않습니다.",
+  "github.ownApps.app": "App ID {app} · 설치 ID {installation}",
+  "github.ownApps.stored": "개인 키 저장됨",
+  "github.ownApps.replace": "개인 키 바꾸기",
   "github.repos.title": "저장소",
   "github.repos.hint":
     "설치마다 GitHub가 허용한 저장소와, 브랜치와 저장소를 맡을 App을 정합니다.",
@@ -228,7 +234,7 @@ export const githubKo = {
   "github.repo.pickEmpty": "이 설치에 허용된 저장소가 없습니다.",
   "github.repo.pickNoApp": "작성용 App을 먼저 연결하세요.",
   "github.repo.pickNameHeld":
-    "같은 이름을 쓰던 다른 저장소의 항목이 남아 있습니다. GitHub에서 이름이 바뀐 그 저장소를 먼저 한 번 고르면 항목이 새 이름으로 바뀝니다.",
+    "이 이름은 전에 쓰던 다른 저장소의 것으로 남아 있습니다. 화면을 새로 고치고 이 저장소를 다시 켜면 바꿔 쓸지 묻습니다.",
   "github.repo.notPublished":
     "먼저 에이전트를 게시해야 GitHub 저장소를 켤 수 있습니다.",
   "github.repo.pickNoInstallation":
@@ -242,6 +248,10 @@ export const githubKo = {
     "세션이 이 브랜치에서 시작합니다. 바꾸면 이 저장소에서 실행 중인 세션은 다음 저장소 요청부터 거절됩니다.",
   "github.repo.branchInvalid":
     "브랜치 이름이 올바르지 않습니다. 공백과 ~ ^ : ? * [ \\ 없이 {max}자까지 쓰고, .. @{ // /.를 넣거나 - / .로 시작하거나 / .lock으로 끝낼 수 없습니다.",
+  "github.repo.branchMissing":
+    "GitHub의 이 저장소에 그런 브랜치가 없습니다. 이름을 확인하세요.",
+  "github.repo.branchUnread":
+    "작성용 App이 이 저장소에 설치되어 있지 않아 브랜치를 확인할 수 없습니다. GitHub에서 App을 설치한 뒤 다시 저장하세요.",
   "github.repo.save": "저장",
   "github.repo.saved": "{name}의 기본 브랜치를 바꿨습니다: {branch}",
   "github.repo.conflict":
@@ -533,6 +543,12 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.approve": "Approve on GitHub",
   "github.table.empty": "No account has installed a GitHub App yet.",
   "github.table.readAt": "Read from GitHub",
+  "github.ownApps.title": "Repositories with their own App",
+  "github.ownApps.hint":
+    "Repositories from a settings file that connect to GitHub with an App of their own. Replacing the key keeps the repository, its App and its installation, and stops no running session.",
+  "github.ownApps.app": "App ID {app} · installation ID {installation}",
+  "github.ownApps.stored": "private key saved",
+  "github.ownApps.replace": "Replace private key",
   "github.repos.title": "Repositories",
   "github.repos.hint":
     "The repositories GitHub allows on each installation, and which App handles their branches.",
@@ -569,7 +585,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.repo.pickEmpty": "This installation reaches no repository.",
   "github.repo.pickNoApp": "Connect an author App first.",
   "github.repo.pickNameHeld":
-    "Another repository's entry still holds this name. Pick that repository, renamed on GitHub, once first and its entry takes the new name.",
+    "This name still belongs to another repository used before. Reload the page and turn this one on again to be asked whether to use it instead.",
   "github.repo.notPublished":
     "Publish the agent first to turn on a GitHub repository.",
   "github.repo.pickNoInstallation":
@@ -583,6 +599,10 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Sessions start from this branch. A change refuses the next repository request of sessions running on it.",
   "github.repo.branchInvalid":
     "That is not a valid branch name. Use up to {max} characters without spaces or ~ ^ : ? * [ \\; it cannot contain .. @{ // or /., start with - / or ., or end with / or .lock.",
+  "github.repo.branchMissing":
+    "This repository has no such branch on GitHub. Check the name.",
+  "github.repo.branchUnread":
+    "The author App is not installed on this repository, so its branches cannot be checked. Install the App on GitHub and save again.",
   "github.repo.save": "Save",
   "github.repo.saved": "{name} now starts from {branch}.",
   "github.repo.conflict":
@@ -875,6 +895,12 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.empty":
     "GitHub App をインストールしたアカウントはまだありません。",
   "github.table.readAt": "GitHub から読み取り",
+  "github.ownApps.title": "独自の App を使うリポジトリ",
+  "github.ownApps.hint":
+    "設定ファイルから取り込んだリポジトリのうち、独自の GitHub App で GitHub に接続するものです。キーを替えてもリポジトリと App、インストールはそのままで、実行中のセッションは止まりません。",
+  "github.ownApps.app": "App ID {app} · インストール ID {installation}",
+  "github.ownApps.stored": "秘密鍵は保存済み",
+  "github.ownApps.replace": "秘密鍵を変更",
   "github.repos.title": "リポジトリ",
   "github.repos.hint":
     "インストールごとに GitHub が許可したリポジトリと、ブランチとリポジトリを担当する App を決めます。",
@@ -912,7 +938,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "このインストールで許可されたリポジトリはありません。",
   "github.repo.pickNoApp": "先に作成用 App を接続してください。",
   "github.repo.pickNameHeld":
-    "同じ名前を使っていた別のリポジトリの項目が残っています。GitHub で名前が変わったそのリポジトリを先に一度選ぶと、項目が新しい名前になります。",
+    "この名前は以前使っていた別のリポジトリのものとして残っています。画面を再読み込みしてこのリポジトリをもう一度オンにすると、切り替えるかどうかを確認します。",
   "github.repo.notPublished":
     "先にエージェントを公開しないと GitHub リポジトリをオンにできません。",
   "github.repo.pickNoInstallation":
@@ -926,6 +952,10 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "セッションはこのブランチから始まります。変えると、このリポジトリで実行中のセッションは次のリポジトリ要求から拒否されます。",
   "github.repo.branchInvalid":
     "ブランチ名が正しくありません。空白と ~ ^ : ? * [ \\ を使わず {max} 文字までで書き、.. @{ // /. を含めたり、- / . で始めたり、/ .lock で終えたりはできません。",
+  "github.repo.branchMissing":
+    "GitHub のこのリポジトリに、その名前のブランチはありません。名前を確かめてください。",
+  "github.repo.branchUnread":
+    "作成用 App がこのリポジトリにインストールされていないため、ブランチを確かめられません。GitHub で App をインストールしてから、もう一度保存してください。",
   "github.repo.save": "保存",
   "github.repo.saved": "{name} のデフォルトブランチを {branch} に変えました。",
   "github.repo.conflict":

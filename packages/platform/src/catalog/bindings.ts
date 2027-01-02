@@ -205,9 +205,11 @@ export function withoutDeniedTools<T extends readonly string[]>(
   return kept.length === tools.length ? tools : kept;
 }
 
-// Without its network too: a row carried to `private` is the same entry.
+// Without its network and GitHub's number too: a row carried to `private`, or
+// whose number was filled in, is the same entry.
 function withoutRepositorySecret({
   network: _network,
+  githubId: _githubId,
   ...repository
 }: CatalogRepository) {
   if (repository.auth === undefined || "registered" in repository.auth) {

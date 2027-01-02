@@ -1,5 +1,6 @@
 import {
   type HostExtractor,
+  parsedHost,
   plainTextHostExtractor,
   plainTextHosts,
 } from "@werft-ai/platform";
@@ -54,12 +55,11 @@ function targetHost(target: string): string | null {
     // biome-ignore lint/suspicious/noControlCharactersInRegex: a browser strips C0 and space around a URL
     .replace(/^[\u{0}-\u{20}]+|[\u{0}-\u{20}]+$/gu, "");
   const url = value.startsWith("//") ? `https:${value}` : value;
-  if (!/^https?:/i.test(url)) return null;
-  try {
-    return new URL(url).hostname.toLowerCase().replace(/\.$/, "");
-  } catch {
-    return null;
-  }
+  // A browser takes any number of slashes, either way, before the host.
+  const parts = /^(https?:)[/\\]*([^/\\?#]*)/i.exec(url);
+  return parts === null
+    ? null
+    : parsedHost(parts[1] as string, parts[2] as string);
 }
 
 /**
