@@ -1474,6 +1474,24 @@ describe("how long output files are kept", () => {
     expect(sent).toEqual([{ output_retention_days: null }]);
   });
 
+  test("the focus is back on the row once its window closes, saved or not", async () => {
+    kept(null);
+    const user = await setupUser();
+    await openPeriods(user);
+    await user.keyboard("{Escape}");
+    await closed();
+    await waitFor(async () =>
+      expect(document.activeElement === (await button())).toBe(true),
+    );
+    const { dialog, choice } = await openPeriods(user);
+    await user.selectOptions(choice, "30");
+    await save(user, dialog);
+    await closed();
+    await waitFor(async () =>
+      expect(document.activeElement === (await button())).toBe(true),
+    );
+  });
+
   test("[보안] another owner finds it locked, with who may change it", async () => {
     open(DEFAULTS, { "GET /v1/auth/me": () => json(200, coAdminMe()) });
     const change = await button();

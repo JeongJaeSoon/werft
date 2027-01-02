@@ -92,60 +92,65 @@ export function OutputRetention() {
           </RowAction>
         }
       />
-      <FormDialog
-        open={opener !== null}
-        onOpenChange={(open) => {
-          if (!open) setOpener(null);
-        }}
-        opener={opener}
-        pending={save.isPending}
-        title={title}
-        description={t("setting.output_retention_days.hint")}
-        error={
-          save.error
-            ? refusalText(t, save.error, "session_cleanup.manage", role)
-            : null
-        }
-        submitLabel={t("limits.save")}
-        pendingLabel={t("limits.saving")}
-        onSubmit={() => {
-          if (chosen === current) setOpener(null);
-          else save.mutate(chosen);
-        }}
-      >
-        <div className="flex min-w-0 flex-col gap-2">
-          {/* The window's title says it to whoever sees. */}
-          <FieldLabel htmlFor={`${fieldId}-value`} className="sr-only">
-            {title}
-          </FieldLabel>
-          <SettingInput
-            kind="choice"
-            id={`${fieldId}-value`}
-            name="days"
-            aria-describedby={`${fieldId}-notes`}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          >
-            <NativeSelectOption value={NEVER}>{text(null)}</NativeSelectOption>
-            {PERIODS.map((days) => (
-              <NativeSelectOption key={days} value={`${days}`}>
-                {text(days)}
+      {/* Taken away to close: closed in place, it would have lost its opener. */}
+      {opener ? (
+        <FormDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setOpener(null);
+          }}
+          opener={opener}
+          pending={save.isPending}
+          title={title}
+          description={t("setting.output_retention_days.hint")}
+          error={
+            save.error
+              ? refusalText(t, save.error, "session_cleanup.manage", role)
+              : null
+          }
+          submitLabel={t("limits.save")}
+          pendingLabel={t("limits.saving")}
+          onSubmit={() => {
+            if (chosen === current) setOpener(null);
+            else save.mutate(chosen);
+          }}
+        >
+          <div className="flex min-w-0 flex-col gap-2">
+            {/* The window's title says it to whoever sees. */}
+            <FieldLabel htmlFor={`${fieldId}-value`} className="sr-only">
+              {title}
+            </FieldLabel>
+            <SettingInput
+              kind="choice"
+              id={`${fieldId}-value`}
+              name="days"
+              aria-describedby={`${fieldId}-notes`}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            >
+              <NativeSelectOption value={NEVER}>
+                {text(null)}
               </NativeSelectOption>
-            ))}
-          </SettingInput>
-          <Notes
-            id={`${fieldId}-notes`}
-            lines={
-              chosen === null && current !== null
-                ? [t("setting.output_retention_days.off")]
-                : [
-                    t("setting.output_retention_days.lost"),
-                    t("setting.output_retention_days.new"),
-                  ]
-            }
-          />
-        </div>
-      </FormDialog>
+              {PERIODS.map((days) => (
+                <NativeSelectOption key={days} value={`${days}`}>
+                  {text(days)}
+                </NativeSelectOption>
+              ))}
+            </SettingInput>
+            <Notes
+              id={`${fieldId}-notes`}
+              lines={
+                chosen === null && current !== null
+                  ? [t("setting.output_retention_days.off")]
+                  : [
+                      t("setting.output_retention_days.lost"),
+                      t("setting.output_retention_days.new"),
+                    ]
+              }
+            />
+          </div>
+        </FormDialog>
+      ) : null}
     </>
   );
 }
