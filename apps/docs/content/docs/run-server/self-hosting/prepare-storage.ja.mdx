@@ -143,16 +143,17 @@ API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` �
   終わっていないセッションは、保存した作業ファイルと会話の文脈を失います。
 </Callout>
 
-Kubernetes では API を止め、worker の Pod を削除してから、object store の設定が同じ reconciler でコマンドを実行します。実行中のターンは失敗で終わります。worker の Pod が残ったセッションは `start_fresh` を拒否します。`werft-workers` は既定の名前です。`worker.namespace.name` を決めたか、worker が Werft と同じ namespace にあるときは、その名前を使います。
+Kubernetes では API と scheduler を一緒に止め、worker の Pod を削除してから、object store の設定が同じ reconciler でコマンドを実行します。最初の行で見た二つの数を控えておき、最後の 2 行で使います。実行中のターンは失敗で終わります。worker の Pod が残ったセッションは `start_fresh` を拒否します。`werft-workers` は既定の名前です。`worker.namespace.name` を決めたか、worker が Werft と同じ namespace にあるときは、その名前を使います。
 
 ```bash
-kubectl -n werft get deploy werft-api   # note the number after the slash in READY
-kubectl -n werft scale deploy/werft-api --replicas=0
-kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft get deploy werft-api werft-scheduler   # note both numbers after the slash in READY
+kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'   # repeat until no pods
 kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts   # shows the bucket, changes nothing
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts --bucket <bucket>
 kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 ```
 
 | 出力 | すること |
@@ -163,7 +164,7 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 | `The checkpoint bucket is …, not …` | 書いた名前が設定の bucket と違うため、何も変えていません。どちらが正しいかを確かめます |
 | `still holds object versions` | bucket に object が残っているため、何も変えていません。設定と権限を確かめます。bucket を失った後に書かれた object だけでも同じ出力になり、API は起動します |
 
-bucket を失ったとわかったら、すぐに API を止めます。動いている間に新しい object が書かれると、このコマンドではあきらめられません。`still holds object versions` で拒否されても、残った object は削除しません。
+bucket を失ったとわかったら、API と scheduler を一緒に止めます。動いている間に新しい object が書かれると、このコマンドではあきらめられません。`still holds object versions` で拒否されても、残った object は削除しません。
 
 role を分けた設置では、このコマンドを実行する間だけ reconciler に `s3:ListBucketVersions` を付けます。
 

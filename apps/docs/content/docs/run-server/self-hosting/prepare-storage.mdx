@@ -143,16 +143,17 @@ API는 `S3_BUCKET`과 `AWS_REGION`(AWS가 아니면 `AWS_ENDPOINT_URL`도)이 �
   끝나지 않은 세션은 저장한 작업 파일과 대화 맥락을 잃는다.
 </Callout>
 
-Kubernetes에서는 API를 내리고 worker Pod를 지운 뒤, object store 설정이 같은 reconciler에서 명령을 돌린다. 돌던 턴은 실패로 끝난다. worker Pod를 남기면 그 세션은 `start_fresh`가 거절된다. `werft-workers`는 기본 이름이다. `worker.namespace.name`을 정했거나 worker가 Werft와 같은 namespace에 있으면 그 이름을 쓴다.
+Kubernetes에서는 API와 scheduler를 함께 내리고 worker Pod를 지운 뒤, object store 설정이 같은 reconciler에서 명령을 돌린다. 첫 줄에서 본 두 수를 적어 두었다가 마지막 두 줄에 쓴다. 돌던 턴은 실패로 끝난다. worker Pod를 남기면 그 세션은 `start_fresh`가 거절된다. `werft-workers`는 기본 이름이다. `worker.namespace.name`을 정했거나 worker가 Werft와 같은 namespace에 있으면 그 이름을 쓴다.
 
 ```bash
-kubectl -n werft get deploy werft-api   # note the number after the slash in READY
-kubectl -n werft scale deploy/werft-api --replicas=0
-kubectl -n werft get pods -l app.kubernetes.io/component=api   # repeat until no pods
+kubectl -n werft get deploy werft-api werft-scheduler   # note both numbers after the slash in READY
+kubectl -n werft scale deploy/werft-api deploy/werft-scheduler --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,scheduler)'   # repeat until no pods
 kubectl -n werft-workers delete pods -l app.kubernetes.io/component=worker
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts   # shows the bucket, changes nothing
 kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/forget-lost-checkpoints.ts --bucket <bucket>
 kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-scheduler --replicas=<scheduler-replicas>
 ```
 
 | 출력 | 할 일 |
@@ -163,7 +164,7 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 | `The checkpoint bucket is …, not …` | 적은 이름이 설정의 bucket과 달라 아무것도 바꾸지 않았다. 어느 쪽이 맞는지 본다 |
 | `still holds object versions` | bucket에 object가 남아 있어 아무것도 바꾸지 않았다. 설정과 권한을 본다. bucket을 잃은 뒤에 새로 쓰인 object만 있어도 이렇게 나오고 API도 뜬다 |
 
-bucket을 잃은 것을 알면 바로 API를 내린다. 도는 동안 새 object가 쓰이면 이 명령으로 포기할 수 없다. `still holds object versions`로 거절해도 남은 object를 지우지 않는다.
+bucket을 잃은 것을 알면 API와 scheduler를 함께 내린다. 도는 동안 새 object가 쓰이면 이 명령으로 포기할 수 없다. `still holds object versions`로 거절해도 남은 object를 지우지 않는다.
 
 role을 나눈 설치는 이 명령을 돌리는 동안만 reconciler에 `s3:ListBucketVersions`를 준다.
 
