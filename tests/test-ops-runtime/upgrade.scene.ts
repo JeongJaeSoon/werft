@@ -71,19 +71,26 @@ async function setGitHub() {
         body: JSON.stringify(body),
       },
     );
-    expect(response.status).toBe(200);
+    return response.status;
   };
-  await put(agents.off, "enabled", { enabled: false });
-  await put(agents.on, "enabled", { enabled: true });
-  const off = { workflows: false, actions: false, checks: false };
-  await put(agents.on, "settings", {
-    expected_revision: null,
-    settings: {
-      repositories: [],
-      actions_allow: [],
-      features: { ...off, review: false },
-    },
-  });
+  const save = (features: object) =>
+    put(agents.on, "settings", {
+      expected_revision: null,
+      settings: { repositories: [], actions_allow: [], features },
+    });
+  expect(await put(agents.off, "enabled", { enabled: false })).toBe(200);
+  expect(await put(agents.on, "enabled", { enabled: true })).toBe(200);
+  const off = {
+    workflows: false,
+    actions: false,
+    checks: false,
+    review: false,
+  };
+  const saved = await save(off);
+  // v0.10.0 wants `issues` too, which later releases refuse.
+  expect(saved === 400 ? await save({ ...off, issues: false }) : saved).toBe(
+    200,
+  );
 }
 
 async function completed(id: string, turnId: string) {
