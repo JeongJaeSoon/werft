@@ -7,6 +7,7 @@ export {
   requesterAt,
   turnNoApprover,
 } from "./approvers.ts";
+export { type AskerBehindChannels, askerInChannels } from "./asker-channels.ts";
 export {
   type AttemptRequesterRefusal,
   type AttemptRequesters,

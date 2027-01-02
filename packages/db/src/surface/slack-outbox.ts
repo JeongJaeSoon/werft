@@ -397,7 +397,7 @@ const outboxRow = (alias: OutboxAlias) =>
 
 // Every CardChoice, and a held or an off wait's: the card waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitForWords', 'waitOff')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitForWords', 'waitOff', 'waitOffHeld')",
 );
 
 // The post still waits on its thing, a notice said anew (`saidMark`) too, and

@@ -28,6 +28,7 @@ import {
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
+  type ChannelMemberCheckable,
   type ConversationHidingService,
   type ConversationThreadReader,
   channelNameGate,
@@ -103,8 +104,12 @@ export function conversationConsoleRoutes(deps: {
   endingNotices: EndingNoticeService;
   accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
-  /** Tells whether an owner is in one, as it is deleted. */
-  channelMembers: Parameters<typeof createChannelOwners>[1];
+  /**
+   * Tells whether an owner is in one, as it is deleted, and whether who asked
+   * for a wait is, as it is turned on.
+   */
+  channelMembers: Parameters<typeof createChannelOwners>[1] &
+    Pick<ChannelMemberCheckable, "membership">;
   moves: DmMoves;
   logger: StructuredLogger;
 }): {
@@ -151,6 +156,7 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     followUps,
     waits: createPostgresWaitListStore(db),
+    members: deps.channelMembers,
   });
   const restarts = createSessionRestartService({
     authorization,

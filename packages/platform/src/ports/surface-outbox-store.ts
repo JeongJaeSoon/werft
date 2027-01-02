@@ -618,6 +618,8 @@ export type SurfaceCardRendered =
   | "waitForWords"
   // The same once it was turned off, over its [Turn on].
   | "waitOff"
+  // The same with no button, until it may be turned on again.
+  | "waitOffHeld"
   | "allowed"
   | "allowedSession"
   | "denied"

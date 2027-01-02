@@ -920,6 +920,7 @@ describe("a wait armed", () => {
       endReason: "needs_person",
       expiresAt: expect.any(Date),
       canTurnOn: false,
+      repliesOff: false,
       stopped: false,
       heldForWords: false,
     });
@@ -1029,7 +1030,7 @@ describe("a wait armed", () => {
       await store.settle(line, { status: "sent", slackTs: "900.000200" });
     }
     /** The one redraw owed, drawn as `rendered`. */
-    async function redrawn(rendered: "waitOff" | "done") {
+    async function redrawn(rendered: "waitOff" | "waitOffHeld" | "done") {
       const { cards } = createPostgresSlackOutboxStore(db);
       if (cards === undefined) throw new Error("no cards");
       expect(await cards.markDue()).toBe(1);
@@ -1063,6 +1064,48 @@ describe("a wait armed", () => {
       expect(await redrawn("done")).toEqual({
         was: "waitOff",
         canTurnOn: false,
+      });
+    });
+
+    test.each(["merged", "closed"] as const)(
+      "owes one redraw once the pull request is read as %s, while it is off",
+      async (state) => {
+        const wait = await followed();
+        await list().cancelAudited(wait, audit());
+        await redrawn("waitOff");
+        await db.update(schema.sessionOutcomes).set({ state });
+        expect(await redrawn("done")).toEqual({
+          was: "waitOff",
+          canTurnOn: false,
+        });
+      },
+    );
+
+    test("loses its [Turn on] while a review someone asked for is waited for, and has it again once that is over", async () => {
+      const wait = await followed();
+      await list().cancelAudited(wait, audit());
+      await redrawn("waitOff");
+      const asked = await armedWait(db, world, {
+        target: {
+          kind: "pr_review",
+          repositoryId: "acme/api",
+          pullRequestNumber: 412,
+        },
+      });
+      expect(await redrawn("waitOffHeld")).toMatchObject({ canTurnOn: false });
+      await db
+        .update(schema.agentWaits)
+        .set({
+          state: "ended",
+          endReason: "done",
+          endedAt: new Date(),
+          nextCheckAt: null,
+          note: null,
+        })
+        .where(eq(schema.agentWaits.id, asked));
+      expect(await redrawn("waitOff")).toEqual({
+        was: "waitOffHeld",
+        canTurnOn: true,
       });
     });
 

@@ -288,6 +288,40 @@ describe("my sessions (/my-sessions)", () => {
     expect(await section.findByText(/12월 14일 · 기한이 지남/)).toBeTruthy();
   });
 
+  test("auto-replies turned off have a button to turn them on while their pull request is open, and none once it is over", async () => {
+    const off = (number: number) =>
+      wait({
+        state: "ended",
+        follows: true,
+        end_reason: "cancelled_by_person",
+        ended_at: SET_AT,
+        note: null,
+        target: {
+          kind: "pr_review",
+          repository: "acme/api",
+          pull_request_number: number,
+          url: `https://github.com/acme/api/pull/${number}`,
+        },
+        ...(number === 491 && { can_turn_on: true }),
+      });
+    renderAt("/my-sessions?tab=watching", {
+      ...server(five()).routes,
+      "GET /v1/watches": watchServer([], [off(491), off(492)]),
+    });
+    const section = within(
+      await screen.findByRole("region", { name: "추적 중인 작업" }),
+    );
+    await (await setupUser()).click(
+      await section.findByRole("button", { name: /끝난 것\s*2/ }),
+    );
+    await section.findByText(/#492/);
+    expect(
+      section
+        .getAllByRole("button", { name: /자동 응답/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["PR #491 자동 응답 켜기"]);
+  });
+
   test("a wait of a newer server, on no pull request and in no session, lists as unknown and links nowhere", async () => {
     const newer = wait({
       state: "held",

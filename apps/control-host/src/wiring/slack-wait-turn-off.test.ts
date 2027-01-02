@@ -9,6 +9,7 @@ import {
   type Database,
   runWaitWakes,
 } from "@werft-ai/db";
+import { agents, sessionOutcomes } from "@werft-ai/db/schema";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -95,6 +96,7 @@ const turner = () =>
         installationId: crypto.randomUUID(),
       }),
     },
+    channelMembers: { membership: async () => "member" },
     links: { resolveLinkedSubject: async () => presser },
     bindings: {
       resolveSlackChannel: async () => null,
@@ -221,6 +223,18 @@ describe("[Turn on], once the replies on the session's pull request are off", ()
   test("the person who asked turns them on once, from its own channel", async () => {
     expect(await press({ channelId: "C2" }, "turnOn")).toBe("unavailable");
     expect(await on()).toBe("turned_on");
+    expect(await on()).toBe("not_off");
+  });
+
+  test("does not turn them on while they cannot be, and says so", async () => {
+    await db.update(agents).set({ status: "paused" });
+    expect(await on()).toBe("not_now");
+    await db.update(agents).set({ status: "active" });
+    expect(await on()).toBe("turned_on");
+  });
+
+  test("does nothing once the pull request is merged", async () => {
+    await db.update(sessionOutcomes).set({ state: "merged" });
     expect(await on()).toBe("not_off");
   });
 

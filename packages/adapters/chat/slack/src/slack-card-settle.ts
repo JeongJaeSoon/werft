@@ -258,6 +258,14 @@ async function drawChoice(
         }),
       };
     }
+    if (wait.repliesOff) {
+      const text = waitOffText(locale, wait, { held: true });
+      return {
+        rendered: "waitOffHeld",
+        text,
+        blocks: slackWerftSaid("wait.ended", text) ?? [],
+      };
+    }
     return { rendered: "done", text: "", blocks: [], removed: true };
   }
   // A routine draft's card loses its [Start] once its proposal expired or

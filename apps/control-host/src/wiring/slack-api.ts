@@ -871,7 +871,8 @@ export interface SlackInteractionsStageDeps {
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
-  channelMembers: Param<typeof slackHome>["channelMembers"];
+  channelMembers: Param<typeof slackHome>["channelMembers"] &
+    Param<typeof slackWaitTurner>["channelMembers"];
   startChannels: SessionStartChannels;
   githubOAuth: Param<typeof slackHome>["githubOAuth"];
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];

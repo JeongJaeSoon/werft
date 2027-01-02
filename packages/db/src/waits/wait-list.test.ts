@@ -13,7 +13,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
-import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
+import {
+  createPostgresWaitListStore,
+  createPostgresWaitReadStore,
+  runWaitWakes,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -52,7 +56,6 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { createPostgresWaitListStore } from "./wait-list.ts";
 import { moveWait } from "./wait-store.ts";
 
 /** The console's list of the waits armed in sessions, and [Turn off]. */
@@ -71,7 +74,7 @@ afterEach(async () => {
   await client.close();
 });
 
-const store = () => createPostgresWaitListStore(db, async () => {});
+const store = () => createPostgresWaitListStore(db);
 const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
   workspaceId: world.workspaceId,
   agentId: world.agentId,

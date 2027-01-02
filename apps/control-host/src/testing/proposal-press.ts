@@ -607,6 +607,7 @@ export function wiredProposalPresses(
     } as unknown as SlackInteractionsStageDeps["agents"],
     bindings: createPostgresSurfaceBindingStore(db),
     channelMembers: {
+      membership: async () => "member",
       answerMembership: async () => "member",
       cachedMembership: async () => "member",
       forOneRead: () => ({ cachedMembership: async () => "member" }),

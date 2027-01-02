@@ -24,6 +24,7 @@ import {
   createPostgresEndingNoticeStore,
   createPostgresSessionReader,
   createPostgresStoppedWaitStore,
+  createPostgresWaitListStore,
 } from "../index.ts";
 import { createPostgresMemoryRefusalListStore } from "../memory/refusal-list.ts";
 import type { Database } from "../queries.ts";
@@ -47,7 +48,6 @@ import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { armedWait } from "../testing/waits.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
-import { createPostgresWaitListStore } from "../waits/wait-list.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
 import { createPostgresJudgmentReviewStore } from "./judgment-review.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
@@ -189,7 +189,7 @@ async function routineRuns() {
 }
 
 const waitsOf = (state: "open" | "ended") =>
-  createPostgresWaitListStore(db, async () => {}).page({
+  createPostgresWaitListStore(db).page({
     workspaceId: world.workspaceId as WorkspaceId,
     agentId: null,
     askedBy: null,

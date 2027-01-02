@@ -3,7 +3,7 @@ import { CLOSING_ADMISSION_STATES, type WaitId } from "@werft-ai/contracts";
 import { expiresAtOnArm } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
-import { lockWork, updateWork } from "../github/index.ts";
+import { lockWork, seenOver, updateWork } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
 import { requesterRootOf } from "../sessions/index.ts";
@@ -18,19 +18,22 @@ import {
   type WaitRow,
   workOf,
 } from "./wait-store.ts";
+import { type AskerParts, askerStands } from "./wait-wakes.ts";
+
+export type TurnOnParts = AskerParts & { tell: WaitNotices };
 
 /**
- * Whether going on by itself was turned off with wait `w` and may be turned on
- * again: the pull request is the session's open work still, and `w` is the
- * last that followed it.
+ * Whether going on by itself was turned off with wait `w` and is off still:
+ * the pull request is open and the session's work, and `w` is the last that
+ * followed it.
  */
-export const canTurnOn = sql<boolean>`(w.state = 'ended' AND w.follows_reviews
+export const repliesOff = sql<boolean>`(w.state = 'ended' AND w.follows_reviews
   AND EXISTS (SELECT 1 FROM github_work k
     JOIN sessions ks ON ks.id = k.session_id
     WHERE k.session_id = w.session_id AND k.repository_id = w.repository_id
       AND k.pull_request_number = w.pull_request_number
       AND k.role = 'holder' AND k.ended_at IS NULL
-      AND k.replies_off_at IS NOT NULL
+      AND k.replies_off_at IS NOT NULL AND NOT ${seenOver()}
       AND ks.source_deleted_at IS NULL
       AND ks.admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))
   AND NOT EXISTS (SELECT 1 FROM hidden_sessions hs
@@ -42,20 +45,34 @@ export const canTurnOn = sql<boolean>`(w.state = 'ended' AND w.follows_reviews
       AND later.id <> w.id AND later.created_at >= w.created_at))`;
 
 /**
+ * Whether a person may turn it on again now: not while the session waits for
+ * a review of the pull request, whoever asked for that. One row stands for
+ * both, so that ask stays as it is until it is over.
+ */
+export const canTurnOn = sql<boolean>`(${repliesOff}
+  AND NOT EXISTS (SELECT 1 FROM agent_waits asked
+    WHERE asked.session_id = w.session_id AND asked.state <> 'ended'
+      AND asked.target_kind = 'pr_review'
+      AND asked.repository_id = w.repository_id
+      AND asked.pull_request_number = w.pull_request_number))`;
+
+/**
  * Turns going on by itself on again, for the person the wait was for and as
  * their request, whoever turns it on. It goes on with what comes from now on.
- * Null, writing nothing, where it may not be (`canTurnOn`).
+ * Null, writing nothing, where it may not be (`canTurnOn`) and where that
+ * person could not have the agent go on now.
  */
 export async function turnOnWait(
   tx: Database,
   { id, sessionId }: { id: WaitId; sessionId: string },
-  tell: WaitNotices,
+  parts: TurnOnParts,
 ): Promise<WaitId | null> {
-  await tx
-    .select({ id: sessions.id })
+  const [session] = await tx
+    .select()
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .for("update");
+  // Whatever arms a wait of the session locks it too, so none comes between.
   const [row] = rowsOf<WaitRow>(
     await tx.execute(sql`
       SELECT w.* FROM agent_waits w
@@ -64,7 +81,7 @@ export async function turnOnWait(
   );
   const off = row && recordOf(row);
   const of = off && workOf(off);
-  if (!off || !of || !isSessionWait(off)) return null;
+  if (!session || !off || !of || !isSessionWait(off)) return null;
   const work = await lockWork(tx, of);
   const [armedBy] = await tx
     .select()
@@ -76,6 +93,8 @@ export async function turnOnWait(
       ),
     );
   if (work === null || armedBy === undefined) return null;
+  const asker = await askerStands(tx, off, session, armedBy, parts);
+  if (asker.stands !== "yes") return null;
   const now = await dbNow(tx);
   const on = await armWait(tx, {
     id: randomUUID() as WaitId,
@@ -106,6 +125,6 @@ export async function turnOnWait(
     throw new Error(`wait ${off.id} was not turned on again`);
   }
   await updateWork(tx, work.id, { repliesOffAt: null, armAt: null });
-  await tell(tx, on, { is: "armed", followed: true }, now);
+  await parts.tell(tx, on, { is: "armed", followed: true }, now);
   return on.id;
 }

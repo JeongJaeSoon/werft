@@ -319,7 +319,14 @@ export function useTurnOff(
   const [turningOff, setTurningOff] = useState<Watch | null>(null);
   const readAgain = () =>
     queryClient.invalidateQueries({ queryKey: watchesKey(client) });
-  const turnOn = useMutation<{ receipt_id: string | null }, ApiError, string>({
+  const turnOn = useMutation<
+    {
+      receipt_id: string | null;
+      wait: Extract<Watch, { type: "wait" }>["wait"];
+    },
+    ApiError,
+    string
+  >({
     mutationFn: (waitId) =>
       unwrap(
         client.POST("/v1/waits/{wait_id}/turn-on", {
@@ -327,8 +334,12 @@ export function useTurnOff(
         }),
       ),
     onMutate: () => setNotice(""),
-    onSuccess: async ({ receipt_id }) => {
+    onSuccess: async ({ receipt_id, wait }) => {
       await readAgain();
+      if (receipt_id === null && wait.can_turn_on) {
+        setNotice(t("waits.turnOn.notNow"));
+        return;
+      }
       setNotice(
         t(receipt_id === null ? "waits.turnOn.notOff" : "waits.turnOn.done"),
       );

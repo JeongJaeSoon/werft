@@ -147,7 +147,10 @@ export const cancelWaitResponseSchema = z.object({
 export const turnOnWaitResponseSchema = z.object({
   /** The wait that goes on from now; where nothing changed, the one named. */
   wait: waitItemSchema,
-  /** Null when it could not be turned on any more: nothing changed. */
+  /**
+   * Null when nothing changed: it could not be turned on any more, or, where
+   * `wait` has `can_turn_on` still, not now.
+   */
   receipt_id: receiptIdSchema.nullable(),
 });
 

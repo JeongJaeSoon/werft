@@ -2271,7 +2271,8 @@ describe("the [Turn on] button on the line of one turned off", () => {
 
   test.each([
     ["turned_on", "Auto-replies are on", null],
-    ["not_off", "Already on, or the PR is no longer", null],
+    ["not_off", "Already on, or not possible for this PR now", null],
+    ["not_now", "Auto-replies on this PR cannot be turned on now", null],
     [
       "unlinked",
       "Only people with a linked Slack account can turn this on",

@@ -27,6 +27,7 @@ import {
   getWait,
   heldByStop,
   pullRequestOf,
+  repliesOff,
   waitHeldByStop,
 } from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
@@ -168,14 +169,14 @@ const introductionCardOf = (db: Database, outboxId: string) =>
 /**
  * Whether the wait the line in outbox row `row` tells of is still open, and
  * true of any other row: the line keeps its [Turn off] until then, and one
- * not posted by then is not posted at all. A `sent` one stays over its
- * [Turn on] while that may be pressed.
+ * not posted by then is not posted at all. A `sent` one stays while the
+ * replies it told of are off and may be turned on, now or later.
  */
 export const noWaitEnded = (row: SQL, sent: boolean): SQL => sql`(
   ${row}.body ->> 'wait_id' IS NULL OR EXISTS (
     SELECT 1 FROM agent_waits w
     WHERE w.id = (${row}.body ->> 'wait_id')::uuid
-      AND (w.state <> 'ended' OR (${sql.raw(String(sent))} AND ${canTurnOn}))))`;
+      AND (w.state <> 'ended' OR (${sql.raw(String(sent))} AND ${repliesOff}))))`;
 
 /** Whether wait `w`, for a time, goes with a person's next words, come or not. */
 const heldForWords = (db: Database) => sql<boolean>`(
@@ -190,9 +191,10 @@ export const stopUntold = (db: Database) => sql`(
   o.body ->> 'wait_id' IS NOT NULL AND coalesce((
       SELECT CASE WHEN ${waitHeldByStop} THEN 'waitStopped'
         WHEN ${heldForWords(db)} THEN 'waitForWords'
-        WHEN ${canTurnOn} THEN 'waitOff' END
+        WHEN ${canTurnOn} THEN 'waitOff'
+        WHEN ${repliesOff} THEN 'waitOffHeld' END
       FROM agent_waits w WHERE w.id = (o.body ->> 'wait_id')::uuid), 'open')
-    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitForWords', 'waitOff')
+    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitForWords', 'waitOff', 'waitOffHeld')
       THEN o.settle_rendered ELSE 'open' END)`;
 
 /** What the redraw of a card that no prompt asks for reads. */
@@ -208,9 +210,10 @@ export const cardReadsOf = (
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
     const { target, endReason, expiresAt } = wait;
-    const [now] = rowsOf<{ held: boolean; can_turn_on: boolean }>(
+    const [now] = rowsOf<{ held: boolean; can_turn_on: boolean; off: boolean }>(
       await db.execute(sql`
-        SELECT ${heldForWords(db)} AS held, ${canTurnOn} AS can_turn_on
+        SELECT ${heldForWords(db)} AS held, ${canTurnOn} AS can_turn_on,
+          ${repliesOff} AS off
         FROM agent_waits w
         WHERE w.id = ${wait.id}::uuid`),
     );
@@ -221,6 +224,7 @@ export const cardReadsOf = (
       expiresAt,
       endReason,
       canTurnOn: now?.can_turn_on === true,
+      repliesOff: now?.off === true,
       stopped: heldByStop(wait),
       heldForWords: now?.held === true,
     };

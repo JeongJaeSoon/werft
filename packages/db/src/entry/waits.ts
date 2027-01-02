@@ -26,10 +26,6 @@ export {
   type WaitWakesApplied,
 } from "../waits/index.ts";
 
-/** What agents wait for, as the console lists it, turns it off and on. */
-export const createPostgresWaitListStore = (db: Database) =>
-  createWaitListStoreWith(db, slackWaitNotices);
-
 /** A session's restarts, and what each ended armed again. */
 export const createPostgresSessionRestartStore = (db: Database) =>
   createSessionRestartStoreWith(db, slackWaitNotices);
@@ -44,6 +40,10 @@ const waitWakeParts = {
   budgetOf: readAgentBudget,
   tell: slackWaitNotices,
 } satisfies WaitWakeParts;
+
+/** What agents wait for, as the console lists it, turns it off and on. */
+export const createPostgresWaitListStore = (db: Database) =>
+  createWaitListStoreWith(db, waitWakeParts);
 
 /** The waits a session's agent arms and takes back. */
 export const createPostgresWaitArmStore = (db: Database) =>

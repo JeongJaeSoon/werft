@@ -67,6 +67,7 @@ const TURN_OFF_TELLS = {
 const TURN_ON_TELLS = {
   turned_on: "wait.turned_on",
   not_off: "wait.not_turned_on",
+  not_now: "wait.not_turned_on",
   unlinked: "wait.not_turned_on",
   refused: "wait.not_turned_on",
   unavailable: "wait.not_turned_on",

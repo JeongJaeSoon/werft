@@ -4,6 +4,10 @@ import type {
   WaitId,
   WorkspaceId,
 } from "@werft-ai/contracts";
+import {
+  type AskerBehindChannels,
+  askerInChannels,
+} from "../access-control/index.ts";
 import { dataBlock } from "../conversations/index.ts";
 import { type Polling, startPolling } from "../polling.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
@@ -61,7 +65,7 @@ export type DueWait = {
       };
   leasedUntil: Date;
   /** The person who asked and the private channels the session sits behind. */
-  asker: { userId: string; channelIds: readonly string[] } | null;
+  asker: AskerBehindChannels | null;
 };
 
 export interface WaitReadStore {
@@ -98,25 +102,6 @@ export function createWaitReadPass(deps: {
 }) {
   const { store, reader, members, logger } = deps;
 
-  async function askerInChannels({
-    asker,
-    workspaceId,
-    agentId,
-  }: DueWait): Promise<"yes" | "no" | "unconfirmed"> {
-    if (asker === null) return "yes";
-    for (const channelId of asker.channelIds) {
-      const membership = await members.membership({
-        workspaceId,
-        agentId,
-        channelId,
-        userId: asker.userId,
-      });
-      if (membership === "not_member") return "no";
-      if (membership === "unconfirmed") return "unconfirmed";
-    }
-    return "yes";
-  }
-
   const readingOf = async ({
     look,
     sessionId,
@@ -135,7 +120,7 @@ export function createWaitReadPass(deps: {
         );
 
   async function readOne(wait: DueWait): Promise<void> {
-    const inChannels = await askerInChannels(wait);
+    const inChannels = await askerInChannels(members, wait);
     if (inChannels === "no") return store.endAskerGone(wait);
     await store.record(
       wait,

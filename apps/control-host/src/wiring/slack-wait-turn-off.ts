@@ -35,10 +35,15 @@ export function slackWaitTurner(deps: {
   agents: AgentIdentityStore;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: SurfaceBindingStore;
+  channelMembers: Parameters<typeof createWaitSwitch>[0]["members"];
   consoleOrigin: string | null;
 }): WaitTurner {
   const waits = createPostgresWaitListStore(deps.db);
-  const turn = createWaitSwitch({ authorization: deps.authorization, waits });
+  const turn = createWaitSwitch({
+    authorization: deps.authorization,
+    waits,
+    members: deps.channelMembers,
+  });
 
   /** What `turned` answers as the presser, or why they were not let. */
   async function asPresser<Result>(
@@ -108,10 +113,10 @@ export function slackWaitTurner(deps: {
         return turn_goes_on ? "turned_off_at_work" : "turned_off";
       }),
     turnOn: (pressed) =>
-      asPresser(pressed, async (...as) =>
-        (await turn.turnOn(...as)).receipt_id === null
-          ? "not_off"
-          : "turned_on",
-      ),
+      asPresser(pressed, async (...as) => {
+        const { receipt_id, wait } = await turn.turnOn(...as);
+        if (receipt_id !== null) return "turned_on";
+        return wait.can_turn_on ? "not_now" : "not_off";
+      }),
   };
 }

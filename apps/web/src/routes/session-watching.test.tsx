@@ -350,7 +350,7 @@ describe("what a session watches", () => {
 
   test.each([
     ["on again", true, "자동 응답을 켰습니다"],
-    ["over by then", false, "이 세션이 더는 맡지 않는 PR입니다"],
+    ["over by then", false, "지금은 켤 수 없는 PR입니다"],
   ] as const)(
     "a pull request whose auto-replies are off stays on the card as off, and one press has them %s",
     async (_, turnsOn, said) => {
@@ -403,6 +403,26 @@ describe("what a session watches", () => {
       ).toBeTruthy();
     },
   );
+
+  test("auto-replies that cannot be turned on now stay off, and the press hears that", async () => {
+    const was = offReplies();
+    renderAt(
+      PATH,
+      routes(watchServer([], [was]), {
+        [`POST /v1/waits/${was.wait.id}/turn-on`]: () =>
+          json(200, { wait: was.wait, receipt_id: null }),
+      }),
+    );
+    const [card] = within(await cards()).getAllByRole("article");
+    const button = within(card as HTMLElement).getByRole("button", {
+      name: "PR #491 자동 응답 켜기",
+    });
+    await (await setupUser()).click(button);
+    await screen.findByText(
+      "지금은 이 PR의 자동 응답을 켤 수 없습니다. 할 일이 있으면 세션에 적어 주세요.",
+    );
+    expect(card?.textContent).toContain("꺼짐");
+  });
 
   test("a reader who may not turn another's auto-replies off sees that they are off, and no button", async () => {
     renderAt(

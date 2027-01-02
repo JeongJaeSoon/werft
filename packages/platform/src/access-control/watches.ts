@@ -23,13 +23,14 @@ import type {
   WaitListed,
   WaitListStore,
 } from "../waits/ports/wait-list-store.ts";
+import { askerInChannels, type ChannelAskable } from "./asker-channels.ts";
 import {
   type ConversationFollowUpService,
   watchReaderOf,
 } from "./conversation-follow-ups.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
-import { NOT_FOUND } from "./service-errors.ts";
+import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
 const isoOrNull = (at: Date | null) => at?.toISOString() ?? null;
 
@@ -185,6 +186,13 @@ export function createStoppedWaitService({
 }
 export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
 
+const NOT_TOLD_YET = () =>
+  new SessionServiceError(
+    "BACKEND_UNAVAILABLE",
+    "This could not be turned on right now, retry later",
+    { afterSeconds: 5 },
+  );
+
 /**
  * Turns a wait off, and one that may be turned on again on, as `caller`: a
  * signed-in person, or the one linked to the Slack account that pressed the
@@ -192,13 +200,20 @@ export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
  * agent, which no one has in Slack.
  * `inThread`: they pressed it in the wait's own thread and may write there.
  * No one views a conversation as Slack's caller, so that says they see it.
+ * Turned on only while who asked could have the agent go on themself; where
+ * not, the answer is the wait as it is, which says no more than that.
  */
 export function createWaitSwitch({
   authorization,
   waits,
+  members,
 }: {
   authorization: AuthorizationPolicy;
-  waits: Pick<WaitListStore, "find" | "cancelAudited" | "turnOnAudited">;
+  waits: Pick<
+    WaitListStore,
+    "find" | "cancelAudited" | "askerOf" | "turnOnAudited"
+  >;
+  members: ChannelAskable;
 }) {
   /** The wait, named for the store, once the caller may turn it off and on. */
   async function requireMaySwitch(
@@ -244,7 +259,7 @@ export function createWaitSwitch({
       }
       await requirePermitted(authorization, caller, "routine.pause", agent);
     }
-    return { workspaceId, id };
+    return wait;
   }
   const auditOf = (caller: Caller) => ({
     principal: caller,
@@ -274,10 +289,18 @@ export function createWaitSwitch({
       id: WaitId,
       { inThread = false } = {},
     ): Promise<TurnOnWaitResponse> {
-      const result = await waits.turnOnAudited(
-        await requireMaySwitch(caller, id, inThread),
-        auditOf(caller),
-      );
+      const wait = await requireMaySwitch(caller, id, inThread);
+      // The store judges the rest of whether who asked could ask for it now.
+      if (wait.canTurnOn) {
+        const asker = await waits.askerOf(wait);
+        switch (await askerInChannels(members, { ...wait, asker })) {
+          case "no":
+            return { wait: waitItem(wait), receipt_id: null };
+          case "unconfirmed":
+            throw NOT_TOLD_YET();
+        }
+      }
+      const result = await waits.turnOnAudited(wait, auditOf(caller));
       if (result === null) throw NOT_FOUND();
       return { wait: waitItem(result.wait), receipt_id: result.receiptId };
     },
@@ -298,6 +321,7 @@ export function createWatchService(deps: {
   authorization: AuthorizationPolicy;
   followUps: Pick<ConversationFollowUpService, "rows" | "isInside">;
   waits: WaitListStore;
+  members: ChannelAskable;
 }) {
   const { authorization, followUps, waits } = deps;
 

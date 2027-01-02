@@ -187,7 +187,9 @@ export const watchedWaitsKo = {
   "waits.turnOn.repliesOf": "{pr} 자동 응답 켜기",
   "waits.turnOn.done":
     "자동 응답을 켰습니다. 지금부터 오는 리뷰와 CI 실패에 이어서 일합니다.",
-  "waits.turnOn.notOff": "이미 켜져 있거나, 이 세션이 더는 맡지 않는 PR입니다.",
+  "waits.turnOn.notOff": "이미 켜져 있거나, 지금은 켤 수 없는 PR입니다.",
+  "waits.turnOn.notNow":
+    "지금은 이 PR의 자동 응답을 켤 수 없습니다. 할 일이 있으면 세션에 적어 주세요.",
   "waits.events.earlier": "이전 소식 {count}개 더 보기",
 } as const;
 
@@ -387,7 +389,9 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.turnOn.done":
     "Turned on auto-replies. The session goes on with the reviews and CI failures that come from now on.",
   "waits.turnOn.notOff":
-    "Auto-replies are already on, or the pull request is no longer this session's.",
+    "Auto-replies are already on, or cannot be turned on for this pull request now.",
+  "waits.turnOn.notNow":
+    "Auto-replies on this pull request cannot be turned on now. If there is something to do, say so in the session.",
   "waits.events.earlier": "Show {count} earlier",
 };
 
@@ -586,6 +590,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.turnOn.done":
     "自動対応をオンにしました。これから届くレビューと CI の失敗に続けて対応します。",
   "waits.turnOn.notOff":
-    "すでにオンになっているか、このセッションの担当ではない PR です。",
+    "すでにオンになっているか、今はオンにできない PR です。",
+  "waits.turnOn.notNow":
+    "今はこの PR の自動対応をオンにできません。頼みたいことがあれば、セッションに書いてください。",
   "waits.events.earlier": "以前の知らせをあと {count} 件表示",
 };

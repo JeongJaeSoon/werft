@@ -215,13 +215,13 @@ export const watchesApi = defineApi({
     tag: "Agents",
     summary: "Turn on going on with a pull request again",
     description:
-      "For a wait with `can_turn_on`: the session goes on by itself again with the reviews and failed checks that come to its pull request from now on, not with what came while it was off. It is a new wait (`wait`) for the same person (`asked_by`), whoever calls this, and the one named here no longer has `can_turn_on`. Those who may turn the wait off may call this: with `routine.pause` on the agent for any of its waits, and the person who asked (`asked_by.user_id`) for their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `turn_on_wait` receipt on the agent. Any other wait is returned as it is with `receipt_id` null and nothing written, so two calls at once turn it on once. Signed in; API keys are refused.",
+      "For a wait with `can_turn_on`: the session goes on by itself again with the reviews and failed checks that come to its pull request from now on, not with what came while it was off. It is a new wait (`wait`) for the same person (`asked_by`), whoever calls this, and the one named here no longer has `can_turn_on`. Those who may turn the wait off may call this: with `routine.pause` on the agent for any of its waits, and the person who asked (`asked_by.user_id`) for their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `turn_on_wait` receipt on the agent. Any other wait is returned as it is with `receipt_id` null and nothing written, so two calls at once turn it on once. One that cannot be turned on now is returned the same way, with `can_turn_on` still. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
       schema: turnOnWaitResponseSchema,
       description:
-        "On again; the receipt, or null when it could not be turned on any more.",
+        "On again; the receipt, or null when it could not be turned on.",
       example: {
         wait: {
           id: "019a0000-0000-7000-8000-0000000000e3",

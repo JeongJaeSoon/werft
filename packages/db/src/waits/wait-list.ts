@@ -41,13 +41,14 @@ import { stopWokenTry, waitOfSession } from "./wait-ends.ts";
 import {
   cancelWait,
   dropOpenEvent,
+  getWait,
+  isSessionWait,
   isTopicWait,
   recordOf,
-  type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
-import { canTurnOn, turnOnWait } from "./wait-turn-on.ts";
-import { lockOpenWait } from "./wait-wakes.ts";
+import { canTurnOn, type TurnOnParts, turnOnWait } from "./wait-turn-on.ts";
+import { askerBehindChannels, lockOpenWait } from "./wait-wakes.ts";
 import { workWentOn } from "./woken-turn.ts";
 
 /** How many of the things that came in a row shows. */
@@ -258,7 +259,7 @@ async function cancelOpen(
 
 export function createPostgresWaitListStore(
   db: Database,
-  tell: WaitNotices,
+  parts: TurnOnParts,
 ): WaitListStore {
   return {
     async page(input) {
@@ -334,13 +335,20 @@ export function createPostgresWaitListStore(
         return { wait, receiptId, turnGoesOn: await workWentOn(tx, id) };
       }),
 
+    async askerOf({ workspaceId, id }) {
+      const wait = await getWait(db, workspaceId, id);
+      return wait !== null && isSessionWait(wait)
+        ? askerBehindChannels(db, wait)
+        : null;
+    },
+
     turnOnAudited: ({ workspaceId, id }, audit) =>
       db.transaction(async (tx) => {
         const off = await findListed(tx, workspaceId, id);
         if (off === null) return null;
         const on =
           "sessionId" in off.place
-            ? await turnOnWait(tx, { id, ...off.place }, tell)
+            ? await turnOnWait(tx, { id, ...off.place }, parts)
             : null;
         if (on === null) return { wait: off, receiptId: null };
         const wait = await findListed(tx, workspaceId, on);
