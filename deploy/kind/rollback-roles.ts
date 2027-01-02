@@ -501,7 +501,7 @@ async function verify() {
   same("emails the lead reads in the team", `${emails.length}`);
 }
 
-/** On the release: one conversation hidden, one booked to go, one asked for. */
+/** On the release: one conversation hidden, one booked to go, one left. */
 async function hide() {
   const mate = (await signIn("mate")).client;
   const admin2 = (await signIn("admin2")).client;
@@ -513,22 +513,12 @@ async function hide() {
   }
   state.hidden = made;
   save();
-  const list = "/v1/workspace/hidden-conversations";
-  for (const name of ["hidden", "booked"]) {
-    const row = await admin2.must(201, "POST", list, {
-      conversation: made[name],
-      reason: "sensitive",
-    });
-    if (name === "hidden") continue;
-    await admin2.must(204, "POST", `${list}/${row.id}/deletion`, {
-      reason: "requested",
-      session_count: row.conversation?.sessions.length ?? 0,
-      current_password: state.people.admin2?.password,
-    });
-  }
-  await mate.must(201, "POST", "/v1/conversation-hide-requests", {
-    conversation_id: made.asked,
-    reason: "sensitive",
+  await admin2.must(201, "POST", "/v1/workspace/hidden-conversations", {
+    conversation: made.hidden,
+  });
+  await admin2.must(201, "POST", "/v1/workspace/conversation-deletions", {
+    conversation: made.booked,
+    reason: "requested",
   });
 }
 
@@ -556,12 +546,6 @@ async function hidden() {
       "SELECT round(extract(epoch FROM delete_after - hidden_at) / 86400) FROM hidden_conversations h WHERE state = 'delete_scheduled' AND to_jsonb(h) ->> 'only_session_id' IS NULL",
     ),
     "7",
-  );
-  same(
-    "the request that waits",
-    sql(
-      `SELECT string_agg(${named} || ' ' || state || ' ' || requested_at, '; ') FROM conversation_hide_requests`,
-    ),
   );
   const mate = (await signIn("mate")).client;
   const admin2 = (await signIn("admin2")).client;
@@ -592,17 +576,6 @@ async function hidden() {
       .map((row: any) => `${row.state} ${row.hidden_at} ${row.delete_after}`)
       .sort()
       .join("; "),
-  );
-  const asked = await admin2.ask(
-    "GET",
-    "/v1/workspace/conversation-hide-requests",
-  );
-  check(
-    `${stage}: the list of requests to hide`,
-    asked.status === 200
-      ? `200 with ${asked.body.items.length}`
-      : `${asked.status}`,
-    stage === "upgraded" || stage === "again" ? "404" : "200 with 1",
   );
 }
 

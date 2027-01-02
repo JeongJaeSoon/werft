@@ -419,7 +419,7 @@ rb_github() {
 # shellcheck disable=SC2016
 gh_gap_work="$(rb_bash 'mkdir -p gap && cd gap && npm init -y >/dev/null; npm install is-odd@3.0.1 >npm.log 2>&1; echo "npm=$?"
 pip3 download --no-deps -d wheels six==1.17.0 >pip.log 2>&1; echo "pip=$?"; tail -n 3 npm.log pip.log
-echo "maven=$(curl -sS -m 40 -o maven.out -w "%{http_code}" https://repo.maven.apache.org/maven2/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.pom 2>maven.err)"; head -c 400 maven.out | tr "\n" " "; head -c 300 maven.err')"
+echo "maven=$(curl -sS -m 40 -o maven.out -w "%{http_code}" "${MVNW_REPOURL:-http://no-route.invalid}"/org/slf4j/slf4j-api/2.0.16/slf4j-api-2.0.16.pom 2>maven.err)"; head -c 400 maven.out | tr "\n" " "; head -c 300 maven.err')"
 gh_gap() {
   local sid agent
   agent="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo"))][0].id')"

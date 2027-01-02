@@ -301,7 +301,13 @@ open_api() {
   forward_pid=$!
   local _
   for _ in $(seq 1 60); do
-    kill -0 "$forward_pid" 2>/dev/null || fail "port-forward exited; set UPGRADE_API_PORT"
+    # It may have taken a Pod on its way out.
+    if ! kill -0 "$forward_pid" 2>/dev/null; then
+      echo "port-forward exited: $(tail -n 2 "$work/forward.log" | cut -c1-300)"
+      sleep 3
+      kubectl -n "$NAMESPACE" port-forward --address 127.0.0.1 "svc/${fullname}-api" "${API_PORT}:3000" >"$work/forward.log" 2>&1 &
+      forward_pid=$!
+    fi
     grep -q "Forwarding from" "$work/forward.log" &&
       curl -s -o /dev/null --fail "http://127.0.0.1:${API_PORT}/readyz" && return
     sleep 1
@@ -525,6 +531,9 @@ if [ -n "$FROM_RELEASE" ]; then
   s_old="$(new_session '{"id":"upgrade-old","final":"old turn done","steps":[{"tool":"Bash","input":{"description":"say it","command":"echo old"}}]}')"
   wait_turn "$s_old" 1
   pause_session "$s_old"
+  s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
+  wait_turn "$s_unused" 1
+  pause_session "$s_unused"
   rb_before
   step "upgrade from ${FROM_RELEASE}"
   rows() {
@@ -600,9 +609,6 @@ if [ -n "$FROM_RELEASE" ]; then
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
   # A session nobody used for long, out of sight and to be deleted in five days.
-  s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
-  wait_turn "$s_unused" 1
-  pause_session "$s_unused"
   turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
     SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
     FROM sessions WHERE id = '${s_unused}'"
