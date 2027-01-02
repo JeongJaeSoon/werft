@@ -60,7 +60,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           # A pull request tries the newest version of each alone.
-          NEWEST_ONLY: false
+          NEWEST_ONLY: ${{ github.event_name == 'pull_request' }}
         run: |
           # The worker image installations run: what a package downloads
           # depends on the system it is on.
@@ -72,7 +72,6 @@ jobs:
           if [ -f previous.gz ]; then args+=(--previous previous.gz); fi
           if [ "$NEWEST_ONLY" = true ]; then args+=(--newest-only); fi
           bun .github/scripts/fetched-files.ts pick "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
-          jq '.installs |= map_values(map(select(.name == "electron" or .name == "canvas" or .name == "@mongodb-js/zstd" or .name == "playwright") | .versions |= (map(select(test("^1\\.5[89]") | not)) | .[:4] + .[100:])))' plan.json >p && mv p plan.json
       - id: plan
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
