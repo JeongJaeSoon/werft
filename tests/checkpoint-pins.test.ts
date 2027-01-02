@@ -927,14 +927,18 @@ describe("backup → restore re-pin", () => {
         rows: [seeded.row],
       };
       await syncDown(source, dir);
-      // Not known to be deleted, it is an object the backup lost.
-      await expect(captureCheckpointObjects(backup)).rejects.toThrow(old.key);
-      await captureCheckpointObjects({ ...backup, deletedOutputs });
+      // Not known to be deleted, it is said to be missing.
+      expect((await captureCheckpointObjects(backup)).lostOutputs).toEqual([
+        old.key,
+      ]);
+      expect(
+        (await captureCheckpointObjects({ ...backup, deletedOutputs }))
+          .lostOutputs,
+      ).toEqual([]);
 
       const restored = await restoredBucket();
       await syncUp(dir, restored, new Set([seeded.row.manifestRef]));
       const restore = { ...backup, objects: restored };
-      await expect(planRepin(restore)).rejects.toThrow(old.key);
       const planned = await planRepin({ ...restore, deletedOutputs });
       const [row] = await applyRepin({
         deletedOutputs,
@@ -961,6 +965,7 @@ describe("backup → restore re-pin", () => {
         ),
       };
       expect((await verifyRows(verified)).lines).toEqual([
+        expect.stringMatching(/^PASS /),
         expect.stringContaining(old.key),
       ]);
       expect((await verifyRows({ ...verified, deletedOutputs })).lines).toEqual(
@@ -986,6 +991,92 @@ describe("backup → restore re-pin", () => {
     expect(await verifyRestoreVariable("DELETED_OUTPUTS")).toBe(
       DELETED_OUTPUTS_SQL,
     );
+  });
+
+  test("a backup without an output the store had lost is restored whole, one that carried it and lost it on the way is refused", async () => {
+    await withDir(async (dir) => {
+      const source = createMemoryCheckpointObjectStore({ versioned: true });
+      const seeded = await seed(source, [], undefined, undefined, [
+        { path: "out/report.md", text: "# report" },
+      ]);
+      const [report] = storedOutputs(seeded.manifest.outputs);
+      if (report?.version === undefined) throw new Error("no stored output");
+      const rows = [seeded.row];
+      const backup = { codecs, objectsDir: dir, rows };
+      await syncDown(source, dir);
+      const leftBehind = await restoredBucket();
+      const manifests = new Set([seeded.row.manifestRef]);
+      await syncUp(dir, leftBehind, new Set([...manifests, report.key]));
+      await expect(
+        planRepin({ ...backup, objects: leftBehind }),
+      ).rejects.toThrow(report.key);
+
+      await rm(join(dir, report.key));
+      source.purgeVersion(report.key, report.version);
+      await captureCheckpointObjects({ ...backup, objects: source });
+      const restored = await restoredBucket();
+      await syncUp(dir, restored, manifests);
+      const planned = await planRepin({ ...backup, objects: restored });
+      expect(planned.map(({ lostOutputs }) => [...lostOutputs])).toEqual([
+        [report.key],
+      ]);
+      const [row] = await applyRepin({ objects: restored, planned });
+      if (row === undefined) throw new Error("no row");
+      const bytes = await restored.get(
+        seeded.row.manifestRef,
+        row.manifestVersion,
+      );
+      if (bytes === undefined) throw new Error("no manifest");
+      const result = await restorePlan(
+        restored,
+        pointerOf({ ...seeded.row, ...row }),
+        seeded,
+      );
+      if (result.status !== "ready") throw new Error(result.status);
+      expect(result.plan.fallback).toBeUndefined();
+      expect(
+        await planProblems(
+          restored,
+          pinnedObjectsOf(
+            result.plan,
+            claudeCheckpointCodec.decode(bytes),
+            bytes,
+          ),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  test("a backup counts the outputs marked deleted since a minute before its dump", async () => {
+    const script = await readFile(
+      join(import.meta.dir, "../scripts/backup.sh"),
+      "utf8",
+    );
+    const query =
+      /"(SELECT count\(DISTINCT [^"]+ FROM checkpoint_output_expiries [^"]+)"/
+        .exec(script)?.[1]
+        ?.replace("$DUMP_AT", "2026-01-01 00:00:00+00");
+    if (query === undefined) throw new Error("backup.sh has no such query");
+    const client = await migratedPGlite();
+    try {
+      const id = randomUUID();
+      await closedSession(client, id, 0);
+      const ended = (key: string, path: string, deletedAt: string | null) =>
+        client.query(
+          `INSERT INTO checkpoint_output_expiries (session_id, object_key, path_sha256, expires_at, deleted_at)
+           VALUES ($1, $2, $3, '2025-12-01', $4)`,
+          [id, key, path, deletedAt],
+        );
+      await ended("waiting", "a", null);
+      await ended("before", "a", "2025-12-31 23:58:59+00");
+      expect((await client.query(query)).rows).toEqual([{ count: 0 }]);
+      await ended("just-before", "a", "2025-12-31 23:59:01+00");
+      await ended("during", "a", "2026-01-01 00:00:05+00");
+      await ended("during", "b", "2026-01-01 00:00:05+00");
+      expect((await client.query(query)).rows).toEqual([{ count: 2 }]);
+    } finally {
+      await client.close();
+    }
   });
 
   test("verify-restore's plan check reads back and holds a stored output like a transcript part", async () => {
@@ -1033,10 +1124,9 @@ describe("backup → restore re-pin", () => {
         `${stored.key} version ${stored.version} is not held`,
       ]);
 
+      // Gone, it is no fault of the plan: nothing restores from it.
       restored.purgeVersion(stored.key, stored.version);
-      expect(await planProblems(restored, pinned)).toEqual([
-        `${stored.key} version ${stored.version} does not read back`,
-      ]);
+      expect(await planProblems(restored, pinned)).toEqual([]);
     });
   });
 
@@ -1102,7 +1192,11 @@ describe("backup → restore re-pin", () => {
         });
         // The plan step of verify-restore.sh is handed the same read file,
         // and asks nothing of an object the rows step noted as read.
-        result = { lines, plan: await planProblems(store, pinned, read) };
+        const outputs = new Set<ObjectRef>(storedOutputs(manifest.outputs));
+        const planned = pinned.map((ref) =>
+          outputs.has(ref) ? { ...ref, output: true as const } : ref,
+        );
+        result = { lines, plan: await planProblems(store, planned, read) };
       });
       return { ...result, manifest };
     }
@@ -1173,8 +1267,8 @@ describe("backup → restore re-pin", () => {
       ]);
     });
 
-    test("fails on a stored output that is gone", async () => {
-      const { lines, manifest } = await judged({
+    test("notes a stored output that is gone, and passes, its plan too", async () => {
+      const { lines, manifest, plan } = await judged({
         spoil: (store, manifest) => {
           const { key, version } = outputOf(manifest);
           store.releaseHold(key, version);
@@ -1182,8 +1276,26 @@ describe("backup → restore re-pin", () => {
         },
       });
       expect(lines).toEqual([
-        expect.stringContaining(`object missing ${outputOf(manifest).key}`),
+        expect.stringMatching(/^PASS /),
+        expect.stringMatching(
+          new RegExp(`^NOTE .*output ${outputOf(manifest).key} is not in`),
+        ),
       ]);
+      expect(plan).toEqual([]);
+    });
+
+    test("fails on a file of the workspace that is gone", async () => {
+      const { lines, manifest, plan } = await judged({
+        spoil: (store, manifest) => {
+          const { key, version } = noteOf(manifest);
+          store.releaseHold(key, version);
+          store.purgeVersion(key, version);
+        },
+      });
+      const { key } = noteOf(manifest);
+      expect(lines).toEqual([expect.stringContaining(`FAIL`)]);
+      expect(lines[0]).toContain(`object missing ${key}`);
+      expect(plan).toHaveLength(1);
     });
 
     test("fails on the manifest of another session or another revision", async () => {

@@ -165,6 +165,8 @@ async function rowProblems(
   read: ReadObjects,
   dir: string,
   deletedOutputs: ReadonlySet<string> | undefined,
+  /** Takes what is said of the outputs the store lacks. */
+  lost: string[],
 ): Promise<string[]> {
   if (row.manifestRef === "") {
     return [
@@ -218,9 +220,19 @@ async function rowProblems(
     ...manifest.workspace.untracked,
     ...keptOutputs(manifest, deletedOutputs),
   ];
+  const outputs = new Set<ObjectRef>(keptOutputs(manifest, deletedOutputs));
   for (const ref of parts) {
     const problem = await objectProblem(objects, read, ref);
-    if (problem !== null) problems.push(`${tag} part: ${problem}`);
+    if (problem === null) continue;
+    // Nothing restores from an output, so the checkpoint is whole without it.
+    if (
+      outputs.has(ref) &&
+      (await objects.head(ref.key, ref.version)) === undefined
+    ) {
+      lost.push(
+        `${tag}: output ${ref.key} is not in the store; nobody can download it, and the session restores without it`,
+      );
+    } else problems.push(`${tag} part: ${problem}`);
   }
   // Oldest first, as a restore fetches them: an incremental bundle verifies
   // only on top of the ones before it.
@@ -265,7 +277,10 @@ const rowId = (row: VerifyRow) =>
     row.manifestVersion,
   ]);
 
-/** One entry a row: its `PASS` line, or a `FAIL` line for each problem. */
+/**
+ * One entry a row: its `PASS` line, or a `FAIL` line for each problem. Each
+ * output the store lacks adds a `NOTE` line, which is no failure.
+ */
 export async function verifyRows(input: {
   deletedOutputs?: ReadonlySet<string>;
   objects: CheckpointObjectStore;
@@ -279,6 +294,7 @@ export async function verifyRows(input: {
     const judged = await severalAtOnce("checkpoints", rows, async (row) => {
       const tag = `${row.sessionId}@${row.revision}${row.pointer ? " pointer" : ""}`;
       let problems: string[];
+      const lost: string[] = [];
       if (row.held && read.passed(rowId(row)) !== undefined) {
         unchanged += 1;
         problems = [];
@@ -291,12 +307,16 @@ export async function verifyRows(input: {
           read,
           dir,
           deletedOutputs,
+          lost,
         );
         await rm(dir, { force: true, recursive: true });
       }
-      return problems.length === 0
-        ? [`PASS ${tag} (${row.manifestSha256})`]
-        : problems.map((problem) => `FAIL ${problem.replaceAll("\n", " ")}`);
+      return [
+        ...(problems.length === 0
+          ? [`PASS ${tag} (${row.manifestSha256})`]
+          : problems.map((problem) => `FAIL ${problem.replaceAll("\n", " ")}`)),
+        ...lost.map((note) => `NOTE ${note}`),
+      ];
     });
     return { lines: judged.flat(), unchanged };
   } finally {

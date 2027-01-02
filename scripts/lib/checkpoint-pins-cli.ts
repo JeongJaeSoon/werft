@@ -208,10 +208,18 @@ async function readUnrestorable(): Promise<Set<string>> {
   return new Set(rows.map((row) => row.session_id));
 }
 
+function warnOfLostOutputs(step: string, keys: readonly string[]) {
+  for (const key of keys) {
+    console.error(
+      `${step}: warning — output file ${key} is not in the store; nobody can download it, and its session restores without it`,
+    );
+  }
+}
+
 async function capture(dir: string) {
   const rows = await readRows();
   const archiveRows = await readArchiveRows();
-  const { replaced } = await captureCheckpointObjects({
+  const { lostOutputs, replaced } = await captureCheckpointObjects({
     codecs,
     deletedOutputs: await readDeletedOutputs(),
     objects,
@@ -228,6 +236,7 @@ async function capture(dir: string) {
       `capture: warning — ${key} now holds the bytes its row pinned; the bucket's current object differs or is gone`,
     );
   }
+  warnOfLostOutputs("capture", lostOutputs);
   console.log(
     JSON.stringify({
       checkpoints: rows.length,
@@ -270,6 +279,9 @@ async function repin(dir: string, recorded: string | undefined) {
     rows: archiveRows,
     unrestorable,
   });
+  warnOfLostOutputs("repin", [
+    ...new Set(planned.flatMap(({ lostOutputs }) => [...lostOutputs])),
+  ]);
   if (recorded !== undefined) await recordRepinned(recorded, planned);
   const repinned = await applyRepin({ deletedOutputs, objects, planned });
   await applyArchiveRepin({ objects, planned: archives });

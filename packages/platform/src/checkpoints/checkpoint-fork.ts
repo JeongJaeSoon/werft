@@ -3,6 +3,7 @@ import {
   type CheckpointCodec,
   type CheckpointManifest,
   type CheckpointObjectStore,
+  type CheckpointOutput,
   ignoredPathsKey,
   type ObjectRef,
   storedOutputs,
@@ -252,16 +253,10 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     const outputs = listed.filter(
       (output) => "omitted" in output || !ended.has(output.key),
     );
-    // A manifest lists its outputs or has no list, never an empty one.
-    const manifest: CheckpointManifest = {
-      ...rest,
-      ...(outputs.length > 0 && { outputs }),
-    };
-    // An output may have ended since: the next pass leaves it out.
-    const missing = async (key: string): Promise<SessionForkCopyOutcome> =>
-      (await store.endedOutputs(source.sessionId)).has(key)
-        ? { status: "pending" }
-        : failed("source_missing", `${key} is gone`);
+    const manifest: CheckpointManifest = { ...rest, outputs };
+    const outputRefs = new Set<ObjectRef>(storedOutputs(outputs));
+    const missing = (key: string) => failed("source_missing", `${key} is gone`);
+    const tokenOf = (ref: ObjectRef) => JSON.stringify([ref.key, ref.version]);
     type Wanted = {
       key: string;
       ref: ObjectRef;
@@ -271,7 +266,7 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     const wanted = new Map<string, Wanted>();
     const claims = new Map<string, number>();
     for (const ref of everyRef(manifest)) {
-      const token = JSON.stringify([ref.key, ref.version]);
+      const token = tokenOf(ref);
       if (wanted.has(token)) continue;
       const key = forkedKey(source.sessionId, fork.id, ref.key);
       if (key === undefined || ref.version === undefined) {
@@ -290,8 +285,10 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
         { bytes: ref.bytes, key: ref.key, version },
         key,
       );
-      if (made === undefined) seen.gone = ref.key;
-      else copies.set(token, { key, version: made });
+      if (made !== undefined) copies.set(token, { key, version: made });
+      // The new session starts without an output that is not in the store,
+      // as it restores without one.
+      else if (!outputRefs.has(ref)) seen.gone = ref.key;
     };
     // What is not there yet, for as long as the pass has. A key two source
     // versions share is copied every time: its copy there may be the other's.
@@ -337,8 +334,15 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     }
     const moved = <T extends ObjectRef>(ref: T): T => ({
       ...ref,
-      ...copies.get(JSON.stringify([ref.key, ref.version])),
+      ...copies.get(tokenOf(ref)),
     });
+    const carried = outputs.flatMap<CheckpointOutput>((output) =>
+      "omitted" in output
+        ? [output]
+        : copies.has(tokenOf(output))
+          ? [moved(output)]
+          : [],
+    );
     const revision = (value: TranscriptRevision): TranscriptRevision => {
       const parts = value.parts.map(moved);
       return { ...value, parts, sha256: digestParts(parts) };
@@ -346,18 +350,15 @@ export function createSessionForkCopier(deps: SessionForkCopierDependencies) {
     const codec = own(codecs, manifest.engine) as CheckpointCodec;
     const kept = Object.fromEntries(
       Object.entries(manifest).filter(
-        ([part]) => !deps.store.leavesOut.some((left) => left === part),
+        ([part]) =>
+          part !== "outputs" &&
+          !deps.store.leavesOut.some((left) => left === part),
       ),
     ) as CheckpointManifest;
     const encoded = codec.encode({
       ...kept,
-      ...(manifest.outputs === undefined
-        ? {}
-        : {
-            outputs: manifest.outputs.map((output) =>
-              "omitted" in output ? output : moved(output),
-            ),
-          }),
+      // A manifest lists its outputs or has no list, never an empty one.
+      ...(carried.length > 0 && { outputs: carried }),
       revision: FORK_REVISION,
       sessionId: fork.id,
       transcripts: {

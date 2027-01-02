@@ -300,8 +300,8 @@ export function createAchievementJudge(deps: {
     }
     const opened = await outputs.openOutput(claimed.sessionId, item.id);
     if (opened.status === "unavailable") throw new OutputsUnavailable();
-    // An output listed without its bytes is judged on its path and size.
-    if (opened.status === "missing") {
+    // An output whose bytes are not there is judged on its path and size.
+    if (opened.status !== "ready") {
       return questionOf(rule.definition, item.kind, item.facts);
     }
     const content = await fileExcerpt(opened.body);

@@ -600,39 +600,31 @@ describe("a checkpoint copied for a fork", () => {
     expect(again).toEqual(first);
   });
 
-  test("copies all but the outputs past their end, one that ends during a pass included", async () => {
+  test.each([
+    ["past its end", "ended"],
+    ["gone from the store, with no end known", "gone"],
+  ])("copies all but an output %s", async (_which, state) => {
     const source = await sourceSession();
     const { fork, objects } = source;
     const [output] = codec.decode(
       (await objects.get(fork.source.manifestRef)) as Uint8Array,
     ).outputs as unknown as [{ key: string; version: string }];
-    await objects.purge(output);
     const queue = forkQueue(fork);
-    const copier = createSessionForkCopier({
+    if (state === "gone") await objects.purge(output);
+    else queue.ended.set(output.key, false);
+
+    const pass = await createSessionForkCopier({
       codecs,
       digestParts,
       objects,
-      store: {
-        ...queue.store,
-        // Read as the pass begins, then again for the object it finds gone.
-        async endedOutputs() {
-          const found = new Map(queue.ended);
-          queue.ended.set(output.key, true);
-          return found;
-        },
-      },
+      store: queue.store,
+    }).pass({ budgetMs: 60_000 });
+
+    expect(pass?.error).toBeUndefined();
+    expect(pass?.outcome).toMatchObject({
+      status: "copied",
+      checkpoint: { outputs: [], takenOutputs: [] },
     });
-
-    const passes = [
-      await copier.pass({ budgetMs: 60_000 }),
-      await copier.pass({ budgetMs: 60_000 }),
-    ];
-
-    expect(passes.map((pass) => pass?.error)).toEqual([undefined, undefined]);
-    expect(passes.map((pass) => pass?.outcome)).toMatchObject([
-      { status: "pending" },
-      { status: "copied", checkpoint: { outputs: [], takenOutputs: [] } },
-    ]);
   });
 
   test("fails, holding nothing, when a version the source checkpoint named is gone", async () => {

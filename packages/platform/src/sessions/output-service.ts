@@ -111,6 +111,12 @@ export function createSessionOutputService(deps: {
       if (opened.status === "missing") {
         throw NOT_FOUND();
       }
+      if (opened.status === "lost") {
+        throw new SessionServiceError(
+          "CHECKPOINT_UNAVAILABLE",
+          `The file ${path} is no longer in the object store and cannot be downloaded. The session itself continues as it was.`,
+        );
+      }
       return { body: opened.body, output: opened.output };
     },
 

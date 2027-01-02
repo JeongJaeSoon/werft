@@ -31,12 +31,12 @@ export function deletedForAge(
   sessionId: string,
   outputs: readonly ObjectRef[],
 ): (ref: ObjectRef) => Promise<boolean> {
-  const keys = new Set(outputs.map(({ key }) => key));
+  const named = new Set(outputs);
   let ended: Promise<ReadonlyMap<string, boolean>> | undefined;
-  return async ({ key }) => {
-    if (!keys.has(key)) return false;
+  return async (ref) => {
+    if (!named.has(ref)) return false;
     ended ??= store.endedOutputs?.(sessionId);
-    return (await ended)?.get(key) === true;
+    return (await ended)?.get(ref.key) === true;
   };
 }
 
@@ -85,6 +85,8 @@ export type SessionOutputBodyResult =
   | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
   /** No checkpoint, no such path, or a path listed without its bytes. */
   | { status: "missing" }
+  /** Listed, and not in the store: its bytes are nowhere to be given from. */
+  | { status: "lost" }
   | { reason: string; status: "unavailable" };
 
 export function checkpointOutputs(core: CheckpointCore) {
@@ -169,12 +171,7 @@ export function checkpointOutputs(core: CheckpointCore) {
         output.key,
         pinnedVersion(output.version),
       );
-      if (chunks === undefined) {
-        return {
-          status: "unavailable",
-          reason: `output ${output.key} is not stored`,
-        };
-      }
+      if (chunks === undefined) return { status: "lost" };
       return { status: "ready", output, body: verifiedBody(chunks, output) };
     },
   };

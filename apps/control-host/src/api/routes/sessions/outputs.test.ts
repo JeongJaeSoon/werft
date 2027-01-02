@@ -95,6 +95,7 @@ const app = createApiApp({
             if (id === NO_CHECKPOINT || output === undefined) {
               return { status: "missing" };
             }
+            if (path === "out/chart.png") return { status: "lost" };
             return {
               status: "ready",
               output,
@@ -262,7 +263,20 @@ describe("GET /v1/sessions/{id}/outputs/{path}", () => {
     }
   });
 
-  test("an unreadable object is 409 CHECKPOINT_UNAVAILABLE", async () => {
+  test("a file gone from the store is 409, and the answer blames the file, not the checkpoint", async () => {
+    const response = await app.request(
+      `/v1/sessions/${SESSION}/outputs/out%2Fchart.png`,
+      { headers },
+    );
+    expect(response.status).toBe(409);
+    const { error } = apiErrorResponseSchema.parse(await response.json());
+    expect(error.code).toBe("CHECKPOINT_UNAVAILABLE");
+    expect(error.message).toBe(
+      "The file out/chart.png is no longer in the object store and cannot be downloaded. The session itself continues as it was.",
+    );
+  });
+
+  test("an unreadable checkpoint is 409 CHECKPOINT_UNAVAILABLE", async () => {
     const response = await app.request(
       `/v1/sessions/${DAMAGED}/outputs/out%2Freport.md`,
       { headers },

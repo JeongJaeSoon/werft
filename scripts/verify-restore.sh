@@ -47,6 +47,9 @@
 # lists as it did (scripts/lib/read-objects.ts). `upgrade` checks once with the
 # writers up and once with them stopped, and only the second costs downtime.
 #
+# An output file (out/) that is not in the store is a NOTE line, no failure:
+# nothing restores from one, and only its download is lost.
+#
 # Exit 0 when every row passes, 5 when any fails. A database with no
 # checkpoints passes with a warning: there was nothing to disagree.
 #
@@ -69,7 +72,7 @@ RESTORABLE=""
 READ=""
 
 usage() {
-  sed -n '2,59p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,62p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
