@@ -740,6 +740,23 @@ async function answerTo(who: Person, id: string) {
   };
 }
 
+test("a failed receipt gives one error code in the list, the export and its own read, its message in its own read alone, and a succeeded one gives none", async () => {
+  const failed = formerReceipts.find((one) => one.status === "failed");
+  const done = formerReceipts.find((one) => one.status === "succeeded");
+  if (!failed?.error || !done) throw new Error("the fixture has both");
+  const own = getReceiptResponseSchema.parse(
+    await (await read("admin", `/v1/receipts/${failed.id}`)).json(),
+  );
+  expect(own.error).toEqual(failed.error);
+  for (const rows of await logs("admin")) {
+    expect(rows.get(failed.id)?.reason_code).toBe(failed.error.code);
+    expect(JSON.stringify([...rows.values()])).not.toContain(
+      failed.error.message,
+    );
+    expect(rows.get(done.id)?.reason_code).toBeNull();
+  }
+});
+
 test("to who may list the audit log and no more, a receipt not theirs is as one that is not there, to the letter", async () => {
   const missing = await answerTo("outside", randomUUID());
   expect(missing.status).toBe(404);

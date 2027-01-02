@@ -6,8 +6,27 @@ test("a connection's host is a full name, as the console asks for it", () => {
     createApiConnectionRequestSchema.shape.hosts.safeParse([{ host }]).success;
   for (const host of ["api.example.invalid", "10.0.0.1", "a-b.example"])
     expect([host, takes(host)]).toEqual([host, true]);
-  for (const host of ["example", "a..b", "a.-b.c", "a-.b", "A.example", "a.b."])
+  for (const host of ["example", "a..b", "a.-b.c", "a-.b", "a.b.", " "])
     expect([host, takes(host)]).toEqual([host, false]);
+});
+
+test("[보안] of a connection's address given whole only the host and port go on, and a refusal repeats none of it", () => {
+  const word = crypto.randomUUID();
+  const login = ["someone", word].join(":");
+  const given = (host: string, port?: number) =>
+    createApiConnectionRequestSchema.shape.hosts.safeParse([
+      port === undefined ? { host } : { host, port },
+    ]);
+  const whole = `https://${login}@API.example.invalid:8443/v1?key=${word}#${word}`;
+  const host = "api.example.invalid";
+  expect(given(whole).data).toEqual([{ host, port: 8443 }]);
+  expect(given(whole, 8443).data).toEqual([{ host, port: 8443 }]);
+  expect(given(`https://${host}/`).data).toEqual([{ host }]);
+  expect(given(host, 8443).data).toEqual([{ host, port: 8443 }]);
+  for (const refused of [given(whole, 443), given(`https://${login}/@x`)]) {
+    expect(refused.success).toBe(false);
+    expect(JSON.stringify(refused.error?.issues)).not.toContain(word);
+  }
 });
 
 test("a connection names no header the proxy writes or strips itself", () => {

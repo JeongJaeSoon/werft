@@ -51,6 +51,8 @@ export const WIRE_VALUES = {
   oidcCheck: { kind: "token", prefix: "", masked: true },
   /** The state and PKCE verifier of connecting a Slack, GitHub or MCP app. */
   connectCheck: { kind: "token", prefix: "", masked: true },
+  /** What GitHub signs an App's webhook with, when an owner has it replaced. */
+  githubWebhookSecret: { kind: "token", prefix: "", masked: true },
 
   // Passed between Werft's own parts.
   launchToken: { kind: "token", prefix: "wln_", masked: true },

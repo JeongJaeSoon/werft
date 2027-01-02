@@ -4,7 +4,11 @@ import {
   githubPurposeSchema,
   githubRefusalSchema,
 } from "../github/github-settings.ts";
-import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
+import {
+  opaqueCursorSchema,
+  receiptIdSchema,
+  timestampSchema,
+} from "../shared/index.ts";
 import { GITHUB_REVIEW_EVENT_VALUES } from "./github-work.ts";
 import { GITHUB_GATE_RECEIPT_OPERATION_VALUES } from "./receipt.ts";
 
@@ -115,9 +119,13 @@ export const sessionOutcomeSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-/** GET /v1/sessions/{id}/outcomes: oldest first. */
+/** GET /v1/sessions/{id}/outcomes: a page, oldest first. */
 export const listSessionOutcomesResponseSchema = z.object({
   items: z.array(sessionOutcomeSchema),
+  next_cursor: opaqueCursorSchema.nullable().optional().meta({
+    description:
+      "Pass it back as `cursor` for the next page; null on the last one. Absent from a server older than the field, which answers them all.",
+  }),
 });
 
 /** The most refusals GET /v1/sessions/{id}/github/refusals lists. */

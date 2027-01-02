@@ -636,10 +636,10 @@ scripts/local.sh down
 ```
 */}
 
-- 목록의 항목마다 `path`, `bytes`, `sha256`이 온다. 너무 커서 빠진 파일은 `omitted: "too_large"`다.
+- 목록의 항목마다 `path`, `bytes`, `sha256`이 온다. 너무 커서 빠진 파일은 `omitted: "too_large"`다. [보존 기간](/run-server/self-hosting/reference/storage#결과물-보존-기간)이 지난 파일은 `expired: true`이고 `sha256`이 `null`이며, 내려받으면 `404`다.
 - 받은 파일의 `sha256`이 목록과 같은지 비교하면 온전히 받았는지 알 수 있다.
 - 받다가 끊기면 처음부터 다시 받는다.
-- `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없다.
+- `409 CHECKPOINT_UNAVAILABLE`: 읽을 저장본이 없거나, 그 파일이 저장소에 없다. `message`가 어느 쪽인지 말한다.
 - Slack에서 지워진 글로 부탁한 파일은 목록에 나오지 않고, 내려받으면 `404`다. 까닭은 `withheld`에 온다([글이 지워지면](/integrations/slack-data#근거가-된-글이-지워지면)).
 
 답과 함께 건넨 파일만 받으려면 [턴](/reference/http-api/messages-and-turns/getSessionTurn)의 `sent_files`에서 `id`를 읽어 [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile)를 부른다. 사람이 붙인 파일은 `files`에 있다.

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { repositoryBinding } from "../catalog/bindings.ts";
 import type { CatalogRepositoryRow } from "../catalog/ports/catalog-repository-store.ts";
 import type { SettingsSnapshot } from "../settings/installation-settings.ts";
 import {
@@ -15,7 +16,7 @@ import {
 
 const row = (id: string): CatalogRepositoryRow => ({
   id,
-  github_repository_id: 1,
+  github_repository_id: null,
   owner: "acme",
   name: id,
   url: `https://github.com/acme/${id}.git`,
@@ -88,6 +89,18 @@ describe("withConsoleRepositories", () => {
     ]);
     expect(merged.ghe?.network).toBe("private");
     expect(merged.app !== undefined && "network" in merged.app).toBe(false);
+  });
+
+  test("a console row's GitHub number comes with it and changes no binding", () => {
+    const { app } = withConsoleRepositories([row("app")]);
+    const { app: numbered } = withConsoleRepositories([
+      { ...row("app"), github_repository_id: 11 },
+    ]);
+    if (app === undefined || numbered === undefined) throw new Error("no row");
+    expect([app.githubId, numbered.githubId]).toEqual([undefined, 11]);
+    expect(repositoryBinding("app", numbered)).toBe(
+      repositoryBinding("app", app),
+    );
   });
 });
 

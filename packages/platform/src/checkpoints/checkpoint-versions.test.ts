@@ -1730,7 +1730,7 @@ describe("reading outputs", () => {
     expect(received).toEqual([]);
   });
 
-  test("an unversioned key gone after the commit is unavailable", async () => {
+  test("an output gone from the store after the commit is said to be lost, the checkpoint not", async () => {
     const { report } = await commitReport();
     objects.remove(report.key);
     const unversioned = createCheckpointService({
@@ -1742,8 +1742,7 @@ describe("reading outputs", () => {
       workspaceBundles: structuralBundleVerifier,
     });
     expect(await unversioned.openOutput(sessionId, "out/report.md")).toEqual({
-      status: "unavailable",
-      reason: `output ${report.key} is not stored`,
+      status: "lost",
     });
   });
 });

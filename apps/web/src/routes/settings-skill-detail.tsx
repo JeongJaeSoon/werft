@@ -41,9 +41,11 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
+import { ToastProvider } from "../components/toast.tsx";
 import { UsingAgentsSection } from "../components/using-agents.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { skillRefusalText, useSkillWrite } from "./settings-skills.tsx";
+import { useSkillVersionChange } from "./skill-version-change.tsx";
 import {
   type AttachMode,
   attachable,
@@ -137,7 +139,9 @@ export function SkillDetailScreen() {
           <WorkspaceAttachment key={`attachment:${skill.name}`} skill={skill} />
         )}
         <UsingAgentsSection agents={skill.agents} all={givenToAll(skill)} />
-        <Versions skill={skill} readAt={skills.dataUpdatedAt} />
+        <ToastProvider dismissLabel={t("common.dismiss")}>
+          <Versions skill={skill} readAt={skills.dataUpdatedAt} />
+        </ToastProvider>
       </div>
     </Page>
   );
@@ -392,11 +396,14 @@ function Versions({
   const manages = useHasPermission("workspace.manage");
   // Newest first: the one awaiting review is the one read.
   const versions = [...skill.versions].reverse();
+  const change = useSkillVersionChange(skill);
   return (
     <SettingsSection
       title={t("skills.versions.title")}
       description={t("skills.versions.description")}
+      actions={manages ? change.button : undefined}
     >
+      {change.dialog}
       <TableContainer label={t("skills.versions.title")} framed>
         <Table aria-label={t("skills.versions.title")} stackOnPhone>
           <TableHeader>
@@ -424,7 +431,11 @@ function Versions({
             {versions.map((version) => {
               const label = versionLabel(t, version);
               const review = (
-                <Badge variant={REVIEW_BADGE[version.review]}>
+                <Badge
+                  variant={
+                    version.archived_at ? "gray" : REVIEW_BADGE[version.review]
+                  }
+                >
                   {t(REVIEW_LABEL[version.review])}
                 </Badge>
               );
@@ -436,8 +447,11 @@ function Versions({
                     className="whitespace-normal py-2"
                     summary={review}
                   >
-                    <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <Code className="wrap-anywhere">{label}</Code>
+                      {version.current ? (
+                        <Badge>{t("skills.versions.current")}</Badge>
+                      ) : null}
                       {version.archived_at ? (
                         <Badge>{t("skills.archived")}</Badge>
                       ) : null}
@@ -463,28 +477,23 @@ function Versions({
                     </Text>
                   </TableCell>
                   <TableCell variant="actions" keepOnPhone>
-                    {manages ? (
+                    {!manages ? null : pending ? (
                       <RowAction
                         asChild
-                        aria-label={t(
-                          pending
-                            ? "skills.versions.reviewFor"
-                            : "skills.versions.filesFor",
-                          { version: label },
-                        )}
+                        aria-label={t("skills.versions.reviewFor", {
+                          version: label,
+                        })}
                       >
                         <Link
                           to="/settings/workspace/skills/$name/versions/$versionId"
                           params={{ name: skill.name, versionId: version.id }}
                         >
-                          {t(
-                            pending
-                              ? "skills.versions.review"
-                              : "skills.versions.files",
-                          )}
+                          {t("skills.versions.review")}
                         </Link>
                       </RowAction>
-                    ) : null}
+                    ) : (
+                      change.menu(version, label)
+                    )}
                   </TableCell>
                 </TableRow>
               );

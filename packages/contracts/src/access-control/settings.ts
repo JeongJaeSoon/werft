@@ -129,6 +129,14 @@ export const WORKSPACE_SETTINGS = defineSettings({
     receipt: "set_audit_slack_text",
     move: { file: true },
   },
+  output_retention_days: {
+    ...kept("output_retention_days"),
+    change: "session_cleanup.manage",
+    read: "workspace.manage",
+    applies: "now",
+    receipt: "set_output_retention",
+    move: { file: true },
+  },
   achievement_judge: {
     ...kept("achievement_judge"),
     change: "achievement_rule.manage",

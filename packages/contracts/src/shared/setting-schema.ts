@@ -10,10 +10,14 @@ type SchemaOf<V> = V extends { kind: "switch" }
   : V extends { kind: "choice"; values: infer C extends readonly string[] }
     ? z.ZodEnum<{ [K in C[number]]: K }>
     : V extends { kind: "number"; empty: true }
-      ? z.ZodNullable<z.ZodType<number, number>>
+      ? z.ZodNullable<z.ZodType<NumberOf<V>, NumberOf<V>>>
       : V extends { kind: "number" }
-        ? z.ZodType<number, number>
+        ? z.ZodType<NumberOf<V>, NumberOf<V>>
         : never;
+
+type NumberOf<V> = V extends { only: infer N extends readonly number[] }
+  ? N[number]
+  : number;
 
 /** A number as the setting takes it; empty is the caller's to add. */
 function numberSchema({
@@ -22,7 +26,9 @@ function numberSchema({
   aboveMin,
   zero,
   fraction,
+  only,
 }: NumberValue): z.ZodType<number, number> {
+  if (only) return z.literal([...only]);
   const whole = fraction ? z.number() : z.number().int();
   // 0 beside a range that starts at 1 is a range that starts at 0.
   const joins = zero === true && min === 1;

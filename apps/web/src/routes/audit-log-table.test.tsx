@@ -764,6 +764,23 @@ describe("감사 기록의 상세", () => {
     );
   });
 
+  test("실패한 명령의 줄은 오류 코드를 보이고, 오류 코드를 모르는 줄에는 그 칸이 없다", async () => {
+    await show([
+      receipt({
+        action: "update_member",
+        outcome: "failed",
+        reason_code: "LAST_OWNER",
+      }),
+    ]);
+    const failed = facts(beside());
+    expect(failed["오류 코드"]).toBe("LAST_OWNER");
+    expect(Object.keys(failed)).not.toContain("거절한 까닭");
+    cleanup();
+
+    await show([receipt({ action: "update_member", outcome: "failed" })]);
+    expect(Object.keys(facts(beside()))).not.toContain("오류 코드");
+  });
+
   test("push의 결과를 사람이 정한 줄은 그렇게 말하고, 거절한 까닭으로 읽히지 않는다", async () => {
     await show([
       receipt({

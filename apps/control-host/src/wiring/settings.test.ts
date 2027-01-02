@@ -15,7 +15,6 @@ import {
   VALUES,
 } from "@werft-ai/contracts/setting-value";
 import {
-  githubPackagesSettings,
   githubWebhookSettings,
   githubWorkspaceSettings,
   loginSettings,
@@ -66,7 +65,6 @@ describe("every stored setting has one definition", () => {
     "emergency_admin_user_id",
   ]);
   const TABLES: PgTable[] = [
-    githubPackagesSettings,
     githubWebhookSettings,
     githubWorkspaceSettings,
     loginSettings,
@@ -178,9 +176,13 @@ const rangeOf = (rule: SettingValue): string => {
   if (rule.kind !== "number") return KIND_NAME[rule.kind];
   const from = `${inUnit(rule.of, rule.min)}${rule.aboveMin ? " 초과" : ""}`;
   return [
-    rule.max === Number.POSITIVE_INFINITY
-      ? `${from}부터`
-      : `${from} ~ ${inUnit(rule.of, rule.max)}`,
+    ...(rule.only
+      ? rule.only.map((value) => inUnit(rule.of, value))
+      : [
+          rule.max === Number.POSITIVE_INFINITY
+            ? `${from}부터`
+            : `${from} ~ ${inUnit(rule.of, rule.max)}`,
+        ]),
     ...(rule.zero ? ["0"] : []),
     ...(rule.empty ? ["비움"] : []),
   ].join(", ");

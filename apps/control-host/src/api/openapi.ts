@@ -142,15 +142,18 @@ function errorContext(route: RouteDeclaration): ErrorContext {
     idempotencyKey: takesIdempotencyKey(route),
     lastEventId: route.lastEventId === true,
     body: route.body !== undefined,
-    message:
-      route.body !== undefined &&
-      "message" in requestShape(schemaOf(route.body)),
+    message: bodyTakes(route, "message"),
+    expectedRevision: bodyTakes(route, "expected_revision"),
     query: route.query !== undefined,
   };
 }
 
-function requestShape(schema: z.ZodType): Record<string, unknown> {
-  return schema instanceof z.ZodObject ? schema.shape : {};
+function bodyTakes({ body }: RouteDeclaration, field: string): boolean {
+  const takes = (schema: unknown): boolean =>
+    schema instanceof z.ZodObject
+      ? field in schema.shape
+      : schema instanceof z.ZodUnion && schema.options.some(takes);
+  return body !== undefined && takes(schemaOf(body));
 }
 
 // The /v1 middleware refuses a cookie-authenticated mutation without the

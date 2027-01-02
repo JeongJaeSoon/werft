@@ -16,6 +16,7 @@ import {
   launchableKindsFromEnv,
   runtimeVersionsFromEnv,
 } from "../catalog-config.ts";
+import { sessionTitleDefaults } from "../egress/egress-authorizer.ts";
 import { leftOutReporter, settingsSource } from "../installation/index.ts";
 import { installationConfigStoreOf } from "../installation-config.ts";
 import { installedToolCatalogView } from "../tool-catalogs.ts";
@@ -30,6 +31,7 @@ export function readInstallation(parts: Environment & Databases) {
   const installationConfig = createInstallationConfigSource({
     store: installationConfigStore,
     warn: (message, fields) => logger.warn(message, fields ?? {}),
+    defaults: sessionTitleDefaults(process.env),
   });
   const executionSeats = executionSeatsOf(db, logger);
   const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);

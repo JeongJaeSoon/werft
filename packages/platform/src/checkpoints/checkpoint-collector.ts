@@ -102,10 +102,11 @@ const REVISION_END = 2 ** 31 - 1;
  * Releases and deletes the checkpoint objects no restore can reach and no
  * finalize can still commit: attempt directories under
  * `<session>/checkpoints/<revision>/<attempt>/` and transcript parts under
- * `<session>/transcripts/generation-<n>/`, and the files whose message or
- * themselves were deleted where they were posted. The first two only
- * ever grow more true, so reading the database before listing the objects
- * needs no lock — only the order the two reads run in (`collectSession`).
+ * `<session>/transcripts/generation-<n>/`, the files whose message or
+ * themselves were deleted where they were posted, and the outputs past their
+ * end, whatever checkpoint names them. The first two only ever grow more
+ * true, so reading the database before listing the objects needs no lock —
+ * only the order the two reads run in (`collectSession`).
  * What each condition keeps and lets go is in `checkpoint-collector.test.ts`.
  */
 export function createCheckpointCollector(
@@ -252,13 +253,20 @@ export function createCheckpointCollector(
       retired,
     );
     if (typeof rows === "string") return { status: "skipped", reason: rows };
-    const keep = keepSet();
+    const manifests: [CheckpointPointer, CheckpointManifest][] = [];
     for (const checkpoint of rows) {
       const manifest = await manifestOf(checkpoint);
       if (typeof manifest === "string") {
         return { status: "skipped", reason: manifest };
       }
-      keep.addManifest(checkpoint, manifest);
+      manifests.push([checkpoint, manifest]);
+    }
+    // Once nothing can skip the session any more: what is marked here is
+    // deleted below, and a pass that fails on the way is made good by the next.
+    const ended = await store.endOutputs(sessionId, options);
+    const keep = keepSet();
+    for (const [checkpoint, manifest] of manifests) {
+      keep.addManifest(checkpoint, manifest, ended);
     }
     // After the pointer: one handed over since is in a checkpoint kept above.
     for (const { key, version } of (await deps.handed?.objects(sessionId)) ??
@@ -273,9 +281,10 @@ export function createCheckpointCollector(
     for (const entry of await collector.listVersions(directories)) {
       const directory = attemptDirectory(entry.key, directories);
       const collectible =
-        directory !== undefined &&
-        (directory.revision <= pointerRevision ||
-          fences.fencedAttemptIds.has(directory.attemptId));
+        ended.has(entry.key) ||
+        (directory !== undefined &&
+          (directory.revision <= pointerRevision ||
+            fences.fencedAttemptIds.has(directory.attemptId)));
       if (collectible && !keep.has(entry)) doomed.push(entry);
       else kept += 1;
     }
@@ -305,6 +314,7 @@ export function createCheckpointCollector(
       if (collected !== null) {
         await store.markPurged(sessionId, collected);
       }
+      if (ended.size > 0) await store.outputsPurged(sessionId, ended);
     }
     return {
       status: "collected",

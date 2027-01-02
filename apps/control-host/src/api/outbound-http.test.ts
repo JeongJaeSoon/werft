@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { OutboundRefusedError } from "@werft-ai/platform";
-import { githubPackagesOutbound } from "./github-packages-config.ts";
 import {
   createProviderRequest,
   type ResolvedAddress,
@@ -255,86 +254,5 @@ describe("the egress proxy's outbound (titles and judgments)", () => {
       ).reason,
     ).toBe("address_not_allowed");
     expect(net.sent).toHaveLength(0);
-  });
-});
-
-describe("the GitHub Packages token check's outbound", () => {
-  test("GitHub's own API is held to https and a public address", async () => {
-    const net = network({ "api.github.com": ["140.82.112.6"] });
-    const http = githubPackagesOutbound("https://api.github.com", net.request);
-    expect(
-      (await http({ url: "https://api.github.com/user", method: "GET" }))
-        .status,
-    ).toBe(200);
-
-    const inside = network({ "api.github.com": ["10.0.0.5"] });
-    expect(
-      (
-        await refusal(
-          githubPackagesOutbound(
-            "https://api.github.com",
-            inside.request,
-          )({
-            url: "https://api.github.com/user",
-            method: "GET",
-          }),
-        )
-      ).reason,
-    ).toBe("address_not_allowed");
-    expect(
-      (
-        await refusal(
-          http({ url: "http://api.github.com/user", method: "GET" }),
-        )
-      ).reason,
-    ).toBe("address_not_allowed");
-    expect(inside.sent).toHaveLength(0);
-    expect(net.sent).toHaveLength(1);
-  });
-
-  test("another spelling of GitHub's own API URL is still held to a public address", async () => {
-    for (const base of [
-      "https://API.GITHUB.COM",
-      "https://api.github.com:443",
-      "https://api.github.com.",
-    ]) {
-      const net = network({
-        "api.github.com": ["10.0.0.5"],
-        "API.GITHUB.COM": ["10.0.0.5"],
-        "api.github.com.": ["10.0.0.5"],
-      });
-      const failed = await refusal(
-        githubPackagesOutbound(
-          base,
-          net.request,
-        )({
-          url: `${base}/user`,
-          method: "GET",
-        }),
-      );
-      expect(failed.reason).toBe("address_not_allowed");
-      expect(net.sent).toHaveLength(0);
-    }
-  });
-
-  test("an API URL the operator set may be plain http and private, and is the only host reached", async () => {
-    const net = network({
-      "ghes.lan": ["10.0.0.9"],
-      "api.github.com": ["140.82.112.6"],
-    });
-    const http = githubPackagesOutbound("http://ghes.lan:8080", net.request);
-    expect(
-      (await http({ url: "http://ghes.lan:8080/user", method: "GET" })).status,
-    ).toBe(200);
-    expect(
-      (
-        await refusal(
-          http({ url: "https://api.github.com/user", method: "GET" }),
-        )
-      ).reason,
-    ).toBe("address_not_allowed");
-    expect(net.sent.map((entry) => entry.url)).toEqual([
-      "http://10.0.0.9:8080/user",
-    ]);
   });
 });

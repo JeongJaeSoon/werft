@@ -1409,7 +1409,6 @@ describe("POST /v1/agents/{id}/settings", () => {
   const body = {
     version_id: VERSION,
     connection_id: TEST_CONNECTION_ID,
-    repository_id: "sample-app",
   };
 
   test("releases a version with a hash id and no credential", async () => {
@@ -1420,7 +1419,8 @@ describe("POST /v1/agents/{id}/settings", () => {
     );
     expect(released.created).toBe(true);
     expect(released.settings.id).toMatch(/^sha256:[0-9a-f]{64}$/);
-    expect(released.settings.repository_id).toBe("sample-app");
+    expect(released.settings.repository_id).toBeNull();
+    expect(released.settings.connection_id).toBe(TEST_CONNECTION_ID);
     expect(released.settings.approved_by).toBeNull();
     expect(JSON.stringify(released)).not.toContain("catalog-provider-key");
   });
@@ -1435,18 +1435,19 @@ describe("POST /v1/agents/{id}/settings", () => {
     expect(released.settings).not.toHaveProperty("note");
   });
 
-  test("a release without a repository is made on none", async () => {
-    const { repository_id: _, ...bare } = body;
-    const response = await send(app(), "POST", path, bare);
-    expect(response.status).toBe(200);
-    const released = createAgentReleaseResponseSchema.parse(
-      await response.json(),
-    );
-    expect(released.settings.repository_id).toBeNull();
-    expect(released.settings.connection_id).toBe(TEST_CONNECTION_ID);
+  test("a request that names a repository or GitHub settings is 400: they are saved apart", async () => {
+    for (const extra of [
+      { repository_id: "sample-app" },
+      { repository_id: null },
+      { github: { repositories: ["sample-app"] } },
+    ]) {
+      const response = await send(app(), "POST", path, { ...body, ...extra });
+      expect(response.status).toBe(400);
+      expect(await codeOf(response)).toBe("BAD_REQUEST");
+    }
   });
 
-  test("a release for an agent whose GitHub settings have a row of their own is 409", async () => {
+  test("GitHub settings saved while the release is made are 409: send it again", async () => {
     const response = await send(
       app(
         store({
@@ -1458,7 +1459,7 @@ describe("POST /v1/agents/{id}/settings", () => {
       body,
     );
     expect(response.status).toBe(409);
-    expect(await codeOf(response)).toBe("ALREADY_EXISTS");
+    expect(await codeOf(response)).toBe("REVISION_CONFLICT");
   });
 
   test("a stored card that still holds built-in tool fields releases; an unknown connection is 422", async () => {

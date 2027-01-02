@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { randomBytes } from "node:crypto";
 import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import { startCredentialProxy } from "./credential.ts";
@@ -114,6 +121,7 @@ function stack(
   const call = (
     path = "/provider/v1/messages",
     signal: AbortSignal | null = null,
+    more: object = {},
   ) =>
     fetch(`http://127.0.0.1:${server.port}${path}`, {
       method: "POST",
@@ -131,6 +139,7 @@ function stack(
         model: "m-call",
         max_tokens: 64,
         messages: [{ role: "user", content: MARKER }],
+        ...more,
       }),
     });
   return { bearers, call, calls, lines, money, reporter, server };
@@ -499,6 +508,43 @@ describe("which calls are told", () => {
     expect(it.calls).toEqual([]);
   });
 });
+
+test.each([
+  ["answered whole", whole, "succeeded", "m-answered"],
+  ["answered with no usage", () => refused(500), "error", "m-call"],
+  ["broken off unmetered", () => opened(DELTA, "breaks"), "broken", "m-call"],
+] as const)(
+  "a request is decoded once through its limits, its domain list, the line, a second try, the ledger and the record: %s",
+  async (_, answer, ended_as, model) => {
+    const it = stack([() => refused(429, { "retry-after": "0" }), answer], {
+      grant: {
+        provider_line: "first",
+        request_limits: LIMITS,
+        web_search: { allowed_domains: ["docs.example"] },
+      },
+    });
+    const parse = spyOn(JSON, "parse");
+    try {
+      const response = await it.call("/provider/v1/messages", null, {
+        tools: [{ type: "web_search_20250305", name: "web_search" }],
+      });
+      await response.text().catch(() => undefined);
+      await until(() => it.calls.length === 2);
+      // What the ledger is told follows the record.
+      await Bun.sleep(100);
+      const decoded = parse.mock.calls.filter(([text]) =>
+        String(text).includes('"max_tokens":64'),
+      );
+      expect(decoded).toHaveLength(1);
+    } finally {
+      parse.mockRestore();
+    }
+    expect(it.calls.find((call) => call.ended_as !== "busy")).toMatchObject({
+      ended_as,
+      model,
+    });
+  },
+);
 
 test("a wall clock set back during the call makes no time negative", async () => {
   const { record } = await recordOf(async () => {

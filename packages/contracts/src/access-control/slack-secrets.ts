@@ -16,7 +16,6 @@ export const SECRET_PURPOSE_VALUES = [
   "github_app_private_key",
   "github_oauth_client_secret",
   "github_app_webhook_secret",
-  "github_packages_token",
   "settings_credential",
   "login_client_secret",
   // A replacement for a provider that is on; used once a test sign-in passes.

@@ -357,6 +357,22 @@ const look = (page: Page) =>
         !row.querySelector("[data-slot=setting-row-press]")
       )
         bad("the value is cut, and nothing opens");
+      // A name that fits two lines beside the whole value leaves it whole.
+      if (
+        phone &&
+        value instanceof HTMLElement &&
+        words &&
+        !state &&
+        cut(words)
+      ) {
+        value.style.flexShrink = "0";
+        const fits =
+          !cut(name) &&
+          name.clientWidth >= 80 &&
+          row.scrollWidth <= row.clientWidth;
+        value.style.flexShrink = "";
+        if (fits) bad("the value is cut where the name could break");
+      }
     }
     // What a press came to has a line under the row, and no room before that.
     for (const line of document.querySelectorAll<HTMLElement>(

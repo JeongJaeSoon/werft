@@ -1,6 +1,7 @@
 import type {
   GitHubAppRole,
   GitHubCeiling,
+  GitHubCeilingInput,
   GitHubFeatures,
   ReceiptActor,
   RepositoryCeiling,
@@ -86,7 +87,8 @@ export interface GitHubSettingsStore {
   /** CAS on `revision`; writes `set_github_ceiling` with it. */
   putCeiling(input: {
     workspaceId: string;
-    ceiling: GitHubCeiling;
+    /** Without `merge`, the stored one stays. */
+    ceiling: GitHubCeilingInput;
     revision: number;
     updatedBy: string;
     actor: ReceiptActor;

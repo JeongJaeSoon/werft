@@ -23,6 +23,7 @@ import {
 import type { RuntimeResumePlan, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
+import { GITHUB_NPM_SECRET } from "./package-managers.ts";
 import type { PendingRequestRegistry } from "./pending-requests.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import type { SecretScrubber } from "./secret-scrubber.ts";
@@ -305,8 +306,11 @@ export class WorkerStartup {
     this.packageVariables = await this.deps.options
       .packageManagers?.(
         claim.packages.access.token,
-        claim.packages.github,
         routed ? goPrivateModules(claim.workspace) : [],
+        claim.session_environment?.some(
+          ({ name, source }) =>
+            name === GITHUB_NPM_SECRET && source === "api_connection",
+        ),
       )
       .catch((error: unknown) => {
         this.deps.logger.warn("worker.package_managers.not_written", {

@@ -134,6 +134,15 @@ export type EgressForwardServiceDeps = {
   ) => Promise<boolean>;
   /** The hosts a credential is carried to for the workspace, at `port`. */
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  /**
+   * Whether a request of the token's session may carry a secret of one of the
+   * levels. Without it no secret opens the host its registry's downloads come
+   * from.
+   */
+  takesSecret?: (
+    tokenHash: Uint8Array,
+    levels: readonly ("agent" | "workspace")[],
+  ) => Promise<boolean>;
   /** The installation's own hosts; null while they are not all told. */
   installationHosts: () => Promise<readonly string[] | null>;
   /** Puts a refusal on the session's list, as the proxy's report would. */
@@ -308,7 +317,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         kind: "answer",
         answer: { decision: "deny", reason: "stale" },
       };
-      const found = await deps.read.find({
+      let found = await deps.read.find({
         tokenHash,
         host: host ?? question.host,
         port,
@@ -335,6 +344,13 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           askingAddress: client,
         });
         return stale;
+      }
+      const { packageFiles } = found;
+      if (
+        packageFiles !== undefined &&
+        (await deps.takesSecret?.(tokenHash, packageFiles.levels))
+      ) {
+        found = packageFiles.instead;
       }
       if (host === null || found.outcome === "unlisted") {
         return refuse(

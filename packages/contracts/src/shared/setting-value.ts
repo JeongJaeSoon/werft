@@ -34,8 +34,6 @@ export const VALUES = {
   memory_ceiling: MEMORY_CEILING,
   github_ceiling: { kind: "group" },
   github_repository_ceiling: { kind: "screen" },
-  github_packages_allowlist: { kind: "lines", max: 200 },
-  github_packages_token: { kind: "secret" },
   github_oauth_client_secret: { kind: "secret" },
   // One of the Apps the workspace registered.
   github_user_link_app: { kind: "screen" },

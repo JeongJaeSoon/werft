@@ -478,14 +478,16 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN ${receipts.result} ->> 'reason' END`,
                 // Only these fixed words leave `result` here: without them the
                 // turn's one summary reads as a single refusal, and whoever
-                // said how a push ended as who pushed.
+                // said how a push ended as who pushed. Of an error its code alone:
+                // its message may name what this reader is not told of.
                 reasonCode: sql<string | null>`CASE
                   WHEN ${receipts.operation} = 'push'
                     AND ${receipts.result} ->> 'said_by_person' = 'true'
                   THEN 'said_by_person'
                   WHEN ${receipts.operation} = 'call_mcp'
                     AND ${receipts.result} ->> 'reason' = 'more_refusals'
-                  THEN 'more_refusals' END`,
+                  THEN 'more_refusals'
+                  ELSE ${receipts.error} ->> 'code' END`,
                 egressBlock: sql<boolean | null>`CASE
                   WHEN ${receipts.operation} IN
                     ('allow_egress_destination', 'remove_egress_destination')

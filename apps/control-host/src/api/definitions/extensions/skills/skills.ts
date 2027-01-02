@@ -5,6 +5,7 @@ import {
   putSkillAttachmentRequestSchema,
   registerSkillRequestSchema,
   registerSkillResponseSchema,
+  revertSkillRequestSchema,
   revertSkillResponseSchema,
   reviewSkillVersionRequestSchema,
   skillAttachmentResponseSchema,
@@ -132,9 +133,14 @@ export const skillsApi = defineApi({
     params: skillNameParamsSchema,
     parameters: { name: SKILLS_NAME_PARAMETER },
     tag: "Workspace settings",
-    summary: "Move a skill's current version one step back",
-    description: `${SKILL_MANAGERS} The current version moves to the highest approved version below it that is not archived; refused with 400 \`no_previous_version\` when there is none (or no current version). New sessions of a following attachment then take that version; running ones keep theirs. The reverted version stays approved and becomes current again only through a higher version's approval, so it never comes back by itself. Writes a \`revert_extension\` receipt with both versions.`,
+    summary: "Make another approved version a skill's current one",
+    description: `${SKILL_MANAGERS} \`version_id\` is an earlier version to go back to, or a later one to return to after that. It must be approved (400 \`version_not_approved\`) and not archived (400 \`version_archived\`). \`expected_version_id\` is the current version you read: when it no longer is, or already is the one asked for, the answer is 409 \`version_moved\` and nothing changes. An attachment that follows the skill takes the new version from each session's next turn, in running sessions too; one that names a version keeps it. The version left stays approved. A skill of a registered repository follows its repository and is refused with 400 \`repository_skill\`. Writes a \`revert_extension\` receipt with both versions.`,
     auth: "session",
+    body: revertSkillRequestSchema,
+    requestExample: {
+      version_id: EXAMPLE_SKILL_VERSION_ID,
+      expected_version_id: "2f6c1d8e-7b3a-4e59-9c04-5a1b8d7e6f30",
+    },
     success: {
       status: 200,
       schema: revertSkillResponseSchema,
@@ -146,7 +152,12 @@ export const skillsApi = defineApi({
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here no revision is sent: the skill's current version is not `expected_version_id` any more. List the skills again and send the version that is current now.",
+    },
     idempotent: false,
   },
   getSkillVersionFiles: {
@@ -225,7 +236,7 @@ export const skillsApi = defineApi({
     parameters: { id: VERSIONS_ID_PARAMETER },
     tag: "Workspace settings",
     summary: "Archive a skill version",
-    description: `${SKILL_MANAGERS} An archived version is never attached again and is not reviewed; its tree stays, so a session that ran it can still be read. Refused with 400 while a workspace or agent scope names it (\`version_attached\`), while it is the skill's current version (\`version_current\`: revert or reject it first) or a session that has not ended runs it (\`version_in_use\`), and with 403 \`self_review\` for the one who registered it while another manager can. Writes an \`archive_extension\` receipt; an archived version again answers \`receipt_id: null\`.`,
+    description: `${SKILL_MANAGERS} An archived version is never attached again and is not reviewed; its tree stays, so a session that ran it can still be read. Refused with 400 while a workspace or agent scope names it (\`version_attached\`), while it is the skill's current version (\`version_current\`: make another version current first, or reject it) or sessions that have not ended run it (\`version_in_use\`, with how many as \`sessions\`), and with 403 \`self_review\` for the one who registered it while another manager can. Writes an \`archive_extension\` receipt; an archived version again answers \`receipt_id: null\`.`,
     auth: "session",
     success: {
       status: 200,
@@ -249,7 +260,7 @@ export const skillsApi = defineApi({
     parameters: { name: SKILLS_NAME_PARAMETER },
     tag: "Workspace settings",
     summary: "Name the skill version every agent of the workspace gets",
-    description: `${SKILL_MANAGERS} \`version_id\` must be a version of \`name\` (400 \`version_name_mismatch\`), approved (\`version_not_approved\`) and not archived (\`version_archived\`); \`mode: forbidden\` takes any version that is not archived, approved or not, since it only keeps the name out. \`follow: true\` (with \`required\`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before: send that as \`expected_attachment\`. When it is not what the scope names now, or a request without it would replace one, the answer is 409 \`settings_changed\` and nothing changes. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 \`repository_skill_workspace\`): it is attached to an agent only. A skill is on (\`required\`) or kept out (\`forbidden\`): \`mode: optional\` was removed and is 400 \`skill_mode_removed\`, whose message says to send \`required\`. Writes an \`attach_extension\` receipt.`,
+    description: `${SKILL_MANAGERS} \`version_id\` must be a version of \`name\` (400 \`version_name_mismatch\`), approved (\`version_not_approved\`) and not archived (\`version_archived\`); \`mode: forbidden\` takes any version that is not archived, approved or not, since it only keeps the name out. \`follow: true\` (with \`required\`) instead follows the skill's current version: each turn takes the version current when it starts, so approving a higher version or changing the current one reaches running sessions from their next turn. Replaces what the scope named before: send that as \`expected_attachment\`. When it is not what the scope names now, or a request without it would replace one, the answer is 409 \`settings_changed\` and nothing changes. A session takes it from its next turn. A skill of a registered skill repository is refused in every mode (400 \`repository_skill_workspace\`): it is attached to an agent only. A skill is on (\`required\`) or kept out (\`forbidden\`): \`mode: optional\` was removed and is 400 \`skill_mode_removed\`, whose message says to send \`required\`. Writes an \`attach_extension\` receipt.`,
     auth: "session",
     body: putSkillAttachmentRequestSchema,
     requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID, mode: "required" },

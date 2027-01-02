@@ -58,16 +58,17 @@ const LINE = new RegExp(
 
 /** `text` without the agent lines it opens with. */
 export function withoutAgentLine(text: string): string {
-  const lines = text.split(/\r?\n/);
   let at = 0;
   let from = 0;
-  while (at < lines.length) {
-    const line = lines[at]?.trim() ?? "";
-    at += 1;
+  while (at < text.length) {
+    const end = text.indexOf("\n", at);
+    const next = end === -1 ? text.length : end + 1;
+    const line = text.slice(at, next).trim();
+    at = next;
     if (LINE.test(line)) from = at;
     else if (line !== "") break;
   }
-  return from === 0 ? text : lines.slice(from).join("\n").trimStart();
+  return from === 0 ? text : text.slice(from).trimStart();
 }
 
 export const withAgentLine = (line: string, text: string) =>

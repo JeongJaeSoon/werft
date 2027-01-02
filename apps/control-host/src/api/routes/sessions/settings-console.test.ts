@@ -57,12 +57,11 @@ function request(
 
 type Method = keyof SettingsConsoleService;
 
-// `/repositories/{id}/credential` is back for a repository naming its own
-// GitHub App only; the service answers 404 for any other. The installation
+// `GET /repositories` and `/repositories/{id}/credential` are back for a
+// repository naming its own GitHub App only. The installation
 // catalog MCP is retired, its routes with it.
 describe("removed URL repository and catalog MCP routes", () => {
   for (const [method, suffix] of [
-    ["GET", "/repositories"],
     ["POST", "/repositories"],
     ["PATCH", "/repositories/legacy"],
     ["POST", "/repositories/legacy/disable"],
@@ -195,8 +194,18 @@ describe("GET /v1/installation/settings/{kind}", () => {
     expect(
       listSettingsConnectionsResponseSchema.parse(await listed.json()).items,
     ).toHaveLength(1);
+    const repositories = await request(
+      { listRepositories: async () => ({ items: [] }) },
+      "GET",
+      `${BASE}/repositories`,
+    );
+    expect([repositories.status, await repositories.json()]).toEqual([
+      200,
+      { items: [] },
+    ]);
     for (const [service, segment] of [
       ["listConnections", "connections"],
+      ["listRepositories", "repositories"],
     ] as const) {
       const path = `${BASE}/${segment}`;
       expect(

@@ -8,6 +8,7 @@ import {
   MAX_SAMPLES,
   plainTextHosts,
   runsAsSkillScript,
+  UNREADABLE,
 } from "./skill-checks.ts";
 
 // The automatic gate a repository skill's new version must pass before it is
@@ -23,6 +24,7 @@ export type SkillGateRule =
   | "instruction_like"
   | "host_not_allowlisted"
   | "network_call"
+  | "media_run"
   | "license_missing"
   | "license_unclassified"
   | "license_notice_missing"
@@ -333,6 +335,7 @@ const WARN_RULES: readonly SkillGateRule[] = [
   "instruction_like",
   "host_not_allowlisted",
   "network_call",
+  "media_run",
   "license_missing",
   "license_unclassified",
   "license_notice_missing",
@@ -456,15 +459,22 @@ function codeHosts(line: string): Set<string> {
   starts.forEach((start, index) => {
     // One character before the URL keeps an autolink's "<" in view.
     const segment = line.slice(Math.max(0, start - 1), starts[index + 1]);
-    const clean = (text: string) =>
-      [...plainTextHosts(text)].find((host) => CLEAN_HOST.test(host));
+    let unread = false;
+    const clean = (text: string) => {
+      const found = [...plainTextHosts(text)];
+      unread ||= found.includes(UNREADABLE);
+      return found.find((host) => host !== UNREADABLE && CLEAN_HOST.test(host));
+    };
     // Userinfo reached across a quote or comma is another string of code.
     const crossed = userinfoCrossesCode(segment);
     const split = clean(segment.replace(/["'`,;(){}$|&<>]/g, " "));
+    // What was too long to read in the line as code ends it is a URL's host.
+    const long = unread;
     const host = crossed
       ? (split ?? clean(segment))
       : (clean(segment) ?? split);
     if (host !== undefined) hosts.add(host);
+    if (long) hosts.add(UNREADABLE);
   });
   return hosts;
 }
@@ -560,6 +570,45 @@ function commentStart(line: string): number {
   return -1;
 }
 
+/** A command that runs the file it names, or makes it one that runs. */
+const RUNS_FILE =
+  /(?:^|[\s"'`(])(?:sh|bash|zsh|source|\.|python[\d.]*|node|chmod\s+\S*\+x)\s+(?:-\S+\s+)*["']?([^\s"'`)]+)/g;
+
+/**
+ * The media of its own skill each text has a command to run, by the text's
+ * path: a shell runs a file whose first bytes are also text, whatever its
+ * extension.
+ */
+function mediaRuns(
+  files: readonly CanonicalBundleFile[],
+): Map<string, Set<string>> {
+  // By skill and file name, as a command may spell the folders before it.
+  const media = new Map<string, string[]>();
+  const keyOf = (path: string, name: string) => `${skillOf(path)}/${name}`;
+  for (const { path } of files.filter((file) => mediaOf(file) !== null)) {
+    const own = normalized(path.split("/").slice(2).join("/"));
+    const key = keyOf(path, baseName(own));
+    media.set(key, [...(media.get(key) ?? []), own]);
+  }
+  const runs = new Map<string, Set<string>>();
+  if (media.size === 0) return runs;
+  for (const file of files) {
+    const kind = kindOf(file);
+    if (!("text" in kind)) continue;
+    const ran = changedCalls(kind.text, null).flatMap((command) =>
+      [...command.matchAll(RUNS_FILE)].flatMap((match) => {
+        const named = (match[1] as string).replace(/^(?:\.{1,2}\/)+/, "");
+        // From the skill's folder, from one inside it, or behind a variable.
+        return (media.get(keyOf(file.path, baseName(named))) ?? []).filter(
+          (own) => `/${own}`.endsWith(`/${named}`) || named.endsWith(`/${own}`),
+        );
+      }),
+    );
+    if (ran.length > 0) runs.set(file.path, new Set(ran));
+  }
+  return runs;
+}
+
 /** Judges one version of a repository skill; never throws on content. */
 export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
   const { before, after } = input;
@@ -580,6 +629,12 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
   };
   const old = new Map((before ?? []).map((file) => [file.path, file]));
   const files = after.filter((file) => file.path !== MANIFEST);
+  const ranBefore = mediaRuns(before ?? []);
+  for (const [path, media] of mediaRuns(files)) {
+    for (const one of media) {
+      if (!ranBefore.get(path)?.has(one)) flag("media_run", path, one);
+    }
+  }
 
   for (const file of after) {
     const kind = kindOf(file);

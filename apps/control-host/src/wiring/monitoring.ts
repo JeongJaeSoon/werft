@@ -36,6 +36,7 @@ import {
   createEgressLogHandler,
   routeEgressLogs,
 } from "../api/egress/egress-logs.ts";
+import type { ProxyToken } from "../api/egress/proxy-bearer.ts";
 import { sayingHeld } from "../api/installation/connection-network.ts";
 import { freshLookup } from "../api/installation/installation-hosts.ts";
 import { createProviderRequest } from "../api/oidc/provider-http.ts";
@@ -224,7 +225,7 @@ export function connectMonitoring(deps: {
     }),
     /** `rest`, with the log lines of whoever bears `token` taken off the front. */
     withEgressLogs: <Listener extends unknown[]>(
-      { token }: { token: string },
+      { token }: { token: ProxyToken },
       rest: (request: Request, ...listener: Listener) => Promise<Response>,
     ) =>
       routeEgressLogs(

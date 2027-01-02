@@ -1,13 +1,12 @@
-import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { type ApiErrorCode, EGRESS_ACCESS_ROUTES } from "@werft-ai/contracts";
 import type { EgressAccessBatch, EgressAccessBatchOutcome } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { hashToken } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import { DNS_NAME } from "./egress-denials.ts";
 import { readAtMost } from "./http.ts";
+import { type ProxyToken, proxyBearer } from "./proxy-bearer.ts";
 
 /**
  * Where the egress proxy sends what it counted since its last batch: per
@@ -53,10 +52,10 @@ const batchSchema = z
 export function createEgressAccessHandler(deps: {
   add: (batch: EgressAccessBatch) => Promise<EgressAccessBatchOutcome>;
   logger: StructuredLogger;
-  token: string;
+  token: ProxyToken;
   deadlineMs?: number;
 }): (request: Request) => Promise<Response> {
-  const expected = hashToken(`Bearer ${deps.token}`);
+  const fromProxy = proxyBearer(deps.token);
   const deadlineMs = deps.deadlineMs ?? ANSWER_DEADLINE_MS;
   const problem = (
     status: number,
@@ -69,13 +68,7 @@ export function createEgressAccessHandler(deps: {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
     }
-    // Compared as digests, as the authorizer does.
-    if (
-      !timingSafeEqual(
-        hashToken(request.headers.get("authorization") ?? ""),
-        expected,
-      )
-    ) {
+    if (!fromProxy(request)) {
       return problem(401, "UNAUTHORIZED", "Egress authorizer token required");
     }
     const bytes = await readAtMost(request, MAX_BODY_BYTES);

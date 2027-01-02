@@ -25,7 +25,7 @@ Transcripts, checkpoints, and outputs stay with secrets unmasked, and a default 
 | D8 | Access records of allowed connections (host, port, connection count, bytes) | PostgreSQL | Holds no path or body | Never |
 | D9 | Engine conversation transcript | bucket `sessions/<id>/` | No | Old revisions by checkpoint GC. The latest, the `3` before it, and the summarized beginning left out of them (`transcript-archive/`) by unused session deletion. A bucket without object protection keeps them even after that |
 | D10 | Checkpoint (git bundle, untracked files that are not ignored) | bucket `sessions/<id>/` | No | Same as D9 |
-| D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | No | Same as D9 |
+| D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | No | Same as D9. Once a [period for output files](/run-server/self-hosting/reference/storage#결과물-보존-기간) is chosen, those past it too |
 | D12 | Workspace (every file, ignored files included) | Docker volume / PVC | No | `24` hours by default after a session stops (a paused one only if it has a restore point). `14` days for a session closed without a decision. No limit for a `recovery_required` session |
 | D13 | Memory | PostgreSQL | Masked when read. Content with a key shape is not remembered | When deleted on screen or with the agent. What is for one person alone, 90 days after that member is disabled |
 | D14 | Channel and DM conversation turns, judgment records, summaries, writer IDs of Slack messages read | PostgreSQL | No | When an owner deletes the conversation. Old summaries and unused writer IDs automatically |

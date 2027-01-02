@@ -27,6 +27,7 @@ import {
 } from "@werft-ai/platform";
 import { nothingWithheld } from "@werft-ai/platform/testing/checkpoints";
 import {
+  createStorageS3Client,
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   isObjectStoreUnreachable,
   S3_METADATA_REQUEST_TIMEOUT_MS,
@@ -45,6 +46,7 @@ import {
   assertCheckpointBucketProtection,
   type CheckpointStorageConfig,
   checkpointGitMemoryBytesFromEnv,
+  checkpointObjectStoreHost,
   checkpointObjectsAtStart,
   checkpointStorageConfigFromEnv,
   createApiCheckpointService,
@@ -52,6 +54,7 @@ import {
   forgetLostCheckpointObjects,
   MIN_CHECKPOINT_GIT_MEMORY_MB,
 } from "./checkpoints.ts";
+import { installationHostNames } from "./installation/installation-hosts.ts";
 
 /**
  * The assembly, not the service: what matters here is which verifier the API
@@ -499,6 +502,40 @@ describe("API checkpoint composition", () => {
         CHECKPOINT_OBJECT_STORE: "memory",
       }),
     ).toThrow(/CHECKPOINT_OBJECT_STORE/);
+  });
+
+  test("the client, the signer of the worker's route and the hosts held off name one store, whichever variable gives its address", async () => {
+    const aws = {
+      AWS_ACCESS_KEY_ID: "id",
+      AWS_REGION: "ap-northeast-1",
+      AWS_SECRET_ACCESS_KEY: "s",
+      S3_BUCKET: "claude-sessions",
+    };
+    const general = { AWS_ENDPOINT_URL: "http://store.internal:8333" };
+    const forS3 = { AWS_ENDPOINT_URL_S3: "https://s3.corp.internal" };
+    for (const [given, host] of [
+      [general, "store.internal"],
+      [forS3, "s3.corp.internal"],
+      [{ ...general, ...forS3 }, "store.internal"],
+      [{ AWS_ENDPOINT_URL: " ", ...forS3 }, "s3.corp.internal"],
+    ] as const) {
+      const config = checkpointStorageConfigFromEnv({ ...aws, ...given });
+      if (config === "disabled") throw new Error("the store is on");
+      const client = createStorageS3Client({ s3: config });
+      try {
+        const reached = await client.config.endpoint?.();
+        expect([
+          reached?.hostname,
+          checkpointObjectStoreHost(config),
+          ...installationHostNames(given),
+        ]).toEqual([host, host, host]);
+      } finally {
+        client.destroy();
+      }
+    }
+    expect(() =>
+      checkpointStorageConfigFromEnv({ ...aws, AWS_ENDPOINT_URL_S3: "s3:80" }),
+    ).toThrow(/^AWS_ENDPOINT_URL_S3 is not an http\(s\) URL$/);
   });
 
   test("without static keys leaves the credentials to the default chain, and refuses one key alone", () => {

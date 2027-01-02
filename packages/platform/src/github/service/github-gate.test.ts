@@ -19,10 +19,13 @@ import {
   ForgeCredentialError,
   type GitCredential,
   type RepoRef,
+  RepositoryReplacedError,
+  repoKeyOf,
 } from "../../action/ports/forge.ts";
 import type { GitHubApi } from "../../action/ports/github-api.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import { agentPolicy, releasePolicy } from "../../testing/github-fakes.ts";
+import { forgeFailed } from "../../workers/catalog-refusals.ts";
 import type {
   GitHubPinStore,
   GitHubRepositoryPin,
@@ -170,6 +173,8 @@ function fakeConnection(
     unit?: (repo: RepoRef) => string;
     /** Any token asked for fails with this ForgeCredentialError. */
     credentialError?: string;
+    /** `owner/name`s another repository holds on GitHub now. */
+    replaced?: string[];
     /** What the account of this number may do in the repository. */
     permissions?: (accountId: number) => string;
     /** The branch its pull requests are to be merged into now. */
@@ -231,6 +236,10 @@ function fakeConnection(
     },
     sessionCredential: async (repos, permissions) => {
       sessionIssued.push({ repos: [...repos], permissions });
+      const replaced = repos
+        .map(repoKeyOf)
+        .filter((key) => options.replaced?.includes(key));
+      if (replaced.length > 0) throw new RepositoryReplacedError(replaced);
       if (refuse) throw new GitHubPermissionError("422");
       if (options.credentialError !== undefined) {
         throw new ForgeCredentialError(options.credentialError);
@@ -475,6 +484,72 @@ async function refused(
   const { reasonCode, receiptId } = error as GitHubGateError;
   return { reason: reasonCode, receiptId };
 }
+
+describe("GitHub's number of a repository", () => {
+  const numbered: SessionCatalog = {
+    ...CATALOG,
+    repositories: {
+      ...CATALOG.repositories,
+      app: { ...CATALOG.repositories.app, githubId: 41 },
+    },
+  };
+  const work: Omit<GitHubWork, "sessionId">[] = [
+    { purpose: "clone" },
+    { purpose: "push" },
+    { purpose: "pull_request" },
+    { purpose: "merge" },
+    { purpose: "review" },
+    { purpose: "dispatch", workflow: { file: "ci.yml", ref: "main" } },
+  ];
+  test.each(work.map((one) => [one.purpose, one] as const))(
+    "%s asks for the repository by it",
+    async (_purpose, one) => {
+      const { grant, author, reviewer } = harness({
+        catalog: numbered,
+        github: settings({
+          features: features({ actions: true, merge: true, review: true }),
+          actions_allow: [{ workflow: "ci.yml" }],
+        }),
+        ceiling: ALL_ON,
+      });
+      await grant(one);
+      const issued = [...(author?.issued ?? []), ...(reviewer?.issued ?? [])];
+      expect(issued.map(({ repo }) => repo)).toEqual([
+        { owner: "acme", name: "app", githubId: 41 },
+      ]);
+    },
+  );
+
+  test.each([
+    [false, /opens the agent's GitHub settings, which say/],
+    [true, /registers it again as a new entry with a settings file/],
+  ])(
+    "the work is told that the name belongs to another repository now, with its receipt and what can be done (an App of its own: %p)",
+    async (ownApp, way) => {
+      const { grant, author } = harness({ catalog: numbered });
+      Object.assign(author?.connection ?? {}, {
+        credential: async () => {
+          throw new RepositoryReplacedError(["acme/app"], null, ownApp);
+        },
+      });
+      const error = await grant({ purpose: "push" }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(RepositoryReplacedError);
+      expect(error).toMatchObject({
+        receiptId: "receipt-1",
+        repositories: ["acme/app"],
+      });
+      expect(() => forgeFailed(error)).toThrow(way);
+    },
+  );
+
+  test("so does a read no session asks for", async () => {
+    const { gate, author } = harness({ catalog: numbered });
+    await gate.configRead({ workspaceId: "owner-a", repositoryId: "app" });
+    expect(author?.issued.map(({ repo }) => repo)).toEqual([
+      { owner: "acme", name: "app", githubId: 41 },
+    ]);
+  });
+});
 
 describe("permission table", () => {
   test("clone asks contents:read from the author App", async () => {
@@ -3361,6 +3436,31 @@ describe("sessionGrant", () => {
     const unattended = bundle({ startedBy: null });
     await unattended.sessionGrant();
     expect(unattended.receipts.at(-1)?.actor).toBeNull();
+  });
+
+  test("asks by the number the catalog holds, and leaves out a repository another one replaced unless it is the one asked for", async () => {
+    const { app, docs } = BUNDLE.repositories;
+    const numbered = bundle({
+      catalog: {
+        ...BUNDLE,
+        repositories: { app: { ...app, githubId: 11 }, docs },
+      },
+      author: fakeConnection("author", { replaced: ["acme/docs"] }),
+    });
+    expect((await numbered.sessionGrant())?.repositoryIds).toEqual(["app"]);
+    expect(numbered.author?.sessionIssued.map(({ repos }) => repos)).toEqual([
+      [
+        { owner: "acme", name: "app", githubId: 11 },
+        { owner: "acme", name: "docs" },
+      ],
+      [{ owner: "acme", name: "app", githubId: 11 }],
+    ]);
+    expect(numbered.receipts.at(-1)?.result).toMatchObject({
+      repository_ids: ["app"],
+    });
+    await expect(
+      numbered.sessionGrant({ owner: "acme", name: "docs" }),
+    ).rejects.toThrow("not the repository that was registered");
   });
 
   test("reads no CI when the ceiling has workflows off", async () => {

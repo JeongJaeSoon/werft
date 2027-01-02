@@ -44,6 +44,7 @@ import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
 import { githubKo } from "./github.ts";
 import { githubDeliveriesKo } from "./github-deliveries.ts";
+import { githubReceiveKo } from "./github-receive.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { googleDriveKo } from "./google-drive.ts";
 import { hiddenConversationsKo } from "./hidden-conversations.ts";
@@ -575,6 +576,7 @@ export const ko = {
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubDeliveriesKo,
+  ...githubReceiveKo,
   ...githubUserLinkKo,
   ...googleDriveKo,
   ...agentGitHubKo,

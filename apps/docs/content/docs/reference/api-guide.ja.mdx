@@ -636,10 +636,10 @@ scripts/local.sh down
 ```
 */}
 
-- 一覧の項目ごとに `path`、`bytes`、`sha256` が返ります。大きすぎて外れたファイルは `omitted: "too_large"` です。
+- 一覧の項目ごとに `path`、`bytes`、`sha256` が返ります。大きすぎて外れたファイルは `omitted: "too_large"` です。[保存期間](/run-server/self-hosting/reference/storage#결과물-보존-기간)が過ぎたファイルは `expired: true` で `sha256` が `null` になり、ダウンロードすると `404` です。
 - 受け取ったファイルの `sha256` を一覧と比べれば、欠けずに受け取れたかが分かります。
 - 途中で切れたら、最初から受け取り直します。
-- `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。
+- `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がないか、そのファイルがストレージにありません。どちらかは `message` が示します。
 - Slack で削除された投稿で依頼したファイルは一覧に出ず、ダウンロードすると `404` です。理由は `withheld` に入ります（[投稿が削除されると](/integrations/slack-data#근거가-된-글이-지워지면)）。
 
 回答と一緒に渡されたファイルだけを受け取るには、[ターン](/reference/http-api/messages-and-turns/getSessionTurn)の `sent_files` から `id` を読み、[`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。人が付けたファイルは `files` にあります。

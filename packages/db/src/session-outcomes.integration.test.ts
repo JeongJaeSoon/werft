@@ -1004,7 +1004,10 @@ integration("postgres session outcomes and the outcome refresher", () => {
       },
       createdAt: new Date(first.createdAt.getTime() + 2000),
     });
-    const listed = await store.list(OWNER, first.sessionId.toUpperCase());
+    const page = { limit: 50 };
+    const listed = (
+      await store.list(OWNER, first.sessionId.toUpperCase(), page)
+    )?.items;
     expect(listed?.map((item) => item.id)).toEqual([
       first.id,
       second.id,
@@ -1045,9 +1048,12 @@ integration("postgres session outcomes and the outcome refresher", () => {
         commits: null,
       },
     });
-    expect(await store.list("someone-else", first.sessionId)).toBeNull();
-    expect(await store.list(OWNER, randomUUID())).toBeNull();
-    expect(await store.list(OWNER, await session(repo))).toEqual([]);
+    expect(await store.list("someone-else", first.sessionId, page)).toBeNull();
+    expect(await store.list(OWNER, randomUUID(), page)).toBeNull();
+    expect(await store.list(OWNER, await session(repo), page)).toEqual({
+      items: [],
+      next_cursor: null,
+    });
   });
 
   test("a session's refusals are its failed gate receipts with a reason, newest ten first", async () => {

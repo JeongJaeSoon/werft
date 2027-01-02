@@ -28,7 +28,6 @@ import {
   type ListUsableAgentsQuery,
   type ListUsableAgentsResponse,
   RETIRED_CATALOG_MCP_MESSAGE,
-  type RepositoryCeiling,
   RUNTIME_KIND_VALUES,
   releaseModel,
   type SaveAgentResponse,
@@ -59,7 +58,6 @@ import {
 import {
   connectionModels,
   connectionOf,
-  repositoryInCeiling,
   type SessionCatalog,
   type SessionCatalogView,
   storedRuntimeRuns,
@@ -338,10 +336,6 @@ export function createAgentService(deps: {
   welcome?: Pick<AgentWelcomable, "activated">;
   /** The ceiling a release's `github` is checked against; absent: all off. */
   githubSettings?: Pick<GitHubSettingsStore, "get">;
-  /** The repository ceiling a sent `github` pin is held to; absent: none allowed. */
-  repositoryCeiling?: (
-    workspaceId: string,
-  ) => Promise<RepositoryCeiling | null>;
   /**
    * Which levels above `reduced` the installation prepared a runtime for;
    * absent, none. A level it has not is refused when an agent is saved at it.
@@ -373,6 +367,18 @@ export function createAgentService(deps: {
     });
     return checked.ok ? null : checked.refusal;
   }
+  async function refuseExtensions(
+    ...of: Parameters<typeof extensionRefusal>
+  ): Promise<void> {
+    const refusal = await extensionRefusal(...of);
+    if (refusal === null) return;
+    throw new SessionServiceError(
+      "UNSUPPORTED_CAPABILITY",
+      refusal.message,
+      undefined,
+      { reason_code: refusal.code, bundle: refusal.name },
+    );
+  }
   // A release whose sessions never read the file has none to snapshot.
   const instructionsSnapshot = (
     caller: Principal,
@@ -396,15 +402,6 @@ export function createAgentService(deps: {
           },
         );
 
-  // With a settings row, they come from it and no release carries them.
-  const githubSettingsOwned = () =>
-    new SessionServiceError(
-      "ALREADY_EXISTS",
-      "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
-      undefined,
-      { field: "github", reason_code: "github_settings_exist" },
-    );
-
   const githubInvalid = (
     field: string,
     reason: GitHubRefusal | "settings_repository_outside",
@@ -415,27 +412,17 @@ export function createAgentService(deps: {
     });
 
   /**
-   * A release's GitHub settings as asked: App
+   * The GitHub settings a new release keeps from the active one: App
    * repositories of the catalog, the release's own among them, no
-   * allow-list without Actions, nothing over the workspace's ceiling. The
-   * gate cuts the release down again at every token issue.
+   * allow-list without Actions, nothing over the workspace's ceiling. Its
+   * repositories are not held to the repository ceiling: a pin from before a
+   * narrowed ceiling still saves, and the gate cuts it at each token issue.
    */
   async function checkGitHub(
     ownerId: string,
     repositoryId: string | null,
     github: AgentGitHub,
-    /**
-     * Whether the caller sent `github`. Only a sent one is held to the
-     * repository ceiling, as a settings save holds only the repositories it
-     * adds: a kept pin from before a narrowed ceiling still saves, and the
-     * gate cuts it at each token issue.
-     */
-    sent: boolean,
   ): Promise<void> {
-    const repositoryCeiling =
-      sent && deps.repositoryCeiling
-        ? await deps.repositoryCeiling(ownerId)
-        : null;
     for (const [index, id] of github.repositories.entries()) {
       const field = `github.repositories.${index}`;
       const repository = Object.hasOwn(catalog.repositories, id)
@@ -447,9 +434,6 @@ export function createAgentService(deps: {
       // A PAT cannot be narrowed to a permission set.
       if (repository.auth?.kind !== "github_app") {
         throw githubInvalid(field, "app_required");
-      }
-      if (sent && !repositoryInCeiling(catalog, repositoryCeiling, id)) {
-        throw githubInvalid(field, "repository_not_allowed");
       }
     }
     if (repositoryId !== null && !github.repositories.includes(repositoryId)) {
@@ -464,7 +448,7 @@ export function createAgentService(deps: {
     // off does not refuse the edit that keeps it; every other feature is judged
     // as it was when the pin was made.
     const [over] = githubFeaturesOverCeiling(
-      sent ? github.features : { ...github.features, actions: false },
+      { ...github.features, actions: false },
       ceiling,
     );
     if (over !== undefined) {
@@ -634,7 +618,7 @@ export function createAgentService(deps: {
     }
     if (github !== undefined) {
       try {
-        await checkGitHub(caller.ownerId, repositoryId, github, false);
+        await checkGitHub(caller.ownerId, repositoryId, github);
       } catch (error) {
         const reason = refusalCode(error);
         if (reason === null) throw error;
@@ -1331,23 +1315,21 @@ export function createAgentService(deps: {
         request.version_id,
       );
       if (!version) throw NOT_FOUND();
-      // Checked ahead of the other refusals so it is the answer; the store
-      // checks again under the agent's lock against a concurrent first save.
-      if (
-        request.github !== undefined &&
-        (await store.hasGitHubSettings(agentId))
-      ) {
-        throw githubSettingsOwned();
-      }
       await catalog.ready?.();
       const run = usableRun(request.connection_id);
-      const repositoryId = request.repository_id ?? null;
+      await refuseExtensions(caller.ownerId, agentId, run);
+      // An agent without a GitHub settings row keeps the active release's
+      // repository and pin, so a card edit cannot drop them. One with a row
+      // has nothing to keep: the row decides.
+      const carry = !(await store.hasGitHubSettings(agentId));
+      const carried = carry ? await store.get(caller.ownerId, agentId) : null;
+      const unreadableActive = carried ? unreadableActiveOf(carried) : null;
+      if (unreadableActive) throw releaseUnreadable(unreadableActive);
+      const active = carried?.active_settings;
+      const repositoryId = active?.repository_id ?? null;
       const refused = releaseRepositoryRefusal(repositoryId);
       if (refused !== null) {
-        throw new SessionServiceError(
-          "UNSUPPORTED_CAPABILITY",
-          `repository_id: ${refused}`,
-        );
+        throw new SessionServiceError("UNSUPPORTED_CAPABILITY", refused);
       }
       const resolved = resolveReleaseContent(version.card, run);
       if (!resolved.ok) {
@@ -1356,28 +1338,9 @@ export function createAgentService(deps: {
           `${resolved.error.field}: ${resolved.error.message}`,
         );
       }
-      // A release made from a card edit keeps the GitHub settings of the
-      // active one, so the edit cannot drop them. An agent with its own
-      // settings row has no release pins to keep: the row decides. Kept
-      // settings are checked as sent ones are: the edit may move the release
-      // to another repository.
-      const carried =
-        request.github === undefined &&
-        !(await store.hasGitHubSettings(agentId))
-          ? await store.get(caller.ownerId, agentId)
-          : null;
-      const unreadableActive = carried ? unreadableActiveOf(carried) : null;
-      if (unreadableActive) throw releaseUnreadable(unreadableActive);
-      const github =
-        request.github ??
-        carriedPin(carried?.active_settings?.policy_pins.github);
+      const github = carriedPin(active?.policy_pins.github);
       if (github !== undefined) {
-        await checkGitHub(
-          caller.ownerId,
-          repositoryId,
-          github,
-          request.github !== undefined,
-        );
+        await checkGitHub(caller.ownerId, repositoryId, github);
       }
       const instructions = await instructionsSnapshot(
         caller,
@@ -1401,7 +1364,7 @@ export function createAgentService(deps: {
         await store.insertRelease({
           principal: caller,
           workspaceId: caller.ownerId,
-          refuseGitHubWhenSettings: request.github !== undefined,
+          refuseGitHubWhenSettings: carry,
           reason: "direct",
           release: {
             id: deriveReleaseId(identity),
@@ -1414,7 +1377,10 @@ export function createAgentService(deps: {
         }),
       );
       if (result.outcome === "github_settings_exist") {
-        throw githubSettingsOwned();
+        throw new SessionServiceError(
+          "REVISION_CONFLICT",
+          "The agent's GitHub settings were saved meanwhile; send the request again",
+        );
       }
       assertReleaseIdentity(result.release);
       return {
@@ -1438,19 +1404,11 @@ export function createAgentService(deps: {
       const snapshotRuntime = release.runtime_config_snapshot.runtime as
         | ReleaseRun["runtime"]
         | undefined;
-      const extensions = snapshotRuntime
-        ? await extensionRefusal(caller.ownerId, release.agent_id, {
-            runtime: snapshotRuntime,
-            tools: release.effective_tools.tools,
-          })
-        : null;
-      if (extensions !== null) {
-        throw new SessionServiceError(
-          "UNSUPPORTED_CAPABILITY",
-          extensions.message,
-          undefined,
-          { reason_code: extensions.code, bundle: extensions.name },
-        );
+      if (snapshotRuntime) {
+        await refuseExtensions(caller.ownerId, release.agent_id, {
+          runtime: snapshotRuntime,
+          tools: release.effective_tools.tools,
+        });
       }
       const result = accepted(
         await store.activate({

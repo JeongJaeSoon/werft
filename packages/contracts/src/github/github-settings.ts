@@ -81,6 +81,18 @@ export const githubCeilingSchema = z
   })
   .strict();
 
+/** A ceiling as a save sends it: left out, `merge` stays as it is stored. */
+export const githubCeilingInputSchema = z
+  .object({
+    ...githubFeatureFields,
+    merge: z.boolean().optional().meta({
+      description:
+        "Lets an agent merge pull requests, whoever opened them. Left out, it stays as it is.",
+    }),
+  })
+  .strict();
+export type GitHubCeilingInput = z.infer<typeof githubCeilingInputSchema>;
+
 /**
  * A ceiling as a row or a settings file written earlier holds it: the retired
  * `issues` is left out, any other unknown key still refused.
@@ -525,8 +537,8 @@ export const githubSettingsResponseSchema = z.object({
   /** 0 until the ceiling is first saved. */
   revision: z.number().int().nonnegative(),
   /**
-   * Per feature: agents with GitHub on whose active release turns it on.
-   * Sessions of earlier releases are not counted.
+   * Per feature: agents, not archived, with GitHub on whose active release
+   * turns it on. Sessions of earlier releases are not counted.
    */
   agents_using: z.object({
     workflows: z.number().int().nonnegative(),
@@ -554,7 +566,7 @@ export const githubSettingsResponseSchema = z.object({
 /** CAS on `revision`: a stale one answers 409 REVISION_CONFLICT. */
 export const putGitHubSettingsRequestSchema = z
   .object({
-    ceiling: githubCeilingSchema,
+    ceiling: githubCeilingInputSchema,
     revision: z.number().int().nonnegative(),
   })
   .strict();

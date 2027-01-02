@@ -67,6 +67,62 @@ const TTF = [0x00, 0x01, 0x00, 0x00];
 const GZIP = [0x1f, 0x8b, 0x08];
 const ascii = (head: string) => [...head].map((c) => c.charCodeAt(0));
 
+describe("a command that runs media (warns, what is new)", () => {
+  const FONT = "skills/s/fonts/x.ttf";
+  // A shell runs it: its first bytes are also text.
+  const font = bytes(FONT, "true");
+  const withBody = (body: string) => [
+    skillMd("s", "Apache-2.0", body),
+    text("skills/s/LICENSE.txt", "Apache License\n"),
+    font,
+  ];
+  const runs = (
+    after: CanonicalBundleFile[],
+    before: CanonicalBundleFile[] | null = null,
+  ) =>
+    gate({ before, after }).warnings.filter(({ rule }) => rule === "media_run");
+
+  test.each([
+    "Run `sh fonts/x.ttf` first.\n",
+    "```\nbash -e ./fonts/x.ttf\n```\n",
+    "zsh \\\n  fonts/x.ttf\n",
+    "cd x && source fonts/x.ttf\n",
+    ". fonts/x.ttf\n",
+    'python3 "${SKILL_DIR}/fonts/x.ttf"\n',
+    "node ../fonts/x.ttf\n",
+    "chmod +x fonts/x.ttf\n",
+    "SH Fonts/X.ttf\n",
+  ])("warns of %j", (body) => {
+    expect(runs(withBody(body))).toEqual([
+      {
+        rule: "media_run",
+        paths: ["skills/s/SKILL.md"],
+        samples: ["fonts/x.ttf"],
+      },
+    ]);
+  });
+
+  test.each([
+    "The font is fonts/x.ttf.\n",
+    "See this. fonts/x.ttf is the font.\n",
+    "sh scripts/build.sh --font fonts/x.ttf\n",
+    "sh fonts/y.ttf\n",
+    "sh other/fonts-x.ttf\n",
+  ])("does not warn of %j", (body) => {
+    expect(runs(withBody(body))).toEqual([]);
+  });
+
+  test("a script's command warns too, and a command the approved version had does not warn again", () => {
+    const script = text("skills/s/scripts/run.sh", "sh ../fonts/x.ttf\n");
+    const now = [...withBody("Body.\n"), script];
+    expect(runs(now)[0]?.paths).toEqual(["skills/s/scripts/run.sh"]);
+    expect(runs(now, now)).toEqual([]);
+    // The command stays and the file it names becomes media.
+    const was = [...withBody("Body.\n").slice(0, 2), script];
+    expect(runs(now, was)).toHaveLength(1);
+  });
+});
+
 describe("file type (blocks, whole version)", () => {
   test("each of the nine media passes when extension and leading bytes agree", () => {
     const media = [
@@ -1201,6 +1257,19 @@ describe("third review", () => {
 });
 
 describe("fourth review", () => {
+  test("a host in a script too long to read warns; one the code around it makes long is read", () => {
+    const long = "%C2%AD".repeat(300);
+    const samples = (line: string) =>
+      gate({
+        allowedHosts: new Set(["ok.example"]),
+        after: [...licensed("s"), text("skills/s/scripts/a.js", `${line}\n`)],
+      }).warnings.find((w) => w.rule === "host_not_allowlisted")?.samples;
+    expect(samples(`fetch("https://a${long}.example/x");`)).toEqual([
+      "unreadable",
+    ]);
+    expect(samples(`f("https://ok.example", "${long}");`)).toBeUndefined();
+  });
+
   test("a URL followed by more code still names its host", () => {
     const result = gate({
       after: [

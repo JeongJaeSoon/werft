@@ -12,6 +12,8 @@ export const accessLogKo = {
   "accessLog.everyAgent": "모든 에이전트",
   "accessLog.find": "주소로 찾기",
   "accessLog.empty": "찾는 주소가 없습니다.",
+  "accessLog.membersOnly":
+    "워크스페이스 멤버만 볼 수 있습니다. Slack 게스트나 다른 조직 사람이면 워크스페이스 오너에게 물어보세요.",
   "accessLog.column.result": "결과",
   "accessLog.column.last": "마지막 (UTC)",
   "accessLog.column.todo": "할 일",
@@ -38,7 +40,7 @@ export const accessLogKo = {
   "accessLog.notice.packagesNoAgent":
     "공개 패키지 레지스트리의 주소라서 허용해도 열리지 않습니다. 에이전트 없이 실행한 세션에서는 여는 방법이 없습니다.",
   "accessLog.notice.credential":
-    "Werft가 키를 붙여 따로 처리하는 주소라서 허용해도 열리지 않습니다. 연결한 저장소, MCP 서버, GitHub Packages로만 나갑니다.",
+    "Werft가 키를 붙여 따로 처리하는 주소라서 허용해도 열리지 않습니다. 연결한 저장소나 MCP 서버로만 나갑니다.",
   "accessLog.elsewhere":
     "모델 호출은 {usage}, MCP 도구 호출은 {audit}에서 봅니다.",
   "accessLog.elsewhere.usageOnly": "모델 호출은 {usage}에서 봅니다.",
@@ -60,6 +62,8 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.everyAgent": "All agents",
   "accessLog.find": "Find an address",
   "accessLog.empty": "No address matches.",
+  "accessLog.membersOnly":
+    "Only members of the workspace can see this. If you are a Slack guest or from another organization, ask a workspace owner.",
   "accessLog.column.result": "Result",
   "accessLog.column.last": "Last (UTC)",
   "accessLog.column.todo": "Action",
@@ -86,7 +90,7 @@ export const accessLogEn: Record<keyof typeof accessLogKo, string> = {
   "accessLog.notice.packagesNoAgent":
     "This is a public package registry's address, so allowing it does not open it. There is no way to open it for a session run without an agent.",
   "accessLog.notice.credential":
-    "Werft calls this address separately with a key, so allowing it does not open it. Sessions reach it only through a connected repository, an MCP server or GitHub Packages.",
+    "Werft calls this address separately with a key, so allowing it does not open it. Sessions reach it only through a connected repository or an MCP server.",
   "accessLog.elsewhere":
     "Model calls are under {usage}, MCP tool calls in the {audit}.",
   "accessLog.elsewhere.usageOnly": "Model calls are under {usage}.",
@@ -108,6 +112,8 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.everyAgent": "すべてのエージェント",
   "accessLog.find": "アドレスで検索",
   "accessLog.empty": "該当するアドレスはありません。",
+  "accessLog.membersOnly":
+    "見られるのはワークスペースのメンバーだけです。Slack のゲストやほかの組織の方は、ワークスペースオーナーに確認してください。",
   "accessLog.column.result": "結果",
   "accessLog.column.last": "最後 (UTC)",
   "accessLog.column.todo": "操作",
@@ -134,7 +140,7 @@ export const accessLogJa: Record<keyof typeof accessLogKo, string> = {
   "accessLog.notice.packagesNoAgent":
     "公開パッケージレジストリのアドレスのため、許可しても開きません。エージェントなしで実行したセッションでは、開く方法がありません。",
   "accessLog.notice.credential":
-    "Werft がキーを付けて別に処理するアドレスのため、許可しても開きません。接続したリポジトリ、MCP サーバー、GitHub Packages からのみアクセスします。",
+    "Werft がキーを付けて別に処理するアドレスのため、許可しても開きません。接続したリポジトリか MCP サーバーからのみアクセスします。",
   "accessLog.elsewhere":
     "モデルの呼び出しは{usage}、MCP ツールの呼び出しは{audit}で確認できます。",
   "accessLog.elsewhere.usageOnly": "モデルの呼び出しは{usage}で確認できます。",

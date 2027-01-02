@@ -103,8 +103,16 @@ describe("serviceCheckpointVerifier", () => {
     ).toEqual({
       status: "verified",
       outputs: [
-        { key: "s/checkpoints/1/att_1/outputs/aa", bytes: 100 },
-        { key: "s/checkpoints/0/att_0/outputs/cc", bytes: 30 },
+        {
+          key: "s/checkpoints/1/att_1/outputs/aa",
+          bytes: 100,
+          paths: ["out/a", "out/b"],
+        },
+        {
+          key: "s/checkpoints/0/att_0/outputs/cc",
+          bytes: 30,
+          paths: ["out/c"],
+        },
       ],
       outputsDigest: checkpointOutputsDigest(
         (verdict.manifest as CheckpointManifest).outputs,

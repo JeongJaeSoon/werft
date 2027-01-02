@@ -32,7 +32,6 @@ export const settingRowsKo = {
 
   // No screen sets these; a settings file carries them.
   "setting.github_repository_ceiling.name": "에이전트가 쓸 수 있는 저장소",
-  "setting.github_packages_allowlist.name": "허용한 GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "기다리는 질문이 실행 자리를 비우기까지",
   "setting.parked_request_ttl_sec.name": "실행 자리를 비운 질문의 답변 기한",
@@ -91,6 +90,13 @@ export const settingRowsKo = {
   "setting.session_token_limit.zero": "제한 없음",
   "setting.session_token_limit.refused":
     "새 세션과 메시지를 받지 않고, 세션을 띄우지 않으며, 실행 중인 세션의 다음 모델 호출을 막습니다.",
+  "setting.session_title_by_model.name": "모델이 세션 제목 짓기",
+  "setting.session_title_by_model.hint":
+    "모델을 한 번 더 부릅니다. 끄면 첫 글이 제목이 됩니다.",
+  "setting.session_title_by_model.detail":
+    "저장하면 10초 안에 적용됩니다. 이미 있는 제목은 바뀌지 않습니다.",
+  "setting.session_title_by_model.refused":
+    "모델이 제목을 짓지 않고, 첫 글이 제목으로 남습니다.",
   "setting.budget_time_zone.name": "예산 시간대",
   "setting.budget_time_zone.hint":
     "예산의 한 달이 시작하는 매월 1일 0시의 기준입니다. 바꾸면 다음 달부터 적용됩니다.",
@@ -196,10 +202,20 @@ export const settingRowsKo = {
   "setting.session_cleanup_after_days.hint":
     "이 기간 동안 쓰지 않은 세션을 삭제합니다. 7일 안에 취소할 수 있습니다.",
   "setting.session_cleanup_after_days.detail":
-    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다.",
+    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다. 끄거나 기간을 늘리면, 새 설정으로는 삭제할 때가 아닌 세션의 예정이 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
   "setting.session_cleanup_after_days.zero": "삭제하지 않음",
   "setting.session_cleanup_after_days.refused":
     "안 쓰는 세션을 삭제하지 않습니다.",
+  "setting.output_retention_days.name": "결과물 보존 기간",
+  "setting.output_retention_days.hint":
+    "이 워크스페이스에만 적용됩니다. 기간이 지나면 버전째 삭제되어 내려받을 수 없습니다. 세션의 작업 파일과 Slack에 이미 올린 파일은 남습니다.",
+  "setting.output_retention_days.never": "삭제하지 않음",
+  "setting.output_retention_days.lost":
+    "기간이 지나 삭제된 파일은 되살릴 수 없습니다.",
+  "setting.output_retention_days.new":
+    "바꾸면 새로 모이는 결과물부터 적용됩니다. 이미 모인 결과물에는 적용되지 않습니다.",
+  "setting.output_retention_days.off":
+    "이미 정해진 삭제 예정도 모두 취소됩니다. 나중에 기간을 다시 골라도 그 결과물에는 적용되지 않습니다.",
   "setting.slack_close_links.name": "종료된 세션의 Slack 연결 해제",
   "setting.slack_close_links.hint":
     "그 스레드에서 다시 부르면 새 세션이 시작됩니다.",
@@ -276,7 +292,6 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_slack_text_hidden.name": "Show Slack originals",
 
   "setting.github_repository_ceiling.name": "Repositories agents may use",
-  "setting.github_packages_allowlist.name": "Allowed GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "Before a waiting question frees its run slot",
   "setting.parked_request_ttl_sec.name":
@@ -337,6 +352,13 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_token_limit.zero": "No limit",
   "setting.session_token_limit.refused":
     "no session or message is taken, no session launches, and a running session's next model call is stopped.",
+  "setting.session_title_by_model.name": "Let a model name sessions",
+  "setting.session_title_by_model.hint":
+    "One more model call per session. Off, the first message is the title.",
+  "setting.session_title_by_model.detail":
+    "A save applies within 10 seconds. Titles sessions already have stay.",
+  "setting.session_title_by_model.refused":
+    "no model names a session; the first message stays its title.",
   "setting.budget_time_zone.name": "Budget time zone",
   "setting.budget_time_zone.hint":
     "Sets when the 1st, and a budget's month, begins. A change applies from next month.",
@@ -443,9 +465,19 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.hint":
     "Deletes sessions unused for this long. That can be cancelled within 7 days.",
   "setting.session_cleanup_after_days.detail":
-    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day.",
+    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day. Turning it off or choosing a longer period keeps the sessions set to be deleted that are not due under the new setting. A session whose deletion has begun cannot be brought back.",
   "setting.session_cleanup_after_days.zero": "Not deleted",
   "setting.session_cleanup_after_days.refused": "no unused session is deleted.",
+  "setting.output_retention_days.name": "How long output files are kept",
+  "setting.output_retention_days.hint":
+    "Applies to this workspace only. After this long, every version is deleted and can no longer be downloaded. The session's working files and files already posted to Slack stay.",
+  "setting.output_retention_days.never": "Not deleted",
+  "setting.output_retention_days.lost":
+    "Files deleted after this period cannot be recovered.",
+  "setting.output_retention_days.new":
+    "A change applies to output files collected from now on. It does not apply to those already collected.",
+  "setting.output_retention_days.off":
+    "Deletions already scheduled are all canceled. Choosing a period again later does not apply to those files.",
   "setting.slack_close_links.name": "Unlink ended sessions from Slack",
   "setting.slack_close_links.hint":
     "Calling again in the thread starts a new session.",
@@ -522,7 +554,6 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.audit_slack_text_hidden.name": "Slack の原文を表示",
 
   "setting.github_repository_ceiling.name": "エージェントが使えるリポジトリ",
-  "setting.github_packages_allowlist.name": "許可した GitHub Packages",
   "setting.pending_request_park_after_sec.name":
     "待っている質問が実行枠を空けるまで",
   "setting.parked_request_ttl_sec.name": "実行枠を空けた質問の回答期限",
@@ -582,6 +613,13 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_token_limit.zero": "制限なし",
   "setting.session_token_limit.refused":
     "新しいセッションとメッセージを受け付けず、セッションを起動せず、実行中のセッションの次のモデル呼び出しを止めます。",
+  "setting.session_title_by_model.name": "セッションのタイトルをモデルが付ける",
+  "setting.session_title_by_model.hint":
+    "セッションごとにモデルをもう 1 回呼び出します。オフにすると最初のメッセージがタイトルになります。",
+  "setting.session_title_by_model.detail":
+    "保存すると 10 秒以内に適用されます。すでにあるタイトルは変わりません。",
+  "setting.session_title_by_model.refused":
+    "モデルはタイトルを付けず、最初のメッセージがタイトルのまま残ります。",
   "setting.budget_time_zone.name": "予算のタイムゾーン",
   "setting.budget_time_zone.hint":
     "予算の月が始まる毎月1日0時の基準です。変更は翌月から適用されます。",
@@ -690,10 +728,20 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.hint":
     "この期間使われていないセッションを削除します。7日以内なら取り消せます。",
   "setting.session_cleanup_after_days.detail":
-    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。",
+    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。オフにするか期間を長くすると、新しい設定ではまだ削除の時期でないセッションの予定が取り消されます。削除が始まったセッションは元に戻せません。",
   "setting.session_cleanup_after_days.zero": "削除しない",
   "setting.session_cleanup_after_days.refused":
     "使っていないセッションを削除しません。",
+  "setting.output_retention_days.name": "成果物の保存期間",
+  "setting.output_retention_days.hint":
+    "このワークスペースにのみ適用されます。期間が過ぎるとすべてのバージョンが削除され、ダウンロードできなくなります。セッションの作業ファイルと、Slack に投稿済みのファイルは残ります。",
+  "setting.output_retention_days.never": "削除しない",
+  "setting.output_retention_days.lost":
+    "期間が過ぎて削除されたファイルは復元できません。",
+  "setting.output_retention_days.new":
+    "変更は、これから集まる成果物に適用されます。すでに集まっている成果物には適用されません。",
+  "setting.output_retention_days.off":
+    "すでに決まっている削除の予定もすべて取り消されます。あとで期間を選び直しても、その成果物には適用されません。",
   "setting.slack_close_links.name": "終了したセッションの Slack 連携を解除",
   "setting.slack_close_links.hint":
     "そのスレッドで再び呼ぶと新しいセッションになります。",

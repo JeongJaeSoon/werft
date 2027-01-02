@@ -44,6 +44,7 @@ import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
 import { githubDeliveriesJa } from "./github-deliveries.ts";
+import { githubReceiveJa } from "./github-receive.ts";
 import { githubUserLinkJa } from "./github-user-link.ts";
 import { googleDriveJa } from "./google-drive.ts";
 import { hiddenConversationsJa } from "./hidden-conversations.ts";
@@ -579,6 +580,7 @@ export const ja: Record<MessageKey, string> = {
   ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubDeliveriesJa,
+  ...githubReceiveJa,
   ...githubUserLinkJa,
   ...googleDriveJa,
   ...agentGitHubJa,

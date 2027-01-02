@@ -14,7 +14,6 @@ import type {
   ClaimGitAuthor,
   FinalizeRequest,
   FinalizeResponse,
-  GitHubPackagesRegistry,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -100,17 +99,11 @@ import {
 } from "../extensions/index.ts";
 import type { GitHubConnectionResolver } from "../github/index.ts";
 import {
-  allowedOwners,
-  createGitHubPackagesEgress,
-  isGitHubNpmTarball,
-} from "../github/index.ts";
-import {
   type GitHubGate,
   GitHubGateError,
   type GitHubGrant,
 } from "../github/ports/github-gate.ts";
 import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
-import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
   chargedOn,
@@ -189,7 +182,6 @@ import {
 import { finalizeAnswer } from "./finalize-answer.ts";
 import {
   type ConnectedToolsRefusal,
-  gitHubPackageRefused,
   githubRefused,
   requireConnectedTools,
 } from "./github-refusals.ts";
@@ -224,7 +216,6 @@ import {
 } from "./mcp-egress/workspace-mcp-egress.ts";
 import { readAgainIn, tellsToGo } from "./next-input-wire.ts";
 import {
-  GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
   type PackageFetchAsked,
   publicOriginOf,
@@ -494,12 +485,6 @@ export function createWorkerGateway(
     packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
     // Absent, no access log row is written.
     recordEgressAccess?: EgressAccessWriter;
-    // Absent, the GitHub Packages registries refuse every request and a
-    // claim names no GitHub owners.
-    githubPackages?: {
-      store: GitHubPackagesStore;
-      upstreams?: Partial<Record<GitHubPackagesRegistry, string>>;
-    };
     // Absent, no channel keeps GitHub's credential from an attempt.
     connectedToolsRefusal?: ConnectedToolsRefusal;
     // Absent, a session keeps the title cut from its first message.
@@ -812,10 +797,6 @@ export function createWorkerGateway(
     workspace: decideWorkspaceMcp,
     retired: decideMcp,
   });
-  const decideGitHubPackages =
-    deps.githubPackages === undefined
-      ? null
-      : createGitHubPackagesEgress(deps.githubPackages);
   const protocol = deps.checkpointProtocol;
   function requireProtocol(): CheckpointProtocol {
     if (protocol === undefined) {
@@ -1143,18 +1124,6 @@ export function createWorkerGateway(
       object_store,
       ...mcpBinding,
     };
-  }
-
-  // The owners the worker points at the GitHub Packages registries; null
-  // when none are allowed, so the claim carries nothing for them.
-  async function githubOwnersOf(
-    workspaceId: string,
-  ): Promise<Record<GitHubPackagesRegistry, string[]> | null> {
-    if (deps.githubPackages === undefined) return null;
-    const owners = allowedOwners(
-      await deps.githubPackages.store.allowlist(workspaceId),
-    );
-    return owners.npm.length + owners.rubygems.length === 0 ? null : owners;
   }
 
   const { marked, heldPublic } = createUpstreamMarking(deps);
@@ -1673,7 +1642,6 @@ export function createWorkerGateway(
               neutralSettings,
             ),
           };
-          const githubOwners = await githubOwnersOf(binding.ownerScope);
           const sessionFields = await claimSessionFields(
             deps,
             binding,
@@ -1732,7 +1700,6 @@ export function createWorkerGateway(
             ),
             packages: {
               access: { kind: "egress_token", token: packagesToken },
-              ...(githubOwners === null ? {} : { github: githubOwners }),
             },
             workspace: {
               repository: repository && {
@@ -1925,8 +1892,6 @@ export function createWorkerGateway(
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.
-    // A GitHub Packages registry also needs the workspace's bot token, which
-    // only the allowlist hands out.
     async authorizePackagesEgress(
       request: PackageFetchAsked,
     ): Promise<EgressGrant> {
@@ -1935,44 +1900,6 @@ export function createWorkerGateway(
         purpose: "packages",
       });
       if (result.binding !== PACKAGES_BINDING) moved("package registry set");
-      const github =
-        request.registry in GITHUB_PACKAGE_REGISTRIES
-          ? GITHUB_PACKAGE_REGISTRIES[
-              request.registry as keyof typeof GITHUB_PACKAGE_REGISTRIES
-            ]
-          : request.registry === "npm" &&
-              request.path !== undefined &&
-              isGitHubNpmTarball(request.path)
-            ? "npm"
-            : null;
-      if (github !== null) {
-        if (decideGitHubPackages === null || request.path === undefined) {
-          throw new WorkerGatewayError(
-            403,
-            "FORBIDDEN",
-            "GitHub Packages are not served here",
-          );
-        }
-        const refusalOf = deps.connectedToolsRefusal;
-        await requireConnectedTools(refusalOf, result, "packages");
-        const decision = await decideGitHubPackages({
-          sessionId: result.sessionId,
-          attemptId: result.attemptId,
-          repositoryId: result.repository?.id ?? null,
-          registry: github,
-          path: request.path,
-          regrant: request.regrant === true,
-          exchangeId: request.exchangeId,
-        });
-        if (decision.kind === "refused") {
-          throw gitHubPackageRefused(decision.reason, decision.receiptId);
-        }
-        return {
-          session_id: result.sessionId,
-          attempt_id: result.attemptId,
-          upstream: decision.upstream,
-        };
-      }
       const packages = await deps.packagesSwitch?.(result.sessionId);
       if (packages !== undefined && !packages.enabled) {
         throw new WorkerGatewayError(
@@ -2122,7 +2049,7 @@ export function createWorkerGateway(
         );
       }
       const refusalOf = deps.connectedToolsRefusal;
-      await requireConnectedTools(refusalOf, result, "repository");
+      await requireConnectedTools(refusalOf, result);
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
@@ -2911,9 +2838,7 @@ export function createWorkerGateway(
         preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
-          ? {
-              workspaceLimitBytes: await saving.workspaceLimitBytes(),
-            }
+          ? { workspaceLimitBytes: await saving.workspaceLimitBytes() }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
@@ -2944,6 +2869,7 @@ export function createWorkerGateway(
         checkpoint_workspace_limit_bytes: await saving.workspaceLimitBytes(),
         leave_out_remote: true,
         takes_cause: true,
+        ...(decision.endedOutputs && { ended_outputs: decision.endedOutputs }),
       };
     },
 

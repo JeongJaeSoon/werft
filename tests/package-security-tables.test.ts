@@ -40,8 +40,7 @@ const REGISTRIES: Record<
   gosum: { notJudged: "holds checksums, no module's files" },
   "pypi-files": { notJudged: "PyPI's files, judged as pypi by their name" },
   "crates-files": { notJudged: "crates.io's files, judged as crates" },
-  "github-npm": { notJudged: "private: a name there is another package" },
-  "github-rubygems": { notJudged: "private: a name there is another package" },
+  "maven-copy": { notJudged: "no session reads it: it dates Maven's versions" },
   "tools-node": { notJudged: "only what the list of tool versions holds" },
   "tools-github": { notJudged: "only what the list of tool versions holds" },
 };

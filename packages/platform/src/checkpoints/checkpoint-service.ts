@@ -40,7 +40,13 @@ import {
   type RecordedChanges,
   recordedChanges,
 } from "./checkpoint-changes.ts";
-import { checkpointOutputs } from "./checkpoint-outputs.ts";
+import {
+  checkpointOutputs,
+  deletedForAge,
+  endedDigests,
+  mayBeMissing,
+  outputPathsProblem,
+} from "./checkpoint-outputs.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
 import {
   bundleVerdictKey,
@@ -80,7 +86,7 @@ export type CheckpointRequest = {
 };
 
 export type CheckpointRequestDecision =
-  | { status: "ready"; request: CheckpointRequest }
+  | { endedOutputs?: string[]; request: CheckpointRequest; status: "ready" }
   | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
 
 export type ManifestVerdict =
@@ -808,18 +814,8 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         `manifest references ${stray.key}, which is not under this publish's ${publish}`,
       );
     }
-    const outputPathProblem = workspacePathsProblem(
-      (manifest.outputs ?? []).map((output) => output.path),
-    );
-    if (outputPathProblem !== undefined) {
-      return refused(`manifest lists outputs unsafely: ${outputPathProblem}`);
-    }
-    const outsideOut = (manifest.outputs ?? []).find(
-      (output) => !output.path.startsWith("out/"),
-    );
-    if (outsideOut !== undefined) {
-      return refused(`manifest lists output ${outsideOut.path} outside out/`);
-    }
+    const outputProblem = outputPathsProblem(manifest.outputs);
+    if (outputProblem !== undefined) return refused(outputProblem);
     // The key says where the object is stored; `path` says where restoring
     // writes it. A safe key with a climbing path lands outside the workspace,
     // so both are checked, and here rather than in whatever later unpacks it.
@@ -852,6 +848,14 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         `manifest restores untracked files unsafely: ${pathProblem}`,
       );
     }
+    const isDeleted = deletedForAge(store, sessionId, outputs);
+    const stores = (ref: ObjectRef) => confined && !outsidePublish(ref);
+    const missing = (ref: ObjectRef) =>
+      mayBeMissing(ref, outputs, stores)
+        ? undefined
+        : broken(
+            `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
+          );
     // Bounded, because with eager mirroring a long session accumulates
     // thousands of parts and firing a request per part at once turns a valid
     // checkpoint into a throttled one.
@@ -862,13 +866,10 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
         shared?.heldSkipped.add(token);
         return undefined;
       }
+      if (await isDeleted(ref)) return undefined;
       const head = await (shared?.head(ref.key, ref.version) ??
         objects.head(ref.key, ref.version));
-      if (head === undefined) {
-        return broken(
-          `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
-        );
-      }
+      if (head === undefined) return missing(ref);
       if (head.bytes !== ref.bytes) {
         return broken(
           `manifest object ${ref.key} is ${head.bytes} bytes, not ${ref.bytes}`,
@@ -882,11 +883,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           shared?.digest(ref.key, ref.version, ref.bytes) ??
           digestObject(objects, ref.key, ref.version, ref.bytes),
       );
-      if (body === undefined) {
-        return broken(
-          `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
-        );
-      }
+      if (body === undefined) return missing(ref);
       if (body.status === "over") {
         return broken(
           `manifest object ${ref.key} delivered more than the ${ref.bytes} bytes it was stored with`,
@@ -1895,8 +1892,11 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
           ? await store.readPointer(input.sessionId)
           : input.pointer;
       const revision = (pointer?.revision ?? -1) + 1;
+      const latest = async () =>
+        pointer === null ? undefined : committedManifest(pointer);
       return {
         status: "ready",
+        ...(await endedDigests(store, input.sessionId, latest)),
         request: {
           manifestRef: manifestRefFor(
             input.sessionId,

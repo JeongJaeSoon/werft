@@ -281,6 +281,41 @@ function useCut(...lines: readonly RefObject<HTMLElement | null>[]): boolean {
   return cut;
 }
 
+/** A name on two lines narrower than this breaks inside its words. */
+const NAME_ROOM = 80;
+
+/**
+ * Marks a value that stands whole with its name on two lines beside it
+ * (`data-whole`). Where the name would need a third, or has next to no room
+ * beside what a person typed, the value gives way.
+ */
+function useWholeValue(
+  name: RefObject<HTMLElement | null>,
+  value: RefObject<HTMLElement | null>,
+): void {
+  useLayoutEffect(() => {
+    const [words, beside] = [name.current, value.current];
+    const row = beside?.parentElement;
+    if (!words || !beside || !row) return;
+    const look = () => {
+      beside.toggleAttribute("data-whole", true);
+      const lines = words.firstElementChild?.getClientRects().length ?? 1;
+      if (
+        words.scrollHeight > words.clientHeight + 1 ||
+        (lines > 1 && words.clientWidth < NAME_ROOM) ||
+        row.scrollWidth > row.clientWidth
+      )
+        beside.toggleAttribute("data-whole", false);
+    };
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(look);
+    watch.observe(words);
+    watch.observe(beside);
+    return () => watch.disconnect();
+  });
+}
+
 function WideRow({
   id,
   title,
@@ -598,7 +633,11 @@ function PhoneRow({
     button?.props.disabled === true ||
     (button !== undefined &&
       (isBusy(button.props) || Boolean(button.props.busy)));
+  const name = useRef<HTMLSpanElement>(null);
+  const beside = useRef<HTMLSpanElement>(null);
   const line = useRef<HTMLSpanElement>(null);
+  // Before the cut is looked for: it is what the value has room for after this.
+  useWholeValue(name, beside);
   const cut = useCut(line);
   // A value the row has no room for is whole in its window.
   const says = there(description) || there(meta) || there(details) || cut;
@@ -650,9 +689,10 @@ function PhoneRow({
         opens && "has-[>[data-slot=setting-row-press]:active]:bg-hover",
       )}
     >
-      {/* The name has its room first: the value beside it gives way. */}
+      {/* The name breaks into two lines before the value is cut (useWholeValue). */}
       <span className="flex min-w-0 flex-auto flex-col gap-[var(--werft-row-line-gap)]">
         <span
+          ref={name}
           // Broken only between phrases, a Japanese name can need a third line.
           className={cn(
             TITLE,
@@ -682,12 +722,14 @@ function PhoneRow({
         ) : null}
       </span>
       <span
+        // A warning has its own way to stay whole.
+        ref={words && !warning ? beside : undefined}
         id={`${ids}-value`}
         data-slot="setting-row-value"
         className={cn(
           LINE,
           "flex shrink-9999 items-center justify-end gap-1",
-          words && !warning && "min-w-16",
+          words && !warning && "min-w-16 data-whole:shrink-0",
         )}
       >
         <ValueMarks locked={locked} warning={warning} />

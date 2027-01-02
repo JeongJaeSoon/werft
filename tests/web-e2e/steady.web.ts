@@ -188,7 +188,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
         const window = page.getByRole("dialog");
         await window.getByLabel("이름", { exact: true }).fill("SAMPLE_NAME");
         await window.getByLabel("값", { exact: true }).fill("x".repeat(12));
-        await window.getByLabel("주소").fill("api.partner.example");
+        await window.getByLabel("보낼 주소").fill("api.partner.example");
         return window.getByRole("button", { name: "저장" });
       },
     },
