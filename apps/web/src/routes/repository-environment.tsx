@@ -192,17 +192,19 @@ function nextSession(
     }
     case "secret":
       return t("repoEnv.secret");
-    case "outside":
+    case "outside": {
+      const files = latest?.unverified_files ?? latest?.hosts ?? [];
       return (
         <>
           {t("repoEnv.outside")}
-          {latest && latest.hosts.length > 0 ? (
+          {files.length > 0 ? (
             <span className="block wrap-anywhere">
-              {t("repoEnv.outside.hosts", { hosts: latest.hosts.join(", ") })}
+              {t("repoEnv.outside.files", { files: files.join(", ") })}
             </span>
           ) : null}
         </>
       );
+    }
     default:
       return t(
         state === "none" && commands.length > 0
@@ -223,7 +225,7 @@ function Environment({
   const [asking, setAsking] = useState(false);
   const { state, commands, tools, latest, session, pull_request } = data;
   const failed = state === "failed";
-  // One that downloads from elsewhere is prepared only when asked.
+  // The same files would not be verified in seven days either.
   const byTime = data.can_prepare && state !== "outside";
   const ask = (variant: "default" | "outline") =>
     data.agents.length === 0 ? null : (
@@ -527,7 +529,30 @@ function Stopped({
   readonly fix: ReactNode;
 }) {
   const { t, locale } = useI18n();
-  const { stopped_at, blocked, again_at, log_end } = latest;
+  const { stopped_at, blocked_files = [], again_at, log_end } = latest;
+  const blocked = [
+    ...latest.blocked.map(({ name, version, reason }) =>
+      t("repoEnv.blocked.package", {
+        name,
+        version: version === "*" ? t("packageSecurity.everyVersion") : version,
+        reason: t(
+          reason === "known_malware"
+            ? "packageSecurity.reason.malware"
+            : "packageSecurity.reason.tooNew",
+        ),
+      }),
+    ),
+    ...blocked_files.map(({ name, reason }) =>
+      t("repoEnv.blocked.file", {
+        name,
+        reason: t(
+          reason === "differs"
+            ? "repoEnv.blocked.differs"
+            : "repoEnv.blocked.withdrawn",
+        ),
+      }),
+    ),
+  ];
   return (
     <SettingsSection
       title={
@@ -540,22 +565,7 @@ function Stopped({
           {blocked.length > 0 ? (
             <span className="block wrap-anywhere">
               {t("repoEnv.blocked.packages", {
-                packages: blocked
-                  .map(({ name, version, reason }) =>
-                    t("repoEnv.blocked.package", {
-                      name,
-                      version:
-                        version === "*"
-                          ? t("packageSecurity.everyVersion")
-                          : version,
-                      reason: t(
-                        reason === "known_malware"
-                          ? "packageSecurity.reason.malware"
-                          : "packageSecurity.reason.tooNew",
-                      ),
-                    }),
-                  )
-                  .join(", "),
+                packages: blocked.join(", "),
               })}
             </span>
           ) : null}

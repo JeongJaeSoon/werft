@@ -1,0 +1,7 @@
+#### Release that keeps environments with compared files [#받은-파일을-견주고-환경을-저장하는-릴리스]
+
+After the upgrade, repositories whose `setup` downloads files from an [address allowed for the whole workspace](/agents/network-access#add-and-remove-allowed-addresses) start being [set up ahead](/sessions/repository-config#prepared) on their own too. Each session downloads those files again when it starts, compares them, and uses what was set up only if they are the same.
+
+- If `setup` makes something that must be new each time, such as an identifier or a device registration, write `when: [session_start]` on that line.
+- If you changed `PACKAGE_ADVISORIES_URL` to an internal address, put `fetched-files-v1.gz` of the `tool-version-data` branch in the same folder too. Without it, the list built into the installation is used.
+- You can go back to `vPREVIOUS`. That version does not use what this one set up, and sessions install from scratch. The two new tables and the one new column stay. Once you upgrade again, environments are set up anew.

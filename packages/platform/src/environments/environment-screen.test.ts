@@ -50,6 +50,10 @@ const build = (over: Partial<ShownBuild> = {}): ShownBuild => ({
   stoppedAt: null,
   hosts: [],
   blocked: [],
+  unverifiedFiles: [],
+  blockedFiles: [],
+  discarded: false,
+  blockedUntil: null,
   ...over,
 });
 
@@ -83,6 +87,33 @@ const PULL_REQUEST = {
   url: "https://github.com/acme/web/pull/128",
   branch: "setup",
 };
+
+test("what was not verified is named, a host by itself only where no file of it is", async () => {
+  const latest = build({
+    state: "outside",
+    hosts: ["a.example", "b.example"],
+    unverifiedFiles: ["a.example/x"],
+    blockedFiles: [{ file: "c.example/y", reason: "differs" }],
+    blocked: [
+      {
+        name: "left",
+        version: "1.0.0",
+        reason: "release_too_new",
+        until: "2027-01-09T00:00:00.000Z",
+      },
+    ],
+  });
+  const shown = await screen({ row: row({ latest }) }).get(
+    person("owner"),
+    "web",
+    undefined,
+  );
+  expect(shown.latest).toMatchObject({
+    unverified_files: ["a.example/x", "b.example"],
+    blocked_files: [{ name: "c.example/y", reason: "differs" }],
+    blocked: [{ name: "left", version: "1.0.0", reason: "release_too_new" }],
+  });
+});
 
 /** The screen over one row, for a person who is `relation` to each agent. */
 function screen(

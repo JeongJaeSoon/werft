@@ -31,7 +31,7 @@ export const repositoryEnvironmentsApi = defineApi({
     parameters: { agent_id: PLACE.parameters.agent_id },
     summary: "How the repositories' environments stand",
     description:
-      "One row for each repository the agent's GitHub settings name, for whoever may read those settings; without `agent_id`, for each one any agent uses, for owners. `state`: `none` (nothing prepared), `finding` (a session looks for the setup commands), `proposal` (its pull request waits to be merged), `running`, `ready`, `failed`, `secret` (the commands name a secret of the workspace, so each session runs them) and `outside` (they downloaded from outside the public package registries, so each session runs them). API keys are refused.",
+      "One row for each repository the agent's GitHub settings name, for whoever may read those settings; without `agent_id`, for each one any agent uses, for owners. `state`: `none` (nothing prepared), `finding` (a session looks for the setup commands), `proposal` (its pull request waits to be merged), `running`, `ready`, `failed`, `secret` (the commands name a secret of the workspace, so each session runs them) and `outside` (they downloaded files that cannot be verified, so each session runs them). API keys are refused.",
     query: repositoryEnvironmentQuerySchema,
     success: {
       status: 200,
@@ -48,7 +48,7 @@ export const repositoryEnvironmentsApi = defineApi({
     path: PATH,
     summary: "One repository's environment",
     description:
-      "The setup commands of `.werft/config.yaml` on the registered branch that are prepared ahead (those with no `when`), the tool versions, the last preparation and what the next session starts from. `starts_from` is null where the next session installs from scratch. A preparation that stopped to make room for a session is not in `latest`. `hosts` are the addresses outside the public package registries its commands asked for. `session` and `pull_request` are of the session that looks for the commands, and null where the caller may not see it. `agents` are those the caller may use that use the repository. `can_prepare` is false while no agent that uses the repository may take public packages: nothing is prepared then. `can_manage` says whether the caller may prepare it again and read its log; `log_end` is null for the others. 404 for a repository that is not in the list. API keys are refused.",
+      "The setup commands of `.werft/config.yaml` on the registered branch that are prepared ahead (those with no `when`), the tool versions, the last preparation and what the next session starts from. `starts_from` is null where the next session installs from scratch. A preparation that stopped to make room for a session is not in `latest`. `hosts` are the hosts of the files it could not verify, and `unverified_files` those files: their addresses without the scheme and the query. `blocked` are the packages that were blocked, and `blocked_files` the other files, because they are not what they are known to be (`differs`) or are no longer to be used (`withdrawn`). `session` and `pull_request` are of the session that looks for the commands, and null where the caller may not see it. `agents` are those the caller may use that use the repository. `can_prepare` is false while no agent that uses the repository may take public packages: nothing is prepared then. `can_manage` says whether the caller may prepare it again and read its log; `log_end` is null for the others. 404 for a repository that is not in the list. API keys are refused.",
     success: {
       status: 200,
       schema: repositoryEnvironmentSchema,
@@ -67,7 +67,9 @@ export const repositoryEnvironmentsApi = defineApi({
           finished_at: "2027-01-02T00:10:41.000Z",
           stopped_at: null,
           hosts: [],
+          unverified_files: [],
           blocked: [],
+          blocked_files: [],
           again_at: "2027-01-09T00:10:00.000Z",
           log_end: null,
         },

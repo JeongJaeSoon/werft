@@ -100,7 +100,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `catalog` | Kiel | platform |  |
 | `checkpoints` | Kiel | platform · db |  |
 | `decision` | Kiel | platform | 답할 자격·승인 가능성 판단이 같이 있어 Musterrolle과 맞닿음 |
-| `environments` | Kiel | contracts · db · platform | 저장소의 환경을 미리 준비하는 일: 등록 브랜치에서 무엇으로 준비하는지 읽기(`.werft/config.yaml`의 `setup`, 도구 버전, 잠금 파일), 다시 준비할 때와 세션이 그것을 쓸 수 있는지의 규칙, 준비한 파일의 삭제, 저장소의 환경 화면. 준비를 띄우고 멈추는 일은 `scheduler`에, 준비하는 worker는 `apps/worker`에, 준비하는 동안의 거절 기록은 `apps/egress-proxy`에 있음 |
+| `environments` | Kiel | contracts · db · platform | 저장소의 환경을 미리 준비하는 일: 등록 브랜치에서 무엇으로 준비하는지 읽기(`.werft/config.yaml`의 `setup`, 도구 버전, 잠금 파일), 다시 준비할 때와 세션이 그것을 쓸 수 있는지의 규칙, 준비한 파일의 삭제, 저장소의 환경 화면. 준비를 띄우고 멈추는 일은 `scheduler`에, 준비하는 worker는 `apps/worker`에, 준비하는 동안 나가는 요청의 판정과 기록, 세션이 시작할 때 다시 받아 견주는 일은 `apps/egress-proxy`에 있음 |
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
 | `package-security` | Kiel | contracts · platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 막힌 버전의 허용, 기본 브랜치의 잠금 파일 읽기, 취약한 버전의 업데이트와 알림. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
 | `scheduler` | Kiel | platform · db |  |

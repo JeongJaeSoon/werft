@@ -10,8 +10,8 @@ const timestampSchema = z.iso.datetime();
 /**
  * `finding` and `proposal`: an agent looks for the commands, and its pull
  * request waits to be merged. `secret` and `outside`: each session runs the
- * commands itself, because they name a secret or download from outside the
- * public package registries.
+ * commands itself, because they name a secret or download what nothing says
+ * is what it should be.
  */
 export const REPOSITORY_ENVIRONMENT_STATE_VALUES = [
   "none",
@@ -71,6 +71,11 @@ export const repositoryEnvironmentSchema = z.object({
       /** The command it stopped at, from 1, where one of them failed. */
       stopped_at: z.number().int().positive().nullable(),
       hosts: z.array(z.string()),
+      /**
+       * What it downloaded that cannot be verified, without what follows a
+       * `?`. An API from before these leaves them and `blocked_files` out.
+       */
+      unverified_files: z.array(z.string()).optional(),
       /** The packages the rules kept from it; `*` is every version. */
       blocked: z.array(
         z.object({
@@ -79,6 +84,16 @@ export const repositoryEnvironmentSchema = z.object({
           reason: blockReasonSchema,
         }),
       ),
+      /** What was kept from it that is no package, named the same way. */
+      blocked_files: z
+        .array(
+          z.object({
+            name: z.string(),
+            /** Not what it is known to be, or known for one not to be used. */
+            reason: z.enum(["differs", "withdrawn"]),
+          }),
+        )
+        .optional(),
       /** When it is made again though nothing changed, where that is known. */
       again_at: timestampSchema.nullable(),
       /** How its log ends, for those who may read it. */

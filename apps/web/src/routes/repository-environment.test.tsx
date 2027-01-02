@@ -96,7 +96,7 @@ describe("how a repository stands", () => {
       "outside",
       { latest: HOSTS },
       "세션마다 준비",
-      "받으려던 주소: a.example.com, b.example.com",
+      "확인할 수 없는 파일: a.example.com, b.example.com",
     ],
     ["none", NOTHING_YET, "환경 준비 안 됨", ABOUT],
     ["none", { latest: null }, "환경 준비 안 됨", FROM_SCRATCH],
@@ -149,6 +149,73 @@ describe("how a repository stands", () => {
       ).toBeDefined();
       expect(screen.getByText("error: exit 1")).toBeDefined();
       expect(document.body.textContent).toContain(words);
+    },
+  );
+
+  const FILES = {
+    ...HOSTS,
+    unverified_files: ["a.example.com/tool.tar.gz", "b.example.com"],
+  };
+  const BLOCKED = {
+    ...LATEST,
+    again_at: null,
+    blocked: [
+      { name: "left", version: "1.0.0", reason: "known_malware" as const },
+      { name: "right", version: "2.0.0", reason: "release_too_new" as const },
+    ],
+    blocked_files: [
+      { name: "a.example.com/x.zip", reason: "differs" as const },
+      { name: "a.example.com/y.zip", reason: "withdrawn" as const },
+    ],
+  };
+  test.each([
+    [
+      "ko",
+      "준비하면서 받는 파일 가운데 확인할 수 없는 것이 있어서, 세션이 시작할 때마다 설치합니다.확인할 수 없는 파일: a.example.com/tool.tar.gz, b.example.com",
+    ],
+    [
+      "en",
+      "Some files downloaded during setup can't be verified, so each session installs them when it starts.Files that can't be verified: a.example.com/tool.tar.gz, b.example.com",
+    ],
+    [
+      "ja",
+      "準備中にダウンロードするファイルに確認できないものがあるため、セッションが始まるたびにインストールします。確認できないファイル: a.example.com/tool.tar.gz, b.example.com",
+    ],
+  ] as const)(
+    "the files that could not be verified are named (%s)",
+    async (locale, text) => {
+      renderAt(
+        OF_AGENT,
+        routes(environment({ state: "outside", latest: FILES })),
+        locale,
+      );
+      expect((await head()).textContent).toContain(text);
+    },
+  );
+
+  test.each([
+    [
+      "ko",
+      "막힌 것: left 1.0.0 (악성으로 알려진 패키지), right 2.0.0 (출시 7일 미만), a.example.com/x.zip (알려진 것과 내용이 다름), a.example.com/y.zip (목록에서 거둠)",
+    ],
+    [
+      "en",
+      "Blocked: left 1.0.0 (Known malware), right 2.0.0 (Released less than 7 days ago), a.example.com/x.zip (Not the contents it is known for), a.example.com/y.zip (Taken off the list)",
+    ],
+    [
+      "ja",
+      "ブロックされたもの: left 1.0.0（既知の悪性パッケージ）, right 2.0.0（公開から7日未満）, a.example.com/x.zip（既知のものと内容が異なる）, a.example.com/y.zip（リストから取り下げ）",
+    ],
+  ] as const)(
+    "the files that were blocked are named, and why (%s)",
+    async (locale, text) => {
+      renderAt(
+        OF_AGENT,
+        routes(environment({ state: "failed", latest: BLOCKED })),
+        locale,
+      );
+      await head();
+      expect(document.body.textContent).toContain(text);
     },
   );
 

@@ -66,6 +66,15 @@ export function environmentStateOf(
   return startsFrom(row) === null ? "none" : "ready";
 }
 
+/** One never seen past its host's name goes by that. */
+const unverifiedOf = ({ unverifiedFiles, hosts }: ShownBuild) => [
+  ...unverifiedFiles,
+  ...hosts.filter(
+    (host) =>
+      !unverifiedFiles.some((file) => file.split(/[:/]/, 1)[0] === host),
+  ),
+];
+
 const againAt = ({ plan, baseHash, packages, ...row }: EnvironmentScreenRow) =>
   plan === null || baseHash === null || !packages
     ? null
@@ -216,7 +225,16 @@ export function createEnvironmentScreen(deps: {
               finished_at: latest.finishedAt?.toISOString() ?? null,
               stopped_at: latest.stoppedAt,
               hosts: [...latest.hosts],
-              blocked: [...latest.blocked],
+              unverified_files: unverifiedOf(latest),
+              blocked: latest.blocked.map(({ name, version, reason }) => ({
+                name,
+                version,
+                reason,
+              })),
+              blocked_files: latest.blockedFiles.map(({ file, reason }) => ({
+                name: file,
+                reason,
+              })),
               again_at: (row && againAt(row))?.toISOString() ?? null,
               log_end:
                 canManage && latest.state === "failed"
