@@ -37,11 +37,12 @@ docker exec -i '<postgres-container>' \
 
 1. `vPREVIOUS`의 `source_commit`을 checkout하고 `bun install --frozen-lockfile`을 실행한다.
 2. `pending.json`을 `vPREVIOUS`를 띄울 때 쓴 release 파일(아래의 `release-old.json`)로 바꿔 `vPREVIOUS`를 다시 띄운다.
-
-   ```bash
-   cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
-   scripts/test-ops.sh upgrade release-old.json
-   ```
-
 3. 위와 같이 하나만 남기고 연결을 끊는다. `shared-slack.sql`을 다시 돌려 나온 줄이 없는지 본다.
 4. 이 판의 `source_commit`을 checkout하고 `bun install --frozen-lockfile`을 실행한 뒤, `scripts/test-ops.sh upgrade release-new.json`으로 다시 올린다.
+
+2번의 명령은 이렇다.
+
+```bash
+cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
+scripts/test-ops.sh upgrade release-old.json
+```

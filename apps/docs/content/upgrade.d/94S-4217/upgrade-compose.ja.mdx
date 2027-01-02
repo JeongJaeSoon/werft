@@ -36,12 +36,13 @@ docker exec -i '<postgres-container>' \
 このように止まると、サービスは止まっていて `pending.json` が残り、`start` と `vPREVIOUS` への `upgrade` は拒否されます。同じ release でもう一度上げても、また止まります。次の順に直します。
 
 1. `vPREVIOUS` の `source_commit` を checkout して `bun install --frozen-lockfile` を実行します。
-2. `pending.json` を、`vPREVIOUS` を起動したときに使った release ファイル（次の `release-old.json`）に替えて、`vPREVIOUS` をもう一度起動します。
-
-   ```bash
-   cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
-   scripts/test-ops.sh upgrade release-old.json
-   ```
-
+2. `pending.json` を、`vPREVIOUS` を起動したときに使った release ファイル（下の `release-old.json`）に替えて、`vPREVIOUS` をもう一度起動します。
 3. 上のとおりに 1 つだけ残して接続を解除します。`shared-slack.sql` をもう一度実行し、行が出ないことを確認します。
 4. この版の `source_commit` を checkout して `bun install --frozen-lockfile` を実行し、`scripts/test-ops.sh upgrade release-new.json` でもう一度上げます。
+
+2 のコマンドは次のとおりです。
+
+```bash
+cp release-old.json "${TEST_OPS_STATE_DIR:-/var/lib/werft/test-ops}/pending.json"
+scripts/test-ops.sh upgrade release-old.json
+```
