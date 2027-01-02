@@ -3118,6 +3118,10 @@ describe("session detail", () => {
     const head = screen.getByRole("heading", { level: 1 }).closest("header");
     expect(head?.textContent).toContain("상태: 종료됨");
     expect(head?.textContent).not.toContain("멈춤");
+    // Under that line the state is not said once more.
+    expect(document.querySelector("[data-slot=talk-state]") === null).toBe(
+      true,
+    );
   });
 
   test("an open session has no finished line", async () => {

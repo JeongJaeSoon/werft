@@ -641,6 +641,11 @@ export function SessionDetail({
     renderError(pending.error, () => void pending.refetch())
   ) : null;
   const standing = <SessionStanding session={detail} />;
+  // What the last turn came to is not known until its worker is gone.
+  const finishedAt =
+    detail.admission_state === "closed" && detail.ending !== true
+      ? sessionEndedAt(detail, events.events)
+      : undefined;
   const again = goesOnFrom?.answer_not_saved === true;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
@@ -868,12 +873,7 @@ export function SessionDetail({
             }
             budgetZeroSaid={budgetZeroSaid}
             standing={t(`sessions.status.${state}`)}
-            finishedAt={
-              // What the last turn came to is not known until its worker is gone.
-              detail.admission_state === "closed" && detail.ending !== true
-                ? sessionEndedAt(detail, events.events)
-                : undefined
-            }
+            finishedAt={finishedAt}
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
             watching={watched}
@@ -902,8 +902,9 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
-                {/* What a thread asks for stands right under it. */}
-                {thread && requested ? null : (
+                {/* What a thread asks for stands right under it, and the line
+                    that tells when a session ended says it has. */}
+                {(thread && requested) || finishedAt ? null : (
                   <TalkState
                     agent={detail.agent}
                     state={state}

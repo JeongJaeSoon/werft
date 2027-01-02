@@ -1220,7 +1220,7 @@ function Installations({
     const created = installation.detail?.created_at;
     return created
       ? t("github.table.installedAt", { at: dateOf(created, locale) })
-      : "—";
+      : null;
   };
 
   const named = ({ installation }: Row) => !!installation.detail?.connected?.by;
@@ -1281,7 +1281,7 @@ function Installations({
                           connection.name,
                           named(row)
                             ? t("github.table.connectedLine", {
-                                by: connectedBy(installation),
+                                by: connectedBy(installation) ?? "",
                               })
                             : connectedBy(installation),
                         ]}
@@ -1299,7 +1299,7 @@ function Installations({
                   </TableCell>
                   <TableCell variant="numeric">{repos(installation)}</TableCell>
                   <TableCell>{connection.name}</TableCell>
-                  <TableCell>{connectedBy(installation)}</TableCell>
+                  <TableCell>{connectedBy(installation) ?? "—"}</TableCell>
                   <TableCell variant="nowrap">
                     <InstallationState installation={installation} />
                   </TableCell>
