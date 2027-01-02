@@ -477,10 +477,10 @@ gh_control_from_none() {
 # rb_direct: the same sessions with no release in between: the release, the
 # target, back without the page's command before it, and the target again.
 rb_direct() {
-  local settings name wanted
+  local settings name wanted other
   replicas() { k get deploy "${fullname}"-{api,slack,scheduler,reconciler} -o json | jq -c '[.items[].spec.replicas]'; }
   gh_replicas="$(replicas)"
-  gh_names="none opened attached worked working before untouched kept resting"
+  gh_names="none opened attached worked working before untouched kept resting off"
   old_workers_digest="$(jq -r '.[0].image | sub(".*@"; "")' <<<"$old_workers")"
   rb_docker_watch
   rb_pg "on the installed release"
@@ -527,6 +527,14 @@ rb_direct() {
     rb_expect "on the target, ${name}" "$gh_end" "goes on"
     gh_pause "$name"
   done
+  # Of an agent with GitHub off.
+  other="$KIND_AGENT_ID"
+  KIND_AGENT_ID="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo"))][0].id')"
+  console PUT "/v1/agents/${KIND_AGENT_ID}/github/enabled" '{"enabled":false}' >/dev/null
+  rb_expect "GitHub of the other agent" "$(console GET "/v1/agents/${KIND_AGENT_ID}/github" | jq .enabled)" false
+  gh_new off '[]'
+  gh_pause off
+  KIND_AGENT_ID="$other"
   gh_new working "$gh_work"
   gh_drop_worker working
   gh_new resting '[]'
@@ -540,7 +548,7 @@ rb_direct() {
   open_api
   rb_stage=back
   gh_new between '[]'
-  for name in kept between before none resting opened attached worked working; do
+  for name in kept between off before none resting opened attached worked working; do
     wanted="goes on"
     case "$name" in kept | between) ;; *) [ "$engine_moved" = false ] || wanted=stopped ;; esac
     gh_go "$name"
