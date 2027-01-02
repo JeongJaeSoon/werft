@@ -5,14 +5,16 @@ The primary owner can choose [how long output files are kept](/run-server/self-h
 **If you go back after output files were deleted, a session with even one deleted output file may continue from an earlier saved state. The conversation and work after that state do not come back, even once you upgrade again.** An earlier release takes a deleted output file for a lost one. This was verified on `v0.8.0` and `v0.10.0`.
 
 - Choose a period once you no longer expect to go back. After output files were deleted, it is safest not to go back.
-- If you still have to, look for such sessions right before you do. This command only reads, and prints one session id per line. If it prints nothing, you can go back as usual.
+- If you still have to, look for such sessions right before you do. This command only reads, and prints one session id per line. If it prints nothing, you can go back as usual. But if the database was ever restored to an earlier point, output files already deleted after that point may not show. Then stop the agents as below even if it prints nothing.
 
 ```bash
 docker exec '<postgres-container>' \
   sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT DISTINCT session_id FROM checkpoint_output_expiries WHERE deleted_at IS NOT NULL"'
 ```
 
-- Do not continue the sessions it prints while you are back on the earlier release. Do not write in them or in their Slack threads, and do not restart them. Nothing happens to a session that is not continued.
+- If it prints any session, a workspace owner presses [**Emergency-stop every agent**](/run-server/self-hosting/after-install#console-settings) under **Workspace settings > Basics > General** before you go back, and nobody lifts it while you are on the earlier release. Without the stop, a session may continue even if nobody writes in it: when the CI it waited for finishes, when the time it waited for comes, when a pull request its agent opened gets a review or a CI failure, or when a waiting turn gets its place. With the stop, none of these continues it, and neither does a message from a person. This was verified in the code of `v0.8.0` and `v0.10.0`.
+- The emergency stop stops every agent of that workspace. Running turns stop where they are and keep nothing done after the last save, and waiting messages, approvals and questions are cancelled. If you lift it while you are on the earlier release, the sessions printed may continue from an earlier saved state and lose the conversation and work after it.
+- Lift it once you have upgraded again. Stopped sessions do not continue by themselves, so press **Resume** in each one to continue it.
 - If every saved state left names a deleted output file, the session stops with `CHECKPOINT_UNAVAILABLE`. Once you have upgraded again, [send `retry_restore`](/run-server/self-hosting/recover#recovery-decision), and it continues from its last state.
 
 Back up and restore with the scripts of the release you upgraded to. Those of the earlier release fail because the deleted output files are not there.
