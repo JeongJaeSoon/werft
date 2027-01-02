@@ -398,10 +398,10 @@ describe("under a finger", () => {
             ...new Set(tabs.map((tab) => tab.getBoundingClientRect().height)),
           ]);
         await page.context().close();
-        return [path, heights];
+        return { path, heights };
       }),
     );
-    expect(seen).toEqual(seen.map(([path]) => [path, [height]]));
+    expect(seen).toEqual(seen.map(({ path }) => ({ path, heights: [height] })));
   });
 
   test.each(["ko-KR", "en-US", "ja-JP"])(
