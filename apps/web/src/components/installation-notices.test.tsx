@@ -590,7 +590,7 @@ describe("how much is left of the disk the workspaces are on", () => {
     await again();
     await waitFor(() => expect(warning() === null).toBe(false));
     expect(warning()?.textContent).toContain(
-      "디스크가 얼마 남지 않았습니다. 전체 60GB 중 8.5GB가 남았습니다.",
+      "디스크가 얼마 남지 않았습니다. 남은 양은 전체 60GB 중 8.5GB입니다.",
     );
     expect(
       within(warning() as HTMLElement)

@@ -75,7 +75,7 @@ export const executionLimitsKo = {
   "limits.disk.hint": "세션의 작업 공간이 있는 디스크입니다.",
   "limits.disk.little": "얼마 남지 않음",
   "limits.disk.low":
-    "디스크가 얼마 남지 않았습니다. 전체 {total} 중 {free}가 남았습니다. 다 차면 세션이 파일을 쓰지 못하고, Werft 전체가 멈출 수 있습니다.",
+    "디스크가 얼마 남지 않았습니다. 남은 양은 전체 {total} 중 {free}입니다. 다 차면 세션이 파일을 쓰지 못하고, Werft 전체가 멈출 수 있습니다.",
   "limits.disk.unknown": "재지 못함",
   "limits.disk.unreadable":
     "남은 디스크를 재지 못했습니다. 서버에서 직접 확인하세요.",
