@@ -3,6 +3,7 @@ import type { WaitRoom } from "./admission.ts";
 import type { ConnectionRequests } from "./connection-request.ts";
 import type { EgressDenial } from "./denial-report.ts";
 import type { EgressWho } from "./egress-identity.ts";
+import type { RefusalJournal } from "./environment-witness.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -76,6 +77,8 @@ export type EgressProxyOptions = {
    * must not throw or wait.
    */
   reportDenial?: (denial: EgressDenial) => void;
+  /** Where every refusal is noted, by who asked; nowhere when absent. */
+  refusals?: RefusalJournal;
   /** Where what a refusal told an agent is kept; nowhere when absent. */
   tellAgent?: TellAgent;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */

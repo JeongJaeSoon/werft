@@ -1,0 +1,229 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { startAddressReports } from "./address-report.ts";
+import { startCredentialProxy } from "./credential.ts";
+import {
+  createEnvironmentWitness,
+  createRefusalJournal,
+  refusalIn,
+} from "./environment-witness.ts";
+import { createPackageInstallReporter } from "./package-security/package-install-report.ts";
+import { startEgressProxy } from "./proxy.ts";
+
+const quiet = () => {};
+const logger = { debug: quiet, error: quiet, info: quiet, warn: quiet };
+const TOKEN = "fixture";
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+/** An authorizer that answers each path as told and keeps what it is sent. */
+function authorizer(answers: Record<string, (body: unknown) => Response>) {
+  const heard: { path: string; body: unknown }[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      const body = await request.json();
+      heard.push({ path, body });
+      return answers[path]?.(body) ?? new Response(null, { status: 204 });
+    },
+  });
+  cleanups.push(() => server.stop(true));
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    at: (path: string) =>
+      heard.filter((one) => one.path === path).map(({ body }) => body),
+  };
+}
+
+async function until(done: () => boolean) {
+  for (let tried = 0; !done(); tried += 1) {
+    if (tried > 300) throw new Error("not reached in 3s");
+    await Bun.sleep(10);
+  }
+}
+
+describe("the journal", () => {
+  let at = 0;
+  const journal = () => {
+    at = 0;
+    const made = createRefusalJournal(() => at);
+    at = 1_000;
+    return made;
+  };
+
+  test("tells one client's refusals, each host once, and no other's", () => {
+    const refusals = journal();
+    refusals.note("::ffff:10.0.0.9", { kind: "address", host: "b.example" });
+    refusals.note("10.0.0.9", { kind: "address", host: "b.example" });
+    refusals.note("10.0.0.8", { kind: "address", host: "c.example" });
+    refusals.note("10.0.0.8", { kind: "other" });
+    expect(refusals.of("10.0.0.9", 500)).toEqual({
+      complete: true,
+      hosts: ["b.example"],
+      refused: false,
+    });
+  });
+
+  test("is not complete for a time before this proxy started", () => {
+    expect(journal().of("10.0.0.9", 1_000).complete).toBe(false);
+  });
+
+  test("is not complete once it had to let go of some of that time", () => {
+    const refusals = journal();
+    for (let one = 0; one < 10_001; one += 1) {
+      refusals.note("10.0.0.8", { kind: "other" });
+    }
+    at = 1_500;
+    expect(refusals.of("10.0.0.9", 600).complete).toBe(false);
+    expect(refusals.of("10.0.0.9", 400).complete).toBe(true);
+  });
+
+  test("is not complete where a request could not be judged", () => {
+    const refusals = journal();
+    refusals.note("10.0.0.9", { kind: "unanswered" });
+    expect(refusals.of("10.0.0.9", 500).complete).toBe(false);
+  });
+});
+
+test("an answer that a registry holds no such thing is no refusal", () => {
+  expect([200, 304, 404, 410].map(refusalIn)).toEqual([null, null, null, null]);
+  expect([401, 403, 429, 502, 503].map((one) => refusalIn(one)?.kind)).toEqual([
+    "other",
+    "other",
+    "other",
+    "unanswered",
+    "unanswered",
+  ]);
+});
+
+test("the forward port notes an address off the lists, with or without a trace id", async () => {
+  const refusals = createRefusalJournal();
+  const proxy = await startEgressProxy({
+    hostname: "127.0.0.1",
+    port: 0,
+    logger,
+    policy: { allow: [], allowPrivate: [] },
+    refusals,
+  });
+  cleanups.push(() => proxy.stop());
+  const answer = await fetch("http://files.example/a?b=c", {
+    proxy: `http://127.0.0.1:${proxy.port}`,
+  });
+  expect(answer.status).toBe(403);
+  expect(refusals.of("127.0.0.1", 10)).toMatchObject({
+    hosts: ["files.example"],
+  });
+});
+
+test("a credential route notes what it refuses", async () => {
+  const { url } = authorizer({
+    "/authorize": () => Response.json({}, { status: 403 }),
+  });
+  const refusals = createRefusalJournal();
+  const proxy = startCredentialProxy({
+    hostname: "127.0.0.1",
+    port: 0,
+    logger,
+    policy: { allow: [], allowPrivate: [] },
+    authorizer: { url, token: TOKEN },
+    refusals,
+  });
+  cleanups.push(() => proxy.stop());
+  const answer = await fetch(
+    `http://127.0.0.1:${proxy.port}/packages/npm/left-pad`,
+    { headers: { authorization: `Bearer ${TOKEN}` } },
+  );
+  expect(answer.status).toBe(403);
+  expect(refusals.of("127.0.0.1", 10_000).refused).toBe(true);
+});
+
+describe("the answer to the API's question", () => {
+  const asked = (installsTold: () => Promise<boolean>) => {
+    const question = {
+      environment: { id: "build", client: "10.0.0.9", for_ms: 500 },
+    };
+    const api = authorizer({
+      "/component-addresses": () => Response.json(question),
+    });
+    let at = 0;
+    const journal = createRefusalJournal(() => at);
+    at = 1_000;
+    journal.note("10.0.0.9", { kind: "address", host: "files.example" });
+    const options = { authorizerUrl: api.url, token: TOKEN, logger };
+    const reports = startAddressReports({
+      ...options,
+      interfaces: () => ["10.0.0.2"],
+      repeatMs: 20,
+      watchMs: 5,
+      asked: createEnvironmentWitness({ ...options, journal, installsTold }),
+    });
+    cleanups.push(reports.stop);
+    return api;
+  };
+
+  test("goes out under the id of the address reports", async () => {
+    const api = asked(async () => true);
+    await until(() => api.at("/environment-witnesses").length > 0);
+    const [report] = api.at("/component-addresses") as { instance: string }[];
+    expect(api.at("/environment-witnesses")[0]).toEqual({
+      id: "build",
+      instance: report?.instance,
+      complete: true,
+      hosts: ["files.example"],
+      refused: false,
+    });
+  });
+
+  test("is not complete where a package it gave was not told", async () => {
+    const api = asked(async () => false);
+    await until(() => api.at("/environment-witnesses").length > 0);
+    expect(api.at("/environment-witnesses")[0]).toMatchObject({
+      complete: false,
+    });
+  });
+});
+
+describe("whether every install was told", () => {
+  const install = {
+    token: TOKEN,
+    attemptId: null,
+    registry: "npm",
+    package: "left-pad",
+    version: "1.3.0",
+  };
+  const reporter = (status: number, settleMs = 1_000) => {
+    const api = authorizer({
+      "/package-installs": () => new Response(null, { status }),
+    });
+    return {
+      api,
+      report: createPackageInstallReporter({
+        authorizerUrl: api.url,
+        token: TOKEN,
+        logger,
+        gatheredMs: 20,
+        retryMs: 20,
+        settleMs,
+      }),
+    };
+  };
+
+  test("waits for those on their way", async () => {
+    const { api, report } = reporter(204);
+    report(install);
+    expect(await report.settled(10_000)).toBe(true);
+    expect(api.at("/package-installs")).toHaveLength(1);
+  });
+
+  test("is no where the API refused one, or never took it", async () => {
+    const refused = reporter(400);
+    refused.report(install);
+    expect(await refused.report.settled(10_000)).toBe(false);
+    const away = reporter(503, 100);
+    away.report(install);
+    expect(await away.report.settled(10_000)).toBe(false);
+  });
+});

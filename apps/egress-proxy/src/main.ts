@@ -26,6 +26,11 @@ import {
 } from "./denial-report.ts";
 import { drainThenStop } from "./drain.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
+import {
+  createEnvironmentWitness,
+  createRefusalJournal,
+  type RefusalJournal,
+} from "./environment-witness.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
 import { startLogLines } from "./log-lines.ts";
@@ -168,8 +173,10 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
+  const refusals = createRefusalJournal();
   const options = listenerOptions(config, {
     logger,
+    refusals,
     connections,
     queueRoomMib,
     rooms,
@@ -261,6 +268,13 @@ export async function main(
     authorizerUrl: config.credential.authorizerUrl,
     token: config.credential.authorizerToken,
     logger,
+    asked: createEnvironmentWitness({
+      authorizerUrl: config.credential.authorizerUrl,
+      token: config.credential.authorizerToken,
+      logger,
+      journal: refusals,
+      installsTold: packages.routes.reportPackageInstall.settled,
+    }),
   });
   return {
     port: forward.port,
@@ -363,6 +377,7 @@ export function listenerOptions(
   config: EgressProxyConfig,
   parts: {
     logger: ProxyLogger;
+    refusals?: RefusalJournal;
     connections: ReturnType<typeof connectionsWithin>;
     queueRoomMib: number;
     rooms: Record<BodyRoom, number> | null;
@@ -379,7 +394,10 @@ export function listenerOptions(
   const { logger, rooms } = parts;
   const waitRoom = createWaitRoom(parts.connections.count);
   const { tellAgent } = parts;
-  const told = tellAgent === undefined ? {} : { tellAgent };
+  const told = {
+    ...(tellAgent === undefined ? {} : { tellAgent }),
+    ...(parts.refusals === undefined ? {} : { refusals: parts.refusals }),
+  };
   const forward: EgressProxyOptions = {
     ...told,
     ...(config.gateway === null ? {} : { gateway: config.gateway }),

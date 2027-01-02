@@ -18,6 +18,7 @@ import { withDeadline } from "./deadline.ts";
 import { egressTraceIdOf } from "./denial-report.ts";
 import { ECHOED_KEY } from "./echo-guard.ts";
 import { createEgressLines } from "./egress-identity.ts";
+import { noteForwardRefusal } from "./forward-refusal.ts";
 import {
   absorbHello,
   createHelloGate,
@@ -643,6 +644,7 @@ export async function startEgressProxy(
       logger.info("Rejecting a malformed proxy request", {
         reason: request.reason,
       });
+      noteForwardRefusal(options, state, request.status);
       reply(socket, request.status, request.reason);
       return;
     }
@@ -1451,6 +1453,7 @@ export async function startEgressProxy(
     answer: UnlistedReply,
     asked?: Asker,
   ): void {
+    noteForwardRefusal(options, socket.data, answer.status, asked?.host);
     const write = () => reply(socket, ...toldWords(answer));
     const end = () => drop(socket);
     tellThen(logger, options.tellAgent, socket.data, asked, answer, write, end);
