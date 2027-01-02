@@ -610,7 +610,10 @@ describe("what is let go", () => {
       { state: "ready", releasedAt: null },
     ] as const) {
       await db.update(builds).set(row).where(eq(builds.id, id));
-      await createPostgresEnvironmentPlanStore(db).lost([], new Date());
+      await createPostgresEnvironmentPlanStore(db).lost(
+        [],
+        new Date(Date.now() + 1_000),
+      );
       expect([row.state, await db.$count(builds)]).toEqual([row.state, 1]);
     }
   });
