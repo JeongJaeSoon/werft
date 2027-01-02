@@ -679,7 +679,7 @@ describe("the requests to API connections' addresses", () => {
     },
   );
 
-  test("[보안] a session closed to guests is no line to a guest who administers, only a total", async () => {
+  test("[보안] a session closed to guests is no line to an owner who is one, only a total, and an agent's manager who is one reads none", async () => {
     await pool.query(
       "UPDATE sessions SET closed_to_guests = true WHERE id = $1",
       [sessionsOf.a1First],
@@ -688,12 +688,11 @@ describe("the requests to API connections' addresses", () => {
       expect((await listed(reader)).lines).toEqual([at(2), at(1)]);
     }
     linkedKind = "guest";
-    for (const reader of [admin(), agentAdmin()]) {
-      expect(await listed(reader)).toEqual({
-        lines: [at(2)],
-        unseen: [[connection, 1]],
-      });
-    }
+    expect(await listed(admin())).toEqual({
+      lines: [at(2)],
+      unseen: [[connection, 1]],
+    });
+    expect(await refusal(listed(agentAdmin()))).toBe("FORBIDDEN");
   });
 
   test("a row that names no connection is listed and totalled", async () => {

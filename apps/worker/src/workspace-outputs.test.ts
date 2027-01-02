@@ -9,6 +9,7 @@ import type { StoredOutput } from "@werft-ai/runtime-core";
 import {
   indexOutputs,
   type OutputLimits,
+  reusableOutputs,
   textLines,
 } from "./workspace-outputs.ts";
 
@@ -30,6 +31,23 @@ afterEach(async () => {
 function sha256(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
+
+test("an output is named where it is, but for one whose time is over or that has no version", () => {
+  const output = (name: string, version?: string): StoredOutput => ({
+    path: `out/${name}`,
+    key: `outputs/${name}`,
+    bytes: 1,
+    sha256: sha256(name),
+    ...(version === undefined ? {} : { version }),
+  });
+  const outputs = [output("kept", "1"), output("ended", "1"), output("loose")];
+
+  expect([...reusableOutputs({ outputs }, [sha256("ended")]).keys()]).toEqual([
+    sha256("kept"),
+  ]);
+  expect(reusableOutputs({ outputs }).size).toBe(2);
+  expect(reusableOutputs(undefined, [sha256("ended")]).size).toBe(0);
+});
 
 /** Stores by digest, as the publish does, and records what it was handed. */
 function recording(limits?: OutputLimits, only?: ReadonlySet<string>) {

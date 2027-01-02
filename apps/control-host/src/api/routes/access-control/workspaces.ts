@@ -30,6 +30,7 @@ import {
   type GitHubSetupSkipSettingStore,
   type NewAgentPackagesSettingStore,
   NOT_FOUND,
+  type OutputRetentionSettingStore,
   type PublicWebReadSettingStore,
   SessionServiceError,
   type SharedChannelsSettingStore,
@@ -43,6 +44,8 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+import { outputRetentionApi } from "../../definitions/access-control/output-retention.ts";
+import { serve } from "../../serve.ts";
 import { requireParams } from "../errors.ts";
 
 export interface WorkspaceRouteDeps {
@@ -50,6 +53,7 @@ export interface WorkspaceRouteDeps {
   workspaceName: WorkspaceNameStore;
   retention: AuditRetentionStore;
   auditSlackText: AuditChatTextSettingStore;
+  outputRetention: OutputRetentionSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
@@ -193,6 +197,42 @@ export function registerWorkspaceRoutes(
       audit_slack_text_hidden: body.audit_slack_text_hidden,
       receipt_id: receiptId,
     });
+  });
+  serve(router, outputRetentionApi, {
+    async setOutputRetention({ context, caller, params, readBody }) {
+      const principal = context.get("principal");
+      const workspaceId = params.id.toLowerCase();
+      const decision = await deps.authorization.authorize({
+        subject: caller.subject,
+        action: "session_cleanup.manage",
+        resource: {
+          kind: "workspace",
+          id: workspaceId,
+          owner_scope: workspaceId,
+        },
+        request_id: caller.requestId,
+      });
+      if (decision.reason_code === "not_found") {
+        throw NOT_FOUND();
+      }
+      if (decision.outcome !== "allow" || principal.kind !== "user") {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only the primary owner can change how long outputs are kept",
+        );
+      }
+      const { output_retention_days } = await readBody();
+      const receiptId = await deps.outputRetention.setOutputRetentionDays({
+        workspaceId,
+        actorUserId: principal.id,
+        principal: caller,
+        days: output_retention_days,
+      });
+      if (receiptId === null) {
+        throw NOT_FOUND();
+      }
+      return { output_retention_days, receipt_id: receiptId };
+    },
   });
   apiRoute(router, "setWebFetchPreflight", async (context) => {
     const caller = context.get("caller");

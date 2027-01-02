@@ -224,7 +224,7 @@ with_object_store() {
 # The endpoint `with_object_store` hands the CLIs, empty for AWS S3; recorded
 # in the backup so a restore can refuse the source's own bucket.
 object_store_endpoint() {
-  with_object_store "$1" "$2" sh -c 'printf "%s" "${AWS_ENDPOINT_URL:-}"'
+  with_object_store "$1" "$2" sh -c 'printf "%s" "${AWS_ENDPOINT_URL:-${AWS_ENDPOINT_URL_S3:-}}"'
 }
 
 # `bun_script <script> [args]`: this checkout's bun on the host. bun leaves

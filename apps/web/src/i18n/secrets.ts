@@ -42,6 +42,8 @@ export const secretsKo = {
     "이 주소는 아직 막혀 있습니다. 에이전트가 이 주소를 한 번 부르면 여기서 허용을 요청할 수 있습니다. 오너에게 바로 부탁해도 됩니다.",
   "secrets.blocked.unchecked":
     "아직 막힌 주소입니다. 허용을 요청할 수 있는지 확인하지 못했습니다. 오너에게 바로 부탁해도 됩니다.",
+  "secrets.blocked.notAMember":
+    "아직 막힌 주소입니다. 허용 요청은 워크스페이스 멤버만 보냅니다. 오너에게 부탁하세요.",
   "secrets.unused":
     "{address} 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
   "secrets.unusedFor":
@@ -219,6 +221,8 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "This address is still blocked. Once the agent has called it, you can ask here to allow it. You can also ask an owner directly.",
   "secrets.blocked.unchecked":
     "This address is still blocked. Could not check whether you can ask here to allow it. You can also ask an owner directly.",
+  "secrets.blocked.notAMember":
+    "This address is still blocked. Only members of the workspace can ask here to allow it. Ask an owner directly.",
   "secrets.unused":
     "Werft attaches credentials of its own to requests to {address}, so this value is not used.",
   "secrets.unusedFor":
@@ -394,6 +398,8 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "この接続先はまだブロックされています。エージェントがこの接続先を一度呼び出すと、ここで許可を申請できます。オーナーに直接頼むこともできます。",
   "secrets.blocked.unchecked":
     "まだブロックされている接続先です。許可を申請できるか確認できませんでした。オーナーに直接頼むこともできます。",
+  "secrets.blocked.notAMember":
+    "まだブロックされている接続先です。許可を申請できるのはワークスペースのメンバーだけです。オーナーに直接頼んでください。",
   "secrets.unused":
     "{address} へのリクエストには Werft が管理する認証情報が付くため、この値は使われません。",
   "secrets.unusedFor":

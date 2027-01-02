@@ -65,10 +65,29 @@ function tokensOf(
 }
 
 /**
+ * The base64 blocks of a Messages request where the model is shown them, a
+ * message's content or a tool result's; anywhere else base64 is text to it.
+ */
+export function mediaBlocks(
+  messages: unknown,
+): { type: unknown; data: string }[] {
+  return listOf(messages)
+    .flatMap(({ content }) => listOf(content))
+    .flatMap((block) =>
+      block.type === "tool_result" ? listOf(block.content) : [block],
+    )
+    .flatMap(({ type, source }) => {
+      const { type: kind, data } = (source ?? {}) as Record<string, unknown>;
+      return kind === "base64" && typeof data === "string"
+        ? [{ type, data }]
+        : [];
+    });
+}
+
+/**
  * The images and PDFs a Messages request to a Claude model carries as base64:
  * the most tokens they cost, and the bytes of the request that are theirs.
- * Only where the model is shown them, a message's content or a tool result's;
- * base64 anywhere else is text to it. One that cannot be read is in neither.
+ * One that cannot be read is in neither.
  */
 export function mediaIn(
   model: string,
@@ -80,14 +99,7 @@ export function mediaIn(
     bytes: PDF_READING_BYTES,
     until: performance.now() + PDF_READING_MS,
   };
-  const blocks = listOf(messages)
-    .flatMap(({ content }) => listOf(content))
-    .flatMap((block) =>
-      block.type === "tool_result" ? listOf(block.content) : [block],
-    );
-  for (const { type, source } of blocks) {
-    const { type: kind, data } = (source ?? {}) as Record<string, unknown>;
-    if (kind !== "base64" || typeof data !== "string") continue;
+  for (const { type, data } of mediaBlocks(messages)) {
     const tokens = tokensOf(type, data, budget);
     if (tokens === null) continue;
     media.tokens = Math.min(media.tokens + tokens, MAX_PROMPT_TOKENS);

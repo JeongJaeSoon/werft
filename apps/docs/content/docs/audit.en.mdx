@@ -7,9 +7,9 @@ Owners see who did what in the **Audit log**. Sessions that are not shared are h
 
 ## Audit log and shown period [#audit-log]
 
-Filter by period, kind, person and agent in the console's **Audit log**. Click a row for the target ID, the request ID and the reason for a refusal. Owners see it, and so do members assigned [the audit log list and export](/roles-and-permissions#assignable). API keys cannot read it.
+Filter by period, kind, person and agent in the console's **Audit log**. Click a row for the target ID, the request ID, and the reason for a refusal or the error code of a command that failed. Owners see it, and so do members assigned [the audit log list and export](/roles-and-permissions#assignable). API keys cannot read it.
 
-- It shows refusals, management actions, approvals and Slack input. To include ordinary reads and messages, add `include_ordinary_allows=true` to the API call. Reads are grouped into one row an hour with a count.
+- It shows refusals, management actions, approvals and Slack input. To include ordinary reads and messages, add `include_ordinary_allows=true` to the API call. The same read repeated by the same person the same way (a sign-in, or one API key), allowed or refused, is grouped into one row an hour with a count. A refused write is a row each time.
 - A record that only Werft writes, and no person or operator, has "Werft" as who did it. What a command on the server did has "Server operator". Where the record does not tell, it says "Unknown". What a check of a skill repository changed is by the person who asked for the check (**Check now**, a changed ref, a skill turned on), and by "Werft" when a push or the daily check changed it.
 - When a member changed by itself because their account was deactivated or activated again in Slack or the company's sign-in service, "Werft" did it too. "Slack" or the name of that service stands under the action, and the row's details give the cause.
 - What an agent you cannot see did has "An agent you cannot see" as who did it. Its name and ID are not in the exported file either, and filtering by that ID finds nothing.

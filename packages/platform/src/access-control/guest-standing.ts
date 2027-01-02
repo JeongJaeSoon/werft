@@ -10,7 +10,7 @@ import type {
   LinkedSurfaceKindCheckable,
   LinkedSurfaceStanding,
 } from "../surface/ports/linked-surface-people.ts";
-import { MEMBERS_ONLY_ACTIONS } from "./action-rules.ts";
+import { membersOnlyOf } from "./action-rules.ts";
 import type { IdentityReading, SlackGuestSetting } from "./policy.ts";
 
 /** A person held to the workspace's guest setting now. */
@@ -87,9 +87,16 @@ export async function approvalForMembers(
 /** Whether `action` is members' alone, and who asks is known to be none. */
 export async function closedToOutsiders(
   action: AuthorizationAction,
+  role: WorkspaceRole,
   standing: () => Promise<OutsiderStanding>,
 ): Promise<boolean> {
-  if (!MEMBERS_ONLY_ACTIONS.has(action)) return false;
+  const closed = membersOnlyOf(action);
+  if (
+    closed === undefined ||
+    (closed === "or_owner" && relationHolds("workspace", role, "owner"))
+  ) {
+    return false;
+  }
   const { guest, externalUserId } = await standing();
   return guest?.reason === "guest_disabled" || externalUserId !== undefined;
 }

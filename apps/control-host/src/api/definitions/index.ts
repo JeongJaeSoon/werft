@@ -12,6 +12,7 @@ import { loginSessionsApi } from "./access-control/login-sessions.ts";
 import { loginSettingsApi } from "./access-control/login-settings.ts";
 import { memberPhotoApi } from "./access-control/member-photo.ts";
 import { membersApi } from "./access-control/members.ts";
+import { outputRetentionApi } from "./access-control/output-retention.ts";
 import { passwordResetApi } from "./access-control/password-reset.ts";
 import { permissionsApi } from "./access-control/permissions.ts";
 import { reauthApi } from "./access-control/reauth.ts";
@@ -124,6 +125,7 @@ export const API = {
   ...authApi,
   ...passwordResetApi,
   ...workspacesApi,
+  ...outputRetentionApi,
   ...auditLogApi,
   ...workspaceEmergencyStopApi,
   ...slackSecretsApi,

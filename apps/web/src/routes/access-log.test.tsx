@@ -264,6 +264,29 @@ describe("에이전트의 접속 기록", () => {
     }
   });
 
+  test.each([
+    ["ko", "워크스페이스 멤버만 볼 수 있습니다.", "워크스페이스 오너에게"],
+    ["en", "Only members of the workspace", "ask a workspace owner"],
+    ["ja", "ワークスペースのメンバーだけです", "ワークスペースオーナーに"],
+  ] as const)(
+    "[보안] 서버가 주소를 거절하면 표와 찾기 없이 까닭과 물어볼 사람만 말한다 (%s)",
+    async (locale, why, whom) => {
+      renderAt(
+        PAGE,
+        {
+          ...agentLog([]),
+          [`GET ${LOG}`]: () => apiError(403, "FORBIDDEN", "role"),
+        },
+        locale,
+      );
+      const said = (await screen.findByText(new RegExp(why))).textContent;
+      expect(said).toContain(whom);
+      expect(said).not.toMatch(/\d/);
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(screen.queryByRole("searchbox")).toBeNull();
+    },
+  );
+
   test("세지 못한 요청과 양은 0이 아니라 알 수 없다고 한다", async () => {
     renderAt(
       PAGE,

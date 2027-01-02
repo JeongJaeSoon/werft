@@ -396,7 +396,11 @@ const picked = async () =>
 /** What the worker finds in each file, by its path. */
 type Found = Record<
   string,
-  SentFileFound | "missing" | "too_large" | `unchecked:${UncheckedWhy}`
+  | SentFileFound
+  | "missing"
+  | "expired"
+  | "too_large"
+  | `unchecked:${UncheckedWhy}`
 >;
 
 /**
@@ -472,6 +476,7 @@ async function checked(
   const outputs = Object.entries(found).flatMap(([path, what]): object[] => {
     if (what === "missing") return [];
     if (what === "too_large") return [{ path, bytes: 1, omitted: "too_large" }];
+    if (what === "expired") return [{ path, bytes: 1, expired: true }];
     const bytes = new TextEncoder().encode(`${path} of turn ${sequence}`);
     const key = `${at.sessionId}/${sequence}/${path}`;
     objects.set(key, bytes);
@@ -912,6 +917,7 @@ describe("files an agent picked for its answer", () => {
       "out/locked.pdf": "unchecked",
       "out/huge.zip": "too_large",
       "out/never-made.txt": "missing",
+      "out/past-its-end.txt": "expired",
     });
     await settle();
     expect(shown().map(({ files: posted }) => posted)).toEqual([
@@ -919,7 +925,7 @@ describe("files an agent picked for its answer", () => {
     ]);
     const [, line = "", ...more] = posts();
     expect(more).toEqual([]);
-    expect(line).toContain("파일 4개는 Slack에 올리지 못했어요");
+    expect(line).toContain("파일 5개는 Slack에 올리지 못했어요");
     expect(line).toContain(`https://werft.example/sessions/${at.sessionId}`);
     expect(logged).not.toMatch(/payroll|locked|huge|never-made/);
     expect(await kept(at)).toEqual([
@@ -927,6 +933,7 @@ describe("files an agent picked for its answer", () => {
       { path: "out/locked.pdf", reason: "unchecked" },
       { path: "out/huge.zip", reason: "too_large" },
       { path: "out/never-made.txt", reason: "missing" },
+      { path: "out/past-its-end.txt", reason: "missing" },
     ]);
   });
 

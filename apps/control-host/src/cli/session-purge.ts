@@ -51,8 +51,8 @@ type Stores = {
  * ended some days ago. It reads the cleanup's setting
  * once, before it touches anything, and only so: a run that cannot read it
  * deletes nothing and exits 1, and the next run that can purges the same
- * sessions. Its value is not used: a session is deleted only while the cleanup
- * is on, and one already deleted is purged whatever the setting says since.
+ * sessions. A booked deletion the setting would not make any more is let go
+ * before anything is deleted, and a purge that began is gone on with.
  *
  * Read: the API's checkpoint storage variables (checkpoints.ts) and
  * `DATABASE_URL`. A deployment that is `unversioned` or has its object store
@@ -87,7 +87,7 @@ export async function runSessionPurge(input: {
     settings: ({ db }) =>
       installationConfigOf(db, logger).get("session_cleanup_after_days"),
     refused: "Session purge refused: its setting cannot be read",
-    async pass(stores) {
+    async pass(stores, periodDays) {
       const { run, deleted, earlier, closing } = await withDeletionRecords(
         logger,
         environment,
@@ -97,6 +97,7 @@ export async function runSessionPurge(input: {
           const { db } = stores;
           await db.transaction((tx) => matchUnusedDeletions(tx));
           const closing = await createPostgresSessionCleanup(db).closeDue(
+            periodDays,
             heard("Closing an unused session"),
           );
           const deletion = createPostgresConversationDeletion(db, records);

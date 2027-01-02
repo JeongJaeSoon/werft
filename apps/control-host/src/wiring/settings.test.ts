@@ -178,9 +178,13 @@ const rangeOf = (rule: SettingValue): string => {
   if (rule.kind !== "number") return KIND_NAME[rule.kind];
   const from = `${inUnit(rule.of, rule.min)}${rule.aboveMin ? " 초과" : ""}`;
   return [
-    rule.max === Number.POSITIVE_INFINITY
-      ? `${from}부터`
-      : `${from} ~ ${inUnit(rule.of, rule.max)}`,
+    ...(rule.only
+      ? rule.only.map((value) => inUnit(rule.of, value))
+      : [
+          rule.max === Number.POSITIVE_INFINITY
+            ? `${from}부터`
+            : `${from} ~ ${inUnit(rule.of, rule.max)}`,
+        ]),
     ...(rule.zero ? ["0"] : []),
     ...(rule.empty ? ["비움"] : []),
   ].join(", ");

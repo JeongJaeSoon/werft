@@ -230,6 +230,7 @@ const SPELLED: Record<string, unknown> = {
   packages_redirect_hosts: ["cdn.example.com:443"],
   budget_time_zone: "Asia/Seoul",
   session_cleanup_after_days: 60,
+  output_retention_days: 30,
   session_archiving: { mode: "move", after_days: 90 },
   parked_request_ttl_sec: 600_000,
 };
@@ -699,17 +700,23 @@ describe("an import", () => {
   test("a setting only the primary owner changes is left out for an owner", async () => {
     const file = {
       version: 2,
-      settings: { audit_retention_days: 400, channel_history_days: 30 },
+      settings: {
+        audit_retention_days: 400,
+        output_retention_days: 30,
+        channel_history_days: 30,
+      },
     };
     const plan = await planOf(target, target.admin, file);
     expect(names(plan.add)).toEqual(["setting:channel_history_days"]);
-    expect(plan.leave).toEqual([
-      expect.objectContaining({
-        id: "audit_retention_days",
-        reason: "not_allowed",
-        primary_owner: true,
-      }),
-    ]);
+    expect(plan.leave).toEqual(
+      ["audit_retention_days", "output_retention_days"].map((id) =>
+        expect.objectContaining({
+          id,
+          reason: "not_allowed",
+          primary_owner: true,
+        }),
+      ),
+    );
     await imported(target, target.admin, file);
     expect((await exported(target, target.owner)).settings).toEqual({
       channel_history_days: 30,

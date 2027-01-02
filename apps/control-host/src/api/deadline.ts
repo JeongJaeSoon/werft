@@ -153,24 +153,26 @@ export async function withinRequest<T>(
 
 // Wall-clock cap on receiving a body. The idle clock alone never fires on a
 // sender that drips a byte at a time. 64 KiB (REQUEST_BODY_MAX_BYTES) in
-// 15 s is 4 KiB/s; the time also counts against REQUEST_DEADLINE_MS.
+// 15 s is 4 KiB/s, and a route's own larger limit that much faster; the time
+// also counts against REQUEST_DEADLINE_MS.
 export const BODY_DEADLINE_MS = 15_000;
 
 export type BodyRead =
-  | { kind: "read"; bytes: ArrayBuffer; size: number }
-  | { kind: "timeout" };
+  | { kind: "read"; bytes: ArrayBuffer }
+  | { kind: "timeout" }
+  | { kind: "too_large" };
 
-// Reads the whole body, keeping at most `keepBytes` of it (the caller refuses
-// anything larger, but draining the rest lets the client read that refusal
-// instead of a reset). On timeout the read is cancelled rather than left
-// pending behind the response.
+// Reads the body while it is within `maxBytes`. Past that, and on timeout,
+// the read is cancelled: a body sent in chunks tells no length ahead, and
+// Bun's own cap does not stop it. The caller's answer has to close the
+// connection, whose rest nobody reads.
 export async function readBodyWithin(
   request: Request,
   deadlineMs: number,
-  keepBytes: number,
+  maxBytes: number,
 ): Promise<BodyRead> {
   if (!request.body) {
-    return { kind: "read", bytes: new ArrayBuffer(0), size: 0 };
+    return { kind: "read", bytes: new ArrayBuffer(0) };
   }
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -190,20 +192,20 @@ export async function readBodyWithin(
         break;
       }
       size += next.value.byteLength;
-      if (size <= keepBytes) {
-        chunks.push(next.value);
+      if (size > maxBytes) {
+        reader.cancel().catch(() => {});
+        return { kind: "too_large" };
       }
+      chunks.push(next.value);
     }
   } finally {
     clearTimeout(timer);
   }
-  const bytes = new Uint8Array(size <= keepBytes ? size : 0);
-  if (size <= keepBytes) {
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
   }
-  return { kind: "read", bytes: bytes.buffer, size };
+  return { kind: "read", bytes: bytes.buffer };
 }

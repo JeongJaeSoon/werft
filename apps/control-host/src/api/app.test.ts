@@ -40,6 +40,7 @@ import {
   parseJsonBody,
 } from "./app.ts";
 import {
+  CLOSING_IDLE_TIMEOUT_SECONDS,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   RESPONSE_IDLE_TIMEOUT_SECONDS,
 } from "./deadline.ts";
@@ -383,17 +384,18 @@ describe("API authentication", () => {
     ]);
     expect(bodyRead).toBe(false);
 
-    // Oversized: rejected straight from the body phase.
+    // Oversized: rejected straight from the body phase, and the connection
+    // closes soon after.
     calls.length = 0;
     const oversized = await post("x".repeat(65 * 1024), {
       Authorization: bearerFor("local-owner"),
     });
     expect(oversized.status).toBe(413);
-    expect(calls).toEqual([
+    expect(calls.slice(0, 2)).toEqual([
       REQUEST_IDLE_TIMEOUT_SECONDS,
       BODY_IDLE_TIMEOUT_SECONDS,
-      RESPONSE_IDLE_TIMEOUT_SECONDS,
     ]);
+    expect(calls.at(-1)).toBe(CLOSING_IDLE_TIMEOUT_SECONDS);
   });
 
   test("answers 401 to a /v1 request without Authorization", async () => {

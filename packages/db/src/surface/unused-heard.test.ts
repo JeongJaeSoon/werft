@@ -242,7 +242,7 @@ test.each([
       claimed: due ? [{ sessionId: kept, takenOver: false }] : [],
       waiting: due ? 1 : 0,
     });
-    const run = await createPostgresSessionCleanup(db).closeDue(onFailure);
+    const run = await createPostgresSessionCleanup(db).closeDue(30, onFailure);
     expect(run).toMatchObject({ released: 1 });
     expect([await stateOf(gone), await stateOf(kept)]).toEqual([
       "restored",
@@ -273,7 +273,7 @@ test("one its days are long before over is not looked at yet", async () => {
     purgeAfter: new Date(Date.now() + 3 * DAY),
   });
   await left(world, world.member);
-  const run = await createPostgresSessionCleanup(db).closeDue(onFailure);
+  const run = await createPostgresSessionCleanup(db).closeDue(30, onFailure);
   expect(run).toMatchObject({ released: 0 });
   expect(await stateOf(sessionId)).toBe("deleted");
 });
@@ -291,7 +291,7 @@ test("one hidden once its days are over is deleted, though nobody hears of it an
   await hiddenBy(db, world, world.member, topicId);
   await left(world, world.member);
   expect(await unusedHeard(db, sessionId)).toBe(false);
-  const run = await createPostgresSessionCleanup(db).closeDue(onFailure);
+  const run = await createPostgresSessionCleanup(db).closeDue(30, onFailure);
   expect(run).toMatchObject({ released: 0 });
   const purge = createPostgresSessionPurge(db, "disabled");
   expect((await purge.claim(onFailure)).claimed).toEqual([

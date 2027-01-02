@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/contracts";
 import { defineApi, named } from "../define.ts";
 import {
+  ADDRESSES_TO_MEMBERS,
   EGRESS_DESTINATION_MANAGERS,
   EXAMPLE_AGENT_ID,
   EXAMPLE_USER_ID,
@@ -85,7 +86,7 @@ export const egressAllowRequestsApi = defineApi({
     params: agentIdParamsSchema,
     tag: "Agents",
     summary: "Network access: the agent's requests to allow an address",
-    description: `The requests the agent asked, open, allowed, returned and cancelled (\`cancelled\`: its managing team changed while it was open), each with only this agent's ask. ${SINCE_PRESENT_TEAM} ${EGRESS_ALLOW_REQUEST_PAGE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_denial.read\` on the agent) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    description: `The requests the agent asked, open, allowed, returned and cancelled (\`cancelled\`: its managing team changed while it was open), each with only this agent's ask. ${SINCE_PRESENT_TEAM} ${EGRESS_ALLOW_REQUEST_PAGE} Owners, the agent's managers and the people in its managing team and additional teams (\`egress_denial.read\` on the agent) signed in to the console as a person; anyone else, and any API key, is 403. ${ADDRESSES_TO_MEMBERS} An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
     auth: "session",
     query: named(
       "ListAgentEgressAllowRequestsQuery",
