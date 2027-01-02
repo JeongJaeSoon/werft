@@ -331,6 +331,43 @@ describe("asking a turn's requester about their own account", () => {
   );
 
   test.each([
+    ["checking", "I'm checking with Slack", "thread_post_checking"],
+    ["not_in_channel", "You are not in the channel", "thread_post_end"],
+    ["not_checked", "Slack couldn't confirm", "thread_post_end"],
+  ] as const)(
+    "one whose place in a private channel holds a post (%s) is told by direct message, and nothing goes to the channel",
+    async (end, says, key) => {
+      const id = crypto.randomUUID();
+      const { cards, copies } = await pass({
+        due: [],
+        unposted: [
+          {
+            sessionId: crypto.randomUUID(),
+            turn: 2,
+            post: { id, end },
+            workspaceId: "workspace-1",
+            agentId: "agent-1",
+            slackAppId: "app-1",
+            installationId: "installation-1",
+            channelId: "C0ROOM",
+            threadTs: "1700.0001",
+            requesterSlackUserId: "U0ASKED",
+            locale: "en",
+          },
+        ],
+      });
+      expect(cards).toEqual([]);
+      expect(copies).toHaveLength(1);
+      expect(copies[0]).toMatchObject({
+        kind: "notice",
+        surfaceUserId: "U0ASKED",
+        dedupeKey: `${key}:${id}`,
+      });
+      expect(copies[0]?.body.text).toContain(says);
+    },
+  );
+
+  test.each([
     ["another organization shares the channel", { place: "external" }],
     ["the turn was stopped or the server is off", { askable: false }],
   ] as const)("asks nobody when %s", async (_name, now) => {

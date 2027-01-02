@@ -6,9 +6,8 @@ import {
   WORKSPACE_MCP_URL_MAX,
   workspaceMcpAuthKindSchema,
   workspaceMcpConnectionLayerSchema,
-  workspaceMcpToolChoiceSchema,
-  workspaceMcpToolDefaultSchema,
 } from "../api/workspace-mcp.ts";
+import { toolPermissionSchema } from "./tool-permission.ts";
 
 // What a settings file of version 2 holds beside model connections and
 // repositories. No shape here has a field a secret value fits in.
@@ -36,12 +35,17 @@ export const mcpServerFileSchema = z
       .min(1)
       .refine(eachOnce)
       .default(["workspace", "agent", "user"]),
-    tool_default: workspaceMcpToolDefaultSchema.default("read_only"),
-    /** Tools an owner chose for, by name; an allow of one the server lacks goes later. */
+    /**
+     * `read_only` keeps a Google Drive server's tools blocked that have no
+     * word in `tools`. `allow_all`, as older files have it, opens nothing.
+     */
+    tool_default: z.enum(["allow_all", "read_only"]).optional(),
+    /** Tools an owner chose for, by name; a word for one the server lacks goes later. */
     tools: z
-      .record(z.string().min(1).max(128), workspaceMcpToolChoiceSchema)
+      .record(z.string().min(1).max(128), toolPermissionSchema)
       .default({}),
-    default_install: z.boolean().default(true),
+    /** In older files; read and not used. */
+    default_install: z.boolean().optional(),
   })
   .refine(
     ({ auth_kind, accepted_auth_kinds }) =>

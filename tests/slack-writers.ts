@@ -38,8 +38,54 @@ export function uses(pattern: RegExp): Record<string, number> {
 }
 
 /**
- * A call that writes in Slack itself, not by a row of the outbox; `upload`
- * hands it a file's bytes, before a row posts them.
+ * The functions that change something in Slack's conversations. `upload` hands
+ * it a file's bytes, before a row posts them; `answerPress` and `emoji.answer`
+ * write at the address a press came with.
  */
-export const DIRECT_SLACK_WRITE =
-  /(?:(?:slack|[aA]pi|deps(?=\.upload\())\s*\.(?:postMessage|postFiles|upload|editMessage|deleteMessage|updateMessage|postEphemeral|setStatus|openView|pushView|updateView|publishView|addReaction)\??\.?|\bpostWerftEphemeral)\(/g;
+export const SLACK_WRITES = [
+  "postMessage",
+  "postFiles",
+  "upload",
+  "editMessage",
+  "updateMessage",
+  "deleteMessage",
+  "removeMessage",
+  "postEphemeral",
+  "answerPress",
+  "setStatus",
+  "openView",
+  "pushView",
+  "updateView",
+  "publishView",
+  "addReaction",
+  "removeReaction",
+  "joinChannel",
+  "createCodeChannel",
+  "renameCodeChannel",
+  "archiveCodeChannel",
+  "showPullRequest",
+] as const;
+
+/**
+ * A call that writes in Slack itself, not by a row of the outbox, whatever the
+ * object it is made on is called.
+ */
+export const DIRECT_SLACK_WRITE = new RegExp(
+  String.raw`(?:\.(?:${SLACK_WRITES.join("|")})|\bemoji\s*\.answer|\bslack\s*\.invite|\bpostWerftEphemeral)(?:\?\.)?\(`,
+  "g",
+);
+
+/** How often each file that can reach Slack matches. */
+export const inSlackCode = (pattern: RegExp): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(uses(pattern)).filter(
+      ([path]) =>
+        /^(?:packages\/adapters\/chat\/slack|apps\/control-host)\/src\//.test(
+          path,
+        ) &&
+        // A thread of the process, which posts to its parent.
+        !/\/test-support\/|-thread\.ts$/.test(path),
+    ),
+  );
+
+export const directSlackWrites = () => inSlackCode(DIRECT_SLACK_WRITE);

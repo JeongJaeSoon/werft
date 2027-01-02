@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionShareScope, WorkspaceRole } from "@werft-ai/contracts";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionFleet } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -21,12 +21,17 @@ import {
   memberTeams,
   providerUsage,
   sessions,
+  slackChannelMemberCache,
+  slackInstallations,
+  surfaceBindings,
 } from "../schema.ts";
+import { sessionAudiences } from "../sessions/index.ts";
+import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { agentRow } from "./agent-admins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
-import { agentsNamedInSessions } from "./relations.ts";
+import { agentsNamedInSessions, insideAgent } from "./relations.ts";
 import { lockSessionReach, NO_REQUESTER } from "./requester-locks.ts";
 import {
   createPostgresSessionShareStore,
@@ -132,8 +137,11 @@ async function world() {
         .where(and(eq(sessions.id, sessionId), predicate))
     ).length === 1;
 
-  /** Who sees it, every reader of the rule agreeing. */
-  const seers = async (row: typeof sessions.$inferSelect) => {
+  /**
+   * Who sees it, every reader of the rule agreeing. `uses`: all may use the
+   * agent, whose public channel it is of.
+   */
+  const seers = async (row: typeof sessions.$inferSelect, uses = false) => {
     const seen: Who[] = [];
     for (const who of Object.keys(ROLES) as Who[]) {
       const viewer = {
@@ -164,14 +172,73 @@ async function world() {
           tx,
           { ...NO_REQUESTER, userId: viewer.userId, role: ROLES[who] },
           row,
-          false,
+          uses,
         ),
       );
       expect([who, locked]).toEqual([who, sees ? "ok" : "not_found"]);
       if (sees) seen.push(who);
     }
     expect(await sessionAudienceCount(db, row.id)).toBe(seen.length);
+    expect(await counted(row, seen)).toEqual(seen);
     return seen;
+  };
+  /**
+   * Whom an answer of the session's is taken to be read by: those who see it,
+   * `seen`, or a wider circle where no narrower one is known to hold them all.
+   */
+  const counted = async (
+    row: typeof sessions.$inferSelect,
+    seen: readonly Who[],
+  ) => {
+    const { audiences } = await sessionAudiences(
+      db,
+      row,
+      { workspaceId: ws, agentId },
+      slackSessionPlaceParticipation,
+    );
+    const everyone = Object.keys(ROLES) as Who[];
+    const inside = async (teamId: string) => {
+      const found: Who[] = [];
+      for (const who of everyone) {
+        const [read] = await db
+          .select({
+            inside: insideAgent(
+              db,
+              sql`${ws}::uuid`,
+              sql`${idOf(people[who])}::uuid`,
+              sql`${agentId}::uuid`,
+            ),
+            teamId: agents.managingTeamId,
+          })
+          .from(agents)
+          .where(eq(agents.id, agentId));
+        if (read?.inside === true && read.teamId === teamId) found.push(who);
+      }
+      return found;
+    };
+    const readers = new Set<Who>();
+    for (const audience of audiences) {
+      switch (audience.kind) {
+        case "person":
+          for (const who of everyone) {
+            if (idOf(people[who]) === audience.userId) readers.add(who);
+          }
+          break;
+        case "managing_team":
+          for (const who of await inside(audience.teamId)) readers.add(who);
+          break;
+        case "workspace":
+          for (const who of everyone) readers.add(who);
+          break;
+        // Some of the workspace's, and which is not told: whoever they are.
+        case "members":
+          for (const who of seen) readers.add(who);
+          break;
+        default:
+          throw new Error(`no such reader here: ${audience.kind}`);
+      }
+    }
+    return everyone.filter((who) => readers.has(who));
   };
   const pricedTo = async (row: typeof sessions.$inferSelect) => {
     const told: Who[] = [];
@@ -563,6 +630,104 @@ describe("a session shared with the team, as its agent changes teams", () => {
     await w.moveTo("b");
     expect(await w.seers(own)).toEqual(["starter"]);
     expect(await w.seers(named)).toEqual(["starter", "outsider"]);
+  });
+
+  test("an answer's readers are counted as those who see its session, in each way one is shared", async () => {
+    const w = await world();
+    await w.moveTo("a");
+    // Inside the team, so that it alone sees what is left to it.
+    await joinTeam(db, w.people.owner, w.teams.a, w.people.starter);
+    await joinTeam(db, w.people.owner, w.teams.b, w.people.starter);
+    const [left, own, named, channel] = [
+      await w.session(),
+      await w.session(),
+      await w.session(),
+      await w.session(),
+    ];
+    await w.share(own.id, "private");
+    await w.share(named.id, "people", ["outsider"]);
+    const conversationId = randomUUID();
+    const installationId = randomUUID();
+    const at = { teamId: "T0ACME", channelId: "C0OPEN" };
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId: w.ws,
+      agentId: w.agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: at.channelId,
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: ["session.read"],
+      ceilingDisclosure: "full",
+      externalShared: false,
+      externalSharedAt: new Date(),
+    });
+    await db.insert(slackInstallations).values({
+      id: installationId,
+      workspaceId: w.ws,
+      appId: `A${installationId.slice(0, 8)}`,
+      teamId: at.teamId,
+    });
+    await db.insert(conversations).values({
+      id: conversationId,
+      workspaceId: w.ws,
+      agentId: w.agentId,
+      kind: "channel",
+      ...at,
+    });
+    // Only members are in the channel, as last heard from Slack.
+    await db.insert(slackChannelMemberCache).values({
+      installationId,
+      channelId: at.channelId,
+      memberIds: ["U0MEMBER"],
+      fetchedAt: new Date(),
+    });
+    await client.query(
+      "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0MEMBER', 'member', now())",
+      [installationId],
+    );
+    await client.query(
+      "INSERT INTO slack_people_reads (installation_id, read_at) VALUES ($1, now())",
+      [installationId],
+    );
+    await client.exec("SET session_replication_role = origin");
+    const [open] = await db
+      .update(sessions)
+      .set({ parentConversationId: conversationId })
+      .where(eq(sessions.id, channel.id))
+      .returning();
+    if (!open) throw new Error("no session");
+    const kinds = async (row: typeof sessions.$inferSelect) =>
+      (
+        await sessionAudiences(
+          db,
+          row,
+          { workspaceId: w.ws, agentId: w.agentId },
+          slackSessionPlaceParticipation,
+        )
+      ).audiences.map(({ kind }) => kind);
+
+    // `seers` holds the two to the same people each time.
+    expect(await w.seers(left)).toEqual(BY_A_NOW);
+    expect(await kinds(left)).toEqual(["managing_team"]);
+    expect(await w.seers(own)).toEqual(["starter"]);
+    expect(await kinds(own)).toEqual(["person"]);
+    expect(await w.seers(named)).toEqual(["starter", "outsider"]);
+    expect(await kinds(named)).toEqual(["members"]);
+    expect(await w.seers(open, true)).toEqual(Object.keys(ROLES) as Who[]);
+    expect(await kinds(open)).toEqual(["workspace"]);
+
+    await w.moveTo("b");
+    expect(await w.seers(left)).toEqual(BY_A);
+    expect(await kinds(left)).toEqual(["members"]);
+    await db
+      .update(memberTeams)
+      .set({ archivedAt: new Date() })
+      .where(eq(memberTeams.id, w.teams.a));
+    expect(await w.seers(left)).toEqual(["starter"]);
+    expect(await kinds(left)).toEqual(["members"]);
   });
 
   test("the agent's own key sees what the present team is shared, besides its own", async () => {

@@ -16,6 +16,7 @@ import {
 } from "../access-control/index.ts";
 import type { DescribeToolCall } from "./event-codecs.ts";
 import type { SessionReader } from "./ports/session-unit-of-work.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 // One page of the turn's events at a time, so a turn of large tool inputs
 // never sits in memory whole: only the lines made from it are kept.
@@ -192,12 +193,17 @@ export function createTurnToolCallService(deps: {
       const items: ToolCallLine[] = [];
       let after: string | undefined;
       for (;;) {
-        const page = await reader.readEvents(actor.ownerId, sessionId, {
-          ...(after === undefined ? {} : { after }),
-          limit: PAGE_ROWS,
-          maxBytes: PAGE_BYTES,
-          turnId,
-        });
+        const page = await reader.readEvents(
+          actor.ownerId,
+          sessionId,
+          {
+            ...(after === undefined ? {} : { after }),
+            limit: PAGE_ROWS,
+            maxBytes: PAGE_BYTES,
+            turnId,
+          },
+          async () => (await viewerFor(authorization, actor)).viewer,
+        );
         if (page === null) throw NOT_FOUND();
         for (const frame of page.items) {
           if (frame.event === "assistant" || frame.event === "tool_use") {

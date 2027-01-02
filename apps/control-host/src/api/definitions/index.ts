@@ -29,6 +29,7 @@ import { agentHistoryApi } from "./agents/agent-history.ts";
 import { agentsApi } from "./agents/agents.ts";
 import { assistantApi } from "./agents/assistant.ts";
 import { autoModeAllowRulesApi } from "./agents/auto-mode-allow-rules.ts";
+import { builtinToolsApi } from "./agents/builtin-tools.ts";
 import { channelSearchApi } from "./agents/channel-search.ts";
 import { dmSettingsApi } from "./agents/dm-settings.ts";
 import { publicWebReadApi } from "./agents/public-web-read.ts";
@@ -91,6 +92,7 @@ import { conversationHidingApi } from "./surface/conversation-hiding.ts";
 import { conversationTurnsApi } from "./surface/conversation-turns.ts";
 import { directMessageWritesApi } from "./surface/direct-message-writes.ts";
 import { directMessagesApi } from "./surface/direct-messages.ts";
+import { ownAccountWorkApi } from "./surface/own-account-work.ts";
 import { routineCardsApi } from "./surface/routine-cards.ts";
 import { shadowDayResultsApi } from "./surface/shadow-day-results.ts";
 import { slackAppApprovalsApi } from "./surface/slack-app-approvals.ts";
@@ -163,6 +165,7 @@ export const API = {
   ...sessionHandoffsApi,
   ...sessionCarryApi,
   ...sessionThreadsApi,
+  ...ownAccountWorkApi,
   ...turnToolCallsApi,
   ...eventsApi,
   ...consoleStreamApi,
@@ -212,6 +215,7 @@ export const API = {
   ...memoryFilesApi,
   ...memoryAccessApi,
   ...dmSettingsApi,
+  ...builtinToolsApi,
   ...webSearchApi,
   ...channelSearchApi,
   ...publicWebReadApi,

@@ -13,6 +13,7 @@ import {
   type ConversationTurnId,
   conversationIdSchema,
   conversationTurnIdSchema,
+  type HandoffId,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -473,6 +474,7 @@ describe("a delete of a conversation's records", () => {
       tellUnconfirmed: async () => {},
       tellBudget: async () => {},
       conversationTurnRuns: async () => true,
+      answersNotForAll: async () => new Set(),
       onError: (_, error) => {
         throw error;
       },
@@ -480,6 +482,12 @@ describe("a delete of a conversation's records", () => {
         throw error;
       },
     });
+    const post = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
+    // One of the two it was asked with is deleted in Slack already.
+    const askedPosts = [
+      { ...post, text: "Have them added up." },
+      { ...post, ts: "1700000001.000002" },
+    ];
     for (const place of [DELETED, KEPT]) {
       const { turnId } = await answered(place, "handed on");
       const made = await store.hand({
@@ -493,6 +501,7 @@ describe("a delete of a conversation's records", () => {
           turnId,
           earlierTurnIds: [],
           sourceTs: "1700000001.000001",
+          askedPosts,
           shareScope: null,
           sources: null,
           textAuthors: [],
@@ -518,7 +527,7 @@ describe("a delete of a conversation's records", () => {
       upTo: new Date(Date.now() + 1_000).toISOString(),
     });
     const { rows } = await client.query(
-      `SELECT h.conversation_id, h.state, h.title, m.body
+      `SELECT h.conversation_id, h.state, h.title, h.asked_posts, m.body
        FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
        ORDER BY h.created_at`,
     );
@@ -527,12 +536,14 @@ describe("a delete of a conversation's records", () => {
         conversation_id: DELETED.id,
         state: "ended",
         title: null,
+        asked_posts: null,
         body: null,
       },
       {
         conversation_id: KEPT.id,
         state: "opening",
         title: "The numbers",
+        asked_posts: askedPosts,
         body: "Add them up.",
       },
     ]);
@@ -650,6 +661,75 @@ describe("a delete of a conversation's records", () => {
           ]),
         ),
       );
+
+    test("goes: the ask of handed work whose request is emptied, and of no other", async () => {
+      const receiver = await releaseAgent(
+        db,
+        await makeFixtureRelease(db, { workspaceId: WORKSPACE }),
+      );
+      const asked = [
+        {
+          team_id: "T1",
+          channel_id: "C1",
+          ts: "1700000001.000001",
+          text: "Have them added up.",
+        },
+      ];
+      const handed = async (
+        title: string | null,
+        messages: { request?: string | null; answer?: null },
+      ) => {
+        const id = randomUUID() as HandoffId;
+        await db.insert(schema.agentHandoffs).values({
+          id,
+          workspaceId: WORKSPACE,
+          giverAgentId: AGENT,
+          receiverAgentId: receiver.agentId,
+          giverTopicId: DELETED.topic,
+          giverTurnId: randomUUID(),
+          giverSourceTs: "1700000001.000001",
+          conversationId: DELETED.id,
+          sendKey: "call",
+          title,
+          askedPosts: asked,
+          askedByUserId: ADMIN,
+          personWroteAt: new Date(),
+          nextOpenAt: new Date(),
+        });
+        for (const [i, kind] of (["request", "answer"] as const).entries()) {
+          const body = messages[kind];
+          if (body === undefined) continue;
+          await db.insert(schema.handoffMessages).values({
+            handoffId: id,
+            sequence: i + 1,
+            kind,
+            writtenKey: kind,
+            body,
+          });
+        }
+        return id;
+      };
+      const emptied = await handed(null, { request: null });
+      const others = [
+        await handed("The numbers", { request: "Add them up." }),
+        // No request of it was emptied: it has none, or one all the same.
+        await handed(null, {}),
+        await handed(null, { request: "Add them up.", answer: null }),
+      ];
+      await finish();
+      const left = await db
+        .select({
+          id: schema.agentHandoffs.id,
+          posts: schema.agentHandoffs.askedPosts,
+        })
+        .from(schema.agentHandoffs);
+      expect(new Map(left.map(({ id, posts }) => [id, posts]))).toEqual(
+        new Map([
+          [emptied, null],
+          ...others.map((id): [HandoffId, typeof asked] => [id, asked]),
+        ]),
+      );
+    });
 
     test("goes: the answers' posts, the routine turns that were over and the tasks an introduction offered", async () => {
       const gone = await answered(DELETED, "deleted answer");

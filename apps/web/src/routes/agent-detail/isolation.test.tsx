@@ -1,6 +1,10 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import type { AgentDetail, SecurityLevel } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -151,6 +155,50 @@ test("raising saves at once; lowering says what gets weaker and saves only once 
     { security_level: "highest" },
     { security_level: "reduced" },
   ]);
+});
+
+const phone = () => setViewport({ width: 390, height: 844 });
+afterEach(() => setViewport({ width: 1024, height: 768 }));
+
+test("on a phone it is one row with the level, picked in a window that says what each does and still asks before lowering", async () => {
+  phone();
+  const { api, patches } = routes({ start: "highest" });
+  renderAt(page, api);
+  const user = await setupUser();
+  const row = await screen.findByRole("button", {
+    name: "격리 수준 전용 VM · Kata",
+  });
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
+  await user.click(row);
+  const window = within(await screen.findByRole("dialog"));
+  const level = (name: string) =>
+    window
+      .getAllByRole("button")
+      .find((button) => button.textContent?.startsWith(name)) as HTMLElement;
+  expect(level("전용 VM · Kata").getAttribute("aria-pressed")).toBe("true");
+  expect(level("표준 · gVisor").textContent?.length).toBeGreaterThan(
+    "표준 · gVisor".length,
+  );
+  await user.click(level("표준 · gVisor"));
+  const asked = await screen.findByRole("alertdialog");
+  expect(patches).toHaveLength(0);
+  await user.click(within(asked).getByRole("button", { name: "낮추기" }));
+  await screen.findByRole("button", { name: "격리 수준 표준 · gVisor" });
+  expect(patches).toEqual([{ security_level: "standard" }]);
+});
+
+test("on a phone someone who does not manage the agent reads why, and can pick none", async () => {
+  phone();
+  renderAt(page, routes({ member: true }).api);
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", { name: /^격리 수준 표준 · gVisor/ }),
+  );
+  const window = await screen.findByRole("dialog");
+  expect(window.textContent).toContain(
+    "에이전트 관리자와 오너만 할 수 있습니다.",
+  );
+  expect(window.textContent).not.toContain("전용 VM · Kata");
 });
 
 test("a level someone else raised meanwhile is not lowered without asking", async () => {

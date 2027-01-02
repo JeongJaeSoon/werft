@@ -116,6 +116,8 @@ const askMark = sql`(
   FROM (SELECT ${askState} AS state, NOT a.answered_rest AS alone
     FROM mcp_account_asks a
     WHERE a.session_id = o.session_id AND a.turn_sequence = o.sources_turn
+      -- One asked on the web is told of there.
+      AND a.slack_channel_id IS NOT NULL
       AND ${firstOfTurn}) w)`;
 
 /** The mark a reply `o` should show: its wait, or `foot:none`. */

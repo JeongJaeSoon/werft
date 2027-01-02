@@ -226,7 +226,7 @@ function splitModels(entries: Record<string, unknown>): {
     const parsed = connectionModelsSchema.safeParse({ models: list });
     if (!parsed.success) {
       throw new SettingsDocumentError(
-        `The settings document is invalid: connections.${id}.${describeConfigError(parsed.error)}`,
+        `The settings document is invalid: ${describeConfigError(parsed.error, "connections", id)}`,
       );
     }
     const unique = [...new Set(parsed.data.models ?? [])];
@@ -400,7 +400,7 @@ export function parseSettingsDocument(input: unknown): SettingsEntries {
   );
   if (!connections.success) {
     throw new SettingsDocumentError(
-      `The settings document is invalid: connections.${describeConfigError(connections.error)}`,
+      `The settings document is invalid: ${describeConfigError(connections.error, "connections")}`,
     );
   }
   refuseCatalogMcp(Object.keys(document.mcp_servers));

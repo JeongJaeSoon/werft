@@ -23,7 +23,6 @@ const LIMITS: AgentCallerLimits = {
       target: { kind: "team", id: TEAM },
       tools_deny: ["shell"],
       repositories: [],
-      mcp_servers: null,
     },
   ],
   revision: 2,

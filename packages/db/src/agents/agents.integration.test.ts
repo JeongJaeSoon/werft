@@ -6,6 +6,7 @@ import {
   type ListAgentsQuery,
   SESSION_SCOPE_VALUES,
   scopesForRole,
+  withToolPolicy,
 } from "@werft-ai/contracts";
 import {
   type AgentService,
@@ -1667,7 +1668,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(edited.versions.map((version) => version.version_no)).toEqual([
       1, 2,
     ]);
-    expect(edited.versions[0]).toEqual(first);
+    // The agent's tool permissions are told with its newest version alone.
+    const { tool_policy: _now, ...capabilities } = first.card.capabilities;
+    expect(edited.versions[0]).toEqual({
+      ...first,
+      card: { ...first.card, capabilities },
+    });
     const again = await agentsService.updateAgent(owner, created.agent.id, {
       card: cardWith("v2"),
     });
@@ -2282,86 +2288,6 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(session?.agentReleaseId).toBe(r1.id);
   });
 
-  test("a policy change is a new release; a pinned session keeps the policy it started with", async () => {
-    const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
-    const agentsService = service();
-    // Only MCP entries still decide the release; built-in ones are not read.
-    const withPolicy = (search: "ask" | "deny") =>
-      agentCardRequestSchema.parse({
-        ...cardWith("policy", ["Read", "Bash"]),
-        capabilities: {
-          tools: ["Read", "Bash"],
-          mcp: null,
-          forbidden: [],
-          tool_policy: { per_tool: { mcp__docs__search: search } },
-        },
-      });
-    const created = await newAgent(agentsService, owner, withPolicy("ask"));
-    const v1 = created.versions[0];
-    if (!v1) throw new Error("no version");
-    const { settings: r1 } = await agentsService.createRelease(
-      owner,
-      created.agent.id,
-      { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
-    );
-    expect(r1.policy_pins).toEqual({
-      tools: {
-        default: { builtin: "allow", mcp: "ask" },
-        per_tool: {
-          Read: "allow",
-          Grep: "allow",
-          Edit: "allow",
-          Bash: "allow",
-          Agent: "allow",
-          mcp__docs__search: "ask",
-        },
-      },
-    });
-    await agentsService.activateAgent(owner, created.agent.id, {
-      settings_id: r1.id,
-      expected_revision: -1,
-    });
-    const sessionId = randomUUID();
-    await db.insert(sessions).values({
-      id: sessionId,
-      ownerId: workspaceId,
-      workspaceId,
-      repoUrl: "https://example.invalid/app.git",
-      branch: "main",
-      ...sessionPinColumns(),
-      agentReleaseId: r1.id,
-    });
-
-    const updated = await agentsService.updateAgent(owner, created.agent.id, {
-      card: withPolicy("deny"),
-    });
-    const v2 = updated.versions[1];
-    if (!v2) throw new Error("a policy change did not make a version");
-    const { settings: r2 } = await agentsService.createRelease(
-      owner,
-      created.agent.id,
-      { version_id: v2.id, connection_id: TEST_CONNECTION_ID },
-    );
-    expect(r2.id).not.toBe(r1.id);
-    expect(r2.policy_pins.tools?.per_tool.mcp__docs__search).toBe("deny");
-    await agentsService.activateAgent(owner, created.agent.id, {
-      settings_id: r2.id,
-      expected_revision: 0,
-    });
-
-    const [session] = await db
-      .select({ agentReleaseId: sessions.agentReleaseId })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId));
-    expect(session?.agentReleaseId).toBe(r1.id);
-    const pinned = await agentsService.resolveRelease(
-      workspaceId,
-      session?.agentReleaseId ?? "",
-    );
-    expect(pinned.policy_pins.tools?.per_tool.mcp__docs__search).toBe("ask");
-  });
-
   test("a release stored before tool policies still reads, verifies and activates", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "owner");
@@ -2463,7 +2389,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
     const detail = await agentsService.getAgent(owner, created.agent.id);
     const v2 = detail.versions.find((version) => version.id === versionId);
-    expect(v2?.card).toEqual(cardWith("with tone"));
+    expect(v2 && withToolPolicy(v2.card)).toEqual(cardWith("with tone"));
     expect(v2?.content_sha256).toBe(storedSha);
     expect(detail.settings_history.map((release) => release.id)).toEqual([
       legacyId,
@@ -2539,7 +2465,13 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
 
     const detail = await agentsService.getAgent(owner, created.agent.id);
     const stored = detail.versions.find((version) => version.id === versionId);
-    expect(stored?.card.capabilities).toEqual(base.capabilities);
+    expect(stored?.card.capabilities).toEqual({
+      ...base.capabilities,
+      tool_policy: {
+        per_tool: {},
+        builtin: { shell: "allow", file_edit: "allow", web: "allow" },
+      },
+    });
     expect(stored?.content_sha256).toBe(storedSha);
     expect(detail.settings_history.map((release) => release.id)).toEqual([
       storedId,

@@ -1,3 +1,4 @@
+import { type MemoryAudience, soleReaderOf } from "../access-control/index.ts";
 import {
   type StatusAsk,
   type StatusToolDeps,
@@ -5,7 +6,6 @@ import {
   type WerftMcpCall,
   type WerftMcpPart,
 } from "../extensions/index.ts";
-import { type MemoryAudience, soleReaderOf } from "../memory/index.ts";
 import { aloneThere, outsidersRead, personViewer } from "./find-work-part.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { WorkReadStore } from "./ports/work-store.ts";

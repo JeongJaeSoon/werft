@@ -17,6 +17,7 @@ export { createPostgresDirectMessageReadStore } from "../conversations/direct-me
 export { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 export { createPostgresWorkStore } from "../conversations/find-work.ts";
 export { createPostgresMentionTurnStatuses } from "../conversations/mention-turn-statuses.ts";
+export { personWordsIn } from "../conversations/person-words.ts";
 export { providerCallGradeOf } from "../conversations/provider-call-grade.ts";
 export { createProviderLine } from "../conversations/provider-line-ask.ts";
 export { createPostgresConversationRuntimeTokenStore } from "../conversations/runtime-tokens.ts";

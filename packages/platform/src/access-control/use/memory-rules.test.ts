@@ -9,16 +9,18 @@ import {
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   MEMORY_FOLDER_DIRECTORIES,
+  type MemoryFolderKey,
+  memoryFolderKeyText,
+} from "../../memory/index.ts";
+import {
   MEMORY_FOLDER_TABLE,
   type MemoryAudience,
-  type MemoryFolderKey,
   type MemoryTurnReach,
   memoryAccessOfPlan,
-  memoryFolderKeyText,
   memoryFoldersFor,
   memoryPlanOf,
   memorySavingOf,
-} from "./memory-folders.ts";
+} from "./memory-rules.ts";
 
 const channel = { slackTeamId: "T1", channelId: "C1" };
 const other = { slackTeamId: "T1", channelId: "C2" };

@@ -50,6 +50,19 @@ export class CatalogCredentialError extends Error {
  */
 export const MIN_CREDENTIAL_BYTES = 8;
 
+/** Why `value` cannot go into a header, or null when it can. */
+export function credentialProblem(value: string): string | null {
+  // It goes into a header as it is (or base64'd with the login): a
+  // trailing newline from `echo` into a secret, say, would pass here and
+  // be refused by the egress proxy on every call.
+  if (hasControlCharacter(value) || value.trim() !== value) {
+    return "has a control character or surrounding whitespace";
+  }
+  return Buffer.byteLength(value, "utf8") < MIN_CREDENTIAL_BYTES
+    ? `is shorter than ${MIN_CREDENTIAL_BYTES} bytes`
+    : null;
+}
+
 /** One reference's value, refused naming `path` when it cannot go into a header. */
 export function resolveCredential(
   path: string,
@@ -58,23 +71,8 @@ export function resolveCredential(
 ): string {
   const value = lookup(ref);
   if (!value) throw new CatalogCredentialError(path, ref);
-  // It goes into a header as it is (or base64'd with the login): a
-  // trailing newline from `echo` into a secret, say, would pass here and
-  // be refused by the egress proxy on every call.
-  if (hasControlCharacter(value) || value.trim() !== value) {
-    throw new CatalogCredentialError(
-      path,
-      ref,
-      "has a control character or surrounding whitespace",
-    );
-  }
-  if (Buffer.byteLength(value, "utf8") < MIN_CREDENTIAL_BYTES) {
-    throw new CatalogCredentialError(
-      path,
-      ref,
-      `is shorter than ${MIN_CREDENTIAL_BYTES} bytes`,
-    );
-  }
+  const problem = credentialProblem(value);
+  if (problem !== null) throw new CatalogCredentialError(path, ref, problem);
   return value;
 }
 

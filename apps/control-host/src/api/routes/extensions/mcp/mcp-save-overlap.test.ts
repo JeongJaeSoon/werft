@@ -167,7 +167,7 @@ async function register(): Promise<string> {
       },
     },
     tools: toolsOf(["look", "wipe"]),
-    toolDefault: "read_only",
+    toolChoices: { look: "allow", wipe: "allow" },
     toolsReadAt: new Date(),
     createdByUserId: people.ada,
   });
@@ -217,23 +217,25 @@ type Save = {
   second: Record<string, unknown>;
 };
 
+const seenPermissions = (tools: { name: string; permission: string }[]) => ({
+  expected_permissions: Object.fromEntries(
+    tools.map(({ name, permission }) => [name, permission]),
+  ),
+});
+const PERMISSION_SAVES = {
+  first: { permissions: { look: "allow", wipe: "ask" } },
+  second: { permissions: { look: "ask", wipe: "block" } },
+};
+
 const SAVES: Save[] = [
   {
     what: "tool permissions",
     path: (id) => `/v1/workspace/mcp-servers/${id}/tools`,
     read: async (id) => {
-      const { tool_default, tools } = await serverOf(id);
-      return {
-        expected_tool_default: tool_default,
-        expected_tool_choices: Object.fromEntries(
-          tools.flatMap(({ name, choice }) =>
-            choice === null ? [] : [[name, choice]],
-          ),
-        ),
-      };
+      const { tools } = await serverOf(id);
+      return seenPermissions(tools);
     },
-    first: { tool_default: "read_only", tool_choices: { wipe: "block" } },
-    second: { tool_default: "allow_all", tool_choices: { look: "allow" } },
+    ...PERMISSION_SAVES,
   },
   {
     what: "kinds of sign-in",
@@ -257,7 +259,7 @@ const SAVES: Save[] = [
     },
   },
   {
-    what: "tools blocked for an agent",
+    what: "an agent's tool permissions",
     path: (id) => `/v1/agents/${AGENT}/mcp/workspace-servers/${id}/tools`,
     read: async (id) => {
       const { items } = agentWorkspaceMcpServerListSchema.parse(
@@ -265,17 +267,11 @@ const SAVES: Save[] = [
           await call("ada", `/v1/agents/${AGENT}/mcp/workspace-servers`)
         ).json(),
       );
-      const tools = items.find((item) => item.server_id === id)?.tools ?? [];
-      return {
-        expected_tool_choices: Object.fromEntries(
-          tools.flatMap(({ name, agent_blocked }) =>
-            agent_blocked ? [[name, "block"]] : [],
-          ),
-        ),
-      };
+      return seenPermissions(
+        items.find((item) => item.server_id === id)?.tools ?? [],
+      );
     },
-    first: { tool_choices: { wipe: "block" } },
-    second: { tool_choices: { look: "block" } },
+    ...PERMISSION_SAVES,
   },
 ];
 
@@ -317,22 +313,42 @@ describe("a word for a tool the server no longer lists", () => {
       .set({ tools: toolsOf(names) })
       .where(eq(schema.workspaceMcpServers.id, id));
 
-  test.each(SAVES.filter(({ first }) => "tool_choices" in first))(
+  const PERMISSIONS = SAVES.filter(({ first }) => "permissions" in first);
+
+  test.each(PERMISSIONS)(
     "$what: a block stands through a save of the others, and is there when the tool is listed again",
-    async ({ path, read, first, second }) => {
+    async ({ path, read, second }) => {
       const id = await register();
-      await call("ada", path(id), { ...(await read(id)), ...first });
-      const seen = await read(id);
+      await call("ada", path(id), { ...(await read(id)), ...second });
       await relist(id, ["look"]);
-      expect((await call("bo", path(id), { ...seen, ...second })).status).toBe(
-        200,
-      );
+      const late = await call("bo", path(id), {
+        permissions: { look: "allow" },
+        expected_permissions: { look: "ask" },
+      });
+      expect(late.status).toBe(200);
       await relist(id, ["look", "wipe"]);
-      expect(await read(id)).toMatchObject({
-        expected_tool_choices: {
-          wipe: "block",
-          ...(second.tool_choices as object),
-        },
+      expect(await read(id)).toEqual({
+        expected_permissions: { look: "allow", wipe: "block" },
+      });
+    },
+  );
+
+  test.each(PERMISSIONS)(
+    "$what: saves of two tools by two people both stand",
+    async ({ path, read }) => {
+      const id = await register();
+      for (const [who, tool] of [
+        ["ada", "look"],
+        ["bo", "wipe"],
+      ] as const) {
+        const saved = await call(who, path(id), {
+          permissions: { [tool]: "ask" },
+          expected_permissions: { [tool]: "allow" },
+        });
+        expect(saved.status).toBe(200);
+      }
+      expect(await read(id)).toEqual({
+        expected_permissions: { look: "ask", wipe: "ask" },
       });
     },
   );
@@ -340,30 +356,36 @@ describe("a word for a tool the server no longer lists", () => {
   type Server = Partial<typeof schema.workspaceMcpServers.$inferInsert>;
   type Connection = Partial<typeof schema.workspaceMcpConnections.$inferInsert>;
   const toolsPath = (id: string) => `/v1/workspace/mcp-servers/${id}/tools`;
-  const READ_ONLY = { tool_default: "read_only", tool_choices: {} };
   const setServer = (id: string, server: Server) =>
     db
       .update(schema.workspaceMcpServers)
       .set({ toolDefault: "read_only", ...server })
       .where(eq(schema.workspaceMcpServers.id, id));
+  const choicesOf = async (id: string) =>
+    (
+      await db
+        .select({ kept: schema.workspaceMcpServers.toolChoices })
+        .from(schema.workspaceMcpServers)
+        .where(eq(schema.workspaceMcpServers.id, id))
+    )[0]?.kept;
   const setConnection = (id: string, connection: Connection) =>
     db
       .update(schema.workspaceMcpConnections)
       .set({ state: "active", reauthReason: null, ...connection })
       .where(eq(schema.workspaceMcpConnections.serverId, id));
-  /** A server with `wipe` allowed, which it then lists no more. */
-  const allowedThenGone = async () => {
+  /** A server with three tools it then lists no more, one of them blocked. */
+  const gone = async () => {
     const id = await register();
-    await setServer(id, { toolChoices: { wipe: "allow", drop: "block" } });
+    await setServer(id, {
+      toolChoices: { look: "block", wipe: "allow", add: "ask", drop: "block" },
+    });
     await relist(id, ["look"]);
     return id;
   };
-  /** Every tool put back to the default, as a person who sees the list does. */
-  const saveDefaults = async (id: string) => {
+  const saveLook = async (id: string) => {
     const answer = await call("ada", toolsPath(id), {
-      ...READ_ONLY,
-      expected_tool_default: "read_only",
-      expected_tool_choices: {},
+      permissions: { look: "block" },
+      expected_permissions: { look: "block" },
     });
     expect(answer.status).toBe(200);
   };
@@ -377,39 +399,16 @@ describe("a word for a tool the server no longer lists", () => {
     return (await serverOf(id)).tools.find(({ name }) => name === "wipe");
   };
 
-  test("the server names every allow the next save drops, and that save's receipt names the same", async () => {
-    const id = await register();
-    expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
-    await setServer(id, {
-      toolChoices: {
-        wipe: "allow",
-        look: "allow",
-        drop: "block",
-        add: "allow",
-      },
-    });
-    await relist(id, ["look"]);
-    const { tool_allows_dropped: told } = await serverOf(id);
-    expect(told).toEqual(["add", "wipe"]);
-    const answer = await call("ada", toolsPath(id), {
-      ...READ_ONLY,
-      expected_tool_default: "read_only",
-      expected_tool_choices: { look: "allow" },
-    });
-    expect(answer.status).toBe(200);
-    expect((await lastResult(id))?.dropped_allows).toEqual(told);
-    expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
-  });
-
-  test("an allow goes with the next save, whose receipt names the tool", async () => {
-    const id = await allowedThenGone();
-    await saveDefaults(id);
+  test("an allow and an ask go with the next save, whose receipt names the tools", async () => {
+    const id = await gone();
+    await saveLook(id);
     expect(await lastResult(id)).toMatchObject({
-      before: { tool_choices: { drop: "block", wipe: "allow" } },
-      after: { tool_choices: { drop: "block" } },
-      dropped_allows: ["wipe"],
+      before: { look: "block" },
+      after: { look: "block" },
+      dropped_allows: ["add", "wipe"],
     });
-    expect(await wipeOf(id)).toMatchObject({ choice: null, allowed: false });
+    expect(await choicesOf(id)).toEqual({ look: "block", drop: "block" });
+    expect(await wipeOf(id)).toMatchObject({ permission: "block" });
   });
 
   test.each<[string, Server, Connection]>([
@@ -422,19 +421,20 @@ describe("a word for a tool the server no longer lists", () => {
     ["the list was never read", { toolsReadAt: null }, {}],
     ["the list was cut short", { toolsIncomplete: "unfinished" }, {}],
   ])(
-    "no allow goes or is said to while %s, and it goes once the list is read",
+    "none goes while %s, and they go once the list is read",
     async (_, server, connection) => {
-      const id = await allowedThenGone();
+      const id = await gone();
       await setServer(id, server);
       await setConnection(id, connection);
-      expect(await serverOf(id)).not.toHaveProperty("tool_allows_dropped");
-      await saveDefaults(id);
+      await saveLook(id);
       expect(await receiptsOf(id)).toBe(0);
 
       await setServer(id, { toolsReadAt: new Date(), toolsIncomplete: null });
       await setConnection(id, { state: "active" });
-      await saveDefaults(id);
-      expect(await lastResult(id)).toMatchObject({ dropped_allows: ["wipe"] });
+      await saveLook(id);
+      expect(await lastResult(id)).toMatchObject({
+        dropped_allows: ["add", "wipe"],
+      });
     },
   );
 });

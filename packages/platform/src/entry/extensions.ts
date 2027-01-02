@@ -9,13 +9,17 @@ export * from "../extensions/bundles/resolve.ts";
 export * from "../extensions/bundles/secret-scan.ts";
 export * from "../extensions/bundles/session-extensions.ts";
 export * from "../extensions/mcp/agent-workspace-mcp-service.ts";
+export type { DocumentAsk } from "../extensions/mcp/document-place.ts";
+export { typedWords } from "../extensions/mcp/person-words.ts";
 export {
   sameIssuer,
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "../extensions/mcp/remote.ts";
 export {
+  fileToolDefault,
   mcpServerNeed,
+  startingToolDefault,
   workspaceMcpServerShapeProblem,
   workspaceMcpServerUrlProblem,
 } from "../extensions/mcp/server-shape.ts";

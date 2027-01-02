@@ -181,9 +181,10 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-advisories.yml` | 악성으로 알려진 패키지의 목록을 만들어 `package-security-data` 브랜치에 올린다. 이 브랜치는 늘 그 파일 하나만 든 부모 없는 commit 하나이고, 릴리스와 태그는 건드리지 않는다. 앞 목록의 절반보다 많이 줄었으면 올리지 않는다(정말 준 것이면 `take_smaller`로 수동 실행) | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 41분 | 이슈 `package-advisories` |
 | `tool-versions.yml` | 세션이 저장소에 적힌 버전대로 깔 수 있는 도구의 버전, 파일, sha256, 공개된 때의 목록을 만들어 `tool-version-data` 브랜치에 올린다. 만든 쪽이 공개한 체크섬이 있거나 GitHub 증명을 확인한 파일만 sha256을 싣는다. 새것이 있을 때만 앞 commit 위에 보통 commit을 더한다. 공개된 때는 만든 쪽이 말하는 때와 파일이 올라온 때 가운데 늦은 것이고, 알 수 없으면 그 버전을 싣지 않는다. 이미 올린 버전의 sha256이 달라졌거나, 브랜치가 있는데 앞 목록을 받지 못했거나, 브랜치가 그 앞 목록에 있지 않으면 올리지 않고 실패한다 | 목록을 만들고 읽는 코드, workflow 자신. PR에서는 만들기만 한다 | 6시간마다 11분 | 이슈 `tool-versions`(한 도구의 출처만 못 읽어도 목록은 올리고 이슈에 적는다) |
+| `fetched-files.yml` | 많이 쓰는 npm 패키지가 설치하면서 등록소 밖에서 받는 파일의 목록을 만들어 `tool-version-data` 브랜치에 올린다. 도구 버전 목록과 다른 파일이고, 아직 읽는 곳은 없다([만드는 법](#받는-파일의-목록)) | 목록을 만드는 코드, workflow 자신. PR에서는 패키지마다 가장 새 판만 설치하고 올리지 않는다 | 매일 17:23 | 이슈 `fetched-files`(한 파일의 내용이 적어 둔 것과 달라도 나머지는 올리고 이슈에 적는다) |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 예약 run은 이슈 `ci-scheduled-failure` |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다. | - | 매일 03:17 | 이슈 `ci-supply-chain` |
-| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e` 세 부분, `web-snapshots`, `test-ops`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환되고, `release` 환경에 승인자가 있다(`release-auto.sh reviewers`). 승인한 뒤에는 `release-approve`가 병합된 릴리스 PR에 이 run의 commit, 이미지, chart를 확인했다고 적혀 있는지 본다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. main에서 손으로 연 run | 릴리스가 멈춘다 |
+| `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e` 세 부분, `web-snapshots`, `test-ops`가 시험 step까지 통과했고(`release-auto.sh suites`), 그 commit의 `k8s-upgrade` run이 직전 판에서 올리는 upgrade를 통과했고(`release-auto.sh k8s-upgrade`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환되고, `release` 환경에 승인자가 있다(`release-auto.sh reviewers`). `worker-compat.yml`의 `resume`이 이어 갈 수 있다고 한 앞 판의 엔진은 worker 값, chart, 릴리스 manifest 셋에 모두 있어야 한다. 그 기록이 없거나 읽히지 않으면 `release-stage`가, 셋 가운데 하나라도 기록과 다르면 `release-candidate`가 승인 앞에서 멈춘다(`restorable-runtimes.sh`). 목록이 비어도 되는 까닭(앞 판이 없음, 엔진이 같음, 시험이 떨어짐)은 기록에 적힌다. 승인한 뒤에는 `release-approve`가 병합된 릴리스 PR에 이 run의 commit, 이미지, chart를 확인했다고 적혀 있는지 본다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. main에서 손으로 연 run | 릴리스가 멈춘다 |
 | `daily-suites.yml` | main head에서 conformance, `k8s-smoke`와 `k8s-smoke-levels`, `e2e (scenario)`, `quickstart` 세 가이드, `workspace-quota`, `compose-scenes`, `otel-ingest`, `web-e2e`, `web-snapshots`, `test-ops`가 통과한다. 근거가 없는 suite마다 `ci.yml`을 `only=<suite>`(`allow_parallel`)로 수동 실행한다. 그 commit의 push·수동 run이 이미 통과했으면 그 suite는 다시 돌리지 않는다(릴리스와 같은 확인) | - | 매일 21:53 | 이슈 `ci-conformance-daily-failure`, 제목 "CI: a daily suite failed on main"(통과하지 못한 run은 `main-failure.yml`이 실패한 suite를 한 줄씩 적어 열고, dispatch job이 성공하지 못한 날은 이 workflow가 연다) |
 | `property-daily.yml` | main head에서 모든 property 시험(`@werft-ai/testkit/property`를 쓰는 시험 파일)이 무작위 seed와 20배 횟수로도 통과한다. property 하나는 8초에서 멈춘다. 실패하면 job summary에 seed, path, 줄여진 반례, 재현 명령이 남는다. 같은 run의 `restore-resume` job은 백업을 새 스택에 복원해 세션을 이어 가고, 작업 폴더의 파일과 링크가 원본과 같은지 견준다(`tests/e2e/restore-resume.sh`). PR CI에는 붙지 않는다 | - | 매일 19:17. 수동(seed를 줄 수 있다) | 예약 run은 이슈 `ci-scheduled-failure`. 다음 예약 run이 다른 seed로 통과해도 닫히므로, 반례는 이슈의 첫 run에서 읽는다 |
 | `main-failure.yml` | main에 push한 뒤 CI나 Images가 실패하면 commit, 해당 PR과 실패한 job을 이슈에 기록한다. 자동으로 되돌리지는 않는다. 야간 K8s NetworkPolicy 검사와 일일 시험 묶음(`daily-suites.yml`)의 실패는 각각 별도 이슈에 기록한다. 일일 시험 묶음은 `GITHUB_TOKEN`으로 띄운 run이라 끝나도 `workflow_run`이 오지 않는다([GitHub 문서](https://docs.github.com/en/actions/concepts/security/github_token)). 그래서 정해진 시각에 최근 3일의 run을 읽어, 검사마다 가장 새 결과를 이슈에 옮긴다(`daily-suite-failures.sh`). 취소된 job은 돌지 않은 것이라 실패로 친다. 바로 보려면 `gh workflow run main-failure.yml`. 자기 이슈가 없는 예약 run(`property-daily`, `worker-compat`, `package-retention`, `main-push-run`)은 함께 쓰는 이슈 하나에 job마다 적는다 | - | run이 끝날 때마다. 일일 시험 묶음은 4시간마다 47분 | 이슈 `ci-main-failure`, `ci-k8s-netpol-failure`, `ci-scheduled-failure`, `ci-conformance-daily-failure` |
@@ -195,6 +196,31 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 - 문장이 둘을 모두 이름 대면 앞의 것을 먼저 올린다. 문장이 없거나 둘 가운데 하나만 이름 대면 proxy를 먼저 올린다. 어느 쪽인지는 `== upgrade order: …` 줄로 로그에 남는다.
 - 옛 판에 없는 migration 가운데 `-- upgrade: stop api, slack and scheduler first`라는 줄이 든 것이 있으면, 옛 `api`·`slack`·`scheduler`를 내린 뒤에 migrate를 돌리고 이어 간다. 옛 서버의 턴 2와 일시 정지는 내리기 전에 보고, 새 proxy의 턴은 새 `api`가 뜬 뒤에 본다. 그 migration이 릴리스에 실리면 다음 판부터는 옛 판에도 있으므로, 새 스키마 위의 옛 서버를 저절로 다시 시험한다. 그 줄은 지우지 않아도 된다.
 - run이 끝나면 실제로 올린 순서(`$COMPAT_OUT/applied`)를 그 문장과 대조한다. 문장이 이름 댄 control-host나 proxy를 run이 올리지 않았으면 실패다.
+
+### 받는 파일의 목록
+
+`fetched-files.yml`은 `fetched-files-v1.gz`를 만든다. 줄마다 도구가 처음 물은 주소, 압축하지 않은 내용의 sha256과 크기, 적은 때, 상태, 그 파일을 받은 설치가 있다. 설치마다 맡긴 패키지와 함께 설치된 패키지의 이름과 판이 있다. 넘겨진 주소는 적지 않는다.
+
+1. `pick`은 많이 쓰는 npm 패키지 6,000개 가운데 설치할 때 무언가를 돌리는 것을 고른다. 적은 지 7일이 지난 파일도 여기서 다시 받는다. 파일 하나에 5분, 모두 40분까지이고, 받지 못한 파일은 다음 날 맨 뒤로 간다. 패키지의 코드는 돌리지 않는다.
+2. `install`은 x64와 arm64 러너에서 하나씩, 최근 릴리스의 worker 이미지로 설치한다. 컨테이너의 바깥 길은 기록하는 프록시 하나다. 가장 새 판이 무언가를 받은 패키지는 최근 1년의 판도 설치한다. 70분 안에 시작하지 못한 것은 다음 날 잇고, 실패한 설치는 세 번까지 다시 한다. 비밀 값은 없고 token은 아무 권한이 없다.
+3. `publish`는 모양이 맞는 줄만 받아 지금 브랜치에 있는 목록 위에 더한다. 패키지의 코드는 돌리지 않는다.
+
+어느 작업도 Actions cache를 쓰지 않는다(`cache-mode: none`).
+
+| 상태 | 뜻 |
+| --- | --- |
+| `waiting` | 적고 7일을 기다린다 |
+| `listed` | 7일 뒤 다시 받은 내용이 같다. 크기는 그때 센 값이다 |
+| `changed` | 올리기 전에 내용이 달라졌다. 올리지 않는다 |
+| `disowned` | 이 파일을 받는 하나뿐인 패키지의 체크섬과 다르다. 올리지 않는다 |
+| `disputed` | 여러 패키지가 받는 파일인데 그 가운데 어느 체크섬과 다르다. 그동안 올리지 않고 실행마다 알린다 |
+| `withdrawn` | 이 파일을 받은 모든 설치에 악성으로 알려진 패키지가 있었다. 그런 패키지가 없는 설치가 같은 내용을 받으면 그때부터 다시 7일을 기다린다 |
+
+`disowned`, `disputed`, `withdrawn`은 실행마다 다시 정한다. 악성으로 알려진 패키지가 있는 설치의 말은 세지 않는다. 다른 패키지의 체크섬이 맞다는 것은 올리는 까닭이 되지 않는다. 체크섬은 설치 스크립트가 돌기 전의 패키지에서 찾고, 거기에 그 파일의 말이 없을 때만 함께 받은 체크섬 파일을 본다.
+
+한 패키지의 설치가 목록에 더할 수 있는 것은 파일 5,000개와 2 MiB까지다. 넘으면 그 패키지의 새 줄만 빼고 알린다. 목록이 12 MiB가 되면 새 줄을 더하지 않고 알린다. 이미 있는 줄의 상태는 계속 바뀐다. 이미 있는 줄의 내용이나 체크섬이 다르다는 말은 한도와 상관없이 그 줄에 닿는다. 그 설치를 적을 자리가 없으면 줄은 `disputed`가 된다.
+
+적은 sha256은 바뀌지 않는다. 설치할 때가 아니라 명령으로 받는 도구는 `.github/scripts/fetched-files.ts`의 `COMMANDS`에 패키지 이름과 명령을 한 줄 더한다.
 
 ### filter 밖 경로는 PR에서 보지 않는다
 

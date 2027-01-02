@@ -1,4 +1,5 @@
 import {
+  type ConnectedToolCall,
   presentPendingRequest,
   type ToolVerb,
   type UserLocale,
@@ -105,6 +106,46 @@ const SLACK_FOLDER_COPY: Readonly<
   },
 };
 
+/** What a card says of a connected tool, and whose connection it goes by. */
+const SLACK_CONNECTED_COPY: Readonly<
+  Record<
+    UserLocale,
+    {
+      does: string;
+      account: string;
+      of: Record<ConnectedToolCall["account"]["owner"], string>;
+    }
+  >
+> = {
+  ko: {
+    does: "하는 일",
+    account: "계정",
+    of: {
+      workspace: "워크스페이스 연결",
+      agent: "에이전트 연결",
+      user: "개인 연결",
+    },
+  },
+  en: {
+    does: "What it does",
+    account: "Account",
+    of: {
+      workspace: "Workspace connection",
+      agent: "Agent connection",
+      user: "Personal connection",
+    },
+  },
+  ja: {
+    does: "すること",
+    account: "アカウント",
+    of: {
+      workspace: "ワークスペースの接続",
+      agent: "エージェントの接続",
+      user: "個人の接続",
+    },
+  },
+};
+
 const VERB_MAX = 100;
 
 /**
@@ -119,6 +160,8 @@ export type ToolSummary = {
   folder?: { label: string; value: string };
   /** Why the agent runs a command, in its own words. */
   reason?: { label: string; value: string };
+  /** What a connected tool does, and whom its server knows the call by. */
+  connected?: { label: string; value: string }[];
 };
 
 const clip = (value: string, max: number) => {
@@ -136,11 +179,11 @@ export const namedValue = ({
 
 /** The card's sections for a request: `line`, then one row per named value. */
 export function summaryRows(
-  { folder, reason }: ToolSummary,
+  { folder, reason, connected = [] }: ToolSummary,
   line: string,
   text: (value: string) => unknown,
 ): unknown[] {
-  const rows = [folder, reason].flatMap((named) =>
+  const rows = [folder, reason, ...connected].flatMap((named) =>
     named === undefined ? [] : [namedValue(named)],
   );
   return [line, ...(rows.length > 0 ? [rows.join("\n")] : [])].map((value) => ({
@@ -190,5 +233,23 @@ export function summarizeToolRequest(
     ...(reason === undefined
       ? {}
       : { reason: { label: SLACK_REASON_LABEL[locale], value: reason.value } }),
+    ...(context.connected === undefined
+      ? {}
+      : { connected: connectedRows(context.connected, locale) }),
   };
+}
+
+function connectedRows(
+  { does, account: { owner, name } }: ConnectedToolCall,
+  locale: UserLocale,
+) {
+  const copy = SLACK_CONNECTED_COPY[locale];
+  const whose = copy.of[owner];
+  return [
+    ...(does === null ? [] : [{ label: copy.does, value: does }]),
+    {
+      label: copy.account,
+      value: name === null ? whose : `${name} · ${whose}`,
+    },
+  ];
 }

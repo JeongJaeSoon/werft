@@ -122,6 +122,20 @@ export const personSpoke = (turn: {
   (turn.sentByPerson || turn.fromPersonMessage);
 
 /**
+ * Whether the stored turn was started by a message sent with the key of a
+ * workspace or an agent: none that another agent wrote for it, or that the
+ * platform carried on.
+ */
+export const keySpoke = (turn: {
+  requesterKind: string | null;
+  requesterAuth: unknown;
+}): boolean =>
+  turn.requesterKind === "api_key" &&
+  !throughAgent(turn.requesterAuth) &&
+  (turn.requesterAuth as { carried_from?: unknown } | null)?.carried_from ===
+    undefined;
+
+/**
  * A turn a person waits on, of `turns` as the query names it: one they sent
  * this session themselves, and one their own mention or DM handed on to it.
  * Not a key's, a bot's, a routine's or the agent's own, nor a turn carried

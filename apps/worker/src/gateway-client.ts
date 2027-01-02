@@ -106,6 +106,7 @@ import type { WorkerGatewaySession } from "./worker-host.ts";
 const REFUSABLE_CAPABILITIES = [
   "platform_tool_trust",
   "permission_rules",
+  "builtin_tool_values",
   "response_language",
   "follow_user_language",
   "web_fetch_preflight",

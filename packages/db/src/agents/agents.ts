@@ -65,9 +65,11 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
+  agentToolPolicyOf,
   dropAgentApiConnections,
   dropWorkspaceMcpConnectionsOf,
   installDefaultsForNewAgent,
+  saveAgentToolPolicy,
 } from "../extensions/index.ts";
 import { saveBudgetLimit, toStoredCost } from "../limits/index.ts";
 import { oneRead } from "../one-read.ts";
@@ -112,6 +114,7 @@ import {
   awaitingBudget,
   readBudgetZeroReader,
 } from "./awaiting-budget.ts";
+import { deniesStandingAfter } from "./release-mcp.ts";
 import { findRelease, releaseSuperseded } from "./release-reads.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -248,6 +251,7 @@ export async function lockAgent(
     .select({
       id: agents.id,
       activeReleaseId: agents.activeReleaseId,
+      releaseDeniesStanding: agents.releaseDeniesStanding,
       activationRevision: agents.activationRevision,
       behaviorRevision: agents.behaviorRevision,
       draftVersionId: agents.draftVersionId,
@@ -486,6 +490,7 @@ export function createPostgresAgentStore(
     get: (workspaceId, agentId) => detailOf(db, workspaceId, agentId),
     repositoryConfigs: (workspaceId, agentId, pin) =>
       agentRepositoryConfigs(db, workspaceId, agentId, pin),
+    toolPolicy: (of) => agentToolPolicyOf(db, of),
 
     async findVersion(workspaceId, agentId, versionId) {
       const [row] = await db
@@ -642,6 +647,13 @@ export function createPostgresAgentStore(
             workspace_mcp_servers_off: defaults.mcpServersOff,
           },
         });
+        if (input.toolPolicy !== undefined) {
+          await saveAgentToolPolicy(
+            tx,
+            { ...input, agentId, userId: input.createdBy },
+            input.toolPolicy,
+          );
+        }
         const detail = await detailOf(tx, input.workspaceId, agentId);
         if (!detail) throw new Error(`agent ${agentId} vanished in its tx`);
         return { outcome: "created", detail };
@@ -666,6 +678,13 @@ export function createPostgresAgentStore(
         if (input.securityLevel !== undefined) {
           input.checkSecurityLevel?.(
             agent.securityLevel as Agent["security_level"],
+          );
+        }
+        if (input.toolPolicy !== undefined) {
+          await saveAgentToolPolicy(
+            tx,
+            { ...input, userId: input.updatedBy },
+            input.toolPolicy,
           );
         }
         let changed = false;
@@ -1263,6 +1282,7 @@ export function createPostgresAgentStore(
           .update(agents)
           .set({
             activeReleaseId: input.releaseId,
+            releaseDeniesStanding: await deniesStandingAfter(tx, agent),
             activationRevision: sql`${agents.activationRevision} + 1`,
             updatedAt: DB_NOW,
             ...intentColumns,

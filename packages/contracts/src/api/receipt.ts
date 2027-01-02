@@ -283,6 +283,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // One agent's WebSearch turned off or back on; the result holds the value
   // before and after.
   "set_agent_web_search",
+  // An agent's values of the engine's own tools; the result holds each one
+  // that changed, before and after.
+  "set_agent_builtin_tools",
   // A workspace's or one agent's reading of unlisted public addresses turned
   // on or off; the result holds the value before and after.
   "set_public_web_read",

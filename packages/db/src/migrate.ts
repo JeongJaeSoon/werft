@@ -8,6 +8,10 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import {
+  NO_MCP_SERVERS,
+  narrowedMcpServers,
+} from "./access-control/narrowed-mcp-servers.ts";
+import {
   ONE_PLACE,
   sharedCredentialRefs,
 } from "./access-control/shared-credential-refs.ts";
@@ -226,15 +230,16 @@ async function applyPendingMigrations(
   const applied = await readApplied(client);
   const replaced = migrations.find(({ replaces }) => replaces)?.replaces;
   const pending = pendingMigrations(migrations, applied);
+  const upTo = (tag: string) =>
+    applied.length > 0 && pending.some((migration) => migration.tag === tag);
   const problem =
     migrationRefusal(
       migrations,
       applied,
       applied.length === 0 && (await hasSessions(client)),
     ) ??
-    (applied.length > 0 && pending.some(({ tag }) => tag === ONE_PLACE)
-      ? await sharedCredentialRefs(client)
-      : null);
+    (upTo(ONE_PLACE) ? await sharedCredentialRefs(client) : null) ??
+    (upTo(NO_MCP_SERVERS) ? await narrowedMcpServers(client) : null);
   if (problem) {
     throw new Error(`Refusing to migrate, nothing was changed: ${problem}`);
   }

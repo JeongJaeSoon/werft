@@ -33,9 +33,9 @@ const askedAgain = (connects: Connects) =>
   `Noted. Werft tells the person privately that it is not connected. This work does not go on by itself once it is. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs a connection, who makes it (${CONNECTS[connects]}), and that they can ask again then. In a channel do not name the server.`;
 
 const DESCRIPTION = [
-  "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
+  "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used here only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
   "Call it without `server` to see which ones, then again with the one you need. After this turn Werft asks that person privately, does the work with their account and shows them the answer. Do not call it for work you can do with the tools you have.",
-  "Everyone in the channel reads your answer. Never name the service there or say that an account, a connection or a confirmation is needed: Werft tells the thread whom it waits for.",
+  "Others read your answer here too: everyone in the channel, or whoever the session is shared with. Never name the service there, and say that an account, a connection or a confirmation is needed only when this tool tells you to: Werft tells them whom it waits for.",
 ].join("\n\n");
 
 // What the model is told. The same whether or not the person has connected an
@@ -45,8 +45,22 @@ const NOTED =
 const FINISH = {
   rest: "Now finish the turn: answer only the other part of what they asked, and say nothing of this part.",
   alone:
-    "Now finish the turn with one short line, in their language, that this goes on separately. The thread is told whom it waits for in place of your answer.",
+    "Now finish the turn with one short line, in their language, that this goes on separately. Werft tells those who read this whom it waits for.",
 };
+// Where someone from outside the company may read the answer, or nobody knows
+// who does: that much may be said there, and never which service it is.
+const FINISH_OUTSIDE = {
+  rest: "Now finish the turn: answer the other part of what they asked, and",
+  alone: "Now finish the turn:",
+};
+const SAY_OUTSIDE =
+  "say in one short line, in their language, that the rest needs an account connection and that they have been sent the guidance privately. People from outside the company may read this: do not name or hint at the service, even if they named it themselves.";
+const SLACK_UNLINKED =
+  "Not asked: this session answers in a Slack channel too, and the person asking has not linked their Slack account, so they cannot be asked to use an account of their own here. Nothing goes on by itself. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs an account of their own, that they have to link their Slack account first, in Werft under My account, and that they can ask again then. Others read this: do not name or hint at the service.";
+// What a session's events know the list by, to leave it out. It is given
+// without structured content, which an engine keeps in place of the text.
+export const OWN_ACCOUNT_SERVERS_LISTED =
+  "MCP servers usable here only with the account of the person asking:";
 const NONE = "No MCP server can be used that way in this turn.";
 const NOT_ONE_OF_THEM = agentError("NOT_FOUND", {
   fill: {
@@ -59,13 +73,12 @@ const said = (text: string): WerftMcpToolResult => ({
 });
 
 /**
- * The tools a turn asked in Slack says with that the work needs an account it
- * has none of. In a channel's thread, one of the person who asked: a session
- * answering in no channel finds no such tool; whether a person asked this
- * turn is judged at each call. Anywhere there, a server nobody connected.
- * An engine reads its tools once, before its first turn begins, so a session
- * answering in Slack is always given that one; which servers a turn lacks is
- * judged at each call.
+ * The tools a turn says with that the work needs an account it has none of.
+ * Where others read the answer, in a channel's thread or on the web, one of
+ * the person who asked; anywhere in Slack, a server nobody connected. An
+ * engine reads its tools once, before its first turn begins, so they are
+ * given to every session that may come to need them; who asked the turn, who
+ * reads it and which servers it lacks is judged at each call.
  */
 export function ownAccountPart(deps: {
   needs: AccountNeedStore;
@@ -94,19 +107,24 @@ export function ownAccountPart(deps: {
           }),
           async call({ server, other_part: answeredRest }, call) {
             if (server !== undefined) {
-              return (await deps.needs.note({ ...call, server, answeredRest }))
-                ? said(`${NOTED} ${answeredRest ? FINISH.rest : FINISH.alone}`)
-                : errorResult(NOT_ONE_OF_THEM);
+              const noted = await deps.needs.note({
+                ...call,
+                server,
+                answeredRest,
+              });
+              if (noted === false) return errorResult(NOT_ONE_OF_THEM);
+              if (noted === "slack_unlinked") return said(SLACK_UNLINKED);
+              const part = answeredRest ? "rest" : "alone";
+              return said(
+                noted.insideOnly
+                  ? `${NOTED} ${FINISH[part]}`
+                  : `${NOTED} ${FINISH_OUTSIDE[part]} ${SAY_OUTSIDE}`,
+              );
             }
             const names = await deps.needs.servers(call);
             return names.length === 0
               ? said(NONE)
-              : {
-                  ...said(
-                    `MCP servers usable here only with the account of the person asking: ${names.join(", ")}`,
-                  ),
-                  structuredContent: { servers: names },
-                };
+              : said(`${OWN_ACCOUNT_SERVERS_LISTED} ${names.join(", ")}`);
           },
         }),
         writes: true,

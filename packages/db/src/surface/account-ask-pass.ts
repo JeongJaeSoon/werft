@@ -10,7 +10,7 @@ import type {
   StoredSourceSet,
   SurfaceConversationScope,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   lockedThreadHiding,
   threadHidden,
@@ -28,6 +28,7 @@ import {
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  mcpAccountAsks,
   threadPersonalSessions,
   workspaceMcpConnections,
   workspaceMcpServers,
@@ -48,6 +49,7 @@ import { askedFootDue } from "./post-foot.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
 import { unpostedAttachedTurns } from "./silent-attached-turns.ts";
 import { conversationScopeOf } from "./slack-owner-prompts.ts";
+import { attachOwnWork } from "./web-own-account.ts";
 
 const place = sql`a.id, a.workspace_id AS "workspaceId",
   a.agent_id AS "agentId", s.name AS "serverName",
@@ -300,6 +302,23 @@ export async function attachAskedSession(
   input: { askId: string; sessionId: string; userId: string | null },
 ): Promise<void> {
   await lockWorkBindings(tx, input.askId);
+  const [asked] = await tx
+    .select({
+      onWeb: isNull(mcpAccountAsks.slackChannelId),
+      by: mcpAccountAsks.requesterUserId,
+    })
+    .from(mcpAccountAsks)
+    .where(eq(mcpAccountAsks.id, input.askId));
+  if (asked?.onWeb) {
+    if (asked.by !== input.userId) {
+      throw new Error(`Account question ${input.askId} opens no session`);
+    }
+    await attachOwnWork(tx, {
+      askId: input.askId,
+      ownSessionId: input.sessionId,
+    });
+    return accountAskCarriedOut(tx, input.askId);
+  }
   const [ask] = rowsOf<{
     workspaceId: string;
     agentId: string;
