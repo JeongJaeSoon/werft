@@ -5,6 +5,13 @@ decide() { # name decision [turn]
   local sid="${S[$1]}"
   api POST "/v1/sessions/$sid/recovery-decisions" "$(jq -nc --arg d "$2" --arg t "${3:-}" --argjson r "$(rev "$sid")" '{decision: $d, expected_revision: $r, reason: "t"} + (if $t == "" then {} else {target_turn_id: $t} end)')" | cut -c1-400
 }
+rows() { # name: its workers, as the database and the cluster have them
+  psqlq <<SQL
+SELECT 'execution ' || coalesce(desired_state, '-') || '/' || coalesce(observed_state, '-') || ' ' || created_at FROM executions WHERE session_id = '${S[$1]}' ORDER BY created_at;
+SELECT 'turn ' || sequence || ' ' || status || ' ' || coalesce(terminal_reason, '-') FROM turns WHERE session_id = '${S[$1]}' ORDER BY sequence;
+SQL
+  kubectl -n werft-workers get pods -l "werft.session-id=${S[$1]}" --no-headers 2>&1
+}
 admission() { psqlq <<<"SELECT admission_state FROM sessions WHERE id = '${S[$1]}'"; }
 last_turn() { psqlq <<<"SELECT max(sequence) FROM turns WHERE session_id = '${S[$1]}'"; }
 
@@ -57,11 +64,13 @@ check "no name, another name: sessions and checkpoints" "$(cmp -s "$STATE_DIR/st
 pass
 
 step "given up with the name it showed"
+rows busy
 run_line "${lines[5]//<bucket>/$bucket}"
 check "given up: exit code" "$code" 0
 for n in idle busy; do check "given up: $n" "$(grep -c "recovery_required ${S[$n]}" <<<"$said")" 1; done
 check "given up: the closed one" "$(grep -c "recovery_required ${S[closed]}" <<<"$said")" 0
 state
+rows busy
 for n in idle busy; do check "$n waits" "$(admission "$n")" recovery_required; done
 pass
 
@@ -76,6 +85,15 @@ for n in idle busy; do
     answer="$(decide "$n" start_fresh)"
     echo "$n start_fresh: $answer"
   fi
+  # Refused until the stop of the work it had is seen: how long, and by whom.
+  asked=$SECONDS
+  for _ in $(seq 1 40); do
+    [ "${answer:0:1}" != 2 ] || break
+    sleep 15
+    answer="$(decide "$n" start_fresh)"
+  done
+  echo "$n start_fresh after $((SECONDS - asked)) s: $answer"
+  rows "$n"
   check "$n: start_fresh is taken" "${answer:0:1}" 2
   next=$(($(last_turn "$n") + 1))
   say "${S[$n]}" "$(spec "$n-after" 0)"

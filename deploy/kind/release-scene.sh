@@ -162,7 +162,7 @@ sc_database() {
   rb_expect "saved values of settings that go, none saved" "$(grep -cE '^(queue_|workspace_gc|event_replay|trace_|slack_|session_archive)' <<<"$sc_said" || true)" 0
   sc_page_sql 'dense_rank() OVER (ORDER BY i.workspace_id, i.credential_ref)' >"$work/docs/shared-slack.sql"
   sc_ask shared-empty '-f shared-slack.sql'
-  rb_expect "shared-slack.sql, no token shared" "$(sc_lines)" ""
+  rb_expect "shared-slack.sql, no token shared" "$(tail -n 1 <<<"$sc_said")" "(0 rows)"
   sc_statement packages-empty "purpose = 'github_packages_token'"
   rb_expect "GitHub Packages tokens, none" "$sc_said" 0
   rb_pg "the page's statements"
@@ -179,7 +179,8 @@ sc_database() {
   rb_expect "saved values the page's statement shows" "$(grep -c '|' <<<"$sc_said" || true)" 11
   first="$KIND_AGENT_ID"
   second="$(console GET /v1/agents | jq -r '[.items[] | select(.slug | endswith("-norepo"))][0].id')"
-  # Of the same database the console would not make: no such token exists.
+  # Rows the console would not make, as an older installation may hold them:
+  # one binding, two agents. No such token exists.
   k exec -i deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -q <<EOF
 insert into slack_installations (id, workspace_id, app_id, team_id, bot_user_id, status, verified_at)
   select x.id::uuid, a.workspace_id, x.app, 'T0VLTEAM', x.bot, 'verified', now() from agents a,
@@ -188,7 +189,7 @@ insert into agent_identities (id, workspace_id, agent_id, provider, installation
   select x.id::uuid, a.workspace_id, a.id, 'slack_bot', x.install::uuid, x.bot, 'vl-shared-bot', (select min(user_id::text)::uuid from memberships where role = 'owner')
   from (values ('00000000-0000-4000-8000-0000000000b1', '${first}', '00000000-0000-4000-8000-0000000000a1', 'U0VLONE'), ('00000000-0000-4000-8000-0000000000b2', '${second}', '00000000-0000-4000-8000-0000000000a2', 'U0VLTWO')) x(id, agent, install, bot) join agents a on a.id = x.agent::uuid;
 insert into credential_bindings (id, workspace_id, credential_ref, target, target_id, bound_by)
-  select gen_random_uuid(), workspace_id, credential_ref, 'agent_identity', id, created_by from agent_identities where credential_ref = 'vl-shared-bot';
+  select gen_random_uuid(), workspace_id, credential_ref, 'agent_identity', id, created_by from agent_identities where id = '00000000-0000-4000-8000-0000000000b1';
 insert into secret_values (id, workspace_id, owner_ref, purpose, secret_version, key_version, nonce, ciphertext, last4)
   select gen_random_uuid(), workspace_id, 'vl:packages', 'github_packages_token', 1, 1, '\\x00', '\\x00', 'none' from agents where id = '${first}';
 EOF
@@ -235,7 +236,7 @@ EOF
   step "one unlinked as the page says, and the same commands again"
   echo "unlinked: $(console DELETE "/v1/agents/${second}/identities/00000000-0000-4000-8000-0000000000b2" | cut -c1-300)"
   sc_ask shared-gone '-f shared-slack.sql'
-  rb_expect "shared-slack.sql, one left" "$(sc_lines)" ""
+  rb_expect "shared-slack.sql, one left" "$(tail -n 1 <<<"$sc_said")" "(0 rows)"
   rb_phase_proxy ", again"
   verdict="$(k logs "job/${fullname}-upgrade-check" | jq -cR 'fromjson? | select(.verdict)')"
   echo "upgrade-check: ${verdict}"
