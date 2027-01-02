@@ -19,9 +19,10 @@ export function createInstallationCredentials(deps: {
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
-    /** Told GitHub's number of each of `repos` asked for without one. */
     numbered: (repo: Required<RepoRef>) => void,
   ) => Promise<GitCredential>;
+  /** Told GitHub's number of each repository asked for without one. */
+  numbered?: ((repo: Required<RepoRef>) => void) | undefined;
   findInstallation: (repo: RepoRef) => Promise<{
     id: number;
     suspended: boolean;
@@ -141,9 +142,10 @@ export function createInstallationCredentials(deps: {
     }
 
     const pending: CachedToken = {
-      ready: issue(installation, repos, permissions, (one) =>
-        numbers.set(repoKeyOf(one), one.githubId),
-      ),
+      ready: issue(installation, repos, permissions, (one) => {
+        numbers.set(repoKeyOf(one), one.githubId);
+        deps.numbered?.(one);
+      }),
     };
     cache.set(key, pending);
     try {

@@ -127,11 +127,11 @@ export function createGitHubConnection(
     client,
     credentials,
     logger,
-    options.numbered,
   );
   const { installationChanged, installationOf, credentialFor } =
     createInstallationCredentials({
       issue,
+      numbered: options.numbered,
       findInstallation,
       now,
       lookupFailure: (error) => failure(logger, "installation lookup", error),
@@ -753,13 +753,12 @@ function issuer(
   client: Client,
   credentials: GitHubCredentials,
   logger: Logger | undefined,
-  numbered: ConnectionOptions["numbered"],
 ): {
   issue: (
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
-    told: (repo: Required<RepoRef>) => void,
+    numbered: (repo: Required<RepoRef>) => void,
   ) => Promise<GitCredential>;
   /** The App installation covering `repo`. */
   findInstallation: (repo: RepoRef) => ReturnType<typeof installationFor>;
@@ -787,12 +786,8 @@ function issuer(
     installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
-    told: (repo: Required<RepoRef>) => void,
+    numbered: (repo: Required<RepoRef>) => void,
   ): Promise<GitCredential> => {
-    const number = (repo: Required<RepoRef>) => {
-      told(repo);
-      numbered?.(repo);
-    };
     try {
       // The library's own cache knows nothing of the refresh margin, so
       // every issue is a fresh request and the connection keeps the cache.
@@ -803,7 +798,7 @@ function issuer(
         permissions,
         refresh: true,
       });
-      requireRegistered(repos, cut, number, fixed !== undefined);
+      requireRegistered(repos, cut, numbered, fixed !== undefined);
       return {
         username: "x-access-token",
         password: token,
@@ -848,7 +843,7 @@ function requireRegistered(
     repositoryIds?: (number | bigint)[] | undefined;
     repositoryNames?: string[] | undefined;
   },
-  numbered: NonNullable<ConnectionOptions["numbered"]>,
+  numbered: (repo: Required<RepoRef>) => void,
   ownApp: boolean,
 ) {
   const ids = cut.repositoryIds?.map(Number);
