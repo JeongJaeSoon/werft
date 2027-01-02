@@ -203,7 +203,7 @@ function useWatchCard(
       tabIndex={-1}
       aria-label={t("agent.followUps.title")}
       data-slot="session-watching"
-      className="flex w-full min-w-0 flex-col gap-3 outline-none"
+      className="flex w-full min-w-0 flex-col gap-4 outline-none"
     >
       {cards.map(({ watch, title }) => {
         const { dot, label } = watchState(t, watch);
@@ -218,7 +218,7 @@ function useWatchCard(
           <article
             key={lineOf(watch).id}
             aria-label={title}
-            className="flex min-w-0 flex-col rounded-card border p-4"
+            className="flex min-w-0 flex-col border-t pt-4"
           >
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <StatusText status={dot} className="whitespace-normal">

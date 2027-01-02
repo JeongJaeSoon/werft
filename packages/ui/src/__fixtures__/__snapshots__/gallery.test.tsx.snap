@@ -556,9 +556,9 @@ exports[`컴포넌트 갤러리 360px 1`] = `
             <span class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">
               <span id="_id34_-title">팀 삭제</span>
             </span>
-            <span id="_id34_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">팀과 멤버 목록이 지워집니다. 되돌릴 수 없습니다.</span>
+            <span id="_id34_-description" class="text-description text-muted-foreground text-pretty wrap-anywhere">팀과 멤버 목록이 지워집니다. 되돌릴 수 없습니다.</span>
           </span>
-          <span id="_id34_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 flex shrink-9999 items-center justify-end gap-1">
+          <span id="_id34_-value" data-slot="setting-row-value" class="text-description text-muted-foreground flex shrink-9999 items-center justify-end gap-1">
           </span>
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right -mr-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true">
             <path d="m9 18 6-6-6-6">
@@ -572,9 +572,9 @@ exports[`컴포넌트 갤러리 360px 1`] = `
             <span class="m-0 font-medium text-control leading-5 line-clamp-2 min-w-0 wrap-anywhere [:lang(ja)_&amp;]:break-normal">
               <span id="_id35_-title">GitHub App 삭제</span>
             </span>
-            <span id="_id35_-description" class="text-description text-muted-foreground leading-5 text-pretty wrap-anywhere">저장소는 clone할 수 없게 됩니다.</span>
+            <span id="_id35_-description" class="text-description text-muted-foreground text-pretty wrap-anywhere">저장소는 clone할 수 없게 됩니다.</span>
           </span>
-          <span id="_id35_-value" data-slot="setting-row-value" class="text-description text-muted-foreground leading-5 flex shrink-9999 items-center justify-end gap-1">
+          <span id="_id35_-value" data-slot="setting-row-value" class="text-description text-muted-foreground flex shrink-9999 items-center justify-end gap-1">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-lock size-3.5 shrink-0 text-muted-foreground" data-slot="setting-row-lock" aria-hidden="true">
               <rect width="18" height="11" x="3" y="11" rx="2" ry="2">
               </rect>

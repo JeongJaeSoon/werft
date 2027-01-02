@@ -76,7 +76,7 @@ export function Advanced({
             <span id={titleId} className={PART_TITLE}>
               {t("connection.advanced")}
             </span>{" "}
-            <span className="truncate font-normal text-description text-muted-foreground leading-5">
+            <span className="truncate font-normal text-description text-muted-foreground">
               {parts.join(" · ")}
             </span>
           </span>

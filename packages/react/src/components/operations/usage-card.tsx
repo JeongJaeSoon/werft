@@ -69,7 +69,7 @@ export function UsageCard({
       aria-labelledby={titleId}
       className={cn(
         // A table's first column starts under the title, on the card's edge.
-        "flex min-w-0 flex-1 flex-col gap-2 border-t py-4 text-card-foreground [--werft-table-padding-x:--spacing(0)]",
+        "flex min-w-0 flex-1 flex-col gap-2 border-t py-4 text-card-foreground [--werft-table-padding-x:--spacing(0)] [--werft-table-row-radius:--spacing(0)]",
         className,
       )}
     >

@@ -2314,7 +2314,7 @@ function RepositoryApprovals({
       <OutcomeLine outcome={outcome} live />
       {open.length === 0 ? null : (
         <ul
-          className="m-0 flex list-none flex-col gap-3 p-0"
+          className="m-0 flex list-none flex-col divide-y border-t p-0"
           aria-label={t("skills.repos.approvals.title")}
         >
           {open.map((row) => {
@@ -2323,7 +2323,7 @@ function RepositoryApprovals({
             return (
               <li
                 key={skill.id}
-                className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
+                className="flex flex-col items-start gap-2 py-4"
               >
                 <Text as="span" weight="medium" className="wrap-anywhere">
                   {t("skills.repos.approval.title", {

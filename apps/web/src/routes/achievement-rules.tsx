@@ -1040,7 +1040,7 @@ function RulesCard({
         <div key={group.id} className="flex flex-col gap-2">
           <h3
             id={`${SECTION.rules}-${group.id}`}
-            className="m-0 font-normal text-description text-muted-foreground leading-5"
+            className="m-0 font-normal text-description text-muted-foreground"
           >
             {categories.find((category) => category.id === group.id)?.name}
           </h3>

@@ -129,7 +129,7 @@ export function SlackApprovalBanner({
   readonly actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-card border bg-card px-3 py-2.5 text-control">
+    <div className="flex flex-wrap items-center gap-2 border-y py-2.5 text-control">
       {label === undefined ? (
         <StatusDot status={status} />
       ) : (

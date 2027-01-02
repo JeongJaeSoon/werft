@@ -79,7 +79,7 @@ export function UsageFigure({
       data-slot="stat-card"
       className={cn("min-w-0 gap-1 py-3", more && OPENS_ROW)}
     >
-      <span className="flex min-w-0 items-start justify-between gap-2 text-description text-muted-foreground leading-5">
+      <span className="flex min-w-0 items-start justify-between gap-2 text-description text-muted-foreground">
         <span className="min-w-0 break-keep [overflow-wrap:anywhere]">
           {label}
         </span>
@@ -97,7 +97,7 @@ export function UsageFigure({
         ) : null}
       </span>
       {/* Its line is kept while the note is read. */}
-      <span className="min-h-5 text-description text-subtle-foreground leading-5">
+      <span className="min-h-5 text-description text-subtle-foreground">
         {note}
       </span>
     </Card>

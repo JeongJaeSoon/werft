@@ -308,7 +308,7 @@ function WatchActions({
         ) : null}
       </div>
       {open ? (
-        <div id={id} className="mt-3 min-w-0 rounded-card border p-4">
+        <div id={id} className="mt-3 min-w-0">
           {watch.type === "wait" ? (
             <WaitDetails
               wait={watch.wait}

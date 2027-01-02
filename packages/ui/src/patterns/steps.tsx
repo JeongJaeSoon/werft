@@ -130,7 +130,7 @@ export function Steps({
                   {spoken ? <span className="sr-only">, {spoken}</span> : null}
                 </div>
                 {item.description || state === "unknown" ? (
-                  <div className="text-description text-muted-foreground leading-5!">
+                  <div className="text-description text-muted-foreground">
                     {item.description}
                     {state === "unknown" ? (
                       <span aria-hidden="true">

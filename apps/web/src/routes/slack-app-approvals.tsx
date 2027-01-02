@@ -243,7 +243,7 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
       {bar ? (
         <section
           aria-label={progress}
-          className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-card border bg-card p-4"
+          className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y py-4"
         >
           <div className="flex min-w-0 flex-1 basis-105 flex-col">
             <Text weight="medium">{progress}</Text>

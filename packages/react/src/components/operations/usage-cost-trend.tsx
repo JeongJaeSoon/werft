@@ -325,7 +325,7 @@ export function UsageCostTrend({
           {phone && names.length > 1 ? (
             <fieldset
               aria-label={filters.splits[split]}
-              className="-mx-4 my-0 flex min-w-0 flex-col border-0 p-0"
+              className="m-0 flex min-w-0 flex-col border-0 p-0"
             >
               {names.map((name) => (
                 <button
@@ -350,7 +350,7 @@ export function UsageCostTrend({
         </div>
       )}
       {error ? null : (
-        <p className="m-0 text-description text-muted-foreground leading-5">
+        <p className="m-0 text-description text-muted-foreground">
           {[
             ...(hatch ? [hatch] : []),
             ...(unit === "week" ? [messages.weekNote] : []),

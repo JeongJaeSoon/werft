@@ -138,7 +138,7 @@ export type SettingRowProps = {
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
-const LINE = "text-description text-muted-foreground leading-5";
+const LINE = "text-description text-muted-foreground";
 const ROW =
   "scroll-mt-4 min-h-(--werft-setting-row-height)! py-(--werft-setting-row-padding-y)! outline-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2! [&:has(+[data-slot=setting-row-result])]:border-b-0!";
 
