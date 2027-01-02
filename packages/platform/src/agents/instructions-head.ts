@@ -28,8 +28,7 @@ export interface BranchHeadReadable {
 /**
  * Whether the active release's instruction snapshot is behind its repository's
  * branch, for the agent's Slack page. Read when asked, never on a schedule; it
- * makes no release. Who may ask is who sees the tab's judgments: owners
- * and the agent's managers.
+ * makes no release. Owners and the agent's managers may ask.
  */
 export function createInstructionsHeadService(deps: {
   authorization: AuthorizationPolicy;
@@ -43,7 +42,7 @@ export function createInstructionsHeadService(deps: {
       caller: Caller,
       agentId: string,
     ): Promise<GetSlackInstructionsHeadResponse> {
-      await requirePermitted(deps.authorization, caller, "judgment.read", {
+      await requirePermitted(deps.authorization, caller, "binding.manage", {
         kind: "agent",
         id: agentId,
       });

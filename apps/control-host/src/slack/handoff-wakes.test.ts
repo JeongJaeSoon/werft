@@ -906,6 +906,57 @@ describe("what the giver's thread is shown of it", () => {
     );
   });
 
+  test.each([
+    ["deleted", ({ ts }: { ts: string }) => markDeleted(ts)],
+    [
+      "hidden with its thread",
+      (_post: unknown, thread: Thread) =>
+        hidingBy(w.db, w.world.workspaceId, w.admin).hide(thread.topicId),
+    ],
+  ] as const)(
+    "[보안] the title rests on the post that asked: once that is %s, so is the answer of a turn that read the list",
+    async (_name, goes) => {
+      const { thread, asked } = await handedOn();
+      const reader = await w.askedTurn(thread.topicId);
+      expect((await read(reader.turnId)).text).toContain("The third quarter");
+      const { rows } = await sql(
+        "SELECT sources -> 'direct' AS direct FROM conversation_turns WHERE id = $1",
+        reader.turnId,
+      );
+      expect(JSON.stringify(rows)).toContain(asked.ts);
+      await w.answered(reader.turnId);
+      await sql(
+        `UPDATE conversation_turns SET decision = 'reply',
+           answer_text = 'I gave out: The third quarter' WHERE id = $1`,
+        reader.turnId,
+      );
+      const next = await w.askedTurn(thread.topicId);
+      const answers = async () => {
+        const { rows } = await w.client.query<{ conversation_id: string }>(
+          "SELECT conversation_id FROM conversation_turns WHERE id = $1",
+          [next.turnId],
+        );
+        const ended = await schema
+          .createPostgresConversationReadToolStore(w.db)
+          .endedTurns({
+            turn: {
+              turnId: next.turnId,
+              topicId: thread.topicId,
+              conversationId: rows[0]?.conversation_id,
+              workspaceId: w.world.workspaceId,
+              agentId: w.world.agentId,
+            } as never,
+            topicOnly: true,
+            limit: 10,
+          });
+        return ended.map(({ answer }) => answer);
+      };
+      expect(await answers()).toContain("I gave out: The third quarter");
+      await goes(asked, thread);
+      expect(await answers()).not.toContain("I gave out: The third quarter");
+    },
+  );
+
   // An invitation another organization has yet to take is told as external.
   test.each([
     ["shared or invited", "external"],

@@ -37,7 +37,7 @@ export async function agentMemoryAccessIn(
   const [row] = await db
     .select({
       memoryAccess: agents.memoryAccess,
-      ceiling: memoryCeilingOf(agents.workspaceId),
+      ceiling: memoryCeilingOf(workspaceId),
     })
     .from(agents)
     .where(

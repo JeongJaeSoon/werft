@@ -226,7 +226,7 @@ export const createHandoffCallStore = (
         id: agentHandoffs.id,
         title: agentHandoffs.title,
         titleSources: sql<unknown>`(SELECT r.sources FROM ${handoffMessages} r
-          WHERE r.handoff_id = ${agentHandoffs.id} AND r.kind = 'request')`,
+          WHERE r.handoff_id = ${sql`${agentHandoffs.id}`} AND r.kind = 'request')`,
         toldChannels: agentHandoffs.toldChannels,
         receiverAgentName: receiverName,
         state: agentHandoffs.state,

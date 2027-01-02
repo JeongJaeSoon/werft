@@ -491,7 +491,7 @@ const ciStopsDue = (tx: Database, limit: number) =>
       work: githubWork,
       failed: sql<string[] | null>`(SELECT e.facts -> 'failed'
             FROM inbound_events e JOIN agent_waits w ON w.id = e.target_id
-            WHERE w.session_id = ${githubWork.sessionId}
+            WHERE w.session_id = ${sql`${githubWork.sessionId}`}
               AND e.facts ->> 'checks' = ${githubWork.failedChecks}::text
             ORDER BY e.received_at DESC LIMIT 1)`,
     })

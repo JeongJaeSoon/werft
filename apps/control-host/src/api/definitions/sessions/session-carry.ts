@@ -67,7 +67,7 @@ export const sessionCarryApi = defineApi({
     tag: "Sessions",
     summary: "What carrying a session on would take along",
     description:
-      "Lists, oldest first, what `POST /v1/sessions/{id}/carry` would take along now: what people wrote and the agent answered since the session was last started over, with what it was itself carried on with ahead of it when it never was. Whoever can read the session reads it. It does not say whether the session can be carried on; its detail does, in `carry_on`. It changes nothing.",
+      "Lists, oldest first, what `POST /v1/sessions/{id}/carry` would take along now: what people wrote and the agent answered since the session was last started over, with what it was itself carried on with ahead of it when it never was. Whoever can read the session reads it, signed in or by a person's API key; an agent's key is refused. It does not say whether the session can be carried on; its detail does, in `carry_on`. It changes nothing.",
     scope: "read",
     success: {
       status: 200,
@@ -85,7 +85,7 @@ export const sessionCarryApi = defineApi({
         ],
       },
     },
-    errors: [401, 404, 503],
+    errors: [401, 403, 404, 503],
   },
   listCarriedTurns: {
     method: "get",

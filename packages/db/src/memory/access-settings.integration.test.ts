@@ -301,6 +301,19 @@ describe(`memory settings (${ENGINE})`, () => {
     expect(await receiptsOf("set_memory_ceiling", ws)).toEqual([]);
   });
 
+  test("an agent's setting is read beside its own workspace's ceiling, whatever other workspaces saved", async () => {
+    const [one, two] = [await workspace(), await workspace()];
+    const [inOne, inTwo] = [await agent(one), await agent(two)];
+    const ceilings = async () => [
+      (await store().agentAccess(one, inOne))?.ceiling,
+      (await store().agentAccess(two, inTwo))?.ceiling,
+    ];
+    await setCeiling(one, await person(one, "owner"), "off");
+    expect(await ceilings()).toEqual(["off", "read_write"]);
+    await setCeiling(two, await person(two, "owner"), "read_only");
+    expect(await ceilings()).toEqual(["off", "read_only"]);
+  });
+
   test("an owner of another workspace reading this agent's setting is not found", async () => {
     const ws = await workspace();
     const agentId = await agent(ws);
