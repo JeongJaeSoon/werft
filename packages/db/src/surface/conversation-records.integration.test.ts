@@ -16,6 +16,7 @@ import { createPostgresContextFragmentSource } from "../conversations/context-fr
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import { lockSlackSourceMark } from "../conversations/index.ts";
+import { emptyAsksLeft } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
@@ -655,4 +656,47 @@ integration("a delete of a conversation's records on PostgreSQL", () => {
       }),
     ).toBe("duplicate");
   });
+
+  test("the asks left behind are looked for by their index, however much work was handed on", async () => {
+    const [receiverId, userId] = [randomUUID(), randomUUID()];
+    await pool.query(
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'receiver', 'receiver', 'active')",
+      ),
+      [receiverId, workspaceId, await fixtureTeamSql(pool, workspaceId)],
+    );
+    await pool.query(
+      "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, 'asker@example.com', 'x', 'Asker')",
+      [userId],
+    );
+    await pool.query(
+      `WITH handed AS (
+         INSERT INTO agent_handoffs (id, workspace_id, giver_agent_id,
+           receiver_agent_id, giver_topic_id, giver_turn_id, giver_source_ts,
+           conversation_id, send_key, title, asked_text, asked_by_user_id,
+           person_wrote_at, state, ended_at, end_reason)
+         SELECT gen_random_uuid(), $1, $2, $3, gen_random_uuid(),
+           gen_random_uuid(), '1793000000.000001', gen_random_uuid(), 'call',
+           'The numbers', 'Have them added up.', $4, now(), 'ended', now(),
+           'giver_stopped'
+         FROM generate_series(1, 20000) RETURNING id)
+       INSERT INTO handoff_messages (handoff_id, sequence, kind, written_key, body)
+       SELECT id, 1, 'request', 'request', 'Add them up.' FROM handed`,
+      [workspaceId, agentId, receiverId, userId],
+    );
+    await pool.query("ANALYZE agent_handoffs, handoff_messages");
+    const sent: string[] = [];
+    await emptyAsksLeft(
+      drizzle(pool, {
+        schema,
+        logger: { logQuery: (query) => void sent.push(query) },
+      }),
+    );
+    expect(sent).toHaveLength(1);
+    const { rows } = await pool.query(`EXPLAIN (COSTS OFF) ${sent[0]}`);
+    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+    console.log(plan);
+    expect(plan).toContain("agent_handoffs_ask_left_idx");
+    expect(plan).not.toContain("Seq Scan");
+  }, 60_000);
 });

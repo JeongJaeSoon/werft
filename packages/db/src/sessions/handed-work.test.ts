@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId } from "@werft-ai/contracts";
+import type { HandoffId, SessionId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresHandoffStore } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agents, handoffMessages, sessions } from "../schema.ts";
+import { agentHandoffs, agents, handoffMessages, sessions } from "../schema.ts";
 import { slackSessionPurgeParticipation } from "../surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { idOf } from "../testing/people.ts";
@@ -136,17 +136,31 @@ test("purging either side's session empties what the two wrote, and no other's",
   };
   const gone = await handFrom(own);
   const stays = await handFrom(await session());
+  const ASKED = "Have them added up.";
+  await db.update(agentHandoffs).set({ askedText: ASKED });
   await slackSessionPurgeParticipation.clear(db, {
     sessionId: own,
     turnIds: [],
   });
-  const body = async (id: string) =>
+  const wordsOf = async (id: HandoffId) =>
     (
       await db
-        .select({ body: handoffMessages.body })
-        .from(handoffMessages)
-        .where(eq(handoffMessages.handoffId, id as never))
-    )[0]?.body;
-  expect(await body(gone)).toBeNull();
-  expect(await body(stays)).toBe("Add them up.");
+        .select({
+          title: agentHandoffs.title,
+          asked: agentHandoffs.askedText,
+          body: handoffMessages.body,
+        })
+        .from(agentHandoffs)
+        .innerJoin(
+          handoffMessages,
+          eq(handoffMessages.handoffId, agentHandoffs.id),
+        )
+        .where(eq(agentHandoffs.id, id))
+    )[0];
+  expect(await wordsOf(gone)).toEqual({ title: null, asked: null, body: null });
+  expect(await wordsOf(stays)).toEqual({
+    title: "The numbers",
+    asked: ASKED,
+    body: "Add them up.",
+  });
 });
