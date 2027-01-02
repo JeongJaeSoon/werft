@@ -339,7 +339,9 @@ describe("[보안] a malicious package", () => {
       state: "withdrawn",
       since: ago(0),
     });
-    expect(settle(next, { malicious, again: "engine" }).list).toBe(next);
+    // The next day it is the same line, with the day it was withdrawn.
+    const later = { malicious, again: "engine", now: NOW + DAY };
+    expect(settle(next, later).list).toBe(next);
   });
 
   test("withdraws the files of every install it came with, and those are tried again", () => {
