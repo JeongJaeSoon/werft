@@ -30,6 +30,7 @@ import {
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
 import * as schema from "@werft-ai/db/schema";
 import { createLogger } from "@werft-ai/observability";
+import type { CheckpointStore } from "@werft-ai/platform";
 import { claudeCheckpointCodec } from "@werft-ai/runtime-claude-codec";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
@@ -459,12 +460,20 @@ async function plans(
     fail(`bucket ${bucket}: ${(error as Error).message}`);
     return failed;
   }
+  // An upgrade asks this of a database its migrations have not reached: one
+  // without the table has deleted no output for its age.
+  const store: CheckpointStore = createPostgresCheckpointStore(
+    drizzle(pool, { schema }),
+  );
+  if (!(await hasTable("checkpoint_output_expiries"))) {
+    delete store.endedOutputs;
+  }
   // createApiCheckpoints' own wiring, with the service itself in hand.
   const service = createApiCheckpointService({
     codecs: API_CHECKPOINT_CODECS,
     objectProtection: config.protection,
     objects,
-    store: createPostgresCheckpointStore(drizzle(pool, { schema })),
+    store,
     withheld: createWithheldFilesReader(drizzle(pool, { schema })),
   });
   const { rows: pointers } = await pool.query<

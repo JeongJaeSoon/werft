@@ -295,6 +295,8 @@
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
 | `session_file_origins` | `surface` | Wache. 복제한 세션과 일을 넘겨받은 세션의 파일이 어느 Slack 글에서 왔는지. 원래 세션의 내용을 지우기 전에 받은 세션 쪽에 적고, 그 뒤로는 더하기만 한다. 부탁한 글에 붙은 파일은 받을 때, 이미 받아 둔 것은 그 글의 턴을 맡기기 전에 그 세션에 적는다. 끝내 읽지 못한 것은 해시 대신 읽지 못했다고 적는다. 글의 자리, 파일의 차례(숫자), 붙은 파일의 Slack id와 내용의 해시만 두고, 글과 파일 이름과 사람은 두지 않는다. 그 세션을 비울 때 지운다 |
+| `session_own_work` | `surface` | Wache. 여러 사람이 보는 세션에서 부탁한 사람이 자기 계정으로 하는 비공개 작업이 어느 세션인지. 세션과 사람마다 하나이고, 나누지 않는다 |
+| `session_posts` | `surface` | Wache. 그 비공개 작업의 답 가운데 부탁한 사람이 올린 글. 올라간 세션과 부탁한 턴, 누구의 어느 서비스 계정을 썼는지를 둔다. 올라간 세션을 비울 때 지운다 |
 | `session_opened_files` | `surface` | Wache. 부탁받아 연, 같은 스레드의 앞선 글에 붙은 파일. 파일의 Slack id, 글의 자리와 이름을 둔다. 글이나 파일이 Slack에서 지워지면 지우고, 앱을 지운 뒤의 정리에서 이름을 비운다 |
 | `session_sent_files` | `surface` | Wache. 에이전트가 답 아래에 올리려고 고른 파일과 어디까지 갔는지. 올리지 않았으면 까닭도 둔다. 확인에서 무엇을 찾았는지는 두지 않는다. 긴급 정지가 오면 `stopped_at`을 적고 그 뒤로 올리지 않는다. 앱을 지운 뒤의 정리에서 지운다 |
 | `session_unread_files` | `surface` | Wache. 세션의 글에 붙은 파일 가운데 작업이 읽지 못한 것. 파일의 Slack id와 까닭만 두고, 이름은 글의 행(`slack_post_authors.files`)에서 읽는다. 나중에 읽으면 지운다 |

@@ -51,8 +51,9 @@ export function werftMcpStores(
   reads: SlackTimeZoneDeps & {
     logger: StructuredLogger;
     consoleOrigin: string | null;
-    access: Pick<WerftMcpPartDeps, "authorization"> &
-      Parameters<typeof wireDocumentPlaces>[1];
+    access: Pick<WerftMcpPartDeps, "authorization"> & {
+      channelMembers: NonNullable<Parameters<typeof wireWerftMcpStores>[2]>;
+    } & Parameters<typeof wireDocumentPlaces>[1];
     workspaceMcp: Parameters<typeof wireDocumentPlaces>[2];
     webPages: WerftMcpPartDeps["webPages"];
   },
@@ -70,7 +71,7 @@ export function werftMcpStores(
     consoleOrigin,
     authorization: access.authorization,
     channels: { sharing },
-    ...wireWerftMcpStores(db, consoleOrigin),
+    ...wireWerftMcpStores(db, consoleOrigin, access.channelMembers),
     documentPlaces: wireDocumentPlaces(db, access, reads.workspaceMcp, tools),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitTimeZoneOf),

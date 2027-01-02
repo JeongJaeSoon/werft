@@ -147,7 +147,12 @@ export function askThrough(
 
 const listings = new WeakMap<
   McpServer,
-  { unlisted: ReadonlyMap<string, AgentError>; answered: Promise<void> }
+  {
+    /** The server's name; null for a part of Werft. */
+    server: string | null;
+    unlisted: ReadonlyMap<string, AgentError>;
+    answered: Promise<void>;
+  }
 >();
 
 /** How long a turn waits to hear which servers have no tools to give. */
@@ -160,7 +165,7 @@ const UNLISTED_WAIT_MS = 1_000;
 export async function unlistedServers(
   servers: Record<string, unknown> | undefined,
   waitMs = UNLISTED_WAIT_MS,
-): Promise<AgentError[]> {
+): Promise<{ server: string | null; error: AgentError }[]> {
   const all = Object.values(servers ?? {}).flatMap((server) => {
     const instance = (server as { instance?: unknown } | null)?.instance;
     const listing =
@@ -176,7 +181,9 @@ export async function unlistedServers(
     }),
   ]);
   clearTimeout(timer);
-  return all.flatMap(({ unlisted }) => [...unlisted.values()]);
+  return all.flatMap(({ server, unlisted }) =>
+    [...unlisted.values()].map((error) => ({ server, error })),
+  );
 }
 
 /** The engine's id of the tool call, as it names it to a server. */
@@ -329,7 +336,11 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         : { tools: parts.length > 0 ? { listChanged: true } : {} },
     },
   );
-  listings.set(relay, { unlisted, answered: answered.promise });
+  listings.set(relay, {
+    server: platform ? null : server.name,
+    unlisted,
+    answered: answered.promise,
+  });
   relay.server.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
     const own = listedAt(server.url, extra.signal);
     try {

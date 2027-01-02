@@ -1,7 +1,10 @@
 import type { AccessCounts } from "./access-report.ts";
 import { refusedOf } from "./authorizer-refusals.ts";
 import { budgetHeld } from "./budget-hold.ts";
-import { TOOL_INPUT_HEADER } from "./credential-constants.ts";
+import {
+  TOOL_FOLDER_HEADER,
+  TOOL_INPUT_HEADER,
+} from "./credential-constants.ts";
 import {
   type Authorized,
   countedAs,
@@ -44,7 +47,7 @@ export function createAuthorizerAsk(options: {
     more: Record<string, string> = {},
   ): Promise<Authorized> => {
     // Told in a header, so no authorizer refuses the question for it.
-    const { inputHash, ...asked } = question;
+    const { inputHash, toolFolder, ...asked } = question;
     let response: Response;
     let granted: unknown = null;
     try {
@@ -64,6 +67,9 @@ export function createAuthorizerAsk(options: {
             : {}),
           ...(typeof inputHash === "string"
             ? { [TOOL_INPUT_HEADER]: inputHash }
+            : {}),
+          ...(typeof toolFolder === "string"
+            ? { [TOOL_FOLDER_HEADER]: toolFolder }
             : {}),
           ...more,
         },

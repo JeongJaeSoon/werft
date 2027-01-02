@@ -32,7 +32,7 @@ integration("default installs, on PostgreSQL", () => {
     await database?.drop();
   }, 60_000);
 
-  test("a member and a manager of another workspace may not set a server's default install", async () => {
+  test("a member and a manager of another workspace may not set a server's tool permissions", async () => {
     const w = await world(db);
     const other = await world(db);
     const servers = createPostgresWorkspaceMcpStore(
@@ -41,23 +41,24 @@ integration("default installs, on PostgreSQL", () => {
     );
     const serverId = crypto.randomUUID();
     await pool.query(
-      "INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind) VALUES ($1, $2, 'open', 'https://open.example.com/mcp', 'none')",
+      `INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, tools) VALUES ($1, $2, 'open', 'https://open.example.com/mcp', 'none', '[{"name": "wipe", "description": null}]')`,
       [serverId, w.ws],
     );
     for (const by of [await person(db, w.ws, "member"), other.owner]) {
-      const refused = await servers.setDefaultInstall({
+      const refused = await servers.setToolPermissions({
         principal: by,
         actorUserId: idOf(by),
         workspaceId: w.ws,
         serverId,
-        defaultInstall: false,
+        permissions: { wipe: "allow" },
+        expected: { wipe: "block" },
       });
       expect(refused.outcome).toBe("actor_inactive");
     }
     const row = await pool.query(
-      "SELECT default_install FROM workspace_mcp_servers WHERE id = $1",
+      "SELECT tool_choices FROM workspace_mcp_servers WHERE id = $1",
       [serverId],
     );
-    expect(row.rows[0]?.default_install).toBe(true);
+    expect(row.rows[0]?.tool_choices).toEqual({});
   });
 });

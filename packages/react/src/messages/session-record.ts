@@ -59,6 +59,8 @@ export const sessionRecordKo = {
     "{server}의 이 도구는 쓰지 못하게 설정되어 있습니다. 필요하면 에이전트 관리자에게 물어봐 주세요",
   "session.record.mcpRefusal.unavailable":
     "지금은 {server} 서버를 쓸 수 없습니다. 워크스페이스 오너에게 확인해 달라고 해 주세요",
+  "session.record.mcpRefusal.unnamed":
+    "이 일에는 연결이 필요합니다. 에이전트 관리자에게 물어봐 주세요",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -121,6 +123,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "This {server} tool is set not to be used. If you need it, ask an agent manager",
   "session.record.mcpRefusal.unavailable":
     "{server} can't be used right now. Ask a workspace owner to check it",
+  "session.record.mcpRefusal.unnamed":
+    "This needs a connection. Ask an agent manager about it",
 };
 
 export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
@@ -185,4 +189,6 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "{server}のこのツールは、使わないように設定されています。必要な場合は、エージェント管理者に相談してください",
   "session.record.mcpRefusal.unavailable":
     "今は{server}を使えません。ワークスペースオーナーに確認を依頼してください",
+  "session.record.mcpRefusal.unnamed":
+    "この作業には接続が必要です。エージェント管理者に相談してください",
 };

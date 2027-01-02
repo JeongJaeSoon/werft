@@ -1,23 +1,29 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
-import type { PutWorkspaceMcpToolsRequest } from "@werft-ai/contracts";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type { PutMcpToolPermissionsRequest } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
   AlertDescription,
   ConfirmDialog,
+  EmptyState,
   RowAction,
+  RowList,
+  Text,
 } from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { useRole } from "../auth/guard.tsx";
+import { ConnectionSection } from "../components/connection-page.tsx";
 import { McpImpactLine } from "../components/mcp-impact.tsx";
 import { mcpServerTitle } from "../components/mcp-server-mark.tsx";
 import {
+  IsolatedSentence,
   McpToolChangesNotice,
   mcpToolsReadOutcome,
 } from "../components/mcp-tool-changes.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import type { Outcome } from "../components/outcome.tsx";
+import { ToolPermissions } from "../components/tool-permissions.tsx";
 import { losingText } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
@@ -29,7 +35,7 @@ import {
   workspaceMcpRefusal,
   workspaceMcpServersKey,
 } from "./workspace-mcp-servers.tsx";
-import { usableTools, WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
+import { toolNotes, usableTools } from "./workspace-mcp-tools.ts";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -43,11 +49,9 @@ export function useMcpServerActions(server: ListedMcpServer) {
   const name = mcpServerTitle(server);
   const params = { path: { id: server.id } };
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [rulesOutcome, setRulesOutcome] = useState<Outcome | null>(null);
   const [removing, setRemoving] = useState<"disconnect" | "delete" | null>(
     null,
   );
-  const [turnedOn, setTurnedOn] = useState<readonly string[]>([]);
   const refused = (text: string) => {
     setRemoving(null);
     setOutcome({ kind: "error", text });
@@ -86,35 +90,6 @@ export function useMcpServerActions(server: ListedMcpServer) {
       onRefused: refused,
     },
   );
-  const turnOn = useServerWrite(
-    (client, tools: readonly string[]) => {
-      const chosen = Object.fromEntries(
-        server.tools.flatMap(({ name: tool, choice }) =>
-          choice ? [[tool, choice]] : [],
-        ),
-      );
-      return unwrap(
-        client.PUT("/v1/workspace/mcp-servers/{id}/tools", {
-          params,
-          body: {
-            tool_default: server.tool_default,
-            tool_choices: {
-              ...chosen,
-              ...Object.fromEntries(
-                tools.map((tool) => [tool, "allow" as const]),
-              ),
-            },
-            expected_tool_default: server.tool_default,
-            expected_tool_choices: chosen,
-          },
-        }),
-      );
-    },
-    {
-      onDone: (_, tools) => setTurnedOn((before) => [...before, ...tools]),
-      onRefused: refused,
-    },
-  );
   const disconnect = useServerWrite(
     (client) =>
       unwrap(
@@ -150,30 +125,18 @@ export function useMcpServerActions(server: ListedMcpServer) {
       onRefused: refused,
     },
   );
-  const rules = useServerWrite(
-    (client, body: PutWorkspaceMcpToolsRequest) =>
+  const permissions = useServerWrite(
+    (client, body: PutMcpToolPermissionsRequest) =>
       unwrap(
         client.PUT("/v1/workspace/mcp-servers/{id}/tools", { params, body }),
       ),
-    {
-      onDone: (answer) =>
-        setRulesOutcome({
-          kind: "notice",
-          text: t(
-            answer.receipt_id === null
-              ? "workspaceMcp.toolRules.unchanged"
-              : "workspaceMcp.toolRules.saved",
-            { name },
-          ),
-        }),
-      onRefused: (text) => setRulesOutcome({ kind: "error", text }),
-    },
+    { onDone: () => setOutcome(null), onRefused: refused },
   );
   return {
     name,
     outcome,
     setOutcome,
-    rulesOutcome,
+    permissions,
     /** The window that confirms taking the connection, or all of it, away. */
     removing,
     setRemoving,
@@ -184,8 +147,7 @@ export function useMcpServerActions(server: ListedMcpServer) {
       held ||
       start.isPending ||
       refresh.isPending ||
-      rules.isPending ||
-      turnOn.isPending ||
+      permissions.isPending ||
       disconnect.isPending ||
       remove.isPending,
     leaving: start.isPending,
@@ -206,26 +168,6 @@ export function useMcpServerActions(server: ListedMcpServer) {
     },
     /** What the last read here found changed. */
     toolChanges: refresh.data?.tool_changes,
-    turnedOn,
-    turnOn: (tools: readonly string[]) => {
-      setOutcome(null);
-      setRulesOutcome(null);
-      turnOn.mutate(tools);
-    },
-    /** `reset` as WorkspaceMcpTools asks for it. */
-    saveRules: (body: PutWorkspaceMcpToolsRequest, reset: () => void) => {
-      setOutcome(null);
-      setRulesOutcome(null);
-      rules.mutate(body, {
-        onSuccess: () => {
-          setTurnedOn([]);
-          reset();
-        },
-        onError: (error) => {
-          if (isApiError(error, "VERSION_MISMATCH")) reset();
-        },
-      });
-    },
   };
 }
 
@@ -272,7 +214,7 @@ export function ServerAlert({
   );
 }
 
-/** What changed among the server's tools, and turning on the ones off since. */
+/** What changed among the server's tools. */
 export function ServerToolChanges({
   server,
   actions,
@@ -284,15 +226,10 @@ export function ServerToolChanges({
     <McpToolChangesNotice
       unread={server.tools_unread}
       changes={actions.toolChanges}
-      off={server.tools.flatMap(({ name, off }) =>
-        // One that now writes is a decision for the list, tool by tool.
-        off ? [{ name, reason: off, turnsOn: off !== "now_writes" }] : [],
-      )}
       busy={actions.busy}
       onRead={
         server.connection.state === "active" ? actions.refresh : undefined
       }
-      onTurnOn={actions.turnOn}
     />
   );
 }
@@ -317,32 +254,88 @@ export function ReadToolsAgain({
   ) : null;
 }
 
-/** The tool table of a server's page. */
-export function ServerToolRules({
+/** What every agent may do with the server's tools. */
+export function ServerToolPermissions({
   server,
   actions,
-  each = false,
+  note,
+  children,
 }: {
   readonly server: ListedMcpServer;
   readonly actions: McpServerActions;
-  /** Tool by tool alone: what an undecided one does is chosen elsewhere. */
-  readonly each?: boolean;
+  /** What else this service does before a tool runs. */
+  readonly note?: string;
+  /** SettingRows of this service's own, above its tools. */
+  readonly children?: ReactNode;
 }) {
+  const { t } = useI18n();
+  const unlistable = server.tools_unlistable ?? null;
+  const listed = server.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    read_only: tool.read_only,
+    permission: tool.permission,
+    fresh: tool.off !== undefined,
+    notes: toolNotes(t, tool),
+  }));
+  const unlisted = (server.unlisted_tools_off ?? []).map(({ name }) => ({
+    name,
+    description: null,
+    permission: "block" as const,
+    fresh: true,
+    notes: [t("workspaceMcp.toolRules.unlisted")],
+  }));
+  const tools = [...listed, ...unlisted].map((tool) => ({
+    ...tool,
+    floor: "allow" as const,
+  }));
   return (
-    <WorkspaceMcpTools
-      server={server}
-      busy={actions.busy}
-      each={each}
-      turnedOn={actions.turnedOn}
+    <ConnectionSection
+      description={[
+        t("toolPermission.about"),
+        note,
+        server.tools_skipped > 0
+          ? t("workspaceMcp.toolsSkipped", {
+              count: String(server.tools_skipped),
+            })
+          : undefined,
+      ]
+        .filter((part) => part !== undefined)
+        .join(" ")}
       actions={
         // The notice above asks for it once the tools changed.
         server.tools_unread ? null : (
           <ReadToolsAgain server={server} actions={actions} />
         )
       }
-      outcome={<OutcomeLine outcome={actions.rulesOutcome} live />}
-      onSave={actions.saveRules}
-    />
+    >
+      {unlistable === null ? null : (
+        <Text as="p" variant="sub" className="wrap-anywhere">
+          <IsolatedSentence
+            template={t(
+              unlistable.hint === "annotations"
+                ? "workspaceMcp.toolRules.unlistableAnnotations"
+                : "workspaceMcp.toolRules.unlistable",
+              { hint: unlistable.hint, tool: "{tool}", value: "{value}" },
+            )}
+            isolated={{ tool: [unlistable.tool], value: [unlistable.value] }}
+          />
+        </Text>
+      )}
+      <RowList variant="joined" className="empty:hidden">
+        {children}
+      </RowList>
+      {tools.length === 0 ? (
+        <EmptyState framed title={t("workspaceMcp.toolRules.empty")} />
+      ) : (
+        <ToolPermissions
+          tools={tools}
+          scope="workspace"
+          busy={actions.busy}
+          save={actions.permissions}
+        />
+      )}
+    </ConnectionSection>
   );
 }
 

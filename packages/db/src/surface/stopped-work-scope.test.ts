@@ -730,10 +730,12 @@ describe("what a person was asked of their own account", () => {
         workspaceId: place.workspaceId,
         agentId: place.agentId,
         requesterUserId: requester,
-        requesterSlackUserId: "U0MINJI",
-        teamId: "T1",
-        channelId: place.channelId,
-        threadTs: THREAD,
+        slack: {
+          requesterSlackUserId: "U0MINJI",
+          teamId: "T1",
+          channelId: place.channelId,
+          threadTs: THREAD,
+        },
       },
     );
     const [row] = await db

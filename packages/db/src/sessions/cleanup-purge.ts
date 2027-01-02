@@ -99,6 +99,7 @@ export const PURGED_BY = {
   session_repository_pins: "session_id",
   session_signal_windows: "session_id",
   session_stops: "session_id",
+  session_posts: "session_id",
   session_progress_notes: "session_id",
   session_unread_files: "session_id",
   session_opened_files: "session_id",

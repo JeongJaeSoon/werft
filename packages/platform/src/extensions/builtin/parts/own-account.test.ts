@@ -3,6 +3,7 @@ import type { Connects } from "../../ports/account-need-store.ts";
 import { createWerftMcpServer } from "../server.ts";
 import {
   CONNECTION_TOOL,
+  OWN_ACCOUNT_SERVERS_LISTED,
   OWN_ACCOUNT_TOOL,
   ownAccountPart,
 } from "./own-account.ts";
@@ -15,6 +16,8 @@ const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 let inThread: boolean;
 let inSlack: boolean;
 let usable: string[];
+let insideOnly: boolean;
+let slackUnlinked: boolean;
 let unconnected: { name: string; connects: Connects }[];
 let goesOn: boolean;
 let noted: unknown[];
@@ -23,6 +26,8 @@ beforeEach(() => {
   goesOn = true;
   inThread = true;
   inSlack = true;
+  insideOnly = true;
+  slackUnlinked = false;
   usable = ["calendar", "linear"];
   unconnected = [];
   noted = [];
@@ -37,8 +42,9 @@ const handle = createWerftMcpServer({
         servers: async () => usable,
         note: async ({ server, answeredRest, ...call }) => {
           if (!usable.includes(server)) return false;
+          if (slackUnlinked) return "slack_unlinked";
           noted.push([server, answeredRest, call.sessionId, call.attemptId]);
-          return true;
+          return { insideOnly };
         },
         unconnected: async () => unconnected,
         waitFor: async ({ server, ...call }) => {
@@ -77,7 +83,11 @@ const listed = async () =>
 test("lists the servers by name, and notes nothing", async () => {
   const { result } = await call();
   expect(result?.isError).toBeUndefined();
-  expect(result?.structuredContent).toEqual({ servers: usable });
+  expect(result?.content[0]?.text).toBe(
+    `${OWN_ACCOUNT_SERVERS_LISTED} ${usable.join(", ")}`,
+  );
+  // An engine keeps structured content in place of the text it is known by.
+  expect(result?.structuredContent).toBeUndefined();
   expect(noted).toEqual([]);
 });
 
@@ -102,6 +112,31 @@ test("says so when the turn's answer gives them the other part of what they aske
   expect(noted).toEqual([["calendar", true, "session-1", "att_1"]]);
   expect(result?.content[0]?.text).toContain("answer only the other part");
   expect(result?.content[0]?.text).not.toMatch(/connected|calendar/);
+});
+
+test("where someone from outside may read the answer, it is to say that guidance went to the person, and name no service", async () => {
+  insideOnly = false;
+  for (const other_part of [true, false]) {
+    const { result } = await call({ server: "calendar", other_part });
+    const text = result?.content[0]?.text;
+    expect(text).toContain("needs an account connection");
+    expect(text).toContain("sent the guidance privately");
+    expect(text).toContain("do not name or hint at the service");
+    expect(text).not.toContain("calendar");
+  }
+});
+
+test("one who cannot be asked for want of a linked Slack account is told that, what to do and to ask again", async () => {
+  slackUnlinked = true;
+  const { result } = await call({ server: "calendar" });
+  const text = result?.content[0]?.text;
+  expect(result?.isError).toBeUndefined();
+  expect(text).toContain("link their Slack account first");
+  expect(text).toContain("under My account");
+  expect(text).toContain("ask again");
+  expect(text).toContain("do not name or hint at the service");
+  expect(text).not.toMatch(/calendar|goes on separately/);
+  expect(noted).toEqual([]);
 });
 
 test("a server not in the list is an error, and names none", async () => {

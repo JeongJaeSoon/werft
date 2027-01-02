@@ -6,6 +6,7 @@ import type {
   WordsOf,
 } from "../sessions/index.ts";
 import {
+  type AnswersNotForAll,
   markTold,
   type UntoldReturn,
   untoldReturns,
@@ -50,7 +51,9 @@ function wordsBack(back: readonly UntoldReturn[]): HandedInput | null {
  * and the handoff's move commit together, so a session is opened, and an
  * answer or what came back taken, once.
  */
-export const handedSessions: HandedSessionParticipation = {
+export const handedSessionsWith = (
+  answersNotForAll: AnswersNotForAll,
+): HandedSessionParticipation => ({
   async take(tx, { workspaceId, handoffId }) {
     const id = handoffId as HandoffId;
     const handoff = await lockHandoff(tx, { id });
@@ -107,6 +110,7 @@ export const handedSessions: HandedSessionParticipation = {
     const back = await untoldReturns(
       tx,
       returns as readonly HandoffReturnRef[],
+      answersNotForAll,
     );
     if (!back?.every(({ handoff }) => handoff.giverSessionId === sessionId)) {
       return null;
@@ -133,4 +137,4 @@ export const handedSessions: HandedSessionParticipation = {
   async heardIn(tx, sessionId) {
     return (await readInSession(tx, sessionId, INT4_MAX)).textAuthors;
   },
-};
+});

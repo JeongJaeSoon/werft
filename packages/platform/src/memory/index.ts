@@ -4,7 +4,6 @@ export {
   type MemoryAccessService,
 } from "./access-settings.ts";
 export {
-  lowestMemoryAccess,
   MEMORY_FILE_EVENTS,
   MEMORY_FILE_STATES,
   type MemoryFileEvent,
@@ -35,31 +34,20 @@ export {
   MEMORY_INDEX_PATH,
   memoryFolderFull,
 } from "./limits.ts";
-export {
-  folderKeptFromGuests,
-  type HeldMemoryFolder,
-  MEMORY_FOLDER_DIRECTORIES,
-  MEMORY_FOLDER_TABLE,
-  type MemoryAudience,
-  type MemoryFolderDirectory,
-  type MemoryFolderKey,
-  type MemoryPlan,
-  type MemorySaving,
-  type MemoryTurnReach,
-  memoryAccessOfPlan,
-  memoryFolderKeyText,
-  memoryFoldersFor,
-  memoryPlanOf,
-  memorySavingOf,
-  sameMemoryFolder,
-  soleReaderOf,
-  UPDATE_NOT_SAVED,
-} from "./memory-folders.ts";
 export type {
   MemoryAccessStore,
   SetAgentMemoryAccessResult,
   SetMemoryCeilingResult,
 } from "./ports/memory-access-store.ts";
+export {
+  type HeldMemoryFolder,
+  lowestMemoryAccess,
+  MEMORY_FOLDER_DIRECTORIES,
+  type MemoryFolderDirectory,
+  type MemoryFolderKey,
+  memoryFolderKeyText,
+  sameMemoryFolder,
+} from "./ports/memory-folders.ts";
 export type {
   CheckedMemoryFile,
   MemoryActionResult,

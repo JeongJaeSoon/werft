@@ -52,7 +52,6 @@ const rule = (
   target,
   tools_deny: [],
   repositories: null,
-  mcp_servers: null,
   ...over,
 });
 
@@ -213,7 +212,7 @@ integration("agent caller limits on PostgreSQL", () => {
     const { agentId, owner, managing, other, workspaceId } = await cast();
     const rules = [
       rule({ kind: "team", id: managing }, { tools_deny: ["b", "a"] }),
-      rule({ kind: "channel", id: "C1" }, { mcp_servers: [] }),
+      rule({ kind: "channel", id: "C1" }, { repositories: [] }),
       rule({ kind: "workspace" }, { tools_deny: ["token"] }),
     ];
     const set = await put(owner, agentId, rules, 1);
@@ -222,7 +221,7 @@ integration("agent caller limits on PostgreSQL", () => {
     expect(set.outcome === "set" && set.limits.rules).toEqual([
       rule({ kind: "workspace" }, { tools_deny: ["token"] }),
       rule({ kind: "team", id: managing }, { tools_deny: ["a", "b"] }),
-      rule({ kind: "channel", id: "C1" }, { mcp_servers: [] }),
+      rule({ kind: "channel", id: "C1" }, { repositories: [] }),
     ]);
     expect(await receiptsOf(agentId)).toHaveLength(1);
     expect((await receiptsOf(agentId))[0]?.result).toMatchObject({

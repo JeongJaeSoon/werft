@@ -11,7 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { MASKED } from "../text-checks.ts";
-import type { HeldMemoryFolder } from "./memory-folders.ts";
+import type { HeldMemoryFolder } from "./ports/memory-folders.ts";
 import type {
   CheckedMemoryFile,
   MemoryFileAction,

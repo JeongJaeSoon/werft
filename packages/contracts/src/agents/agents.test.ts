@@ -25,6 +25,7 @@ import {
   agentVersionSchema,
   behaviorKey,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
+  type CardToolPolicy,
   createAgentReleaseRequestSchema,
   createAgentRequestSchema,
   DEFAULT_TOOL_POLICY,
@@ -39,6 +40,7 @@ import {
   saveAgentResponseSchema,
   storedAgentCardSchema,
   updateAgentRequestSchema,
+  withToolPolicy,
 } from "./agents.ts";
 
 const AGENT_ID = "019a0000-0000-7000-8000-0000000000a1";
@@ -246,9 +248,21 @@ describe("AgentCard", () => {
     test("a stored card reads without them, and its stored JSON is not touched", () => {
       const before = canonicalJson(old);
       expect(storedAgentCardSchema.parse(old)).toEqual(
-        agentCardSchema.parse(current),
+        withToolPolicy(agentCardSchema.parse(current)),
       );
       expect(canonicalJson(old)).toBe(before);
+    });
+
+    test("a policy that names no tool says none differs, and is not left out", () => {
+      const sent = (tool_policy: unknown) =>
+        agentCardRequestSchema.parse({
+          ...card,
+          capabilities: { mcp: null, tool_policy },
+        }).capabilities.tool_policy;
+      expect(sent({ per_tool: {} })).toEqual({ per_tool: {} });
+      expect(sent({ builtin: { shell: "block" } })).toEqual({
+        builtin: { shell: "block" },
+      });
     });
 
     test("the request schema documents the new shape", () => {
@@ -256,7 +270,6 @@ describe("AgentCard", () => {
       const body = JSON.stringify(schema);
       expect(body).not.toContain('"credential_refs"');
       expect(body).not.toContain('"tools"');
-      expect(body).not.toContain('"builtin"');
     });
   });
 
@@ -441,9 +454,9 @@ describe("behaviorKey", () => {
     );
   const base = { mcp: null };
 
-  test("keeps MCP policy entries", () => {
-    const mcp = { ...base, tool_policy: { per_tool: { mcp__a__b: "allow" } } };
-    expect(key(mcp)).not.toBe(key(base));
+  test("leaves the tool policy out, which is the agent's own", () => {
+    const mcp = { ...base, tool_policy: { per_tool: { mcp__a__b: "block" } } };
+    expect(key(mcp)).toBe(key(base));
   });
 
   test("keeps agents_md, still leaving the legacy role, instructions and rules out", () => {
@@ -552,20 +565,24 @@ describe("tool policy", () => {
     expect(DEFAULT_TOOL_POLICY).toEqual({ builtin: "allow", mcp: "ask" });
   });
 
-  test("a card names allow, ask or deny per MCP tool and nothing else", () => {
-    const parsed = agentCardSchema.parse({
-      ...card,
-      capabilities: {
-        ...card.capabilities,
-        tool_policy: {
-          per_tool: { mcp__docs__read: "ask", mcp__docs__search: "deny" },
-        },
+  test("a card names a permission per MCP tool and built-in group and nothing else", () => {
+    const named = {
+      per_tool: {
+        mcp__docs__read: "ask",
+        mcp__docs__search: "block",
+        mcp__docs__write: "deny",
       },
-    });
-    expect(parsed.capabilities.tool_policy?.per_tool.mcp__docs__read).toBe(
-      "ask",
-    );
+      builtin: { file_edit: "ask" },
+    };
+    expect(
+      agentCardSchema.parse({
+        ...card,
+        capabilities: { ...card.capabilities, tool_policy: named },
+      }).capabilities.tool_policy,
+    ).toEqual(named as CardToolPolicy);
     for (const tool_policy of [
+      { builtin: { shell: "deny" } },
+      { builtin: { Bash: "block" } },
       { per_tool: { mcp__docs__read: "auto" } },
       { per_tool: { Read: "allow" } },
       { default: { mcp: "deny" }, per_tool: {} },

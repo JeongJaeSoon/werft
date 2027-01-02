@@ -306,7 +306,7 @@ describe("a call its MCP server asks about", () => {
       "Move <b>Sales</b> to the trash?",
       LASTS,
     ]);
-    expect(view.getByText("Workspace account")).toBeTruthy();
+    expect(view.getByText("Workspace connection")).toBeTruthy();
   });
 
   test("of another server has every option behind the allow, as one that lasts", () => {
@@ -529,6 +529,55 @@ describe("the end of a request's row in a list", () => {
 
   test("has nothing for who may not answer", () => {
     expect(answers({ ...FETCH, answerable: false })).toEqual([]);
+  });
+});
+
+describe("a call to a connected tool", () => {
+  const facts = (locale: "en" | "ko" | "ja", more: Partial<Permission>) =>
+    [
+      ...show(
+        <RequestCall
+          request={asked("mcp__helpdesk__close", { ticket: "4821" }, more)}
+        />,
+        locale,
+      ).container.querySelectorAll("dt, dd"),
+    ].map(({ textContent }) => textContent);
+  const CALL = ["ticket", "4821"];
+
+  test.each([
+    ["ko", "하는 일", "계정", "김 · 워크스페이스 연결", "도구"],
+    ["en", "What it does", "Account", "김 · Workspace connection", "Tool"],
+    ["ja", "すること", "アカウント", "김 · ワークスペースの接続", "ツール"],
+  ] as const)(
+    "%s: says what it does and whose connection its server knows it by",
+    (locale, does, account, whose, tool) => {
+      expect(
+        facts(locale, {
+          connected_tool: {
+            does: "Closes it.",
+            account: { owner: "workspace", name: "김" },
+          },
+        }),
+      ).toEqual([
+        does,
+        "Closes it.",
+        ...CALL,
+        account,
+        whose,
+        tool,
+        "mcp__helpdesk__close",
+      ]);
+    },
+  );
+
+  test("says only what is known of it", () => {
+    const told = ["도구", "mcp__helpdesk__close"];
+    expect(
+      facts("ko", {
+        connected_tool: { does: null, account: { owner: "agent", name: null } },
+      }),
+    ).toEqual([...CALL, "계정", "에이전트 연결", ...told]);
+    expect(facts("ko", {})).toEqual([...CALL, ...told]);
   });
 });
 

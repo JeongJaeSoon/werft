@@ -4,6 +4,7 @@ import {
   type SecretBox,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
+  startingToolDefault,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpCredential,
   type WorkspaceMcpOAuthPin,
@@ -36,7 +37,7 @@ import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { defaultFolderWrites, folderKept } from "./mcp-default-folder.ts";
 import { serversOnForPerson } from "./person-mcp-servers.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
-import { importedToolWords, toolRulesSave } from "./tool-rules.ts";
+import { importedToolWords, toolPermissionsSave } from "./tool-rules.ts";
 import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
 import { dropIcon, iconStore } from "./workspace-mcp-icons.ts";
 import {
@@ -330,6 +331,7 @@ export function createPostgresWorkspaceMcpStore(
           connectionLayers: layers,
           network: input.network,
           oauth: input.oauth,
+          toolDefault: startingToolDefault(input.url),
           createdByUserId: input.actorUserId,
         });
         // A token is the workspace's own: not kept while its layer is off.
@@ -1269,7 +1271,7 @@ export function createPostgresWorkspaceMcpStore(
     serversOnForPerson: (workspaceId, userId) =>
       serversOnForPerson(db, workspaceId.toLowerCase(), userId),
 
-    setToolRules(input) {
+    setToolPermissions(input) {
       const ws = input.workspaceId.toLowerCase();
       return db.transaction(async (tx) => {
         if (!(await lockManager(tx, ws, input.actorUserId))) {
@@ -1278,55 +1280,19 @@ export function createPostgresWorkspaceMcpStore(
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
         const connection = await heldConnection(tx, server.id);
-        const save = await toolRulesSave(tx, server, connection, input);
+        const save = await toolPermissionsSave(tx, server, connection, input);
         if (save.outcome !== "saved") return save;
         let receiptId: string | null = null;
         if (save.result !== null) {
           await tx
             .update(workspaceMcpServers)
-            .set({
-              toolDefault: input.toolDefault,
-              toolChoices: save.words,
-              toolsOff: save.off,
-            })
+            .set({ toolChoices: save.words, toolsOff: save.off })
             .where(eq(workspaceMcpServers.id, server.id));
           receiptId = await writeSucceededReceipt(tx, input.principal, {
             operation: "set_workspace_mcp_tools",
             resource: { kind: "workspace", id: ws },
             workspaceId: ws,
             result: save.result,
-          });
-        }
-        const record = await readRecord(tx, ws, server.id, SUBJECT);
-        if (record === null) throw new Error("the server is not readable");
-        return { outcome: "saved" as const, record, receiptId };
-      });
-    },
-
-    setDefaultInstall(input) {
-      const ws = input.workspaceId.toLowerCase();
-      return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, ws, input.actorUserId))) {
-          return { outcome: "actor_inactive" as const };
-        }
-        const server = await heldServer(tx, ws, input.serverId);
-        if (server === null) return { outcome: "not_found" as const };
-        let receiptId: string | null = null;
-        if (server.defaultInstall !== input.defaultInstall) {
-          await tx
-            .update(workspaceMcpServers)
-            .set({ defaultInstall: input.defaultInstall })
-            .where(eq(workspaceMcpServers.id, server.id));
-          receiptId = await writeSucceededReceipt(tx, input.principal, {
-            operation: "set_workspace_mcp_default_install",
-            resource: { kind: "workspace", id: ws },
-            workspaceId: ws,
-            result: {
-              server_id: server.id,
-              name: server.name,
-              before: server.defaultInstall,
-              after: input.defaultInstall,
-            },
           });
         }
         const record = await readRecord(tx, ws, server.id, SUBJECT);

@@ -3,6 +3,8 @@ import {
   type WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Photo } from "../access-control/ports/profile-store.ts";
+import { workspaceMcpToolPermission } from "../catalog/index.ts";
+import { workspaceMcpToolRulesOf } from "../extensions/mcp/server-view.ts";
 import type {
   McpTokenRevocationStore,
   McpTokenRevocationTry,
@@ -14,6 +16,7 @@ import {
   type ServiceAccountKey,
   savedToolWords,
   toolListIsWhole,
+  toolPermissionsRefusal,
   type WorkspaceMcpConnectionAuthKind,
   type WorkspaceMcpCredential,
   type WorkspaceMcpFlow,
@@ -397,7 +400,6 @@ export function memoryWorkspaceMcpStore(
           network: input.network,
           tools: [],
           agentTools: [],
-          agentToolsWhole: true,
           agentToolsNow: new Set(),
           toolsSkipped: 0,
           toolsIncomplete: null,
@@ -407,7 +409,6 @@ export function memoryWorkspaceMcpStore(
           toolsReadOnly: [],
           toolChoices: {},
           toolsOff: {},
-          defaultInstall: true,
           createdBy: personOf(input.actorUserId),
           createdAt: new Date("2026-11-15T00:00:00.000Z"),
           connection:
@@ -785,42 +786,27 @@ export function memoryWorkspaceMcpStore(
     async turnOnOwnTools() {
       throw new Error("the memory store keeps the workspace's connection only");
     },
-    async setToolRules(input) {
+    async setToolPermissions(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       if (!stored) return { outcome: "not_found" };
       const listed = new Set(stored.record.tools.map((tool) => tool.name));
-      const { stale, words } = savedToolWords({
+      const rules = workspaceMcpToolRulesOf(stored.record);
+      const refusal = toolPermissionsRefusal(
+        input,
+        listed,
+        (name) => workspaceMcpToolPermission(rules, name).value,
+      );
+      if (refusal !== null) return refusal;
+      const { words } = savedToolWords({
         listed,
         whole: toolListIsWhole(stored.record, stored.record.connection),
         stored: stored.record.toolChoices,
-        expected: input.expected.choices,
-        next: input.choices,
+        next: input.permissions,
       });
-      if (stale || stored.record.toolDefault !== input.expected.toolDefault)
-        return { outcome: "stale" };
-      const unknown = Object.keys(input.choices).find(
-        (name) => !listed.has(name),
-      );
-      if (unknown !== undefined)
-        return { outcome: "tool_unknown", tool: unknown };
       const same =
-        stored.record.toolDefault === input.toolDefault &&
         JSON.stringify(stored.record.toolChoices) === JSON.stringify(words);
-      stored.record.toolDefault = input.toolDefault;
       stored.record.toolChoices = words;
-      return {
-        outcome: "saved",
-        record: copy(stored),
-        receiptId: same ? null : crypto.randomUUID(),
-      };
-    },
-    async setDefaultInstall(input) {
-      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
-      const stored = held(input.workspaceId, input.serverId);
-      if (!stored) return { outcome: "not_found" };
-      const same = stored.record.defaultInstall === input.defaultInstall;
-      stored.record.defaultInstall = input.defaultInstall;
       return {
         outcome: "saved",
         record: copy(stored),

@@ -15,6 +15,7 @@ import {
   closedByOlderImage,
   mayBeInSlack,
   POSTED_AGAIN,
+  waitsForSlack,
 } from "./attached-outbox-rows.ts";
 import { stoppedInChannel } from "./emergency-stop-hold.ts";
 
@@ -81,7 +82,9 @@ const LOST_POSTS = sql`
 /**
  * Turns of sessions attached to a thread that a person asked for in Slack
  * and that ended with no post of theirs, then posts of such sessions that did
- * not get to the thread, or that Slack never confirmed; each the oldest first.
+ * not get to the thread, or that Slack never confirmed, then those that wait
+ * for Slack to say whether their person is in the channel; each the oldest
+ * first.
  * Not a turn its person stopped, one they refused a post of or were told a
  * post of was held back, one another turn takes up again, or one told of
  * already. One that failed is given a minute to be taken up again. Not a post
@@ -108,13 +111,28 @@ export async function unpostedAttachedTurns(
         json_build_object('id', o.id, 'end', CASE
           WHEN ${mayBeInSlack(sql.raw("o"))} THEN 'unconfirmed'
           WHEN o.error_code IN (${POST_UNREVIEWED_CODE}, ${OUTSIDERS_PRESENT_CODE}) THEN 'unreviewed'
+          WHEN o.error_code = 'not_member' THEN 'not_in_channel'
+          WHEN o.error_code = 'member_unconfirmed' THEN 'not_checked'
           ELSE 'failed' END) AS post
       ${LOST_POSTS}
         AND NOT ${stoppedInChannel(sql.raw("o"))}
       ORDER BY o.created_at, o.id
       LIMIT ${limit}`),
   );
-  return [...silent, ...lost].map((row) => ({
+  const checking = rowsOf<AttachedTurnUnposted>(
+    await db.execute(sql`
+      SELECT ${PLACE}, o.sources_turn AS turn,
+        json_build_object('id', o.id, 'end', 'checking') AS post
+      FROM slack_outbox o ${attachment(sql`o.session_id`)}
+      WHERE ${waitsForSlack(sql.raw("o"))}
+        AND NOT EXISTS (
+          SELECT 1 FROM slack_outbox n
+          WHERE n.dedupe_key = 'thread_post_checking:' || o.id)
+        AND NOT ${stoppedInChannel(sql.raw("o"))}
+      ORDER BY o.created_at, o.id
+      LIMIT ${limit}`),
+  );
+  return [...silent, ...lost, ...checking].map((row) => ({
     ...row,
     locale: row.locale as UserLocale | null,
   }));

@@ -4,6 +4,7 @@ import {
   apiConnectionFileSchema,
   defineSettings,
   egressFileSchema,
+  GOOGLE_DRIVE_MCP,
   mcpServerFileSchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
@@ -154,13 +155,23 @@ describe("a settings file's plan", () => {
       {
         mcp_servers: {
           all: {
-            ...mcp("https://a.example.com/mcp"),
-            tool_default: "allow_all",
+            ...mcp(GOOGLE_DRIVE_MCP.url),
+            tools: { remove: "allow" },
+          },
+          narrowed: {
+            ...mcp(GOOGLE_DRIVE_MCP.url),
+            tool_default: "read_only",
             tools: { remove: "allow" },
           },
           some: {
             ...mcp("https://b.example.com/mcp"),
-            tools: { remove: "allow", add: "allow", read: "block" },
+            tool_default: "allow_all",
+            tools: {
+              remove: "allow",
+              add: "allow",
+              read: "block",
+              open: "ask",
+            },
           },
           none: {
             ...mcp("https://c.example.com/mcp"),
@@ -201,6 +212,10 @@ describe("a settings file's plan", () => {
       ),
     ).toEqual({
       all: { notes: ["all_tools"], value: { allowed_tools: [] } },
+      narrowed: {
+        notes: ["more_tools"],
+        value: { allowed_tools: ["remove"] },
+      },
       some: {
         notes: ["more_tools"],
         value: { allowed_tools: ["add", "remove"] },

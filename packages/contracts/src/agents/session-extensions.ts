@@ -90,8 +90,7 @@ export const absentWorkspaceMcpShape = {
   // To be signed in to again (`OwnAccountSignIn`), by name. Only sent to a
   // worker that announced the capability of the same name.
   workspace_mcp_sign_in_again: z.array(mcpServerIdSchema).min(1).optional(),
-  // `AgentAccountOff`. Only sent to a worker that announced the capability of
-  // the same name.
+  // `AgentAccountOff`, from an API of before it was told with each turn.
   workspace_mcp_agent_account_off: z
     .array(agentAccountOffSchema.pick({ name: true, todo: true }))
     .min(1)
@@ -114,8 +113,15 @@ export const workspaceMcpStartSchema = z.object({
       // Absent in a snapshot taken before the URL was kept.
       url: z.url().optional(),
       tools: z.array(mcpPrefixedToolNameSchema),
+      // Of `tools`, those a person was asked about before every call. Only
+      // says what has changed since: a claim and a call judge it anew.
+      asks: z.array(mcpPrefixedToolNameSchema).optional().catch(undefined),
     }),
   ),
+  // Set for a release that denies MCP tools of its own, once those were judged
+  // with what the agent blocks and are already out of `tools`. In a snapshot
+  // of such a release without it, they are still to be taken out.
+  release_denies_moved: z.literal(true).optional().catch(undefined),
   // A list this image cannot read costs the session only the notice, never
   // its servers.
   left_out: workspaceMcpLeftOutSchema.optional().catch(undefined),

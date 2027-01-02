@@ -11,8 +11,7 @@ export type { CallerLimitDimension };
 /**
  * A stored rule as the enforcement layer reads it: every target
  * kind the table holds, a person's included, though the v1 API takes none.
- * `repositories` and `mcp_servers` list all the caller may use (`null` no
- * limit, `[]` none); a repository id the catalog no longer holds is not an
+ * `repositories` lists all the caller may use (`null` no limit, `[]` none); a repository id the catalog no longer holds is not an
  * allowance. `tools_deny` lists what is refused.
  */
 export type CallerLimitRuleFacts = Omit<AgentCallerLimitRule, "target"> & {

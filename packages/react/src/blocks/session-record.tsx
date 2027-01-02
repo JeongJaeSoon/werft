@@ -167,9 +167,11 @@ export function SessionRecord({
           id: `mcp-refusal:${turn.turn_id}:${server}:${reason}`,
           at: turn.ended_at ?? turn.created_at,
           text: t(
-            "account" in refusal
-              ? `session.record.mcpRefusal.${refusal.reason}.${refusal.account}`
-              : `session.record.mcpRefusal.${refusal.reason}`,
+            server === ""
+              ? "session.record.mcpRefusal.unnamed"
+              : "account" in refusal
+                ? `session.record.mcpRefusal.${refusal.reason}.${refusal.account}`
+                : `session.record.mcpRefusal.${refusal.reason}`,
             { server },
           ),
           ...(toConnect ? { signIn: true as const } : {}),

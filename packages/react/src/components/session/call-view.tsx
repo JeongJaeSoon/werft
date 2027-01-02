@@ -91,6 +91,8 @@ export interface CallViewProps {
   readonly said?: readonly string[];
   /** Rows before the input's own. */
   readonly facts?: readonly CallFact[];
+  /** Rows between the input's and the tool's name. */
+  readonly about?: readonly CallFact[];
   /** Rows after them, such as how long it took. */
   readonly after?: readonly CallFact[];
 }
@@ -107,6 +109,7 @@ export function CallView({
   whole = false,
   said = [],
   facts = [],
+  about = [],
   after = [],
 }: CallViewProps): JSX.Element {
   const messages = useOptionalWerft()?.messages ?? defaultMessages.ko;
@@ -166,6 +169,7 @@ export function CallView({
                 </span>
               ),
             })),
+            ...about,
             {
               id: "call-tool",
               label: messages["call.tool"],

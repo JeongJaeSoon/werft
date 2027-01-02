@@ -419,11 +419,11 @@ export function routeEgressReports(
       recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
     shownElsewhere: (shown) => logger.warn(...egressTraceElsewhereLine(shown)),
     takesSecret: createSecretPlaces({
-      store: createPostgresApiConnectionRequests(
+      caller: createPostgresApiConnectionRequests(
         db,
         () => deps.secretKey,
         logger,
-      ),
+      ).caller,
       tools: deps.tools,
     }),
     recordDenial: record,

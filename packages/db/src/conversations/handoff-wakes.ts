@@ -22,6 +22,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { turnSubmitter } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
+  type AnswersNotForAll,
   anyToldOfChannels,
   giveUpReturn,
   recordWake,
@@ -102,6 +103,7 @@ type GiverTopic = Pick<
 export function createPostgresTopicHandoffWakes(
   db: Database,
   parts: AskerKindParticipation & {
+    answersNotForAll: AnswersNotForAll;
     /** Tells the topic's thread that what came back was not brought there. */
     tellUnconfirmed(tx: Database, topic: GiverTopic): Promise<void>;
     /** Tells it that what came back waits for the agent's budget. */
@@ -144,7 +146,11 @@ export function createPostgresTopicHandoffWakes(
     due: async (): Promise<DueTopicReturns[]> =>
       Promise.all(
         (
-          await topicReturnsDue(db, { turnOver, lateAfterMs: RETURNS_LATE_MS })
+          await topicReturnsDue(db, {
+            turnOver,
+            lateAfterMs: RETURNS_LATE_MS,
+            answersNotForAll: parts.answersNotForAll,
+          })
         ).map(dueInThread),
       ),
 
@@ -208,7 +214,11 @@ export function createPostgresTopicHandoffWakes(
         );
         // The topic after the queue the place took, as a hide takes them.
         if (await lockedTopicHidden(tx, topicId)) return giveUp();
-        const back = await untoldReturns(tx, returns.back);
+        const back = await untoldReturns(
+          tx,
+          returns.back,
+          parts.answersNotForAll,
+        );
         // Taken, moved on or emptied since: read again in the next pass.
         if (back === null) return { outcome: "gone" };
         // Not of a word that came back, which its delete empties: the post

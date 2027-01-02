@@ -36,6 +36,12 @@ export const workerCapabilitiesSchema = z
      */
     permission_rules: z.literal(true).optional(),
     /**
+     * `runtime_config` may carry `builtin_tools`: a person is asked about each
+     * call of an `ask` tool, and a `block` one is not given, but for the
+     * agent's memory.
+     */
+    builtin_tool_values: z.literal(true).optional(),
+    /**
      * `runtime_config` may carry `response_language`, the language the engine
      * is asked to answer in.
      */
@@ -85,7 +91,7 @@ export const workerCapabilitiesSchema = z
     workspace_mcp_sign_in_again: z.literal(true).optional(),
     /**
      * The worker tells the engine of `workspace_mcp_agent_account_off` once an
-     * attempt. A worker without the key is not sent it.
+     * attempt. Only an API of before it was told with each turn sends it.
      */
     workspace_mcp_agent_account_off: z.literal(true).optional(),
     /**

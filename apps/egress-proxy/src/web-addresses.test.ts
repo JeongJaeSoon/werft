@@ -56,6 +56,7 @@ function before(
     asked.push({
       ...body,
       digest: request.headers.get("x-werft-tool-input"),
+      folder: request.headers.get("x-werft-tool-folder"),
       exchange: request.headers.get("x-werft-exchange-id"),
     });
     return Response.json({
@@ -160,6 +161,24 @@ describe("a call of a tool", () => {
     const said = JSON.stringify(proxy.asked);
     expect(said).not.toContain("inputHash");
     expect(said).not.toContain("team");
+  });
+
+  test("is asked for with the folder it names, and with `?` for one that cannot be told for sure", async () => {
+    const proxy = before(() => Response.json(result("ok")));
+    for (const [args, folder] of [
+      [{ parentId: "1aB_c-9" }, "1aB_c-9"],
+      [{ title: "a" }, null],
+      [undefined, null],
+      [{ parentId: "a b" }, "?"],
+      [{ parentId: "" }, "?"],
+      [{ parentId: ["f"] }, "?"],
+      [{ parent_id: "f" }, "?"],
+      [{ parentId: "f", parent_id: "g" }, "?"],
+    ] as const) {
+      await proxy.call(args);
+      expect([args, proxy.asked.at(-1)?.folder]).toEqual([args, folder]);
+    }
+    expect(JSON.stringify(proxy.asked)).not.toContain("toolFolder");
   });
 
   test("goes nowhere when another reader could find other arguments in it", async () => {
