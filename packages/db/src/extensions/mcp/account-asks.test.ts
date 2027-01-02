@@ -124,10 +124,12 @@ describe("MCP account questions as the database keeps them", () => {
       workspaceId,
       agentId,
       requesterUserId: userId,
-      requesterSlackUserId: "U0ASKED",
-      teamId: "T0TEAM",
-      channelId: "C0ROOM",
-      threadTs: "1700.0001",
+      slack: {
+        requesterSlackUserId: "U0ASKED",
+        teamId: "T0TEAM",
+        channelId: "C0ROOM",
+        threadTs: "1700.0001",
+      },
     };
     return { need, of, workspaceId, agentId, sessionId, serverId, userId };
   }
@@ -259,8 +261,7 @@ describe("MCP account questions as the database keeps them", () => {
       agentId: parseAgentId(agentId),
       serverName: "linear",
       requesterUserId: parseUserId(userId),
-      requesterSlackUserId: "U0ASKED",
-      slack: { teamId: "T0TEAM", channelId: "C0ROOM", threadTs: "1700.0001" },
+      slack: made.of.slack,
       offered: ["allow", "review", "decline"],
       turnRequesterUserId: parseUserId(userId),
       standing: "open",
@@ -331,12 +332,24 @@ describe("MCP account questions as the database keeps them", () => {
         .execute(),
     ).rejects.toThrow();
     const other = await world();
+    const { slack, ...of } = other.of;
+    if (slack === null) throw new Error("not of Slack");
     await expect(
       insertAccountNeed(db, other.need, {
-        ...other.of,
-        channelId: "<!channel>",
+        ...of,
+        slack: { ...slack, channelId: "<!channel>" },
       }),
     ).rejects.toThrow();
+    // Of Slack whole, or of the web with none of it.
+    await expect(
+      insertAccountNeed(db, other.need, {
+        ...of,
+        slack: { ...slack, threadTs: null as never },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await insertAccountNeed(db, other.need, { ...of, slack: null }),
+    ).toBe(true);
   });
 
   test("a question goes with its server, and with its session", async () => {

@@ -54,17 +54,20 @@ const AGENT_PAGE =
 export function agentPageOf(location: {
   readonly pathname: string;
   readonly search: unknown;
-}): { readonly id: string; readonly tab: AgentTab } | null {
+}): {
+  readonly id: string;
+  readonly tab: AgentTab;
+  /** The MCP server whose own page it is. */
+  readonly server?: string | undefined;
+} | null {
   const id = AGENT_PAGE.exec(location.pathname)?.[1];
   if (id === undefined) return null;
-  return {
-    id,
-    // One routine's screen is under the routines.
-    tab: location.pathname.includes("/routines/")
-      ? "routines"
-      : (agentSearch(location.search as Record<string, unknown>).tab ??
-        "overview"),
-  };
+  // One routine's screen is under the routines.
+  if (location.pathname.includes("/routines/")) return { id, tab: "routines" };
+  const { tab = "overview", server } = agentSearch(
+    location.search as Record<string, unknown>,
+  );
+  return { id, tab, server };
 }
 
 /** The agent on show, as its page reads it; nothing once it may not be seen. */

@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { pinnedLimitOf } from "../access-control/index.ts";
 import { accountsUsedIn } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, sessions } from "../schema.ts";
@@ -12,12 +11,11 @@ import {
 
 /** The session as whose accounts its calls use is judged by; null for none. */
 export async function mcpCallerSession(db: Database, sessionId: string) {
-  const [session] = await db
+  const [caller] = await db
     .select({
       id: sessions.id,
       releaseId: agentReleases.id,
       agentId: agentReleases.agentId,
-      callerLimit: sessions.callerLimit,
       parentConversationId: sessions.parentConversationId,
       createdByUserId: sessions.createdByUserId,
     })
@@ -25,16 +23,17 @@ export async function mcpCallerSession(db: Database, sessionId: string) {
     .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  if (session === undefined) return null;
-  const { callerLimit, ...caller } = session;
-  const place = await sessionSlackPlace(db, {
-    sessionId: caller.id,
-    agentId: caller.agentId,
-    channelId: null,
-  });
-  return place === "external"
+  if (caller === undefined) return null;
+  const at = { sessionId: caller.id, agentId: caller.agentId };
+  const { parentConversationId } = caller;
+  const [place, tools] = await Promise.all([
+    sessionSlackPlace(db, { ...at, channelId: null }),
+    slackSessionPlaceParticipation.tools(db, { ...at, parentConversationId }),
+  ]);
+  // What Slack has yet to say again is asked as a call is made.
+  return tools === "workspace_off" || tools === "channel_off"
     ? null
-    : { ...caller, allowed: pinnedLimitOf(callerLimit)?.mcp_servers ?? null };
+    : { ...caller, shared: place === "external" || tools === "shared" };
 }
 
 /**
@@ -51,7 +50,6 @@ export async function accountsOfWork(
   return accountsUsedIn(
     db,
     session.releaseId,
-    session.allowed,
     askedAgainMcpTurn(db, slackSessionPlaceParticipation, session, of.asked),
   );
 }

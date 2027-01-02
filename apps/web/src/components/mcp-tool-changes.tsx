@@ -148,7 +148,7 @@ export function mcpToolsReadOutcome(
 export function McpToolChangesNotice({
   unread,
   changes,
-  off,
+  off = [],
   busy,
   onRead,
   onTurnOn,
@@ -157,7 +157,8 @@ export function McpToolChangesNotice({
   readonly unread: McpToolsUnread | undefined;
   /** From the last reading on this page. */
   readonly changes: McpToolChanges | undefined;
-  readonly off: readonly McpToolOff[];
+  /** Left out where the page's own list of tools says which are blocked. */
+  readonly off?: readonly McpToolOff[];
   readonly busy: boolean;
   /** Left out for someone who cannot read the tools again. */
   readonly onRead?: (() => void) | undefined;

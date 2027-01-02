@@ -65,6 +65,7 @@ import { modelsEn } from "./models.ts";
 import { monitoringEn } from "./monitoring.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { ownAccountEn } from "./own-account.ts";
 import { packageSecurityEn } from "./package-security.ts";
 import { partsEn } from "./parts.ts";
 import { permissionsEn } from "./permissions.ts";
@@ -92,6 +93,7 @@ import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { stepsScreensEn } from "./steps-screens.ts";
 import { teamsEn } from "./teams.ts";
+import { toolPermissionsEn } from "./tool-permissions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -542,6 +544,7 @@ export const en: Record<MessageKey, string> = {
   ...linkedEn,
   ...personalMcpEn,
   ...mcpToolChangesEn,
+  ...toolPermissionsEn,
   ...loginMethodsEn,
   ...loginDirectoryEn,
   ...loginProvidersEn,
@@ -560,6 +563,7 @@ export const en: Record<MessageKey, string> = {
   ...packageSecurityEn,
   ...outputsEn,
   ...partsEn,
+  ...ownAccountEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
   ...sessionEmergencyStopEn,

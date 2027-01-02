@@ -30,9 +30,14 @@ export {
   takesOwnAccount,
 } from "./mcp/account-asks.ts";
 export {
+  agentToolPolicyOf,
+  saveAgentToolPolicy,
+} from "./mcp/agent-tool-policy.ts";
+export {
   accountsUsedIn,
   captureWorkspaceMcpStart,
   type SessionMcpTurn,
+  serversNotStarted,
   serversWithoutAccount,
   serverUrlsOn,
   workspaceMcpTurnedOff,
@@ -55,7 +60,8 @@ export {
 } from "./mcp/receipt-addresses.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";
 export {
-  agentBlockedToolsOf,
+  agentToolRulesOf,
+  heldToolListOf,
   listedTo,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";

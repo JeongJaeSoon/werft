@@ -60,11 +60,9 @@ const drive = (
     access_expires_at: null,
     ...connection,
   },
-  tool_default: "allow_all",
   tools: [],
   tools_skipped: 0,
   tools_read_at: null,
-  default_install: true,
   created_by: OWNER,
   created_at: AT,
   agents: [],
@@ -108,17 +106,13 @@ const keyFile = (text: string) =>
   new File([text], "key.json", { type: "application/json" });
 
 describe("Google Drive 등록", () => {
-  test("picking it registers the one line, allows its tools and opens its page", async () => {
+  test("picking it registers the one line and opens its page", async () => {
     let items: Server[] = [];
     const { api, history } = renderAt(PAGE, {
       ...workspace(() => items),
       [`POST ${LIST}`]: () => {
-        items = [drive({ tool_default: "read_only" })];
-        return json(201, alone(items[0] as Server));
-      },
-      [`PUT ${LIST}/${DRIVE}/tools`]: () => {
         items = [drive()];
-        return json(200, { server: alone(drive()), receipt_id: randomUUID() });
+        return json(201, alone(drive()));
       },
     });
     const user = await setupUser();
@@ -129,15 +123,6 @@ describe("Google Drive 등록", () => {
     const { name, url, scope } = GOOGLE_DRIVE_MCP;
     expect(writes(api.calls).map(({ path, body }) => [path, body])).toEqual([
       [LIST, { name, url, scope, auth_kind: "oauth" }],
-      [
-        `${LIST}/${DRIVE}/tools`,
-        {
-          tool_default: "allow_all",
-          tool_choices: {},
-          expected_tool_default: "read_only",
-          expected_tool_choices: {},
-        },
-      ],
     ]);
   });
 
@@ -398,8 +383,7 @@ describe("Google Drive의 워크스페이스 계정", () => {
       name,
       description: null,
       read_only: true,
-      choice: null,
-      allowed: true,
+      permission: "allow",
     });
     for (const [names, says] of [
       [["search_files"], true],
@@ -605,7 +589,7 @@ describe("기본 저장 폴더", () => {
 
 describe("에이전트의 Google Drive 계정", () => {
   const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
-  const TAB = `/agents/${AGENT_ID}?tab=mcp`;
+  const TAB = `/agents/${AGENT_ID}?tab=mcp&server=${GOOGLE_DRIVE_MCP.name}`;
   type Own = NonNullable<AgentWorkspaceMcpServer["agent_connection"]>;
   const line = (
     own: Partial<Own> = {},
@@ -618,7 +602,6 @@ describe("에이전트의 Google Drive 계정", () => {
     state: "active",
     connected_by: OWNER,
     tool_count: 0,
-    tool_default: "allow_all",
     tools: [],
     agent_connection: {
       allowed: true,
@@ -635,16 +618,9 @@ describe("에이전트의 Google Drive 계정", () => {
     ...over,
   });
   const opened = async () => {
-    const section = (
-      await screen.findByRole("heading", { level: 2, name: "서버" })
-    ).closest("section") as HTMLElement;
-    // A stopped account's row comes open.
-    const row = await within(section).findByRole("button", {
-      name: /Google Drive/,
-    });
-    if (row.getAttribute("aria-expanded") === "false")
-      await (await setupUser()).click(row);
-    return section;
+    const main = await page();
+    await within(main).findByRole("switch", { name: "Google Drive 켜기" });
+    return main;
   };
   const agent = (items: () => readonly AgentWorkspaceMcpServer[]) => ({
     ...agentServer().routes,

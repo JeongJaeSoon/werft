@@ -9,6 +9,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, handoffWakes } from "../schema.ts";
 import {
+  type AnswersNotForAll,
   inIdOrder,
   lastWordOfEach,
   markTold,
@@ -75,7 +76,12 @@ export async function topicReturnsDue(
   {
     turnOver,
     lateAfterMs,
-  }: { turnOver(turnId: SQL): SQL; lateAfterMs: number },
+    answersNotForAll,
+  }: {
+    turnOver(turnId: SQL): SQL;
+    lateAfterMs: number;
+    answersNotForAll: AnswersNotForAll;
+  },
 ): Promise<TopicReturns[]> {
   const due = await returnsOfTurns(
     db,
@@ -87,6 +93,7 @@ export async function topicReturnsDue(
           JOIN agent_handoffs o ON o.id = k.handoff_id
           WHERE k.state = 'open' AND o.giver_turn_id = u.giver_turn_id))`,
     lateAfterMs,
+    answersNotForAll,
   );
   if (due.length === 0) return [];
   const nextTry = await nextTryOf(
@@ -182,7 +189,7 @@ export async function toldToTurn(
 async function untell(
   tx: Database,
   handoff: HandoffRow,
-  { messageId }: HandoffReturnRef,
+  { messageId }: Pick<HandoffReturnRef, "messageId">,
 ): Promise<void> {
   if (handoff.state === "ended" && handoff.endReason !== "giver_stopped") {
     await tx
@@ -263,7 +270,7 @@ export async function giveUpWakesOfTurns(
 /** Whether the question has its answer, taken by its asker or not yet. */
 async function answeredSince(
   tx: Database,
-  ref: HandoffReturnRef,
+  ref: Pick<HandoffReturnRef, "id" | "messageId">,
 ): Promise<boolean> {
   const last = (await lastWordOfEach(tx, [ref.id])).get(ref.id);
   if (last === undefined || last.id !== ref.messageId) return true;

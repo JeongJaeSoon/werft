@@ -1,0 +1,9 @@
+### Release that sets each tool to Allow, Always ask or Block [#도구마다-허용-항상-묻기-차단을-정하는-릴리스]
+
+If even one caller limit still narrows, over the API, the MCP servers a team or a channel may use, the migration stops without changing anything. **Before you upgrade**, check with `narrowed.sql` from [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#도구마다-허용-항상-묻기-차단을-정하는-릴리스). If no line comes out, there is nothing to do; otherwise follow the steps there.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f narrowed.sql
+```
+
+That section also says how your tools are moved and what to do before and after you go back.

@@ -63,8 +63,16 @@ import {
   openBoundaryStopFor,
   openBoundaryStopQuery,
 } from "./boundary-stop.ts";
+import { asksAboutBuiltin } from "./builtin-tools.ts";
+import { connectedToolKept } from "./connected-tool.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
-import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
+import {
+  acquireFence,
+  type Fenced,
+  fenceRejection,
+  leaseHeld,
+} from "./fence.ts";
+import { mcpToolAsks } from "./mcp-asks.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
@@ -177,20 +185,23 @@ function questionEvent(
 }
 
 /**
- * What the row keeps of the request. The assistant asks its person about each
- * call to a server's tool by itself, whatever its worker offers: every surface
- * then shows all of the input where it takes an allow, and none for longer.
+ * What the row keeps of the request. Each call the assistant makes to a
+ * server's tool, and each to a tool set to always ask, is asked about by
+ * itself, whatever the worker offers: every surface then shows all of the
+ * input where it takes an allow, and none for longer.
  */
 async function keptPayloadOf(
   tx: Database,
-  releaseId: string | null,
+  { session, attempt }: Extract<Fenced, { outcome: "ok" }>,
   request: RegisterPendingInput["request"],
 ) {
   if (
     request.kind !== "permission" ||
-    mcpServerOf(request.tool) === null ||
-    releaseId === null ||
-    !(await isAssistantRelease(tx, releaseId))
+    session.agentReleaseId === null ||
+    !(mcpServerOf(request.tool) === null
+      ? asksAboutBuiltin(attempt, request.tool)
+      : (await isAssistantRelease(tx, session.agentReleaseId)) ||
+        (await mcpToolAsks(tx, session, request.tool)))
   ) {
     return request;
   }
@@ -501,12 +512,18 @@ export function createPostgresWorkerPendingStore(
           attemptId: fence.attemptId,
           kind: input.request.kind,
           payload: {
-            ...(await keptPayloadOf(
-              tx,
-              fenced.session.agentReleaseId,
-              input.request,
-            )),
+            ...(await keptPayloadOf(tx, fenced, input.request)),
             ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
+            ...(input.account === undefined ||
+            input.request.kind !== "permission"
+              ? {}
+              : {
+                  connected: await connectedToolKept(
+                    tx,
+                    input.account,
+                    input.request.tool,
+                  ),
+                }),
           },
           inputHash: input.inputHash,
           expiresAt,

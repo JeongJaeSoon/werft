@@ -525,6 +525,13 @@ export const conversationTurns = pgTable(
     index("conversation_turns_workspace_reply_idx")
       .on(table.workspaceId, table.endedAt)
       .where(sql`${table.decision} = 'reply'`),
+    // Emptied with the message it answered (`emptyTurns`), which every minute
+    // looks for what was handed on of it.
+    index("conversation_turns_emptied_idx")
+      .on(table.id)
+      .where(
+        sql`${table.decision} IS NOT NULL AND ${table.decisionReason} IS NULL`,
+      ),
     check(
       "conversation_turns_origin_check",
       sql`${table.origin} IN (${sql.raw(sqlList(CONVERSATION_TURN_ORIGIN_VALUES))})`,

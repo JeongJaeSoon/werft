@@ -145,6 +145,11 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
         : agentLevel;
     return t(level ? `agent.isolation.${level}` : "agent.docker.waits");
   };
+  const pick = (next: string) => {
+    if (next === policy) return;
+    if (next === "blocked") setConfirming(true);
+    else if (next === "repository") save.mutate(next);
+  };
   return (
     <Section
       title={title}
@@ -171,6 +176,7 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
             ]
               .filter(Boolean)
               .join(" · ")}
+            locked={manages ? undefined : t("guard.only.agentManager")}
             choice={{
               side: true,
               value: policy,
@@ -178,12 +184,7 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                 { value: "repository", label: t("agent.docker.repository") },
                 { value: "blocked", label: t("agent.docker.blocked") },
               ],
-              onChange: (next) => {
-                if (next === policy) return;
-                if (next === "blocked") setConfirming(true);
-                else save.mutate("repository");
-              },
-              disabled: !manages,
+              onChange: pick,
               busy: save.isPending,
             }}
           />

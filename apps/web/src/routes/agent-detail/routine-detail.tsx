@@ -104,7 +104,7 @@ import {
 } from "./routines.tsx";
 import { useSlackBindings } from "./slack/queries.ts";
 import { SECTION } from "./slack/shared.ts";
-import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
+import { agentWorkspaceMcpQuery } from "./workspace-mcp-data.ts";
 
 type RoutineRun = RoutineDetail["runs"][number];
 type Act = "pause" | "resume" | "delete" | "run";

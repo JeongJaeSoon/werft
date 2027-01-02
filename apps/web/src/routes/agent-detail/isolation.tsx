@@ -187,6 +187,7 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
           <RowList variant="joined">
             <SettingRow
               title={t("agent.docker.column.level")}
+              locked={manages ? undefined : t("guard.only.agentManager")}
               choice={{
                 value: current,
                 options: levels.map(({ level, says, disabled }) => ({
@@ -196,7 +197,6 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
                   disabled,
                 })),
                 onChange: pick,
-                disabled: !manages,
                 busy: save.isPending,
               }}
             />

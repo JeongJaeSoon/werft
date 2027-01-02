@@ -102,6 +102,7 @@ export function createConversationHandoffTools(deps: {
         earlierTurnIds: handing.earlierTurnIds,
         // A turn of no such post hands nothing on: only an answer goes out.
         sourceTs: sourceTs ?? "",
+        askedPosts: handing.askedPosts,
         shareScope,
         sources,
         textAuthors: [

@@ -10,6 +10,7 @@ import {
   type RoutinePassDeps,
   type RoutineRecord,
   type RoutineRunRecord,
+  routineLineThread,
   type SurfaceOutboxStatus,
   type SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -267,12 +268,9 @@ export function createPostgresRoutineBudgetLines(
 }
 
 /**
- * The line a routine that paused itself leaves where its runs go: the top of
- * its channel, or its thread for one made in a thread. One paused for its
- * maker, or because its place could not be reached, leaves it at the top:
- * Slack takes a line into a thread it no longer has without a refusal, and no
- * one would read it. In the language of a run's first line; once per run that
- * paused it.
+ * The line a routine that paused itself leaves where its runs go
+ * (`routineLineThread`), in the language of a run's first line; once per run
+ * that paused it.
  */
 export function createPostgresRoutinePausedLines(
   db: Database,
@@ -290,10 +288,11 @@ export function createPostgresRoutinePausedLines(
       installationId: routine.installationId,
       kind: "routine_notice",
       channelId: routine.channelId,
-      threadTs:
-        cause !== undefined || run.reason === "place_unreachable"
-          ? ""
-          : (routine.threadTs ?? ""),
+      threadTs: routineLineThread({
+        threadTs: routine.threadTs,
+        pausedForMaker: cause !== undefined,
+        placeUnreachable: run.reason === "place_unreachable",
+      }),
       surfaceUserId: null,
       sessionLinkId: null,
       sessionId: null,

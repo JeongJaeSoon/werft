@@ -350,6 +350,7 @@ export type HandedReturn = {
   state: string;
   messageId: string | null;
   emptied: boolean;
+  notForAll: boolean;
 };
 
 export type AppendMessageInput = {

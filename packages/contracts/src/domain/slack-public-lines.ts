@@ -18,6 +18,10 @@ const ko = {
   serverRefused: "{server}에서 이 일을 거절했어요",
   // The same three where another organization reads the channel.
   serverUnnamed: "연결된 도구 하나를 쓰지 못했어요",
+  // Who made the key is not inside the agent: neither the service nor whose
+  // account it is goes with it.
+  keyNotInside:
+    "이 API 키로는 에이전트에 연결된 서비스를 쓸 수 없어요. 에이전트의 팀 사람이나 에이전트 관리자가 새 키를 만들어 다시 시켜 주세요",
   // Of the account it was done on, never of the one it was not.
   agentAccountUsed: "{server}: 에이전트 계정으로 했어요",
   workspaceAccountUsed: "{server}: 워크스페이스 계정으로 했어요",
@@ -49,6 +53,8 @@ export const SLACK_PUBLIC_LINES: Readonly<
     serverUnconnected: "{server}の接続がありません",
     serverRefused: "{server}がこの作業を拒否しました",
     serverUnnamed: "接続されたツールを1つ使えませんでした",
+    keyNotInside:
+      "このAPIキーでは、エージェントに接続されたサービスを使えません。エージェントのチームの人かエージェント管理者が新しいキーを作り、もう一度依頼してください",
     agentAccountUsed: "{server}: エージェントのアカウントで行いました",
     workspaceAccountUsed: "{server}: ワークスペースのアカウントで行いました",
   },
@@ -66,6 +72,8 @@ export const SLACK_PUBLIC_LINES: Readonly<
     serverUnconnected: "{server} is not connected",
     serverRefused: "{server} refused this",
     serverUnnamed: "One connected tool could not be used",
+    keyNotInside:
+      "The services connected to the agent can't be used with this API key. Have someone on the agent's team or an agent manager make a new key and ask again",
     agentAccountUsed: "{server}: done on the agent's account",
     workspaceAccountUsed: "{server}: done on the workspace's account",
   },

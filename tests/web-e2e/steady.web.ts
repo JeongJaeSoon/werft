@@ -106,7 +106,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
      * A phone's row of settings and the choice made in its window, which
      * leaves with it: the row is the button that stays.
      */
-    readonly inRow?: readonly [row: RegExp, choice: string];
+    readonly inRow?: readonly [row: RegExp, choice: string | RegExp];
   };
   const SESSION = "/sessions/3bb67940-0000-4000-8000-000000000000";
   const fromLog = async (page: Page) => {
@@ -192,9 +192,25 @@ describe("a write held, then refused, moves nothing and says why beside its butt
         return window.getByRole("button", { name: "저장" });
       },
     },
-    "a switch in a table of services": {
+    "a switch in a list of services": {
       path: `/agents/${AGENT}?tab=mcp`,
       button: (page) => page.getByRole("switch", { name: "helpdesk 켜기" }),
+    },
+    "a tool blocked for an agent": {
+      path: `/agents/${AGENT}?tab=mcp&server=helpdesk`,
+      button: (page) =>
+        page
+          .getByRole("group", { name: /^reply_ticket/ })
+          .getByRole("button", { name: "차단" }),
+    },
+    "an agent's shell commands": {
+      path: `/agents/${AGENT}?tab=runtime`,
+      button: (page) =>
+        page
+          .getByRole("group", { name: "셸", exact: true })
+          .getByRole("button", { name: "차단" }),
+      // What each choice does is read with its name there.
+      inRow: [/^셸 /, /^차단/],
     },
     "an address allowed from an agent's log": {
       path: `/agents/${AGENT}?tab=network#con-log`,

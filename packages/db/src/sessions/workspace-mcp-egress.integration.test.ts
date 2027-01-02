@@ -90,9 +90,14 @@ integration("workspace MCP servers in the claim and the egress", () => {
    * An agent with `tracker` (connected, generation 2) and `wiki` (never
    * connected) and a session it started with both on, unless `on` is false.
    * `more` servers `more0`, `more1`, … (never connected) are on as well.
+   * `blocked` names, by server, the tools the agent blocks there.
    */
   async function setup(
-    options: { mcpDeny?: string[]; on?: boolean; more?: number } = {},
+    options: {
+      blocked?: Record<string, string[]>;
+      on?: boolean;
+      more?: number;
+    } = {},
   ) {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
@@ -133,8 +138,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       cardSha256: "0".repeat(64),
       connectionId: TEST_CONNECTION_ID,
       ...releaseSpecColumns(),
-      runtimeConfigSnapshot:
-        options.mcpDeny === undefined ? {} : { mcp_deny: options.mcpDeny },
+      runtimeConfigSnapshot: {},
       effectiveTools: { tools: [], mcp: [] },
       policyPins: {
         tools: { default: { builtin: "allow", mcp: "ask" }, per_tool: {} },
@@ -150,8 +154,17 @@ integration("workspace MCP servers in the claim and the egress", () => {
       connectedByUserId: adminId,
       connectedAt: new Date(),
     });
+    const ids: Record<string, string> = { tracker, wiki };
     for (let i = 0; i < (options.more ?? 0); i++) {
-      await server(workspaceId, `more${i}`, ["read"]);
+      ids[`more${i}`] = await server(workspaceId, `more${i}`, ["read"]);
+    }
+    for (const [name, blockedTools] of Object.entries(options.blocked ?? {})) {
+      await db.insert(agentMcpServerSettings).values({
+        agentId,
+        workspaceId,
+        serverId: ids[name] as string,
+        blockedTools,
+      });
     }
     if (options.on === false) {
       await db.insert(agentMcpServerSettings).values(
@@ -377,10 +390,10 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(replayed.result.outcome).toBe("replayed");
       }, 60_000);
 
-      test("the count is what the claim holds: a server the release denies whole leaves it to either worker", async () => {
+      test("the count is what the claim holds: a server the agent blocks every tool of leaves it to either worker", async () => {
         const { sessionId } = await setup({
           more: LEGACY_WORKER_MCP_SERVERS - 1,
-          mcpDeny: ["mcp__more0__*"],
+          blocked: { more0: ["read"] },
         });
         const claimed = await claim(sessionId);
         expect(claimed.result.outcome).toBe("claimed");
@@ -416,9 +429,9 @@ integration("workspace MCP servers in the claim and the egress", () => {
       }
     }, 60_000);
 
-    test("the release's deny narrows a server's tools, and a whole-server deny leaves it out", async () => {
+    test("what the agent blocks narrows a server's tools, and one with every tool blocked is left out", async () => {
       const { sessionId, releaseId, tracker } = await setup({
-        mcpDeny: ["mcp__tracker__create", "mcp__wiki__*"],
+        blocked: { tracker: ["create"], wiki: ["read"] },
       });
       const claimed = await claim(sessionId);
       expect(claimed.result.outcome).toBe("claimed");
@@ -620,14 +633,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
       expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
     });
 
-    test("the release's deny and a whole-server deny are taken out", async () => {
-      const { sessionId } = await setup({
-        mcpDeny: ["mcp__tracker__create", "mcp__wiki__*"],
-      });
+    test("a tool the agent blocks is taken out", async () => {
+      const { sessionId } = await setup({ blocked: { tracker: ["create"] } });
       expect((await stateOf(sessionId, "tracker"))?.tools).toEqual([
         "mcp__tracker__search",
       ]);
-      expect((await stateOf(sessionId, "wiki"))?.tools).toEqual([]);
     });
 
     test("a refusal is written once as a call_mcp receipt", async () => {

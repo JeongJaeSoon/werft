@@ -504,12 +504,18 @@ export function repositoryView(
   return auth.kind === "github_app" ? { ...rest, own_github_app: true } : rest;
 }
 
-/** A zod failure as one line naming each path, for a startup error. */
-export function describeConfigError(error: unknown): string {
+/**
+ * A zod failure as one line naming each path, for a startup error. `under`
+ * is where what was checked sits in the whole document.
+ */
+export function describeConfigError(
+  error: unknown,
+  ...under: readonly string[]
+): string {
   return error instanceof z.ZodError
     ? error.issues
         .map(({ path, message }) =>
-          path.length === 0 ? message : `${path.join(".")}: ${message}`,
+          [[...under, ...path].join("."), message].filter(Boolean).join(": "),
         )
         .join("; ")
     : error instanceof Error

@@ -1,11 +1,15 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import type {
   AgentDetail,
   RepositoryConfigStatus,
   SecurityLevel,
 } from "@werft-ai/contracts";
 import { DOCKER_ON_NOT_YET } from "@werft-ai/react/components";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  refusalNote,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -125,6 +129,28 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
     { docker_policy: "blocked" },
     { docker_policy: "repository" },
   ]);
+});
+
+afterEach(() => setViewport({ width: 1024, height: 768 }));
+
+test("on a phone it is one row with the value; its window says how it stands, and blocking still asks", async () => {
+  setViewport({ width: 390, height: 844 });
+  const { api, patches } = routes();
+  renderAt(page, api);
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Docker 사용 저장소 설정을 따름",
+    }),
+  );
+  const window = await screen.findByRole("dialog");
+  expect(window.textContent).toContain("켜짐 (acme/web 저장소의 설정 파일)");
+  await user.click(within(window).getByRole("button", { name: "막음" }));
+  const asked = await screen.findByRole("alertdialog");
+  expect(patches).toHaveLength(0);
+  await user.click(within(asked).getByRole("button", { name: "막기" }));
+  await screen.findByRole("button", { name: "Docker 사용 막음" });
+  expect(patches).toEqual([{ docker_policy: "blocked" }]);
 });
 
 const NO_VM = {

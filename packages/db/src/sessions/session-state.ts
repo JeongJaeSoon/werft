@@ -366,6 +366,7 @@ export const TURN_COLUMN_ITEM = {
   fromPersonMessage: "requester",
   forwardAllowedAt: "audit",
   signInAgain: "asks",
+  documentAsks: "asks",
   timeZone: "requester",
 } as const satisfies Record<keyof typeof turns.$inferSelect, Items>;
 
@@ -476,8 +477,10 @@ export const SESSION_TABLE_ITEM = {
   session_model_usage: "usage",
   session_opened_files: "conversation",
   session_outcomes: "places",
+  session_own_work: "places",
   session_package_notices: "history",
   session_package_versions: "history",
+  session_posts: "conversation",
   session_pre_metering_cost: "usage",
   session_progress_notes: "conversation",
   session_pushes: "places",

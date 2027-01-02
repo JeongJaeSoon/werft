@@ -188,7 +188,6 @@ export async function readRecords(
     network: server.network ?? null,
     tools: server.tools.map(({ name, description }) => ({ name, description })),
     agentTools: agentTools.get(server.id)?.tools ?? [],
-    agentToolsWhole: agentTools.get(server.id)?.whole ?? false,
     agentToolsNow: agentTools.get(server.id)?.now ?? new Set(),
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
@@ -198,7 +197,6 @@ export async function readRecords(
     toolsReadOnly: toolsReadOnlyOf(server),
     toolChoices: server.toolChoices,
     toolsOff: server.toolsOff,
-    defaultInstall: server.defaultInstall,
     createdBy:
       server.createdByUserId === null || names.creatorName === null
         ? null

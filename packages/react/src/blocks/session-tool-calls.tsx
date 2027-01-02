@@ -61,7 +61,7 @@ export function ToolCallsAndAsks({
  * The calls made in a row, folded to their count. A run with a failure says
  * so while folded, and so does one a person's stop cut.
  */
-function ToolCalls({
+export function ToolCalls({
   calls,
 }: {
   readonly calls: readonly ToolCallItem[];

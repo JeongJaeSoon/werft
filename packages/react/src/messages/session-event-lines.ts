@@ -14,6 +14,12 @@ export const sessionEventLinesKo = {
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.catalogMcpSkipped":
     "없어진 카탈로그 MCP 서버({server})는 건너뜀",
+  "session.event.mcpServerLeftOut.no_answer":
+    "MCP 서버 {server}에서 도구 목록을 받지 못해, 이 서버의 도구 없이 진행합니다. 다음 턴에 다시 연결해 봅니다.",
+  "session.event.mcpServerLeftOut.account":
+    "MCP 서버 {server}에 쓸 계정 연결이 없거나 만료되어, 이 서버의 도구 없이 진행합니다. 계정을 다시 연결해 주세요.",
+  "session.event.mcpServerLeftOut.not_allowed":
+    "Werft 설정에서 이 세션이 MCP 서버 {server}에 연결하도록 허용되어 있지 않아, 이 서버의 도구 없이 진행합니다. 에이전트 관리자나 오너가 MCP 서버 설정을 확인해 주세요.",
   "session.event.lookAroundInterjected":
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":
@@ -22,6 +28,12 @@ export const sessionEventLinesKo = {
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.threadPostsStopped":
     "긴급 정지로 스레드에 올라가지 않은 글이 있습니다. 정지를 풀어도 저절로 올라가지 않습니다.",
+  "session.event.threadPostHeld.checking":
+    "답을 올리기 전에 그 비공개 채널에 있는 분인지 Slack에서 확인하고 있습니다. 확인되면 올립니다.",
+  "session.event.threadPostHeld.not_in_channel":
+    "답을 올리지 않았습니다. 비공개 채널에는 지금 그 채널에 있는 사람이 허락한 글만 올라갑니다.",
+  "session.event.threadPostHeld.not_checked":
+    "답을 올리지 않았습니다. 그 비공개 채널에 있는 분인지 Slack에서 확인하지 못했습니다.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
@@ -64,6 +76,12 @@ export const sessionEventLinesEn: Record<
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
+  "session.event.mcpServerLeftOut.no_answer":
+    "MCP server {server} did not return its list of tools, so this work goes on without them. The next turn tries the server again.",
+  "session.event.mcpServerLeftOut.account":
+    "The account for MCP server {server} is not connected or its sign-in expired, so this work goes on without its tools. Please connect the account again.",
+  "session.event.mcpServerLeftOut.not_allowed":
+    "Werft's settings do not let this session connect to MCP server {server}, so this work goes on without its tools. An agent manager or an owner can check the MCP server settings.",
   "session.event.lookAroundInterjected":
     "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
@@ -72,6 +90,12 @@ export const sessionEventLinesEn: Record<
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.threadPostsStopped":
     "A message was not posted to the thread because of an emergency stop. It will not be posted automatically after the stop is lifted.",
+  "session.event.threadPostHeld.checking":
+    "Before the answer is posted, Slack is being asked whether you are in that private channel. It will be posted once Slack confirms.",
+  "session.event.threadPostHeld.not_in_channel":
+    "The answer was not posted. Only people who are in a private channel now can approve posts to it.",
+  "session.event.threadPostHeld.not_checked":
+    "The answer was not posted. Slack couldn't confirm that you are in that private channel.",
   "session.event.agentDeleted":
     "This work stopped because the agent was deleted.",
   "session.event.permissionRevoked":
@@ -115,6 +139,12 @@ export const sessionEventLinesJa: Record<
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
+  "session.event.mcpServerLeftOut.no_answer":
+    "MCP サーバー {server} からツールの一覧を受け取れなかったため、このサーバーのツールなしで進めます。次のターンでもう一度接続します。",
+  "session.event.mcpServerLeftOut.account":
+    "MCP サーバー {server} で使うアカウントが未接続か期限切れのため、このサーバーのツールなしで進めます。アカウントを接続し直してください。",
+  "session.event.mcpServerLeftOut.not_allowed":
+    "Werft の設定で、このセッションから MCP サーバー {server} への接続が許可されていないため、このサーバーのツールなしで進めます。エージェント管理者かオーナーが MCP サーバーの設定を確認してください。",
   "session.event.lookAroundInterjected":
     "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
   "session.event.noApprover":
@@ -123,6 +153,12 @@ export const sessionEventLinesJa: Record<
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.threadPostsStopped":
     "緊急停止のため、スレッドに投稿されなかったメッセージがあります。停止が解除されても自動では投稿されません。",
+  "session.event.threadPostHeld.checking":
+    "回答を投稿する前に、その非公開チャンネルに参加しているかをSlackで確認しています。確認できたら投稿します。",
+  "session.event.threadPostHeld.not_in_channel":
+    "回答は投稿しませんでした。非公開チャンネルには、今そのチャンネルにいる人が許可した投稿だけが載ります。",
+  "session.event.threadPostHeld.not_checked":
+    "回答は投稿しませんでした。その非公開チャンネルに参加しているかをSlackで確認できませんでした。",
   "session.event.agentDeleted":
     "エージェントが削除されたため、この作業を停止しました。",
   "session.event.permissionRevoked":

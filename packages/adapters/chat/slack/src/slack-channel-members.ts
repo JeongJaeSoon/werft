@@ -104,6 +104,8 @@ export type SlackChannelMembers = ChannelMemberCheckable &
       rateLimited?: (retryAfterSeconds: number) => void,
     ): Promise<ChannelMembership>;
     answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
+    /** membership as Slack says now, whatever list is kept. */
+    membershipNow(input: ChannelMemberQuestion): Promise<ChannelMembership>;
     /**
      * membership for one Slack account rather than a Werft user: what a
      * message addressed to that account would reach.
@@ -522,6 +524,14 @@ export function createSlackChannelMembers(deps: {
   return {
     ...askedOf(deps.store),
     forOneRead: () => askedOf(deps.storeForOneRead?.() ?? deps.store),
+    membershipNow: (input) =>
+      askedOf({
+        subject: (question) => deps.store.subject(question),
+        cached: async (installationId, channelId) => ({
+          ...(await deps.store.cached(installationId, channelId)),
+          memberIds: null,
+        }),
+      }).membership(input),
     slackMembership,
     refill(ref) {
       failedUntil.delete(keyOf(ref));

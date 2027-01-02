@@ -53,7 +53,9 @@ export type DocumentPlace =
   | { in: "named_folder"; unattended: boolean }
   | { in: "own_drive" }
   | { in: "asked_apart" }
-  | { in: "ask_folder" };
+  | { in: "ask_folder" }
+  /** What the agent gave as the person's words is in nothing a person wrote. */
+  | { in: "not_their_words" };
 
 /**
  * Where a new spreadsheet, document or slides go. What the person says wins

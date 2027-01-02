@@ -9,7 +9,7 @@ import {
 import { documentPlaceOf } from "../../extensions/index.ts";
 import type { AbsentDrive } from "../../extensions/ports/account-need-store.ts";
 import type { WorkspaceMcpSessionState } from "../ports/workspace-mcp-egress.ts";
-import { createDocumentPlaces } from "./document-places.ts";
+import { createDocumentGate, createDocumentPlaces } from "./document-places.ts";
 
 const FOLDER: McpFolder = {
   id: "folder-1",
@@ -47,7 +47,12 @@ type Scene = {
   tools?: SessionTools;
   /** The session carries no Google Drive, and why. */
   absent?: Omit<AbsentDrive, "server"> | null;
+  /** What people wrote in the session. */
+  wrote?: string[];
 };
+
+/** Words of theirs that a call gives unless a test says others. */
+const THEIRS = "in the folder Plans in Google";
 
 /** A session with the workspace's account connected, and `scene` over it. */
 function placesIn({
@@ -57,10 +62,16 @@ function placesIn({
   outside = false,
   tools,
   absent,
+  wrote = [`A table of sales, ${THEIRS}.`],
 }: Scene) {
   const read: unknown[] = [];
-  const places = createDocumentPlaces({
+  const asks: string[] = [];
+  const deps = {
     store: {
+      noteDocumentAsk: async (_at: unknown, asked: string) => {
+        asks.push(asked);
+      },
+      documentAsks: async () => asks,
       sessionServers: async () => [
         { name: "tracker", url: "https://tracker.example.com/mcp" },
         ...(absent === undefined
@@ -80,6 +91,7 @@ function placesIn({
           ownAccountUnused: null,
           place: null,
           askedBy: "user",
+          askedFromOutside: null,
           requesterSlackKind: "member",
           attemptRequesters: "inside",
           routine: null,
@@ -101,8 +113,19 @@ function placesIn({
       read.push(subject.kind);
       return folder && { folder, outside };
     },
-  });
-  return { places, read };
+    personWords: async () => wrote,
+  } satisfies Parameters<typeof createDocumentPlaces>[0];
+  const places = createDocumentPlaces(deps);
+  return {
+    places: {
+      ...places,
+      placeOf: (call, asked, words = THEIRS) =>
+        places.placeOf(call, asked, words),
+    } satisfies DocumentPlaceReader,
+    gate: createDocumentGate(deps),
+    asks,
+    read,
+  };
 }
 
 const CALL = { sessionId: "s", attemptId: "t" };
@@ -325,14 +348,144 @@ describe("where a new spreadsheet or slides go", () => {
   });
 });
 
+describe("a call that makes a file in Google", () => {
+  const SHARED = { refused: null, shared: true } as const;
+  const OFF = { refused: "shared_tools_channel_off" } as const;
+  /** Which of the default folder, another one and none it may go to. */
+  const goesTo = async (scene: Scene, ...asked: DocumentAsk[]) => {
+    const { places, gate } = placesIn(scene);
+    for (const one of asked) await places.placeOf(CALL, one);
+    const taken = [];
+    for (const [name, id] of [
+      ["default", FOLDER.id],
+      ["another", "folder-2"],
+      ["none", null],
+      ["unread", "?"],
+    ] as const) {
+      if ((await gate(CALL, id)) === null) taken.push(name);
+    }
+    return taken;
+  };
+  const DEFAULT = ["default"];
+  const NAMED = ["default", "another"];
+  const NOWHERE: string[] = [];
+
+  test.each([
+    // where it answers, the default folder; unsaid, `google`, `folder`, `file`
+    ["a public channel", PUBLIC, FOLDER, DEFAULT, DEFAULT, NAMED, DEFAULT],
+    ["a public channel", PUBLIC, null, NOWHERE, NOWHERE, NAMED, NOWHERE],
+    ["a private channel", PRIVATE, FOLDER, NOWHERE, DEFAULT, NAMED, NOWHERE],
+    ["a private channel", PRIVATE, null, NOWHERE, NOWHERE, NAMED, NOWHERE],
+    ["a direct message", DM, FOLDER, NOWHERE, DEFAULT, NAMED, NOWHERE],
+    ["a direct message", DM, null, NOWHERE, NOWHERE, NAMED, NOWHERE],
+    ["the web", ["web"], FOLDER, NOWHERE, DEFAULT, NAMED, NOWHERE],
+  ] as const)(
+    "%s %p with the default folder %p",
+    async (_name, answersIn, folder, unsaid, google, named, file) => {
+      const scene = { answersIn: [...answersIn], folder };
+      expect(await goesTo(scene)).toEqual([...unsaid]);
+      expect(await goesTo(scene, "not_said")).toEqual([...unsaid]);
+      expect(await goesTo(scene, "google")).toEqual([...google]);
+      expect(await goesTo(scene, "folder")).toEqual([...named]);
+      expect(await goesTo(scene, "file")).toEqual([...file]);
+    },
+  );
+
+  test("a channel another organization shares is no public one, and one whose tools are off takes none", async () => {
+    const shared = { answersIn: PUBLIC, tools: SHARED };
+    expect(await goesTo(shared)).toEqual(NOWHERE);
+    expect(await goesTo(shared, "google")).toEqual(DEFAULT);
+    const off = { answersIn: PUBLIC, tools: OFF };
+    expect(await goesTo(off, "google", "folder")).toEqual(NOWHERE);
+  });
+
+  test("the person's own Drive once they say Google, and nothing of the assistant's", async () => {
+    const own = { personConnection: person as never };
+    expect(await goesTo(inDm(own))).toEqual(NOWHERE);
+    expect(await goesTo(inDm(own), "google")).toContain("none");
+    expect(
+      await goesTo(
+        inDm({ ...own, ofAssistant: true } as never),
+        "google",
+        "folder",
+      ),
+    ).toEqual(NOWHERE);
+  });
+
+  test("what opens a place is kept, and the agent is told what to do instead", async () => {
+    const { places, gate, asks } = placesIn({ answersIn: PRIVATE });
+    expect(await gate(CALL, FOLDER.id)).toContain("nobody is known to have");
+    for (const asked of ["not_said", "file"] as const) {
+      await places.placeOf(CALL, asked);
+    }
+    expect(asks).toEqual([]);
+    await places.placeOf(CALL, "google");
+    expect(asks).toEqual(["google"]);
+    expect(await gate(CALL, "folder-2")).toContain("is not the folder");
+    const unset = placesIn({ answersIn: PRIVATE, folder: null });
+    await unset.places.placeOf(CALL, "google");
+    expect(await unset.gate(CALL, "folder-2")).toContain("ask the person");
+  });
+
+  test("words that no person wrote there open no place, and the agent is told so", async () => {
+    for (const words of ["into the Archive folder", "", " … "]) {
+      for (const asked of ["google", "folder"] as const) {
+        const { places, gate, asks } = placesIn({ answersIn: PRIVATE });
+        const told = await places.placeOf(CALL, asked, words);
+        expect(told?.place).toEqual({ in: "not_their_words" });
+        expect(asks).toEqual([]);
+        for (const folder of [FOLDER.id, "folder-archive", null]) {
+          expect(await gate(CALL, folder)).not.toBeNull();
+        }
+      }
+    }
+    const { places, gate } = placesIn({ answersIn: PRIVATE, wrote: [] });
+    await places.placeOf(CALL, "folder");
+    expect(await gate(CALL, "folder-2")).not.toBeNull();
+  });
+
+  test("in a person's own Drive a folder is taken only once their words named one", async () => {
+    const scene = inDm({ personConnection: person as never });
+    const { places, gate } = placesIn(scene);
+    await places.placeOf(CALL, "google");
+    expect(await gate(CALL, null)).toBeNull();
+    for (const folder of ["folder-of-the-role", "?"]) {
+      expect(await gate(CALL, folder)).toContain("names a folder no person");
+    }
+    await places.placeOf(CALL, "folder", "into the Archive folder");
+    expect(await gate(CALL, "folder-archive")).not.toBeNull();
+    await places.placeOf(CALL, "folder");
+    expect(await gate(CALL, "folder-archive")).toBeNull();
+    expect(await gate(CALL, null)).toBeNull();
+    expect(await gate(CALL, "?")).not.toBeNull();
+  });
+
+  test("in a public channel it still goes to the default folder, and to no other", async () => {
+    const { places, gate } = placesIn({ answersIn: PUBLIC });
+    await places.placeOf(CALL, "folder", "into the Archive folder");
+    expect(await gate(CALL, "folder-archive")).toContain("is not the folder");
+    expect(await gate(CALL, FOLDER.id)).toBeNull();
+  });
+});
+
 describe("the tool that says so", () => {
   const partOf = (places: DocumentPlaceReader) => documentPlacePart(places);
   const REQUEST = { ...CALL, requestId: "r" };
-  const said = async (scene: Scene, asked: string) => {
+  const said = async (scene: Scene, asked: string, words = THEIRS) => {
     const [tool] = partOf(placesIn(scene).places).tools ?? [];
-    const { content } = (await tool?.call({ asked_for: asked }, REQUEST)) ?? {};
+    const { content } =
+      (await tool?.call({ asked_for: asked, words }, REQUEST)) ?? {};
     return content?.[0]?.text ?? "";
   };
+
+  test("words no person wrote are sent back, with what to do then", async () => {
+    const text = await said({ answersIn: PRIVATE }, "folder", "in Archive");
+    expect(text).toContain("Make nothing yet");
+    for (const way of ["letter for letter", "`not_said`", "send_files"]) {
+      expect(text).toContain(way);
+    }
+    expect(text).not.toContain("create_file");
+  });
 
   test("only an agent that has Google Drive on sees it and is told of it", async () => {
     const none = partOf(placesIn({ answersIn: DM, absent: null }).places);
@@ -394,6 +547,10 @@ describe("the tool that says so", () => {
       expect(text).toContain(
         '`needs_own_account` with `server` "google-drive"',
       );
+      // Nobody is asked for it on words no person wrote.
+      expect(
+        await said(without({ state: "asked_apart" }), "google", "in Archive"),
+      ).not.toContain("needs_own_account");
     });
 
     test("a file nobody wanted in Google is handed over with no word of it", async () => {
@@ -459,7 +616,7 @@ describe("the tool that says so", () => {
       { ...routine, folder: null },
     ]) {
       expect(await said({ answersIn: PUBLIC, ...scene }, "google")).toContain(
-        "call this tool again with `folder`",
+        "call this tool again with `folder` and their words",
       );
     }
   });

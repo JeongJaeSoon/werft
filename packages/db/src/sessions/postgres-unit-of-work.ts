@@ -403,11 +403,7 @@ export function createPostgresSessionUnitOfWork(
         const workspaceMcpStart =
           input.agentReleaseId === undefined
             ? null
-            : await captureWorkspaceMcpStart(
-                tx,
-                input.agentReleaseId,
-                callerLimit?.mcp_servers ?? null,
-              );
+            : await captureWorkspaceMcpStart(tx, input.agentReleaseId);
         const dimension = await startLimitRefusal(tx, input, {
           limit: callerLimit,
           agentId: limitedAgentId,

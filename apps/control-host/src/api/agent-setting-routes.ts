@@ -2,6 +2,7 @@ import {
   agentAutoModeAllowRuleChanges,
   createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
+  createPostgresAgentBuiltinToolsStore,
   createPostgresAgentChannelSearchStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentProactiveStore,
@@ -32,6 +33,7 @@ import {
   channelSharingNow,
   createAgentBudgetAlertService,
   createAgentBudgetService,
+  createAgentBuiltinToolsService,
   createAgentChannelSearchService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
@@ -64,6 +66,7 @@ import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-ale
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAutoModeAllowRuleRoutes } from "./routes/agents/auto-mode-allow-rules.ts";
+import { registerAgentBuiltinToolsRoutes } from "./routes/agents/builtin-tools.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -144,6 +147,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresDmSettingsStore(db),
   });
+  const builtinTools = createAgentBuiltinToolsService({
+    authorization,
+    store: createPostgresAgentBuiltinToolsStore(db),
+  });
   const webSearch = createAgentWebSearchService({
     authorization,
     store: createPostgresAgentWebSearchStore(db),
@@ -215,6 +222,7 @@ export function agentSettingRoutes(deps: {
     registerMemoryFileRoutes(router, memoryFiles);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
+    registerAgentBuiltinToolsRoutes(router, builtinTools);
     registerAgentWebSearchRoutes(router, webSearch);
     registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);

@@ -1,4 +1,8 @@
-import { type McpConfirmStore, mcpConfirmOf } from "@werft-ai/platform";
+import {
+  connectedToolIn,
+  type McpConfirmStore,
+  mcpConfirmOf,
+} from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { approvalSpends, pendingRequests, sessions, turns } from "../schema.ts";
@@ -39,7 +43,12 @@ export const createPostgresMcpConfirmStore = (
             eq(pendingRequests.settledOutcome, "answered"),
           ),
           allowRunsOwnCall(db),
-          isNull(approvalSpends.requestId),
+          or(
+            isNull(approvalSpends.requestId),
+            input.exchangeId === undefined
+              ? undefined
+              : eq(approvalSpends.exchangeId, input.exchangeId),
+          ),
         ),
       )
       .orderBy(desc(pendingRequests.answeredAt));
@@ -51,12 +60,43 @@ export const createPostgresMcpConfirmStore = (
     });
   },
 
-  // The insert is the spend: of two calls on one allow, one goes out.
-  async spend({ sessionId, requestId }) {
+  async givenForCall(input) {
+    const rows = await db
+      .select({
+        requestId: pendingRequests.requestId,
+        ownerScope: sessions.ownerId,
+        subject: pendingRequests.allowSubject,
+        connected: sql<unknown>`${pendingRequests.payload} -> 'connected'`,
+      })
+      .from(pendingRequests)
+      .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+      .where(
+        and(
+          eq(pendingRequests.sessionId, input.sessionId),
+          eq(pendingRequests.tool, input.tool),
+          eq(pendingRequests.inputHash, input.inputHash),
+          sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
+          isNotNull(pendingRequests.allowSubject),
+        ),
+      )
+      .orderBy(desc(pendingRequests.answeredAt));
+    return rows.map(({ connected, ...row }) => ({
+      ...row,
+      mark: connectedToolIn(connected)?.mark ?? null,
+    }));
+  },
+
+  // The insert is the spend: of two calls on one allow, one goes out. The
+  // update changes nothing; it says whether the spend was this exchange's.
+  async spend({ sessionId, requestId, exchangeId }) {
     const spent = await db
       .insert(approvalSpends)
-      .values({ sessionId, requestId })
-      .onConflictDoNothing()
+      .values({ sessionId, requestId, exchangeId })
+      .onConflictDoUpdate({
+        target: approvalSpends.requestId,
+        set: { exchangeId: sql`excluded.exchange_id` },
+        setWhere: sql`${approvalSpends.exchangeId} = excluded.exchange_id`,
+      })
       .returning({ requestId: approvalSpends.requestId });
     return spent.length === 1;
   },

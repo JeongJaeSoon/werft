@@ -25,6 +25,7 @@ import {
   isRegisteredGitHubApp,
 } from "../catalog/index.ts";
 import {
+  fileToolDefault,
   mcpAddressInFile,
   mcpServerNeed,
   workspaceMcpServerShapeProblem,
@@ -250,10 +251,14 @@ const sorted = <T>(items: readonly T[]) => [...items].sort();
 const withoutQuery = (url: string) => url.split("?", 1)[0];
 
 /** Tools it lets agents call that its default would not. */
-const allowedTools = ({ tool_default, tools }: McpServerFile) =>
-  tool_default === "allow_all"
+const allowedTools = (entry: McpServerFile) =>
+  fileToolDefault(entry) === "allow_all"
     ? []
-    : sorted(Object.keys(tools).filter((name) => tools[name] === "allow"));
+    : sorted(
+        Object.keys(entry.tools).filter(
+          (name) => entry.tools[name] === "allow",
+        ),
+      );
 
 const mcpServers: TransferList<McpServerFile> = {
   kind: "mcp_server",
@@ -297,7 +302,7 @@ const mcpServers: TransferList<McpServerFile> = {
     ...(connectionNetworkOf({ endpoint: entry.url }) === "private"
       ? (["private_address"] as const)
       : []),
-    ...(entry.tool_default === "allow_all" ? (["all_tools"] as const) : []),
+    ...(fileToolDefault(entry) === "allow_all" ? (["all_tools"] as const) : []),
     ...(allowedTools(entry).length > 0 ? (["more_tools"] as const) : []),
   ],
 };

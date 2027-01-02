@@ -109,6 +109,7 @@ import { useAppServices } from "../services.tsx";
 import { useAskedFile } from "./agent-detail/memory-files-data.ts";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
+import { useAgentMcpTitle } from "./agent-detail/workspace-mcp-data.ts";
 import { threadTitle } from "./dm-state.ts";
 import { useOpenThread } from "./dm-talk-data.ts";
 
@@ -207,8 +208,13 @@ function useFocusOnPageChange() {
   // onRendered: ShellMain swaps the page's frame in that render, which
   // remounts a title focused any earlier.
   const pathname = useRouterState({
-    select: ({ resolvedLocation: at }) =>
-      at && `${at.pathname} ${agentPageOf(at)?.tab ?? partNamed(at)}`,
+    select: ({ resolvedLocation: at }) => {
+      const page = at && agentPageOf(at);
+      return (
+        at &&
+        `${at.pathname} ${page?.tab ?? partNamed(at)} ${page?.server ?? ""}`
+      );
+    },
   });
   const shown = useRef(pathname);
   useEffect(() => {
@@ -453,11 +459,8 @@ interface PhoneHead {
     | { readonly whole: true }
     /** The address of the list a thread was opened from. */
     | { readonly list: string }
-    /** An agent's overview. */
-    | { readonly agent: string }
-    /** The list of an agent's memory, or of its routines. */
-    | { readonly memoryOf: string }
-    | { readonly routinesOf: string }
+    /** A page of an agent, its overview without one. */
+    | { readonly agent: string; readonly tab?: "memory" | "routines" | "mcp" }
     /**
      * The person's own talk with an agent, or the list of its threads; or the
      * agent's talk with its team.
@@ -490,22 +493,10 @@ function phoneBackLink(back: NonNullable<PhoneHead["back"]>) {
         ...(back.threads ? { threads: true as const } : {}),
       },
     } as const;
-  if ("agent" in back)
-    return {
-      to: "/agents/$id",
-      params: { id: back.agent },
-      search: {},
-    } as const;
-  if ("memoryOf" in back)
-    return {
-      to: "/agents/$id",
-      params: { id: back.memoryOf },
-      search: { tab: "memory" },
-    } as const;
   return {
     to: "/agents/$id",
-    params: { id: back.routinesOf },
-    search: { tab: "routines" },
+    params: { id: back.agent },
+    search: back.tab ? { tab: back.tab } : {},
   } as const;
 }
 
@@ -564,6 +555,7 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
   });
   const agentTab = useAgentTab();
   const file = useAskedFile();
+  const server = useAgentMcpTitle(managedId ?? "", useAgentServer());
   if (managed.data && !managed.isError) {
     const { id, name } = managed.data.agent;
     // The page's own title says which file it is.
@@ -571,15 +563,15 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
       return {
         title: t(AGENT_TAB_LABEL.memory),
         own: false,
-        back: { memoryOf: id },
+        back: { agent: id, tab: "memory" },
       };
     return agentTab === "overview"
       ? { title: name, own: true, back: "/agents" }
       : {
-          title: t(AGENT_TAB_LABEL[agentTab]),
+          title: server ?? t(AGENT_TAB_LABEL[agentTab]),
           sub: name,
           own: true,
-          back: { agent: id },
+          back: server ? { agent: id, tab: "mcp" } : { agent: id },
         };
   }
   if (managedId === "new")
@@ -594,7 +586,11 @@ function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
     };
   const routineName = routine.data?.pages[0]?.routine.name;
   if (routinesOf && routineName && !routine.isError)
-    return { title: routineName, own: true, back: { routinesOf } };
+    return {
+      title: routineName,
+      own: true,
+      back: { agent: routinesOf, tab: "routines" },
+    };
   if (sessionId !== undefined) {
     // A session's line says its title and leads back to the person's own
     // sessions, as the design draws it; untitled, unread or failed, that
@@ -876,6 +872,14 @@ function useAgentTab() {
   });
 }
 
+/** The MCP server whose page under an agent is on show. */
+function useAgentServer() {
+  return useRouterState({
+    select: (state) =>
+      agentPageOf(state.resolvedLocation ?? state.location)?.server,
+  });
+}
+
 /**
  * Whether the address is a screen under a sidebar item, not the item's own
  * list, that has its title: a session or an agent the screen has read, or the
@@ -912,6 +916,7 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const here = rowAt([...screens.work, ...screens.rest], pathname);
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
+  const server = useAgentServer();
   const at = usePart();
   const parted = usePartTitle() !== undefined;
   // A part of a page stands under the page's name.
@@ -973,6 +978,18 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
             activeOptions={{ exact: true, includeSearch: true }}
           >
             {agent.name}
+          </Link>
+        </PageBreadcrumbLink>
+      ) : null}
+      {agent && server ? (
+        <PageBreadcrumbLink asChild>
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "mcp" }}
+            activeOptions={{ exact: true, includeSearch: true }}
+          >
+            {t("menu.mcp")}
           </Link>
         </PageBreadcrumbLink>
       ) : null}

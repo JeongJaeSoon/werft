@@ -110,12 +110,9 @@ export const googleDriveKo = {
   "drive.disconnect":
     "저장한 로그인이나 키를 지우고, Google 로그인은 철회도 요청합니다. 에이전트 계정과 각자 연결한 계정은 그대로입니다. 다시 쓰려면 계정을 다시 연결하세요.",
   "drive.agentAccount.connected": "에이전트 계정으로 연결됨",
-  "drive.agentAccount.connectedBody":
-    "에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
   "drive.agentAccount.google":
-    "Google 로그인 · 이 계정이 볼 수 있는 폴더와 파일만 봅니다. 에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
-  "drive.agentAccount.key":
-    "서비스 계정 · 공유받은 폴더만 봅니다. 에이전트 계정을 켠 채널과 그 채널의 루틴에서 씁니다.",
+    "Google 로그인 · 이 계정이 볼 수 있는 폴더와 파일만 봅니다.",
+  "drive.agentAccount.key": "서비스 계정 · 공유받은 폴더만 봅니다.",
   "drive.agentAccount.again": "Google 계정의 연결이 끊겼습니다",
   "drive.agentAccount.againBody":
     "에이전트 관리자나 오너가 다시 연결할 때까지 에이전트 계정을 켠 채널과 그 채널의 루틴에서 Drive를 쓰지 못합니다.",
@@ -155,14 +152,8 @@ export const googleDriveKo = {
   "drive.setup.saved":
     "Google 로그인을 준비했습니다. 이제 계정을 연결할 수 있습니다.",
   "drive.newTab": "새 탭",
-  "drive.range": "허용 범위",
-  "drive.range.body":
+  "drive.asks":
     "파일을 휴지통에 넣을 때는 늘 사람에게 묻습니다. 다른 사람과 공유된 파일을 고칠 때도 먼저 묻습니다.",
-  "drive.range.read": "읽기만 허용",
-  "drive.range.all": "모두 허용",
-  "drive.range.each": "도구별 설정",
-  "drive.range.show": "도구 보기",
-  "drive.range.hide": "접기",
   "mcpImpact.counts":
     "영향받는 곳: 에이전트 {agents}개, 채널 {channels}개, 루틴 {routines}개",
   "mcpImpact.channels": "영향받는 곳: 채널 {channels}개, 루틴 {routines}개",
@@ -288,12 +279,10 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.disconnect":
     "Deletes the stored sign-in or key, and asks Google to revoke a sign-in. Agent accounts and people's own stay as they are. Connect an account again to go on using it.",
   "drive.agentAccount.connected": "Connected with the agent's account",
-  "drive.agentAccount.connectedBody":
-    "Used in channels with the agent account on, and in their routines.",
   "drive.agentAccount.google":
-    "Google sign-in · It sees only the folders and files this account can. Used in channels with the agent account on, and in their routines.",
+    "Google sign-in · It sees only the folders and files this account can.",
   "drive.agentAccount.key":
-    "Service account · It sees only the folders shared with it. Used in channels with the agent account on, and in their routines.",
+    "Service account · It sees only the folders shared with it.",
   "drive.agentAccount.again": "The Google account was disconnected",
   "drive.agentAccount.againBody":
     "Channels with the agent account on, and their routines, cannot use Drive until an agent manager or an owner connects it again.",
@@ -334,14 +323,8 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup.saved":
     "Google sign-in is set up. You can connect accounts now.",
   "drive.newTab": "new tab",
-  "drive.range": "What is allowed",
-  "drive.range.body":
+  "drive.asks":
     "Moving a file to the trash always asks a person. So does editing a file shared with others.",
-  "drive.range.read": "Read only",
-  "drive.range.all": "Everything",
-  "drive.range.each": "Per-tool settings",
-  "drive.range.show": "Show tools",
-  "drive.range.hide": "Hide",
   "mcpImpact.counts":
     "Affected: agents {agents}, channels {channels}, routines {routines}",
   "mcpImpact.channels": "Affected: channels {channels}, routines {routines}",
@@ -472,12 +455,10 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.disconnect":
     "保存したログイン情報やキーを削除し、Googleログインには取り消しも依頼します。エージェントのアカウントと各自が接続したアカウントはそのままです。また使うにはアカウントを接続し直してください。",
   "drive.agentAccount.connected": "エージェントのアカウントで接続済み",
-  "drive.agentAccount.connectedBody":
-    "エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
   "drive.agentAccount.google":
-    "Googleログイン · このアカウントが見られるフォルダとファイルだけを見ます。エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
+    "Googleログイン · このアカウントが見られるフォルダとファイルだけを見ます。",
   "drive.agentAccount.key":
-    "サービスアカウント · 共有されたフォルダだけを見ます。エージェントアカウントをオンにしたチャンネルとそのルーティンで使います。",
+    "サービスアカウント · 共有されたフォルダだけを見ます。",
   "drive.agentAccount.again": "Googleアカウントの接続が切れました",
   "drive.agentAccount.againBody":
     "エージェント管理者かオーナーがもう一度接続するまで、エージェントアカウントをオンにしたチャンネルとそのルーティンではDriveを使えません。",
@@ -518,14 +499,8 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.setup.saved":
     "Googleログインを準備しました。アカウントを接続できます。",
   "drive.newTab": "新しいタブ",
-  "drive.range": "許可する範囲",
-  "drive.range.body":
+  "drive.asks":
     "ファイルをゴミ箱に入れるときは必ず人に確認します。ほかの人と共有しているファイルを編集するときも先に確認します。",
-  "drive.range.read": "読み取りのみ許可",
-  "drive.range.all": "すべて許可",
-  "drive.range.each": "ツール別の設定",
-  "drive.range.show": "ツールを見る",
-  "drive.range.hide": "閉じる",
   "mcpImpact.counts":
     "影響を受けるところ: エージェント{agents}個、チャンネル{channels}個、ルーティン{routines}個",
   "mcpImpact.channels":

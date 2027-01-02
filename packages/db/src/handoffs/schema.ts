@@ -14,6 +14,7 @@ import {
   type SessionId,
 } from "@werft-ai/contracts";
 import {
+  type AskedPost,
   HANDOFF_WAKE_STATES,
   type HandoffReturnRef,
   type HandoffWakeState,
@@ -73,6 +74,9 @@ export const agentHandoffs = pgTable(
     sendKey: text("send_key").notNull(),
     // The giver's own words, so emptied with the messages.
     title: text(),
+    // Of a conversation's turn, the posts a person asked for it with: compared
+    // with, never shown, and emptied with the messages or each with its post.
+    askedPosts: jsonb("asked_posts").$type<AskedPost[]>(),
     state: text().$type<HandoffState>().notNull().default("opening"),
     // The person whose request began it all, and the credential it came in on
     // (`turns.requester_auth`): each act for them is judged as theirs, now.
@@ -134,6 +138,11 @@ export const agentHandoffs = pgTable(
     index("agent_handoffs_untold_idx")
       .on(table.endedAt)
       .where(sql`${table.state} = 'ended' AND ${table.endToldAt} IS NULL`),
+    // Emptied by a release that did not know the ask, or with a post of it
+    // alone deleted.
+    index("agent_handoffs_ask_left_idx")
+      .on(table.id)
+      .where(sql`${table.askedPosts} IS NOT NULL AND ${table.title} IS NULL`),
     index("agent_handoffs_giver_idx").on(
       table.workspaceId,
       table.giverAgentId,
@@ -342,7 +351,7 @@ export const handoffWakes = pgTable(
     // How many of the tries so far failed at the work, this one counted.
     failures: integer().notNull().default(0),
     /** What it was told of. */
-    told: jsonb().$type<HandoffReturnRef[]>().notNull(),
+    told: jsonb().$type<Omit<HandoffReturnRef, "notForAll">[]>().notNull(),
     state: text().$type<HandoffWakeState>().notNull().default("open"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

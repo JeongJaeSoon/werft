@@ -66,4 +66,5 @@ export {
   type ThreadTalk,
 } from "./talk-threads.tsx";
 export { toolLabel } from "./tool-line.ts";
+export { TurnToolCalls, type TurnToolCallsProps } from "./turn-tool-calls.tsx";
 export { WithheldFiles } from "./turn-words.tsx";

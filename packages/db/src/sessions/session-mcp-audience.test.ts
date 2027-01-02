@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import { GITHUB_LINK_TENANT, GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
   createDocumentPlaces,
   createMcpConnectionChoice,
@@ -24,6 +24,9 @@ import {
   agents,
   apiKeys,
   attempts,
+  githubMentions,
+  linkedAccounts,
+  memberships,
   memberTeamMembers,
   memberTeams,
   pendingRequests,
@@ -331,6 +334,7 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
       },
       outside: null,
     }),
+    personWords: async () => [],
   });
   const place = async () =>
     (
@@ -356,6 +360,43 @@ test("a new spreadsheet goes to the folder of the account the channel uses, and 
     why: { signInAgain: "workspace" },
   });
   expect(await places.serverOf(randomUUID())).toBeNull();
+});
+
+describe("what was said of a document's place", () => {
+  const session = () => ({ sessionId: world.sessionId, attemptId: attempt });
+  const store = () => createPostgresWorkspaceMcpEgressStore(db);
+
+  test("is kept once each, of the turn that runs", async () => {
+    await turn(2, { status: "completed" });
+    for (const asked of ["google", "folder", "google"] as const)
+      await store().noteDocumentAsk(session(), asked);
+    expect((await store().documentAsks(session())).sort()).toEqual([
+      "folder",
+      "google",
+    ]);
+    const kept = await db
+      .select({ sequence: turns.sequence, asks: turns.documentAsks })
+      .from(turns)
+      .where(eq(turns.sessionId, world.sessionId))
+      .orderBy(turns.sequence);
+    expect(kept).toEqual([
+      { sequence: 1, asks: ["google", "folder"] },
+      { sequence: 2, asks: null },
+    ]);
+  });
+
+  test("holds while the work goes on, and not for another message or attempt", async () => {
+    await store().noteDocumentAsk(session(), "google");
+    await turn(1, { status: "completed" });
+    await turn(2, { status: "running", askedSequence: 1 });
+    expect(await store().documentAsks(session())).toEqual(["google"]);
+    expect(
+      await store().documentAsks({ ...session(), attemptId: randomUUID() }),
+    ).toEqual([]);
+    await turn(2, { status: "completed", askedSequence: 1 });
+    await turn(3, { status: "running" });
+    expect(await store().documentAsks(session())).toEqual([]);
+  });
 });
 
 describe("a session's channels", () => {
@@ -511,7 +552,7 @@ describe("a session in no channel", () => {
         expect(await seen()).toEqual(whileInside);
       };
       const notAll = async () => {
-        expect(await seen()).toEqual(else_);
+        expect(await seen()).toMatchObject(else_);
       };
 
       test("whoever asked, now and at every call", async () => {
@@ -529,8 +570,12 @@ describe("a session in no channel", () => {
         await turn(1, someone);
         await turn(2, { status: "running", ...asked(insider) });
         await notAll();
+        // Who asks now may start one of their own that it is used in.
+        expect(await seen()).toEqual({ ...else_, todo: "new_session" });
         await turn(1, { attemptId: randomUUID(), ...someone });
         await inside();
+        await turn(2, { status: "running", ...someone });
+        expect(await seen()).toEqual(else_);
       });
 
       test("whoever wrote what a turn was given, and nobody known is not inside", async () => {
@@ -724,10 +769,12 @@ describe("a session in no channel", () => {
     sessionId = world.sessionId,
   ) => db.update(sessions).set(set).where(eq(sessions.id, sessionId));
 
-  for (const [scope, whileInside, else_] of [
-    ["private", personal(true), { ...personal(false), todo: "new_session" }],
-    ["workspace", team(true), { ...team(false), todo: "new_session" }],
+  const another = { todo: "new_session", outsiderReads: true } as const;
+  for (const [scope, whileInside, notInside] of [
+    ["private", personal(true), personal(false)],
+    ["workspace", team(true), team(false)],
   ] as const) {
+    const else_ = { ...notInside, ...another };
     describe(`shown to ${scope}, lets the agent's account be used only while whoever started it is inside the agent, whoever asks now`, () => {
       beforeEach(() => share(scope));
 
@@ -741,6 +788,9 @@ describe("a session in no channel", () => {
         expect(await seen()).toEqual(whileInside);
         await leaveTeam(starter);
         expect(await seen()).toEqual(else_);
+        // Gone from the workspace, they read it no more.
+        await db.delete(memberships).where(eq(memberships.userId, starter));
+        expect(await seen()).toEqual({ ...notInside, todo: "new_session" });
       });
 
       test("a routine's run in it too", async () => {
@@ -784,7 +834,7 @@ describe("a session in no channel", () => {
             requesterId: id,
           });
           expect(await seen()).toEqual(
-            inside ? whileInside : { ...else_, todo: "new_key" },
+            inside ? whileInside : { ...notInside, todo: "new_key" },
           );
         }
       });
@@ -869,7 +919,7 @@ describe("a session in no channel", () => {
       const starter = await outsider();
       await joinGiving(starter);
       await startedBy({ createdByUserId: starter }, giver.sessionId);
-      expect(await seen()).toEqual({ ...personal(false), todo: "new_session" });
+      expect(await seen()).toEqual({ ...personal(false), ...another });
       await joinFixtureTeam(db, world.workspaceId, starter);
       expect(await seen()).toEqual(personal(true));
     });
@@ -895,7 +945,7 @@ describe("a session in no channel", () => {
       role: "manager",
     });
     await manage(next);
-    expect(await seen()).toEqual({ kind: "wide_web", todo: "new_session" });
+    expect(await seen()).toEqual({ kind: "wide_web", ...another });
     await db
       .update(sessionShares)
       .set({ revision: 1, updatedAt: new Date(Date.now() + 1_000) })
@@ -916,6 +966,146 @@ describe("a session in no channel", () => {
       await share(scope);
       expect(await seen()).toEqual({ kind: "wide_web" });
     }
+  });
+});
+
+describe("who a turn was asked by, from outside", () => {
+  const AUTHOR = 41;
+
+  beforeEach(() => connect(agentSubject(), 4));
+
+  const from = async () => (await state()).askedFromOutside;
+
+  async function madeBy(maker: string | null) {
+    const id = randomUUID();
+    await db.insert(apiKeys).values({
+      id,
+      keyHash: Buffer.from(id),
+      ownerId: world.workspaceId,
+      ...(maker === null
+        ? { kind: "operator" }
+        : {
+            kind: "personal",
+            workspaceId: world.workspaceId,
+            createdByUserId: maker,
+          }),
+    });
+    return { requesterKind: "api_key", requesterId: id, requesterAuth: null };
+  }
+
+  /** A turn of the agent's that goes on for one comment on GitHub. */
+  async function commented() {
+    const id = randomUUID();
+    await db.insert(githubMentions).values({
+      id,
+      workspaceId: world.workspaceId,
+      githubRepositoryId: 77,
+      repositoryId: "sample-app",
+      number: 7,
+      source: "comment",
+      commentId: 1,
+      authorId: AUTHOR,
+      authorLogin: "mina",
+      state: "working",
+      agentId: world.agentId,
+      sessionId: world.sessionId,
+      turnSequence: 1,
+    });
+    return {
+      ...agentsOwn(),
+      requesterAuth: {
+        method: "github_mention",
+        mention_id: id,
+        root: {
+          requester_kind: "agent",
+          requester_id: world.agentId,
+          requester_auth: null,
+          mention_id: id,
+          via: [],
+        },
+      },
+    };
+  }
+  const linksGitHub = (userId: string) =>
+    db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId,
+      provider: "github",
+      externalTenant: GITHUB_LINK_TENANT,
+      externalUserId: String(AUTHOR),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+
+  test("a person, a routine, and the agent for a person, are not", async () => {
+    expect(await from()).toBeNull();
+    await turn(1, asked(await outsider()));
+    expect(await from()).toBeNull();
+    await turn(1, { requesterKind: "routine", requesterId: randomUUID() });
+    expect(await from()).toBeNull();
+  });
+
+  test("a key goes by its maker, as they are now", async () => {
+    await turn(1, await madeBy(null));
+    expect(await from()).toBe("key");
+    const maker = await outsider();
+    await turn(1, await madeBy(maker));
+    expect(await from()).toBe("key");
+    await joinFixtureTeam(db, world.workspaceId, maker);
+    expect(await from()).toBeNull();
+    // A team is never left empty.
+    await leaveTeam(maker);
+    expect(await from()).toBe("key");
+  });
+
+  test("a comment goes by whoever linked the GitHub account it was written with", async () => {
+    await turn(1, await commented());
+    expect(await from()).toBe("comment");
+    const writer = await outsider();
+    await linksGitHub(writer);
+    expect(await from()).toBe("comment");
+    await joinFixtureTeam(db, world.workspaceId, writer);
+    expect(await from()).toBeNull();
+    await db.delete(linkedAccounts).where(eq(linkedAccounts.userId, writer));
+    expect(await from()).toBe("comment");
+  });
+
+  test("is judged of the turn that runs, on one worker or the next, and of the one cut off that it takes up", async () => {
+    const key = await madeBy(await outsider());
+    await turn(1, key);
+    await turn(2, { status: "running", ...asked(insider) });
+    expect(await from()).toBeNull();
+    await turn(2, { status: "running", ...key });
+    await turn(1, asked(insider));
+    expect(await from()).toBe("key");
+    await turn(1, { attemptId: randomUUID(), ...key });
+    await turn(2, { status: "running", ...asked(insider) });
+    expect(await from()).toBeNull();
+    await turn(2, {
+      status: "running",
+      ...asked(insider),
+      prependedTurn: 1,
+      prependSkipReason: "continuation",
+    });
+    expect(await from()).toBe("key");
+  });
+
+  test("with no turn to tell by is not known", async () => {
+    await db.delete(queueMessages);
+    await db.delete(turns).where(eq(turns.sessionId, world.sessionId));
+    expect(await from()).toBe("unknown");
+  });
+
+  test("in a channel turned on, a key is to be another", async () => {
+    const todo = async () => (await state()).place?.todo;
+    await setChannel({ agentAccount: true });
+    await turn(1, await madeBy(insider));
+    expect(await todo()).toBeUndefined();
+    await turn(1, await madeBy(await outsider()));
+    expect(await todo()).toBe("new_key");
+    await setChannel({ agentAccount: false });
+    expect(await todo()).toBeUndefined();
   });
 });
 
@@ -987,7 +1177,6 @@ describe("the tools the session's next turn is listed", () => {
     const start = await captureWorkspaceMcpStart(
       db,
       session.releaseId,
-      null,
       false,
       nextMcpTurn(db, slackSessionPlaceParticipation, session),
     );

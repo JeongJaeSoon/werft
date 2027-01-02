@@ -27,6 +27,8 @@ export interface ConnectionPageProps {
   readonly status?: ReactNode;
   /** What is left to do, in order, before the connection works. */
   readonly steps?: ReactNode;
+  /** For an MCP server, whose list of tools may be long: the account leads. */
+  readonly appFirst?: boolean;
   /** What agents reach through it: channels, repositories, tools. */
   readonly target?: Slot | false | null;
   readonly features?: Slot | false | null;
@@ -68,6 +70,10 @@ const Named = createContext({ id: "", title: "", alone: false });
 
 const PARTS =
   "flex min-w-0 flex-col gap-6 [&_h3]:font-medium [&_h3]:text-control";
+
+/** What `status` stands in: no room while all it has is for a screen reader. */
+export const CONNECTION_STATUS =
+  "flex flex-col gap-3 not-has-[>:not(.sr-only)]:contents";
 
 /** A section of one part. The page gives it its name. */
 export function ConnectionSection(
@@ -129,6 +135,7 @@ export function ConnectionParts({
 export function ConnectionPage({
   status,
   steps,
+  appFirst = false,
   target,
   advanced,
   danger,
@@ -137,7 +144,10 @@ export function ConnectionPage({
   const { t } = useI18n();
   const at = usePart();
   const all = { target, advanced, danger, ...slots };
-  const shown = ORDER.flatMap((name) => {
+  const order = appFirst
+    ? (["app", ...ORDER.filter((name) => name !== "app")] as const)
+    : ORDER;
+  const shown = order.flatMap((name) => {
     const slot = all[name];
     if (!slot) return [];
     const title = t(slot.title ?? TITLE[name]);

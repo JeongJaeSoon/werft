@@ -1,5 +1,6 @@
 export * from "../agents/agent-budget.ts";
 export * from "../agents/agent-budget-alerts.ts";
+export * from "../agents/agent-builtin-tools.ts";
 export * from "../agents/agent-channel-search.ts";
 export * from "../agents/agent-emergency-stop.ts";
 export * from "../agents/agent-history-service.ts";
@@ -13,6 +14,7 @@ export * from "../agents/dm-settings.ts";
 export * from "../agents/instructions-head.ts";
 export * from "../agents/ports/agent-budget-alert-store.ts";
 export * from "../agents/ports/agent-budget-store.ts";
+export * from "../agents/ports/agent-builtin-tools-store.ts";
 export * from "../agents/ports/agent-channel-search-store.ts";
 export * from "../agents/ports/agent-emergency-stop-store.ts";
 export * from "../agents/ports/agent-public-web-read-store.ts";

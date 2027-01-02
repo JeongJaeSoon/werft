@@ -83,6 +83,14 @@ export type WerftStatusReads = {
       workspaceId: string;
       agentId: string;
     }): Promise<StatusAddress[]>;
+    /**
+     * Whether its turn was asked for with a key somebody from outside made,
+     * who is not told what the agent would need to be connected to.
+     */
+    outsidersKey(
+      agent: { workspaceId: string },
+      sessionId: string,
+    ): Promise<boolean>;
   };
 };
 
@@ -202,7 +210,20 @@ export function createPostgresWerftStatusStore(
   }
 
   return {
-    connections: (ask) => connectionsOf(db, ask),
+    connections: async (ask) => {
+      const [told, outsiders] = await Promise.all([
+        connectionsOf(db, ask),
+        ask.sessionId !== null && session.outsidersKey(ask, ask.sessionId),
+      ]);
+      return told === null || !outsiders
+        ? told
+        : {
+            ...told,
+            mcpServers: told.mcpServers.filter(
+              ({ state }) => state === "connected",
+            ),
+          };
+    },
 
     async stopped(ask) {
       const { sessionId } = ask;
@@ -491,7 +512,9 @@ function mcpServersOf(
       ({ on, unchecked, serverId }) =>
         on && !unchecked && signedIn?.get(serverId) !== null,
     )
-    .map(({ serverId, name, state, sessionLeftOut, tools, unprepared }) => {
+    .map((server) => {
+      const { serverId, name, state, agentAccount, sessionLeftOut } = server;
+      const { tools, unprepared } = server;
       const carried =
         started === undefined
           ? sessionLeftOut === undefined
@@ -503,7 +526,7 @@ function mcpServersOf(
         own === undefined
           ? signIn.has(serverId) ||
             state === "needs_reauth" ||
-            (state === "none" && !inSession.has(serverId))
+            (state === "none" && !agentAccount && !inSession.has(serverId))
           : !own?.signedIn;
       return {
         name,
@@ -522,7 +545,7 @@ function mcpServersOf(
             }))
           : // One blocked for the agent stays so once it is turned on.
             tools
-              .filter((tool) => tool.off !== undefined && !tool.agentBlocked)
+              .filter((tool) => tool.off !== undefined && !tool.blockedForAgent)
               .map(({ name, agentAccountOnly }) => ({
                 name,
                 agentAccountOnly,

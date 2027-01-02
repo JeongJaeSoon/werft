@@ -15,7 +15,7 @@ type Deps = Parameters<typeof drainSlackOutbox>[0];
 
 async function sent(
   body: SurfaceOutboxClaim["body"],
-  over: Partial<Pick<Deps, "sharingOf" | "outsidersIn">> & {
+  over: Partial<Pick<Deps, "sharingOf" | "outsidersIn" | "posterInChannel">> & {
     attempts?: number;
   } = {},
 ) {
@@ -82,6 +82,7 @@ async function sent(
     delivery: createRowDelivery({ slack, botToken, consoleOrigin: null }),
     sharingOf: async () => "internal",
     outsidersIn: async () => "absent",
+    posterInChannel: () => Promise.resolve("yes"),
     ...asked,
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: null,
@@ -135,6 +136,22 @@ test("a channel Slack does not tell of is asked about again, and the post is giv
   expect(
     await sent(REVIEWED, { sharingOf, attempts: SLACK_SEND_MAX_ATTEMPTS }),
   ).toMatchObject({ posted: [], end: [["failed", expect.any(String)]] });
+});
+
+test("one whose person is not in the channel does not go, and waits while Slack does not say", async () => {
+  const to = (who: "no" | "unknown", attempts = 1) =>
+    sent(REVIEWED, { posterInChannel: () => Promise.resolve(who), attempts });
+  const ends = [
+    await to("no"),
+    await to("unknown"),
+    await to("unknown", SLACK_SEND_MAX_ATTEMPTS),
+  ];
+  expect(ends.map(({ posted }) => posted)).toEqual([[], [], []]);
+  expect(ends.map(({ end }) => end[0])).toEqual([
+    ["failed", "not_member"],
+    ["pending", "member_unconfirmed"],
+    ["failed", "member_unconfirmed"],
+  ]);
 });
 
 test("a post Slack would show nothing of does not go, and no other words go for it", async () => {

@@ -19,7 +19,7 @@ import type {
 } from "./ports/account-ask-pass-store.ts";
 
 /** How long a choice that cannot be done yet is tried again. */
-const GIVE_UP_AFTER_MS = 60 * 60_000;
+export const GIVE_UP_AFTER_MS = 60 * 60_000;
 
 export type OwnAccountWorkDeps = {
   store: Pick<AccountAskPassStore, "chosen" | "done">;
@@ -46,10 +46,10 @@ export type OwnAccountWorkDeps = {
 };
 
 /** The post, then as many of the latest posts before it as have room. */
-function withEarlier(
+export function withEarlier<Post extends { text: string }>(
   text: string,
-  earlier: readonly { ts: string; text: string }[],
-): { message: string; carried: readonly { ts: string }[] } {
+  earlier: readonly Post[],
+): { message: string; carried: readonly Post[] } {
   for (let from = 0; from < earlier.length; from += 1) {
     const carried = earlier.slice(from);
     const message = `${text}\n\n${EARLIER_POSTS_LABEL}\n${carried

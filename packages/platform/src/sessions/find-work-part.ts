@@ -1,4 +1,9 @@
-import type { AuthorizationPolicy } from "../access-control/index.ts";
+import {
+  type AuthorizationPolicy,
+  type MemoryAudience,
+  soleReaderOf,
+  UPDATE_NOT_SAVED,
+} from "../access-control/index.ts";
 import {
   addressReaderOf,
   findWorkTool,
@@ -6,11 +11,6 @@ import {
   type WerftMcpPart,
   type WorkFinder,
 } from "../extensions/index.ts";
-import {
-  type MemoryAudience,
-  soleReaderOf,
-  UPDATE_NOT_SAVED,
-} from "../memory/index.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {

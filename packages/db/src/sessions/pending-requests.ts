@@ -691,13 +691,14 @@ async function listedRequest(
         };
   if (item.kind !== "permission") return item;
   const context = await toolSummaryContext(db, row.sessionId, {
+    ...(row.payload as object),
     tool: item.tool,
     input: item.input,
-    folder: (row.payload as { folder?: unknown }).folder,
   });
   return {
     ...item,
     summary: presentPendingRequest(item.tool, item.input, context),
+    ...(context.connected && { connected_tool: context.connected }),
   };
 }
 
@@ -820,7 +821,6 @@ export function createPostgresPendingRequests(
         input?: unknown;
         questions?: unknown;
         classifier?: unknown;
-        folder?: unknown;
       };
       const answer = row.answer as {
         decision?: unknown;
@@ -885,9 +885,9 @@ export function createPostgresPendingRequests(
           tool: payload.tool,
           input,
           context: await toolSummaryContext(db, sessionId, {
+            ...payload,
             tool: payload.tool,
             input,
-            folder: payload.folder,
           }),
           ...(classifier === undefined ? {} : { classifier }),
           ...(confirm === undefined

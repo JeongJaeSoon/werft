@@ -65,6 +65,7 @@ import { modelsJa } from "./models.ts";
 import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
+import { ownAccountJa } from "./own-account.ts";
 import { packageSecurityJa } from "./package-security.ts";
 import { partsJa } from "./parts.ts";
 import { permissionsJa } from "./permissions.ts";
@@ -92,6 +93,7 @@ import { skillReviewJa } from "./skill-review.ts";
 import { slackApprovalsJa } from "./slack-approvals.ts";
 import { stepsScreensJa } from "./steps-screens.ts";
 import { teamsJa } from "./teams.ts";
+import { toolPermissionsJa } from "./tool-permissions.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
 import { watchedWaitsJa } from "./watched-waits.ts";
@@ -543,6 +545,7 @@ export const ja: Record<MessageKey, string> = {
   ...linkedJa,
   ...personalMcpJa,
   ...mcpToolChangesJa,
+  ...toolPermissionsJa,
   ...loginMethodsJa,
   ...loginDirectoryJa,
   ...loginProvidersJa,
@@ -561,6 +564,7 @@ export const ja: Record<MessageKey, string> = {
   ...packageSecurityJa,
   ...outputsJa,
   ...partsJa,
+  ...ownAccountJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
   ...sessionEmergencyStopJa,

@@ -219,7 +219,7 @@ node "$B" "$RUN" open /agents/new
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세의 옆 메뉴는 개요·대화 기록·일반·모델과 지침·기억·스킬·루틴·Slack·GitHub·MCP 서버·비밀 값·외부 사이트 접속·격리와 Docker·사람과 권한·예산·변경 이력. 연 화면의 메뉴 줄만 `aria-current="page"`인지 출력으로 확인한다. 화면 주소는 `?tab=general|instructions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
+기대: 목록 “전체”·“관리하는 에이전트” SegmentedControl과 개수, 카드/표 보기. 상세의 옆 메뉴는 개요·대화 기록·일반·모델과 지침·기억·스킬·루틴·Slack·GitHub·MCP 서버·비밀 값·외부 사이트 접속·도구와 격리·사람과 권한·예산·변경 이력. 연 화면의 메뉴 줄만 `aria-current="page"`인지 출력으로 확인한다. 화면 주소는 `?tab=general|instructions|…`, 개요는 생략한다. 새 에이전트 마법사는 이름 → 하는 일 → 시험 → 채널 연결이다. [web-members-agents.md](web-members-agents.md)의 `/agents/new` 명령을 지금 owner 브라우저에서 한 번 실행한다(owner는 고를 팀이 둘 이상이면 `select @3 "$TID"`. 이름이 겹치면 실패).
 
 기대: 새 상세에 Member Helper가 있다("나중에 게시"라 게시 전). 일반 화면에서 카드 저장 후 버전 증가를 API로 재조회한다. API PATCH 카드·관리자 삭제·활성화 충돌은 같은 파일의 상세 절차를 쓴다.
 

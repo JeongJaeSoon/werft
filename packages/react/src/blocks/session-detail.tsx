@@ -124,6 +124,8 @@ import {
   accountsAsked,
   ClosedRequests,
   cutTurnAsks,
+  type HostAsk,
+  type HostState,
   noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
@@ -210,6 +212,10 @@ export interface SessionDetailProps extends SessionActionProps {
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
   readonly addressAsk?: SessionChatProps["addressAsk"];
   readonly underAnswers?: SessionChatProps["underAnswers"];
+  /** What the host asks the viewer over the message box. */
+  readonly asks?: readonly HostAsk[] | undefined;
+  /** Said in the place of the session's own state. */
+  readonly hostState?: HostState | undefined;
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -312,6 +318,8 @@ function cleanedUpAt(error: unknown): string | undefined {
     : undefined;
 }
 
+const NO_ASKS: readonly HostAsk[] = [];
+
 export function SessionDetail({
   id,
   loading,
@@ -331,6 +339,8 @@ export function SessionDetail({
   noApproverAction,
   addressAsk,
   underAnswers,
+  asks = NO_ASKS,
+  hostState,
   shareAction,
   carryOn,
   dockerGuide,
@@ -611,7 +621,8 @@ export function SessionDetail({
   const stays = cutLast && noContinueWords(cutLast, detail);
   const goesOnFrom = stays === null ? cutLast : undefined;
   const cutShown = stays === undefined ? undefined : cutLast;
-  const asksReader = cutShown !== undefined || accounts.length > 0;
+  const asksReader =
+    cutShown !== undefined || accounts.length > 0 || asks.length > 0;
   const atBox = foot === "composer" && !saveNoted;
   // An answered request stays in sight until its answer settles.
   const requested = requests.length > 0 || answering.has(id);
@@ -640,7 +651,7 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  const standing = <SessionStanding session={detail} />;
+  const standing = <SessionStanding session={detail} hostState={hostState} />;
   // What the last turn came to is not known until its worker is gone.
   const finishedAt =
     detail.admission_state === "closed" && detail.ending !== true
@@ -872,7 +883,7 @@ export function SessionDetail({
                 : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
-            standing={t(`sessions.status.${state}`)}
+            standing={hostState?.words ?? t(`sessions.status.${state}`)}
             finishedAt={finishedAt}
             unconfirmed={detail.unconfirmed_work}
             finishedNote={finishedNote?.(detail)}
@@ -902,12 +913,16 @@ export function SessionDetail({
                     refusal={refusal}
                   />
                 ) : null}
-                {/* What a thread asks for stands right under it, and the line
-                    that tells when a session ended says it has. */}
-                {(thread && requested) || finishedAt ? null : (
+                {/* The room goes to what the host's question is about: the
+                    head says the state meanwhile. What a thread asks for
+                    stands right under it, and the line that tells when a
+                    session ended says it has. */}
+                {asks.some(({ readsAbove }) => readsAbove) ? (
+                  <StreamRestMark rest={events.rest} onWake={events.wake} />
+                ) : (thread && requested) || finishedAt ? null : (
                   <TalkState
                     agent={detail.agent}
-                    state={state}
+                    state={hostState?.state ?? state}
                     onSeen={setStateSeen}
                   >
                     {standing}
@@ -982,6 +997,7 @@ export function SessionDetail({
             goOn={continueTurn({ answers: true })}
             stays={stays ? t(stays) : null}
             accounts={accounts}
+            asks={asks}
             alone={share.data?.scope === "private"}
             joined={atBox && !requested}
           />

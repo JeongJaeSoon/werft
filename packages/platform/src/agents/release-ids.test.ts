@@ -417,7 +417,12 @@ describe("resolveReleaseContent", () => {
           forbidden: ["Bash", "mcp__docs__delete"],
           tool_policy: {
             default: { builtin: "deny", mcp: "deny" },
-            per_tool: { Bash: "ask", Grep: "deny", NotATool: "allow" },
+            per_tool: {
+              Bash: "ask",
+              Grep: "deny",
+              NotATool: "allow",
+              mcp__docs__search: "deny",
+            },
           },
         },
       }),
@@ -438,73 +443,6 @@ describe("resolveReleaseContent", () => {
         },
       },
     });
-  });
-
-  test("keeps the card's MCP per_tool entries", () => {
-    const declared = identityOf(
-      agentCardSchema.parse({
-        ...card,
-        capabilities: {
-          mcp: null,
-          tool_policy: { per_tool: { mcp__docs__search: "allow" } },
-        },
-      }),
-    );
-    expect(declared.policy_pins.tools?.per_tool.mcp__docs__search).toBe(
-      "allow",
-    );
-  });
-
-  test("refuses a per_tool policy for a built-in github server tool; other MCP servers keep theirs", () => {
-    const withPerTool = (per_tool: Record<string, "allow" | "ask" | "deny">) =>
-      resolveReleaseContent(
-        agentCardSchema.parse({
-          ...card,
-          capabilities: { ...card.capabilities, tool_policy: { per_tool } },
-        }),
-        run,
-      );
-    const refused = withPerTool({ mcp__github__open_pull_request: "allow" });
-    expect(!refused.ok && refused.error.field).toBe(
-      "card.capabilities.tool_policy.per_tool",
-    );
-    expect(!refused.ok && refused.error.message).toContain(
-      "mcp__github__open_pull_request",
-    );
-    // Any tool under the server's prefix, listed or not.
-    expect(withPerTool({ mcp__github__made_up: "deny" }).ok).toBe(false);
-    // A server that only starts with the same letters is another server.
-    expect(withPerTool({ mcp__github_enterprise__x: "allow" }).ok).toBe(true);
-    // The built-in werft server is every session's: no policy is taken for
-    // its tools, a deny least of all.
-    for (const policy of ["allow", "ask", "deny"] as const) {
-      const werft = withPerTool({ mcp__werft__anything: policy });
-      expect(!werft.ok && werft.error.message).toBe(
-        "mcp__werft__anything belongs to the built-in werft server, which every session has and no policy changes",
-      );
-    }
-    for (const tool of ["mcp__werft_docs__x", "mcp__werft___x"]) {
-      expect(withPerTool({ [tool]: "deny" }).ok).toBe(true);
-    }
-    expect(withPerTool({ mcp__github___x: "allow" }).ok).toBe(true);
-  });
-
-  test("a policy naming both built-in servers' tools is refused for github first, with its own reason", () => {
-    const both = resolveReleaseContent(
-      agentCardSchema.parse({
-        ...card,
-        capabilities: {
-          ...card.capabilities,
-          tool_policy: {
-            per_tool: { mcp__werft__guide: "deny", mcp__github__read: "ask" },
-          },
-        },
-      }),
-      run,
-    );
-    expect(!both.ok && both.error.message).toBe(
-      "mcp__github__read belongs to the built-in github server, whose tools follow the agent's GitHub settings, not this policy",
-    );
   });
 
   test("refuses a card on a model the connection does not offer", () => {

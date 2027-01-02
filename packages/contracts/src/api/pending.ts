@@ -139,6 +139,21 @@ export const toolRequestPresentationSchema = z.object({
         "Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none.",
     }),
 });
+export const connectedToolCallSchema = z.object({
+  does: z.string().min(1).nullable().meta({
+    description:
+      "The first line of what the MCP server says the tool does, untrusted text; null when it says nothing.",
+  }),
+  account: z.object({
+    owner: z.enum(["workspace", "agent", "user"]),
+    name: z.string().min(1).nullable().meta({
+      description:
+        "Who connected the account, by the name they have now; null when that is not known.",
+    }),
+  }),
+});
+export type ConnectedToolCall = z.infer<typeof connectedToolCallSchema>;
+
 export const pendingRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     ...pendingRequestBase,
@@ -165,6 +180,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     confirm: mcpConfirmViewSchema.optional().meta({
       description:
         "Present when the MCP server itself asks about the call: an `allow` names one of its options as `choice`. Unanswered, the call is given up and the turn goes on without it.",
+    }),
+    connected_tool: connectedToolCallSchema.optional().meta({
+      description:
+        "Present on a call to a connected MCP server's tool: what the tool does, and whose connection the server would know the call by as it was asked about. Judged again when the call goes out. Absent when no connection was there and from a server older than the field.",
     }),
     session_allow: z.array(rememberRuleSchema).min(1).optional().meta({
       description:
@@ -329,6 +348,63 @@ export const accountAskParamsSchema = z.object({ id: z.guid() });
 export const answerAccountAskRequestSchema = z
   .object({ choice: z.enum(ACCOUNT_ASK_ANSWERS) })
   .strict();
+const workRequesterSchema = z.object({
+  user_id: z.guid(),
+  name: z.string().nullable(),
+});
+/**
+ * Work asked for in a session others read too that needs its requester's own
+ * account of an MCP server.
+ */
+export const sessionOwnAccountWorkSchema = z.object({
+  items: z.array(
+    z.object({
+      turn_id: z.string(),
+      status: z.enum(["waiting", "posted", "stopped"]),
+      requester: workRequesterSchema,
+      // Null for everyone but the requester.
+      yours: z
+        .object({
+          ask_id: z.guid(),
+          step: z.enum([
+            "ask",
+            "connect",
+            "working",
+            "review",
+            "posted",
+            "declined",
+            "unposted",
+            "stopped",
+          ]),
+          server_name: z.string(),
+          session_id: sessionIdSchema.nullable(),
+          held_back_for: z
+            .enum(["not_in_channel", "channel_unconfirmed"])
+            .optional()
+            .meta({
+              description:
+                "With step `unposted`: the answer was not posted because people of a private Slack channel read this session, and the requester is not in that channel (`not_in_channel`) or that could not be checked (`channel_unconfirmed`). Absent for any other reason.",
+            }),
+          posts_to_slack: z.boolean().optional().meta({
+            description:
+              "With step `review`: whether the answer, once posted, goes to this session's Slack thread as well as to the session. Absent at any other step.",
+          }),
+        })
+        .nullable(),
+    }),
+  ),
+  posts: z.array(
+    z.object({
+      id: z.guid(),
+      turn_id: z.string(),
+      requester: workRequesterSchema,
+      text: z.string(),
+      server_names: z.array(z.string()),
+      posted_at: timestampSchema,
+    }),
+  ),
+});
+export type SessionOwnAccountWork = z.infer<typeof sessionOwnAccountWorkSchema>;
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),

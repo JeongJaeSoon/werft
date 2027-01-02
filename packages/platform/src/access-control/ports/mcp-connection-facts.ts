@@ -21,8 +21,25 @@ export type McpPlaceChannel = {
   agentAccount: "on" | "off" | "paused";
 };
 
-/** What would have the agent's own account used, where that is known. */
-type AgentAccountTodo = { todo?: AgentAccountOff["todo"] };
+/**
+ * What the running turn was asked with by nobody known to be inside the agent:
+ * a key, by who made it, or a comment on GitHub, by who wrote it. `unknown`:
+ * whether it was cannot be told. Null for any other turn.
+ */
+export type McpAskedFromOutside = "key" | "comment" | "unknown" | null;
+
+/**
+ * What would have the agent's own account used, where that is known.
+ * `outsiderReads`: someone outside the agent reads the answer, and is not to
+ * hear from it that the agent has an account.
+ * `outsidersKey`: a guest or another organization's person made the key, and
+ * is named no service.
+ */
+type AgentAccountTodo = {
+  todo?: AgentAccountOff["todo"];
+  outsiderReads?: true;
+  outsidersKey?: true;
+};
 
 /**
  * Who reads what a session's calls bring back: the channels it answers in
@@ -37,7 +54,10 @@ type AgentAccountTodo = { todo?: AgentAccountOff["todo"] };
 export type McpPlace =
   | ({ kind: "personal" | "team_web"; insideAgent: boolean } & AgentAccountTodo)
   | ({ kind: "wide_web" } & AgentAccountTodo)
-  | { kind: "channels"; channels: readonly McpPlaceChannel[] };
+  | ({
+      kind: "channels";
+      channels: readonly McpPlaceChannel[];
+    } & AgentAccountTodo);
 
 /** What one call to a connected MCP server is judged on, read as it is made. */
 export type McpConnectionFacts = {
@@ -84,6 +104,8 @@ export type McpConnectionFacts = {
   place: McpPlace | null;
   /** The kind of requester the running turn goes back to; null when unknown. */
   askedBy: string | null;
+  /** `unknown` too when neither has a connection of their own. */
+  askedFromOutside: McpAskedFromOutside;
   /**
    * Who the running turn's Slack requester is to the workspace; `unknown`
    * for a turn that did not keep it, null when no turn runs or its requester

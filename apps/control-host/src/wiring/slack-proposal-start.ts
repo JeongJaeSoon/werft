@@ -5,6 +5,7 @@ import {
   createPostgresConversationStore,
   createPostgresJudgmentBufferStore,
   createPostgresLinkedAccountStore,
+  createPostgresLookAroundStartPosts,
   createPostgresSessionLinkStore,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
@@ -39,17 +40,13 @@ import { type SlackAuthorApi, slackCarriedAuthors } from "./carried-authors.ts";
 import {
   authorizeSlackInput,
   budgetZeroNoticeTo,
-  classifySlackSendResult,
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
   postWerftEphemeral,
   readOwnReply,
-  type SlackBotSender,
   sessionUrl,
   slackBotToken,
-  slackNamedPost,
-  slackPostSender,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
@@ -65,7 +62,7 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "postEphemeral" | "threadReplies" | "postMessage"
+    "postEphemeral" | "threadReplies"
   > &
     SlackAuthorApi &
     Param<typeof slackLaterPosts>["slack"];
@@ -113,6 +110,7 @@ export function slackTaskProposalStarter(
   const connectUrl = slackConnectUrl(deps.consoleOrigin);
   const links = createPostgresSessionLinkStore(db);
   const buffer = createPostgresJudgmentBufferStore(db);
+  const startPosts = createPostgresLookAroundStartPosts(db);
   const threads = createThreadSessionRouter({
     links,
     sessions: deps.sessions,
@@ -314,8 +312,6 @@ export function slackTaskProposalStarter(
           ),
         async putUpStartPost(press, proposal) {
           try {
-            const botToken = await token(pressed);
-            if (botToken === null) return null;
             // As the card pressed reads.
             const locale =
               (await lookAroundCardLocale(db, press.proposalId)) ??
@@ -326,30 +322,15 @@ export function slackTaskProposalStarter(
                 agentId: press.agentId,
               })) ??
               DEFAULT_USER_LOCALE;
-            const post = slackNamedPost(
-              (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
-                deps.botApi.postMessage(botToken, input),
-              slackPostSender(
-                "werft",
-                { agentName: await agentNameOf(db, press.agentId) },
-                locale,
-              ),
-            );
-            const sent = await post({
+            return await startPosts({
+              proposalId: press.proposalId,
+              workspaceId: press.workspaceId,
+              agentId: press.agentId,
+              appId: pressed.slackAppId,
+              installationId: proposal.thread.installationId,
               channelId: proposal.thread.channelId,
-              threadTs: "",
-              ...slackWerftNoticeEphemeral(
-                {
-                  ...slackNoticeSaid(locale, {
-                    message: "lookAroundStartPost",
-                  }),
-                  locale,
-                },
-                proposal.thread.channelId,
-              ),
+              locale,
             });
-            const outcome = classifySlackSendResult({ ...sent, attempts: 1 });
-            return outcome.kind === "sent" ? outcome.ts : null;
           } catch (error) {
             deps.logger.warn("Look-around task's post not put up", {
               proposal_id: press.proposalId,
