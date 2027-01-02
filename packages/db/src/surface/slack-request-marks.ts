@@ -117,6 +117,13 @@ export async function openCalledRequestMarks(db: Database): Promise<void> {
     ON CONFLICT DO NOTHING`);
 }
 
+/** Whether the message that opened `session_links` under install `i` has one. */
+export const LINK_ASK_MARKED = sql`EXISTS (
+  SELECT 1 FROM slack_request_marks m
+  WHERE m.agent_id = session_links.agent_id AND m.team_id = i.team_id
+    AND m.channel_id = session_links.channel_id
+    AND m.ask_ts = session_links.opened_by_ts)`;
+
 /**
  * The session the engagement `e` of an ask led to: the one it is of, the one
  * its conversation turn handed it to, or the one opened from it.

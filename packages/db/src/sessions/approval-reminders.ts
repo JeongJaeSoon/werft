@@ -289,21 +289,17 @@ async function tell(
       ...at,
       said: (locale: UserLocale) => input.said(stage, locale),
     };
-    const callees = people.flatMap(({ recipient, name, locale, subject }) =>
-      subject === null
-        ? []
-        : [
-            {
-              ...recipient,
-              name,
-              slackUserId: subject.slackUserId,
-              locale,
-            },
-          ],
+    // A line calls one person: one of the agent's managers once it goes to
+    // them, sooner one who is in the channels the work is kept to.
+    const linked = people.filter(({ subject }) => subject !== null);
+    const managers = linked.filter(
+      ({ recipient }) => recipient.as === "agent_admin",
     );
+    const called =
+      managers.find(({ outside }) => !outside) ?? managers[0] ?? linked[0];
     // No one to call by name, and no requester who reads the thread: that the
     // work waits is said there once, as it parks.
-    const unheard = callees.length === 0 && first?.as !== "requester";
+    const unheard = called === undefined && first?.as !== "requester";
     if (unheard && stage !== "parked") continue;
     const line =
       standing === "lost"
@@ -313,7 +309,17 @@ async function tell(
           : await notices.call(tx, {
               ...inThread,
               workspaceId,
-              people: callees,
+              people:
+                called?.subject == null
+                  ? []
+                  : [
+                      {
+                        ...called.recipient,
+                        name: called.name,
+                        slackUserId: called.subject.slackUserId,
+                        locale: called.locale,
+                      },
+                    ],
               dm: words,
               keptTo,
             });

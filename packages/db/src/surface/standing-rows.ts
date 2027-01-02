@@ -55,7 +55,10 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { approvalRowHolds } from "./approval-wait-notices.ts";
+import {
+  approvalRowHolds,
+  approvalToldSince,
+} from "./approval-wait-notices.ts";
 import { connectionWaitGoesOn } from "./connection-wait-rule.ts";
 import { lineMuted } from "./muted-lines.ts";
 import { noWaitEnded } from "./slack-prompt-card.ts";
@@ -204,7 +207,7 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     ),
     gone_on: goneOnFrom(expression(sql`${row}.session_id`), turnOf(row)),
     session_goes_on: sessionTakesWork(expression(sql`${row}.session_id`)),
-    request_settled: requestSettled,
+    request_settled: sql`(${requestSettled} OR ${approvalToldSince(row, true)})`,
     wait_over: sql`NOT EXISTS (
     SELECT 1 FROM agent_waits hw
     WHERE hw.id = ${idAt(row, 2)} AND hw.state <> 'ended')`,

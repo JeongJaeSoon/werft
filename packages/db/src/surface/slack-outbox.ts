@@ -242,6 +242,7 @@ import {
   promptCardOf,
   stopUntold,
 } from "./slack-prompt-card.ts";
+import { LINK_ASK_MARKED } from "./slack-request-marks.ts";
 import {
   ms,
   OWED_REPLY,
@@ -1549,8 +1550,7 @@ export function createPostgresSlackOutboxStore(
             CROSS JOIN LATERAL (
               -- notify_only: one line once its first turn is asked, never
               -- edited. Not for a link whose first turn was answered
-              -- before it (one open when the mode was set), nor for one
-              -- opened by a message that shows its work's emoji.
+              -- before it (one open when the mode was set) or shows its emoji.
               SELECT 'started' AS report, NULL::int AS turn_id, NULL::int AS round
               FROM (
                 ${firstTurnFrom(session, expression(sql`session_links.created_at`))}
@@ -1558,12 +1558,7 @@ export function createPostgresSlackOutboxStore(
               WHERE ${reportsStartOnly(sql.raw('"session_links"'))}
                 AND session_links.role = 'primary'
                 AND session_links.thread_id <> ''
-                AND NOT EXISTS (
-                  SELECT 1 FROM slack_request_marks m
-                  WHERE m.agent_id = session_links.agent_id
-                    AND m.team_id = i.team_id
-                    AND m.channel_id = session_links.channel_id
-                    AND m.ask_ts = session_links.opened_by_ts)
+                AND NOT ${LINK_ASK_MARKED}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${t} fo
                   WHERE fo.dedupe_key IN (
