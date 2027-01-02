@@ -130,7 +130,9 @@ The primary owner sets `session_cleanup_after_days`. The default is `0` (off), a
 2. It [can be cancelled](/hidden-conversations#unused) for `7` days from that notice. With no thread to tell, the days count from when **Hidden conversations** shows it.
 3. After `7` days, a job that runs once a day closes the session and deletes its records and files.
 
-Sessions of a hidden conversation, and sessions waiting or running, are left out. So is a session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come. A session with nobody to see the notice [stays as it is](/hidden-conversations#unused), and the window does not count it. Turning the setting off or choosing a longer period does not cancel a deletion already scheduled.
+Sessions of a hidden conversation, and sessions waiting or running, are left out. So is a session with a wait the agent set or a [reminder](/autonomy/waiting-and-handoffs#follow-ups) still to come. A session with nobody to see the notice [stays as it is](/hidden-conversations#unused), and the window does not count it.
+
+Turning the setting off cancels every deletion it scheduled, and a longer period cancels those of the sessions not due under it. This happens within an hour of the save, or, if the daily job runs first, before that job deletes anything. It holds after the `7` days too, as long as the deletion has not begun; a session already closed comes back closed. Its unused days count again from then. A session whose deletion has begun cannot be brought back, and the deletion of a conversation that a person asked for stays scheduled.
 
 | Deleted | Kept |
 | --- | --- |

@@ -659,19 +659,92 @@ describe("the seven days of a booked deletion", () => {
     );
   });
 
-  test.each([0, 45, 365])(
-    "a booked deletion goes on when the period is changed to %d",
-    async (period) => {
-      const sessionId = await idleSession(40 * DAY, "paused");
-      await bookedAndSent(sessionId, 30);
+  describe("once the period is changed", () => {
+    const begun = (sessionId: string) =>
+      db.execute(sql`
+        UPDATE session_cleanups SET state = 'purging', purge_claimed_at = now()
+        WHERE session_id = ${sessionId}::uuid`);
+
+    test.each([
+      ["off", 0, "the hourly run"],
+      ["longer than it was unused", 45, "the hourly run"],
+      ["off", 0, "the daily job"],
+      ["longer than it was unused", 45, "the daily job"],
+    ] as const)(
+      "%s (%d), a booking is let go by %s, its days over or not, and a purge begun goes on",
+      async (_how, period, by) => {
+        const over = await idleSession(33 * DAY, "paused");
+        await bookedAndSent(over, 30);
+        await pass(7 * DAY + HOUR);
+        const running = await idleSession(40 * DAY, "paused");
+        await bookedAndSent(running, 30);
+        const purging = await idleSession(40 * DAY);
+        await bookedAndSent(purging, 30);
+        await begun(purging);
+        // The runs that booked the later ones closed the first.
+        expect(await admissionOf(over)).toBe("closed");
+
+        const act = () =>
+          by === "the daily job" ? cleanup().closeDue(period) : run(period);
+        expect(await act()).toMatchObject({ released: 2, closed: 0 });
+        expect((await rowOf(running))?.state).toBe("restored");
+        expect((await rowOf(over))?.state).toBe("restored");
+        expect((await rowOf(purging))?.state).toBe("purging");
+        expect(await admissionOf(running)).toBe("paused");
+        for (const sessionId of [running, over]) {
+          expect(
+            rowsOf<{ reason: string }>(
+              await db.execute(sql`
+                SELECT result ->> 'reason' AS reason FROM receipts
+                WHERE operation = ${DEFER_INACTIVE_SESSION}
+                  AND target_ref ->> 'session_id' = ${sessionId}`),
+            ),
+          ).toEqual([{ reason: "period_changed" }]);
+        }
+        // Off, with nothing booked, an hourly run does nothing at all.
+        expect((await act())?.released ?? 0).toBe(0);
+      },
+    );
+
+    test("to one it is due by as well, longer or shorter, its booking goes on", async () => {
+      const sessionId = await idleSession(50 * DAY, "paused");
+      await bookedAndSent(sessionId, 45);
       const before = await rowOf(sessionId);
-      expect(await run(period)).toMatchObject({ released: 0 });
-      expect(await rowOf(sessionId)).toEqual(before as CleanupRow);
+      for (const period of [50, 30]) {
+        expect(await run(period)).toMatchObject({ released: 0 });
+        expect(await cleanup().closeDue(period)).toMatchObject({ released: 0 });
+        expect(await rowOf(sessionId)).toEqual(before as CleanupRow);
+      }
       await pass(7 * DAY + HOUR);
-      expect(await run(period)).toMatchObject({ closed: 1 });
-      expect(await admissionOf(sessionId)).toBe("closed");
-    },
-  );
+      expect(await run(50)).toMatchObject({ released: 0, closed: 1 });
+    });
+
+    test("one let go is booked again a whole period after that, not before", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await bookedAndSent(sessionId, 30);
+      expect(await run(0)).toMatchObject({ released: 1 });
+      await pass(30 * DAY - HOUR);
+      expect(await run(30)).toMatchObject({ booked: 0 });
+      await pass(2 * HOUR);
+      expect(await run(30)).toMatchObject({ booked: 1 });
+    });
+
+    test("one a person hid once its days were over is let go, and stays hidden", async () => {
+      const sessionId = await idleSession(40 * DAY);
+      await bookedAndSent(sessionId, 30);
+      await pass(7 * DAY + HOUR);
+      await hiddenByAnAdmin(sessionId);
+      expect(await run(0)).toMatchObject({ released: 1 });
+      expect((await rowOf(sessionId))?.state).toBe("restored");
+      expect(
+        rowsOf<{ hidden: boolean }>(
+          await db.execute(
+            sql`SELECT ${sessionCleanedUp(sql`${sessionId}::uuid`)} AS hidden`,
+          ),
+        ),
+      ).toEqual([{ hidden: true }]);
+    });
+  });
 
   describe("[보안] under an emergency stop of its thread", () => {
     const stopped = (on: boolean) =>
@@ -765,7 +838,10 @@ describe("closing a session as its seven days run out", () => {
     )[0]?.admission_state;
 
   test("an open one is closed by the system when they ran out, not before, by this run or the daily job's", async () => {
-    for (const close of [() => run(30), () => cleanup().closeDue()] as const) {
+    for (const close of [
+      () => run(30),
+      () => cleanup().closeDue(30),
+    ] as const) {
       const sessionId = await booked("paused");
       await pass(7 * DAY - HOUR);
       expect(await close()).toMatchObject({ closed: 0 });
@@ -900,24 +976,18 @@ describe("a database restored from a backup, whose booked days ran out in the me
       ).claim()
     ).claimed.length;
 
-  test.each([0, 30])(
-    "with the period %d, its seven days start over when the cleanup last ran more than a day ago",
-    async (period) => {
-      const sessionId = await backedUp();
-      await lastRun("25 hours");
-      // The daily job leaves it to that run.
-      expect(await cleanup().closeDue()).toMatchObject({ closed: 0 });
-      expect(await cleanup().apply(period)).toMatchObject({
-        booked: 0,
-        closed: 0,
-      });
-      const row = await rowOf(sessionId);
-      expect(row?.state).toBe("deleted");
-      expect(ms(row?.purge_after ?? null)).toBeGreaterThan(
-        Date.now() + 7 * DAY - HOUR,
-      );
-    },
-  );
+  test("its seven days start over when the cleanup last ran more than a day ago", async () => {
+    const sessionId = await backedUp();
+    await lastRun("25 hours");
+    // The daily job leaves it to that run.
+    expect(await cleanup().closeDue(30)).toMatchObject({ closed: 0 });
+    expect(await cleanup().apply(30)).toMatchObject({ booked: 0, closed: 0 });
+    const row = await rowOf(sessionId);
+    expect(row?.state).toBe("deleted");
+    expect(ms(row?.purge_after ?? null)).toBeGreaterThan(
+      Date.now() + 7 * DAY - HOUR,
+    );
+  });
 
   test("the purge leaves it to that run, and takes it as before within the day", async () => {
     const sessionId = await backedUp();

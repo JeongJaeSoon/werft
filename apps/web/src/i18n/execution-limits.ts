@@ -75,9 +75,11 @@ export const executionLimitsKo = {
   "limits.archive.unavailable.unversioned":
     "파일 저장소가 옛 버전을 지켜 주지 않아(CHECKPOINT_OBJECT_PROTECTION=unversioned) 지금은 기록을 옮기지 않습니다. 값은 저장해 둘 수 있고, 옮길 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.cleanup.offCount":
-    "이미 삭제 예정인 세션 {count}개는 취소하지 않으면 정해진 날에 삭제됩니다.",
+    "저장하면 삭제 예정인 세션 {count}개의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
   "limits.cleanup.offPlain":
-    "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.",
+    "저장하면 삭제 예정인 세션의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
+  "limits.cleanup.longer":
+    "저장하면 삭제 예정인 세션 가운데 새 기간으로는 삭제할 때가 아닌 것의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
   "limits.cleanup.offLink": "삭제 예정인 세션 보기",
   "limits.cleanup.confirmTitle": "안 쓰는 세션 삭제를 켤까요?",
   "limits.cleanup.confirmShorter": "안 쓰는 세션을 더 일찍 삭제할까요?",
@@ -181,9 +183,11 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "File storage does not protect older versions (CHECKPOINT_OBJECT_PROTECTION=unversioned), so no history is moved now. The values can still be saved, and apply from the first run after moving becomes possible.",
     "limits.cleanup.offCount":
-      "The {count} sessions already going to be deleted are still deleted on their set dates unless cancelled.",
+      "Within an hour of saving, the {count} sessions set to be deleted are kept after all. A session whose deletion has begun cannot be brought back.",
     "limits.cleanup.offPlain":
-      "Sessions already going to be deleted are still deleted on their set dates unless cancelled.",
+      "Within an hour of saving, sessions set to be deleted are kept after all. A session whose deletion has begun cannot be brought back.",
+    "limits.cleanup.longer":
+      "Within an hour of saving, sessions set to be deleted that are not due under the new period are kept after all. A session whose deletion has begun cannot be brought back.",
     "limits.cleanup.offLink": "See sessions going to be deleted",
     "limits.cleanup.confirmTitle": "Turn on deleting unused sessions?",
     "limits.cleanup.confirmShorter": "Delete unused sessions sooner?",
@@ -291,9 +295,11 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "ファイル保存先が古い版を守らない (CHECKPOINT_OBJECT_PROTECTION=unversioned) ため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
     "limits.cleanup.offCount":
-      "すでに削除予定のセッション{count}件は、取り消さなければ決められた日に削除されます。",
+      "保存すると、削除予定のセッション{count}件の予定が1時間以内に取り消されます。削除が始まったセッションは元に戻せません。",
     "limits.cleanup.offPlain":
-      "すでに削除予定のセッションは、取り消さなければ決められた日に削除されます。",
+      "保存すると、削除予定のセッションの予定が1時間以内に取り消されます。削除が始まったセッションは元に戻せません。",
+    "limits.cleanup.longer":
+      "保存すると、削除予定のセッションのうち、新しい期間ではまだ削除の時期でないものの予定が1時間以内に取り消されます。削除が始まったセッションは元に戻せません。",
     "limits.cleanup.offLink": "削除予定のセッションを見る",
     "limits.cleanup.confirmTitle":
       "使っていないセッションの削除をオンにしますか？",

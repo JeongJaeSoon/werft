@@ -196,7 +196,7 @@ export const settingRowsKo = {
   "setting.session_cleanup_after_days.hint":
     "이 기간 동안 쓰지 않은 세션을 삭제합니다. 7일 안에 취소할 수 있습니다.",
   "setting.session_cleanup_after_days.detail":
-    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다.",
+    "이 기간 동안 쓰지 않은 세션은 삭제 예정이 되고, 그때 Slack 스레드와 숨긴 대화 목록으로 알립니다. 7일 안에 그 스레드에 글을 쓰거나, 삭제를 취소하거나, 대화를 숨기면 남습니다. 그 뒤 하루 안에 세션의 기록과 파일이 지워지고 되돌릴 수 없습니다. 지금까지 나눈 글, 감사 기록, 비용 기록, PR 목록은 남습니다. 하루에 한 번 확인하므로, 저장하면 하루 안에 적용됩니다. 끄거나 기간을 늘리면, 새 설정으로는 삭제할 때가 아닌 세션의 예정이 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
   "setting.session_cleanup_after_days.zero": "삭제하지 않음",
   "setting.session_cleanup_after_days.refused":
     "안 쓰는 세션을 삭제하지 않습니다.",
@@ -453,7 +453,7 @@ export const settingRowsEn: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.hint":
     "Deletes sessions unused for this long. That can be cancelled within 7 days.",
   "setting.session_cleanup_after_days.detail":
-    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day.",
+    "A session unused for this long is set to be deleted. The Slack thread and the list of hidden conversations say so then. It stays if someone writes in the thread, cancels the deletion or hides the conversation within 7 days. Within a day after that, its record and files are deleted, and this cannot be undone. The messages exchanged so far, audit records, cost records and the pull request list stay. Sessions are checked once a day, so a save applies within a day. Turning it off or choosing a longer period keeps the sessions set to be deleted that are not due under the new setting. A session whose deletion has begun cannot be brought back.",
   "setting.session_cleanup_after_days.zero": "Not deleted",
   "setting.session_cleanup_after_days.refused": "no unused session is deleted.",
   "setting.output_retention_days.name": "How long output files are kept",
@@ -710,7 +710,7 @@ export const settingRowsJa: Record<keyof typeof settingRowsKo, string> = {
   "setting.session_cleanup_after_days.hint":
     "この期間使われていないセッションを削除します。7日以内なら取り消せます。",
   "setting.session_cleanup_after_days.detail":
-    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。",
+    "この期間使われていないセッションは削除予定になり、そのときに Slack スレッドと非表示の会話の一覧でお知らせします。7日以内にそのスレッドに書き込むか、削除を取り消すか、会話を非表示にすると残ります。その後 1 日以内にセッションの記録とファイルが削除され、元に戻せません。これまでのメッセージ、監査記録、コストの記録、PR の一覧は残ります。1 日に 1 回確認するため、保存すると 1 日以内に適用されます。オフにするか期間を長くすると、新しい設定ではまだ削除の時期でないセッションの予定が取り消されます。削除が始まったセッションは元に戻せません。",
   "setting.session_cleanup_after_days.zero": "削除しない",
   "setting.session_cleanup_after_days.refused":
     "使っていないセッションを削除しません。",

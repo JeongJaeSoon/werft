@@ -906,17 +906,24 @@ describe("deleting unused sessions", () => {
     },
   );
 
-  test("a longer period asks nothing", async () => {
-    const { patches } = open(running, primary(false));
+  test("a longer period asks nothing, and says which sessions it keeps", async () => {
+    const { patches } = open(running, {
+      ...primary(false),
+      ...counted({ booked: 3 }),
+    });
     const user = await setupUser();
     const dialog = await openDialog(user, ID);
-    await type(user, input(dialog, ID), "90");
+    const box = input(dialog, ID);
+    await type(user, box, "90");
+    expect(described(box)).toContain(
+      "새 기간으로는 삭제할 때가 아닌 것의 예정이 한 시간 안에 풀립니다.",
+    );
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 90 }]);
   });
 
-  test("turning it off says how many are still deleted on their day", async () => {
+  test("turning it off says how many are kept after all", async () => {
     const { patches } = open(running, {
       ...primary(true),
       ...counted({ booked: 3 }),
@@ -926,9 +933,9 @@ describe("deleting unused sessions", () => {
     const box = input(dialog, ID);
     await type(user, box, "0");
     await within(dialog).findByText(
-      "이미 삭제 예정인 세션 3개는 취소하지 않으면 정해진 날에 삭제됩니다.",
+      "저장하면 삭제 예정인 세션 3개의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.",
     );
-    expect(described(box)).toContain("삭제 예정인 세션 3개는");
+    expect(described(box)).toContain("삭제 예정인 세션 3개의");
     within(dialog).getByRole("link", { name: "삭제 예정인 세션 보기" });
     await save(user, dialog);
     await closed();
@@ -937,7 +944,7 @@ describe("deleting unused sessions", () => {
 
   test("without a count it is said all the same, and with none nothing is", async () => {
     const warning =
-      "이미 삭제 예정인 세션은 취소하지 않으면 정해진 날에 삭제됩니다.";
+      "저장하면 삭제 예정인 세션의 예정이 한 시간 안에 풀립니다. 이미 삭제가 시작된 세션은 되살릴 수 없습니다.";
     open(running, {
       ...primary(false),
       [`GET ${UNUSED}`]: () => apiError(503, "INTERNAL", "down"),

@@ -149,6 +149,47 @@ test("[보안] only who has it in their list of hidden conversations calls it of
   });
 });
 
+test.each(["the hourly run", "the daily job"] as const)(
+  "with the period turned off, %s lets go of what was booked for being unused, and of no deletion a person asked for",
+  async (by) => {
+    const world = await hidingWorld(db);
+    const [running, over, asked, begun] = [
+      await thread(world),
+      await thread(world),
+      await thread(world),
+      await thread(world),
+    ];
+    await unused(world, running.sessionId, 24);
+    for (const { sessionId } of [over, asked, begun]) {
+      await unused(world, sessionId);
+    }
+    const askedId = await deletedBy(db, world, world.admin, asked.topicId);
+    await db.execute(sql`UPDATE session_cleanups
+      SET state = 'purging', purge_claimed_at = now()
+      WHERE session_id = ${begun.sessionId}::uuid`);
+
+    const cleanup = createPostgresSessionCleanup(db);
+    expect(
+      await (by === "the daily job"
+        ? cleanup.closeDue(0, onFailure)
+        : cleanup.apply(0, onFailure)),
+    ).toMatchObject({ released: 3, closed: 0, failed: 0 });
+
+    for (const { sessionId } of [running, over]) {
+      expect(await stateOf(sessionId)).toBe("restored");
+      expect(await rowOf(sessionId)).toBeUndefined();
+      expect(await outOfSight(sessionId)).toBe(false);
+    }
+    expect(await outOfSight(asked.sessionId)).toBe(true);
+    const [deletion] = rowsOf<{ state: string }>(
+      await db.execute(sql`SELECT state FROM hidden_conversations
+        WHERE id = ${askedId}::uuid`),
+    );
+    expect(deletion?.state).toBe("delete_scheduled");
+    expect(await stateOf(begun.sessionId)).toBe("purging");
+  },
+);
+
 describe("one whose days are over does not come back", () => {
   test.each([
     [
@@ -197,7 +238,10 @@ describe("one whose days are over does not come back", () => {
       for (const { sessionId } of [over, going]) await workEnded(sessionId);
 
       // The daily job goes on while it is hidden: it is closed, then purged.
-      const closed = await createPostgresSessionCleanup(db).closeDue(onFailure);
+      const closed = await createPostgresSessionCleanup(db).closeDue(
+        30,
+        onFailure,
+      );
       expect(closed).toMatchObject({ closed: 1, released: 0 });
       expect(await backOver()).toEqual({ outcome: "done" });
       expect(await outOfSight(over.sessionId)).toBe(true);
@@ -220,7 +264,7 @@ describe("one whose days are over does not come back", () => {
     await unused(world, sessionId);
     await hiddenBy(db, world, world.admin, topicId);
     await workEnded(sessionId);
-    await createPostgresSessionCleanup(db).closeDue(onFailure);
+    await createPostgresSessionCleanup(db).closeDue(30, onFailure);
     const { claimed } = await createPostgresSessionPurge(db, "disabled").claim(
       onFailure,
     );
@@ -256,7 +300,7 @@ describe("one whose days are over does not come back", () => {
       SET hidden_at = now() - interval '2 hours'
       WHERE id = ${hiddenId}::uuid`);
     await workEnded(sessionId);
-    await createPostgresSessionCleanup(db).closeDue(onFailure);
+    await createPostgresSessionCleanup(db).closeDue(30, onFailure);
     const { claimed } = await createPostgresSessionPurge(db, "disabled").claim(
       onFailure,
     );
