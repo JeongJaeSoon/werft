@@ -44,6 +44,7 @@ import { sessionUrl } from "./slack-outbox-render.ts";
 import type { Allowed, OwnerCardHelpers } from "./slack-owner-card.ts";
 import { permissionAnswerOf } from "./slack-permission-press.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
+import { slackUnavailableSaid } from "./slack-prompt-said.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 import {
   requestAnsweredView,
@@ -334,7 +335,7 @@ export function createHomePress(
     if (told.text !== undefined) {
       await say(pressed, told.text, told.linkUrl);
     } else if (result.startsWith("refused")) {
-      await say(pressed, copy.unavailable);
+      await say(pressed, slackUnavailableSaid(pressed.locale).text);
     }
     return result;
   }

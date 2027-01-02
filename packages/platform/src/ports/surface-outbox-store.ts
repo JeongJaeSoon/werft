@@ -629,6 +629,7 @@ export type SurfaceCardRendered =
   | "closed"
   | "stopped"
   | "workspaceStopped"
+  | "teamChanged"
   | "done"
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.

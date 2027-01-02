@@ -182,6 +182,7 @@ export async function cancelRequestsOfTeamChange(
     await sources.notices.enqueueRequestsCancelledNotice(tx, {
       sessionId,
       changeId: input.changeId,
+      requestIds: waiting.map((row) => row.requestId),
     });
   }
   return count;

@@ -55,7 +55,7 @@ import {
   type CheckpointSizeRefusal,
   readCheckpointSizeRefusal,
 } from "@werft-ai/runtime-core";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
@@ -647,10 +647,25 @@ export function enqueueMutedUnsavedDrainNotice(
   });
 }
 
-function enqueueRequestsCancelledNotice(
+async function enqueueRequestsCancelledNotice(
   tx: Database,
-  input: { sessionId: string; changeId: string },
+  input: { sessionId: string; changeId: string; requestIds: readonly string[] },
 ): Promise<number> {
+  const [card] = await tx
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(
+      and(
+        eq(slackOutbox.sessionId, input.sessionId),
+        // slackPromptDedupeKey: `prompt:<link id>:<request id>`.
+        sql`${slackOutbox.dedupeKey} IN (
+          SELECT concat('prompt:', ${slackOutbox.sessionLinkId}, ':', asked.id)
+          FROM unnest(${sql.param([...input.requestIds])}::text[]) asked(id))`,
+        isNotNull(slackOutbox.slackTs),
+      ),
+    )
+    .limit(1);
+  if (card !== undefined) return 0;
   return enqueueThreadNotice(tx, input.sessionId, {
     throughMute: true,
     ...line("requestsCancelledTeamChanged", {}),

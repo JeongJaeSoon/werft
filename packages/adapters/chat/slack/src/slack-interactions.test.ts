@@ -43,6 +43,7 @@ import {
   createSlackInteractionService,
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
+import { slackAlreadySaid } from "./slack-prompt-said.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackOwnershipLostNotice,
@@ -4029,14 +4030,18 @@ describe("[See all] on a card that cut its request", () => {
     [
       "allowed",
       { state: "answered", kind: "permission", decision: "allow" },
-      copy.already.allowed,
+      slackAlreadySaid("en", "allowed").text,
     ],
     [
       "denied",
       { state: "answered", kind: "permission", decision: "deny" },
-      copy.already.denied,
+      slackAlreadySaid("en", "denied").text,
     ],
-    ["expired", { state: "expired", kind: "permission" }, copy.already.expired],
+    [
+      "expired",
+      { state: "expired", kind: "permission" },
+      slackAlreadySaid("en", "expired").text,
+    ],
   ] as const;
 
   test.each(over)(
@@ -4187,10 +4192,9 @@ describe("[See all] on a card that cut its request", () => {
     test("once over, says how it ended there and on the card", async () => {
       outcome = { state: "expired", kind: "permission" } as never;
       await alone(seeAll);
-      expect(shown()).toContain(copy.already.expired);
-      expect(changed).toEqual([
-        [url, expect.objectContaining({ text: copy.already.expired })],
-      ]);
+      const { text } = slackAlreadySaid("en", "expired");
+      expect(shown()).toContain(text);
+      expect(changed).toEqual([[url, expect.objectContaining({ text })]]);
     });
   });
 });

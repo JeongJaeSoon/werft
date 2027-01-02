@@ -67,11 +67,16 @@ export type SessionThreadNotices = {
   ): Promise<"enqueued" | "duplicate" | "no_thread">;
   /**
    * A change of the agent's managing team cancelled what the session waited
-   * on; once per change, a muted thread too.
+   * on; once per change, a muted thread too. Not where a request's card is up:
+   * the card says it.
    */
   enqueueRequestsCancelledNotice(
     tx: Database,
-    input: { sessionId: string; changeId: string },
+    input: {
+      sessionId: string;
+      changeId: string;
+      requestIds: readonly string[];
+    },
   ): Promise<number>;
   /** A turn its requester's caller limit held, told to that person. */
   enqueueCallerLimitedNotice(

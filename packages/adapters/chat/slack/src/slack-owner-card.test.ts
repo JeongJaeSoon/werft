@@ -14,6 +14,7 @@ import {
   createOwnerCardPresses,
   type OwnerCardHelpers,
 } from "./slack-owner-card.ts";
+import { slackAlreadySaid } from "./slack-prompt-said.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 
@@ -151,7 +152,7 @@ const DROPPED = {
   tells: "account.dropped",
   text: slackOwnAccountText("ko", "dropped", { web: WEB }),
 } as const;
-const { settled, already } = SLACK_PROMPT_MESSAGES.ko;
+const { settled } = SLACK_PROMPT_MESSAGES.ko;
 
 describe("a press by the person whose card it is", () => {
   test.each([
@@ -174,7 +175,7 @@ describe("a press by the person whose card it is", () => {
     [
       "a request that ended says so",
       "expired",
-      { tells: "request.already", text: already.expired },
+      slackAlreadySaid("ko", "expired"),
     ],
   ] as const)("again, or after the web: %s", async (_what, state, card) => {
     answered = "already";
@@ -227,7 +228,7 @@ describe("a press on its copy in their direct messages", () => {
     answered = "already";
     standing = "denied";
     expect(await press(threadPostAllow, ELSEWHERE)).toBe("already");
-    expect(told).toEqual([{ tells: "request.already", text: already.denied }]);
+    expect(told).toEqual([slackAlreadySaid("ko", "denied")]);
   });
 
   test("by anybody else is refused", async () => {

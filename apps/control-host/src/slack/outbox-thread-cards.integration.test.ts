@@ -1106,7 +1106,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(updated()).toHaveLength(1);
     expect(first.card.ts).toBe(updated()[0]?.ts ?? "");
     expect(lines(updated()[0]?.blocks ?? [])[0]).toContain(
-      "*더 이상 답할 수 없어요*",
+      "*더 이상 답할 수 없습니다.*",
     );
     expect(await cardRow()).toMatchObject({
       settleRendered: "closed",

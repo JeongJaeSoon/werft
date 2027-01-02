@@ -17,6 +17,7 @@ import type { SlackHome } from "./slack-home.ts";
 import { createHomePress, type HomePressHost } from "./slack-home-press.ts";
 import type { HomeWork } from "./slack-home-view.ts";
 import type { Allowed } from "./slack-owner-card.ts";
+import { slackAlreadySaid } from "./slack-prompt-said.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
 
 const A = SLACK_INTERACTION_ACTIONS;
@@ -529,7 +530,7 @@ describe("answering from the Home tab", () => {
     async (standing) => {
       const h = harness({ asked: PERMISSION, standing });
       await h.press(A.homeAnswer);
-      expect(h.last()).toContain(SLACK_PROMPT_MESSAGES.ko.already[standing]);
+      expect(h.last()).toContain(slackAlreadySaid("ko", standing).text);
       expect(h.last()).not.toContain("bun run release");
       expect(h.last()).not.toContain(A.permissionAllow);
       expect(h.results).toEqual(["home:already"]);

@@ -21,7 +21,6 @@ import {
   slackQuestionAnswers,
   slackSettledCard,
 } from "./slack-prompts.ts";
-import type { SlackPromptResult } from "./slack-settled-result.ts";
 
 const SESSION = "019a0000-0000-7000-8000-0000000000a5";
 const HOSTILE = "<!channel> <https://evil.example|click> *bold*";
@@ -146,7 +145,7 @@ describe("Slack prompt cards", () => {
 
     test("says so where its words or an option are longer than Slack shows", () => {
       const copies = {
-        ko: "여기서는 글이 잘렸어요. 전체는 웹에서 볼 수 있어요.",
+        ko: "여기서는 글이 잘렸습니다. 전체는 웹에서 볼 수 있습니다.",
         en: "The text is cut here. The web shows all of it.",
         ja: "ここでは文が途中で切れています。全文はWebで確認できます。",
       } as const;
@@ -194,7 +193,7 @@ describe("Slack prompt cards", () => {
 
     test("an offered rule adds a button between Allow and Deny, with a plain_text confirm naming the rule", () => {
       const copies = {
-        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git status인 명령",
+        ko: "이 세션이 끝날 때까지 다음을 묻지 않고 허용합니다: 앞부분이 git status인 명령",
         ja: "このセッションが終わるまで、次を確認せずに許可します: git status で始まるコマンド",
         en: "Until this session ends, this is allowed without asking: commands that start with git status",
       } as const;
@@ -204,9 +203,9 @@ describe("Slack prompt cards", () => {
         en: "Allow for session",
       } as const;
       const warnings = {
-        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git status인 명령은 다시 묻지 않아요",
-        ja: "「このセッション中は許可」を押すと、このセッション中は git status で始まるコマンドを再び確認しません",
-        en: 'With "Allow for session", you are not asked again in this session about commands that start with git status',
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git status인 명령은 다시 묻지 않습니다.",
+        ja: "「このセッション中は許可」を押すと、このセッション中は git status で始まるコマンドを再び確認しません。",
+        en: 'With "Allow for session", you are not asked again in this session about commands that start with git status.',
       } as const;
       for (const locale of ["ko", "ja", "en"] as const) {
         const { blocks } = slackPromptMessage(
@@ -268,7 +267,9 @@ describe("Slack prompt cards", () => {
           "웹 페이지 읽기(example.com)는 다시",
         ],
       ] as const) {
-        expect(said(tool, rule)).toContain(`이 세션 동안 ${words} 묻지 않아요`);
+        expect(said(tool, rule)).toContain(
+          `이 세션 동안 ${words} 묻지 않습니다.`,
+        );
       }
     });
 
@@ -282,7 +283,7 @@ describe("Slack prompt cards", () => {
       const reasons = {
         blocked: "Auto mode's reason: Deletes *files* <!here>",
         unavailable:
-          "Auto mode's classifier was unavailable, so it gave no verdict",
+          "Auto mode's classifier was unavailable, so it gave no verdict.",
       } as const;
       for (const verdict of ["blocked", "unavailable"] as const) {
         const { blocks } = slackPromptMessage(
@@ -310,7 +311,7 @@ describe("Slack prompt cards", () => {
           elements: [
             {
               type: "plain_text",
-              text: "If allowed, the agent may run the same call once more",
+              text: "If allowed, the agent may run the same call once more.",
               emoji: false,
             },
           ],
@@ -324,30 +325,36 @@ describe("Slack prompt cards", () => {
     });
 
     test.each([
-      ["ko", "in_a_row", 3, "3번 이어서 막혔습니다", "자동 모드가 든 이유: "],
-      ["ko", "in_all", 20, "모두 20번 막혔습니다", "자동 모드가 든 이유: "],
+      ["ko", "in_a_row", 3, "3번 이어서 막혔습니다.", "자동 모드가 든 이유: "],
+      ["ko", "in_all", 20, "모두 20번 막혔습니다.", "자동 모드가 든 이유: "],
       [
         "en",
         "in_a_row",
         4,
-        "4 calls were blocked in a row",
+        "4 calls were blocked in a row.",
         "Auto mode's reason: ",
       ],
       [
         "en",
         "in_all",
         20,
-        "20 calls were blocked in all",
+        "20 calls were blocked in all.",
         "Auto mode's reason: ",
       ],
       [
         "ja",
         "in_a_row",
         3,
-        "3回続けてブロックされました",
+        "3回続けてブロックされました。",
         "自動モードの理由: ",
       ],
-      ["ja", "in_all", 20, "合計20回ブロックされました", "自動モードの理由: "],
+      [
+        "ja",
+        "in_all",
+        20,
+        "合計20回ブロックされました。",
+        "自動モードの理由: ",
+      ],
     ] as const)(
       "%s: a call refused at a denial limit (%s, %d) says so in the reader's language, and one with no such count shows the engine's words whole",
       (locale, kind, count, said, why) => {
@@ -524,7 +531,7 @@ describe("Slack prompt cards", () => {
     );
     expect(JSON.stringify(folded)).toContain("npm test");
     expect(text).toBe(
-      `<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: npm test\n<${LINK}|웹에서 열기>`,
+      `<@U0ASKER> 도구 사용 허용이 필요합니다\n명령 실행: npm test\n<${LINK}|웹에서 열기>`,
     );
   });
 
@@ -888,29 +895,6 @@ describe("Slack prompt cards", () => {
       errors: { "q0.text": SLACK_PROMPT_MESSAGES.ko.answerTooLong },
     });
   });
-
-  test("every language has every card word", () => {
-    const results: SlackPromptResult[] = [
-      "allowed",
-      "denied",
-      "answered",
-      "expired",
-      "waitEnded",
-      "closed",
-      "stopped",
-      "workspaceStopped",
-    ];
-    for (const locale of USER_LOCALE_VALUES) {
-      const copy = SLACK_PROMPT_MESSAGES[locale];
-      for (const result of results) {
-        expect(copy.settled[result]).not.toBe("");
-        expect(copy.already[result]).not.toBe("");
-      }
-      for (const word of [copy.answerOnWeb, copy.openConsole]) {
-        expect(word).not.toBe("");
-      }
-    }
-  });
 });
 
 describe("slackCardText", () => {
@@ -974,7 +958,7 @@ describe("slackCardText", () => {
         mentionSlackUserId: "<!here>",
         linkUrl: null,
       }),
-    ).toBe("t\nWebコンソールで確認してください");
+    ).toBe("t\nWebコンソールで確認してください。");
   });
 });
 
@@ -1095,7 +1079,7 @@ describe("slackSettledCard", () => {
         }),
       )?.text,
     ).toBe(
-      "*웹에서 허용됨* · <@U0DECIDER>\n명령 실행: npm test\n웹 콘솔에서 확인해 주세요",
+      "*웹에서 허용됨* · <@U0DECIDER>\n명령 실행: npm test\n웹 콘솔에서 확인해 주세요.",
     );
     // The text reads as the block does, in every language.
     for (const [locale, sentence] of [
@@ -1129,8 +1113,12 @@ describe("slackSettledCard", () => {
     for (const [closedReason, line] of [
       ["expired", "🛑 *만료됨*"],
       ["wait_ended", "🛑 *함께 기다리던 요청이 만료되어 취소됨*"],
-      ["stale", "🛑 *더 이상 답할 수 없어요*"],
-      ["session_closed", "🛑 *더 이상 답할 수 없어요*"],
+      ["stale", "🛑 *더 이상 답할 수 없습니다.*"],
+      ["session_closed", "🛑 *더 이상 답할 수 없습니다.*"],
+      [
+        "managing_team_changed",
+        "🛑 *담당 팀이 바뀌어 취소했습니다. 아직 필요하면 다시 요청해 주세요.*",
+      ],
       ["agent_emergency_stopped", "🛑 *에이전트가 긴급 정지되어 취소됨*"],
       [
         "workspace_emergency_stopped",

@@ -800,6 +800,13 @@ export const PRESS_LINES = {
               "ワークスペースが緊急停止されたため、取り消されたリクエストです。",
             ),
           },
+          teamChanged: {
+            reason: say(
+              "담당 팀이 바뀌어 취소된 요청입니다.",
+              "This request was cancelled because the agent's responsible team changed.",
+              "エージェントの担当チームが変わったため、取り消されたリクエストです。",
+            ),
+          },
         },
       },
       mcpAskAlreadyChosen: {
