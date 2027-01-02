@@ -16,8 +16,8 @@ export type ShownBuild = EnvironmentBuild & {
 };
 
 /**
- * A session asked for the commands that is still at it, or the PR it opened
- * for them. Work it was given after counts for neither.
+ * A session asked for the commands that is still at it, or that has a PR open
+ * which changes them, whatever it was told since.
  */
 export type EnvironmentSession = {
   /** Whether the viewer may see it. */
@@ -55,6 +55,8 @@ export type EnvironmentScreenStore = {
     agentId?: string | undefined;
     repositoryId?: string;
   }): Promise<EnvironmentScreenRow[]>;
+  /** Whether the session was asked for the repository's commands. */
+  asked(of: { sessionId: string; repositoryId: string }): Promise<boolean>;
   log(buildId: string): Promise<string>;
   /** Has it prepared again, once there is room. */
   again(key: EnvironmentKey): Promise<void>;

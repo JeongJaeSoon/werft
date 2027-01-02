@@ -147,7 +147,7 @@ async function asking(over: { seen?: boolean } = {}) {
         externalId: String(number),
         state: "open",
         stateChangedAt: new Date(),
-        metadata: { head: "setup" },
+        metadata: { head: "setup", changes_environment: true },
         ...over,
       }),
   };
@@ -183,15 +183,90 @@ describe("the session asked for the setup", () => {
     expect(await shown()).toBeNull();
   });
 
-  test("is not for what it is given after, but is for a turn that carries it on", async () => {
+  test("is at it in a turn that carries it on, and not in what it is given after", async () => {
     const one = await asking();
     await one.ended();
-    await one.turn(2, { status: "running", startedAt: hours(1) });
+    await one.turn(2, { status: "running" });
     expect(await shown()).toBeNull();
-    await one.opens(13);
+    await one.asks(0);
+    await one.ended();
+    const second = await one.turn(2, { status: "needs_input" });
+    await db.update(schema.pendingRequests).set({ turnId: second });
     expect(await shown()).toBeNull();
     await one.turn(2, { askedSequence: 1 });
+    expect(await shown()).toEqual([one.sessionId, null]);
+  });
+
+  test("proposes with its pull request whichever turn opened it", async () => {
+    const one = await asking();
+    await one.turn(1, { status: "interrupted", startedAt: hours(3) });
+    await one.turn(2, { status: "completed", startedAt: hours(2) });
+    await one.turn(3, { status: "running", askedSequence: 1 });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.opens(13);
     expect(await shown()).toEqual([one.sessionId, 13]);
+    await one.turn(3, { status: "completed" });
+    expect(await shown()).toEqual([one.sessionId, 13]);
+    await one.turn(4, { status: "running" });
+    await one.opens(14, { createdAt: hours(-1) });
+    expect(await shown()).toEqual([one.sessionId, 14]);
+  });
+
+  test("proposes nothing with one that leaves the setup as it is", async () => {
+    const one = await asking();
+    await one.ended();
+    const metadata = { head: "other", changes_environment: false };
+    await one.opens(13, { metadata });
+    expect(await shown()).toBeNull();
+    await one.opens(14, { createdAt: hours(1) });
+    expect(await shown()).toEqual([one.sessionId, 14]);
+  });
+
+  test("is still being looked for while it is not known what its pull request changes", async () => {
+    const one = await asking();
+    await one.ended();
+    await one.opens(13, { metadata: { head: "setup" } });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.set({ admissionState: "paused", pauseReason: "awaiting_input" });
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await one.set({ admissionState: "active", pauseReason: null });
+    // One that proposes is shown before one that may.
+    const before = await asking();
+    await before.ended();
+    await before.opens(12, { createdAt: hours(1) });
+    expect(await shown()).toEqual([before.sessionId, 12]);
+  });
+
+  test("lets go of one never known once it ends, is stopped or deleted, or a day passed", async () => {
+    const one = await asking();
+    await one.ended();
+    await one.opens(13, { metadata: { head: "setup" } });
+    for (const admissionState of ["closed", "stopped", "paused"] as const) {
+      await one.set({ admissionState });
+      expect([admissionState, await shown()]).toEqual([admissionState, null]);
+    }
+    await one.set({ admissionState: "active" });
+    const made = (createdAt: Date) =>
+      db.update(schema.sessionOutcomes).set({ createdAt });
+    await made(hours(25));
+    expect(await shown()).toBeNull();
+    await made(hours(23));
+    expect(await shown()).toEqual([one.sessionId, null]);
+    await db.insert(schema.hiddenSessions).values({
+      sessionId: one.sessionId,
+      hiddenId: randomUUID(),
+      relation: "own",
+    });
+    expect(await shown()).toBeNull();
+  });
+
+  test("is known as asked about its own repository alone", async () => {
+    const { sessionId } = await asking();
+    const asked = (session: string, repository: string) =>
+      store.asked({ sessionId: session, repositoryId: repository });
+    expect(await asked(sessionId, repositoryId)).toBe(true);
+    expect(await asked(sessionId, "another")).toBe(false);
+    expect(await asked(randomUUID(), repositoryId)).toBe(false);
   });
 
   test("lets go once it is stopped, whoever stopped it, and once it is deleted", async () => {
@@ -219,6 +294,9 @@ describe("the session asked for the setup", () => {
     // It asked again since.
     await one.asks(23);
     expect(await shown()).toEqual([one.sessionId, null]);
+    await one.set({ admissionState: "stopped" });
+    expect(await shown()).toBeNull();
+    await one.set({ admissionState: "active" });
     await one.answered();
     expect(await shown()).toEqual([one.sessionId, null]);
     await one.turn(1, { status: "running" });

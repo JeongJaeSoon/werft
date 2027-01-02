@@ -1,5 +1,6 @@
 import {
   createPostgresCommitAttributionLedger,
+  createPostgresEnvironmentScreenStore,
   createPostgresGitHubMcpStore,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
@@ -8,6 +9,7 @@ import {
   createPostgresTaskCloses,
 } from "@werft-ai/db";
 import {
+  CONFIG_FILE,
   createInstructionsHeadService,
   createOutcomeRefresher,
   createSessionAttributionService,
@@ -140,9 +142,12 @@ export function wireGitHubWorkParts(
   // Each replica reads the state of the pull requests sessions opened; the
   // rate-limit budget is shared through the database.
   const sessionOutcomes = createPostgresSessionOutcomes(db);
+  const environments = createPostgresEnvironmentScreenStore(db);
   const outcomeRefresher = createOutcomeRefresher({
     store: sessionOutcomes,
     tasks: createPostgresTaskCloses(db),
+    askedFile: async (of) =>
+      (await environments.asked(of)) ? CONFIG_FILE : null,
     gate: github,
     catalog,
     connections: githubConnections,

@@ -88,10 +88,12 @@ const PULL_REQUEST = {
 function screen(
   of: {
     row?: EnvironmentScreenRow | null;
+    /** What it is by the time it is held. */
+    onceHeld?: EnvironmentScreenRow;
     relation?: "manager" | "team_member" | null;
   } = {},
 ) {
-  const held = of.row === undefined ? row() : of.row;
+  let held = of.row === undefined ? row() : of.row;
   const calls: string[] = [];
   const started: unknown[] = [];
   let holding = false;
@@ -121,9 +123,11 @@ function screen(
         held === null || agentId === OTHER.id ? [] : [held],
       log: async () => "one\ntwo\nthree\nfour\nfive\n",
       again: async () => void calls.push("again"),
+      asked: async () => false,
       hold: async () => {
         if (holding) return false;
         holding = true;
+        held = of.onceHeld ?? held;
         return true;
       },
       release: async (_, sessionId) => {
@@ -410,6 +414,13 @@ describe("asking an agent", () => {
       },
     ]);
     expect(at.calls).toEqual([`release ${SESSION}`]);
+  });
+
+  test("starts none where another's start let go as it was asked", async () => {
+    const at = screen({ onceHeld: row({ session: asked() }) });
+    expect(await ask(at)).toEqual({ started: false, session_id: SESSION });
+    expect(at.started).toHaveLength(0);
+    expect(at.calls).toEqual(["release null"]);
   });
 
   test("starts none while one is at it, or is being started", async () => {

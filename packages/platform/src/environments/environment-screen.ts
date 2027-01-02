@@ -278,23 +278,24 @@ export function createEnvironmentScreen(deps: {
       { agent_id, locale }: StartEnvironmentSessionRequest,
       from: string | undefined,
     ): Promise<StartEnvironmentSessionResponse> {
-      const { key, name, row, agents } = await found(
-        caller,
-        repositoryId,
-        from,
-      );
-      if (row === null || !agents.some(({ id }) => id === agent_id)) {
+      const read = () => found(caller, repositoryId, from);
+      const already = ({ session }: EnvironmentScreenRow) => ({
+        started: false,
+        session_id: session?.seen === true ? session.sessionId : null,
+      });
+      const { key, name, row: before, agents } = await read();
+      if (before === null || !agents.some(({ id }) => id === agent_id)) {
         throw NOT_FOUND();
       }
-      const { session, latest } = row;
-      if (session !== null || !(await store.hold(key))) {
-        return {
-          started: false,
-          session_id: session?.seen === true ? session.sessionId : null,
-        };
+      if (before.session !== null || !(await store.hold(key))) {
+        return already(before);
       }
       let sessionId: string | null = null;
       try {
+        // Another's start may have let go between the read and the hold.
+        const row = (await read()).row ?? before;
+        if (row.session !== null) return already(row);
+        const { latest } = row;
         const stopped =
           environmentStateOf(row) === "failed"
             ? {

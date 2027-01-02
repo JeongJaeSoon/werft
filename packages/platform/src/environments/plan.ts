@@ -4,7 +4,7 @@ import { parseWerftConfig, usableEnv } from "../agents/index.ts";
 import { isLockfile } from "../package-security/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 
-const CONFIG_FILE = ".werft/config.yaml";
+export const CONFIG_FILE = ".werft/config.yaml";
 const SMALL_FILE_BYTES = 256 * 1024;
 
 export type PreparedTool = { tool: string; version: string; file: string };

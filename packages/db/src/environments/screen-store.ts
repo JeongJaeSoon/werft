@@ -55,14 +55,22 @@ const atIt = sql`(
       AND p.created_at > now()
         - ${ENVIRONMENT_ASK_WAITS_MS}::double precision * interval '1 millisecond'))`;
 
-/** An open pull request `o` made before the session was given anything else. */
-const askedPullRequest = openPullRequest(sql`NOT EXISTS (
-  SELECT 1 FROM ${turns} t WHERE t.session_id = o.session_id
-    AND NOT ${ofAsked(sql`t`)} AND t.started_at <= o.created_at)`);
+// Whether an open pull request changes the repository's setup, which the
+// read of its state notes (outcome-refresher.ts): null until it is known.
+const changesSetup = sql`(o.metadata ->> 'changes_environment')::boolean`;
+
+/**
+ * An open pull request of the joined session may yet prove to be one. It is
+ * waited for while the session goes on, and no longer than a person is.
+ */
+const mayPropose = sql`((${atWork} OR ${heldForAnswer}) AND EXISTS (
+  ${openPullRequest(sql`${changesSetup} IS NULL AND o.created_at > now()
+    - ${ENVIRONMENT_ASK_WAITS_MS}::double precision * interval '1 millisecond'`)}))`;
 
 /**
  * Of each repository, the session last asked for the commands while it is at
- * it, or else the latest pull request any of those asked has open.
+ * it, or else the latest pull request any of those asked has open for them,
+ * or else one that may be.
  */
 async function readAsked(
   db: Database,
@@ -96,11 +104,12 @@ async function readAsked(
           WITH ORDINALITY AS a (session_id, place)
         WHERE e.workspace_id = ${workspaceId}::uuid) u
       JOIN ${sessions} ON ${sessions.id} = u.session_id
-      LEFT JOIN LATERAL (${askedPullRequest}) o ON true
+      CROSS JOIN LATERAL (SELECT u.last AND ${atIt} AS on) at_it
+      LEFT JOIN LATERAL (${openPullRequest(changesSetup)}) o ON true
       WHERE NOT ${sessionCleanedUp(sessions.id)}
-        AND (o.url IS NOT NULL OR (u.last AND ${atIt}))
-      ORDER BY u.repository_id, o.created_at DESC NULLS FIRST,
-        u.session_id`),
+        AND (o.url IS NOT NULL OR at_it.on OR ${mayPropose})
+      ORDER BY u.repository_id, (o.url IS NULL AND NOT at_it.on),
+        o.created_at DESC NULLS FIRST, u.session_id`),
   );
   return new Map(
     rows.map((row) => [
@@ -144,6 +153,19 @@ export const createPostgresEnvironmentScreenStore = (
       baseHash: image === null ? null : baseHash({ image, minReleaseAgeDays }),
       session: asked.get(row.repositoryId) ?? null,
     }));
+  },
+
+  async asked({ sessionId, repositoryId }) {
+    const rows = await db
+      .select({ id: repositoryEnvironments.repositoryId })
+      .from(repositoryEnvironments)
+      .where(
+        and(
+          eq(repositoryEnvironments.repositoryId, repositoryId),
+          sql`${sessionId}::uuid = ANY(${repositoryEnvironments.askedSessionIds})`,
+        ),
+      );
+    return rows.length > 0;
   },
 
   async log(id) {
