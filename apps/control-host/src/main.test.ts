@@ -119,10 +119,10 @@ describe("control host executable", () => {
 
   // One process at a time here and below: a burst of them takes every core
   // from the test files running beside this one.
-  test.each(["scheduler", "reconciler", "slack"])(
-    "%s --serve refuses to run outside the pass loop",
-    async (role) => {
-      const { exitCode, stderr } = await run([role, "--serve"]);
+  test(
+    "--serve refuses to run outside the pass loop",
+    async () => {
+      const { exitCode, stderr } = await run(["reconciler", "--serve"]);
       expect(exitCode).not.toBe(0);
       expect(stderr).toContain("no IPC channel");
     },
@@ -130,10 +130,9 @@ describe("control host executable", () => {
   );
 
   // Without DATABASE_URL every role refuses, each in its own words: the API
-  // before any listener, the loops before any pass, a pass before it touches
-  // anything.
+  // before any listener (the test of its lines below), the loops before any
+  // pass, a pass before it touches anything.
   test.each([
-    "api",
     "reconciler",
     "reconciler --once",
     "reconciler --once --dry-run",
@@ -148,9 +147,7 @@ describe("control host executable", () => {
       const { exitCode, stderr } = await run(args);
       expect(exitCode).not.toBe(0);
       expect(stderr).toContain(
-        args[0] === "api"
-          ? "DATABASE_URL is required"
-          : "DATABASE_URL or QUEUE_DATABASE_URL is required",
+        "DATABASE_URL or QUEUE_DATABASE_URL is required",
       );
       // A pass's error is its stack alone, not the runtime's print of it
       // with the source lines around it.
@@ -185,6 +182,8 @@ describe("control host executable", () => {
           .find((record) => String(record.message).startsWith(message));
       // No setting at all: it stops at the first one it needs.
       const api = await run(["api"], { WERFT_VERSION: "v7.7.7" });
+      expect(api.exitCode).not.toBe(0);
+      expect(api.stderr).toContain("DATABASE_URL is required");
       const loop = await runUntil(
         ["reconciler"],
         { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" },

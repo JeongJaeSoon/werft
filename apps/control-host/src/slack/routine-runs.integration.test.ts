@@ -2826,38 +2826,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       await restsForTheBudget(fixture, await inThread(fixture), THREAD);
     });
 
-    test("T2: its next run is one try in the thread's line that the server hands to the session there with no model: route_to_task decided, routed, no call and no permit", async () => {
-      const fixture = await agentInSlack();
-      const routine = await inThread(fixture);
-      const sessionId = await firstRunOver(fixture);
-      await dueAgain(routine.id);
-      await pass();
-      await sendOutbox();
-      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
-
-      const [first, second] = await rows<{ id: string }>(sql`
-        SELECT id::text AS id FROM routine_runs
-        WHERE routine_id = ${routine.id}::uuid ORDER BY scheduled_at`);
-      expect(await triesOf(first?.id ?? "")).toMatchObject([
-        { attempt: 1, decision: "spawn_task", effect: "opened" },
-      ]);
-      expect(await triesOf(second?.id ?? "")).toMatchObject([
-        {
-          attempt: 1,
-          line: "ended",
-          origin: "routine_run",
-          state: "decided",
-          decision: "route_to_task",
-          effect: "routed",
-          requesterKind: "routine",
-          requesterId: routine.id,
-          calls: 0,
-          permits: 0,
-        },
-      ]);
-      expect((await turnsOf(sessionId)).length).toBe(2);
-    });
-
     test("T3: a person's turn queued in the thread's line before the run goes first: the run's try waits behind it, and opens the thread's session once that turn has left the line", async () => {
       const fixture = await agentInSlack();
       const routine = await inThread(fixture);
@@ -2922,13 +2890,14 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       ]);
     });
 
-    test("its next run adds one turn to the session the thread holds, however often the step runs: one session, one link, a turn a run, what the session had spent noted as the run's start", async () => {
+    test("T2: its next run adds one turn to the session the thread holds, however often the step runs: one session under the name it had, one link, a turn a run, what the session had spent noted as the run's start, and no model asked", async () => {
       const fixture = await agentInSlack();
       const routine = await inThread(fixture);
       const sessionId = await firstRunOver(fixture);
+      const title = "Release notes, as Dana named them";
       await db
         .update(schema.sessions)
-        .set({ providerTokens: 4_200 })
+        .set({ providerTokens: 4_200, title })
         .where(eq(schema.sessions.id, sessionId));
 
       await dueAgain(routine.id);
@@ -2973,6 +2942,33 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
           sessionTokensAtStart: 4_200,
         },
       ]);
+      expect(
+        await db
+          .select({ title: schema.sessions.title })
+          .from(schema.sessions)
+          .where(eq(schema.sessions.id, sessionId)),
+      ).toEqual([{ title }]);
+      // The server handed the run to the session itself.
+      const [first, second] = await rows<{ id: string }>(sql`
+        SELECT id::text AS id FROM routine_runs
+        WHERE routine_id = ${routine.id}::uuid ORDER BY scheduled_at`);
+      expect(await triesOf(first?.id ?? "")).toMatchObject([
+        { attempt: 1, decision: "spawn_task", effect: "opened" },
+      ]);
+      expect(await triesOf(second?.id ?? "")).toMatchObject([
+        {
+          attempt: 1,
+          line: "ended",
+          origin: "routine_run",
+          state: "decided",
+          decision: "route_to_task",
+          effect: "routed",
+          requesterKind: "routine",
+          requesterId: routine.id,
+          calls: 0,
+          permits: 0,
+        },
+      ]);
       // Both runs' lines are in the thread; nothing is at the top.
       expect(
         slack.messages.filter((message) => message.threadTs === null),
@@ -2984,29 +2980,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         .set({ status: "completed" })
         .where(eq(schema.turns.sessionId, sessionId));
       expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
-    });
-
-    test("a run that joins the session its thread holds leaves the session's name as it was", async () => {
-      const fixture = await agentInSlack();
-      const routine = await inThread(fixture);
-      const sessionId = await firstRunOver(fixture);
-      const named = { title: "Release notes, as Dana named them" };
-      await db
-        .update(schema.sessions)
-        .set(named)
-        .where(eq(schema.sessions.id, sessionId));
-
-      await dueAgain(routine.id);
-      await pass();
-      await sendOutbox();
-      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
-      expect((await turnsOf(sessionId)).length).toBe(2);
-      expect(
-        await db
-          .select({ title: schema.sessions.title })
-          .from(schema.sessions)
-          .where(eq(schema.sessions.id, sessionId)),
-      ).toEqual([named]);
     });
 
     test("a person's turn that is still queued or running stops nothing: the run's turn takes its place behind it", async () => {

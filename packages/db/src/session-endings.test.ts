@@ -1070,7 +1070,8 @@ describe("what is left unconfirmed", () => {
   );
 
   describe("a GitHub call", () => {
-    const leftOf = async (
+    /** A session ended after a call of `tool` that wrote `writes`. */
+    const endedAfter = async (
       tool: string,
       writes: readonly ReceiptOperation[],
       failed?: Parameters<typeof wrote>[3],
@@ -1082,26 +1083,36 @@ describe("what is left unconfirmed", () => {
         await wrote(s, operation, requestId, failed);
       }
       await end(s, "terminate");
+      return s.sessionId;
+    };
+    const leftOf = async (...call: Parameters<typeof endedAfter>) => {
+      const sessionId = await endedAfter(...call);
       await pass();
-      return unconfirmedWorkOf(db, s.sessionId);
+      return unconfirmedWorkOf(db, sessionId);
     };
     const calls = Object.entries(GITHUB_TOOL_END_RECEIPTS);
     const [tool, ends] = calls[0] as (typeof calls)[number];
     const itself = (name: string) =>
       [{ kind: "tool", server: "GitHub", tool: name }] as never;
 
-    test.each(calls)(
-      "of %s is left by every receipt but the one of its end",
-      async (name, end) => {
-        expect(await leftOf(name, ["mint_github_token", end])).toEqual([]);
-        expect(
-          await leftOf(
+    test("of any tool is left by every receipt but the one of its end", async () => {
+      const ended = [];
+      for (const [name, end] of calls) {
+        ended.push({
+          name,
+          done: await endedAfter(name, ["mint_github_token", end]),
+          left: await endedAfter(
             name,
             RECEIPT_OPERATION_VALUES.filter((other) => other !== end),
           ),
-        ).toEqual(itself(name));
-      },
-    );
+        });
+      }
+      await pass();
+      for (const { name, done, left } of ended) {
+        expect(await unconfirmedWorkOf(db, done), name).toEqual([]);
+        expect(await unconfirmedWorkOf(db, left), name).toEqual(itself(name));
+      }
+    });
 
     test("that wrote nothing is left", async () => {
       expect(await leftOf(tool, [])).toEqual(itself(tool));
