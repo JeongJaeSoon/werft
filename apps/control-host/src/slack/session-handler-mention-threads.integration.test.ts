@@ -33,6 +33,7 @@ import {
   linkedAccounts,
   sessionLinks,
   sessions,
+  slackRequestMarks,
   turns,
   users,
 } from "@werft-ai/db";
@@ -44,7 +45,6 @@ import {
   hashToken,
   MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_OUTSIDE_RETRY,
-  MENTION_TURN_WAIT_LINE_MS,
   PERSON_TURN_TAKE_MS,
   type SessionServiceError,
   type StoredSourceSet,
@@ -88,9 +88,7 @@ import {
   taskOfTurn,
   taskTurns,
   threadUrl,
-  toldMeanwhile,
   triesOf,
-  upIn,
 } from "./test-support/slack-mention-turns.ts";
 import {
   APP_ID,
@@ -927,8 +925,67 @@ describe.each(ENGINES)(
         ["eyes"],
       ],
       ["no_reply", { tool: "no_reply", reason: "quiet" }, ["white_check_mark"]],
-      ["no decision", null, []],
+      // It is tried again.
+      ["no decision", null, ["eyes"]],
     ];
+
+    const inThread = { thread_ts: "100.000050" };
+    const calls: [string, (ts: string) => Record<string, unknown>][] = [
+      ["a channel", (ts) => mention(ts)],
+      ["a channel's thread", (ts) => mention(ts, inThread)],
+      ["a DM", (ts) => dmPost(ts)],
+      ["a DM's thread", (ts) => dmPost(ts, inThread)],
+    ];
+    test.each(calls)(
+      "a call in %s has its emoji before it is read, and keeps it while its turn runs",
+      async (_place, call) => {
+        slack.reactions.length = 0;
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, call("100.000100"));
+        await marksPass();
+        expect(emojiOn("100.000100")).toEqual(["eyes"]);
+        await drain(handler().handle);
+        await leased();
+        await marksPass();
+        expect(emojiOn("100.000100")).toEqual(["eyes"]);
+      },
+    );
+
+    test.each(calls)(
+      "a call in %s that is turned down loses its emoji as it is read, and its row is looked at no more later",
+      async (_place, call) => {
+        slack.reactions.length = 0;
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await db
+          .update(agents)
+          .set({ status: "paused" })
+          .where(eq(agents.id, fixture.agentId));
+        await deliver(fixture, call("100.000100"));
+        await marksPass();
+        expect(emojiOn("100.000100")).toEqual(["eyes"]);
+        await drain(handler().handle);
+        await marksPass();
+        expect(emojiOn("100.000100")).toEqual([]);
+        await db
+          .update(slackRequestMarks)
+          .set({ createdAt: new Date(Date.now() - 11 * 60_000) });
+        await marksPass();
+        const [mark] = await db.select().from(slackRequestMarks);
+        expect(mark?.settledAt).not.toBeNull();
+      },
+    );
+
+    test("a post that calls nobody, and a bot's, get no emoji as they come in", async () => {
+      slack.reactions.length = 0;
+      const fixture = await agentInSlack("main", {
+        rollout: "on",
+        listen: "free",
+      });
+      await deliver(fixture, message("100.000100"));
+      await deliver(fixture, dmPost("100.000200", { bot_id: "B0OTHER" }));
+      await marksPass();
+      expect(slack.reactions).toEqual([]);
+    });
 
     test.each(decisions)(
       "a turn ending in %s: the emoji on the mention",
@@ -938,9 +995,8 @@ describe.each(ENGINES)(
         await deliver(fixture, mention("100.000100"));
         await drain(handler().handle);
         const turn = await leased();
-        // Not decided yet, it says nothing.
         await marksPass();
-        expect(emojiOn("100.000100")).toEqual([]);
+        expect(emojiOn("100.000100")).toEqual(["eyes"]);
         if (decision !== null) {
           await createPostgresConversationReadToolStore(db).recordDecision({
             turnId: turn.turn_id,
@@ -1237,34 +1293,6 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("a mention told at 10 s that it waits ends at 2 min on the line that it cannot be answered alone: the waiting line is no part of the try", async () => {
-      await runtimeThere();
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const start = await cameIn(fixture);
-      expect(
-        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
-      ).toMatchObject({ waiting: 1, gaveUp: 0 });
-      await toldMeanwhile(
-        "100.000100",
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      );
-
-      expect(
-        await endings(new Date(start + PERSON_TURN_TAKE_MS + 1_000)),
-      ).toMatchObject({ waiting: 0, late: 0, retried: 0, gaveUp: 1 });
-
-      await sendOutbox();
-      const posts = postsIn("100.000100").map((post) => post.text);
-      expect(posts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-        line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort),
-      ]);
-      expect(upIn("100.000100")).toEqual(posts.slice(1));
-      expect(toldAlone()).toEqual([]);
-    });
-
     test("a runtime back 1 min 50 s after a mention came in takes it: its answer, and no line that it cannot be answered", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
@@ -1309,21 +1337,18 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not, in the line that said it waits; the line goes once its answer is there", async () => {
+    test("a mention still waiting 2 min after it came in is told once it runs late, two passes at once or not; the line goes once its answer is there", async () => {
       await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const start = await cameIn(fixture);
-      await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100));
       for (const seen of [slack.messages, slack.updates, slack.deletions]) {
         seen.length = 0;
       }
-      await sendOutbox();
-      const waitingTs = postsIn("100.000100")[0]?.ts ?? "";
       expect(
         await endings(new Date(start + MENTION_TURN_LATE_LINE_MS - 1_000)),
-      ).toMatchObject({ waiting: 0, late: 0 });
+      ).toMatchObject({ late: 0 });
 
       const late = new Date(start + MENTION_TURN_LATE_LINE_MS + 100);
       // A runtime with no room was there 20 s before: the wait started again.
@@ -1366,14 +1391,13 @@ describe.each(ENGINES)(
       await db.update(schema.slackOutbox).set({ nextAttemptAt: null });
       await db.delete(schema.slackOutboxRateBlocks);
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
+      const posts = postsIn("100.000100");
+      expect(posts.map((post) => post.text)).toEqual([
+        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
         expect.stringContaining("Here it is."),
       ]);
-      expect(slack.updates.map(({ ts, text }) => [ts, text])).toEqual([
-        [waitingTs, line(SLACK_NOTICE_MESSAGES.en.mentionLate)],
-      ]);
-      expect(slack.deletions.map(({ ts }) => ts)).toEqual([waitingTs]);
+      expect(slack.updates).toEqual([]);
+      expect(slack.deletions.map(({ ts }) => ts)).toEqual([posts[0]?.ts ?? ""]);
     });
 
     test("two passes at once write one line to call again and no next try", async () => {
@@ -1589,9 +1613,7 @@ describe.each(ENGINES)(
           await expire();
           const retries =
             scene === "T-D2" || scene === "T-F" ? 0 : scene === "T-E" ? 2 : 1;
-          const notice = SLACK_NOTICE_MESSAGES.en.mentionRetrying;
-          if (retries > 0) await toldMeanwhile(mentionTs, notice);
-          else slack.messages.length = 0;
+          slack.messages.length = 0;
           for (let retry = 1; retry <= retries; retry += 1) {
             attempt += 1;
             modelCalls = 0;
@@ -1634,16 +1656,8 @@ describe.each(ENGINES)(
           await sendOutbox();
           const reply = `${answer}\n\nAI agent · Werft`;
           const posts = postsIn(mentionTs).map(({ text }) => text);
-          expect(posts).toEqual([
-            ...(retries === 0 ? [] : [notice]),
-            ...(scene === "T-F" ? [] : [reply]),
-          ]);
-          expect(upIn(mentionTs)).toEqual(scene === "T-F" ? [] : [reply]);
-          console.info(scene, {
-            requestsPerAttempt,
-            notices: posts.filter((text) => text === notice).length,
-            answers: posts.filter((text) => text === reply).length,
-          });
+          expect(posts).toEqual(scene === "T-F" ? [] : [reply]);
+          console.info(scene, { requestsPerAttempt });
         } finally {
           unblockModel.resolve(new Response(null, { status: 503 }));
           await runtime.close();

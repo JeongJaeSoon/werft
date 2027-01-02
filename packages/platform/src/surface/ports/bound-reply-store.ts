@@ -74,8 +74,6 @@ export type BoundReplyPost = {
 export type ClosedWork = {
   /** `settling`: it may still be running, a close draining or a turn being cut. */
   state: "settling" | "done";
-  /** The control that ends it; receiptIdSchema parsed, null when none is open. */
-  endReceiptId: string | null;
   /** A person ended it, so its thread lets go of it whatever the settings say. */
   endedByPerson: boolean;
 };
@@ -116,14 +114,10 @@ export type StoppedWork = {
  */
 export type HiddenWork = {
   sessionId: string;
-  /** The thread's link to it; null when that link is closed. */
-  sessionLinkId: string | null;
   /** The notice its deletion was told by: one booked again has another. */
   noticeId: string;
   /** A person's post there calls the deletion off (`useAgain`). */
   returnable: boolean;
-  /** The language its release fixes for its answers; null when it fixes none. */
-  language: UserLocale | null;
 };
 
 /** The receive path's reads and holds of a bound thread's replies. */

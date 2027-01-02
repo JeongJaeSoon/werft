@@ -1,4 +1,5 @@
 import {
+  isChannelThread,
   isRecord,
   SLACK_INTERACTION_ACTIONS,
   type SlackOwnAccountWord,
@@ -9,7 +10,6 @@ import {
 import { THREAD_POST_REQUEST_TOOL } from "@werft-ai/platform";
 import { holdsUnseen, showsHidden } from "@werft-ai/system";
 import { slackShowsNothing } from "./outbox-delivery.ts";
-import { ownAccountWordAt } from "./slack-account-ask.ts";
 import {
   type SlackTextGuard,
   slackAnswerBlocks,
@@ -82,7 +82,9 @@ export function slackThreadPostCard(
   const say = (word: SlackOwnAccountWord) =>
     slackOwnAccountText(
       options.locale,
-      ownAccountWordAt(options.threadTs, word),
+      word,
+      {},
+      isChannelThread(options.threadTs),
     );
   const link = linkOf(options.linkUrl ?? null);
   const value = slackPromptValue(prompt);

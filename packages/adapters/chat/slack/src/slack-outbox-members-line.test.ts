@@ -372,13 +372,13 @@ test("[보안] a channel a look-around did not read is named only while it is se
     ] as const;
   const [unread, readable] = lines(one);
   expect(await sent({ channelPlace })).toEqual([
-    `The 'a & b' look-around could not look at: ${unread} · The 'a & b' look-around can now look at: ${readable}`,
-    `Not looked at this time: ${unread} · It can now look at: ${readable}`,
+    `The look-around 'a & b' couldn't look at: ${unread}. The look-around 'a & b' can now look at: ${readable}.`,
+    `Not looked at this time: ${unread}. It can now look at: ${readable}.`,
   ]);
   // Slack does not say.
   const [unseen, unseenReadable] = lines("a Slack channel");
   expect((await sent({}))[1]).toBe(
-    `Not looked at this time: ${unseen} · It can now look at: ${unseenReadable}`,
+    `Not looked at this time: ${unseen}. It can now look at: ${unseenReadable}.`,
   );
   expect(
     await sent({ channelPlace }, { outsidersIn: async () => "present" }),

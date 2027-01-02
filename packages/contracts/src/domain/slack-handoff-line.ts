@@ -3,6 +3,7 @@ import type {
   HandoffFailure,
   HandoffMessageKind,
 } from "../handoffs/handoff-words.ts";
+import { slackLineText } from "../notices/slack-lines.ts";
 import type { SlackNoticeName } from "./slack-notice-kinds.ts";
 
 /** Whom the work of a line waits for, or how it ended. */
@@ -20,6 +21,8 @@ export type HandoffLineStanding =
   | "unconfirmed"
   | "done"
   | "failed"
+  /** It was done, and no turn could be told what came of it. */
+  | "untold"
   | "stopped";
 
 /**
@@ -31,9 +34,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
   Record<
     UserLocale,
     {
-      head: Readonly<Record<HandoffLineStanding, string>>;
-      /** In place of `done`, where some of it was not: `{count}` of them. */
-      partly: string;
       /** Why it ended, after how it ended. */
       failure: Readonly<Record<HandoffFailure, string>>;
       /** Of one who asked but whose name is not known. */
@@ -60,24 +60,10 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       notReader: string;
       answerStays: string;
       unlinked: string;
-      unavailable: string;
     }
   >
 > = {
   ko: {
-    head: {
-      handed: "{agents}에게 일을 맡김",
-      receiver: "{agents}의 답을 기다리는 중",
-      giver: "{agents}의 답을 기다리는 중",
-      asker: "{person} 님의 답을 기다리는 중",
-      approval: "{agents}에게 맡긴 일이 사람의 답을 기다리는 중",
-      asked: "{agents}에게 맡긴 일에 질문이 돌아옴",
-      unconfirmed: "{agents}에게 맡긴 일이 끝났는지 확인하는 중",
-      done: "{agents}에게 맡긴 일 끝남",
-      failed: "{agents}에게 맡긴 일을 하지 못함",
-      stopped: "{agents}에게 맡긴 일이 멈춤",
-    },
-    partly: "{agents}에게 맡긴 일 끝남 · {count}개는 하지 못함",
     failure: {
       agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
       agent_paused: "에이전트가 멈춰 있습니다.",
@@ -124,22 +110,8 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "{agent}의 세션을 볼 수 있는 사람만 볼 수 있습니다.",
     answerStays: "스레드에 올라온 답은 그대로 볼 수 있습니다.",
     unlinked: "Slack 계정을 Werft에 연결하면 볼 수 있습니다.",
-    unavailable: "지금은 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.",
   },
   en: {
-    head: {
-      handed: "Work handed to {agents}",
-      receiver: "Waiting for {agents}",
-      giver: "Waiting for {agents}",
-      asker: "Waiting for {person}",
-      approval: "Work handed to {agents} waits for a person",
-      asked: "{agents} asked a question about the work",
-      unconfirmed: "Checking whether the work handed to {agents} finished",
-      done: "{agents} finished the work",
-      failed: "{agents} could not do the work",
-      stopped: "Work handed to {agents} stopped",
-    },
-    partly: "Work handed to {agents} is over · {count} not done",
     failure: {
       agent_unavailable: "The person who asked cannot use the agent.",
       agent_paused: "The agent is paused.",
@@ -186,22 +158,8 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "Only people who can see the session of {agent} can see this.",
     answerStays: "You can still read the answer posted in the thread.",
     unlinked: "Connect your Slack account to Werft to see this.",
-    unavailable: "Could not load this now. Try again in a moment.",
   },
   ja: {
-    head: {
-      handed: "{agents} に作業を依頼しました",
-      receiver: "{agents} の回答を待っています",
-      giver: "{agents} の回答を待っています",
-      asker: "{person} さんの回答を待っています",
-      approval: "{agents} に依頼した作業が人の回答を待っています",
-      asked: "{agents} から質問がありました",
-      unconfirmed: "{agents} に依頼した作業が終わったか確認しています",
-      done: "{agents} への依頼が完了",
-      failed: "{agents} は依頼された作業を完了できませんでした",
-      stopped: "{agents} に依頼した作業が止まりました",
-    },
-    partly: "{agents} への依頼が終了 · {count}件は未完了",
     failure: {
       agent_unavailable: "依頼した方が使えないエージェントです。",
       agent_paused: "エージェントが停止しています。",
@@ -248,8 +206,6 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     notReader: "{agent} のセッションを見られる人だけが見られます。",
     answerStays: "スレッドに投稿された回答は、そのまま見られます。",
     unlinked: "Slack アカウントを Werft に連携すると見られます。",
-    unavailable:
-      "今は読み込めませんでした。しばらくしてからもう一度押してください。",
   },
 };
 
@@ -289,14 +245,26 @@ export function handoffStandingText(
   locale: UserLocale,
   { standing, agents, person, notDone = 0 }: HandoffHead,
 ): string {
-  const words = SLACK_HANDOFF_MESSAGES[locale];
-  const text =
-    standing === "done" && notDone > 0 ? words.partly : words.head[standing];
-  return filled(text, {
+  const values = {
     agents: handoffLineAgents(locale, agents),
-    person: person ?? words.someone,
-    count: String(notDone),
-  });
+    person: person ?? SLACK_HANDOFF_MESSAGES[locale].someone,
+    count: notDone,
+  };
+  const text =
+    standing === "done"
+      ? slackLineText(
+          locale,
+          "handoff.done",
+          values,
+          notDone > 0 ? "partly" : "done",
+        )
+      : standing === "failed"
+        ? slackLineText(locale, "handoff.not_done", values)
+        : standing === "stopped" || standing === "untold"
+          ? slackLineText(locale, `handoff.${standing}`, values)
+          : slackLineText(locale, "handoff.under_way", values, standing);
+  // It heads what is said after it, so it ends as a title does.
+  return text.replace(/[.。]$/, "");
 }
 
 export function handoffLineTells(
@@ -308,7 +276,8 @@ export function handoffLineTells(
     case "failed":
       return "handoff.not_done";
     case "stopped":
-      return "handoff.stopped";
+    case "untold":
+      return `handoff.${standing}`;
     default:
       return "handoff.under_way";
   }

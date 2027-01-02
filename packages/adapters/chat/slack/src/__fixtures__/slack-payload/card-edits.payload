@@ -7,7 +7,7 @@
           {
             "elements": [
               {
-                "text": "🛑 *The session is stopped. Resume it to answer*",
+                "text": "🛑 *The session is stopped. Resume it to answer.*",
                 "type": "mrkdwn"
               }
             ],
@@ -15,7 +15,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "text": "The session is stopped. Resume it to answer\nCheck it in the web console",
+        "text": "The session is stopped. Resume it to answer.\nCheck it in the web console.",
         "ts": "200.000200"
       }
     ],
@@ -72,7 +72,7 @@
           {
             "elements": [
               {
-                "text": "✅ *Handled*",
+                "text": "ℹ️ *This request has ended.*",
                 "type": "mrkdwn"
               }
             ],
@@ -80,7 +80,7 @@
           }
         ],
         "channelId": "C0OPS",
-        "text": "Handled\nCheck it in the web console",
+        "text": "This request has ended.\nCheck it in the web console.",
         "ts": "200.000200"
       }
     ],

@@ -48,6 +48,7 @@ import {
   fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
+  standingRefusalLine,
   taskRefusalNotice,
   taskTerms,
   type UnopenedThreadTask,
@@ -347,7 +348,7 @@ function openRefusalLine({
   }
   if (reason === "caller_limited") return callerLimitedMessage(cause.details);
   if (cause.code === "STORAGE_LIMIT_EXCEEDED") return "storageLimit";
-  return "proposalNotStarted";
+  return standingRefusalLine(cause) ?? "proposalNotStarted";
 }
 
 /** What keeps a place from hearing a press, as its presser is told it. */
@@ -505,8 +506,15 @@ export async function startTaskProposal(
   if (proposal === null && (await deps.store.gone(key))) {
     return not("expired", "gone");
   }
+  // What pressing again would not change: the presser is told what it is.
+  const heldBack = async (line: SlackNotice, reason: string) => {
+    await deps.tellPresser(press, line);
+    return not("refused", reason);
+  };
+  const over = (reason: string) =>
+    heldBack({ message: "proposalOver" }, reason);
   if (proposal === null || proposal.workspaceId !== press.workspaceId) {
-    return not("unavailable", "unknown_proposal");
+    return over("unknown_proposal");
   }
   const { thread } = proposal;
   // A press from a message outside the proposal's own thread starts nothing.
@@ -515,16 +523,11 @@ export async function startTaskProposal(
     thread.channelId !== press.channelId ||
     thread.threadTs !== press.threadTs
   ) {
-    return not("unavailable", "other_thread");
+    return over("other_thread");
   }
 
   const { lookAround } = proposal;
   if (lookAround !== null) await deps.store.notePress(key);
-  // What pressing again would not change: the presser is told what it is.
-  const heldBack = async (line: SlackNotice, reason: string) => {
-    await deps.tellPresser(press, line);
-    return not("refused", reason);
-  };
 
   const place = await deps.placeOf(proposal);
   const handling =
@@ -646,18 +649,22 @@ export async function startTaskProposal(
   const later = await deps.readLaterPosts(press, proposal);
   // Its thread is told what its task was asked. Where that may not be told
   // there now, or it is not known, it is no more than its card shows already.
-  const open =
-    turnReads?.open ??
-    (!elsewhere ||
-      (await deps.outsidersIn?.({
-        workspaceId: proposal.workspaceId,
-        agentId: proposal.agentId,
-        installationId: thread.installationId,
-        teamId: thread.teamId,
-        channelId: thread.channelId,
-      })) === "absent");
+  const outsiders =
+    turnReads !== null || !elsewhere
+      ? undefined
+      : ((await deps.outsidersIn?.({
+          workspaceId: proposal.workspaceId,
+          agentId: proposal.agentId,
+          installationId: thread.installationId,
+          teamId: thread.teamId,
+          channelId: thread.channelId,
+        })) ?? "unknown");
+  const open = turnReads?.open ?? (!elsewhere || outsiders === "absent");
   if (!open && proposal.offered.trim() === "") {
-    return heldBack({ message: "proposalNotStarted" }, "nothing_to_ask");
+    // What is not known now may be at the next press.
+    return turnReads?.channels === null || outsiders === "unknown"
+      ? heldBack({ message: "proposalNotStarted" }, "nothing_to_ask")
+      : over("nothing_to_ask");
   }
   const draft = open
     ? proposal.draft
@@ -761,6 +768,7 @@ export async function startTaskProposal(
       starter,
       ...(words === undefined ? {} : { replyTs: words.ts }),
     });
+    if (started.outcome === "unavailable") return over("withdrawn");
     if (started.outcome !== "started") {
       return not(started.outcome, started.outcome);
     }
@@ -1020,9 +1028,12 @@ export async function startTaskProposal(
           reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON
             ? await deps.budgetZeroLine(proposal, judged.subject)
             : {
-                message: RETRYABLE_SESSION_CODES.has(error.code)
-                  ? "proposalStartUnfinished"
-                  : "proposalNotStarted",
+                // Pressed again, it is asked for where it is by then.
+                message:
+                  RETRYABLE_SESSION_CODES.has(error.code) ||
+                  error.code === "SESSION_RESUMING"
+                    ? "proposalStartUnfinished"
+                    : (standingRefusalLine(error) ?? "proposalNotStarted"),
               },
           error.code,
         );

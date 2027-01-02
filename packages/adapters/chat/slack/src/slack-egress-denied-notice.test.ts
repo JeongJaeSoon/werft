@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { egressDeniedText, SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceUnansweredTurn,
@@ -78,6 +79,10 @@ test("[보안] a channel's thread never has the addresses, the row for whoever a
 const SESSION =
   "https://console.example/sessions/00000000-0000-4000-8000-000000000001";
 
+const { ko, en, ja } = SLACK_NOTICE_MESSAGES;
+/** What the thread hears under an answer, of no address. */
+const UNDER = `done\n\n${ko["everyone.addressesUnopened"]}`;
+
 test("a turn the egress refused addresses in says so under its answer, and which to whoever asked, once, with the session on the web, in the thread's language", async () => {
   expect(
     await textsFor([
@@ -103,25 +108,22 @@ test("a turn the egress refused addresses in says so under its answer, and which
     ]),
   ).toEqual([
     { kind: "reply", text: "done" },
-    {
-      kind: "reply",
-      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
-    },
+    { kind: "reply", text: UNDER },
     {
       kind: "notice",
-      text: `막힌 주소: \`api.example.com:443\`. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요\n[웹에서 열기](${SESSION})`,
+      text: `${ko.egressDenied.replace("{hosts}", "`api.example.com:443`")}\n[웹에서 열기](${SESSION})`,
     },
     {
       kind: "failure_notice",
-      text: "We couldn't process the request right now. Try again shortly\n\nAn address that is not allowed could not be opened",
+      text: `${en.failed}\n\n${en["everyone.addressesUnopened"]}`,
     },
     {
       kind: "notice",
-      text: `Blocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace owner can open them. The member who asked for the work and an agent manager can ask for that on the web\n[Open on the web](${SESSION})`,
+      text: `${en.egressDenied.replace("{hosts}", "`a.example:443`, `[2001:db8::1]:8443`")}\n[Open on the web](${SESSION})`,
     },
     {
       kind: "reply",
-      text: `done\n\nゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースオーナーだけです。作業を頼んだメンバーとエージェントの管理者は、ウェブで許可を依頼できます\n[ウェブで開く](${SESSION})`,
+      text: `done\n\n${ja.workspaceToolsRequester}\n\n${ja.egressDenied.replace("{hosts}", "`10.0.0.7:5432`")}\n[${ja.egressDeniedPage}](${SESSION})`,
     },
     { kind: "reply", text: "done" },
   ]);
@@ -146,26 +148,14 @@ test("an address a card names already is left out of the line, and with none lef
     }),
   ]);
   expect(said).toEqual([
-    {
-      kind: "reply",
-      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
-    },
+    { kind: "reply", text: UNDER },
     { kind: "reply", text: "done" },
-    {
-      kind: "reply",
-      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
-    },
-    {
-      kind: "notice",
-      text: expect.stringContaining("막힌 주소: `db.example:443`. "),
-    },
-    {
-      kind: "reply",
-      text: "done\n\n허용되지 않은 주소가 있어 열지 못했어요",
-    },
+    { kind: "reply", text: UNDER },
+    { kind: "notice", text: egressDeniedText("ko", [open], SESSION) },
+    { kind: "reply", text: UNDER },
     {
       kind: "notice",
-      text: expect.stringContaining("막힌 주소: `api.example:8443`. "),
+      text: egressDeniedText("ko", [{ ...card, port: 8443 }], SESSION),
     },
   ]);
 });
@@ -241,7 +231,7 @@ test("past five addresses the line counts the rest, and with no console it names
   ).toEqual([
     {
       kind: "reply",
-      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요",
+      text: `done\n\n${ko.egressDenied.replace("{hosts}", "`a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳")}`,
     },
   ]);
 });
@@ -256,11 +246,10 @@ test("where someone outside the company may read it, the line names no address a
   expect(JSON.stringify(said)).not.toContain("db.internal.example");
   expect(JSON.stringify(said)).not.toContain("/sessions/");
   expect(said.filter(({ kind }) => kind === "notice")).toEqual(
-    [
-      "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
-      "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
-      "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
-    ].map((text) => ({ kind: "notice", text })),
+    [ko, en, ja].map(({ egressDeniedWithheld }) => ({
+      kind: "notice",
+      text: egressDeniedWithheld,
+    })),
   );
 });
 
@@ -288,10 +277,7 @@ test("a line said to the person who asked alone carries no blocked addresses", a
       }),
     ]),
   ).toEqual([
-    { kind: "failure_notice", text: "이 부탁에는 답하지 못했어요" },
-    {
-      kind: "notice",
-      text: "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
-    },
+    { kind: "failure_notice", text: ko["everyone.requestUnanswered"] },
+    { kind: "notice", text: ko.budgetAccountUser },
   ]);
 });

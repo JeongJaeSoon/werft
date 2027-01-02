@@ -26,7 +26,9 @@ describe("GET /v1/sessions/{id}/own-account-work", () => {
   test("answers the session's work and posts", async () => {
     const requester = { user_id: crypto.randomUUID(), name: "Ada" };
     const work: SessionOwnAccountWork = {
-      items: [{ turn_id: "3", status: "waiting", requester, yours: null }],
+      items: [
+        { turn_id: "3", status: "asked", rest: false, requester, yours: null },
+      ],
       posts: [
         {
           id: crypto.randomUUID(),

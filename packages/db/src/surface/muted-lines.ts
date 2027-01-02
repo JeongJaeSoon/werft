@@ -11,24 +11,19 @@ import {
   asWerftNotice,
   DRAIN_HELD_NOTICE_KEY_PREFIX,
   type StoredSourceSet,
-  type SurfaceOutboxBody,
   UNSAVED_DRAIN_NOTICE_KEY_PREFIX,
   UNUSED_ALLOW_NOTICE_KEY_PREFIX,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endHiddenPost } from "./hidden-threads.ts";
-import {
-  MENTION_LATE_NOTICE_KEY_PREFIX,
-  MENTION_RETRY_NOTICE_KEY_PREFIX,
-  MENTION_WAIT_NOTICE_KEY_PREFIX,
-} from "./ports/mentions-waiting.ts";
+import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
-import { released, saidMark } from "./slack-shared.ts";
+import { released } from "./slack-shared.ts";
 import { WAIT_TOLD_KEY_PREFIX } from "./wait-notices.ts";
 
 /** The dedupe key prefix of the edit that ends a muted thread's progress message. */
@@ -175,48 +170,6 @@ export async function beginMuted(
     .limit(1);
   if (line?.status === "sending") return later();
   return line?.status !== "sent" || line.ts === null ? drop() : undefined;
-}
-
-/**
- * Gives the mention input's line these words and their key, so a thread has
- * one line of it whatever it comes to say: the post Slack has is drawn again
- * from its row. False with no such line, or one that said its last.
- */
-export async function changeMentionLine(
-  db: Database,
-  inputId: string,
-  to: { dedupeKey: string; body: SurfaceOutboxBody },
-): Promise<boolean> {
-  const t = slackOutbox;
-  const changed = await db
-    .update(t)
-    .set({
-      ...to,
-      // What its post shows, or is about to.
-      settleRendered: sql`CASE WHEN ${t.status} = 'pending' AND ${t.claimToken} IS NULL THEN ${t.settleRendered}
-        ELSE coalesce(${t.settleRendered}, ${saidMark(sql.raw('"slack_outbox"'))}) END`,
-    })
-    .where(
-      and(
-        inArray(
-          t.dedupeKey,
-          [
-            MENTION_WAIT_NOTICE_KEY_PREFIX,
-            MENTION_LATE_NOTICE_KEY_PREFIX,
-            MENTION_RETRY_NOTICE_KEY_PREFIX,
-          ].map((prefix) => `${prefix}${inputId}`),
-        ),
-        ne(t.dedupeKey, to.dedupeKey),
-        isNull(t.progressKey),
-        inArray(t.status, ["pending", "sending", "sent"]),
-        sql`${t.settleState} IS DISTINCT FROM 'settled'`,
-        sql`${t.settleState} IS DISTINCT FROM 'abandoned'`,
-        sql`NOT EXISTS (
-          SELECT 1 FROM slack_outbox n WHERE n.dedupe_key = ${to.dedupeKey})`,
-      ),
-    )
-    .returning({ id: t.id });
-  return changed.length > 0;
 }
 
 /**

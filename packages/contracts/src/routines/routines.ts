@@ -108,19 +108,24 @@ export type RoutineRunOutcome = "ended" | "stopped" | "failed" | "skipped";
 /**
  * What a press on a run's [Pause] came to: the routine paused, or why not
  * (the run is over, it was paused or deleted already, the presser may not
- * pause it, or it cannot pause now).
+ * pause it or, away from its channel, is not linked, or it cannot pause now).
+ * `over`: no routine of this agent's is there, which of the two never told.
  */
 export type RoutinePauseResult =
   | "run_over"
   | "paused"
   | "already_paused"
   | "deleted"
+  | "over"
+  | "unlinked"
   | "refused"
   | "unavailable";
 
 /** What came of [Stop] on a look back someone else asked for. */
 export type LookBackStopResult =
   | "stopped"
+  /** Stopped, and its thread could not be told. */
+  | "stopped_untold"
   // It is over, or the presser may not: never told apart.
   | "refused"
   | "unlinked"
@@ -137,6 +142,8 @@ export type RoutineResumeResult =
   | "resumed_unposted"
   | "already_on"
   | "deleted"
+  /** As of `RoutinePauseResult`. */
+  | "over"
   | "unlinked"
   | "inactive"
   | "refused"

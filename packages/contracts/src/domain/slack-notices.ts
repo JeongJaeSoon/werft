@@ -4,118 +4,31 @@ import type {
   AuthorizationReason,
 } from "../access-control/authorization-requests.ts";
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
+import { LINE_PARTS } from "../notices/parts.ts";
+import {
+  SLACK_MESSAGE_NAMES,
+  type SlackNoticeMessage,
+  slackLineWords,
+} from "../notices/slack-lines.ts";
 import {
   type NamedAdmins,
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
 import { SESSION_STATE_WORDS, type SessionState } from "./session-state.ts";
-import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
-import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
-import { SLACK_APPROVAL_NOTICES } from "./slack-approval-notices.ts";
-import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
-import { SLACK_CHANNEL_STATE_NOTICES } from "./slack-channel-state-notices.ts";
-import { SLACK_CLEANUP_NOTICES } from "./slack-cleanup-notices.ts";
-import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
-import { SLACK_CUT_TURN_NOTICES } from "./slack-cut-turn-notices.ts";
-import { SLACK_DOCKER_BLOCK_NOTICES } from "./slack-docker-block-notices.ts";
-import { SLACK_FOLLOW_UP_NOTICES } from "./slack-follow-up-notices.ts";
-import { SLACK_LISTEN_NOTICES } from "./slack-listen-notices.ts";
-import { SLACK_MENTION_NOTICES } from "./slack-mention-notices.ts";
-import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
-import { SLACK_PROPOSAL_NOTICES } from "./slack-proposal-notices.ts";
-import { SLACK_REFUSAL_NOTICES } from "./slack-refusal-notices.ts";
-import { SLACK_ROUTINE_CARD_NOTICES } from "./slack-routine-card-notices.ts";
-import { SLACK_ROUTINE_STATE_NOTICES } from "./slack-routine-state-notices.ts";
-import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
-import { SLACK_START_NOTICES } from "./slack-start-notices.ts";
-import { SLACK_TASK_NOTICES } from "./slack-task-notices.ts";
-import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
-import { SLACK_TOOL_ACCESS_NOTICES } from "./slack-tool-access-notices.ts";
-import { SLACK_WORK_STATE_NOTICES } from "./slack-work-state-notices.ts";
 
-// Product copy: plain words, no internal module names. A notice goes in the
-// file of its feature, in all three languages, never here.
-const SLACK_NOTICE_MESSAGES_KO = {
-  ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
-  ...SLACK_ACCOUNT_ASK_NOTICES.ko,
-  ...SLACK_ADDRESS_ASK_NOTICES.ko,
-  ...SLACK_APPROVAL_NOTICES.ko,
-  ...SLACK_CHANNEL_STATE_NOTICES.ko,
-  ...SLACK_CLEANUP_NOTICES.ko,
-  ...SLACK_CODE_CHANNEL_NOTICES.ko,
-  ...SLACK_CUT_TURN_NOTICES.ko,
-  ...SLACK_DOCKER_BLOCK_NOTICES.ko,
-  ...SLACK_FOLLOW_UP_NOTICES.ko,
-  ...SLACK_LISTEN_NOTICES.ko,
-  ...SLACK_MENTION_NOTICES.ko,
-  ...SLACK_PROPOSAL_NOTICES.ko,
-  ...SLACK_REFUSAL_NOTICES.ko,
-  ...SLACK_ROUTINE_CARD_NOTICES.ko,
-  ...SLACK_ROUTINE_STATE_NOTICES.ko,
-  ...SLACK_SHARED_CHANNEL_NOTICES.ko,
-  ...SLACK_START_NOTICES.ko,
-  ...SLACK_TASK_NOTICES.ko,
-  ...SLACK_THREAD_NOTICES.ko,
-  ...SLACK_TOOL_ACCESS_NOTICES.ko,
-  ...SLACK_WORK_STATE_NOTICES.ko,
-};
+export type SlackNoticeWord = SlackNoticeMessage | keyof typeof LINE_PARTS;
 
-export type SlackNoticeWord = keyof typeof SLACK_NOTICE_MESSAGES_KO;
+const messagesIn = (locale: UserLocale) =>
+  Object.fromEntries([
+    ...SLACK_MESSAGE_NAMES.map((name) => [name, slackLineWords(name)[locale]]),
+    ...Object.entries(LINE_PARTS).map(([name, text]) => [name, text[locale]]),
+  ]) as Readonly<Record<SlackNoticeWord, string>>;
 
+/** The words of each line and part that has one wording (`SLACK_LINES`). */
 export const SLACK_NOTICE_MESSAGES: Readonly<
   Record<UserLocale, Readonly<Record<SlackNoticeWord, string>>>
-> = {
-  ko: SLACK_NOTICE_MESSAGES_KO,
-  ja: {
-    ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
-    ...SLACK_ACCOUNT_ASK_NOTICES.ja,
-    ...SLACK_ADDRESS_ASK_NOTICES.ja,
-    ...SLACK_APPROVAL_NOTICES.ja,
-    ...SLACK_CHANNEL_STATE_NOTICES.ja,
-    ...SLACK_CLEANUP_NOTICES.ja,
-    ...SLACK_CODE_CHANNEL_NOTICES.ja,
-    ...SLACK_CUT_TURN_NOTICES.ja,
-    ...SLACK_DOCKER_BLOCK_NOTICES.ja,
-    ...SLACK_FOLLOW_UP_NOTICES.ja,
-    ...SLACK_LISTEN_NOTICES.ja,
-    ...SLACK_MENTION_NOTICES.ja,
-    ...SLACK_PROPOSAL_NOTICES.ja,
-    ...SLACK_REFUSAL_NOTICES.ja,
-    ...SLACK_ROUTINE_CARD_NOTICES.ja,
-    ...SLACK_ROUTINE_STATE_NOTICES.ja,
-    ...SLACK_SHARED_CHANNEL_NOTICES.ja,
-    ...SLACK_START_NOTICES.ja,
-    ...SLACK_TASK_NOTICES.ja,
-    ...SLACK_THREAD_NOTICES.ja,
-    ...SLACK_TOOL_ACCESS_NOTICES.ja,
-    ...SLACK_WORK_STATE_NOTICES.ja,
-  },
-  en: {
-    ...AGENT_BUDGET_NOTICE_MESSAGES.en,
-    ...SLACK_ACCOUNT_ASK_NOTICES.en,
-    ...SLACK_ADDRESS_ASK_NOTICES.en,
-    ...SLACK_APPROVAL_NOTICES.en,
-    ...SLACK_CHANNEL_STATE_NOTICES.en,
-    ...SLACK_CLEANUP_NOTICES.en,
-    ...SLACK_CODE_CHANNEL_NOTICES.en,
-    ...SLACK_CUT_TURN_NOTICES.en,
-    ...SLACK_DOCKER_BLOCK_NOTICES.en,
-    ...SLACK_FOLLOW_UP_NOTICES.en,
-    ...SLACK_LISTEN_NOTICES.en,
-    ...SLACK_MENTION_NOTICES.en,
-    ...SLACK_PROPOSAL_NOTICES.en,
-    ...SLACK_REFUSAL_NOTICES.en,
-    ...SLACK_ROUTINE_CARD_NOTICES.en,
-    ...SLACK_ROUTINE_STATE_NOTICES.en,
-    ...SLACK_SHARED_CHANNEL_NOTICES.en,
-    ...SLACK_START_NOTICES.en,
-    ...SLACK_TASK_NOTICES.en,
-    ...SLACK_THREAD_NOTICES.en,
-    ...SLACK_TOOL_ACCESS_NOTICES.en,
-    ...SLACK_WORK_STATE_NOTICES.en,
-  },
-};
+> = { ko: messagesIn("ko"), en: messagesIn("en"), ja: messagesIn("ja") };
 
 // Every refusal has a notice, so a new reason code cannot reach Slack as
 // silence. A missing right reads differently for whoever pressed approve.
@@ -146,7 +59,8 @@ const NOTICE_FOR: Record<
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.
   justification_required: "noRight",
-  credential_unbound: "credentialUnbound",
+  // No decision gives it any more; a stored one is told as any failure.
+  credential_unbound: "failed",
   self_approval: "noRight",
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",

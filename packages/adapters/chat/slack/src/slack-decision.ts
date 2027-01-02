@@ -1,4 +1,5 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
   type AuthorizationDecision,
   type AuthorizationRequest,
   type AuthorizationSubject,
@@ -14,6 +15,9 @@ import {
   type SurfaceCeiling,
   slackNoticeFor,
   slackUserKindOf,
+  TURN_AGENT_DELETED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentIdentityStore,
@@ -154,20 +158,41 @@ export function approvalRefusedFor(
 
 /**
  * Why a [Continue] started no turn: a later one already went on from it, or
- * what to say where Slack edited or deleted its message since, or who asks may
- * only view the session; null for any other error.
+ * what to say where Slack edited or deleted its message since, who asks may
+ * only view the session, or the session page says why it cannot go on (a
+ * turn's `continue_refused`); null for any other error.
  */
 export function continueRefusedFor(
   error: unknown,
-): "superseded" | "continueEdited" | "continueDeleted" | "workViewOnly" | null {
+):
+  | "superseded"
+  | "continueEdited"
+  | "continueDeleted"
+  | "workViewOnly"
+  | "continueNotNow"
+  | null {
   if (!(error instanceof SessionServiceError)) return null;
-  if (error.code === "CONTROL_SUPERSEDED") return "superseded";
-  if (error.code === "SOURCE_DELETED") return "continueDeleted";
+  switch (error.code) {
+    case "CONTROL_SUPERSEDED":
+      return "superseded";
+    case "SOURCE_DELETED":
+      return "continueDeleted";
+    case "CHECKPOINT_UNAVAILABLE":
+      return "continueNotNow";
+  }
   switch (reasonCodeOf(error.details)) {
     case "source_edited":
       return "continueEdited";
     case "share_view_only":
       return "workViewOnly";
+    case AGENT_BUDGET_ZERO_REASON:
+    case TURN_AGENT_DELETED_REASON:
+    case TURN_EMERGENCY_STOPPED_REASON:
+    case WORKSPACE_STOPPED_REASON:
+    case "handed_work":
+    case "requester_inactive":
+    case "writer_unnamed":
+      return "continueNotNow";
     default:
       return null;
   }

@@ -3,10 +3,10 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_RESTART_MESSAGES,
   type SlackBlockActionsPayload,
-  type SlackNoticeName,
   type SlackRearmResult,
   type SlackRearmValue,
   type SlackRestartedItem,
+  slackRearmSaid,
   slackRearmValueSchema,
   slackRestartedItemText,
   type UserLocale,
@@ -43,7 +43,7 @@ const section = (text: string, accessory?: unknown) => ({
 });
 
 const blockedText = (locale: UserLocale, text: string, block: RearmBlock) =>
-  `${text} · ${SLACK_RESTART_MESSAGES[locale].told[block]}`;
+  `${text} · ${slackRearmSaid(locale, block).text}`;
 
 /** What a restart ended, one line each with its [Wait again] or why it has none. */
 export function slackRestartedBlocks(
@@ -102,23 +102,10 @@ function redrawn(
   return changed ? blocks : null;
 }
 
-const REARM_TELLS = {
-  armed: "restart.put_back",
-  rearmed: "restart.put_back",
-  taken: "restart.under_way",
-  unlinked: "restart.link_first",
-  past: "restart.not_put_back",
-  pull_request_closed: "restart.not_put_back",
-  note_deleted: "restart.not_put_back",
-  closed: "restart.not_put_back",
-  refused: "restart.not_put_back",
-  unavailable: "restart.not_put_back",
-} as const satisfies Record<SlackRearmResult, SlackNoticeName>;
-
 /**
  * [Wait again], from the service it is pressed in: answered at once, then the
- * presser judged and the item armed as theirs, the presser alone told, and
- * the message redrawn.
+ * presser judged, the item armed as theirs and the message redrawn. The
+ * presser alone is told why where it was not armed.
  */
 export function createRearmPress(
   host: PressHost,
@@ -167,14 +154,14 @@ export function createRearmPress(
       } catch (error) {
         host.failed(pressed, error);
       }
-      await host.tell(
-        pressed,
-        {
-          tells: REARM_TELLS[result],
-          text: SLACK_RESTART_MESSAGES[locale].told[result],
-        },
-        result === "unlinked" ? deps.connectUrl : undefined,
-      );
+      const said = slackRearmSaid(locale, result);
+      if (said !== null) {
+        await host.tell(
+          pressed,
+          said,
+          result === "unlinked" ? deps.connectUrl : undefined,
+        );
+      }
       host.handled(agentId, host.ok(`rearm:${result}`));
     });
     return host.ok("accepted");

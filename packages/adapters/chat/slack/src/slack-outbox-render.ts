@@ -49,7 +49,8 @@ import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
 import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
-import { slackWerftSaid } from "./slack-werft-said.ts";
+import { slackOwnLink, slackWerftSaid } from "./slack-werft-said.ts";
+import { workContinueActions } from "./slack-work-continue.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -57,33 +58,22 @@ export const SLACK_TEXT_MAX = 40_000;
 export const SLACK_OUTBOX_MESSAGES: Readonly<
   Record<
     UserLocale,
-    Readonly<
-      Record<
-        "emptyReply" | "uncertain" | "link" | "web" | "api" | "afterTurn",
-        string
-      >
-    >
+    Readonly<Record<"link" | "web" | "api" | "afterTurn", string>>
   >
 > = {
   ko: {
-    emptyReply: "답변을 마쳤어요. 내용은 웹에서 확인해 주세요",
-    uncertain: "답을 보냈는지 확인하지 못했어요. 웹에서 확인해 주세요",
     link: "웹에서 열기",
     web: "웹 콘솔",
     api: "API",
     afterTurn: "배경 작업이 끝나 이어서 알려 드립니다.",
   },
   ja: {
-    emptyReply: "回答が完了しました。内容はWebで確認してください",
-    uncertain: "回答を送信できたか確認できませんでした。Webで確認してください",
     link: "Webで開く",
     web: "Webコンソール",
     api: "API",
     afterTurn: "バックグラウンド作業が終わったので、続きをお知らせします。",
   },
   en: {
-    emptyReply: "The answer is done. See it on the web",
-    uncertain: "We couldn't confirm the answer was sent. Check it on the web",
     link: "Open on the web",
     web: "Web console",
     api: "API",
@@ -108,11 +98,17 @@ export function slackInstructionSender(
 }
 
 /** The links a body ends with, whole: the asks it names, then its own. */
-function outboxLink(body: SurfaceOutboxBody): string {
+function outboxLink(body: SurfaceOutboxBody, cut = false): string {
   const asks = slackNotStarted(body);
-  if (body.link_url === undefined || !isSafeLink(body.link_url)) return asks;
+  if (
+    body.link_url === undefined ||
+    (body.link_when_cut && !cut) ||
+    !isSafeLink(body.link_url)
+  ) {
+    return asks;
+  }
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
-  return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
+  return `${asks && `${asks}\n\n`}${slackOwnLink(body) ?? `<${body.link_url}|${link}>`}`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */
@@ -193,23 +189,26 @@ export function slackOutboxText(
   // Room kept for what the caller adds after, so the cut never drops it.
   reserve = 0,
 ): string {
-  const link = outboxLink(body) === "" ? "" : `\n\n${outboxLink(body)}`;
+  const linked = (cut: boolean) => {
+    const link = outboxLink(body, cut);
+    return link && `${slackOwnLink(body) === null ? "\n\n" : "\n"}${link}`;
+  };
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.
   let text = escaped(markdownToSlackMrkdwn(body.text));
-  let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
-  if (text.length <= room + 1) return text + link;
+  const whole = text + linked(false);
+  if (whole.length <= SLACK_TEXT_MAX - reserve) return whole;
   // Too long: the body is cut ahead of its last lines, which go whole.
   const said = `\n\n${slackCutLine(body)}`;
-  let after = link;
-  room -= said.length;
+  let after = linked(true);
+  let room = SLACK_TEXT_MAX - reserve - 1 - said.length - after.length;
   if (body.tail !== undefined && body.text.endsWith(body.tail)) {
     const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
     text = escaped(
       markdownToSlackMrkdwn(body.text.slice(0, -body.tail.length).trimEnd()),
     );
     room -= tail.length;
-    after = tail + link;
+    after = tail + after;
   }
   let piece = text;
   let cut = room;
@@ -303,7 +302,8 @@ export function slackWerftNoticeEphemeral(
 }
 
 export function slackOutboxPresentation(
-  claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
+  claim: Pick<SurfaceOutboxClaim, "kind" | "body"> &
+    Partial<Pick<SurfaceOutboxClaim, "sessionId" | "sessionLinkId">>,
   guard?: SlackTextGuard,
   label?: SlackAiLabel,
 ):
@@ -461,6 +461,7 @@ export function slackOutboxPresentation(
         ...withDockerActions([...said, ...lines], claim.body, locale),
         ...button,
         ...addressAskActions(claim.body, locale),
+        ...workContinueActions(claim),
         ...(claim.body.by_dm && foot !== undefined
           ? [slackContextLine(foot)]
           : []),
@@ -1483,16 +1484,4 @@ export function guardSlackOutboxBody(
   if (body.blocks !== undefined) return { body, dropped: [] };
   const { guard, dropped } = slackOutboxGuard(claim);
   return { body: { ...body, text: guard(body.text) }, dropped: [...dropped] };
-}
-
-export function slackInstructionFallbackText(
-  body: SurfaceOutboxBody,
-  text: string,
-  username: string,
-  guard?: SlackTextGuard,
-): string {
-  const named = `${username}\n`;
-  return body.text.startsWith(named)
-    ? text
-    : slackOutboxText({ ...body, text: named + body.text }, guard);
 }

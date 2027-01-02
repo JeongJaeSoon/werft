@@ -102,7 +102,7 @@ export function slackRoutineRuns(deps: {
     }),
     packageUpdates: wirePackageUpdates(db),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
-    ...createPostgresRoutineRunLines(db, deps.outbox),
+    ...createPostgresRoutineRunLines(db, deps.outbox, services.channelGuests),
     codeChannels: services.codeChannels.gate,
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),

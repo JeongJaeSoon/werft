@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   MESSAGE_MAX_BYTES,
   TURN_AGENT_DELETED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -199,6 +200,8 @@ export function sessionRefusals(
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
+      undefined,
+      { reason_code: TURN_EMERGENCY_STOPPED_REASON },
     );
   }
 

@@ -269,8 +269,6 @@ export function createPostgresThreadWaitWakes(
       if (await staysHeldForBudget(tx, wait, budgetTakes, now)) {
         return { outcome: "gone" };
       }
-      const resumed = { is: "resumed", from: "budget", heldAt, now } as const;
-      await parts.tell(tx, wait, resumed, now);
     } else if (personAt === null || personAt <= heldAt) {
       return { outcome: "gone" };
     }

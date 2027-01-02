@@ -1373,22 +1373,10 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(inThread(await sent())).toEqual([[threadTs, cancelledLine()]]);
   });
 
-  test.each([
-    [
-      "ko",
-      "에이전트가 잠시 멈춰 있어서 이 부탁을 끝내지 못했어요. 지금은 다시 쓸 수 있으니, 필요하면 다시 말해 주세요.",
-    ],
-    [
-      "en",
-      "The agent was stopped for a while, so it didn't finish this request. It's available again now. If you still need this, just ask again.",
-    ],
-    [
-      "ja",
-      "エージェントが一時停止していたため、このご依頼を完了できませんでした。現在は再び利用できます。必要であれば、もう一度お声がけください。",
-    ],
-  ])(
+  test.each(["ko", "en", "ja"] as const)(
     "sent after it has ended, the thread's line says in %s that the agent can be asked again, and nothing starts by itself",
-    async (locale, text) => {
+    async (locale) => {
+      const text = SLACK_NOTICE_MESSAGES[locale].taskStopOver;
       const turnId = await asked("spawn_task");
       await client.query(
         "UPDATE users SET locale = $1 WHERE id = (SELECT requester_id::uuid FROM conversation_turns WHERE id = $2)",
@@ -1413,7 +1401,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   test("the channel's own line goes out late while it holds, and not once it has ended", async () => {
     const own =
       kind === "the channel"
-        ? [["", expect.stringMatching(/멈췄어요|stopped|停止/)]]
+        ? [["", expect.stringMatching(/멈췄습니다|stopped|停止/)]]
         : [];
     await halt.stop();
     await client.query(

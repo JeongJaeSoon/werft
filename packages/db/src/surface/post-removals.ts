@@ -1,6 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_KINDS,
+  SLACK_NOTICE_NAMES,
   type SlackNoticeName,
   slackNoticeEmptied,
   slackNoticeShown,
@@ -17,15 +17,8 @@ import { rowsOf } from "../statement-rows.ts";
 import { ms } from "./slack-shared.ts";
 import { runOutcomeOfRow } from "./standing-rows.ts";
 
-const NAMES = (
-  Object.keys(SLACK_NOTICE_KINDS) as (keyof typeof SLACK_NOTICE_KINDS)[]
-).filter(
-  (name): name is Extract<SlackNoticeName, keyof typeof SLACK_NOTICE_KINDS> =>
-    SLACK_NOTICE_KINDS[name].kind !== "part",
-);
-
 /** Those the redraw takes down itself, once their thing is over. */
-const TAKEN_DOWN = NAMES.filter(
+const TAKEN_DOWN = SLACK_NOTICE_NAMES.filter(
   (name) => slackNoticeShown(name).later === "gone",
 );
 /** The first line of a routine's run. */
@@ -44,7 +37,7 @@ const SHOWN_AS_WORDS = [
 ];
 /** Marks of a post drawn again while its thing still holds. */
 const UP =
-  /^(?:open\w*|reject_only\w*|waitStopped|waitForWords|muted|now:.*|said:.*|foot:.*)$/;
+  /^(?:open\w*|reject_only\w*|waitStopped|waitPaused|waitForWords|muted|now:.*|said:.*|foot:.*)$/;
 
 /**
  * Books the notices still up among outbox rows `o` that `these` picks, before
@@ -79,7 +72,7 @@ export async function bookPostRemovals(
     WHERE ${these}
       AND i.status <> 'revoked'
       AND o.status = 'sent' AND o.slack_ts IS NOT NULL
-      AND o.body ->> 'tells' IN (${sqlLiterals(NAMES)})
+      AND o.body ->> 'tells' IN (${sqlLiterals(SLACK_NOTICE_NAMES)})
       AND o.kind <> 'handoff_line'
       AND (o.kind <> 'notice' OR o.body ? 'by_dm')
       AND NOT coalesce(o.settle_state = 'settled'

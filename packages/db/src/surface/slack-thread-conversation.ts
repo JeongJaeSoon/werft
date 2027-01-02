@@ -15,11 +15,7 @@ import {
   linkedAccounts,
   slackOutbox,
 } from "../schema.ts";
-import {
-  cameInLate,
-  mentionOf,
-  retryLineWritten,
-} from "./ports/mentions-waiting.ts";
+import { cameInLate, mentionOf } from "./ports/mentions-waiting.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 
 const topic = conversationTopics;
@@ -55,10 +51,8 @@ export function createPostgresThreadConversationReads(
           state: q.state,
           seconds: sql<number>`floor(extract(epoch from now() - ${q.createdAt}))::int`,
           attempt: q.attempt,
-          // Its "trying again" line was written, whether or not it went.
-          retried: sql<boolean>`${retryLineWritten(sql`${q.inputId}`)}`,
-          late: sql<boolean>`${mentionOf(sql`${q.turnId}`)}
-            AND ${cameInLate(sql`${q.inputId}`)}`,
+          called: sql<boolean>`${mentionOf(sql`${q.turnId}`)}`,
+          late: sql<boolean>`${cameInLate(sql`${q.inputId}`)}`,
         })
         .from(q)
         .innerJoin(topic, eq(topic.id, q.topicId))
@@ -67,7 +61,8 @@ export function createPostgresThreadConversationReads(
         )
         .orderBy(sql`${q.state} = 'leased' DESC`, asc(q.seq))
         .limit(1);
-      const retrying = row?.retried ? { retrying: row.attempt } : {};
+      const retrying =
+        row?.called && row.attempt > 1 ? { retrying: row.attempt } : {};
       return {
         turn:
           row === undefined
@@ -77,7 +72,7 @@ export function createPostgresThreadConversationReads(
               : {
                   state: "waiting",
                   seconds: Math.max(0, Number(row.seconds)),
-                  ...(row.late ? { late: true as const } : {}),
+                  ...(row.called && row.late ? { late: true as const } : {}),
                   ...retrying,
                 },
         muted: found.mutedAt !== null,

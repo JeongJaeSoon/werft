@@ -17,8 +17,10 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionUnitOfWork,
+  createPostgresSlackOutboxStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
+  sayWorkContinued,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
@@ -42,6 +44,7 @@ import {
 import { launchSession } from "../testing/launches.ts";
 import { CATALOG } from "../testing/litellm-catalog.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 
@@ -460,6 +463,121 @@ describe("a session that counts no cost, at a turn's end", () => {
 
     expect((await resume(worker.sessionId)).outcome).toBe("accepted");
     expect((await row(worker.sessionId)).admission).toBe("resuming");
+  });
+
+  describe("[Continue] on its line", () => {
+    const press = (
+      sessionId: string,
+      principal: Caller,
+      budget: SessionBudget = NO_LIMIT,
+    ) =>
+      createPostgresSessionControl(db).resumeAtomic({
+        principal,
+        idempotencyKey: randomUUID(),
+        payloadHash: "press",
+        now: new Date(),
+        sessionId,
+        expectedRevision: "heavy_token_use",
+        limits: () => ({ storageLimitBytes: 1e15, budget }),
+      });
+    const LINE = { channelId: "C1", messageTs: "200.1", slackUserId: "U0ADA" };
+    /** The thread's lines, and how each stands. */
+    const lines = async () => {
+      const rows = await db
+        .select()
+        .from(schema.slackOutbox)
+        .where(eq(schema.slackOutbox.kind, "failure_notice"));
+      const { cards } = createPostgresSlackOutboxStore(db);
+      return Promise.all(
+        rows.map(async ({ id, body }) => ({
+          tells: body.tells,
+          over: body.over,
+          standing: (await cards?.standing({ id } as never))?.standing,
+        })),
+      );
+    };
+
+    test("the thread is told as it pauses, once a pause, and a press has it go on once and names who pressed", async () => {
+      const { gateway, worker, turnId } = await running();
+      const { sessionId } = worker;
+      await fixtureSessionThread(db, sessionId);
+      await endTurn(gateway, worker, turnId, 10_000_000, 0);
+      const told = {
+        tells: "workPausedHeavyTokenUse",
+        over: undefined,
+      } as const;
+      expect(await lines()).toEqual([{ ...told, standing: "up" }]);
+      await drained(gateway, worker);
+      expect(await lines()).toEqual([{ ...told, standing: "up" }]);
+
+      const [sent] = await db
+        .update(schema.slackOutbox)
+        .set({ status: "sent", slackTs: LINE.messageTs })
+        .returning({ channelId: schema.slackOutbox.channelId });
+      const pressed = {
+        ...LINE,
+        sessionId,
+        channelId: sent?.channelId ?? "",
+      };
+      expect(await sayWorkContinued(db, pressed)).toBe(true);
+      expect(
+        await sayWorkContinued(db, { ...pressed, slackUserId: "U0BOB" }),
+      ).toBe(false);
+      const ada = await person();
+      expect(await press(sessionId, ada)).toMatchObject({
+        outcome: "accepted",
+      });
+      expect((await row(sessionId)).admission).toBe("resuming");
+      expect(await press(sessionId, await person())).toEqual({
+        outcome: "went_on",
+      });
+      expect(await resumeReceipts(sessionId)).toBe(1);
+      expect(await lines()).toEqual([
+        {
+          ...told,
+          over: "<@U0ADA> pressed Continue.",
+          standing: "went_on",
+        },
+      ]);
+
+      const next = await restored(gateway, sessionId, 0);
+      await send(sessionId, "more", { principal: ada });
+      const second = await handOut(gateway, next);
+      await endTurn(gateway, next, second, 20_000_000, 1);
+      expect(await lines()).toHaveLength(2);
+    });
+
+    test("while its worker still saves, it goes on without having stopped", async () => {
+      const { gateway, worker, turnId } = await running();
+      await endTurn(gateway, worker, turnId, 10_000_000, 0);
+      expect(await press(worker.sessionId, await person())).toMatchObject({
+        outcome: "accepted",
+      });
+      expect((await row(worker.sessionId)).admission).toBe("active");
+    });
+
+    test("past the session's limit it stays paused, and the press says so", async () => {
+      const { worker } = await tokenPaused();
+      expect(
+        await press(worker.sessionId, await person(), {
+          costUsd: 1_000,
+          tokens: 10_000_000,
+        }),
+      ).toEqual({ outcome: "budget_exceeded" });
+      expect((await row(worker.sessionId)).admission).toBe("paused");
+    });
+
+    test("a pause a person asked for is not its to lift", async () => {
+      const { worker } = await running();
+      await db
+        .update(sessions)
+        .set({ admissionState: "paused" })
+        .where(eq(sessions.id, worker.sessionId));
+      expect(await press(worker.sessionId, await person())).toEqual({
+        outcome: "went_on",
+      });
+      expect((await row(worker.sessionId)).admission).toBe("paused");
+    });
   });
 
   test("T12: carried on, it pauses again ten million past where it paused: active at 19999999, paused at 20000000", async () => {

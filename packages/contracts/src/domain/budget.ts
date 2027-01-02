@@ -94,6 +94,22 @@ export function withNamedAdmins(text: string, admins: string): string {
 export const BUDGET_OWNER_KIND_VALUES = ["user", "team", "agent"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
 
+/** What a session's record of a call over its owner's monthly limit says. */
+export const BUDGET_ACCOUNT_EVENT_MESSAGE: Readonly<
+  Record<BudgetOwnerKind, string>
+> = {
+  user: "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
+  team: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
+  agent:
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
+};
+/** And of one larger than what is left, in words without the amounts. */
+export const BUDGET_SHORT_EVENT_MESSAGE =
+  "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget";
+/** And of one other calls held the budget from. */
+export const BUDGET_HELD_EVENT_MESSAGE =
+  "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends";
+
 /**
  * The owners the ledger keeps accounts for: an owner above, or an agent.
  * Apart from BUDGET_OWNER_KIND_VALUES so the ledger widens without the API.

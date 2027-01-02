@@ -4,6 +4,7 @@ import {
   type SessionDetail,
   type SlackNotice,
   type SlackNoticeMessage,
+  slackNoticeOpensSession,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -11,6 +12,7 @@ import {
   type Caller,
   isStopRequest,
   type StoppedWork,
+  stoppedWorkLineKey,
   unaskedTurnText,
 } from "@werft-ai/platform";
 import type { SlackThreadMessage } from "./slack-config-api.ts";
@@ -21,6 +23,7 @@ import type {
   SlackNoticeRecord,
   SlackNoticeSink,
 } from "./slack-notice-sink.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 
 /** At most this many posts are read for the replies a stop left unheard. */
@@ -306,6 +309,25 @@ export async function noticeToReader(
     : notice;
 }
 
+/** A notice's link to the session; none with no console, which `""` is. */
+export function sessionLink(connectUrl: string, sessionId: string) {
+  const origin = connectUrl === "" ? null : new URL(connectUrl).origin;
+  const link_url = sessionUrl(origin, sessionId);
+  return link_url === undefined ? {} : { link_url };
+}
+
+/** With its session's link where the line asks for what is done there; the
+ * row of a line to one person names no session to link. */
+export const withSessionLink = (
+  connectUrl: string,
+  sessionId: string,
+  notice: SlackNotice,
+): SlackNotice => ({
+  ...notice,
+  ...(slackNoticeOpensSession(notice.message) &&
+    sessionLink(connectUrl, sessionId)),
+});
+
 /**
  * A stop that left the session open; `othersWait`: it goes on by itself.
  * `turnAlone`: it may, as only the running turn was theirs to stop.
@@ -407,19 +429,6 @@ export function stoppedWorkHandling(post: {
 }
 
 /**
- * The thread line's once-key: one line a stop (`episode`) for its kind, so a
- * stop and a pause in one episode each have theirs. `held`: the line a call
- * the session's limits hold gets (stoppedWorkKeptNotice).
- */
-export function stoppedWorkLineKey(
-  place: { installationId: string; surfaceRef: string; sessionId: string },
-  episode: string,
-  kind: "stopped" | "paused" | "held",
-): string {
-  return `${place.installationId}:${place.surfaceRef}:stopped_work:${place.sessionId}:${episode}:${kind}`;
-}
-
-/**
  * The line a person's call kept as the turn of paused work gets, to them
  * alone, by what the session said of it (`appended`), with its once-key;
  * null for none. Parked for an answer: told it was kept, once a post. Paused
@@ -467,6 +476,7 @@ export async function tellKept(
   deps: {
     boundReplies: Pick<BoundReplyStore, "waitsForPerson">;
     notices: Pick<SlackNoticeSink, "record">;
+    connectUrl: string;
   },
   here: Omit<
     SlackNoticeRecord,
@@ -483,7 +493,9 @@ export async function tellKept(
     await deps.notices.record({
       ...here,
       ...stoppedWorkLocale(stopped),
-      notice: { message: kept.message },
+      notice: withSessionLink(deps.connectUrl, post.sessionId, {
+        message: kept.message,
+      }),
       slackUserId,
       reason: "work_stopped",
       onceKey: kept.onceKey,

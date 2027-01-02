@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import {
   DEFAULT_USER_LOCALE,
+  SENT_FILE_REASONS,
   type SentFileKept,
+  slackLineSentences,
+  slackLineText,
   TURN_CONVERSATION_HIDDEN_REASON,
   type UncheckedWhy,
   type UserLocale,
@@ -38,79 +41,32 @@ import { sessionUrl } from "./slack-outbox-render.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
-/** What a thread is told of files that are not under their answer. */
-export const SLACK_SENT_FILES_MESSAGES: Record<
-  UserLocale,
-  Record<"unsent" | "unsure" | "shared", (n: number) => string>
-> = {
-  ko: {
-    unsent: (n) =>
-      `파일 ${n}개는 Slack에 올리지 못했어요. 이유는 세션에서 볼 수 있어요`,
-    unsure: (n) =>
-      `파일 ${n}개가 Slack에 올라갔는지 확인하지 못했어요. 세션에서 볼 수 있어요`,
-    shared: (n) => `만든 파일이 ${n}개 있어요. 세션에서 볼 수 있어요`,
-  },
-  ja: {
-    unsent: (n) =>
-      `ファイル${n}件はSlackに投稿できませんでした。理由はセッションで確認できます`,
-    unsure: (n) =>
-      `ファイル${n}件がSlackに投稿されたか確認できませんでした。セッションで見られます`,
-    shared: (n) => `作成したファイルが${n}件あります。セッションで見られます`,
-  },
-  en: {
-    unsent: (n) =>
-      `${count(n, "file")} could not be posted to Slack. The session shows why`,
-    unsure: (n) =>
-      `I couldn't confirm that ${count(n, "file")} reached Slack. You can see them in the session`,
-    shared: (n) =>
-      `The work made ${count(n, "file")}. You can see them in the session`,
-  },
-};
-
-/** The same, over a line for each that names it. */
-const NAMED: Record<UserLocale, (n: number) => string> = {
-  ko: (n) => `파일 ${n}개는 Slack에 올리지 못했어요`,
-  ja: (n) => `ファイル${n}件はSlackに投稿できませんでした`,
-  en: (n) => `${count(n, "file")} could not be posted to Slack`,
-};
-
-/** Why a file stayed out, next to its name. */
-const REASONS: Record<UserLocale, Partial<Record<SentFileKept, string>>> = {
-  ko: {
-    secret: "이름이나 내용에 비밀 값으로 보이는 것이 있어요",
-    unchecked: "비밀 값이 있는지 끝까지 확인하지 못했어요",
-    too_large: "세션에 보관할 수 있는 크기보다 커요",
-    missing: "작업이 끝났을 때 파일이 없었어요",
-    no_permission: "에이전트의 Slack 앱에 파일을 올릴 권한이 없어요",
-    refused: "이번에는 올리지 못했어요",
-  },
-  ja: {
-    secret: "名前か内容に、シークレットと思われる値が含まれています",
-    unchecked: "シークレットの値がないか、最後まで確認できませんでした",
-    too_large: "セッションに保管できるサイズを超えています",
-    missing: "作業が終わったときにファイルがありませんでした",
-    no_permission:
-      "エージェントのSlackアプリにファイルを投稿する権限がありません",
-    refused: "今回は投稿できませんでした",
-  },
-  en: {
-    secret: "its name or contents have what looks like a secret value",
-    unchecked: "it could not be fully checked for secret values",
-    too_large: "it is too large to keep in the session",
-    missing: "it was not there when the work ended",
-    no_permission: "the agent's Slack app has no permission to post files",
-    refused: "it could not be posted this time",
-  },
-};
+/**
+ * What a thread is told of files that are not under their answer. `named`: it
+ * stands over a line for each, which says why.
+ */
+function filesSaid(
+  locale: UserLocale,
+  as: "unsent" | "unsure" | "shared",
+  n: number,
+  named: boolean,
+): string {
+  const count = String(n);
+  if (as === "shared") {
+    return slackLineText(locale, "answer.files_on_web", { count });
+  }
+  const [what] = slackLineSentences("answer.files_left_out", as);
+  return named && as === "unsent" && what !== undefined
+    ? what[locale].replace("{count}", count)
+    : slackLineText(locale, "answer.files_left_out", { count }, as);
+}
 
 /** The same of one not checked, where its worker said what kept it from that. */
 const UNCHECKED: Record<UserLocale, Record<UncheckedWhy, string>> = {
   ko: {
-    locked: "암호가 걸려 있어 비밀 값이 있는지 확인하지 못했어요",
-    too_large: "너무 커서 비밀 값이 있는지 끝까지 확인하지 못했어요",
-    form: "비밀 값이 있는지 확인할 수 없는 형식이에요",
+    locked: "암호가 걸려 있어 비밀 값이 있는지 확인하지 못했습니다",
+    too_large: "너무 커서 비밀 값이 있는지 끝까지 확인하지 못했습니다",
+    form: "비밀 값이 있는지 확인할 수 없는 형식입니다",
   },
   ja: {
     locked:
@@ -296,14 +252,10 @@ export async function postSlackSentFiles(
           answer.stands &&
           files.every(({ kept }) => kept !== "withheld") &&
           (await heldAt(answer)) === null;
-        const says = {
-          ...SLACK_SENT_FILES_MESSAGES[locale],
-          ...(named && { unsent: NAMED[locale] }),
-        };
         const link_url = sessionUrl(deps.consoleOrigin, due.sessionId);
         const text = [
           ...(["shared", "unsent", "unsure"] as const).flatMap((as) =>
-            by[as] === 0 ? [] : [says[as](by[as])],
+            by[as] === 0 ? [] : [filesSaid(locale, as, by[as], named)],
           ),
           ...(named ? files : []).flatMap(({ path, kept, uncheckedWhy }) => {
             const why =
@@ -311,7 +263,7 @@ export async function postSlackSentFiles(
                 ? UNCHECKED[locale][uncheckedWhy]
                 : kept === null
                   ? undefined
-                  : REASONS[locale][kept];
+                  : SENT_FILE_REASONS[locale][kept];
             return why === undefined ? [] : [`• ${nameAsCode(path)}: ${why}`];
           }),
         ].join("\n");

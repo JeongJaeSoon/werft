@@ -2,13 +2,13 @@ export const sessionRefusalsKo = {
   "session.control.sentRefused":
     "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
   "session.callerLimited.repository":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다.",
   "session.callerLimited.credential":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없습니다",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없습니다.",
   "session.callerLimited.mcp_server":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다.",
   "session.callerLimited.tool":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 도구를 쓸 수 없습니다.",
   "session.command.refused": "요청이 거절되었습니다.",
   "session.refused.REQUEST_EXPIRED":
     "이미 답했거나 만료되었거나 닫힌 요청입니다.",
@@ -37,13 +37,13 @@ export const sessionRefusalsEn: Record<keyof typeof sessionRefusalsKo, string> =
     "session.control.sentRefused":
       "The request was taken, but the parked turn did not go on. {reason}",
     "session.callerLimited.repository":
-      "A limit set on the people who use this agent doesn't allow starting with this repository",
+      "A limit on the people who use this agent doesn't allow this repository.",
     "session.callerLimited.credential":
-      "A limit set on the people who use this agent doesn't allow this agent's credential settings",
+      "A limit on the people who use this agent doesn't allow its credential settings.",
     "session.callerLimited.mcp_server":
-      "A limit set on the people who use this agent doesn't allow this session's MCP server",
+      "A limit on the people who use this agent doesn't allow this session's MCP server.",
     "session.callerLimited.tool":
-      "A limit set on the people who use this agent doesn't allow a tool this session uses",
+      "A limit on the people who use this agent doesn't allow a tool this session uses.",
     "session.command.refused": "The request was refused.",
     "session.refused.REQUEST_EXPIRED":
       "This request was already answered, expired or closed.",
@@ -72,13 +72,13 @@ export const sessionRefusalsJa: Record<keyof typeof sessionRefusalsKo, string> =
     "session.control.sentRefused":
       "リクエストは受け付けられましたが、止まっていたターンは続きませんでした。{reason}",
     "session.callerLimited.repository":
-      "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
+      "このエージェントを使う人への制限のため、このリポジトリでは開始できません。",
     "session.callerLimited.credential":
-      "このエージェントを使う人に設定された制限のため、このエージェントの認証情報設定は使えません",
+      "このエージェントを使う人への制限のため、認証情報の設定は使えません。",
     "session.callerLimited.mcp_server":
-      "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
+      "このエージェントを使う人への制限のため、このセッションのMCPサーバーは使えません。",
     "session.callerLimited.tool":
-      "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
+      "このエージェントを使う人への制限のため、このセッションのツールは使えません。",
     "session.command.refused": "リクエストは拒否されました。",
     "session.refused.REQUEST_EXPIRED":
       "回答済み、期限切れ、またはクローズ済みのリクエストです。",

@@ -9,6 +9,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  RoutinePassDeps,
   RoutineRecord,
   RoutineRunPlace,
   RoutineRunRecord,
@@ -30,7 +31,7 @@ import {
   createPostgresRoutineRunLines,
   createPostgresRoutineRunNotices,
   routineBudgetShortKey,
-  routineMentions,
+  routineMaker,
   routinePausedKey,
 } from "./routine-run-notices.ts";
 import { createPostgresScheduledWork } from "./scheduled-work.ts";
@@ -87,58 +88,129 @@ describe("a routine's pause line", () => {
       "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
       [world.workspaceId, world.agentId, userId],
     );
-  const inManagingTeam = async (userId: string, removed = false) => {
-    await client.query(
-      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, removed_at, role)
-       SELECT $1, $2, a.managing_team_id, $3, CASE WHEN $4 THEN now() END, 'manager'
-       FROM agents a WHERE a.id = $5`,
-      [randomUUID(), world.workspaceId, userId, removed, world.agentId],
-    );
-  };
-
   const routineMadeBy = (createdByUserId: string | null) =>
     createPostgresRoutineStore(db).create(
       routineInput(world, { createdByUserId }),
     );
-  const calledOf = (routine: RoutineRecord) =>
-    routineMentions(db, routine, { managers: true });
+  const calledOf = async (maker: string | null) =>
+    routineMaker(db, await routineMadeBy(maker));
 
-  test("calls the maker and every manager of the agent, the people in its managing team among them, once each", async () => {
-    const maker = await member("U0MAKER");
-    await admin(maker);
-    await inManagingTeam(maker);
+  test("calls the one who made it alone, and no manager in their place where they have no active Slack account in the routine's team or left", async () => {
     await admin(await member("U0ADMIN"));
-    await inManagingTeam(await member("U0TEAM"));
-    const routine = await routineMadeBy(maker);
-    expect(await calledOf(routine)).toEqual(["U0ADMIN", "U0MAKER", "U0TEAM"]);
-  });
-
-  test("leaves out one with no active Slack account in the routine's team, one no longer a live member, and one taken off the managing team", async () => {
-    await admin(await member("U0KEPT"));
-    await admin(await member("U0NOLINK", null));
-    await admin(await member("U0ELSEWHERE", { team: "T2" }));
-    await admin(await member("U0STALE", { team: "T1", status: "stale" }));
+    expect(await calledOf(await member("U0MAKER"))).toBe("U0MAKER");
     const gone = await member("U0GONE");
-    await admin(gone);
     await client.query(
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
       [gone],
     );
-    await inManagingTeam(await member("U0LEFTTEAM"), true);
-    const maker = await member("U0MAKERGONE");
-    await client.query(
-      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
-      [maker],
-    );
-    const routine = await routineMadeBy(maker);
-    expect(await calledOf(routine)).toEqual(["U0KEPT"]);
+    for (const maker of [
+      await member("U0NOLINK", null),
+      await member("U0ELSEWHERE", { team: "T2" }),
+      await member("U0STALE", { team: "T1", status: "stale" }),
+      gone,
+      null,
+    ]) {
+      expect(await calledOf(maker)).toBeUndefined();
+    }
   });
 
-  test("a routine with no maker left calls its agent's managers", async () => {
-    await admin(await member("U0ADMIN"));
-    const routine = await routineMadeBy(null);
-    expect(await calledOf(routine)).toEqual(["U0ADMIN"]);
-  });
+  /** The run's first line, up in Slack in `locale`. */
+  const lineUp = async (
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+    locale: UserLocale,
+  ) => {
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT id FROM slack_apps",
+    );
+    await createPostgresRoutineRunNotices(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )({ routine, run, createdByName: null }, {
+      slackAppId: rows[0]?.id,
+      releaseId: null,
+    } as unknown as RoutineRunPlace);
+    await client.query(
+      `UPDATE slack_outbox SET status = 'sent', slack_ts = '1792800000.000100',
+         body = body || jsonb_build_object('locale', $1::text)`,
+      [locale],
+    );
+  };
+  const posts = async () =>
+    (
+      await client.query<{ dedupe_key: string; over: string | null }>(
+        "SELECT dedupe_key, body ->> 'over' AS over FROM slack_outbox ORDER BY seq",
+      )
+    ).rows;
+
+  test.each([
+    [false, "次の実行は予定の時刻に行います。"],
+    [true, "1回だけのルーティンのため、もう実行されません。"],
+  ])(
+    "a run the server let pass says why on its first line, in that line's language, and posts nothing (once: %p)",
+    async (once, next) => {
+      const made = await routineMadeBy(null);
+      const routine = {
+        ...made,
+        ...(once && { schedule: { ...made.schedule, kind: "once" } }),
+      } as RoutineRecord;
+      const run = pausedRun(routine, null);
+      await lineUp(routine, run, "ja");
+      // Nothing of anyone's, so who is in the channel is not asked.
+      await whyNot("present", { routine, run }, "server_down");
+      expect(await posts()).toEqual([
+        {
+          dedupe_key: `routine-run:${run.id}`,
+          over: `予定の時刻から10分以内に開始できず、今回の実行をスキップしました。${next}`,
+        },
+      ]);
+    },
+  );
+
+  const whyNot = (
+    guests: "absent" | "present" | "unknown",
+    ...said: Parameters<RoutinePassDeps["whyNot"]>
+  ) =>
+    createPostgresRoutineRunLines(db, createPostgresSlackOutboxStore(db), {
+      guestsIn: async () => guests,
+    }).whyNot(...said);
+
+  test.each([
+    ["ko", "이 회차는 실패했습니다. 에이전트에 관리자가 없었습니다."],
+    ["en", "This run failed. The agent had no manager."],
+    ["ja", "この回は失敗しました。エージェントに管理者がいませんでした。"],
+  ] as const)(
+    "[보안] a run that failed says the run list's reason on its first line in %s where everyone in the channel is known to be of the workspace, and nowhere else",
+    async (locale, said) => {
+      const routine = await routineMadeBy(null);
+      const run = pausedRun(routine, null);
+      await lineUp(routine, run, locale);
+      for (const [guests, over] of [
+        ["present", null],
+        ["unknown", null],
+        ["absent", said],
+      ] as const) {
+        await whyNot(guests, { routine, run }, "no_agent_admin");
+        expect((await posts())[0]?.over).toBe(over);
+      }
+    },
+  );
+
+  test.each([
+    "budget_refused",
+    "budget_zero",
+    "provider_refused",
+    "failed",
+  ] as const)(
+    "[보안] a run's first line never gives %s as its reason",
+    async (reason) => {
+      const routine = await routineMadeBy(null);
+      const run = pausedRun(routine, null);
+      await lineUp(routine, run, "en");
+      await whyNot("absent", { routine, run }, reason);
+      expect((await posts())[0]?.over).toBeNull();
+    },
+  );
 
   describe("when the budget did not take a run", () => {
     beforeEach(async () => {
@@ -197,13 +269,6 @@ describe("a routine's pause line", () => {
         )
       ).rows;
     const keys = async () => (await told()).map((line) => line.dedupe_key);
-    const agentName = async () =>
-      (
-        await client.query<{ name: string }>(
-          "SELECT name FROM agents WHERE id = $1",
-          [world.agentId],
-        )
-      ).rows[0]?.name ?? "";
 
     test("its channel is told once for all the agent's routines there, until one got past the budget and is stopped by it anew", async () => {
       const routine = await routineMadeBy(await member("U0MAKER"));
@@ -223,7 +288,6 @@ describe("a routine's pause line", () => {
               work: "routine",
               name: routine.name,
               why: "spent",
-              agentName: await agentName(),
             }).text,
             locale: "en",
           },
@@ -408,7 +472,7 @@ describe("a routine's pause line", () => {
       )
     ).rows;
 
-  test("goes once to the top of a channel routine's channel, calling the people, however often it is asked for", async () => {
+  test("goes once to the top of a channel routine's channel, calling its maker alone, however often it is asked for", async () => {
     const maker = await member("U0MAKER");
     await admin(await member("U0ADMIN"));
     const made = await routineMadeBy(maker);
@@ -435,10 +499,10 @@ describe("a routine's pause line", () => {
           name: routine.name,
           cause: "missed",
           count: 3,
-          mentionUserIds: ["U0ADMIN", "U0MAKER"],
+          mentionUserIds: ["U0MAKER"],
         }),
         locale,
-        mention_user_ids: ["U0ADMIN", "U0MAKER"],
+        mention_user_ids: ["U0MAKER"],
       },
     });
   });
@@ -472,9 +536,9 @@ describe("a routine's pause line", () => {
       const run = pausedRun(routine);
       const open = { routine, run, createdByName: "Kim" };
       await createPostgresRoutineRunNotices(db, outbox)(open, place);
-      const said = createPostgresRoutineRunLines(db, outbox);
-      await said.serverDown(open, place, "1792800000.000100");
-      await said.codeChannelHeld(open, place, "1792800000.000100", {
+      await createPostgresRoutineRunLines(db, outbox, {
+        guestsIn: async () => "absent",
+      }).codeChannelHeld(open, place, "1792800000.000100", {
         sessionId: randomUUID(),
         again: false,
       });
@@ -484,18 +548,16 @@ describe("a routine's pause line", () => {
       const { workspaceId, agentId, channelId, closedToGuests } = routine;
       const [work] = await scheduled.routines(workspaceId, agentId);
       if (work === undefined) throw new Error("no routine");
-      const by = { stopped: { by: "U0MAKER", at: new Date() } };
-      for (const line of [{}, by]) {
-        await scheduled.say(
-          { workspaceId, agentId, teamId: "T1", channelId, threadTs: "" },
-          { ...work, closedToGuests } as typeof work,
-          { ...line, userId: null, dedupeKey: randomUUID() },
-        );
-      }
+      const stopped = { by: "U0MAKER", at: new Date() };
+      await scheduled.say(
+        { workspaceId, agentId, teamId: "T1", channelId, threadTs: "" },
+        { ...work, closedToGuests, stopped },
+        { userId: null, dedupeKey: randomUUID() },
+      );
       const { rows } = await client.query<{ alone: boolean }>(
         "SELECT body ? 'members_only' AS alone FROM slack_outbox",
       );
-      expect(rows).toEqual(Array(7).fill({ alone }));
+      expect(rows).toEqual(Array(5).fill({ alone }));
     }
   });
 

@@ -8,7 +8,7 @@ import {
   AWAITABLE_STATUSES,
   IN_FLIGHT_STATUSES,
   publicStatus,
-  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_WITHDRAWN_REASONS,
 } from "@werft-ai/platform";
 import {
   and,
@@ -19,8 +19,8 @@ import {
   isNotNull,
   isNull,
   lte,
-  ne,
   notExists,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -86,8 +86,8 @@ export function actionable(at: Date | typeof DB_NOW) {
  * holds its session paused on it: its group was not carried on, so an
  * answer still counts and carries the turn on. Shown apart from what is
  * open (`actionable`); a session waiting on such a request reads paused,
- * not needs_input. One a change of the agent's managing team cancelled takes
- * no answer. The statement joins the request's session.
+ * not needs_input. One withdrawn (`REQUEST_WITHDRAWN_REASONS`) takes no
+ * answer. The statement joins the request's session.
  */
 export function heldAfterExpiry(at: Date | typeof DB_NOW) {
   return and(
@@ -95,7 +95,7 @@ export function heldAfterExpiry(at: Date | typeof DB_NOW) {
     isNull(pendingRequests.answeredAt),
     or(
       isNull(pendingRequests.settledReason),
-      ne(pendingRequests.settledReason, REQUEST_CANCELLED_BY_TEAM_CHANGE),
+      notInArray(pendingRequests.settledReason, [...REQUEST_WITHDRAWN_REASONS]),
     ),
     or(
       eq(pendingRequests.settledOutcome, "expired"),

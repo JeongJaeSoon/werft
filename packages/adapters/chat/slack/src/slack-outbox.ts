@@ -2,11 +2,12 @@ import {
   DEFAULT_USER_LOCALE,
   lookAroundUnreadNotice,
   type SlackSaid,
+  slackLineText,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   ChannelReadGate,
-  CodeChannelAudience,
+  CodeChannelRowAudience,
   DeliveryOutcome,
   HandoffLineChannel,
   HandoffLineStore,
@@ -82,7 +83,7 @@ import {
   enqueueSlackWorkReports,
   type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
-import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { takeDownSlackPosts } from "./slack-post-removals.ts";
@@ -369,13 +370,16 @@ export async function drainSlackOutbox(
     });
   // A reply nobody can say Slack holds (`settleUnsureAnswers`), or that it will
   // never: the thread hears so.
-  const noticeUncertain = async (row: SurfaceOutboxLost) => {
+  const noticeLost = async (
+    row: SurfaceOutboxLost,
+    tells: "answer.unconfirmed" | "answer.notSent",
+  ) => {
     if (row.kind !== "reply" || row.sessionId === null) return;
     const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
     await tellThread(row, `uncertain:${row.id}`, {
-      tells: "answer.unconfirmed",
-      text: SLACK_OUTBOX_MESSAGES[locale].uncertain,
+      tells,
+      text: slackLineText(locale, tells, {}),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
     });
@@ -388,7 +392,7 @@ export async function drainSlackOutbox(
       !row.personAsked ||
       surfaceOutboxLook(row) === "notice"
     ) {
-      return noticeUncertain(row);
+      return noticeLost(row, "answer.notSent");
     }
     const locale = row.body.locale ?? DEFAULT_USER_LOCALE;
     await tellThread(row, `given_up:${row.id}`, {
@@ -428,7 +432,7 @@ export async function drainSlackOutbox(
   const standingOf = (input: RowDeliveryInput) => {
     const { row } = input;
     const seen: {
-      audience?: CodeChannelAudience;
+      audience?: CodeChannelRowAudience;
       instead?: NonNullable<Awaited<ReturnType<ChannelReadGate["recheck"]>>>;
       memberLater?: DeliveryOutcome | null;
     } = {};
@@ -790,7 +794,8 @@ export async function drainSlackOutbox(
     outbox: deps.outbox,
     errors: enqueueErrors,
     // It has no row whose id could name it: its key does.
-    tell: (ended) => noticeUncertain({ ...ended, id: ended.dedupeKey }),
+    tell: (ended) =>
+      noticeLost({ ...ended, id: ended.dedupeKey }, "answer.notSent"),
     storeDown: deps.storeDown,
     logger: deps.logger,
     now,
@@ -808,7 +813,7 @@ export async function drainSlackOutbox(
     // The notice is the dedupe key's, so it goes once.
     for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
       try {
-        await noticeUncertain(row);
+        await noticeLost(row, "answer.unconfirmed");
       } catch (error) {
         if (deps.storeDown?.(error)) throw error;
         // The next pass tries it again.

@@ -117,7 +117,7 @@ describe("going on with work whose account is there", () => {
         sessionId: one.sessionId,
         key: `mcp_connected:${one.id}`,
         message:
-          "Linear에 다시 연결됐어요. 연결이 필요해서 멈춘 앞의 일을 이어서 해 주세요.",
+          "Linear에 다시 연결됐습니다. 연결이 필요해서 멈춘 앞의 일을 이어서 해 주세요.",
       },
     ]);
     expect(left.size).toBe(0);

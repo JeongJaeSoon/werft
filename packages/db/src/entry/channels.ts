@@ -17,3 +17,4 @@ export * from "../surface/surface-bindings.ts";
 export * from "../surface/surface-guest-pause.ts";
 export * from "../surface/unjoined-bindings.ts";
 export * from "../surface/welcome-due.ts";
+export * from "../surface/work-continued-lines.ts";

@@ -388,10 +388,9 @@ describe("createSlackRoutineDigests", () => {
         channelId: at.channelId,
         threadTs: "",
         dedupeKey: `digest:${at.channelId}:2026-12-28`,
-        text: [
-          "밤사이 루틴 2개 모두 완료",
-          "All 2 overnight routines are done",
-        ][i],
+        text: ["밤사이 루틴 2개 모두 완료", "Overnight routines all done: 2"][
+          i
+        ],
         tells: "routine.digest",
         members_only: true,
         run_ids: runs.map(({ runId }) => runId),
@@ -438,7 +437,7 @@ describe("createSlackRoutineDigests", () => {
       dedupeKey: "continue:run-1",
       body: {
         tells: "routine.not_done",
-        text: "실행하지 않은 작업: @Kim 초대",
+        text: "루틴이 하지 않은 작업이 있습니다: @Kim 초대. [이어서 시키기]를 누르면 이어서 합니다.",
         locale: "ko",
         continue_run_id: "run-1",
       },

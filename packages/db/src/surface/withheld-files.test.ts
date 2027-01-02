@@ -61,7 +61,6 @@ import {
   tellNotSaved,
   tellSaveCause,
   tellSavesFailing,
-  tellTurnWaitsForSave,
 } from "./model-cut-notices.ts";
 import { sentFilesHeld } from "./sent-files-hold.ts";
 import { createPostgresSessionFiles } from "./session-files.ts";
@@ -1046,15 +1045,15 @@ describe("[보안] every read of a session's files leaves them out", () => {
       )?.durability.checkpoint_pending_cause;
     const told = async (stretch: number) => {
       const of = { sessionId, block, pushable: false };
-      const failing = { ...of, pointerRevision: stretch, unsavedTurn: null };
-      await tellNotSaved(db, { ...failing, tooLarge: false });
+      const failing = {
+        ...of,
+        pointerRevision: stretch,
+        unsavedTurn: null,
+        tooLarge: false,
+      };
+      await tellNotSaved(db, failing);
       await tellSaveCause(db, failing);
       await tellSavesFailing(db, failing);
-      await tellTurnWaitsForSave(db, {
-        ...of,
-        turnSequence: stretch,
-        files: "kept",
-      });
       return rowsOf<{ named: boolean }>(
         await db.execute(sql`
           WITH said AS (DELETE FROM slack_outbox
@@ -1064,10 +1063,10 @@ describe("[보안] every read of a session's files leaves them out", () => {
       ).map(({ named }) => named);
     };
     expect(await shown()).toEqual(block);
-    expect(await told(1)).toEqual([true, true, true, true]);
+    expect(await told(1)).toEqual([true, true, true]);
     await deleted(THIRD_TS);
     expect(await shown()).toEqual({ ...block, path: null });
-    expect(await told(2)).toEqual([false, false, false, false]);
+    expect(await told(2)).toEqual([false, false, false]);
     await deleted(FIRST_TS);
     expect(await shown()).toEqual({ ...block, path: null });
   });

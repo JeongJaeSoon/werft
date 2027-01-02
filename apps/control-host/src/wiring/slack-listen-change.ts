@@ -96,6 +96,12 @@ export function slackListenChanger(deps: {
           return { kind: "told", message: "listenUndoShared" };
         case "refused":
           return { kind: "told", message: "listenNoRight" };
+        case "over":
+          return { kind: "told", message: "pressOver" };
+        case "unbound":
+          return { kind: "told", message: "channelUnbound" };
+        case "elsewhere":
+          return { kind: "told", message: "listenUndoElsewhere" };
         case "unavailable":
           return { kind: "told", message: "listenUnavailable" };
       }

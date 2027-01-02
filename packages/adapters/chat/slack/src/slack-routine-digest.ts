@@ -2,6 +2,7 @@ import {
   noticeUsd,
   ROUTINE_DIGEST_MESSAGES,
   type RoutineSchedule,
+  slackLineText,
   slackMessageUrl,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -177,12 +178,19 @@ export function slackRoutineDigest(input: SlackRoutineDigestInput): {
     ]);
   };
 
-  const title = clipped(
+  const [of, some] =
     digest.check.length > 0
-      ? words.needsCheck(digest.routines, digest.check.length)
+      ? (["check", digest.check.length] as const)
       : digest.running.length > 0
-        ? words.someRunning(digest.routines, digest.running.length)
-        : words.allDone(digest.routines),
+        ? (["running", digest.running.length] as const)
+        : (["done", 0] as const);
+  const title = clipped(
+    slackLineText(
+      locale,
+      "routine.digest",
+      { count: String(digest.routines), some: String(some) },
+      of,
+    ),
     HEADER_MAX,
   );
   const grey = (...texts: string[]) => ({
@@ -411,9 +419,12 @@ export function createSlackRoutineDigests(deps: {
         threadTs: left.threadTs,
         body: {
           tells: "routine.not_done",
-          text: words.notDone(
-            clipped(slackPlainWords(work, names, words.someone), DETAIL_MAX),
-          ),
+          text: slackLineText(place.locale, "routine.not_done", {
+            work: clipped(
+              slackPlainWords(work, names, words.someone),
+              DETAIL_MAX,
+            ),
+          }),
           locale: place.locale,
           continue_run_id: left.runId,
           ...(left.membersOnly && { members_only: true as const }),

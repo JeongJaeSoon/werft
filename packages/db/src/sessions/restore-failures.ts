@@ -495,37 +495,41 @@ export async function recordRestoreLeftOut(
       replacedBase,
     });
   }
-  if (input.unrestoredPaths !== undefined && input.unrestoredPaths.count > 0) {
-    const unrestored = {
-      paths: [...input.unrestoredPaths.paths],
-      count: Math.max(
-        input.unrestoredPaths.count,
-        input.unrestoredPaths.paths.length,
-      ),
-    };
+  const paths =
+    input.unrestoredPaths !== undefined && input.unrestoredPaths.count > 0
+      ? {
+          paths: [...input.unrestoredPaths.paths],
+          count: Math.max(
+            input.unrestoredPaths.count,
+            input.unrestoredPaths.paths.length,
+          ),
+        }
+      : undefined;
+  if (paths !== undefined) {
     await recordOncePerRevision(
       tx,
       WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
       at,
-      unrestored,
+      paths,
     );
+  }
+  const left = input.stashLeftOut;
+  const stashes =
+    left !== undefined && left.ignored + left.overLimit + left.skipped > 0
+      ? left
+      : undefined;
+  if (stashes !== undefined) {
+    await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, at, {
+      ignored: stashes.ignored,
+      over_limit: stashes.overLimit,
+      skipped: stashes.skipped,
+    });
+  }
+  if (paths !== undefined || stashes !== undefined) {
     await notices.enqueueCheckpointUnrestoredNotices(tx, {
       sessionId,
       restoredRevision,
-      unrestored,
-    });
-  }
-  const left = input.stashLeftOut;
-  if (left !== undefined && left.ignored + left.overLimit + left.skipped > 0) {
-    await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, at, {
-      ignored: left.ignored,
-      over_limit: left.overLimit,
-      skipped: left.skipped,
-    });
-    await notices.enqueueCheckpointStashNotices(tx, {
-      sessionId,
-      restoredRevision,
-      stashLeftOut: left,
+      unrestored: { paths, stashes },
     });
   }
 }

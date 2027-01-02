@@ -45,16 +45,15 @@ import {
   hashConversationCallToken,
   MENTION_TURN_ATTEMPTS,
   MENTION_TURN_CALL_SETTLE_WAIT_MS,
+  MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
-  MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnStatusStore,
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
 import {
-  answer,
   callOn,
   cameIn,
   closeLinks,
@@ -82,9 +81,7 @@ import {
   statusesOf,
   taskOfTurn,
   threadPosts,
-  toldMeanwhile,
   triesOf,
-  upIn,
 } from "./test-support/slack-mention-turns.ts";
 import {
   adminless,
@@ -140,7 +137,7 @@ describe.each(ENGINES)(
       return inBudgetTimeZone(text, "UTC", rows[0]?.day);
     };
 
-    test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
+    test("a model that fails twice and answers the third time: the answer alone, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -166,12 +163,6 @@ describe.each(ENGINES)(
           });
         }
         await endingsPastWait();
-        if (tried === 1) {
-          await toldMeanwhile(
-            "100.000100",
-            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-          );
-        }
         expect(statusesOf("100.000100").at(-1)).toBe(
           tried === MENTION_TURN_ATTEMPTS ? "active" : "processing",
         );
@@ -194,18 +185,15 @@ describe.each(ENGINES)(
         .from(schema.conversationEngagements)
         .where(eq(schema.conversationEngagements.agentId, fixture.agentId));
       expect(engaged?.turnId).toBe((await mentionTurnsOf(fixture))[2]?.id);
+      slack.messages.length = 0;
       await sendOutbox();
-      const posts = postsIn("100.000100");
-      expect(posts.map((post) => post.text)).toHaveLength(2);
-      expect(posts[0]?.text).toBe(
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-      );
-      expect(posts[1]?.text).toContain("Here it is.");
-      expect(upIn("100.000100")).toEqual([posts[1]?.text ?? ""]);
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        expect.stringContaining("Here it is."),
+      ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("three tries that all fail: one retry line and one failure line, no fourth try, the thread active", async () => {
+    test("three tries that all fail: one failure line, no fourth try, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -217,12 +205,6 @@ describe.each(ENGINES)(
         await call.settle();
         await report(turn, { outcome: "failed", reason: "runtime_failed" });
         ended.push(await endings());
-        if (tried === 1) {
-          await toldMeanwhile(
-            "100.000100",
-            line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-          );
-        }
         await endings(
           new Date(Date.now() + MENTION_TURN_RETRY_DELAYS_MS[1] + 1),
         );
@@ -246,18 +228,15 @@ describe.each(ENGINES)(
         1, 2, 3,
       ]);
       expect(await ledgerOf(fixture)).toHaveLength(3);
+      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
-      ]);
-      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("an engine failure is tried again 10 s after it ended, the next 30 s after, past three tries, and given up as gave_up_after_retries once its next try would come past 30 min from its first: one retry line and one failure line", async () => {
+    test("an engine failure is tried again 10 s after it ended, the next 30 s after, past three tries, and given up as gave_up_after_retries once its next try would come past 30 min from its first: one failure line", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -274,10 +253,6 @@ describe.each(ENGINES)(
       await failed();
       await passAfter(9_000);
       await passAfter(10_001);
-      await toldMeanwhile(
-        "100.000100",
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-      );
       await failed();
       await passAfter(10_001);
       await passAfter(30_001);
@@ -318,12 +293,9 @@ describe.each(ENGINES)(
           leaseMs: CONVERSATION_TURN_LEASE_MS,
         }),
       ).toBeNull();
+      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
-      ]);
-      expect(upIn("100.000100")).toEqual([
         line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -346,9 +318,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        await datedLine(
-          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
-        ),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.budgetAccountAgent),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -507,125 +477,32 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100").at(-1)).toBe("active");
     });
 
-    test("a mention handed out within 10 s of coming in gets no waiting line: its answer alone", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      const start = Date.now();
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      expect(await endings(new Date(start + 5_000))).toMatchObject({
-        waiting: 0,
-      });
-      await answer("Here it is.");
-      expect(await endings(new Date(start + 12_000))).toMatchObject({
-        waiting: 0,
-        replied: 1,
-      });
-      slack.messages.length = 0;
-      await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        expect.stringContaining("Here it is."),
-      ]);
-    });
-
-    test("a mention whose try waits past 10 s in its queue gets the waiting line once, however many passes, then its answer", async () => {
+    test("a late mention whose try then ends with no decision is tried again, and its next try running late too says nothing more", async () => {
       await runtimeThere();
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const start = await cameIn(fixture);
-      expect(
-        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS - 100)),
-      ).toMatchObject({ waiting: 0 });
-      // Two passes at once, then later ones: one line between them.
-      const [one, two] = await Promise.all([
-        endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
-        endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
-      ]);
-      expect(one.waiting + two.waiting).toBe(1);
-      await toldMeanwhile(
-        "100.000100",
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      );
-      // Within its take time: no runtime asks here, so past its 30 min the
-      // try ends untaken (M11); a held place's wait never ends (MR31's test).
-      for (const waitedMs of [20_000, 25_000]) {
-        expect(await endings(new Date(start + waitedMs))).toMatchObject({
-          waiting: 0,
-          ended: 0,
-          retried: 0,
-          gaveUp: 0,
+      const late = new Date(start + MENTION_TURN_LATE_LINE_MS + 100);
+      // A runtime with no room was there 20 s before: the wait started again.
+      const seen = () =>
+        db.update(schema.conversationTurnQueue).set({
+          takeBy: new Date(late.getTime() - 20_000 + PERSON_TURN_TAKE_MS),
         });
-      }
-      expect(statusesOf("100.000100").at(-1)).toBe("processing");
-      await answer("Here it is.");
-      await endingsPastWait();
-      await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-        expect.stringContaining("Here it is."),
-      ]);
-      expect(upIn("100.000100")).toEqual([
-        expect.stringContaining("Here it is."),
-      ]);
-      expect(statusesOf("100.000100").at(-1)).toBe("active");
-    });
-
-    test("two passes at once short of a mention's 10 s write no waiting line, and the next pass past it writes the one: late, never lost", async () => {
-      await runtimeThere();
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const start = await cameIn(fixture);
-      // As passes that come when the try was queued later than their clock
-      // took it to be: neither writes, and neither keeps the line from the
-      // pass after them.
-      const early = new Date(start + MENTION_TURN_WAIT_LINE_MS - 1);
-      const [one, two] = await Promise.all([endings(early), endings(early)]);
-      expect(one.waiting + two.waiting).toBe(0);
-      expect(
-        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 1)),
-      ).toMatchObject({ waiting: 1 });
-      expect(
-        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 5_000)),
-      ).toMatchObject({ waiting: 0 });
-      slack.messages.length = 0;
-      await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      ]);
-    });
-
-    test("a try told it waits that then ends with no decision is tried again: the waiting line is no part of the try", async () => {
-      await runtimeThere();
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const start = await cameIn(fixture);
-      expect(
-        await endings(new Date(start + MENTION_TURN_WAIT_LINE_MS + 100)),
-      ).toMatchObject({ waiting: 1 });
-      await toldMeanwhile(
-        "100.000100",
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      );
+      await seen();
+      expect(await endings(late)).toMatchObject({ late: 1, gaveUp: 0 });
       const turn = await leased();
       const call = await callOn(turn);
       expect(call.outcome).toBe("ok");
       await call.settle();
       await report(turn, { outcome: "failed", reason: "runtime_failed" });
       expect(await endings()).toMatchObject({ retried: 1, gaveUp: 0 });
-      // The next try waits too, past its own 10 s: told it is tried again,
-      // its thread hears no second line on the wait.
-      expect(
-        await endings(new Date(Date.now() + MENTION_TURN_WAIT_LINE_MS + 100)),
-      ).toMatchObject({ waiting: 0 });
-      slack.updates.length = 0;
+      await seen();
+      expect(await endings(late)).toMatchObject({ late: 0, gaveUp: 0 });
+      slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionWaiting),
-      ]);
-      expect(slack.updates.map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
+        line(SLACK_NOTICE_MESSAGES.en.mentionLate),
       ]);
     });
 
@@ -1268,13 +1145,6 @@ describe.each(ENGINES)(
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    // The agent's line naming both, as each language says it.
-    const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
-      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
-      ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
-      en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
-    } as const;
-
     // The card's language, else, the card following the user, the
     // requester's Werft language, else English (PM, 94S-2681).
     for (const [language, requester, locale] of [
@@ -1309,7 +1179,9 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            await datedLine(AGENT_LIMIT_AND_UNKNOWN_PRICE[locale]),
+            await datedLine(
+              SLACK_NOTICE_MESSAGES[locale].budgetAccountAgentAndUnknownPrice,
+            ),
           ),
         ).toBe(true);
       });
@@ -1357,7 +1229,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
         answerLine("partly said"),
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
@@ -1381,7 +1253,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
@@ -1447,10 +1319,6 @@ describe.each(ENGINES)(
           retried: 1,
           gaveUp: 0,
         });
-        await toldMeanwhile(
-          "100.000100",
-          line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-        );
 
         const next = await leased();
         expect(next.turn_id).not.toBe(dead.turn_id);
@@ -1477,12 +1345,11 @@ describe.each(ENGINES)(
         expect(
           (await mentionTurnsOf(fixture)).map((turn) => turn.state),
         ).toEqual(["no_decision", "decided"]);
+        slack.messages.length = 0;
         await sendOutbox();
-        const posts = postsIn("100.000100").map((post) => post.text);
-        expect(posts).toHaveLength(2);
-        expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
-        expect(posts[1]).toContain("Here it is.");
-        expect(upIn("100.000100")).toEqual(posts.slice(1));
+        expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+          expect.stringContaining("Here it is."),
+        ]);
         expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       });
     }
@@ -1547,10 +1414,6 @@ describe.each(ENGINES)(
       expect(
         await endings(past(MENTION_TURN_CALL_SETTLE_WAIT_MS)),
       ).toMatchObject({ retried: 1, gaveUp: 0 });
-      await toldMeanwhile(
-        "100.000100",
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-      );
       // Out of flight, what it reserved still held.
       expect(await charged()).toEqual({ ...out, call: "timed_out" });
 
@@ -1586,16 +1449,15 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
         1, 2,
       ]);
+      slack.messages.length = 0;
       await sendOutbox();
-      const posts = postsIn("100.000100").map((post) => post.text);
-      expect(posts).toHaveLength(2);
-      expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
-      expect(posts[1]).toContain("Here it is.");
-      expect(upIn("100.000100")).toEqual(posts.slice(1));
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        expect.stringContaining("Here it is."),
+      ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
-    test("two passes at once write one next try and one retry line", async () => {
+    test("two passes at once write one next try, and the thread hears nothing of it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -1610,9 +1472,7 @@ describe.each(ENGINES)(
       ]);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-      ]);
+      expect(postsIn("100.000100")).toEqual([]);
       expect(statusesOf("100.000100")).toEqual(["processing"]);
     });
 
@@ -1667,11 +1527,11 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionFailed),
+        line(SLACK_NOTICE_MESSAGES.en.mentionCutOff),
       ]);
     });
 
-    test("a try whose kept input is gone ends on the failure line alone, with no retry line", async () => {
+    test("a try whose kept input is gone ends on the failure line alone", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -1727,42 +1587,12 @@ describe.each(ENGINES)(
       const b = await endings(undefined, 60_000, undefined, paused);
       expect(other).toBeDefined();
       expect(await other).toMatchObject({ retried: 1, gaveUp: 0 });
-      // B finds the mention moved: the try is the other pass's, said once.
+      // B finds the mention moved: the try is the other pass's.
       expect(b).toMatchObject({ gaveUp: 0 });
       expect(await mentionTurnsOf(fixture)).toHaveLength(2);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.mentionRetrying),
-      ]);
-    });
-
-    test("a retry line that cannot be written leaves the next try queued", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await deliver(fixture, mention("100.000100"));
-      await drain(handler().handle);
-      const turn = await leased();
-      await report(turn, { outcome: "failed", reason: "runtime_failed" });
-      await db.execute(sql`
-        CREATE FUNCTION refuse_retry_line() RETURNS trigger AS $$
-        BEGIN
-          IF NEW.dedupe_key LIKE 'mention_retry_notice:%' THEN
-            RAISE EXCEPTION 'retry line refused';
-          END IF;
-          RETURN NEW;
-        END $$ LANGUAGE plpgsql`);
-      await db.execute(sql`
-        CREATE TRIGGER refuse_retry_line BEFORE INSERT ON slack_outbox
-        FOR EACH ROW EXECUTE FUNCTION refuse_retry_line()`);
-      try {
-        expect(await endings()).toMatchObject({ retried: 1, gaveUp: 0 });
-      } finally {
-        await db.execute(sql`DROP TRIGGER refuse_retry_line ON slack_outbox`);
-        await db.execute(sql`DROP FUNCTION refuse_retry_line()`);
-      }
-      const next = await leased();
-      expect(next.turn_id).not.toBe(turn.turn_id);
-      expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      expect(postsIn("100.000100")).toEqual([]);
     });
 
     test("a try an emergency stop ended before it was queued is not queued, and nothing follows it", async () => {
@@ -1833,7 +1663,7 @@ describe.each(ENGINES)(
       expect(postsIn("100.000100")).toEqual([]);
     });
 
-    test("a try whose agent's rollout went off is not tried again and says nothing, the thread active", async () => {
+    test("a try whose agent's rollout went off is not tried again: its thread is told once, and is active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -1849,7 +1679,9 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        SLACK_NOTICE_MESSAGES.en.rolloutLowered,
+      ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
 
@@ -2061,30 +1893,29 @@ describe.each(ENGINES)(
       }
       // The agent's install in another team, whose channel of the same id
       // was stopped after this try ended.
-      const {
-        rows: [mine],
-      } = (await db.execute(sql`
-          SELECT installation_id::text, slack_app_id::text, channel_id FROM slack_outbox
-          WHERE agent_id = ${fixture.agentId}::uuid AND kind = 'conversation_reply'
-          LIMIT 1`)) as unknown as {
-        rows: {
-          installation_id: string;
-          slack_app_id: string;
-          channel_id: string;
-        }[];
-      };
+      const [mine] = await db
+        .select({
+          installationId: schema.slackInstallations.id,
+          slackAppId: schema.slackApps.id,
+        })
+        .from(schema.slackApps)
+        .innerJoin(
+          schema.slackInstallations,
+          eq(schema.slackInstallations.appId, schema.slackApps.appId),
+        )
+        .where(eq(schema.slackApps.agentId, fixture.agentId));
       const other = randomUUID();
       await db.execute(sql`
         INSERT INTO slack_installations
         SELECT (jsonb_populate_record(i, jsonb_build_object('id', ${other}::text,
           'team_id', 'T-ELSEWHERE'))).*
-        FROM slack_installations i WHERE i.id = ${mine?.installation_id}::uuid`);
+        FROM slack_installations i WHERE i.id = ${mine?.installationId}::uuid`);
       await db.execute(sql`
         INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
           installation_id, kind, channel_id, thread_ts, body, dedupe_key)
         VALUES (${randomUUID()}::uuid, ${fixture.workspaceId}::uuid,
-          ${fixture.agentId}::uuid, ${mine?.slack_app_id}::uuid, ${other}::uuid,
-          'emergency_stop_notice', ${mine?.channel_id}, '', '{"text":"x"}'::jsonb,
+          ${fixture.agentId}::uuid, ${mine?.slackAppId}::uuid, ${other}::uuid,
+          'emergency_stop_notice', ${CHANNEL}, '', '{"text":"x"}'::jsonb,
           ${`emergency-stop:${randomUUID()}`})`);
       expect(await endings()).toMatchObject({ gaveUp: 1 });
     });
@@ -2240,7 +2071,9 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       slack.messages.length = 0;
       await sendOutbox();
-      expect(postsIn("100.000100")).toEqual([]);
+      expect(postsIn("100.000100").map((post) => post.text)).toEqual([
+        SLACK_NOTICE_MESSAGES.en.rolloutLowered,
+      ]);
     });
 
     test("a third try a stop ended after its runtime reported says nothing once the channel is on", async () => {

@@ -1,6 +1,11 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { handedInVain, waitsForWord } from "../sessions/index.ts";
+import {
+  expression,
+  handedInVain,
+  sessionPausedByHand,
+  waitsForWord,
+} from "../sessions/index.ts";
 import { threadWorkHere } from "./session-work.ts";
 
 /** Turn `t` decided what is not in its thread, or done, yet. */
@@ -64,6 +69,12 @@ export async function releaseHeldFollowUps(db: Database): Promise<void> {
     WHERE f.state = 'held' AND f.end_reason = 'work_stopped'
       AND NOT ${followUpWaitsForWord(db)}`);
 }
+
+/** Whether follow-up `f` is to come due, and its thread's work is paused. */
+export const followUpWorkPaused = () => sql<boolean>`(f.state = 'pending'
+  AND EXISTS (SELECT 1 FROM sessions work
+    WHERE work.id = ${threadWorkHere(sql`f.agent_id`, sql`f.topic_id`)}
+      AND ${sessionPausedByHand(expression(sql`work.id`))}))`;
 
 /** Whether follow-up `f` is open and stopped with its work, due or not yet. */
 export const followUpWorkStopped = (db: Database) => sql<boolean>`(

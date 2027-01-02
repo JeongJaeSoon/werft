@@ -343,22 +343,15 @@ describe("a worker whose asker may not ask any more", () => {
       .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
     expect(next).toEqual({ status: "queued", attemptId: null });
   };
-  /**
-   * The lines the thread got that a turn waits, by the turn they name: `after`
-   * a save that is still to be made, or for one that failed (`waits`).
-   */
-  const waitsTold = async (
-    sessionId: string,
-    which: "after" | "waits" = "waits",
-  ) =>
+  /** The lines the thread got that a turn waits, by the turn they name. */
+  const waitsTold = async (sessionId: string) =>
     (
       await db
         .select({ key: schema.slackOutbox.dedupeKey })
         .from(schema.slackOutbox)
         .where(eq(schema.slackOutbox.sessionId, sessionId))
     ).flatMap(
-      ({ key }) =>
-        new RegExp(`^checkpoint-turn-${which}:.*:(\\d+):`).exec(key)?.[1] ?? [],
+      ({ key }) => /^checkpoint-turn-\w+:.*:(\d+):/.exec(key)?.[1] ?? [],
     );
   const shownWaiting = async (sessionId: string) =>
     (await createPostgresSessionReader(db).getSession(workspaceId, sessionId))
@@ -379,7 +372,6 @@ describe("a worker whose asker may not ask any more", () => {
     await expectWaiting(sessionId);
     // No save failed that anyone knows of, so nobody is told that one did.
     expect(await waitsTold(sessionId)).toEqual([]);
-    expect(await waitsTold(sessionId, "after")).toEqual(["2"]);
     expect(await shownWaiting(sessionId)).toBe(true);
   });
 

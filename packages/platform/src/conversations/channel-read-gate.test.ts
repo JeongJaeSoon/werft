@@ -469,7 +469,7 @@ describe("what a turn read, judged again before it goes out", () => {
     s.state.outsiders = "present";
     const late = {
       locale: "ko",
-      text: "답이 늦어져 보내지 않았습니다. 다시 불러 주세요.",
+      text: "답이 늦어져 올리지 않았습니다. 다시 물어봐 주세요.",
       reason: "channel_search_answer_late",
     } as const;
     expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);

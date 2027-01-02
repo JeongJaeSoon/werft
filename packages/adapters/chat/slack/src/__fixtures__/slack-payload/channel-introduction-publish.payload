@@ -26,7 +26,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
+            "text": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.",
             "type": "plain_text"
           },
           "type": "section"
@@ -46,7 +46,7 @@
           "type": "section"
         }
       ],
-      "text": "A new agent is published: Deploy\n\nHi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer\n\n"
+      "text": "A new agent is published: Deploy\n\nHi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.\n\n"
     },
     "en-tasks": {
       "blocks": [
@@ -167,14 +167,14 @@
         {
           "text": {
             "emoji": false,
-            "text": "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
+            "text": "こんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。",
             "type": "plain_text"
           },
           "type": "section"
         },
         {
           "text": {
-            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで答えます。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -187,7 +187,7 @@
           "type": "section"
         }
       ],
-      "text": "新しいエージェントを公開しました: Deploy\n\nこんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます\n\n"
+      "text": "新しいエージェントを公開しました: Deploy\n\nこんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。\n\n"
     },
     "ja-tasks": {
       "blocks": [
@@ -258,7 +258,7 @@
         },
         {
           "text": {
-            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+            "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで答えます。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -308,27 +308,27 @@
         {
           "text": {
             "emoji": false,
-            "text": "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요",
+            "text": "안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다.",
             "type": "plain_text"
           },
           "type": "section"
         },
         {
           "text": {
-            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답합니다. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있습니다. 처음 앱을 열면 홈 탭에 안내가 보입니다.",
             "type": "mrkdwn"
           },
           "type": "section"
         },
         {
           "text": {
-            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 버튼으로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
             "type": "mrkdwn"
           },
           "type": "section"
         }
       ],
-      "text": "새 에이전트가 게시됐습니다: Deploy\n\n안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요\n\n"
+      "text": "새 에이전트가 게시됐습니다: Deploy\n\n안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다.\n\n"
     },
     "ko-tasks": {
       "blocks": [
@@ -399,14 +399,14 @@
         },
         {
           "text": {
-            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+            "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답합니다. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있습니다. 처음 앱을 열면 홈 탭에 안내가 보입니다.",
             "type": "mrkdwn"
           },
           "type": "section"
         },
         {
           "text": {
-            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+            "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 버튼으로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
             "type": "mrkdwn"
           },
           "type": "section"

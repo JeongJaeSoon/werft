@@ -210,7 +210,7 @@ const COPY: Readonly<
     proposed: "루틴을 제안했습니다",
     view: "보기",
     unposted:
-      "이 채널에는 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
+      "이 채널에는 올리지 않습니다. 콘솔의 회차 기록에서 확인할 수 있습니다.",
     title: "루틴 초안: {name}",
     name: "이름",
     instructions: "작업 내용",
@@ -219,19 +219,20 @@ const COPY: Readonly<
     place: "결과 자리",
     placeChannel: "이 채널에 회차마다 새 스레드",
     placeThread: "이 스레드에 이어 씀",
-    noAskAgain: "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+    noAskAgain: "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
     counts: "이 에이전트에 켜진 루틴 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
-    runTokenMax: "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+    runTokenMax:
+      "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춥니다.",
     onlyOnce: {
       placeChannel: "이 채널에 새 스레드",
       placeThread: "이 스레드",
-      noAskAgain: "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행해요",
-      runTokenMax: "최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+      noAskAgain: "켜면 정해진 시각에 다시 묻지 않고 한 번만 실행합니다.",
+      runTokenMax: "최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춥니다.",
       lookAroundPlace:
         "이 스레드가 아니라 이 채널에 새 글로, 할 만한 일을 찾았을 때만",
     },
     started: "켜짐",
-    ended: "에이전트가 삭제되어 이 루틴은 더 실행되지 않아요",
+    ended: "에이전트가 삭제되어 이 루틴은 더 실행되지 않습니다.",
     once: "{date} {time} 한 번",
     daily: "매일 {time}",
     weekdays: "평일 {time}",
@@ -245,9 +246,9 @@ const COPY: Readonly<
       place: "제안 자리",
       placeChannel: "이 채널에, 할 만한 일을 찾았을 때만",
       placeHome:
-        "에이전트의 홈 채널에, 할 만한 일을 찾았을 때만. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있어요",
+        "에이전트의 홈 채널에, 할 만한 일을 찾았을 때만. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있습니다.",
       readsOnly:
-        "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
+        "읽기만 합니다. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작합니다.",
       source: {
         code: "{name}의 코드",
         issues: "{name}의 이슈와 PR",
@@ -256,25 +257,25 @@ const COPY: Readonly<
         past_tasks: "이 에이전트의 지난 작업",
       },
       someUnread:
-        "지금은 볼 수 없는 곳이 있어요. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있어요",
+        "지금은 볼 수 없는 곳이 있습니다. 어느 곳인지는 켠 뒤 콘솔의 회차 기록에서 확인할 수 있습니다.",
       lacksPermission:
-        "지금은 볼 수 없어요. GitHub App에 읽기 권한이 없어요: {permissions}",
+        "지금은 볼 수 없습니다. GitHub App에 읽기 권한이 없습니다: {permissions}",
       turnedOff:
-        "지금은 볼 수 없어요. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았어요",
+        "지금은 볼 수 없습니다. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았습니다.",
       noneReadable:
-        "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+        "지금은 볼 수 있는 곳이 하나도 없습니다. 이대로 켜면 아무 일도 찾지 못합니다.",
       thisChannel: "이 채널",
       otherChannel: "다른 채널",
       channelNotYet:
-        "아직 보지 않아요. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봐요",
-      channelPrivate: "비공개 채널은 볼 곳으로 고를 수 없어요",
+        "아직 보지 않습니다. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봅니다.",
+      channelPrivate: "비공개 채널은 볼 곳으로 고를 수 없습니다.",
     },
   },
   ja: {
     proposed: "ルーティンを提案しました",
     view: "表示",
     unposted:
-      "このチャンネルには投稿しません。コンソールの実行記録で確認できます",
+      "このチャンネルには投稿しません。コンソールの実行記録で確認できます。",
     title: "ルーティンの下書き: {name}",
     name: "名前",
     instructions: "作業内容",
@@ -283,22 +284,22 @@ const COPY: Readonly<
     place: "結果の場所",
     placeChannel: "このチャンネルに実行ごとに新しいスレッド",
     placeThread: "このスレッドに続けて書く",
-    noAskAgain: "開始すると、停止するまで実行のたびに確認しません",
+    noAskAgain: "開始すると、停止するまで実行のたびに確認しません。",
     counts:
       "このエージェントで有効なルーティン {on}件、1日の予定 {runs}回（これを開始した場合）",
     runTokenMax:
-      "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+      "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します。",
     onlyOnce: {
       placeChannel: "このチャンネルに新しいスレッド",
       placeThread: "このスレッド",
-      noAskAgain: "開始すると、決めた時刻に確認せず1回だけ実行します",
+      noAskAgain: "開始すると、決めた時刻に確認せず1回だけ実行します。",
       runTokenMax:
-        "最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+        "最大トークン {tokens}。超えると実行中のターンを終えて停止します。",
       lookAroundPlace:
         "このスレッドではなくこのチャンネルに新しい投稿で、やる価値のある作業を見つけたときだけ",
     },
     started: "開始済み",
-    ended: "エージェントが削除されたため、このルーティンはもう実行されません",
+    ended: "エージェントが削除されたため、このルーティンはもう実行されません。",
     once: "{date} {time} に1回",
     daily: "毎日 {time}",
     weekdays: "平日 {time}",
@@ -312,9 +313,9 @@ const COPY: Readonly<
       place: "提案の場所",
       placeChannel: "このチャンネルに、やる価値のある作業を見つけたときだけ",
       placeHome:
-        "エージェントのホームチャンネルに、やる価値のある作業を見つけたときだけ。投稿できなかったときはコンソールの実行記録で確認できます",
+        "エージェントのホームチャンネルに、やる価値のある作業を見つけたときだけ。投稿できなかったときはコンソールの実行記録で確認できます。",
       readsOnly:
-        "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません",
+        "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません。",
       source: {
         code: "{name} のコード",
         issues: "{name} の Issue と PR",
@@ -323,24 +324,24 @@ const COPY: Readonly<
         past_tasks: "このエージェントの過去の作業",
       },
       someUnread:
-        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます",
+        "いまは確認できない場所があります。どの場所かは、開始後にコンソールの実行記録で確認できます。",
       lacksPermission:
         "いまは確認できません。GitHub App に読み取り権限がありません: {permissions}",
       turnedOff:
-        "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません",
+        "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません。",
       noneReadable:
-        "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+        "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません。",
       thisChannel: "このチャンネル",
       otherChannel: "ほかのチャンネル",
       channelNotYet:
-        "まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります",
-      channelPrivate: "非公開チャンネルは見る場所に選べません",
+        "まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります。",
+      channelPrivate: "非公開チャンネルは見る場所に選べません。",
     },
   },
   en: {
     proposed: "Proposed a routine",
     view: "View",
-    unposted: "Not posted in this channel. See its runs in the console",
+    unposted: "Not posted in this channel. See its runs in the console.",
     title: "Routine draft: {name}",
     name: "Name",
     instructions: "Task",
@@ -350,23 +351,23 @@ const COPY: Readonly<
     placeChannel: "A new thread in this channel each run",
     placeThread: "This thread, each run",
     noAskAgain:
-      "Once started, it runs each time without asking again until it is paused",
+      "Once started, it runs each time without asking again until it is paused.",
     counts:
       "Routines on for this agent: {on}. Expected runs a day: {runs} (once this one is started)",
     runTokenMax:
-      "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
+      "Up to {tokens} tokens per run. Past that, it finishes its turn and stops.",
     onlyOnce: {
       placeChannel: "A new thread in this channel",
       placeThread: "This thread",
       noAskAgain:
-        "Once started, it runs one time at the set time, without asking again",
+        "Once started, it runs one time at the set time, without asking again.",
       runTokenMax:
-        "Up to {tokens} tokens. Past that, it finishes its turn and stops",
+        "Up to {tokens} tokens. Past that, it finishes its turn and stops.",
       lookAroundPlace:
         "A new post in this channel, not this thread, only when it finds work worth doing",
     },
     started: "Started",
-    ended: "The agent was deleted, so this routine no longer runs",
+    ended: "The agent was deleted, so this routine no longer runs.",
     once: "Once on {date} at {time}",
     daily: "Every day at {time}",
     weekdays: "Weekdays at {time}",
@@ -380,9 +381,9 @@ const COPY: Readonly<
       place: "Proposals go to",
       placeChannel: "This channel, only when it finds work worth doing",
       placeHome:
-        "The agent's home channel, only when it finds work worth doing. If it can't be posted there, see its runs in the console",
+        "The agent's home channel, only when it finds work worth doing. If it can't be posted there, see its runs in the console.",
       readsOnly:
-        "It only reads. Work it finds is proposed, and starts only when someone presses [Start]",
+        "It only reads. Work it finds is proposed, and starts only when someone presses [Start].",
       source: {
         code: "The code of {name}",
         issues: "Issues and pull requests of {name}",
@@ -391,18 +392,19 @@ const COPY: Readonly<
         past_tasks: "This agent's past tasks",
       },
       someUnread:
-        "Some places cannot be read now. Once started, its runs in the console show which ones",
+        "Some places cannot be read now. Once started, its runs in the console show which ones.",
       lacksPermission:
         "It cannot be read now. The GitHub App lacks read permission: {permissions}",
       turnedOff:
-        'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it',
+        'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it.',
       noneReadable:
-        "None of these places can be read now. If you start it like this, it will find nothing",
+        "None of these places can be read now. If you start it like this, it will find nothing.",
       thisChannel: "This channel",
       otherChannel: "Another channel",
       channelNotYet:
-        "Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
-      channelPrivate: "A private channel can't be picked as a place to look at",
+        "Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console.",
+      channelPrivate:
+        "A private channel can't be picked as a place to look at.",
     },
   },
 };

@@ -250,12 +250,12 @@ describe("a thread's progress message", () => {
     [
       "stopped",
       `stopped:2:${NOW}~4`,
-      `${at(NOW, "05:05")}에 멈췄어요 · 이어서 하려면 에이전트를 멘션하세요`,
+      `${at(NOW, "05:05")}에 멈췄습니다 · 이어서 하려면 에이전트를 멘션해 주세요`,
     ],
     [
       "at a call a person denied",
       `denied:2:${NOW}~4`,
-      `요청을 거절했어요 · ${at(NOW, "05:05")} · 이어서 하려면 에이전트를 멘션하세요`,
+      `요청을 거절했습니다 · ${at(NOW, "05:05")} · 이어서 하려면 에이전트를 멘션해 주세요`,
     ],
     ["cancelled", "closed:2:cancelled", `취소함 · ${at(NOW, "05:05")}`],
     [
@@ -574,9 +574,9 @@ describe("Werft's line of it", () => {
   test.each([
     [
       "ko",
-      `Kim 님이 ${at(NOW, "05:05")}에 멈췄어요`,
-      "Kim 님이 요청을 거절했어요",
-      "이어서 하려면 에이전트를 멘션하세요",
+      `Kim 님이 ${at(NOW, "05:05")}에 멈췄습니다`,
+      "Kim 님이 요청을 거절했습니다",
+      "이어서 하려면 에이전트를 멘션해 주세요",
     ],
     [
       "en",

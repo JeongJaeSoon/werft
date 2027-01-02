@@ -1,4 +1,4 @@
-import { slackMcpWaitText, type UserLocale } from "@werft-ai/contracts";
+import { slackMcpNeededSaid, type UserLocale } from "@werft-ai/contracts";
 import type { SurfaceOutboxBody } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { agentsHeldBy } from "../access-control/index.ts";
@@ -100,7 +100,7 @@ export function saidToConnect<Body extends SurfaceOutboxBody>(
   if (account === undefined) return { ...rest, text: plain };
   return {
     ...rest,
-    text: slackMcpWaitText(locale, "needed", wait),
+    text: slackMcpNeededSaid(locale, wait).text,
     // Once it would not go on by itself any more.
     over: plain,
     connects: { account, again: wait.again, server: wait.server },

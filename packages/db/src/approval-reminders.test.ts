@@ -625,10 +625,7 @@ describe("a DM session's parked turn, in its thread", () => {
       });
     }
     expect(undated((rows[0]?.body as { text: string }).text)).toBe(
-      TEXT.approvalWaitParked.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueThread,
-      ),
+      TEXT.approvalWaitParked,
     );
   });
 
@@ -712,14 +709,7 @@ describe("a parked turn of a session kept private", () => {
 
   test("a DM's session, shared as it opens, is told in its thread; one from the console, in a DM", async () => {
     for (const [channel, thread, said] of [
-      [
-        "slack",
-        true,
-        TEXT.approvalWaitParked.replace(
-          "{continue}",
-          TEXT.approvalWaitContinueThread,
-        ),
-      ],
+      ["slack", true, TEXT.approvalWaitParked],
       ["web", false, CALL_DM],
     ] as const) {
       const w = await world({ channel, thread });
@@ -1232,17 +1222,46 @@ describe("a channel's parked turn, in the thread it was asked in", () => {
     channels &&
     [...channels].sort((a, b) => a.channel_id.localeCompare(b.channel_id));
 
-  test("four hours on it calls the agent's managers there, then once a day the requester too, and writes no one a DM", async () => {
+  test("four hours on it calls one of the agent's managers there, again once a day, and writes no one a DM; each line takes the place of the one before", async () => {
     const w = await inChannel("public");
-    for (const since of [MINUTE, 5 * HOUR, 6 * HOUR, 30 * HOUR]) {
-      await pass(w, since);
-    }
+    const { cards } = createPostgresSlackOutboxStore(db);
+    if (!cards) throw new Error("no cards");
+    const sentUp = async () => {
+      await db
+        .update(slackOutbox)
+        .set({ status: "sent", slackTs: sql`${slackOutbox.seq}::text` })
+        .where(
+          and(
+            eq(slackOutbox.sessionId, w.sessionId),
+            eq(slackOutbox.status, "pending"),
+          ),
+        );
+      await cards.markDue();
+      const due = await cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
+      const ends = await Promise.all(due.map((row) => cards.standing(row)));
+      return due.map((row, n) => [
+        row.dedupeKey.split(":")[2],
+        ends[n]?.standing,
+      ]);
+    };
+    await pass(w, MINUTE);
+    expect(await sentUp()).toEqual([]);
+    await pass(w, 5 * HOUR);
+    // Not until the new one is up.
+    expect(
+      (await cards.markDue(),
+      await cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 })),
+    ).toEqual([]);
+    expect(await sentUp()).toEqual([["parked", "over"]]);
+    await pass(w, 6 * HOUR);
+    await pass(w, 30 * HOUR);
+    expect(await sentUp()).toContainEqual(["first", "over"]);
     const rows = await w.rows();
     expect(rows.map((row) => [row.dedupeKey, calledIn(row)])).toEqual([
       // The card there mentioned the requester already.
       [w.keyOf("parked", w.requester, true), undefined],
       [w.keyOf("first", w.linkId ?? "", true), [w.admin]],
-      [w.keyOf("day_1", w.linkId ?? "", true), [w.admin, w.requester].sort()],
+      [w.keyOf("day_1", w.linkId ?? "", true), [w.admin]],
     ]);
     for (const row of rows) {
       expect(row).toMatchObject({
@@ -1511,7 +1530,10 @@ describe("once one person has answered, the calls to the others", () => {
           await cards.markDue();
           return cards.claim({ limit: 10, leaseMs: 30_000, graceMs: 0 });
         };
-        expect(await take()).toEqual([]);
+        // The thread's later line takes the place of the one on the park.
+        expect((await take()).map((claim) => claim.dedupeKey)).toEqual(
+          thread ? [w.keyOf("parked", w.requester, true)] : [],
+        );
         const pausedBy = (pauseReason: "awaiting_input" | null) =>
           db
             .update(sessions)
@@ -1553,12 +1575,10 @@ describe("once one person has answered, the calls to the others", () => {
             },
           },
         );
-        // The line on the park that calls nobody goes with the call.
-        const sent = (await w.rows()).filter((row) => row.status === "sent");
         const taken = await take();
         expect(taken.map((claim) => claim.dedupeKey).sort()).toEqual(
           (thread
-            ? sent.map((row) => row.dedupeKey)
+            ? [w.keyOf("day_1", w.linkId ?? "", true)]
             : [
                 w.keyOf("parked", w.requester),
                 w.keyOf("day_1", w.requester),
@@ -1729,10 +1749,7 @@ describe("a parked group that lapses with no answer", () => {
       ["approval_dm", w.keyOf("expired", w.requester)],
     ]);
     expect((told[0]?.body as { text: string }).text).toBe(
-      TEXT.approvalWaitExpired.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueWeb,
-      ),
+      TEXT.approvalWaitExpired,
     );
     // Once: a second pass finds nothing left to expire.
     expect(await expireParkedGroups(db, PASS)).toEqual([]);
@@ -1756,10 +1773,7 @@ describe("a parked group that lapses with no answer", () => {
       ["failure_notice", w.keyOf("expired", w.requester, true)],
     ]);
     expect((told[0]?.body as { text: string }).text).toBe(
-      TEXT.approvalWaitExpired.replace(
-        "{continue}",
-        TEXT.approvalWaitContinueThread,
-      ),
+      TEXT.approvalWaitExpired,
     );
     await createPostgresSlackOutboxStore(db).closeUnaddressed();
     expect(

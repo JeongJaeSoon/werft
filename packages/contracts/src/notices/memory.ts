@@ -94,7 +94,7 @@ export const MEMORY_NOTICES = {
       return {
         icon: "key-round",
         title: say(
-          "👉 기억에 비밀 값처럼 보이는 줄이 있어요",
+          "👉 기억에 비밀 값처럼 보이는 줄이 있습니다",
           "👉 Memory has lines that look like a secret",
           "👉 メモリにシークレットのように見える行があります",
         ),
@@ -109,7 +109,7 @@ export const MEMORY_NOTICES = {
             ...(more > 0
               ? [
                   say(
-                    `그 밖에 ${more}개 파일도 각 에이전트의 기억 화면에 표시되어 있어요.`,
+                    `그 밖에 ${more}개 파일도 각 에이전트의 기억 화면에 표시되어 있습니다.`,
                     more === 1
                       ? "1 more file is marked on its agent’s memory page."
                       : `${more} more files are marked on their agents’ memory pages.`,

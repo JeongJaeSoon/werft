@@ -1,68 +1,46 @@
 import { expect, test } from "bun:test";
-import { slackScheduledLine } from "./slack-scheduled-line.ts";
+import { USER_LOCALE_VALUES } from "../access-control/auth.ts";
+import { slackScheduledSaid } from "./slack-scheduled-line.ts";
 
 const stopped = { by: "U0DANA", at: new Date("2026-12-25T00:33:00.000Z") };
-const at = stopped.at.getTime() / 1000;
+const at = `<!date^${stopped.at.getTime() / 1000}^`;
 const dueAt = new Date("2026-12-28T05:00:00.000Z");
+const note = "$& and {due}";
 
-test.each(["ko", "ja", "en"] as const)(
+test.each([...USER_LOCALE_VALUES])(
   "in %s the line names the work, and who stopped it and when, in the reader's own time",
   (locale) => {
-    const routine = slackScheduledLine(locale, {
+    const routine = slackScheduledSaid(locale, {
       kind: "routine",
       name: "Weekly report",
       stopped,
     });
-    const lookBack = slackScheduledLine(locale, {
+    const reminder = slackScheduledSaid(locale, {
       kind: "follow_up",
-      note: "See how the release went",
+      note,
       dueAt,
       stopped,
     });
-    expect(routine).toContain("Weekly report");
-    expect(lookBack).toContain("See how the release went");
-    // When it was to run, by which the person tells which one it was.
-    expect(lookBack).toContain(`<!date^${dueAt.getTime() / 1000}^`);
-    for (const line of [routine, lookBack]) {
-      expect(line).toContain("<@U0DANA>");
-      expect(line).toContain(`<!date^${at}^`);
+    expect(routine.tells).toBe("schedule.routine_stopped");
+    expect(routine.text).toContain("Weekly report");
+    expect(reminder.tells).toBe("schedule.look_back");
+    expect(reminder.text).toContain(note);
+    for (const { text } of [routine, reminder]) {
+      expect(text).toContain("<@U0DANA>");
+      expect(text).toContain(at);
     }
   },
 );
 
-test("with nobody who stopped it, the line says what the button under it does", () => {
-  expect(slackScheduledLine("ko", { kind: "routine", name: "주간 보고" })).toBe(
-    "루틴 · 주간 보고 · 멈춰 있어요. 아래 버튼을 누르면 다시 켜져요",
-  );
-  const asked = slackScheduledLine("ko", {
-    kind: "follow_up",
-    note: "출시 확인",
-    dueAt,
-  });
-  expect(asked).toStartWith("리마인드 · 출시 확인 · ");
-  expect(asked).toEndWith(" · 아래 버튼을 누르면 꺼져요");
-});
-
-test("a reminder is turned off, where a routine is stopped", () => {
-  const line = (work: Parameters<typeof slackScheduledLine>[1]) =>
-    slackScheduledLine("ko", { ...work, stopped })
-      .split(" · ")
-      .at(-1);
-  expect(line({ kind: "follow_up", note: null, dueAt })).toMatch(
-    /^<@U0DANA> 님이 <!date.+>에 껐어요$/,
-  );
-  expect(line({ kind: "routine", name: "주간 보고" })).toEndWith("에 멈췄어요");
-});
-
-test("a look back whose note may not be told is named by its time alone", () => {
-  expect(
-    slackScheduledLine("ko", { kind: "follow_up", note: null, dueAt }),
-  ).toStartWith("리마인드 · <!date^");
-});
-
-test("a name that reads as a pattern is kept as it is", () => {
-  const note = "$& and {due}";
-  expect(
-    slackScheduledLine("en", { kind: "follow_up", note, dueAt }),
-  ).toContain(note);
-});
+test.each([...USER_LOCALE_VALUES])(
+  "in %s a reminder nobody stopped asks whether to, by its note or its time alone",
+  (locale) => {
+    const asked = (of: string | null) =>
+      slackScheduledSaid(locale, { kind: "follow_up", note: of, dueAt });
+    expect(asked(note).tells).toBe("schedule.stop_asked");
+    expect(asked(note).text).toContain(note);
+    for (const { text } of [asked(note), asked(null)])
+      expect(text).toContain(`<!date^${dueAt.getTime() / 1000}^`);
+    expect(asked(null).text).not.toContain("{note}");
+  },
+);

@@ -44,9 +44,9 @@ const shown = (blocks: unknown[]) =>
       ? block.text?.text
       : block.elements.map((element) => wordsOf(element.text)),
   );
-const ANSWER_HERE = ["버튼을 누르거나 이 스레드에 답을 적어 주세요"];
+const ANSWER_HERE = ["버튼을 누르거나 이 스레드에 답을 적어 주세요."];
 const EXPIRES =
-  "답하지 않으면 <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>에 만료돼요";
+  "답하지 않으면 <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>에 만료됩니다.";
 
 describe("a question that waits", () => {
   test("says first whom it asks and what, then the rest, then its choices", () => {

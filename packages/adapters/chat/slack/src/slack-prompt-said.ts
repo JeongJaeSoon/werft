@@ -1,7 +1,8 @@
-import type {
-  SlackNoticeName,
-  SlackSaid,
-  UserLocale,
+import {
+  type SlackNoticeName,
+  type SlackSaid,
+  slackLineText,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import { SLACK_PROMPT_MESSAGES, type SlackPrompt } from "./slack-prompts.ts";
 import {
@@ -30,12 +31,15 @@ export const slackAlreadySaid = (
   state: SlackPromptResult | "open",
 ): SlackSaid => ({
   tells: "request.already",
-  text: SLACK_PROMPT_MESSAGES[locale].already[
-    state === "open" ? "closed" : state
-  ],
+  text: slackLineText(
+    locale,
+    "request.already",
+    {},
+    state === "open" ? "closed" : state,
+  ),
 });
 
 export const slackUnavailableSaid = (locale: UserLocale): SlackSaid => ({
   tells: "request.unavailable",
-  text: SLACK_PROMPT_MESSAGES[locale].unavailable,
+  text: slackLineText(locale, "request.unavailable", {}),
 });

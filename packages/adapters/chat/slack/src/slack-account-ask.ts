@@ -2,10 +2,11 @@ import {
   isChannelThread,
   type McpAskChoice,
   SLACK_INTERACTION_ACTIONS,
-  SLACK_OWN_ACCOUNT_MESSAGES,
   type SlackNoticeMessage,
   type SlackOwnAccountWord,
+  type SlackSaid,
   slackAccountDocsUrl,
+  slackAccountSaid,
   slackMcpAskValueSchema,
   slackOwnAccountText,
   type UserLocale,
@@ -28,34 +29,41 @@ export const MCP_ASK_CHOICE_ACTIONS: ReadonlySet<string> = new Set(
   Object.values(CHOICE_ACTIONS),
 );
 
+type AskedIn = { serverName: string; threadTs: string };
+
+/** What its person is told once their account is not to be used there. */
+export const slackAccountDeclined = (
+  locale: UserLocale,
+  { serverName, threadTs }: AskedIn,
+): SlackSaid =>
+  slackAccountSaid(
+    locale,
+    "account.declined",
+    { server: escapeMrkdwn(serverName) },
+    isChannelThread(threadTs) ? "channel" : "thread",
+  );
+
 /**
  * What takes the card's place once each is chosen. `allow` is a button of an
  * earlier release's card, and holds no more than `review` does.
  */
-export const MCP_ASK_TAKEN: Readonly<
-  Record<McpAskChoice, SlackOwnAccountWord>
-> = { allow: "taken", review: "taken", decline: "declined" };
+export const slackMcpAskTaken = (
+  locale: UserLocale,
+  choice: McpAskChoice,
+  at: AskedIn,
+): SlackSaid =>
+  choice === "decline"
+    ? slackAccountDeclined(locale, at)
+    : slackAccountSaid(locale, "account.chosen", {
+        inChannel: isChannelThread(at.threadTs),
+        server: escapeMrkdwn(at.serverName),
+      });
 
 /**
  * What the card asks. `open`: use the account, each answer shown first.
  * `connect`: there is no account to use yet.
  */
 export type McpAskCardKind = "open" | "connect";
-
-const isOwnAccountWord = (word: string): word is SlackOwnAccountWord =>
-  word in SLACK_OWN_ACCOUNT_MESSAGES.en;
-
-/**
- * The word as it is said at `threadTs`: a code channel is called a channel,
- * where one of the words names the place.
- */
-export function ownAccountWordAt(
-  threadTs: string,
-  word: SlackOwnAccountWord,
-): SlackOwnAccountWord {
-  const there = `${word}InChannel`;
-  return isChannelThread(threadTs) && isOwnAccountWord(there) ? there : word;
-}
 
 /**
  * The choices the card offers, in the order it shows them. Using the account
@@ -94,7 +102,7 @@ export function slackMcpAskCard(input: {
   asked: string | null;
   movedOn: boolean;
   /** Where they connect the server; a card with no safe one has no button. */
-  connectUrl?: string;
+  connectUrl?: string | undefined;
 }): { text: string; blocks: unknown[] } {
   const { locale, kind } = input;
   const said = {
@@ -106,7 +114,7 @@ export function slackMcpAskCard(input: {
     ),
   };
   const say = (word: SlackOwnAccountWord) =>
-    slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
+    slackOwnAccountText(locale, word, said, isChannelThread(input.threadTs));
   const head = say(kind === "connect" ? "needs" : "head");
   const how = [
     ...(kind === "open" && input.movedOn ? [say("earlier")] : []),

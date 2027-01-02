@@ -231,12 +231,12 @@ describe("doing what a person chose of their own account", () => {
     [
       "they may not ask the agent any more",
       { judged: "refused" },
-      ["tell:proposalNotStarted", "done"],
+      ["tell:account.startRefused", "done"],
     ],
     [
       "the agent has no release to run",
       { releaseId: null },
-      ["tell:proposalNotStarted", "done"],
+      ["tell:account.startRefused", "done"],
     ],
     [
       "an owner hid the thread since",
@@ -264,14 +264,26 @@ describe("doing what a person chose of their own account", () => {
     expect(soon.did).toEqual([]);
     const late = await carry({ fails, waitedMs: 61 * 60_000 });
     expect(late.error).toBeNull();
-    expect(late.did).toEqual(["tell:failed", "done"]);
+    expect(late.did).toEqual(["tell:account.startFailed", "done"]);
   });
 
-  test("a refusal that does not pass is told at once", async () => {
-    const { did, error } = await carry({
-      fails: new SessionServiceError("FORBIDDEN", "No"),
-    });
-    expect(error).toBeNull();
-    expect(did).toEqual(["tell:proposalNotStarted", "done"]);
+  test.each([
+    ["FORBIDDEN", "account.startRefused"],
+    ["SESSION_PAUSED", "workPaused"],
+    ["SESSION_CLOSED", "workEnded"],
+  ] as const)(
+    "a refusal that does not pass (%s) is told at once, by what it is",
+    async (code, line) => {
+      const { did, error } = await carry({
+        fails: new SessionServiceError(code, "No"),
+      });
+      expect(error).toBeNull();
+      expect(did).toEqual([`tell:${line}`, "done"]);
+    },
+  );
+
+  test("work being resumed is asked again at the next pass", async () => {
+    const fails = new SessionServiceError("SESSION_RESUMING", "No");
+    expect(await carry({ fails })).toMatchObject({ did: [], error: fails });
   });
 });

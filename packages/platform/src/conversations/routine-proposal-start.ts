@@ -22,7 +22,11 @@ export type RoutineProposalStartResult =
   | TaskProposalStartResult
   | "started_unposted"
   | "started_home"
-  | "sharing_unconfirmed";
+  | "sharing_unconfirmed"
+  /** Its channel is shared with another organization. */
+  | "shared"
+  /** Not this agent's, or not the one of the card pressed. */
+  | "over";
 
 /** Where its runs post: as its draft says, nowhere, or the agent's home channel. */
 export type RoutineProposalPostsAt = "drafted" | "nowhere" | "home";
@@ -42,6 +46,7 @@ export type RoutineProposalView =
         | "unlinked"
         | "expired"
         | "already_started"
+        | "over"
         | "unavailable";
     };
 
@@ -105,7 +110,10 @@ const STARTED = {
 } as const satisfies Record<RoutineProposalPostsAt, RoutineProposalStartResult>;
 
 type JudgedPress =
-  | { not: "expired" | "unavailable" | "refused" | "unlinked"; reason: string }
+  | {
+      not: "expired" | "over" | "unavailable" | "refused" | "unlinked";
+      reason: string;
+    }
   | {
       not: null;
       proposal: StartableRoutineProposal;
@@ -125,14 +133,14 @@ async function judgedPress(
   // Its row is gone: pressing again does not bring it back.
   if (proposal === null) return { not: "expired", reason: "gone" };
   if (proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()) {
-    return { not: "unavailable", reason: "unknown_proposal" };
+    return { not: "over", reason: "unknown_proposal" };
   }
   // A press from a message outside the card's own thread turns nothing on.
   if (
     proposal.channelId !== press.channelId ||
     proposal.cardThreadTs !== press.threadTs
   ) {
-    return { not: "unavailable", reason: "other_thread" };
+    return { not: "over", reason: "other_thread" };
   }
   const judged = await deps.judgePresser(press);
   if (judged.status === "dropped") {
@@ -217,7 +225,7 @@ export async function startRoutineProposal(
     const sharing = await deps.sharingOf(proposal, "listen");
     if (sharing === null) return not("sharing_unconfirmed", "unconfirmed");
     // Shared since the draft was made: no look-around is set up there.
-    if (sharing === "external") return not("unavailable", "shared_channel");
+    if (sharing === "external") return not("shared", "shared_channel");
   }
   const read = readRoutineSchedule(
     proposal.draft.schedule,

@@ -116,6 +116,28 @@ function mendedBy(
 }
 
 /**
+ * Whether the work in the thread goes on with their own account of the server
+ * as they allowed: how it ended says that the account was disconnected.
+ */
+async function allowedThere(
+  db: Database,
+  to: { channelId: string; threadTs: string; userId: string },
+  serverId: string,
+): Promise<boolean> {
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM mcp_account_asks a
+      WHERE a.slack_channel_id = ${to.channelId}
+        AND a.slack_thread_ts = ${to.threadTs}
+        AND a.requester_user_id = ${to.userId}::uuid
+        AND a.server_id = ${serverId}::uuid
+        AND a.carried_out_at IS NOT NULL AND a.chosen <> 'decline'
+      LIMIT 1`),
+  );
+  return rows.length === 1;
+}
+
+/**
  * Tells the person who asked for the turn what `told` says, once. Work that an
  * account would mend, and would use where it is, waits for one, and goes on by
  * itself once it is there: who can connect it is told so, with the way there.
@@ -139,6 +161,14 @@ export async function tellAsker(
   // A direct message has no one else to keep it from.
   const direct = to.channelId.startsWith("D");
   const mended = mendedBy(told);
+  if (
+    to.linkId === null &&
+    mended?.ended === "own" &&
+    serverId !== null &&
+    (await allowedThere(tx, to, serverId))
+  ) {
+    return false;
+  }
   const own = mended?.ended === "own" || told.reason === "not_connected";
   let waitId: string | null = null;
   let accounts: McpAccountOwner[] = [];

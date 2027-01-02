@@ -395,7 +395,7 @@ describe("the mention-only button", () => {
       [bindingId],
     );
 
-    expect(await mentionOnly()).toEqual({ outcome: "unavailable" });
+    expect(await mentionOnly()).toEqual({ outcome: "unbound" });
     expect((await binding())?.listen).toBe("free");
     expect(await lines()).toEqual([]);
   });
@@ -499,7 +499,7 @@ describe("[Undo]", () => {
       );
 
       expect(await undo(admin, { messageTs: ts })).toEqual({
-        outcome: "unavailable",
+        outcome: "unbound",
       });
       expect((await binding())?.listen).toBe("mention");
       expect(await receipts()).toHaveLength(1);
@@ -511,7 +511,7 @@ describe("[Undo]", () => {
 
     const result = await undo(admin, { messageTs: "999.000009" });
 
-    expect(result).toEqual({ outcome: "unavailable" });
+    expect(result).toEqual({ outcome: "elsewhere" });
     expect((await binding())?.listen).toBe("mention");
   });
 
@@ -525,7 +525,7 @@ describe("[Undo]", () => {
       inputOf(admin, { kind: "undo", bindingId: mine }, { messageTs: ts }),
     );
 
-    expect(result).toEqual({ outcome: "unavailable" });
+    expect(result).toEqual({ outcome: "unbound" });
     expect((await binding())?.listen).toBe("mention");
   });
 
@@ -538,7 +538,17 @@ describe("[Undo]", () => {
       channelId: "C0ELSEWHERE",
     });
 
-    expect(result).toEqual({ outcome: "unavailable" });
+    // As with no binding at all.
+    expect(result).toEqual({ outcome: "unbound" });
+  });
+
+  test("one of an agent deleted since is over", async () => {
+    const ts = await sendLine();
+    await client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [agentId, admin],
+    );
+    expect(await undo(admin, { messageTs: ts })).toEqual({ outcome: "over" });
   });
 
   test("a value the console set is not the line's to undo", async () => {
@@ -550,7 +560,7 @@ describe("[Undo]", () => {
 
     const result = await undo(admin, { messageTs: ts });
 
-    expect(result).toEqual({ outcome: "unavailable" });
+    expect(result).toEqual({ outcome: "elsewhere" });
     expect((await binding())?.listen).toBe("mention");
   });
 });

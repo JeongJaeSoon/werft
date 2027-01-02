@@ -138,7 +138,7 @@ import {
   ROUTINE_PRESSES,
   type RoutinePauser,
   type RoutinePress,
-  routineUrl,
+  routinePressLink,
 } from "./slack-routine-notice.ts";
 import {
   createRoutineProposalViewPress,
@@ -335,16 +335,20 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
     }
   }
 
-  const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
-    tell(pressed, slackNoticeSaid(pressed.locale, { message }));
-
-  /** A question pressed in a DM, of a session more than its person sees. */
-  const tellShared = (pressed: Pressed, sessionId: string) =>
+  /** With `onWeb`, a session's id, its page is linked. */
+  const notice = (
+    pressed: Pressed,
+    message: SlackNoticeMessage,
+    onWeb?: string,
+  ) =>
     tell(
       pressed,
-      slackNoticeSaid(pressed.locale, { message: "sharedAnswerOnWeb" }),
-      sessionUrl(new URL(deps.connectUrl).origin, sessionId),
+      slackNoticeSaid(pressed.locale, { message }),
+      onWeb && sessionUrl(new URL(deps.connectUrl).origin, onWeb),
     );
+  /** A question pressed in a DM, of a session more than its person sees. */
+  const tellShared = (pressed: Pressed, sessionId: string) =>
+    notice(pressed, "sharedAnswerOnWeb", sessionId);
   const pressHost: PressHost = {
     ok,
     defer,
@@ -1079,28 +1083,18 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const notices: Partial<Record<string, SlackNoticeMessage>> =
+      const notices: Partial<Record<string, SlackNoticeMessage | null>> =
         ROUTINE_PRESS_NOTICES[move];
-      // Only a routine that is still there has a page; one not linked yet
-      // is shown where to link.
-      const origin = new URL(deps.connectUrl).origin;
-      await tell(
-        pressed,
-        slackNoticeSaid(pressed.locale, {
-          message: notices[result] ?? "routineResumeUnavailable",
-        }),
-        [
-          "paused",
-          "already_paused",
-          "resumed",
-          "resumed_unposted",
-          "already_on",
-        ].includes(result)
-          ? routineUrl(origin, agentId, routineId)
-          : result === "unlinked"
-            ? deps.connectUrl
-            : undefined,
-      );
+      const message = notices[result];
+      if (message !== null) {
+        await tell(
+          pressed,
+          slackNoticeSaid(pressed.locale, {
+            message: message ?? "routineResumeUnavailable",
+          }),
+          routinePressLink(result, deps.connectUrl, press),
+        );
+      }
       handled(agentId, ok(`routine:${result}`));
     });
     return ok("accepted");
@@ -1119,7 +1113,12 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
       if (actionId === SLACK_INTERACTION_ACTIONS.turnStartFresh) {
         return ok(await tellStartFresh(pressed, payload.message.ts, value));
       }
-      const work = await pressWork(pressed, actionId, value);
+      const work = await pressWork(
+        pressed,
+        actionId,
+        value,
+        payload.message.ts,
+      );
       if (work !== null) return ok(work);
       if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
         await notice(pressed, "noteRetired");
@@ -1204,7 +1203,8 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         },
       );
     if (went !== "continued" && went !== "superseded") {
-      await notice(pressed, went);
+      const onWeb = went === "continueNotNow" ? value.s : undefined;
+      await notice(pressed, went, onWeb);
       return `refused:${went}`;
     }
     await settle(pressed, ts);
@@ -1251,6 +1251,7 @@ export function createSlackInteractionService(given: SlackInteractionDeps) {
         "session.submit",
       ),
     tell,
+    settle,
     newRequestId,
   });
 

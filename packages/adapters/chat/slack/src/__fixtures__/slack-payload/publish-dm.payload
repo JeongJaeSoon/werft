@@ -84,7 +84,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "Sent because it concerns you · werft.example.invalid",
                 "type": "plain_text"
               }
             ],
@@ -173,7 +173,7 @@
           },
           {
             "text": {
-              "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+              "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで答えます。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
               "type": "mrkdwn"
             },
             "type": "section"
@@ -189,7 +189,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "自分に関することのため通知 · werft.example.invalid",
                 "type": "plain_text"
               }
             ],
@@ -278,14 +278,14 @@
           },
           {
             "text": {
-              "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+              "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답합니다. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있습니다. 처음 앱을 열면 홈 탭에 안내가 보입니다.",
               "type": "mrkdwn"
             },
             "type": "section"
           },
           {
             "text": {
-              "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+              "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 버튼으로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
               "type": "mrkdwn"
             },
             "type": "section"
@@ -294,7 +294,7 @@
             "elements": [
               {
                 "emoji": false,
-                "text": "werft.example.invalid",
+                "text": "내 일이라 알림 · werft.example.invalid",
                 "type": "plain_text"
               }
             ],

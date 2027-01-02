@@ -66,12 +66,35 @@ const approvalCallStands = (db: Database, row: Expression) => sql`(
   AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 
+/**
+ * Whether the thread has a later line of the same wait: one stands at a time.
+ * A `sent` one is taken down once the later one is up, one still to go is left
+ * out for it.
+ */
+export const approvalToldSince = (row: SQL, sent: boolean) => sql`(
+  ${row}.session_link_id IS NOT NULL
+  AND ${row}.dedupe_key LIKE 'approval_wait:%'
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox later
+    WHERE later.session_id = ${row}.session_id
+      AND later.session_link_id = ${row}.session_link_id
+      AND later.seq > ${row}.seq
+      AND ${
+        sent
+          ? sql`later.status = 'sent'`
+          : sql`later.status NOT IN ('failed', 'uncertain')`
+      }
+      AND starts_with(later.dedupe_key,
+        concat('approval_wait:', split_part(${row}.dedupe_key, ':', 2), ':')))
+)`;
+
 /** Whether an approval wait's row, `sent` or still to go, holds. */
 export const approvalRowHolds = (
   db: Database,
   row: Expression,
   sent: boolean,
-) => (sent ? approvalCallStands(db, row) : approvalWaits(db, row));
+) => sql`(${sent ? approvalCallStands(db, row) : approvalWaits(db, row)}
+  AND NOT ${approvalToldSince(row, sent)})`;
 
 /**
  * The outbox row `row` is a thread's line of an approval wait that ended with

@@ -17,8 +17,12 @@ import {
 import { RETRYABLE_SESSION_CODES } from "../conversations/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import { GIVE_UP_AFTER_MS, withEarlier } from "./own-account-work.ts";
+import {
+  type AsksMembership,
+  OPEN_RECHECKED,
+} from "./ports/account-ask-pass-store.ts";
+import { ownWorkShown } from "./ports/own-work-stand.ts";
 import type {
-  SessionOwnWork,
   WebAccountAskChosen,
   WebAccountAskDue,
   WebOwnAccountStore,
@@ -41,16 +45,20 @@ export function createWebOwnAccountPass(deps: {
     agentId: string,
     channelId: string,
   ): Promise<unknown>;
+  membership: AsksMembership;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 }) {
   const { store } = deps;
 
-  async function ask(due: WebAccountAskDue): Promise<void> {
-    await Promise.allSettled(
+  const askSharing = (due: WebAccountAskDue) =>
+    Promise.allSettled(
       due.channelIds.map((channelId) =>
         deps.askSharing(due.workspaceId, due.agentId, channelId),
       ),
     );
+
+  async function ask(due: WebAccountAskDue): Promise<void> {
+    await askSharing(due);
     const next = ownAccountStep({ ...due, ...(await store.standing(due)) });
     switch (next.step) {
       case "wait":
@@ -78,7 +86,7 @@ export function createWebOwnAccountPass(deps: {
       ask.releaseId === null ||
       ask.webSessionId === null
     ) {
-      return store.done(ask.id);
+      return store.done(ask.id, "refused");
     }
     const caller = callerFor(
       {
@@ -135,7 +143,30 @@ export function createWebOwnAccountPass(deps: {
         ask_id: id,
         error: final ? error.code : "gave_up",
       });
-      await store.done(id);
+      await store.done(id, final ? "refused" : "failed");
+    }
+  }
+
+  /** Closes a question that could not be asked now, where that is known. */
+  async function recheck(due: WebAccountAskDue): Promise<void> {
+    await askSharing(due);
+    const { askable, place } = await store.standing(due);
+    const left = async () => {
+      const channels = await store.privateChannels(due.sessionId);
+      const answers = await Promise.all(
+        (channels ?? []).map(({ agentId, channelId }) =>
+          deps.membership({
+            workspaceId: due.workspaceId,
+            userId: due.requesterUserId,
+            agentId,
+            channelId,
+          }),
+        ),
+      );
+      return answers.includes("not_member");
+    };
+    if (!askable || place === "external" || (await left())) {
+      await store.close(due.id);
     }
   }
 
@@ -160,6 +191,7 @@ export function createWebOwnAccountPass(deps: {
       return done;
     };
     await store.settlePosts();
+    await each(await store.open(OPEN_RECHECKED), recheck);
     return {
       asked: await each(await store.due(by.limit), ask),
       carriedOut: await each(await store.undone(by.limit), carryOut),
@@ -167,25 +199,11 @@ export function createWebOwnAccountPass(deps: {
   };
 }
 
-/** What those who did not ask are told of it: never more than these two. */
-const OTHERS_SEE = {
-  ask: "waiting",
-  connect: "waiting",
-  working: "waiting",
-  review: "waiting",
-  posted: "posted",
-  declined: "stopped",
-  unposted: "stopped",
-  stopped: "stopped",
-} as const satisfies Record<SessionOwnWork["step"], string>;
-
-const RANK = { stopped: 0, posted: 1, waiting: 2 };
-
 /**
  * Work of a session that waits on a person's own account, for whoever reads
- * the session. What the question is of, which service it is and where the
- * answer waits are told to its person alone; the rest learn whom it waits for,
- * that it stopped, and what was posted.
+ * the session. What the question is of, which service it is, why the work
+ * ended so and where the answer is are told to its person alone; the rest
+ * learn whom it waits for, how it came out, and what was posted.
  */
 export function createSessionOwnAccountWorkService(deps: {
   authorization: AuthorizationPolicy;
@@ -207,43 +225,36 @@ export function createSessionOwnAccountWorkService(deps: {
       // A key, whoever made it, is nobody's to be asked by.
       const me = consoleUserOf(caller)?.id.toLowerCase() ?? null;
       const items: SessionOwnAccountWork["items"] = [];
-      for (const one of work) {
-        const item = {
+      for (const [index, one] of work.entries()) {
+        const beside = work.filter(
+          ({ turn, requester }) =>
+            turn === one.turn && requester.userId === one.requester.userId,
+        );
+        const mine = one.requester.userId.toLowerCase() === me;
+        // One line a turn, which does not tell how many services it needs.
+        if (!mine && work.indexOf(beside[0] ?? one) !== index) continue;
+        items.push({
           turn_id: String(one.turn),
-          status: OTHERS_SEE[one.step],
+          status: ownWorkShown((mine ? [one] : beside).map((of) => of.stand)),
+          rest: beside.some(({ rest }) => rest),
           requester: {
             user_id: one.requester.userId,
             name: one.requester.name,
           },
-        };
-        if (one.requester.userId.toLowerCase() === me) {
-          items.push({
-            ...item,
-            yours: {
-              ask_id: one.askId,
-              step: one.step,
-              server_name: one.serverName,
-              session_id: one.ownSessionId,
-              ...(one.heldBackFor !== null && {
-                held_back_for: one.heldBackFor,
-              }),
-              ...(one.postsToSlack !== null && {
-                posts_to_slack: one.postsToSlack,
-              }),
-            },
-          });
-          continue;
-        }
-        // One line a turn, which does not tell how many services it needs.
-        const told = items.find(
-          (other) =>
-            other.turn_id === item.turn_id &&
-            other.requester.user_id === item.requester.user_id,
-        );
-        if (told === undefined) items.push({ ...item, yours: null });
-        else if (RANK[item.status] > RANK[told.status]) {
-          told.status = item.status;
-        }
+          yours: mine
+            ? {
+                ask_id: one.askId,
+                step: one.step,
+                server_name: one.serverName,
+                session_id: one.ownSessionId,
+                work_turn_id: one.ownTurn === null ? null : String(one.ownTurn),
+                answer: one.answer,
+                ...(one.postsToSlack !== null && {
+                  posts_to_slack: one.postsToSlack,
+                }),
+              }
+            : null,
+        });
       }
       return {
         items,

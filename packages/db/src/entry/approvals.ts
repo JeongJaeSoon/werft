@@ -10,6 +10,7 @@ import { createPostgresPendingRequests as createPendingRequestsWith } from "../s
 import type { SignalTelling } from "../sessions/signal-windows.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { stopsWork } from "../surface/stopped-work.ts";
+import { withdrawLostPosts as withdrawLostPostsWith } from "../surface/withdrawn-posts.ts";
 import { judgedTurnsOf } from "../surface/withheld-files.ts";
 import { approvalWaitDeps, continuationSources } from "./parts.ts";
 
@@ -19,6 +20,12 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "../sessions/timed-park.ts";
+
+/** Withdraws the posts waiting for a person's word that may go nowhere now. */
+export const withdrawLostPosts = (
+  db: Database,
+  by: Parameters<typeof withdrawLostPostsWith>[1],
+) => withdrawLostPostsWith(db, by, continuationSources);
 
 /** The approval wait reminders. */
 export const remindParkedGroups = (
@@ -46,5 +53,5 @@ export const expireParkedGroups = (
   options: Parameters<typeof expireParkedGroupsWith>[2],
 ) =>
   expireParkedGroupsWith(db, continuationSources, options, (tx, input) =>
-    tellParkExpired(tx, approvalWaitDeps(tx), input, { stage: "expired" }),
+    tellParkExpired(tx, approvalWaitDeps(tx), input, "expired"),
   );

@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { UserLocale } from "@werft-ai/contracts";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import {
   createAssistantRoutines,
   type OwnRoutineWords,
@@ -326,19 +326,9 @@ describe("a routine's draft", () => {
     expect(await own()).toEqual(["Morning"]);
   });
 
-  test.each([
-    ["ko", "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요."],
-    [
-      "ja",
-      "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
-    ],
-    [
-      "en",
-      "A message was deleted, so the routine drafts made from it were deleted too.",
-    ],
-  ] as [UserLocale, string][])(
+  test.each(["ko", "ja", "en"] as const)(
     "[보안] %s: its person is told once, and nothing of what it said",
-    async (locale, line) => {
+    async (locale) => {
       await db.update(users).set({ locale }).where(eq(users.id, dm.userId));
       const { sessionId, ts } = await asked();
       const at = await working(sessionId);
@@ -347,7 +337,9 @@ describe("a routine's draft", () => {
       await at.draft("Evening");
       await deleted(ts);
       await deleted(ts);
-      expect(await told()).toEqual([line]);
+      expect(await told()).toEqual([
+        SLACK_NOTICE_MESSAGES[locale].routineDraftsDeleted,
+      ]);
     },
   );
 

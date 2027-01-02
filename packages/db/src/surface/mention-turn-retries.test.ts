@@ -8,7 +8,6 @@ import {
   conversationTurnIdSchema,
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
-  slackPublicLineText,
 } from "@werft-ai/contracts";
 import {
   derivedSecretKey,
@@ -36,7 +35,6 @@ import {
   createPostgresMentionTurnRetries,
   MENTION_LATE_NOTICE_KEY_PREFIX,
   MENTION_RETRY_NOTICE_KEY_PREFIX,
-  MENTION_WAIT_NOTICE_KEY_PREFIX,
 } from "./mention-turn-retries.ts";
 import { mentionsWaitingLate } from "./ports/mentions-waiting.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
@@ -136,7 +134,6 @@ test("a mention's next try is read with its turn's install, its message, its req
 
 // The pass's clock in the tests below: the tries are written by it.
 const AT = new Date("2026-12-07T03:00:00.000Z");
-const WAIT_MS = 10_000;
 let posted = 0;
 
 /**
@@ -244,63 +241,12 @@ async function lineOf(turn: string, dedupeKey: string) {
   );
 }
 
-/** A runtime that last asked `agoMs` before AT. */
-async function runtimeAsked(agoMs: number) {
-  await client.query(
-    `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
-       reported_at)
-     VALUES ($1, 'seat', $2, 'env', $3)`,
-    [randomUUID(), randomBytes(32), new Date(AT.getTime() - agoMs)],
-  );
-}
-
-const namedWaiting = (limit: number, read: Database = db) =>
-  createPostgresMentionTurnRetries(
-    read,
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-    () => AT,
-  ).waitedPast(WAIT_MS, limit);
-
-/** As `namedWaiting`, with a runtime there. */
-const waitedPast = async (limit = 10) => {
-  await client.query("DELETE FROM conversation_runtime_tokens");
-  await runtimeAsked(0);
-  return namedWaiting(limit);
-};
-
-test("a waiting line is named only while a runtime asked in the last minute or holds a turn, and when that cannot be read", async () => {
-  const waited = await tryOf({ ageMs: WAIT_MS });
-
-  expect(await namedWaiting(10)).toEqual([]);
-  await runtimeAsked(60_001);
-  expect(await namedWaiting(10)).toEqual([]);
-  await runtimeAsked(60_000);
-  expect(await namedWaiting(10)).toEqual([waited.turn]);
-
-  const unreadable = Object.create(db) as Database;
-  unreadable.select = (() => {
-    throw new Error("the runtimes cannot be read");
-  }) as Database["select"];
-  await client.query("DELETE FROM conversation_runtime_tokens");
-  expect(await namedWaiting(10, unreadable)).toEqual([waited.turn]);
-});
-
-test("a runtime just taken back is not there for the waiting line", async () => {
-  await tryOf({ ageMs: WAIT_MS });
-  await runtimeAsked(0);
-  await client.query(
-    `UPDATE conversation_runtime_tokens
-     SET revoked_at = $1, revoke_reason = 'operator'`,
-    [AT],
-  );
-
-  expect(await namedWaiting(10)).toEqual([]);
-});
-
-test("a runtime whose turns all run long, so that it does not ask, is there for the waiting line", async () => {
-  const waited = await tryOf({ ageMs: WAIT_MS });
-  const held = await tryOf({ ageMs: WAIT_MS, state: "leased" });
-  await runtimeAsked(600_000);
+test("a mention that waits behind a turn a runtime holds on to is told it runs late, and the one held is not", async () => {
+  const waited = await tryOf({ ageMs: MENTION_TURN_LATE_LINE_MS });
+  const held = await tryOf({
+    ageMs: MENTION_TURN_LATE_LINE_MS,
+    state: "leased",
+  });
   await client.query(
     `UPDATE conversation_turn_queue SET lease_expires_at = $2,
        runtime_token_id =(SELECT id FROM conversation_runtime_tokens)
@@ -308,62 +254,7 @@ test("a runtime whose turns all run long, so that it does not ask, is there for 
     [held.turn, new Date(AT.getTime() + 1_000)],
   );
 
-  expect(await namedWaiting(10)).toEqual([waited.turn]);
-});
-
-test("a mention waiting in its queue is named to tell once 10 s have passed since it came in, not before, oldest first and no more than the limit", async () => {
-  const waited = await tryOf({ ageMs: WAIT_MS });
-  const older = await tryOf({ ageMs: 60 * 60_000 });
-  await tryOf({ ageMs: WAIT_MS - 1 });
-
-  expect(await waitedPast()).toEqual([older.turn, waited.turn]);
-  expect(await waitedPast(1)).toEqual([older.turn]);
-});
-
-test("a mention's try again waits from when the mention came in, its first try, not from when the try again was written", async () => {
-  const first = await tryOf({
-    ageMs: 30_000,
-    state: "ended",
-    engagement: null,
-  });
-  const again = await tryOf({
-    ageMs: 1_000,
-    input: first.input,
-    attempt: 2,
-  });
-
-  expect(await waitedPast()).toEqual([again.turn]);
-});
-
-test("a mention is told it waits once: one whose input has the waiting line, or the line that it is tried again, is not named again", async () => {
-  const told = await tryOf({ ageMs: 30_000 });
-  await lineOf(told.turn, `${MENTION_WAIT_NOTICE_KEY_PREFIX}${told.input}`);
-  // Tried again since, the next try waiting past 10 s too.
-  await tryOf({ ageMs: 1_000, input: told.input, attempt: 2 });
-  await tryOf({ ageMs: 30_000, line: MENTION_RETRY_NOTICE_KEY_PREFIX });
-
-  expect(await waitedPast()).toEqual([]);
-});
-
-test("a second mention waiting in a thread whose wait was told already is not named, while the told one is queued or out; one in another thread is", async () => {
-  const topic = randomUUID();
-  for (const state of ["queued", "leased"] as const) {
-    const first = await tryOf({ ageMs: 40_000, topic, state });
-    await lineOf(first.turn, `${MENTION_WAIT_NOTICE_KEY_PREFIX}${first.input}`);
-  }
-  await tryOf({ ageMs: 20_000, topic });
-  const elsewhere = await tryOf({ ageMs: 20_000 });
-
-  expect(await waitedPast()).toEqual([elsewhere.turn]);
-});
-
-test("two mentions of one thread that pass the wait together name only the earlier one, the thread's wait told by one line; another thread's is named too", async () => {
-  const topic = randomUUID();
-  const earlier = await tryOf({ ageMs: 40_000, topic });
-  await tryOf({ ageMs: 30_000, topic });
-  const elsewhere = await tryOf({ ageMs: 20_000 });
-
-  expect(await waitedPast()).toEqual([earlier.turn, elsewhere.turn]);
+  expect(await latePast()).toEqual([waited.turn]);
 });
 
 /** A topic with a Slack thread to say a line in. */
@@ -416,26 +307,6 @@ async function threadOf(): Promise<string> {
   );
   return topic;
 }
-
-test("a waiting line is told of a try waiting in its queue; of one handed out or ended since, whose answer may be next, it says nothing", async () => {
-  const topic = await threadOf();
-  const retries = createPostgresMentionTurnRetries(
-    db,
-    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-  );
-  const queued = await tryOf({ ageMs: 30_000, topic });
-  const leased = await tryOf({ ageMs: 30_000, topic, state: "leased" });
-  const ended = await tryOf({ ageMs: 30_000, topic, state: "ended" });
-
-  expect(await retries.tell(leased.turn, "waiting")).toBe("silent");
-  expect(await retries.tell(ended.turn, "waiting")).toBe("silent");
-  expect(await retries.tell(queued.turn, "waiting")).toBe("enqueued");
-  // Werft's own line, shown grey though its kind is an answer's.
-  const { rows } = await client.query<{ kind: string; look: string | null }>(
-    "SELECT kind, body->>'look' AS look FROM slack_outbox",
-  );
-  expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
-});
 
 /** A member whose mentions a budget refuses. */
 async function refusedMentions() {
@@ -532,20 +403,19 @@ test("a turn refused over a budget of 0 is told once, to whoever asked alone: wh
   );
 
   const alone = { kind: "notice", to: "U0ASKER" };
+  const words = SLACK_NOTICE_MESSAGES.en;
+  const unexplained = { ...alone, text: words.agentUnavailable };
   expect(await told()).toEqual([
-    { ...alone, text: "Not available right now." },
+    unexplained,
     // Where why is told, the thread hears only that it was not answered.
     {
       kind: "failure_notice",
       to: null,
-      text: slackPublicLineText("en", "requestUnanswered"),
+      text: words["everyone.requestUnanswered"],
     },
-    {
-      ...alone,
-      text: "It has no monthly budget, so it does not run now. You can use it once a workspace owner (Owner) sets one.",
-    },
-    { ...alone, text: "Not available right now." },
-    { ...alone, text: "Not available right now." },
+    { ...alone, text: expect.stringContaining("(Owner)") },
+    unexplained,
+    unexplained,
   ]);
 });
 
@@ -581,7 +451,7 @@ test("a mention refused with too little of the budget left is told so in its thr
   expect(await tell()).toEqual(
     line(
       expect.stringMatching(
-        /^This agent has a little of this month's budget left, but too little for one call, so the model was not called\. It lifts on \d{4}-\d{2}-01 \(UTC\), or sooner when a workspace owner raises the monthly budget$/,
+        /^The budget left is too little for one call.* on \d{4}-\d{2}-01 \(UTC\)/,
       ),
     ),
   );
@@ -606,9 +476,7 @@ test("a mention refused for what other work holds is told so, and no reason to a
   await connect();
   expect(await tell()).toBe(untold);
   await hear(false);
-  expect(await tell()).toBe(
-    "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends",
-  );
+  expect(await tell()).toBe(SLACK_NOTICE_MESSAGES.en.budgetHeld);
   expect(await tell("guest")).toBe(untold);
   await hear(true);
   expect(await tell()).toBe(untold);
@@ -636,7 +504,7 @@ test("a mention refused with the budget used up says whose limit only to a membe
   await connect();
   expect(await tell()).toBe(untold);
   await hear(false);
-  expect(await tell()).toStartWith("The agent's monthly budget limit");
+  expect(await tell()).toStartWith("The agent's budget for this month");
   expect(await tell("guest")).toBe(untold);
   expect(await tell("unlinked")).toBe(untold);
   await hear(true);
@@ -717,25 +585,23 @@ test.each([
 );
 
 test("only a mention or DM waiting in its queue is named: not a reply in a thread the agent is in, an overheard post, an operator's turn, or a try out to a runtime", async () => {
-  await tryOf({ ageMs: 30_000, engagement: "reply", priorityClass: "engaged" });
-  await tryOf({ ageMs: 30_000, engagement: null, priorityClass: "overheard" });
-  await tryOf({ ageMs: 30_000, engagement: null, requesterKind: "operator" });
-  await tryOf({ ageMs: 30_000, state: "leased" });
+  const ageMs = 300_000;
+  await tryOf({ ageMs, engagement: "reply", priorityClass: "engaged" });
+  await tryOf({ ageMs, engagement: null, priorityClass: "overheard" });
+  await tryOf({ ageMs, engagement: null, requesterKind: "operator" });
+  await tryOf({ ageMs, state: "leased" });
 
-  expect(await waitedPast()).toEqual([]);
+  expect(await latePast()).toEqual([]);
 });
 
-test("the waiting line is keyed under the retry line's prefix, so no slack role reads it as something of the try: one told it waits that ends with no decision is tried again", async () => {
-  expect(
-    MENTION_WAIT_NOTICE_KEY_PREFIX.startsWith(MENTION_RETRY_NOTICE_KEY_PREFIX),
-  ).toBe(true);
+test("the late line is keyed so no slack role reads it as something of the try: one told it runs late that ends with no decision is tried again", async () => {
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
   );
   const waited = await tryOf({
     ageMs: 30_000,
-    line: MENTION_WAIT_NOTICE_KEY_PREFIX,
+    line: MENTION_LATE_NOTICE_KEY_PREFIX,
   });
   // A row of the try's own, its answer, is something of it.
   const answered = await tryOf({
@@ -1651,19 +1517,16 @@ test("a try refused a place holds it until the try after it was queued, however 
 const latePast = (limit = 10) =>
   retriesOf().latePast(MENTION_TURN_LATE_LINE_MS, limit);
 
-test("a mention still in its queue is named to tell it runs late once the late line's time has passed since it came in, not before, its waiting line told or not", async () => {
+test("a mention still in its queue is named to tell it runs late once the late line's time has passed since it came in, not before, oldest first and no more than the limit", async () => {
   const late = await tryOf({ ageMs: MENTION_TURN_LATE_LINE_MS });
-  const told = await tryOf({
-    ageMs: MENTION_TURN_LATE_LINE_MS + 1,
-    line: MENTION_WAIT_NOTICE_KEY_PREFIX,
-  });
+  const older = await tryOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 1 });
   await tryOf({ ageMs: MENTION_TURN_LATE_LINE_MS - 1 });
 
-  expect(await latePast()).toEqual([told.turn, late.turn]);
-  expect(await latePast(1)).toEqual([told.turn]);
+  expect(await latePast()).toEqual([older.turn, late.turn]);
+  expect(await latePast(1)).toEqual([older.turn]);
 });
 
-test("a mention is told it runs late once, counted from its first try: not with its late line or its line that it is tried again written, nor out to a runtime", async () => {
+test("a mention is told it runs late once, counted from its first try: not with its late line written, nor out to a runtime", async () => {
   const first = await tryOf({
     ageMs: MENTION_TURN_LATE_LINE_MS,
     state: "ended",
@@ -1671,7 +1534,6 @@ test("a mention is told it runs late once, counted from its first try: not with 
   });
   const again = await tryOf({ ageMs: 1_000, input: first.input, attempt: 2 });
   await tryOf({ ageMs: 600_000, line: MENTION_LATE_NOTICE_KEY_PREFIX });
-  await tryOf({ ageMs: 600_000, line: MENTION_RETRY_NOTICE_KEY_PREFIX });
   await tryOf({ ageMs: 600_000, state: "leased" });
 
   expect(await latePast()).toEqual([again.turn]);
@@ -1715,8 +1577,11 @@ test("the late line is told of a try in its queue, once, grey and in the person'
   const retries = retriesOf();
   const queued = await tryOf({ ageMs: 300_000, topic });
   const leased = await tryOf({ ageMs: 300_000, topic, state: "leased" });
+  const ended = await tryOf({ ageMs: 300_000, topic, state: "ended" });
 
+  // Their answer may be next.
   expect(await retries.tell(leased.turn, "late")).toBe("silent");
+  expect(await retries.tell(ended.turn, "late")).toBe("silent");
   expect(await retries.tell(queued.turn, "late")).toBe("enqueued");
   expect(await retries.tell(queued.turn, "late")).toBe("duplicate");
   const { rows } = await client.query<{
@@ -1810,16 +1675,13 @@ test("how long a mention has waited is read by the database's clock, for the lat
   const ago = (ms: number) => AT.getTime() - (Date.now() - ms);
   const late = await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS + 60_000) });
   await tryOf({ ageMs: ago(MENTION_TURN_LATE_LINE_MS - 60_000) });
-  // One that asked just now by that clock, so the waiting line is looked for.
-  await runtimeAsked(ago(0));
 
   expect(await byDatabase.latePast(MENTION_TURN_LATE_LINE_MS, 10)).toEqual([
     late.turn,
   ]);
-  await byDatabase.waitedPast(WAIT_MS, 10);
   const dialect = new PgDialect();
   const rendered = asked.map((query) => dialect.sqlToQuery(query as SQL));
-  expect(rendered).toHaveLength(2);
+  expect(rendered).toHaveLength(1);
   // The console's count, as its default statement is built.
   const counting = db
     .select(mentionsWaitingLate())

@@ -92,11 +92,10 @@ export type ThreadPostStore = {
    * is read again inside it: only an `internal` one takes the post, and a
    * refusal for the place leaves a receipt of its own. An attempt an earlier
    * release listed the tool to unmarked posts nothing (`unreviewed`). That
-   * refusal leaves its receipt and one line to the requester alone, which
-   * holds nothing of the text, and asks that the attempt's engine be started
-   * again before the session's next turn. A text part of which is hidden from
-   * people, or not seen by them, is never posted, and its receipt does not
-   * say which part.
+   * refusal leaves its receipt, of which the requester is told as the turn
+   * ends, and asks that the attempt's engine be started again before the
+   * session's next turn. A text part of which is hidden from people, or not
+   * seen by them, is never posted, and its receipt does not say which part.
    */
   post(input: ThreadPostCall & { text: string }): Promise<ThreadPostOutcome>;
 };

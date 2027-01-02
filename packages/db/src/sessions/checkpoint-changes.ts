@@ -187,6 +187,5 @@ export async function warnNearTranscriptLimit(
   await input.notices.enqueueTranscriptNearFullNotices(
     tx,
     input.fence.sessionId,
-    bytes,
   );
 }

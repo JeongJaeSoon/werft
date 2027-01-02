@@ -27,7 +27,7 @@ export const dmTalkKo = {
   "dm.talk.move.noSettings":
     "이 에이전트에 적용된 설정이 없어 옮기지 못했습니다.",
   "dm.talk.move.undoNotAsked":
-    "글은 옮겼지만, 앞의 스레드가 말을 받지 않아 그 글로 한 일을 되돌려 달라고 전하지 못했습니다. 남은 일이 없는지 앞의 스레드에서 확인하십시오.",
+    "글은 옮겼지만, 앞의 스레드가 말을 받지 않아 그 글로 한 일을 되돌려 달라고 전하지 못했습니다. 남은 일이 없는지 앞의 스레드에서 확인해 주세요.",
   "dm.talk.ended.failed":
     "일을 끝내지 못했습니다. 자세한 것은 스레드에서 볼 수 있습니다.",
   "dm.talk.ended.interrupted":

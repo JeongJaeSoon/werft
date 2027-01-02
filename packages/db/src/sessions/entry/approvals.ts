@@ -48,6 +48,7 @@ export {
   laterTurnAt,
   laterTurnBegan,
   sessionOver,
+  sessionPausedByHand,
   sessionPutAway,
   sessionSavedAfter,
   sessionSourceDeletedBy,
@@ -57,6 +58,7 @@ export {
 } from "../standing-facts.ts";
 export { takesUpEarlierMessage } from "../standing-refusals.ts";
 export { unansweredInRun } from "../unattended-refusals.ts";
+export { waitingRequests, withdrawRequest } from "../withdrawn-requests.ts";
 export {
   closedReasonMark,
   endedTurnMark,

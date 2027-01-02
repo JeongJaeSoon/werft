@@ -10,6 +10,7 @@ import {
   Button,
   Code,
   cn,
+  Fold,
   formatTableDateTime,
   KeyValueList,
   Link,
@@ -193,11 +194,47 @@ export const followedPull = (watch: Watch): string | null =>
     ? waitSubject(watch.wait.target)
     : null;
 
+/** How much of the agent's note a title holds, in characters as they are read. */
+const NOTE_SHOWN = 80;
+const characters = new Intl.Segmenter();
+
+/** The note on one line, with nothing in it that turns the words around it. */
+const noteLine = (note: string) =>
+  note
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+
+function shortNote(note: string): string {
+  const line = noteLine(note);
+  const shown = [...characters.segment(line)].slice(0, NOTE_SHOWN + 1);
+  const end = shown[NOTE_SHOWN]?.index;
+  return end === undefined ? line : `${line.slice(0, end).trimEnd()}…`;
+}
+
+/** The whole note of a time under one press, where its title cuts it. */
+export function WaitNote({ wait }: { readonly wait: Wait }) {
+  const { t } = useI18n();
+  const { note } = wait;
+  if (!onTime(wait) || !note || shortNote(note) === noteLine(note)) return null;
+  return (
+    <Fold label={t("agent.followUps.details")}>
+      <p className="m-0 whitespace-pre-wrap wrap-anywhere">{note}</p>
+    </Fold>
+  );
+}
+
+/** What a wait is called; a time also by what the agent is to look at. */
+export function waitTitle(t: Translate, wait: Wait): string {
+  const name = waitName(t, wait);
+  return onTime(wait) && wait.note ? `${name} · ${shortNote(wait.note)}` : name;
+}
+
 /**
  * "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it is not
  * opened; "스레드에 답글이 오면" for a reply, "한 번 다시 보기" for a time.
  */
-export function waitTitle(t: Translate, wait: Wait): string {
+export function waitName(t: Translate, wait: Wait): string {
   const { state, target } = wait;
   const what = t(
     wait.follows

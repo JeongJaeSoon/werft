@@ -30,7 +30,7 @@ It applies from the next model call. The page tells you when the amount is no mo
 
 Until the budget is used up, the agent does the work people ask for and the work it starts itself alike. Once it is used up, all work stops until the 1st of next month or until an owner raises the budget.
 
-A call whose highest expected cost is more than what is left is refused. While a call that costs less still goes through, the agent works on. It shows as stopped once no call does. People who can see the budget are told the amount left: the monthly budget less what is spent and what running calls hold. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work this agent is doing is holding what is left of its budget for this month, so the model could not be called. Try again once that work ends."
+A call whose highest expected cost is more than what is left is refused. While a call that costs less still goes through, the agent works on. It shows as stopped once no call does. People who can see the budget are told the amount left: the monthly budget less what is spent and what running calls hold. When other work holds the budget, work a person is waiting on waits up to 4 minutes, and other work and answers in conversations up to 2 minutes, and then go on. If that is not enough, the answer is "Other work is holding the budget that is left, so I couldn't answer. Mention me again once that work ends."
 
 ### What counts against the budget
 
@@ -88,7 +88,7 @@ The time zone the budget ledger (agent monthly budgets and others) starts months
 The [configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) lists every setting and its range.
 
 - The most a session may cost or use applies within 10 seconds. A lower value blocks a running session's next model call. A higher one takes effect the next time the session gets a worker.
-- A session that counts no cost has only the token limit. It [pauses](/sessions/lifecycle#heavy-token-use) after each 10,000,000 tokens and goes on with a message.
+- A session that counts no cost has only the token limit. It [pauses](/sessions/lifecycle#heavy-token-use) after each 10,000,000 tokens and goes on with a message, or with **Continue** in its Slack thread.
 - One turn runs for up to 60 minutes, approval waits included. A new turn carries on after that. This cannot be changed.
 
 ### Response servers screen

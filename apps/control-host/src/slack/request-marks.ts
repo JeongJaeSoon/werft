@@ -2,6 +2,7 @@ import {
   createPostgresSlackFinishTells,
   type Database,
   holdSlackRequestMark,
+  openCalledRequestMarks,
   settleSlackRequestMark,
   slackRequestMarksDue,
 } from "@werft-ai/db";
@@ -14,8 +15,8 @@ import {
 import type { SlackOutbound } from "../wiring/slack-worker.ts";
 
 /**
- * Has the messages that asked for work show where it stands. One that fails
- * is logged and leaves the rest of the pass its steps.
+ * Has the messages that call an agent or asked it for work show where that
+ * stands. One that fails is logged and leaves the rest of the pass its steps.
  */
 export async function slackRequestMarksStep(deps: {
   db: Database;
@@ -27,6 +28,7 @@ export async function slackRequestMarksStep(deps: {
 }): Promise<void> {
   const { db, ...rest } = deps;
   try {
+    await openCalledRequestMarks(db);
     const { shown } = await sweepSlackRequestMarks({
       ...rest,
       marks: {

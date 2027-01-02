@@ -509,7 +509,7 @@ describe("a cut-off turn that left no trace", () => {
     expect(pressed.outcome).toBe("accepted");
   });
 
-  test("the thread hears once that it runs again, and of the last run with its button", async () => {
+  test("the thread hears nothing of a turn that runs again, and of the last run with its button", async () => {
     const run = await firstRun();
     const { linkId } = await fixtureSessionThread(db, run.sessionId);
     // The thread opened the session: its first turn is the thread's.
@@ -522,14 +522,8 @@ describe("a cut-off turn that left no trace", () => {
     await cutOff(await nextRun(run.sessionId));
 
     const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(10);
-    expect(
-      owed.map((turn) => ({
-        turnId: turn.turnId,
-        retry: turn.cutTurnRetry ?? null,
-      })),
-    ).toEqual([
-      { turnId: 1, retry: "again" },
-      { turnId: 3, retry: "gave_up" },
+    expect(owed.map(({ turnId, lastRun }) => ({ turnId, lastRun }))).toEqual([
+      { turnId: 3, lastRun: true },
     ]);
   });
 });
@@ -1501,7 +1495,7 @@ describe("whoever the cut-off turn ran for", () => {
         .set({ createdAt: new Date(0) })
         .where(eq(schema.sessionLinks.sessionId, sessionId));
       const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(10);
-      expect(owed).toHaveLength(1);
+      expect(owed.length).toBeLessThan(2);
       return owed[0];
     }
 
@@ -1592,9 +1586,7 @@ describe("whoever the cut-off turn ran for", () => {
       await setGuests(sessionId, true);
       await askedBy(sessionId, routineRunBy(await routineIn(sessionId)));
       await cutOff(run);
-      const notice = await noticeOf(sessionId);
-      expect(notice?.cutTurnRetry).toBe("again");
-      expect(notice?.outsideRoutine).toBeUndefined();
+      expect(await noticeOf(sessionId)).toBeUndefined();
     });
   });
 

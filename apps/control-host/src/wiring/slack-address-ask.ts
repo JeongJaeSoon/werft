@@ -64,6 +64,10 @@ export function slackAddressAsker(deps: {
         const reason = reasonCodeOf(error.details);
         if (reason === "already_allowed") return "allowed";
         if (reason === "address_blocked") return "blocked";
+        if (reason === "not_denied") return "not_denied";
+        if (reason === "packages_redirect_host" || reason === "host_invalid") {
+          return "not_allowable";
+        }
         if (error.code === "FORBIDDEN" || error.code === "NOT_FOUND") {
           return "refused";
         }

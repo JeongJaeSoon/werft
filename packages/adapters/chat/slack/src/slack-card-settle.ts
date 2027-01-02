@@ -1,8 +1,9 @@
 import {
   DEFAULT_USER_LOCALE,
+  reminderHeldText,
+  slackLineLink,
   slackMessageUrl,
-  waitHeldForWordsText,
-  waitNoticeText,
+  waitNoticeSaid,
 } from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
@@ -34,7 +35,7 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { slackNoticeNow } from "./slack-notice-over.ts";
+import { readsEveryWord, slackNoticeNow } from "./slack-notice-over.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import { slackPersonNotice, withNoticeOrigin } from "./slack-person-notice.ts";
@@ -195,6 +196,7 @@ async function drawChoice(
           workspaceName: notice?.workspace ?? null,
           accounts: {},
           consoleOrigin,
+          as: claim.body.approver_as,
           guard,
         },
       ),
@@ -211,23 +213,33 @@ async function drawChoice(
       // wait goes on, over its [Turn off] all the while.
       const edited =
         claim.rendered === "waitStopped" ||
+        claim.rendered === "waitPaused" ||
         claim.rendered === "waitForWords" ||
         claim.uncertain ||
         claim.inherited;
       const [rendered, text] = wait.stopped
         ? ([
             "waitStopped",
-            waitNoticeText(locale, wait, {
+            waitNoticeSaid(locale, wait, {
               is: "held",
               reason: "emergency_stopped",
-            }),
+            }).text,
           ] as const)
-        : wait.heldForWords && wait.dueAt !== undefined
+        : wait.paused && wait.dueAt !== undefined
           ? ([
-              "waitForWords",
-              waitHeldForWordsText(locale, wait.dueAt),
+              "waitPaused",
+              reminderHeldText(locale, wait.dueAt, "held_by_pause"),
             ] as const)
-          : (["open", claim.body.text] as const);
+          : wait.heldForWords && wait.dueAt !== undefined
+            ? ([
+                "waitForWords",
+                reminderHeldText(
+                  locale,
+                  wait.dueAt,
+                  readsEveryWord(claim) ? "held_for_words" : "held_for_mention",
+                ),
+              ] as const)
+            : (["open", claim.body.text] as const);
       if (rendered === "open" && !edited) return "keep";
       return {
         rendered,
@@ -339,8 +351,18 @@ async function drawChoice(
   }
   if (claim.kind !== "input_notice" && claim.body.tells !== undefined) {
     const standing = await store.standing(claim);
-    const again = { ...row, body: withNoticeOrigin(row.body, consoleOrigin) };
-    return slackNoticeNow(again, claim.body.tells, standing);
+    const { tells } = claim.body;
+    const body = withNoticeOrigin(row.body, consoleOrigin);
+    // As it was sent: a last line that leads to its session still does.
+    const link =
+      claim.sessionId !== null && slackLineLink(tells) !== null
+        ? sessionUrl(consoleOrigin, claim.sessionId)
+        : undefined;
+    const again = {
+      ...row,
+      body: { ...(link !== undefined && { link_url: link }), ...body },
+    };
+    return slackNoticeNow(again, tells, standing);
   }
   if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;

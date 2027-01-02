@@ -146,6 +146,7 @@ import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
 import { slackWaitRearmer } from "./slack-wait-rearm.ts";
 import { slackWaitTurner } from "./slack-wait-turn-off.ts";
+import { slackPausedWorkContinuer } from "./slack-work-continue.ts";
 
 /**
  * Makes a secret store on each call, as the role did at every use: the stores
@@ -870,7 +871,10 @@ export interface SlackInteractionsStageDeps {
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
-    Pick<SessionService, "createSession" | "appendMessage" | "listSessions">;
+    Pick<
+      SessionService,
+      "createSession" | "appendMessage" | "continuePaused" | "listSessions"
+    >;
   channelMembers: Param<typeof slackHome>["channelMembers"];
   startChannels: SessionStartChannels;
   githubOAuth: Param<typeof slackHome>["githubOAuth"];
@@ -920,6 +924,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
       botTokenOf: (workspaceId, slackAppId) =>
         slackBotToken(secrets(), workspaceId, slackAppId),
     }),
+    pausedWork: slackPausedWorkContinuer(deps.db, deps.sessions),
     continues: slackRunContinuer({
       ...deps,
       links,

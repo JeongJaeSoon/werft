@@ -1106,7 +1106,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(updated()).toHaveLength(1);
     expect(first.card.ts).toBe(updated()[0]?.ts ?? "");
     expect(lines(updated()[0]?.blocks ?? [])[0]).toContain(
-      "*더 이상 답할 수 없어요*",
+      "*더 이상 답할 수 없습니다.*",
     );
     expect(await cardRow()).toMatchObject({
       settleRendered: "closed",
@@ -1186,7 +1186,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await outboxPass();
     const old = updated().find((update) => update.ts === "200.000200");
     expect(lines(old?.blocks ?? [])).toEqual([
-      `✅ *Handled* | <${CONSOLE}/x|Open on the web>`,
+      `ℹ️ *This request has ended.* | <${CONSOLE}/x|Open on the web>`,
     ]);
   });
 
@@ -1427,7 +1427,9 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     expect(updated().map(({ ts, blocks }) => [ts, lines(blocks)])).toEqual([
       [
         String(card.ts),
-        [`✅ *처리됐어요* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`],
+        [
+          `ℹ️ *이 요청은 끝났습니다.* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`,
+        ],
       ],
     ]);
     expect(JSON.stringify(slack.updates)).not.toContain("npm test");

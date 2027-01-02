@@ -1,13 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { apiName } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import * as tables from "@werft-ai/db/schema";
 import { settledNotices } from "@werft-ai/db/testing/settle-notices";
 import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { StructuredLogger } from "@werft-ai/observability";
-import { type ConversationToolTurn, SecretKey } from "@werft-ai/platform";
+import {
+  type ConversationToolTurn,
+  SecretKey,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -279,6 +284,7 @@ const at = (person: Person) => ({
   appId: stage.appId,
   teamId: TEAM,
   slackUserId: person.slackUserId,
+  channelId: CHANNEL,
 });
 const press = (person: Person, id: string, channelId = CHANNEL) => ({
   ...at(person),
@@ -503,13 +509,19 @@ describe("a button pressed away from the routine's channel", () => {
   test("works for a person confirmed as they press, and reaches nothing for anyone else", async () => {
     const { pauser } = wired();
     const id = await routine();
-    for (const who of ["unlinked", "guest"] as const) {
-      expect(await pauser.pause(press(people[who], id, "D0ELSE"))).toBe(
-        "unavailable",
-      );
-      expect(await pauser.resume(press(people[who], id, "D0ELSE"))).toBe(
-        "unavailable",
-      );
+    for (const [who, answer] of [
+      ["unlinked", "unlinked"],
+      ["guest", "refused"],
+    ] as const) {
+      for (const act of ["pause", "resume"] as const) {
+        expect(await pauser[act](press(people[who], id, "D0ELSE"))).toBe(
+          answer,
+        );
+        // Of a routine there is none of, nothing about its presser is said.
+        expect(
+          await pauser[act](press(people[who], randomUUID(), "D0ELSE")),
+        ).toBe("over");
+      }
     }
     expect(await pauser.pause(press(people.other, id, "D0ELSE"))).toBe(
       "refused",
@@ -596,11 +608,11 @@ describe("[보안] what each person may ask of a routine in words", () => {
         version: card.version,
       });
     // Another agent's app never put it up.
-    expect(await pressAs("manager", randomUUID())).toBe("unavailable");
+    expect(await pressAs("manager", randomUUID())).toBe("gone");
     for (const [who, outcome] of [
       ["team", "no_right"],
       ["other", "no_right"],
-      ["guest", "unavailable"],
+      ["guest", "no_right"],
       ["unlinked", "unlinked"],
     ] as const) {
       expect([who, await pressAs(who)]).toEqual([who, outcome]);
@@ -616,6 +628,61 @@ describe("[보안] what each person may ask of a routine in words", () => {
       { name: "Morning notes", instructions_by_user_id: people.manager.userId },
     ]);
   }, 30_000);
+
+  test.each([
+    [{ reason_code: "place_unreachable" }, { notOpened: "place_unreachable" }],
+    [
+      { reason_code: "unchanged", update_under_way: "session" },
+      { notOpened: "update_session" },
+    ],
+    [
+      { reason_code: apiName("no_agent_admin") },
+      { notOpened: "no_agent_admin" },
+    ],
+    [{ reason_code: "source_unreadable" }, { notOpened: "packages_unread" }],
+    // Nobody has heard that this channel is the workspace's own.
+    [
+      { reason_code: "budget_zero" },
+      { notOpened: "budget_zero", budget: { message: "agentUnavailable" } },
+    ],
+    [{ reason_code: "something_new" }, "unavailable"],
+    [undefined, "unavailable"],
+  ])("no run opening for %p, its presser reads %p", async (details, told) => {
+    const id = await routine();
+    await used(people.admin, { action: "change", id, ...edits });
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT id FROM routine_cards WHERE routine_id = $1",
+      [id],
+    );
+    const presser = slackRoutineCardPresser({
+      db,
+      routineCards: {
+        press: async () => {
+          throw new SessionServiceError(
+            "AGENT_NOT_RUNNABLE",
+            "no run opens",
+            undefined,
+            details,
+          );
+        },
+      },
+      botApi: {
+        userInfo: async (_token: string, who: string) => slackUser(who),
+      },
+      links: schema.createPostgresLinkedAccountStore(db),
+      bindings: schema.createPostgresSurfaceBindingStore(db),
+      consoleOrigin: null,
+      botTokenOf: async () => randomUUID(),
+      logger,
+    });
+    expect(
+      await presser.press({
+        ...at(people.manager),
+        cardId: String(rows[0]?.id),
+        version: 1,
+      }),
+    ).toEqual(told as never);
+  });
 
   test("on the web, where they are signed in, a person is who they are, in their own talk alone", async () => {
     const id = await routine();
@@ -686,7 +753,7 @@ describe("[보안] a new routine asked for in a direct message", () => {
         version: draft.version,
       });
     expect(await pressAs("other")).toBe("no_right_to_make");
-    expect(await pressAs("guest")).toBe("unavailable");
+    expect(await pressAs("guest")).toBe("no_right");
     expect(await madeOnes()).toEqual([]);
     expect(await pressAs("team")).toBe("done");
     expect(await madeOnes()).toEqual([
@@ -848,7 +915,7 @@ describe("the line of a paused routine, once it is back on", () => {
 });
 
 describe("a look back", () => {
-  test("ends at once for whoever asked for it, and the line says what it was and when", async () => {
+  test("ends at once for whoever asked for it, and the line says who turned off what, and when", async () => {
     await lines();
     const id = await lookBack();
     expect(await said(people.maker, { action: "stop", id })).toEqual({
@@ -858,8 +925,8 @@ describe("a look back", () => {
     const [line, ...more] = await lines();
     expect(more).toEqual([]);
     const text = String(line?.body.text);
+    expect(text).toContain("turned off the reminder at <!date^");
     expect(text).toContain("See how the release went");
-    expect(text).toContain(String(Date.UTC(2099, 0, 5, 10) / 1000));
     expect(text).toContain(`<@${people.maker.slackUserId}>`);
     expect(line?.body).not.toHaveProperty("stop_follow_up_id");
   }, 30_000);
@@ -899,6 +966,20 @@ describe("a look back", () => {
     },
     30_000,
   );
+
+  test("turned off while its line cannot be written, it is off and its presser is told so", async () => {
+    const id = await lookBack();
+    await client.exec("ALTER TABLE slack_outbox RENAME TO slack_outbox_away");
+    try {
+      expect(await wired().pauser.stopLookBack(press(people.admin, id))).toBe(
+        "stopped_untold",
+      );
+    } finally {
+      await client.exec("ALTER TABLE slack_outbox_away RENAME TO slack_outbox");
+    }
+    expect(await stateOf("conversation_follow_ups", id)).toBe("cancelled");
+    expect(await lines()).toEqual([]);
+  }, 30_000);
 
   test("another person's is refused to one who may not stop it, with no line", async () => {
     await lines();

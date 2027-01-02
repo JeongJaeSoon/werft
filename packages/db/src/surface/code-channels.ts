@@ -7,6 +7,7 @@ import {
   SLACK_CHANNEL_THREAD_TS,
   SLACK_FEATURES,
   slackClock,
+  slackMessageUrl,
   slackWerftWord,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
@@ -210,13 +211,17 @@ async function relink(tx: Database, next: NextLink): Promise<boolean> {
   return true;
 }
 
+/** What the key of a progress message's last edit ends in. */
+const PROGRESS_ENDED = ":0:closed:0:abandoned";
+
 /**
  * The last edit of the progress message of link `linkId`, when one is up: what
- * became of it, no button, and none of the session's words.
+ * became of it and where, no button, and none of the session's words.
  */
 async function endProgressPost(
   tx: Database,
   linkId: string,
+  channelId: string,
   locale: UserLocale,
 ): Promise<void> {
   const said = slackWerftWord(locale, "moved");
@@ -226,7 +231,13 @@ async function endProgressPost(
     body: {
       text: said,
       locale,
-      foot: { text: `${said} · ${slackClock(Date.now() / 1000)}` },
+      foot: {
+        text: `${said} · ${slackClock(Date.now() / 1000)}`,
+        link: {
+          url: slackMessageUrl(channelId, SLACK_CHANNEL_THREAD_TS),
+          label: slackWerftWord(locale, "openChannel"),
+        },
+      },
       progress: { stage: "ended", note: null },
     },
   });
@@ -235,7 +246,7 @@ async function endProgressPost(
       installation_id, kind, channel_id, thread_ts, body, dedupe_key, progress_key)
     SELECT ${randomUUID()}::uuid, p.workspace_id, p.agent_id, p.slack_app_id,
       p.installation_id, ${kind}, p.channel_id, p.thread_ts,
-      ${JSON.stringify(body)}::jsonb, ${`${key}:0:closed:0:abandoned`}, ${key}
+      ${JSON.stringify(body)}::jsonb, ${`${key}${PROGRESS_ENDED}`}, ${key}
     FROM slack_outbox p
     WHERE p.progress_key = ${key} AND p.status IN ('sent', 'sending')
     ORDER BY p.seq DESC LIMIT 1
@@ -440,7 +451,7 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
             conversation_id = ${conversation.id}::uuid, link_id = ${linkId}::uuid,
             attempts = 0
           WHERE id = ${id}::uuid`);
-        await endProgressPost(tx, row.originLinkId, row.locale);
+        await endProgressPost(tx, row.originLinkId, row.channelId, row.locale);
         return "moved";
       });
     },
@@ -469,6 +480,9 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
         await db.execute(sql`
           SELECT ${place}, cc.state, cc.refusal AS reason,
             cc.channel_id AS "channelId", cc.opened_at AS "openedAt",
+            EXISTS (SELECT 1 FROM slack_outbox p WHERE p.dedupe_key =
+              'progress:' || cc.origin_link_id || ${PROGRESS_ENDED}
+              AND p.status IN ('pending', 'sending', 'sent')) AS "onProgress",
             CASE WHEN cc.state = 'returned' THEN (
               SELECT l.id FROM session_links l
               WHERE l.session_id = cc.session_id AND l.closed_at IS NULL
@@ -810,12 +824,22 @@ export function createPostgresCodeChannelStore(db: Database): CodeChannelStore {
     },
 
     async audienceOfRow(rowId) {
-      const [row] = rowsOf<{ audience: CodeChannelAudience | null }>(
+      const [row] = rowsOf<{
+        audience: CodeChannelAudience | null;
+        lastWent: string | null;
+      }>(
         await db.execute(sql`
-          SELECT ${codeChannelAudienceOf(sql.raw("o"))} AS audience
-          FROM slack_outbox o WHERE o.id = ${rowId}::uuid`),
+          SELECT a.audience, CASE WHEN a.audience IS NOT NULL THEN (
+            SELECT w.id FROM slack_outbox w
+            WHERE w.session_id = o.session_id AND w.channel_id = o.channel_id
+              AND w.thread_ts = o.thread_ts AND w.status = 'sent'
+              AND w.kind NOT IN ('progress', 'reaction')
+            ORDER BY w.seq DESC LIMIT 1) END AS "lastWent"
+          FROM slack_outbox o CROSS JOIN LATERAL (
+            SELECT ${codeChannelAudienceOf(sql.raw("o"))} AS audience) a
+          WHERE o.id = ${rowId}::uuid`),
       );
-      return row?.audience ?? null;
+      return row?.audience ? { ...row.audience, lastWent: row.lastWent } : null;
     },
 
     async audienceOfLink(linkId) {

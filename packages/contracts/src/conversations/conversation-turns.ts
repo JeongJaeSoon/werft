@@ -121,8 +121,9 @@ export const conversationTurnItemSchema = z
      * model provider's content filter stopped the answer, `provider_refused` when the
      * model connection was refused, `requester_not_allowed` when who asked
      * could not use the agent by then, `requester_unconfirmed` when that could
-     * not be told, `agent_inactive`, `channel_stopped` or `rollout_off` when
-     * the agent, its channel or its conversations were off by then, and
+     * not be told, `agent_inactive`, `channel_stopped`, `rollout_off` or
+     * `dm_off` when the agent, its channel, its conversations or its one-to-one
+     * ones were off by then, and
      * `turn_unread` when no server running knew all its fields; never a
      * message body.
      */

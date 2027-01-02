@@ -2,9 +2,10 @@ import {
   CONVERSATION_TURN_OUTPUT_BLOCKED,
   type ConversationInputId,
   type ConversationTurnId,
+  type SlackNotice,
 } from "@werft-ai/contracts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
-import type { RequesterRefusal } from "./web-inputs.ts";
+import type { TurnPickUpRefusal } from "./turn-pick-up.ts";
 
 /**
  * How many times a mention's turn is tried for the model's own end, the first
@@ -51,13 +52,6 @@ export const MENTION_TURN_CALL_SETTLE_WAIT_MS = 30_000;
  * whose next try stands where it stood in the provider's line.
  */
 export const MENTION_TURN_PLACE_RETRY_MS = 5_000;
-/**
- * How long after a mention came in its try waits in its queue before its
- * thread is told, once for the mention, that it will be answered after what
- * came first. The try waits on however long that is while a runtime is there
- * (`PERSON_TURN_TAKE_MS` with none).
- */
-export const MENTION_TURN_WAIT_LINE_MS = 10_000;
 /**
  * How long after a mention came in its try, still in its queue, has its
  * thread told, once for the mention, that its answer runs late, while a
@@ -149,12 +143,9 @@ export type MentionTurnAttempt = {
 };
 
 /**
- * A thread line of a mention's try: `waiting` once per input, as a try still
- * waits for its cell, unless `retrying` came first; `late` once per input,
- * as a try still waits past the late line's time, unless `retrying` came
- * first; `retrying` once per input, as it is tried again. These three are one
- * post: the next takes over the words of the one that is up. Then the last
- * lines, each its own post: `failed` once its last try ended with no decision; `budget`, the account's
+ * A thread line of a mention's try: `late` once per input, as a try still
+ * waits past the late line's time. Then the last lines, each its own post:
+ * `failed` once its last try ended with no decision; `budget`, the account's
  * refusal, `too_large`, a call larger than all its provider gives,
  * `provider_refused`, a call its provider refused for the connection's key or
  * its model, `output_blocked`, an answer its provider's content filter stopped,
@@ -162,20 +153,22 @@ export type MentionTurnAttempt = {
  * `unfinished` once a try its writer never queued ended, or a turn no longer
  * tried again for another of those who asked in it, the person asked to send
  * it again; `author_unconfirmed`, who wrote it not told in time, to them
- * alone; `agent_inactive`, its agent paused.
+ * alone; `agent_inactive`, its agent paused; `rollout_off`, its agent, or its
+ * one-to-one conversations, no longer on.
  */
 export type MentionTurnLine =
-  | "waiting"
   | "late"
-  | "retrying"
   | MentionTurnLastLine
   | "unfinished"
   | "author_unconfirmed"
-  | "agent_inactive";
+  | "agent_inactive"
+  | "rollout_off";
 
 /** Those its tries end on. */
 export type MentionTurnLastLine =
   | "failed"
+  /** Something of it may have gone out, so it is not tried again. */
+  | "cut_off"
   | "budget"
   | "too_large"
   | "provider_refused"
@@ -194,25 +187,20 @@ export interface MentionTurnRetryStore {
    * one to speak for: an emergency stop ended it, or (for its last line)
    * its mention is a next try's now, or it holds none (but a reply's budget).
    * `slackUserId`: said of that person, one of those who asked in it: to them
-   * alone where the line is one person's, else once for them all.
+   * alone where the line is one person's, else once for them all. A notice is
+   * the one a new mention of theirs would be refused with: to them alone.
    */
   tell(
     turnId: ConversationTurnId,
-    line: MentionTurnLine,
+    line: MentionTurnLine | SlackNotice,
     slackUserId?: string,
   ): Promise<"enqueued" | "duplicate" | "no_thread" | "silent">;
   /**
    * Up to `limit` mention or DM tries still waiting in their queue `waitMs`
    * after the mention came in (its first try was written), by the database's
    * clock, which the console's count of late mentions reads too, oldest
-   * first: none whose input has its `waiting` or `retrying` line written, nor
-   * one of a thread whose other mention, told it waits, is still queued or out.
-   */
-  waitedPast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
-  /**
-   * As `waitedPast`, for the `late` line: none whose input has its `late` or
-   * `retrying` line written, nor one of a thread whose other mention, told
-   * it runs late, is still queued or out.
+   * first: none whose input has its `late` line written, nor one of a thread
+   * whose other mention, told it runs late, is still queued or out.
    */
   latePast(waitMs: number, limit: number): Promise<ConversationTurnId[]>;
   /**
@@ -236,9 +224,11 @@ export interface MentionTurnRetryStore {
    * model: the refusal itself is gone once that is put right.
    */
   providerRefused(turnId: ConversationTurnId): Promise<void>;
-  /** Writes on the try's row that none followed it, and why of who asked. */
-  requesterRefused(
+  /** Writes on the try's row that none followed it, and what refused one. */
+  keepRefusal(
     turnId: ConversationTurnId,
-    refusal: RequesterRefusal,
+    refusal: TurnPickUpRefusal | "dm_off",
   ): Promise<void>;
+  /** Whether its agent still answers, but not who asked (`turnClosedToAsker`). */
+  closedToAsker(turnId: ConversationTurnId): Promise<boolean>;
 }

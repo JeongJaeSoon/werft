@@ -1,6 +1,7 @@
 import {
   brandedSessionIdSchema,
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   type PendingQuestion,
   type QuestionAnswer,
   SLACK_INTERACTION_ACTIONS,
@@ -8,8 +9,8 @@ import {
   type SlackInteractionValue,
   type SlackNoticeMessage,
   type SlackSaid,
+  slackAccountSaid,
   slackNoticeSaid,
-  slackOwnAccountText,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -17,7 +18,6 @@ import type {
   ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
 import { checkedAside } from "@werft-ai/system";
-import { ownAccountWordAt } from "./slack-account-ask.ts";
 import type { CloseCard } from "./slack-close-card.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
@@ -197,15 +197,11 @@ export function createOwnerCardPresses(h: OwnerCardHelpers) {
     const said: SlackSaid | null =
       postTo !== null && state === "allowed"
         ? null
-        : postTo !== null && state === "denied" && web !== undefined
-          ? {
-              tells: "account.dropped",
-              text: slackOwnAccountText(
-                locale,
-                ownAccountWordAt(postTo, "dropped"),
-                { web },
-              ),
-            }
+        : postTo !== null && state === "denied"
+          ? slackAccountSaid(locale, "account.dropped", {
+              inChannel: isChannelThread(postTo),
+              ...(web !== undefined && { url: web }),
+            })
           : result === "answered"
             ? slackSettledSaid(locale, done)
             : slackAlreadySaid(locale, state);

@@ -18,6 +18,7 @@ import {
   type ConversationTurnState,
   type ConversationTurnTake,
   type JudgmentAnswer,
+  type SlackNotice,
   WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import type { MemoryService } from "../memory/index.ts";
@@ -41,10 +42,8 @@ import {
   MENTION_TURN_OUTSIDE_RETRY,
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
-  MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnAttempt,
   type MentionTurnLastLine,
-  type MentionTurnLine,
   type MentionTurnRetryStore,
   outputBlocked,
 } from "./mention-turn-retry-store.ts";
@@ -456,14 +455,15 @@ export type UnaskedTurnRetryStart =
 
 /**
  * Why a mention's next try was not written, of who asked in it: everyone whose
- * mention the turn holds, as it goes on whole or not at all. `tell`: who is told
- * so once it ends there, each alone; no one who may not ask is.
+ * mention the turn holds, as it goes on whole or not at all. `channel_stopped`:
+ * its place takes a message from no one now. `tell`: who is told so once it
+ * ends there, each what a new mention of theirs would be refused with.
  */
 export type MentionRequesterRefusal = {
-  outcome: RequesterRefusal;
+  outcome: RequesterRefusal | "channel_stopped";
   tell: readonly {
     slackUserId: string;
-    line: Extract<MentionTurnLine, "author_unconfirmed" | "unfinished">;
+    line: "author_unconfirmed" | "unfinished" | SlackNotice;
   }[];
 };
 
@@ -487,8 +487,6 @@ export type MentionTurnEndings = {
    * topic's place, their next try queued in the same class, uncounted.
    */
   placedAgain: number;
-  /** Mention tries still waiting for a cell whose thread was told so. */
-  waiting: number;
   /** Mention tries still waiting past the late line's time whose thread was told so. */
   late: number;
   /** Mention turns tried again, their next try queued. */
@@ -549,19 +547,10 @@ export async function endMentionTurns(deps: {
   retries: MentionTurnRetryStore;
   /** Where an unasked turn's end is written on its judgment. */
   answers: Pick<JudgmentAnswerStore, "ended">;
-  /**
-   * Writes and queues the next try of the turn's input. `queuing` runs once
-   * the next try is written, before a runtime can take it.
-   */
-  retry(
-    turnId: ConversationTurnId,
-    queuing: () => Promise<void>,
-  ): Promise<MentionTurnRetryStart>;
+  /** Writes and queues the next try of the turn's input. */
+  retry(turnId: ConversationTurnId): Promise<MentionTurnRetryStart>;
   /** Writes and queues the next try of a web input turn's input. */
-  retryWeb(
-    turnId: ConversationTurnId,
-    queuing: () => Promise<void>,
-  ): Promise<WebInputTurnRetryStart>;
+  retryWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /** Queues once more a web input's try its writer never queued. */
   requeueWeb(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   /**
@@ -600,7 +589,6 @@ export async function endMentionTurns(deps: {
     spawned: 0,
     routed: 0,
     placedAgain: 0,
-    waiting: 0,
     late: 0,
     retried: 0,
     requeued: 0,
@@ -617,9 +605,19 @@ export async function endMentionTurns(deps: {
   };
   // The line a mention of a paused agent gets.
   async function tellInactive(turnId: ConversationTurnId) {
+    await deps.retries.keepRefusal(turnId, "agent_inactive");
     await deps.retries.tell(turnId, "agent_inactive");
     await deps.retries.letGo(turnId);
     return "told" as const;
+  }
+
+  // Closed to guests, or its team's talk to its person, as it waited.
+  async function endedAsClosed(turnId: ConversationTurnId) {
+    if (!(await deps.retries.closedToAsker(turnId))) return false;
+    await deps.retries.keepRefusal(turnId, "requester_not_allowed");
+    await deps.retries.tell(turnId, { message: "guestDisabled" });
+    await deps.retries.letGo(turnId);
+    return true;
   }
 
   // What a mention turn that ended with no decision goes on to: its next try, a
@@ -632,13 +630,12 @@ export async function endMentionTurns(deps: {
     at: Date,
     retry: (
       turnId: ConversationTurnId,
-      queuing: () => Promise<void>,
     ) => Promise<MentionTurnRetryStart | WebInputTurnRetryStart>,
   ): Promise<"retried" | "wait" | "told" | "none"> {
     // Never queued, decided, voided by a delete, stopped by an owner, or
     // cancelled as the rollout left on or one-to-one conversations were turned
-    // off: nothing is said (an unasked judgment's failure, M1, never comes
-    // here).
+    // off: whoever did that told its thread, and nothing more is said (an
+    // unasked judgment's failure, M1, never comes here).
     if (outcome === undefined || ended.state !== "no_decision") return "none";
     if (
       "reason" in outcome &&
@@ -646,6 +643,7 @@ export async function endMentionTurns(deps: {
         outcome.reason === "rollout_lowered" ||
         outcome.reason === "dm_turned_off")
     ) {
+      if (outcome.reason === "rollout_lowered") await endedAsClosed(turnId);
       return "none";
     }
     const attempt = await deps.retries.attemptOf(turnId);
@@ -677,7 +675,7 @@ export async function endMentionTurns(deps: {
     // `wentOut`, so a line its thread was told while it waited, under
     // whatever key, never turns this into the failure line.
     if (attempt.waitedOut) return giveUp("expired");
-    if (attempt.wentOut) return giveUp("failed");
+    if (attempt.wentOut) return giveUp("cut_off");
     // Asked once more in the try itself.
     if (outcome.outcome === "completed" && outcome.unanswered) {
       return giveUp("failed");
@@ -726,25 +724,12 @@ export async function endMentionTurns(deps: {
       // come, and nothing the call says is used. Read from the end itself:
       // the engine's own try again beside the call is refused its place.
       if (!("reason" in outcome) || outcome.reason !== "engine_failed") {
-        return giveUp("failed");
+        return giveUp("cut_off");
       }
       await deps.retries.closeCalls(turnId);
     }
     if (attempt.endedAt !== null && at.getTime() < nextAt) return "wait";
-    // Said once the next try's permit is written and the mention moved to
-    // it, before it is queued: a try that cannot be issued never says it,
-    // and the line comes before the next try can answer. A line that cannot
-    // be written does not stop the try: the mention is the next try's now.
-    const started = await retry(turnId, async () => {
-      try {
-        await deps.retries.tell(turnId, "retrying");
-      } catch (error) {
-        deps.logger.warn("Mention turn retry line not written", {
-          conversation_turn_id: turnId,
-          error,
-        });
-      }
-    });
+    const started = await retry(turnId);
     deps.logger.info("Mention turn tried again", {
       conversation_turn_id: turnId,
       attempt: attempt.attempt + 1,
@@ -757,13 +742,19 @@ export async function endMentionTurns(deps: {
       return "retried";
     }
     // Kept on its row, before its input goes: a pass that fails between
-    // writes it again. Who may not ask is told nothing.
+    // writes it again.
     if (
       started.outcome === "requester_not_allowed" ||
-      started.outcome === "requester_unconfirmed"
+      started.outcome === "requester_unconfirmed" ||
+      started.outcome === "channel_stopped"
     ) {
-      if (asksAgain(started.outcome, at.getTime() - nextAt)) return "wait";
-      await deps.retries.requesterRefused(turnId, started.outcome);
+      if (
+        started.outcome !== "channel_stopped" &&
+        asksAgain(started.outcome, at.getTime() - nextAt)
+      ) {
+        return "wait";
+      }
+      await deps.retries.keepRefusal(turnId, started.outcome);
       for (const { slackUserId, line } of "tell" in started
         ? started.tell
         : []) {
@@ -773,18 +764,28 @@ export async function endMentionTurns(deps: {
       return "none";
     }
     if (started.outcome === "agent_inactive") return tellInactive(turnId);
-    // Deleted since (its message or its agent), the channel stopped, its
-    // one-to-one conversations off, its team's talk closed, or the rollout
-    // off: as a first try, nothing said.
-    // An input gone with a stop that came after this pass read the try's end
-    // (and the channel on again) is said nothing too.
+    if (
+      started.outcome === "rollout_off" ||
+      started.outcome === "dm_off" ||
+      started.outcome === "talk_closed"
+    ) {
+      if (await endedAsClosed(turnId)) return "none";
+      await deps.retries.keepRefusal(
+        turnId,
+        started.outcome === "talk_closed"
+          ? "requester_not_allowed"
+          : started.outcome,
+      );
+      await deps.retries.tell(turnId, "rollout_off");
+      await deps.retries.letGo(turnId);
+      return "none";
+    }
+    // Its message deleted since, or its agent, whose app went with it: nothing
+    // said. An input gone with a stop that came after this pass read the try's
+    // end (and the channel on again) is said nothing too.
     if (
       started.outcome === "source_deleted" ||
       started.outcome === "unknown_agent" ||
-      started.outcome === "channel_stopped" ||
-      started.outcome === "dm_off" ||
-      started.outcome === "talk_closed" ||
-      started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
         (await deps.retries.attemptOf(turnId)) === null)
     ) {
@@ -899,7 +900,7 @@ export async function endMentionTurns(deps: {
       }
       const ended = await deps.calls.endTurn(turn.turnId, outcome);
       if (refused !== undefined) {
-        await deps.retries.requesterRefused(turn.turnId, refused);
+        await deps.retries.keepRefusal(turn.turnId, refused);
       }
       result.ended += 1;
       deps.logger.info("Mention turn ended", {
@@ -1014,31 +1015,21 @@ export async function endMentionTurns(deps: {
   if (Date.now() >= deps.deadline) return result;
   // After the endings: a try this pass ended is no longer waiting. Each line
   // is keyed by its input, so a pass beside this one adds none.
-  const lines = [
-    [
-      "waiting",
-      () => deps.retries.waitedPast(MENTION_TURN_WAIT_LINE_MS, deps.limit),
-    ],
-    [
-      "late",
-      () => deps.retries.latePast(MENTION_TURN_LATE_LINE_MS, deps.limit),
-    ],
-  ] as const;
-  for (const [line, due] of lines) {
+  for (const turnId of await deps.retries.latePast(
+    MENTION_TURN_LATE_LINE_MS,
+    deps.limit,
+  )) {
     if (Date.now() >= deps.deadline) return result;
-    for (const turnId of await due()) {
-      if (Date.now() >= deps.deadline) return result;
-      try {
-        if ((await deps.retries.tell(turnId, line)) === "enqueued") {
-          result[line] += 1;
-        }
-      } catch (error) {
-        result.failed += 1;
-        deps.logger.warn(`Mention turn ${line} line failed; tried again`, {
-          conversation_turn_id: turnId,
-          error_name: error instanceof Error ? error.name : "UnknownError",
-        });
+    try {
+      if ((await deps.retries.tell(turnId, "late")) === "enqueued") {
+        result.late += 1;
       }
+    } catch (error) {
+      result.failed += 1;
+      deps.logger.warn("Mention turn late line failed; tried again", {
+        conversation_turn_id: turnId,
+        error_name: error instanceof Error ? error.name : "UnknownError",
+      });
     }
   }
   if (Date.now() >= deps.deadline) return result;

@@ -55,10 +55,6 @@ const MAY_END_BY_ITSELF: readonly SaveBlockKind[] = [
 export const waitingMaySave = (block: SaveBlock | null): boolean =>
   block === null || MAY_END_BY_ITSELF.includes(block.kind);
 
-/** Whether the worker tries the save again by itself, before another turn. */
-export const saveTriedAgain = (block: SaveBlock | null): boolean =>
-  block?.kind !== "too_large";
-
 /**
  * The cause a worker names with `publish_failed`. The kind is not held to the
  * list: a worker newer than its server is told of as `unknown`, not refused.

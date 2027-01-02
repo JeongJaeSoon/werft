@@ -122,3 +122,4 @@ export { checkWaitAuthors } from "./slack-wait-authors.ts";
 export type { WaitPress, WaitTurner } from "./slack-wait-notice.ts";
 export * from "./slack-welcome.ts";
 export * from "./slack-welcome-sweep.ts";
+export type { PausedWorkContinuer } from "./slack-work-continue.ts";

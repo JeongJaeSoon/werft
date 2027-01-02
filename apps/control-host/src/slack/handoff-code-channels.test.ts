@@ -5,7 +5,6 @@ import {
   type HandoffId,
   type SessionId,
   SLACK_CHANNEL_THREAD_TS,
-  SLACK_HANDOFF_MESSAGES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
@@ -27,7 +26,7 @@ import { cutOffIn, hidingBy, receiverSessionOf } from "../testing/handoffs.ts";
 const REQUEST = "Add up the third quarter's sales.";
 const RESULT = "It came to 412.";
 const TITLE = "The third quarter";
-const HANDED = SLACK_HANDOFF_MESSAGES.en.head.handed.replace("{agents}", "");
+const HANDED = "I handed work to ";
 const HELD = SLACK_NOTICE_MESSAGES.en.codeChannelHeld;
 const HELD_IN_THREAD = SLACK_NOTICE_MESSAGES.en.codeChannelHeldInThread;
 const MINUTE = 60_000;
@@ -142,6 +141,23 @@ describe("[보안] with someone in the code channel who is not in the private on
     for (const wait of [MINUTE, 90 * MINUTE]) {
       expect(await c.after(wait)).toEqual([]);
     }
+  });
+
+  test("the channel is told once while answers are held, and again once one went up in between", async () => {
+    await world("private_channel");
+    const { sessionId } = await moved();
+    const answers = async (text: string) => {
+      await c.writes(sessionId, CODE);
+      await c.ends(sessionId, text);
+      return (await c.soon()).map((post) => post.text);
+    };
+    await c.membersNow(CODE, WITH_ANOTHER);
+    expect(await answers("First.")).toEqual([HELD]);
+    expect(await answers("Second.")).toEqual([]);
+    await c.membersNow(CODE, BOTH);
+    expect(await answers("Third.")).toEqual(["Third."]);
+    await c.membersNow(CODE, WITH_ANOTHER);
+    expect(await answers("Fourth.")).toEqual([HELD]);
   });
 
   test("a line that stands is left with nothing of the work, and comes back with the next that happens", async () => {

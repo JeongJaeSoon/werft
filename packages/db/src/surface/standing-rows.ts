@@ -2,14 +2,15 @@
 // (`STANDING_RULES`), asked of what is stored now. The one reading of it for a
 // row still to go and for one that is up.
 import {
+  SLACK_STANDING_NAMES,
   type SlackStandingName,
   slackNoticeShown,
+  slackNoticeUntil,
   type TurnStatus,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
   routineRunOutcome,
-  STANDING_RULES,
   type StandingEnd,
   type StandingFact,
   type StandingMark,
@@ -24,10 +25,12 @@ import {
   memberSignsIn,
 } from "../access-control/index.ts";
 import {
+  followUpWorkPaused,
   followUpWorkStopped,
   proposalStateOfTurn,
 } from "../conversations/index.ts";
 import { askLapsed, connectionWaitNow } from "../extensions/index.ts";
+import { UNTOLD } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import {
   addressSettled,
@@ -54,7 +57,10 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { approvalRowHolds } from "./approval-wait-notices.ts";
+import {
+  approvalRowHolds,
+  approvalToldSince,
+} from "./approval-wait-notices.ts";
 import { connectionWaitGoesOn } from "./connection-wait-rule.ts";
 import { lineMuted } from "./muted-lines.ts";
 import { noWaitEnded } from "./slack-prompt-card.ts";
@@ -68,8 +74,6 @@ const ROWS = {
 };
 export type StandingAlias = keyof typeof ROWS;
 
-const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
-
 /** What is said while a turn is parked on a request, past its expiry too. */
 const PARKED = [
   "approvalWaitParked",
@@ -79,7 +83,7 @@ const PARKED = [
 
 /** Whether outbox row `row` says something that stands only for a while. */
 export const standsForAWhile = (row: SQL) =>
-  sql`${row}.body ->> 'tells' IN (${sqlLiterals(NAMES)})`;
+  sql`${row}.body ->> 'tells' IN (${sqlLiterals(SLACK_STANDING_NAMES)})`;
 
 // The request id of a card's key: whatever follows the link id, or the session
 // id, neither of which holds a colon (slackPromptDedupeKey).
@@ -205,7 +209,7 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     ),
     gone_on: goneOnFrom(expression(sql`${row}.session_id`), turnOf(row)),
     session_goes_on: sessionTakesWork(expression(sql`${row}.session_id`)),
-    request_settled: requestSettled,
+    request_settled: sql`(${requestSettled} OR ${approvalToldSince(row, true)})`,
     wait_over: sql`NOT EXISTS (
     SELECT 1 FROM agent_waits hw
     WHERE hw.id = ${idAt(row, 2)} AND hw.state <> 'ended')`,
@@ -244,6 +248,10 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
     SELECT 1 FROM conversation_follow_ups lb
     WHERE lb.id = (${row}.body ->> 'stop_follow_up_id')::uuid
       AND lb.ended_at IS NULL)`,
+    look_back_paused: sql`EXISTS (
+    SELECT 1 FROM conversation_follow_ups f
+    WHERE f.id = (${row}.body ->> 'stop_follow_up_id')::uuid
+      AND ${followUpWorkPaused()})`,
     look_back_held: sql`EXISTS (
     SELECT 1 FROM conversation_follow_ups f
     WHERE f.id = (${row}.body ->> 'stop_follow_up_id')::uuid
@@ -319,6 +327,13 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
       AND sc.notice_id = ${idAt(row, 2)} AND sc.state = 'deleted')`,
     // The line's own reader keeps it as its work stands (handoff-lines.ts).
     handed_work_over: sql`false`,
+    // Its key ends in the turn: a session's by its number, a thread's by its id.
+    returns_told: sql`NOT EXISTS (
+    SELECT 1 FROM agent_handoffs u
+    WHERE (u.giver_turn_id = ${idAtEnd(row)}
+      OR (u.giver_session_id = ${row}.session_id
+        AND u.giver_turn_sequence = ${numberOf(row)}))
+      AND ${UNTOLD})`,
     address_settled: addressSettled({
       agent: expression(sql`${row}.agent_id`),
       host: expression(sql`(${row}.body #>> '{address_ask,host}')`),
@@ -336,12 +351,10 @@ const factsOf = (db: Database, row: Expression): Record<StandingFact, SQL> => {
 };
 
 // The names under each rule, so a rule is written out once in a statement.
-const BY_RULE = [
-  ...NAMES.reduce((rules, name) => {
-    const key = JSON.stringify(standingRule(name));
-    return rules.set(key, [...(rules.get(key) ?? []), name]);
-  }, new Map<string, SlackStandingName[]>()).values(),
-];
+const BY_RULE = [...new Set(SLACK_STANDING_NAMES.map(slackNoticeUntil))].map(
+  (rule) =>
+    SLACK_STANDING_NAMES.filter((name) => slackNoticeUntil(name) === rule),
+);
 
 /**
  * How the thing outbox row `row` tells of stands (`StandingMark`): `up` for a
@@ -413,13 +426,13 @@ export const rowStands = (db: Database, alias: StandingAlias) => {
   )} IS DISTINCT FROM 'expired'
   WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN ${noWaitEnded(row)}
   ELSE ${standingOfRow(db, row)} IN (${sqlLiterals(
-    (sent ? ["up"] : ["up", "now:held"]) satisfies StandingMark[],
+    (sent ? ["up"] : ["up", "now:held", "now:paused"]) satisfies StandingMark[],
   )}) END
 )`;
 };
 
 /** The notices whose posts go with their thing: taken down, none comes back. */
-const TAKEN_DOWN = NAMES.filter(
+const TAKEN_DOWN = SLACK_STANDING_NAMES.filter(
   (name) => slackNoticeShown(name).later === "gone",
 );
 
@@ -444,14 +457,16 @@ export const standsOtherwise = (db: Database) => {
 };
 
 // What a run's first line says, by its run's own turns. One stopped on a
-// deleted source is stored as failed with no reason (routine-store.ts).
+// deleted source is stored as failed with no reason (routine-store.ts), and one
+// a person stopped before it began says so on its line.
 const runOfRow = (row: Expression) => sql`(
   SELECT json_build_object('state', rr.state,
-    'source_deleted', rr.state = 'failed' AND rr.reason IS NULL
-      AND ${sessionSourceDeletedBy(
-        expression(sql`rr.session_id`),
-        expression(sql`rr.ended_at`),
-      )},
+    'stopped', ${row}.body ? 'run_stopped'
+      OR rr.state = 'failed' AND rr.reason IS NULL
+        AND ${sessionSourceDeletedBy(
+          expression(sql`rr.session_id`),
+          expression(sql`rr.ended_at`),
+        )},
     'turns', ${routineTurnStatuses(
       sql`rr.session_id`,
       sql`rr.routine_id`,
@@ -499,7 +514,7 @@ async function standingNow(
     resumed_at: number | null;
     run: {
       state: Parameters<typeof routineRunOutcome>[0];
-      source_deleted: boolean;
+      stopped: boolean;
       turns: TurnStatus[];
     } | null;
   }>(
@@ -525,9 +540,9 @@ async function standingNow(
       ...(row.resumed_at !== null && { resumedAt: row.resumed_at }),
     };
   }
-  const { state, source_deleted, turns } = row.run;
+  const { state, stopped, turns } = row.run;
   return {
     standing,
-    run: source_deleted ? "stopped" : routineRunOutcome(state, turns.at(-1)),
+    run: stopped ? "stopped" : routineRunOutcome(state, turns.at(-1)),
   };
 }

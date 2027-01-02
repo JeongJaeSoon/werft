@@ -11,6 +11,7 @@ import {
   parseSessionId,
   type SessionId,
   type SlackNoticeMessage,
+  TURN_EMERGENCY_STOPPED_REASON,
   type UserId,
   type WebSessionId,
   WORKSPACE_STOPPED_REASON,
@@ -190,6 +191,7 @@ type Deps = {
 
 const REFUSED_BY: Readonly<Record<string, DmTaskRefused>> = {
   [AGENT_BUDGET_ZERO_REASON]: "budget",
+  [TURN_EMERGENCY_STOPPED_REASON]: "stopped",
   [WORKSPACE_STOPPED_REASON]: "stopped",
 };
 

@@ -293,6 +293,37 @@ describe("a request of a running turn", () => {
     ).toBe(true);
   });
 
+  test.each([
+    ["up in the thread", "1.5", 0],
+    ["never posted", null, 1],
+  ] as const)("its card %s: the thread is told %p %p", async (_, ts, told) => {
+    const turn = await asking();
+    const { linkId } = await fixtureSessionThread(db, turn.sessionId);
+    const requestId = await turn.ask(PERMISSION);
+    await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, session_id,
+        session_link_id, body, dedupe_key, status, slack_ts)
+      SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+        l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+        l.session_id, l.id, '{"text": "card", "blocks": []}',
+        ${`prompt:${linkId}:${requestId}`}, ${ts === null ? "pending" : "sent"},
+        ${ts}
+      FROM session_links l JOIN slack_apps a ON a.agent_id = l.agent_id
+      WHERE l.id = ${linkId}::uuid`);
+    await turn.change();
+    const lines = await db
+      .select({ id: slackOutbox.id })
+      .from(slackOutbox)
+      .where(
+        and(
+          eq(slackOutbox.sessionId, turn.sessionId),
+          sql`${slackOutbox.dedupeKey} LIKE 'requests-cancelled:%'`,
+        ),
+      );
+    expect(lines).toHaveLength(told);
+  });
+
   test("one answered before the change stands, and a session that waits on nothing is told nothing", async () => {
     const turn = await asking();
     const requestId = await turn.ask(PERMISSION);

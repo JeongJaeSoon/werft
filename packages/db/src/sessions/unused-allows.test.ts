@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ParkedDelivery } from "@werft-ai/contracts";
-import {
-  createPendingRequestService,
-  unusedAllowNoticeText,
-} from "@werft-ai/platform";
+import { type ParkedDelivery, slackLineText } from "@werft-ai/contracts";
+import { createPendingRequestService } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -220,7 +217,7 @@ describe("allows of a parked turn the turn that went on with them never used", (
     expect(lines).toHaveLength(1);
     expect(
       (["ko", "en", "ja"] as const).map((locale) =>
-        lines[0]?.includes(unusedAllowNoticeText(locale)),
+        lines[0]?.includes(slackLineText(locale, "allow.unused", {})),
       ),
     ).toContain(true);
   });

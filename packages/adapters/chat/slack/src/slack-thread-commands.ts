@@ -43,11 +43,11 @@ import type {
   SlackNoticeSink,
   SlackThreadNoticeRecord,
 } from "./slack-notice-sink.ts";
-import { sessionUrl } from "./slack-outbox-render.ts";
 import { withoutFileNames } from "./slack-post-files.ts";
 import {
   closedNotice,
   noticeToReader,
+  sessionLink,
   stoppedWorkNotice,
 } from "./slack-stopped-work.ts";
 
@@ -313,16 +313,11 @@ async function statusOf(
     );
     rest.push(...hiddenLines(turn));
   }
-  // "" with no console: no link.
-  const linkUrl = sessionUrl(
-    deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
-    work.sessionId,
-  );
   return [
     {
       ...first,
       ...(detail.state === undefined ? {} : { state: detail.state }),
-      ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
+      ...sessionLink(deps.connectUrl, work.sessionId),
     },
     ...rest,
   ];
@@ -491,10 +486,10 @@ async function restartOf(
       error instanceof SessionServiceError &&
       !RETRYABLE_SESSION_CODES.has(error.code)
     ) {
-      return { lines: [{ message: "stopFailed" }] };
+      return { lines: [{ message: "restartFailed" }] };
     }
     if (!slackInboundLastTry(post.claim.attempts)) throw error;
-    return { lines: [{ message: "stopGaveUp" }], failed: error };
+    return { lines: [{ message: "restartGaveUp" }], failed: error };
   }
   switch (went.outcome) {
     case "not_permitted":
@@ -748,6 +743,7 @@ export async function runThreadCommand(
 export type MentionContinueDeps = {
   sessionLinks: Pick<SessionLinkStore, "cutOffTurn">;
   sessions: Pick<SessionService, "continueTurn">;
+  connectUrl: string;
   logger: SlackInboxLogger;
 };
 
@@ -768,20 +764,26 @@ export async function continueOnMention(
     message: string;
   },
 ): Promise<void> {
-  const went =
+  const sessionId =
     asked.message === "" &&
     // A post that brought something is no bare mention.
     asked.event.attachments === undefined &&
     route &&
-    route.link !== null &&
-    route.sessionId !== null
-      ? await continueCutTurn(deps, {
-          caller: slackCallerOf(asked.decision, asked.requestId),
-          sessionId: route.sessionId,
-          ids: asked.ids,
-        })
+    route.link !== null
+      ? route.sessionId
       : null;
-  if (went !== null && went !== "continued" && went !== "superseded") {
+  const went =
+    sessionId === null
+      ? null
+      : await continueCutTurn(deps, {
+          caller: slackCallerOf(asked.decision, asked.requestId),
+          sessionId,
+          ids: asked.ids,
+        });
+  if (went === "continueNotNow" && sessionId !== null) {
+    const link = sessionLink(deps.connectUrl, sessionId);
+    await asked.notice("failed", { message: went, ...link });
+  } else if (went !== null && went !== "continued" && went !== "superseded") {
     await asked.notice("failed", { message: went });
   }
   deps.logger.info(

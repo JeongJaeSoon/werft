@@ -27,6 +27,6 @@ export const linkToldInDm =
       reason,
       notice,
       unasked: true,
-      onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}`,
+      onceKey: `${task.thread.installationId}:${formatSurfaceRef(task.thread.channelId, task.thread.threadTs)}:${slackUserId}:${notice.message}`,
     });
   };

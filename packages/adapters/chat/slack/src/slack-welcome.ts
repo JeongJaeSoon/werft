@@ -19,24 +19,32 @@ import type { SlackChannelRef } from "./slack-channel-members.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackInstallFinalize } from "./slack-install-service.ts";
 
-/**
- * The welcome's words; the outbox escapes them, so a name mentions no one.
- * `emoji`: the agent's app hears an emoji put on a message.
- */
-export function slackWelcomeText(agentName: string, emoji: boolean): string {
-  return `안녕하세요, ${agentName}입니다. 이 채널에 연결됐어요. ${emoji ? "멘션하거나 글에 🤖를 붙이면" : "멘션하면"} 답할게요`;
-}
-
 const GREETING: Record<
   UserLocale,
   (agentName: string, emoji: boolean) => string
 > = {
-  ko: slackWelcomeText,
+  ko: (name, emoji) =>
+    `안녕하세요, ${name}입니다. 이 채널에 연결되었습니다. ${emoji ? "멘션하거나 글에 🤖를 붙이면" : "멘션하면"} 답하겠습니다.`,
   en: (name, emoji) =>
-    `Hi, I'm ${name}. I'm connected to this channel. Mention me${emoji ? " or put 🤖 on a message" : ""} and I'll answer`,
+    `Hi, I'm ${name}. I'm connected to this channel. Mention me${emoji ? " or put 🤖 on a message" : ""} and I'll answer.`,
   ja: (name, emoji) =>
-    `こんにちは、${name}です。このチャンネルに接続されました。メンション${emoji ? "するか、投稿に🤖を付けて" : "して"}くれれば答えます`,
+    `こんにちは、${name}です。このチャンネルに接続されました。メンションする${emoji ? "か、投稿に🤖を付ける" : ""}と回答します。`,
 };
+
+/**
+ * The welcome's words; the outbox escapes them, so a name mentions no one.
+ * `emoji`: the agent's app hears an emoji put on a message. `listens`: the
+ * channel's listen setting lets a mention through.
+ */
+export function slackWelcomeText(
+  agentName: string,
+  emoji: boolean,
+  listens: boolean,
+): string {
+  return listens
+    ? GREETING.ko(agentName, emoji)
+    : `안녕하세요, ${agentName}입니다. 이 채널에 연결되었습니다. 이 채널에서는 듣기가 꺼져 있어 멘션에 답하지 않습니다.`;
+}
 
 /**
  * What a channel is told when the team that manages its agent has no budget:
@@ -70,6 +78,8 @@ export function deploymentWelcome(input: {
   agentName: string;
   /** The app hears an emoji put on a message. */
   emoji: boolean;
+  /** The home's listen setting lets a mention through. */
+  listens: boolean;
   slackAppId: string;
   installationId: string;
   homeBindingId: string;
@@ -86,7 +96,9 @@ export function deploymentWelcome(input: {
     surfaceUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: { text: slackWelcomeText(input.agentName, input.emoji) },
+    body: {
+      text: slackWelcomeText(input.agentName, input.emoji, input.listens),
+    },
     dedupeKey: deploymentWelcomeKey(input.agentId, input.homeBindingId),
   };
 }
@@ -209,6 +221,7 @@ export function createSlackWelcome(deps: {
         agentId,
         agentName: found.agentName,
         emoji: slackAppCan(app, SLACK_FEATURES.quick_asks),
+        listens: found.home.listen !== "off",
         slackAppId: app.id,
         installationId: home.installationId,
         homeBindingId: home.id,

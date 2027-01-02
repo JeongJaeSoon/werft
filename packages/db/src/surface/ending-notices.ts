@@ -3,6 +3,7 @@ import {
   DEFAULT_USER_LOCALE,
   type LateWork,
   SLACK_CHANNEL_THREAD_TS,
+  withLateWork,
 } from "@werft-ai/contracts";
 import {
   APPROVAL_WAIT_DEDUPE_PREFIX,
@@ -10,7 +11,6 @@ import {
   surfaceOutboxSaid,
   waitsAtSaveDedupeKey,
   waitsAtSaveNoticeText,
-  waitsAtSaveWithLateWork,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { userLocale } from "../access-control/index.ts";
@@ -276,7 +276,7 @@ const cameOut: SessionEndingParts["cameOut"] = async (
       ? await dmWithLateWork(tx, workspaceId, body, all)
       : {
           ...body,
-          text: waitsAtSaveWithLateWork(
+          text: withLateWork(
             body.locale ?? DEFAULT_USER_LOCALE,
             body.text,
             tools,

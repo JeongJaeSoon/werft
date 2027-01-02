@@ -45,13 +45,13 @@ export type SlackWerftWord =
   | "finished"
   | "brokeOff"
   | "over"
-  | "heldForWords"
   | "changedAgain"
   | "sourceDeleted"
   | "done"
   | "cancelled"
   | "closed"
   | "moved"
+  | "openChannel"
   | "decided"
   | "decidedBy"
   | "answeredInWords"
@@ -98,26 +98,26 @@ const ko = {
   recovery: "이어 갈지 결정 기다림",
   decideOnWeb: "웹에서 정하기",
   halted: "멈춤",
-  stopped: "{at}에 멈췄어요",
-  stoppedBy: "{name} 님이 {at}에 멈췄어요",
-  denied: "요청을 거절했어요",
-  deniedBy: "{name} 님이 요청을 거절했어요",
+  stopped: "{at}에 멈췄습니다",
+  stoppedBy: "{name} 님이 {at}에 멈췄습니다",
+  denied: "요청을 거절했습니다",
+  deniedBy: "{name} 님이 요청을 거절했습니다",
   // After either of the two, where a reply that names no one stays unheard.
-  mentionToGoOn: "이어서 하려면 에이전트를 멘션하세요",
-  resumed: "{at}에 다시 켜졌어요",
+  mentionToGoOn: "이어서 하려면 에이전트를 멘션해 주세요",
+  resumed: "{at}에 다시 켜졌습니다",
   // Under a notice that asked something of a person, where its buttons were:
   // the work went on, or there is nothing left to do of it.
-  wentOn: "이어서 하고 있어요",
-  finished: "이어서 했어요",
-  brokeOff: "이어서 하다가 멈췄어요",
-  over: "이제 하지 않아도 돼요",
-  heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
-  changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
+  wentOn: "이어서 하고 있습니다",
+  finished: "이어서 했습니다",
+  brokeOff: "이어서 하다가 멈췄습니다",
+  over: "이제 하지 않아도 됩니다",
+  changedAgain: "그 뒤에 설정이 다시 바뀌었습니다",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
   cancelled: "취소함",
   closed: "닫힘",
   moved: "코드 채널로 옮김",
+  openChannel: "채널 열기",
   // `{answer}`: the choices a person made of a question's; `{to}` its particle.
   decided: "‘{answer}’{to} 정함",
   decidedBy: "{name} 님이 ‘{answer}’{to} 정함",
@@ -177,14 +177,13 @@ export const SLACK_WERFT_LINE: Readonly<
     finished: "続きを終えました",
     brokeOff: "続きを進めましたが、途中で止まりました",
     over: "もう対応しなくて大丈夫です",
-    heldForWords:
-      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
     changedAgain: "その後、設定がまた変わりました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
     cancelled: "キャンセル",
     closed: "クローズ済み",
     moved: "コードチャンネルに移動",
+    openChannel: "チャンネルを開く",
     decided: "「{answer}」に決定",
     decidedBy: "{name} さんが「{answer}」に決定",
     answeredInWords: "文章で回答済み",
@@ -237,14 +236,13 @@ export const SLACK_WERFT_LINE: Readonly<
     finished: "Carried on and finished",
     brokeOff: "Carried on, then stopped partway",
     over: "You no longer need to do this",
-    heldForWords:
-      "Paused. Write again, and it goes to the agent with your message",
     changedAgain: "The setting was changed again since",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",
     cancelled: "Cancelled",
     closed: "Closed",
     moved: "Moved to a code channel",
+    openChannel: "Open the channel",
     decided: "“{answer}” chosen",
     decidedBy: "{name} chose “{answer}”",
     answeredInWords: "Answered in words",

@@ -153,9 +153,7 @@ async function untold() {
     "UPDATE turns SET ended_at = ended_at - interval '2 minutes' WHERE session_id = $1",
     [sessionId],
   );
-  return (await unpostedAttachedTurns(db, 10)).map(
-    ({ post }) => post?.end ?? "silent",
-  );
+  return (await unpostedAttachedTurns(db, 10)).map(({ stand }) => stand);
 }
 
 /** What the console reads. */
@@ -343,7 +341,7 @@ test.each([
       )?.items.map((turn) => turn.thread_post_held);
     expect(await read()).toEqual([held]);
     expect(await marksOf(sessionId)).toEqual([undefined]);
-    expect(await untold()).toEqual([held ?? "failed"]);
+    expect(await untold()).toEqual([held ?? "post_failed"]);
     await place.post("notice", {
       sessionId,
       dedupeKey: `thread_post_${held === "checking" ? held : "end"}:${id}`,
@@ -366,9 +364,13 @@ test("a direct message of its work ends under a stop of the channel, and one of 
 test.each([...STOP_REACHES])(
   "once a stop of the %s is over, its person is told of no turn that ended before that",
   async (reach) => {
-    for (const status of ["completed", "failed", "outcome_unknown"]) {
+    for (const [status, stand] of [
+      ["completed", "silent"],
+      ["failed", "failed"],
+      ["outcome_unknown", "failed"],
+    ] as const) {
       await turnIs(sessionId, status);
-      expect([status, await untold()]).toEqual([status, ["silent"]]);
+      expect([status, await untold()]).toEqual([status, [stand]]);
       await under(reach, async () => {});
       expect([status, await untold()]).toEqual([status, []]);
       await db.delete(schema.slackOutbox);
@@ -392,9 +394,9 @@ test("after a stop of the channel, its person is still told of a turn and a post
     status: "failed",
     errorCode: "channel_not_found",
   });
-  expect(await untold()).toEqual(["silent", "failed"]);
+  expect(await untold()).toEqual(["silent", "post_failed"]);
   await under("channel", async () => {});
-  expect(await untold()).toEqual(["silent", "failed"]);
+  expect(await untold()).toEqual(["silent", "post_failed"]);
 });
 
 test.each([...STOP_REACHES])(
@@ -402,7 +404,7 @@ test.each([...STOP_REACHES])(
   async (reach) => {
     await turnIs(sessionId, "completed");
     await threadPost({ status: "failed", errorCode: "channel_not_found" });
-    expect(await untold()).toEqual(["failed"]);
+    expect(await untold()).toEqual(["post_failed"]);
     await under(reach, async () => {});
     expect(await untold()).toEqual([]);
 
@@ -437,7 +439,7 @@ test.each([...STOP_REACHES])(
 
     // One lost since is told of.
     await threadPost({ status: "failed", errorCode: "channel_not_found" });
-    expect(await untold()).toEqual(["failed"]);
+    expect(await untold()).toEqual(["post_failed"]);
   },
 );
 

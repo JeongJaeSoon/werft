@@ -1,6 +1,7 @@
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import type { StoredSourceSet } from "../../conversations/index.ts";
 import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.ts";
+import type { OwnWorkShown } from "./own-work-stand.ts";
 
 /**
  * What a progress link's progress message should show now, when that is not
@@ -76,14 +77,13 @@ export type SurfacePostFoot = {
   /** Whom the work waits for, under the thread's newest post alone. */
   waits: { for: "question" | "review"; personName: string | null } | null;
   /**
-   * Whom the turn's work needs an account of, said in place of `waits`:
-   * `waiting` until they decided and their answer is up, `stopped` when none
-   * will be. `alone`: the line stands in place of the post's own words, which
-   * answered nothing, and once `done` the post goes away.
+   * Whom the turn's work needs an account of, said in place of `waits`, and
+   * where that work stands. `alone`: the line stands in place of the post's own
+   * words, which answered nothing, and once the answer is `posted` it goes away.
    */
   asked: {
     slackUserId: string;
-    state: "waiting" | "stopped" | "done";
+    state: OwnWorkShown;
     alone: boolean;
   } | null;
   /** The post that asks the question waited on. */

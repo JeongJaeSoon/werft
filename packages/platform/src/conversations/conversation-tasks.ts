@@ -15,6 +15,9 @@ import {
   TASK_CLOSING_DEFAULT,
   TASK_INTERPRETATION_TEXT_MAX,
   TASK_LIMITS_DEFAULT,
+  TURN_AGENT_DELETED_REASON,
+  TURN_EMERGENCY_STOPPED_REASON,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import { textLanguage } from "@werft-ai/system";
 import {
@@ -256,6 +259,38 @@ export function taskRefusalNotice(
 // A session refusal that waiting may clear: the next pass tries again. Every
 // other code is final, and whoever asked is told instead.
 export const RETRYABLE_SESSION_CODES = new Set(["BACKEND_UNAVAILABLE"]);
+
+/**
+ * What one who asked for work is told where its session, or its agent, stands
+ * in a way they can do something about; null for any other refusal.
+ */
+export function standingRefusalLine(
+  error: SessionServiceError,
+): SlackNoticeMessage | null {
+  switch (error.code) {
+    case "SESSION_PAUSED":
+      return "workPaused";
+    case "SESSION_STOPPED":
+      return "workStopped";
+    case "SESSION_CLOSING":
+    case "SESSION_CLOSED":
+      return "workEnded";
+    case "RECOVERY_REQUIRED":
+      return "needsPersonRecovery";
+  }
+  switch (reasonCodeOf(error.details)) {
+    case WORKSPACE_STOPPED_REASON:
+      return "workspaceStopped";
+    case TURN_EMERGENCY_STOPPED_REASON:
+      return "emergencyStop";
+    case TURN_AGENT_DELETED_REASON:
+      return "agentDeleted";
+    case "agent_inactive":
+      return "agentInactive";
+    default:
+      return null;
+  }
+}
 
 /**
  * The effect of a mention turn's spawn_task decision: a task session, its
@@ -550,7 +585,15 @@ async function openPendingTask(
         throw new Error("A message the task was told of was deleted");
       }
     }
-    return told(opened.effect, opened.line, opened.reason);
+    if (opened.line !== "taskRepository" || task.dm) {
+      return told(opened.effect, opened.line, opened.reason);
+    }
+    // Which repository was read into the request is for who asked. They may
+    // not be there as a turn wakes.
+    const heard =
+      task.wokenBy === null &&
+      (await deps.tellRequester(task, { message: opened.line }));
+    return told(opened.effect, heard ? null : "taskFailed", opened.reason);
   }
   await deps.store.settle(
     task,

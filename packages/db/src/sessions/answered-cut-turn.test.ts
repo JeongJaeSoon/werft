@@ -522,7 +522,7 @@ describe("the answer of a turn is not told", () => {
     expect(await turnsOf(run.sessionId)).toHaveLength(2);
     await say(run, answering("It is 1,204."));
     expect((await publicTurn(run.sessionId))?.answer_not_saved).toBeUndefined();
-    expect((await owed()).map(({ answered }) => answered)).toEqual([false]);
+    expect(await owed()).toEqual([]);
   });
 
   test.each([

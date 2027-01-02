@@ -14,6 +14,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AccountAskChosen,
   type AccountAskPlace,
+  type AnswerMembership,
   createOwnAccountWork,
   type SecretStore,
   type SessionService,
@@ -34,6 +35,34 @@ import { type Param, slackConnectUrl } from "./slack-shared.ts";
 type ChannelMembers = Pick<SlackChannelMembers, "answerMembership">;
 
 /**
+ * Whether a person asked about their account is in that channel; anyone counts
+ * as in a public one, and in their own direct messages.
+ */
+export const askerInChannel =
+  (deps: {
+    bindings: Pick<
+      Param<typeof authorizeSlackInput>["bindings"],
+      "resolveSlackChannel"
+    >;
+    channelMembers: ChannelMembers;
+  }) =>
+  async (ask: AccountAskPlace): Promise<AnswerMembership> => {
+    const { installationId, channelId } = ask;
+    if (channelId.startsWith("D")) return "member";
+    const channel = await deps.bindings.resolveSlackChannel(
+      installationId,
+      channelId,
+    );
+    if (channel?.channelKind === "public_channel") return "member";
+    return deps.channelMembers.answerMembership({
+      workspaceId: ask.workspaceId,
+      agentId: ask.agentId,
+      channelId,
+      userId: ask.requesterUserId,
+    });
+  };
+
+/**
  * Judges the person a turn was for as a mention of theirs in that place is,
  * at the time, for work that goes on after them. No post of theirs says they
  * are still in the channel they asked in, so one that is not public is asked
@@ -51,22 +80,12 @@ export function judgesSlackRequester(deps: {
   consoleOrigin: string | null;
 }) {
   const connectUrl = slackConnectUrl(deps.consoleOrigin);
+  const membership = askerInChannel(deps);
   async function stillIn(
     ask: AccountAskPlace & { message: SlackMessageRef },
   ): Promise<boolean> {
     const channelId = ask.message.channel_id;
-    if (channelId.startsWith("D")) return true;
-    const channel = await deps.bindings.resolveSlackChannel(
-      ask.installationId,
-      channelId,
-    );
-    if (channel?.channelKind === "public_channel") return true;
-    const answer = await deps.channelMembers.answerMembership({
-      workspaceId: ask.workspaceId,
-      agentId: ask.agentId,
-      channelId,
-      userId: ask.requesterUserId,
-    });
+    const answer = await membership({ ...ask, channelId });
     if (answer === "unconfirmed") {
       throw new Error("Slack did not say whether the person is in the channel");
     }

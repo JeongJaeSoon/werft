@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UserLocale } from "../access-control/auth.ts";
+import { slackLineWords } from "../notices/slack-lines.ts";
 import { NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -72,11 +73,6 @@ export type RoutineDigestReason =
 
 type RoutineDigestMessages = {
   label: string;
-  /** Every routine finished. */
-  allDone: (routines: number) => string;
-  /** Nothing to check, and some still at work. */
-  someRunning: (routines: number, running: number) => string;
-  needsCheck: (routines: number, check: number) => string;
   /** In place of the mention of someone Werft has no name for. */
   someone: string;
   state: Record<"not_done" | "failed" | "skipped" | "stopped", string>;
@@ -111,26 +107,14 @@ type RoutineDigestMessages = {
   today: (time: string) => string;
   yesterday: (time: string) => string;
   runList: string;
-  /** Under the agent's answer, over the button. */
-  notDone: (work: string) => string;
   continue: string;
   continued: (mention: string) => string;
-  /** What the presser alone is told when nothing was started. */
-  notContinued: Record<
-    "unlinked" | "refused" | "unavailable" | "over" | "moved",
-    string
-  >;
   /** All that the agent is asked in the presser's own name. */
   request: string;
 };
 
 const ko: RoutineDigestMessages = {
   label: "루틴 · 밤사이 모음",
-  allDone: (routines) => `밤사이 루틴 ${routines}개 모두 완료`,
-  someRunning: (routines, running) =>
-    `밤사이 루틴 ${routines}개 중 ${running}개 실행 중`,
-  needsCheck: (routines, check) =>
-    `밤사이 루틴 ${routines}개 중 ${check}개 확인 필요`,
   someone: "멤버",
   state: {
     not_done: "승인 필요",
@@ -210,32 +194,14 @@ const ko: RoutineDigestMessages = {
   today: (time) => `오늘 ${time}`,
   yesterday: (time) => `어제 ${time}`,
   runList: "실행 기록",
-  notDone: (work) => `실행하지 않은 작업: ${work}`,
   continue: "이어서 시키기",
   continued: (mention) => `${mention} 님이 이어서 시킴`,
-  notContinued: {
-    unlinked:
-      "Slack 계정이 Werft와 연결되어 있지 않아 이어서 시키지 못했습니다. 계정을 연결한 뒤 다시 눌러 주세요.",
-    refused: "이 에이전트에게 일을 시킬 권한이 없어 이어서 시키지 못했습니다.",
-    unavailable: "이어서 시키지 못했습니다. 잠시 뒤에 다시 눌러 주세요.",
-    over: "세션이 끝나 이어서 시킬 수 없습니다. 새 스레드에서 시켜 주세요.",
-    moved:
-      "이 작업은 코드 채널로 옮겨서 여기서 이어서 시키지 못했습니다. 코드 채널에 직접 써 주세요.",
-  },
   request: "루틴이 실행하지 않고 남긴 작업을 이어서 해 주세요.",
 };
 
 const en: RoutineDigestMessages = {
   label: "Routines · Overnight digest",
-  allDone: (routines) =>
-    routines === 1
-      ? "The overnight routine is done"
-      : `All ${routines} overnight routines are done`,
-  someRunning: (routines, running) =>
-    `${running} of ${routines} overnight routines ${running === 1 ? "is" : "are"} still running`,
   someone: "someone",
-  needsCheck: (routines, check) =>
-    `${check} of ${routines} overnight routines ${check === 1 ? "needs" : "need"} a check`,
   state: {
     not_done: "Needs approval",
     failed: "Failed",
@@ -317,29 +283,13 @@ const en: RoutineDigestMessages = {
   today: (time) => `Today ${time}`,
   yesterday: (time) => `Yesterday ${time}`,
   runList: "Run history",
-  notDone: (work) => `Not done: ${work}`,
   continue: "Ask to continue",
   continued: (mention) => `${mention} asked to continue`,
-  notContinued: {
-    unlinked:
-      "Nothing was started: your Slack account is not linked to Werft. Link it, then press again.",
-    refused:
-      "Nothing was started: you don't have permission to give this agent work.",
-    unavailable: "Nothing was started. Please press again in a moment.",
-    over: "Nothing was started: the session is over. Ask in a new thread.",
-    moved:
-      "Nothing was started: this work has moved to a code channel. Please write it in the code channel.",
-  },
   request: "Please go on with the work the routine left undone.",
 };
 
 const ja: RoutineDigestMessages = {
   label: "ルーティン · 夜間のまとめ",
-  allDone: (routines) => `夜間のルーティン${routines}件がすべて完了`,
-  someRunning: (routines, running) =>
-    `夜間のルーティン${routines}件中${running}件は実行中`,
-  needsCheck: (routines, check) =>
-    `夜間のルーティン${routines}件中${check}件は確認が必要`,
   someone: "メンバー",
   state: {
     not_done: "承認が必要",
@@ -420,20 +370,8 @@ const ja: RoutineDigestMessages = {
   today: (time) => `今日 ${time}`,
   yesterday: (time) => `昨日 ${time}`,
   runList: "実行履歴",
-  notDone: (work) => `実行していない作業: ${work}`,
   continue: "続きを頼む",
   continued: (mention) => `${mention} さんが続きを依頼`,
-  notContinued: {
-    unlinked:
-      "Slack アカウントが Werft と連携されていないため、続きを頼めませんでした。連携してからもう一度押してください。",
-    refused:
-      "このエージェントに仕事を頼む権限がないため、続きを頼めませんでした。",
-    unavailable:
-      "続きを頼めませんでした。しばらくしてからもう一度押してください。",
-    over: "セッションが終了しているため、続きを頼めません。新しいスレッドで頼んでください。",
-    moved:
-      "この作業はコードチャンネルに移ったため、ここでは続きを頼めませんでした。コードチャンネルに直接書いてください。",
-  },
   request: "ルーティンが実行せずに残した作業を続けてください。",
 };
 
@@ -441,3 +379,19 @@ const ja: RoutineDigestMessages = {
 export const ROUTINE_DIGEST_MESSAGES: Readonly<
   Record<UserLocale, RoutineDigestMessages>
 > = { ko, en, ja };
+
+/** What stood before the work in a line an earlier version posted. */
+const LEFT_BEFORE: Readonly<Record<UserLocale, string>> = {
+  ko: "실행하지 않은 작업: ",
+  en: "Not done: ",
+  ja: "実行していない作業: ",
+};
+
+/** The work that `text`, a line saying a run left it undone, names. */
+export function routineLeftWork(locale: UserLocale, text: string): string {
+  const [before = "", after = ""] =
+    slackLineWords("routine.not_done")[locale].split("{work}");
+  return text.startsWith(before) && text.endsWith(after)
+    ? text.slice(before.length, -after.length)
+    : text.slice(LEFT_BEFORE[locale].length);
+}

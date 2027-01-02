@@ -596,7 +596,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       adminRoutes(() => page([time])),
     );
     const { row, details, user } = await opened();
-    expect(row.textContent).toContain("한 번 다시 보기");
+    expect(row.textContent).toContain(
+      "한 번 다시 보기 · 쌓인 문의를 다시 보기",
+    );
+    expect(details.textContent).toContain("쌓인 문의를 다시 보기");
     expect(row.textContent).toContain("다음 확인");
     expect(details.textContent).toContain("이 세션에서 한 번 다시 보고");
     expect(details.textContent).toContain("Werft다시 볼 때가 됨");

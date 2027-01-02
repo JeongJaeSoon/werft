@@ -31,21 +31,21 @@ const COPY: Readonly<
 > = {
   ko: {
     title: "루틴 제안",
-    refused: "볼 수 없어요",
+    refused: "볼 수 없습니다.",
     unlinked:
-      "Slack 계정을 연결한 사람만 볼 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
+      "Slack 계정을 연결한 사람만 볼 수 있습니다. 웹 콘솔에서 Slack 계정을 연결해 주세요.",
   },
   ja: {
     title: "ルーティンの提案",
-    refused: "表示できません",
+    refused: "表示できません。",
     unlinked:
-      "Slackアカウントを連携した人だけが表示できます。WebコンソールでSlackアカウントを連携してください",
+      "Slackアカウントを連携した人だけが表示できます。WebコンソールでSlackアカウントを連携してください。",
   },
   en: {
     title: "Routine proposal",
-    refused: "You can't view this",
+    refused: "You can't view this.",
     unlinked:
-      "Only someone who linked their Slack account can view this. Link yours in the web console",
+      "Only someone who linked their Slack account can view this. Link yours in the web console.",
   },
 };
 
@@ -55,6 +55,7 @@ const NOTICES: Record<
 > = {
   expired: "proposalExpired",
   already_started: "routineProposalAlreadyStarted",
+  over: "proposalOver",
   unavailable: "proposalUnavailable",
 };
 

@@ -264,7 +264,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     const wired = wiredProposalPresses(db, stage);
 
     await wired.press(slackUserId, card.press);
-    expect(await wired.results(1)).toEqual(["proposal:unavailable"]);
+    expect(await wired.results(1)).toEqual(["proposal:shared"]);
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });
@@ -568,7 +568,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
           const window = wired.views.at(-1);
           expect(window).toMatchObject({
             blocks: [
-              { type: "section", text: { text: "You can't view this" } },
+              { type: "section", text: { text: "You can't view this." } },
             ],
           });
           expect(window).not.toHaveProperty("submit");
@@ -601,7 +601,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
         blocks: [
           {
             text: {
-              text: "Only someone who linked their Slack account can view this. Link yours in the web console",
+              text: "Only someone who linked their Slack account can view this. Link yours in the web console.",
             },
             accessory: {
               url: "https://console.example/settings/linked-accounts",

@@ -28,9 +28,7 @@ export type AddressAsker = {
     host: string;
     port: number;
     why: string;
-  }): Promise<
-    "asked" | "asked_before" | "allowed" | "blocked" | "refused" | "unavailable"
-  >;
+  }): Promise<keyof typeof SETTLED | keyof typeof NOT_ASKED>;
 };
 
 /** What takes the card's place; the others leave it to be pressed again. */
@@ -42,6 +40,10 @@ const SETTLED = {
 } as const;
 const NOT_ASKED = {
   refused: "addressAskNoRight",
+  /** The agent has no recorded refusal of it. */
+  not_denied: "addressAskNotDenied",
+  /** No address that an allow can name. */
+  not_allowable: "addressAskNotAllowable",
   unavailable: "addressAskUnavailable",
 } as const;
 
@@ -122,13 +124,11 @@ export function createAddressAskPress(
               host.failed(pressed, error);
               return undefined;
             })) ?? "unavailable";
-        if (outcome === "refused" || outcome === "unavailable") {
-          await host.tell(
-            pressed,
-            slackNoticeSaid(locale, { message: NOT_ASKED[outcome] }),
-          );
+        if (outcome in NOT_ASKED) {
+          const message = NOT_ASKED[outcome as keyof typeof NOT_ASKED];
+          await host.tell(pressed, slackNoticeSaid(locale, { message }));
         } else {
-          const tells = SETTLED[outcome];
+          const tells = SETTLED[outcome as keyof typeof SETTLED];
           const text = addressAskText(locale, tells, {
             host: value.h,
             port: value.p,

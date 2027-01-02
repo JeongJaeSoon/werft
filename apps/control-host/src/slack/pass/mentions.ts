@@ -60,10 +60,7 @@ export async function endMentions(parts: SlackRole & PassStart & PassCalls) {
     claimMs: 2 * settings.passBudgetMs,
     deadline,
   });
-  if (
-    mentions.ended + mentions.waiting + mentions.threads + mentions.failed >
-    0
-  ) {
+  if (mentions.ended + mentions.late + mentions.threads + mentions.failed > 0) {
     logger.info("Slack mention turns pass", mentions);
   }
   return { authorization, mentions };

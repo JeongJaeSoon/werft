@@ -3,7 +3,6 @@ import {
   type MentionRequesterRefusal,
   type MentionTurnRetryRequest,
   OutsideError,
-  type RequesterRefusal,
   requesterRefusalOf,
   type SurfaceAppLookup,
 } from "@werft-ai/platform";
@@ -22,7 +21,8 @@ const PLACE_REASONS: readonly string[] = ["surface_ceiling", "agent_ceiling"];
  * new mention of theirs there would be; null when all may. The turn goes on
  * whole or not at all: its kept text, and the thread's live session, hold what
  * each of them wrote. `channel_stopped` when the place takes a mention from no
- * one.
+ * one. Each refused is told what a new mention of theirs would be refused with,
+ * and no one of whom Slack or the place has no one to tell.
  */
 export function createMentionRequesterCheck(
   deps: Parameters<typeof authorizeSlackInput>[0] & {
@@ -34,7 +34,15 @@ export function createMentionRequesterCheck(
   },
 ): (
   request: MentionTurnRetryRequest,
-) => Promise<MentionRequesterRefusal | { outcome: "channel_stopped" } | null> {
+) => Promise<MentionRequesterRefusal | null> {
+  type Refused = {
+    outcome: MentionRequesterRefusal["outcome"];
+    line: MentionRequesterRefusal["tell"][number]["line"] | null;
+  };
+  const unconfirmed: Refused = {
+    outcome: "requester_unconfirmed",
+    line: "author_unconfirmed",
+  };
   return async (request) => {
     const { workspaceId, agentId, message, surfaceSubject } = request;
     // With no Slack account kept, there is no one to ask about.
@@ -43,34 +51,32 @@ export function createMentionRequesterCheck(
     }
     const app = await deps.apps.findForAgent(workspaceId, agentId);
     if (app === null || app.appId === null) {
-      return { outcome: "channel_stopped" };
+      return { outcome: "channel_stopped", tell: [] };
     }
     const { appId } = app;
     const token = await deps.botToken(workspaceId, app.id);
-    if (token === null) return { outcome: "channel_stopped" };
+    if (token === null) return { outcome: "channel_stopped", tell: [] };
     const detail = await deps.agentDetails.get(workspaceId, agentId);
     const releaseId = detail?.active_settings?.id;
 
-    const refusalOf = async (
-      slackUserId: string,
-    ): Promise<RequesterRefusal | "channel_stopped" | null> => {
+    const dm = message.channelId.startsWith("D");
+    const refusalOf = async (slackUserId: string): Promise<Refused | null> => {
       const user = await deps.slack
         .userInfo(token, slackUserId)
         .catch((error: unknown) => {
           if (error instanceof OutsideError) return null;
           throw error;
         });
-      if (user === null) return "requester_unconfirmed";
+      if (user === null) return unconfirmed;
       // Of the person, not of the place, which others may still ask in.
-      if (user.deleted === true) return "requester_not_allowed";
+      if (user.deleted === true) {
+        return { outcome: "requester_not_allowed", line: null };
+      }
       const decided = await authorizeSlackInput(deps, {
         event: { appId, teamId: message.teamId, agentId },
         user,
         action: "session.submit",
-        channel: {
-          id: message.channelId,
-          dm: message.channelId.startsWith("D"),
-        },
+        channel: { id: message.channelId, dm },
         resource: {
           kind: "surface_binding",
           ...(releaseId === undefined ? {} : { releaseId }),
@@ -78,18 +84,36 @@ export function createMentionRequesterCheck(
         requestId: crypto.randomUUID(),
         connectUrl: deps.connectUrl,
       });
-      if (decided.status === "dropped") return "channel_stopped";
+      if (decided.status === "dropped") {
+        return { outcome: "channel_stopped", line: null };
+      }
       const { outcome, reason_code: reason } = decided.decision;
       if (outcome !== "allow") {
-        return PLACE_REASONS.includes(reason)
-          ? "channel_stopped"
-          : requesterRefusalOf(reason);
+        if (PLACE_REASONS.includes(reason)) {
+          const { surface } = decided.subject;
+          const off =
+            decided.pending === null && surface.binding_id === undefined;
+          return {
+            outcome: "channel_stopped",
+            line: !off
+              ? decided.notice
+              : // As a new mention there tells no one of another organization.
+                surface.slack_user_kind === "external"
+                ? null
+                : { message: dm ? "dmOff" : "channelOff" },
+          };
+        }
+        const refusal = requesterRefusalOf(reason);
+        return refusal === "requester_unconfirmed"
+          ? unconfirmed
+          : { outcome: refusal, line: decided.notice };
       }
-      // An account linked to someone else since is not who asked.
+      // An account linked to someone else since is not who asked: that one may
+      // ask again.
       return decided.actorUserId === null ||
         (slackUserId === surfaceSubject.slackUserId &&
           decided.actorUserId !== request.requesterUserId)
-        ? "requester_not_allowed"
+        ? { outcome: "requester_not_allowed", line: "unfinished" }
         : null;
     };
 
@@ -105,32 +129,26 @@ export function createMentionRequesterCheck(
       [...asked].map(async (slackUserId) => ({
         slackUserId,
         refusal:
-          slackUserId === null
-            ? ("requester_unconfirmed" as const)
-            : await refusalOf(slackUserId),
+          slackUserId === null ? unconfirmed : await refusalOf(slackUserId),
       })),
     );
-    if (people.some(({ refusal }) => refusal === "channel_stopped")) {
-      return { outcome: "channel_stopped" };
-    }
-    if (people.every(({ refusal }) => refusal === null)) return null;
+    const outcome = (
+      [
+        "channel_stopped",
+        "requester_unconfirmed",
+        "requester_not_allowed",
+      ] as const
+    ).find((one) => people.some(({ refusal }) => refusal?.outcome === one));
+    if (outcome === undefined) return null;
     return {
-      outcome: people.some(({ refusal }) => refusal === "requester_unconfirmed")
-        ? "requester_unconfirmed"
-        : "requester_not_allowed",
-      tell: people.flatMap(({ slackUserId, refusal }) =>
-        slackUserId === null || refusal === "requester_not_allowed"
+      outcome,
+      tell: people.flatMap(({ slackUserId, refusal }) => {
+        // One who may ask says theirs again.
+        const line = refusal === null ? "unfinished" : refusal.line;
+        return slackUserId === null || line === null
           ? []
-          : [
-              {
-                slackUserId,
-                line:
-                  refusal === null
-                    ? ("unfinished" as const)
-                    : ("author_unconfirmed" as const),
-              },
-            ],
-      ),
+          : [{ slackUserId, line }];
+      }),
     };
   };
 }

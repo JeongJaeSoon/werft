@@ -435,13 +435,13 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   /**
-   * One grey line in the run's thread at `ts`, written once: the run did
-   * not go while the server was down.
+   * Has the run's first line say, once the run is over, why it did not go, as
+   * far as all who read it may know. Called before the run is ended, so that
+   * the line is not drawn without it.
    */
-  serverDown(
+  whyNot(
     open: Pick<OpenRoutineRun, "routine" | "run">,
-    place: RoutineRunPlace,
-    ts: string,
+    why: RoutineRunReason | "stopped",
   ): Promise<void>;
   codeChannels: CodeChannelJudge;
   /**
@@ -938,11 +938,15 @@ export async function runRoutinePass(
     };
     const failOpen = async (why: string, reason?: RoutineSkipReason) => {
       await leaveLine();
+      if (reason !== undefined) await deps.whyNot(open, reason);
       return fail(run, why, reason, routine);
     };
     // Stopped or deleted since the run opened. A person may start a paused
     // one's run, so there only deleting it stops the run.
     if (routine.state !== "on" && !(run.manual && routine.state === "paused")) {
+      if (routine.state === "deleted" || routine.pausedReason === "person") {
+        await deps.whyNot(open, "stopped");
+      }
       return failOpen(`routine_${routine.state}`);
     }
     const read = await deps.placeOf(routine);
@@ -1014,9 +1018,9 @@ export async function runRoutinePass(
         last.endReason === "stale" ? "stale" : "not_taken",
       );
     };
-    // Not the routine's doing: one grey line, and no miss counted.
+    // Not the routine's doing: its line says so, and no miss is counted.
     const skipAsDown = async () => {
-      await deps.serverDown(open, place, threadId);
+      await deps.whyNot(open, "server_down");
       await skip(run, "server_down");
     };
     let next = routineRunNext(

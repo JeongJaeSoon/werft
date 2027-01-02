@@ -162,8 +162,8 @@ export function slackMentionTurnEndings(deps: {
     calls,
     retries,
     answers: createPostgresJudgmentAnswers(db),
-    retry: (turnId, queuing) => mentionTurns.retry(turnId, queuing),
-    retryWeb: (turnId, queuing) => webTurns.retry(turnId, queuing),
+    retry: (turnId) => mentionTurns.retry(turnId),
+    retryWeb: (turnId) => webTurns.retry(turnId),
     requeueWeb: (turnId) => webTurns.requeue(turnId),
     retryUnasked: (turnId) => unaskedTurns.retry(turnId),
     setStatus: (turn, status) =>

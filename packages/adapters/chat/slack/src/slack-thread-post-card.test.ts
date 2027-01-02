@@ -80,8 +80,7 @@ const ANSWERED_HERE = [
   "thread_post.open",
 ];
 const ON_THE_WEB = ["thread_post.open"];
-const TOO_LONG =
-  "답이 길어 여기에 다 보이지 않습니다. 웹에서 읽고 정해 주세요.";
+const TOO_LONG = "답이 길어 여기에 다 보이지 않으니, 웹에서 읽고 정해 주세요.";
 
 describe("the card of a call of the post tool", () => {
   test("names the tool as a request names it", () => {
@@ -116,7 +115,7 @@ describe("the card of a call of the post tool", () => {
       elements: [
         {
           type: "mrkdwn",
-          text: "<@U0ASKED> 님의 linear, &lt;!here&gt; 계정을 씀",
+          text: "<@U0ASKED> 님의 linear, &lt;!here&gt; 계정을 썼습니다.",
         },
       ],
     });
@@ -158,11 +157,11 @@ describe("the card of a call of the post tool", () => {
     ["ko", TOO_LONG],
     [
       "en",
-      "This answer is too long to show here. Read it on the web, then decide.",
+      "This answer is too long to show here, so read it on the web, then decide.",
     ],
     [
       "ja",
-      "回答が長く、ここにはすべて表示できません。ウェブで読んでから決めてください。",
+      "回答が長く、ここにはすべて表示できないため、Webで読んでから決めてください。",
     ],
   ] as const)(
     "says where a post too long for the card would stand that it is, and where to read it (%s)",

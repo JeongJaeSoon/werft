@@ -1187,7 +1187,7 @@ describe("a call that is worked on late", () => {
   test.each([
     ["look at this", "Call again"],
     ["이것 좀 봐 줘", "다시 불러 주세요"],
-    ["これを見てください", "もう一度呼んでください"],
+    ["これを見てください", "もう一度メンションしてください"],
   ])(
     "past a day '%s' is not done, and that is said once",
     async (words, says) => {

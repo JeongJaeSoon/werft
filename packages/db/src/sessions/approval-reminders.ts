@@ -289,21 +289,17 @@ async function tell(
       ...at,
       said: (locale: UserLocale) => input.said(stage, locale),
     };
-    const callees = people.flatMap(({ recipient, name, locale, subject }) =>
-      subject === null
-        ? []
-        : [
-            {
-              ...recipient,
-              name,
-              slackUserId: subject.slackUserId,
-              locale,
-            },
-          ],
+    // A line calls one person: one of the agent's managers once it goes to
+    // them, sooner one who is in the channels the work is kept to.
+    const linked = people.filter(({ subject }) => subject !== null);
+    const managers = linked.filter(
+      ({ recipient }) => recipient.as === "agent_admin",
     );
+    const called =
+      managers.find(({ outside }) => !outside) ?? managers[0] ?? linked[0];
     // No one to call by name, and no requester who reads the thread: that the
     // work waits is said there once, as it parks.
-    const unheard = callees.length === 0 && first?.as !== "requester";
+    const unheard = called === undefined && first?.as !== "requester";
     if (unheard && stage !== "parked") continue;
     const line =
       standing === "lost"
@@ -313,7 +309,17 @@ async function tell(
           : await notices.call(tx, {
               ...inThread,
               workspaceId,
-              people: callees,
+              people:
+                called?.subject == null
+                  ? []
+                  : [
+                      {
+                        ...called.recipient,
+                        name: called.name,
+                        slackUserId: called.subject.slackUserId,
+                        locale: called.locale,
+                      },
+                    ],
               dm: words,
               keptTo,
             });
@@ -421,7 +427,7 @@ export async function remindParkedGroups(
         .limit(1);
       return (
         held !== undefined &&
-        tellExpired(tx, deps.notices, { ...group, to }, { stage: "expired" })
+        tellExpired(tx, deps.notices, { ...group, to }, "expired")
       );
     });
     if (sent) told.add(parseSessionId(group.sessionId));
@@ -461,8 +467,6 @@ export async function remindParkedGroups(
           approvalWaitSaid(locale, {
             stage: stage === "parked" || stage === "last" ? stage : "reminder",
             expiresAt: group.expiresAt,
-            place: to.place,
-            inThread: true,
           }),
         dm: {
           kind: "approval_waiting",
@@ -499,19 +503,18 @@ export async function tellParkExpired(
   return to !== null && tellExpired(tx, deps.notices, { ...input, to }, how);
 }
 
-type Lapse = { stage: "expired" } | { stage: "ended"; cut: boolean };
+type Lapse = "expired" | "ended" | "cut";
 
 const tellExpired = (
   tx: Database,
   notices: ApprovalWaitNotices,
   input: Omit<Parameters<typeof tell>[2], "said" | "dm">,
-  how: Lapse,
+  stage: Lapse,
 ) => {
-  const at = { ...how, place: input.to.place };
+  const said = (locale: UserLocale) => approvalWaitSaid(locale, { stage });
   return tell(tx, notices, {
     ...input,
-    said: (_stage, locale) =>
-      approvalWaitSaid(locale, { ...at, inThread: true }),
-    dm: (locale) => approvalWaitSaid(locale, { ...at, inThread: false }),
+    said: (_stage, locale) => said(locale),
+    dm: said,
   });
 };

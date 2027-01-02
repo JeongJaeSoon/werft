@@ -33,7 +33,7 @@ import {
   type PressHost,
   type PressPlace,
 } from "./slack-press-host.ts";
-import { slackAlreadySaid } from "./slack-prompt-said.ts";
+import { slackAlreadySaid, slackUnavailableSaid } from "./slack-prompt-said.ts";
 import {
   plain,
   SLACK_PROMPT_MESSAGES,
@@ -130,17 +130,15 @@ export const requestAnsweredView = (
   result: string,
   answer: SlackPermissionAnswer,
   told: Told,
-) => {
-  const copy = SLACK_PROMPT_MESSAGES[locale];
-  return slackHomeNoticeView(
+) =>
+  slackHomeNoticeView(
     locale,
     told.text ??
       (result === "answered"
-        ? copy.settled[permissionResultOf(answer)]
-        : copy.already.closed),
+        ? SLACK_PROMPT_MESSAGES[locale].settled[permissionResultOf(answer)]
+        : slackAlreadySaid(locale, "closed").text),
     told.linkUrl,
   );
-};
 
 /** The request the window over the card shows, and the card it was opened on. */
 export function requestOfWindow(
@@ -203,7 +201,7 @@ export function createRequestWindow(
     try {
       const admitted = await card.admit(there);
       if ("refused" in admitted) {
-        const text = told.text ?? SLACK_PROMPT_MESSAGES[locale].unavailable;
+        const text = told.text ?? slackUnavailableSaid(locale).text;
         await show(slackHomeNoticeView(locale, text, told.linkUrl));
         return `refused:${admitted.refused}`;
       }

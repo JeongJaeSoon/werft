@@ -5,7 +5,11 @@ import type {
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { createRowDelivery, slackOutboxSettleFor } from "./outbox-delivery.ts";
+import {
+  createRowDelivery,
+  slackInstructionFallbackText,
+  slackOutboxSettleFor,
+} from "./outbox-delivery.ts";
 import {
   createSlackBotApi,
   type SlackBotSender,
@@ -13,7 +17,6 @@ import {
 } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
-  slackInstructionFallbackText,
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";

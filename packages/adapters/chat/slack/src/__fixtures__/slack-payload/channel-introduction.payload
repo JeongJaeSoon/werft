@@ -1,8 +1,8 @@
 {
   "greeting": {
-    "en": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
-    "ja": "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
-    "ko": "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"
+    "en": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer.",
+    "ja": "こんにちは、Deployです。このチャンネルに接続されました。メンションすると回答します。",
+    "ko": "안녕하세요, Deploy입니다. 이 채널에 연결되었습니다. 멘션하면 답하겠습니다."
   },
   "introduction": {
     "en-expired": {
@@ -46,7 +46,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "This proposal expired and is closed. Mention me to ask again if you still need it",
+              "text": "This proposal expired and is closed. Mention me to ask again if you still need it.",
               "type": "plain_text"
             }
           ],
@@ -63,7 +63,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "This proposal expired and is closed. Mention me to ask again if you still need it",
+              "text": "This proposal expired and is closed. Mention me to ask again if you still need it.",
               "type": "plain_text"
             }
           ],
@@ -276,7 +276,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+              "text": "この提案は期限が切れたため閉じました。必要な場合は、私をメンションしてもう一度依頼してください。",
               "type": "plain_text"
             }
           ],
@@ -293,7 +293,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+              "text": "この提案は期限が切れたため閉じました。必要な場合は、私をメンションしてもう一度依頼してください。",
               "type": "plain_text"
             }
           ],
@@ -506,7 +506,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+              "text": "이 제안은 기한이 지나 닫혔습니다. 필요하면 저를 멘션해 다시 요청해 주세요.",
               "type": "plain_text"
             }
           ],
@@ -523,7 +523,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+              "text": "이 제안은 기한이 지나 닫혔습니다. 필요하면 저를 멘션해 다시 요청해 주세요.",
               "type": "plain_text"
             }
           ],

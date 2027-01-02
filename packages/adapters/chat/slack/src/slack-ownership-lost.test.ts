@@ -69,10 +69,7 @@ test("a turn its worker's lost lease ended is told as the turn's one failure not
   // The key every failed turn's notice has: the outbox takes it once.
   expect(row?.kind).toBe("failure_notice");
   expect(row?.dedupeKey).toBe("failure:link-1:3");
-  expect(row?.body.text).toBe(
-    "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
-  );
-  expect(row?.body.text).not.toContain(SLACK_NOTICE_MESSAGES.ko.failed);
+  expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.ownershipLost);
   const [go, open] = buttons(row?.body.blocks);
   expect(go?.action_id).toBe(SLACK_INTERACTION_ACTIONS.turnContinue);
   expect(JSON.parse(go?.value ?? "")).toEqual({ s: SESSION, r: "3" });
@@ -96,38 +93,22 @@ const texts = (blocks: unknown[] | undefined) =>
   });
 
 test.each([
-  [
-    "ko",
-    "하던 턴이 끊겼습니다.",
-    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
-    "이어서 하기",
-  ],
-  [
-    "en",
-    "The turn was cut off.",
-    "Work done after the last save may still be there.",
-    "Continue",
-  ],
-  [
-    "ja",
-    "作業中のターンが途切れました。",
-    "最後の保存の後に行った作業は残っている場合があります。",
-    "続きから進める",
-  ],
+  ["worker_gone", "workerGone", "ko", "이어서 하기"],
+  ["worker_gone", "workerGone", "en", "Continue"],
+  ["worker_gone", "workerGone", "ja", "続きから進める"],
+  ["storage_unavailable", "storageUnavailable", "ko", "이어서 하기"],
+  ["storage_unavailable", "storageUnavailable", "en", "Continue"],
+  ["storage_unavailable", "storageUnavailable", "ja", "続きから進める"],
 ] as const)(
-  "a turn whose worker went away is told with no cause, what may remain beside the button, and the same button (%s)",
-  async (locale, said, beside, label) => {
-    const [row] = await rowsFor([
-      turn(3, { terminalReason: "worker_gone", locale }),
-    ]);
+  "a turn ended for %s is told as %s, its words naming the button under them by its label (%s)",
+  async (terminalReason, tells, locale, label) => {
+    const said = SLACK_NOTICE_MESSAGES[locale][tells];
+    const [row] = await rowsFor([turn(3, { terminalReason, locale })]);
     expect(row?.kind).toBe("failure_notice");
     expect(row?.dedupeKey).toBe("failure:link-1:3");
-    expect(row?.body.text).toBe(`${said} ${beside}`);
-    expect(texts(row?.body.blocks)).toEqual([
-      `section: 🛑 ${said}`,
-      `context: ${beside}`,
-      "actions",
-    ]);
+    expect(row?.body.text).toBe(said);
+    expect(said).toContain(`[${label}]`);
+    expect(texts(row?.body.blocks)).toEqual([`section: 🛑 ${said}`, "actions"]);
     const [go, open] = buttons(row?.body.blocks) as {
       action_id?: string;
       value?: string;
@@ -141,47 +122,22 @@ test.each([
   },
 );
 
-const OUTSIDE = {
-  ko: {
-    beside:
-      "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다. 이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인하라고 에이전트에게 알립니다.",
-    alone:
-      "이어서 하면, push나 댓글처럼 바깥에 이미 한 일이 있는지 먼저 확인할게요.",
-  },
-  en: {
-    beside:
-      "Work done after the last save may still be there. If you continue, the agent is told to check first for anything it already did outside, such as a push or a comment.",
-    alone:
-      "If you continue, I will first check for anything I already did outside, such as a push or a comment.",
-  },
-  ja: {
-    beside:
-      "最後の保存の後に行った作業は残っている場合があります。続けると、push やコメントなど、外部ですでに行ったことがないか先に確認するよう、エージェントに伝えます。",
-    alone:
-      "続ける場合は、push やコメントなど、外部ですでに行ったことがないか先に確認します。",
-  },
-};
-
 test.each([
-  ["worker_gone", {}, "beside"],
-  ["worker_gone", { cutTurnRetry: "gave_up" }, "beside"],
-  [WORKER_OWNERSHIP_LOST_REASON, {}, "alone"],
-  ["storage_unavailable", {}, "alone"],
+  ["worker_gone", {}],
+  ["worker_gone", { lastRun: true }],
+  [WORKER_OWNERSHIP_LOST_REASON, {}],
+  ["storage_unavailable", {}],
 ] as const)(
   "a cut-off turn that may have done something outside says beside its button that this is looked for first (%s %j)",
-  async (terminalReason, over, which) => {
+  async (terminalReason, over) => {
     for (const locale of ["ko", "en", "ja"] as const) {
+      const outside = SLACK_NOTICE_MESSAGES[locale].cutTurnOutside;
       const [row] = await rowsFor([
         turn(3, { ...over, terminalReason, locale, reachedOutside: true }),
       ]);
       const [said, beside, actions] = texts(row?.body.blocks);
-      expect([beside, actions]).toEqual([
-        `context: ${OUTSIDE[locale][which]}`,
-        "actions",
-      ]);
-      expect(`section: 🛑 ${row?.body.text}`).toBe(
-        `${said} ${OUTSIDE[locale][which]}`,
-      );
+      expect([beside, actions]).toEqual([`context: ${outside}`, "actions"]);
+      expect(`section: 🛑 ${row?.body.text}`).toBe(`${said} ${outside}`);
     }
   },
 );
@@ -202,50 +158,9 @@ test.each([
     );
     if (after === "keep") throw new Error("the notice was left as it was");
     expect(after.text).toContain(SLACK_NOTICE_MESSAGES.ko[said]);
-    expect(after.text).toEndWith("이어서 하고 있어요");
-    expect(texts(after.blocks).at(-1)).toBe("context: 이어서 하고 있어요");
+    expect(after.text).toEndWith("이어서 하고 있습니다");
+    expect(texts(after.blocks).at(-1)).toBe("context: 이어서 하고 있습니다");
     expect(buttons(after.blocks)).toEqual([]);
-  },
-);
-
-test.each([
-  [
-    "ko",
-    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. [이어서 하기]를 누르면 이 요청부터 다시 해요.",
-    "이어서 하기",
-  ],
-  [
-    "en",
-    "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Press [Continue] to pick it up again from this request.",
-    "Continue",
-  ],
-  [
-    "ja",
-    "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。[続きから進める]を押すと、この依頼からやり直します。",
-    "続きから進める",
-  ],
-] as const)(
-  "a turn its worker ended for a storage server it could not reach says so, names the button under it, and carries the same button (%s)",
-  async (locale, said, label) => {
-    const [row] = await rowsFor([
-      turn(3, { terminalReason: "storage_unavailable", locale }),
-    ]);
-    expect(row?.kind).toBe("failure_notice");
-    expect(row?.dedupeKey).toBe("failure:link-1:3");
-    expect(row?.body.text).toBe(said);
-    // The words name the button by the label it carries.
-    expect(said).toContain(`[${label}]`);
-    expect(texts(row?.body.blocks)).toEqual([`section: 🛑 ${said}`, "actions"]);
-    const [go, open] = buttons(row?.body.blocks) as {
-      action_id?: string;
-      value?: string;
-      url?: string;
-      text?: { text: string };
-    }[];
-    expect(go?.action_id).toBe(SLACK_INTERACTION_ACTIONS.turnContinue);
-    expect(go?.text?.text).toBe(label);
-    expect(JSON.parse(go?.value ?? "")).toEqual({ s: SESSION, r: "3" });
-    expect(open?.url).toBe(`https://console.example/sessions/${SESSION}`);
   },
 );
 
@@ -258,11 +173,11 @@ test("each cut-off reason gets its own notice: the lost lease and the gone worke
     ];
   };
   expect(await read("worker_ownership_lost")).toEqual([
-    "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
+    SLACK_NOTICE_MESSAGES.ko.ownershipLost,
     ["turn.continue", "prompt.open_web"],
   ]);
   expect(await read("worker_gone")).toEqual([
-    "하던 턴이 끊겼습니다. 마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+    SLACK_NOTICE_MESSAGES.ko.workerGone,
     ["turn.continue", "prompt.open_web"],
   ]);
   // The stop itself told the thread (markCutTurnsTold); a turn of it that
@@ -289,61 +204,18 @@ test("how the turn ended decides its notice: a budget refusal recorded before th
   );
 });
 
-test("a cut-off turn run again by itself is told in one line, with nothing to press and no one called", async () => {
+test("the last run of it says the retries ended, beside the same button, and calls who asked", async () => {
   const [row] = await rowsFor([
-    turn(3, {
-      terminalReason: "worker_gone",
-      cutTurnRetry: "again",
-      workspaceToolsSkipped: "requester",
-    }),
+    turn(5, { terminalReason: WORKER_OWNERSHIP_LOST_REASON, lastRun: true }),
   ]);
-  expect(row?.kind).toBe("failure_notice");
-  expect(row?.dedupeKey).toBe("failure:link-1:3");
-  expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.cutTurnRetrying);
-  expect(row?.body.blocks).toBeUndefined();
-  expect(row?.body.mention_user_ids).toBeUndefined();
-  // A progress line, which a muted thread is not sent.
-  expect(row?.body.progress_only).toBe(true);
+  const said = SLACK_NOTICE_MESSAGES.ko.cutTurnGaveUp;
+  expect(row?.body.text).toBe(said);
+  expect(texts(row?.body.blocks)).toEqual([`section: 🛑 ${said}`, "actions"]);
+  expect(buttons(row?.body.blocks)[0]?.action_id).toBe(
+    SLACK_INTERACTION_ACTIONS.turnContinue,
+  );
+  expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
 });
-
-test.each([
-  [
-    "ko",
-    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
-    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
-  ],
-  [
-    "en",
-    "The turn was cut off, and trying again did not get it going.",
-    "Work done after the last save may still be there.",
-  ],
-  [
-    "ja",
-    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
-    "最後の保存の後に行った作業は残っている場合があります。",
-  ],
-] as const)(
-  "the last run of it says the retries ended, beside the same button (%s)",
-  async (locale, said, beside) => {
-    const [row] = await rowsFor([
-      turn(5, {
-        terminalReason: WORKER_OWNERSHIP_LOST_REASON,
-        cutTurnRetry: "gave_up",
-        locale,
-      }),
-    ]);
-    expect(row?.body.text).toBe(`${said} ${beside}`);
-    expect(texts(row?.body.blocks)).toEqual([
-      `section: 🛑 ${said}`,
-      `context: ${beside}`,
-      "actions",
-    ]);
-    expect(buttons(row?.body.blocks)[0]?.action_id).toBe(
-      SLACK_INTERACTION_ACTIONS.turnContinue,
-    );
-    expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
-  },
-);
 
 const SAID = [
   {
@@ -354,33 +226,20 @@ const SAID = [
 
 const ANSWERED = {
   terminalReason: "worker_gone",
-  cutTurnRetry: "gave_up",
+  lastRun: true,
   answeredUnsaved: true,
   events: SAID,
 } as const satisfies Partial<SurfaceUnansweredTurn>;
 
 test.each([
-  [
-    "ko",
-    "답은 나왔지만 작업 기록을 저장하지 못했습니다.",
-    "이 답에서 말한 파일이나 바뀐 파일은 남지 않았을 수 있습니다. 다시 하면 이 요청을 처음부터 다시 합니다.",
-    "처음부터 다시 하기",
-  ],
-  [
-    "en",
-    "The answer came, but the work behind it wasn't saved.",
-    "Files it names or changed may not have been kept. Running it again starts this request from the beginning.",
-    "Run again",
-  ],
-  [
-    "ja",
-    "回答は出ましたが、作業の記録を保存できませんでした。",
-    "この回答で触れたファイルや変更したファイルは残っていない場合があります。やり直すと、この依頼を最初から実行します。",
-    "最初からやり直す",
-  ],
+  ["ko", "처음부터 다시 하기"],
+  ["en", "Run again"],
+  ["ja", "最初からやり直す"],
 ] as const)(
   "a turn cut off once it had answered is answered first, and then told that its work was not saved, with a plain button that runs it again (%s)",
-  async (locale, said, beside, again) => {
+  async (locale, again) => {
+    const said = SLACK_NOTICE_MESSAGES[locale].answeredUnsaved;
+    expect(said).toContain(`[${again}]`);
     const [reply, notice, ...rest] = await rowsFor([
       turn(3, { ...ANSWERED, locale }),
     ]);
@@ -389,10 +248,9 @@ test.each([
     expect(reply?.body.text).toBe("It is 1,204.");
     expect(notice?.kind).toBe("failure_notice");
     expect(notice?.dedupeKey).toBe("failure:link-1:3");
-    expect(notice?.body.text).toBe(`${said} ${beside}`);
+    expect(notice?.body.text).toBe(said);
     expect(texts(notice?.body.blocks)).toEqual([
       `section: 🛑 ${said}`,
-      `context: ${beside}`,
       "actions",
     ]);
     const [press] = buttons(notice?.body.blocks);
@@ -421,27 +279,17 @@ test("the answer of such a turn is the very post a turn that ended well has, so 
   expect(late).toEqual(done as SurfaceOutboxEntry);
 });
 
-test.each([
-  [
-    "ko",
-    "답은 나왔지만 작업 기록을 저장하지 못했습니다. 답은 웹에서 볼 수 있습니다. 이 답에서",
-  ],
-  [
-    "en",
-    "The answer came, but the work behind it wasn't saved. You can read the answer on the web. Files it",
-  ],
-  [
-    "ja",
-    "回答は出ましたが、作業の記録を保存できませんでした。 回答はウェブで確認できます。この回答で",
-  ],
-] as const)(
+test.each(["ko", "en", "ja"] as const)(
   "where its answer is not to be told, the notice alone is, says where the answer is, and calls whoever asked (%s)",
-  async (locale, says) => {
+  async (locale) => {
+    const copy = SLACK_NOTICE_MESSAGES[locale];
     const [row, ...rest] = await rowsFor([
       turn(3, { ...ANSWERED, events: [], locale }),
     ]);
     expect(rest).toEqual([]);
-    expect(row?.body.text).toStartWith(says);
+    expect(row?.body.text).toBe(
+      `${copy.answeredUnsaved} ${copy.answeredOnWeb}`,
+    );
     expect(buttons(row?.body.blocks)[1]?.url).toBe(
       `https://console.example/sessions/${SESSION}`,
     );
@@ -449,48 +297,51 @@ test.each([
   },
 );
 
-test.each([
-  [
-    "ko",
-    "게스트가 마지막으로 저장한 루틴의 작업이에요",
-    "멤버로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
-  ],
-  [
-    "en",
-    "Work of a routine a guest last saved",
-    "Work of a routine last saved by someone not confirmed to be a member",
-  ],
-  [
-    "ja",
-    "ゲストが最後に保存したルーティンの作業です",
-    "メンバーと確認できていない人が最後に保存したルーティンの作業です",
-  ],
-] as const)(
-  "a routine's cut-off run names the routine and whose it is above the button (%s)",
-  async (locale, guest, unconfirmed) => {
+test.each(["ko", "en", "ja"] as const)(
+  "a routine's cut-off run names the routine and whose it is in place of what happened (%s)",
+  async (locale) => {
     const cut = { terminalReason: "worker_gone", locale } as const;
     const [before] = await rowsFor([turn(3, cut)]);
+    const copy = SLACK_NOTICE_MESSAGES[locale];
     for (const [by, whose] of [
-      ["guest", guest],
-      ["unconfirmed", unconfirmed],
+      ["guest", copy.cutRoutineOfGuest],
+      ["unconfirmed", copy.cutRoutineUnconfirmed],
     ] as const) {
       const named = async (name: string | null) =>
         (await rowsFor([turn(3, { ...cut, outsideRoutine: { name, by } })]))[0];
       const row = await named("아침 정리");
       const line = `'아침 정리' · ${whose}`;
-      const [said, ...rest] = texts(before?.body.blocks);
       expect(texts(row?.body.blocks)).toEqual([
-        said ?? "",
-        `section: ${line}`,
-        ...rest,
+        `section: 🛑 ${line}`,
+        "actions",
       ]);
-      expect(row?.body.text).toBe(`${before?.body.text}\n${line}`);
+      expect(row?.body.text).toBe(line);
       expect(buttons(row?.body.blocks)).toEqual(buttons(before?.body.blocks));
       // One no longer found has no name to give.
       expect(texts((await named(null))?.body.blocks)).toContain(
-        `section: ${whose}`,
+        `section: 🛑 ${whose}`,
       );
     }
+  },
+);
+
+test.each([
+  ["storageUnavailable", { terminalReason: "storage_unavailable" }],
+  ["answeredUnsaved", ANSWERED],
+] as const)(
+  "a routine's run whose files were not saved says so above whose it is (%s)",
+  async (unsaved, cut) => {
+    const row = (
+      await rowsFor([
+        turn(3, { ...cut, outsideRoutine: { name: "아침 정리", by: "guest" } }),
+      ])
+    ).at(-1);
+    const copy = SLACK_NOTICE_MESSAGES.ko;
+    expect(texts(row?.body.blocks)).toEqual([
+      `section: 🛑 ${copy[unsaved]}`,
+      `section: 🛑 '아침 정리' · ${copy.cutRoutineOfGuest}`,
+      "actions",
+    ]);
   },
 );
 
@@ -499,7 +350,7 @@ test("a routine's name is shown as written: it calls no one and links nowhere", 
   const [row] = await rowsFor([
     turn(3, {
       terminalReason: "worker_gone",
-      cutTurnRetry: "gave_up",
+      lastRun: true,
       outsideRoutine: { name, by: "guest" },
     }),
   ]);

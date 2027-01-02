@@ -715,7 +715,7 @@ describe("[보안] the card of a request, of a session told of another channel",
 
 describe("an answer made from another channel that is not posted", () => {
   const NOT_POSTED =
-    "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.";
+    "I couldn't confirm that what I read in another conversation may be shown here, so I didn't post the answer. Please ask me again.";
 
   /** A person's turn in a thread that read another channel, its answer queued. */
   async function answered() {
@@ -905,7 +905,7 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     );
     return at;
   }
-  async function mention(line: "retrying" | "failed" | "budget") {
+  async function mention(line: "failed" | "budget") {
     const at = await searched(null);
     await client.query(
       `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
@@ -969,7 +969,6 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
       },
       "taskFailed",
     ],
-    ["that it is tried again", () => mention("retrying"), "mentionRetrying"],
     ["that it was tried in vain", () => mention("failed"), "mentionFailed"],
     // Its words hold the date the budget starts over.
     ["that its budget is used up", () => mention("budget"), null],
@@ -1069,13 +1068,13 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     await wait(1);
     slack.limited = false;
     expect(await pass()).toEqual([
-      "This answer was delayed, so I did not send it. Please ask again.",
+      "The answer came too late, so I didn't post it. Please ask me again.",
     ]);
     expect(await later()).toEqual([]);
     expect(await turnNow(late)).toEqual([
       {
         answer_text:
-          "This answer was delayed, so I did not send it. Please ask again.",
+          "The answer came too late, so I didn't post it. Please ask me again.",
         decision_reason: "channel_search_answer_late",
       },
     ]);
@@ -1118,7 +1117,7 @@ test("a line working on which throws for an hour ends and its thread is told so 
   await waitsOver(2);
   expect(await throwing()).toEqual([
     "reply:faulty:2",
-    "We couldn't confirm the answer was sent. Check it on the web",
+    "I couldn't post the answer to Slack. Read it on the web.",
   ]);
   expect(await faults()).toEqual([{ ...waits, status: "failed" }]);
   await waitsOver(0);

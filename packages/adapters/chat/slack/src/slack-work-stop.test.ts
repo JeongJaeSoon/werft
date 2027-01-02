@@ -1,25 +1,34 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  AGENT_BUDGET_ZERO_REASON,
   CODE_CHANNEL_REFUSAL_NOTICE,
   CODE_CHANNEL_REFUSALS,
   codeChannelId,
+  RESTRICTED_BY_ADMIN_REASON,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
 } from "@werft-ai/contracts";
-import type {
-  Caller,
-  CodeChannelAsk,
-  CodeChannelAsked,
-  SessionStop,
+import {
+  type Caller,
+  type CodeChannelAsk,
+  type CodeChannelAsked,
+  SessionServiceError,
+  type SessionStop,
 } from "@werft-ai/platform";
+import { slackOutboxPresentation } from "./slack-outbox-render.ts";
 import type { Pressed } from "./slack-press-host.ts";
+import type { PausedWorkContinuer } from "./slack-work-continue.ts";
 import { createWorkPress } from "./slack-work-stop.ts";
 
 type Stopped = Awaited<ReturnType<SessionStop["stop"]>>;
 
 const words = SLACK_NOTICE_MESSAGES.en;
-const pressed = { userId: "U0ADA", locale: "en" } as Pressed;
+const pressed = {
+  userId: "U0ADA",
+  channelId: "C1",
+  locale: "en",
+} as Pressed;
 const caller = { workspaceId: "w1" } as unknown as Caller;
 const value = { s: "s1", r: "l1" };
 const STOPPED: Stopped = {
@@ -33,6 +42,9 @@ let answer: Stopped;
 let refused: string | null;
 let stops: unknown[][];
 let told: { to: string; text: string }[];
+let goesOn: () => ReturnType<PausedWorkContinuer>;
+let continues: unknown[][];
+let drawn: string[];
 let requests: number;
 
 beforeEach(() => {
@@ -40,6 +52,8 @@ beforeEach(() => {
   refused = null;
   stops = [];
   told = [];
+  continues = [];
+  drawn = [];
   requests = 0;
 });
 
@@ -51,17 +65,101 @@ const press = createWorkPress(
         return answer;
       },
     },
+    pausedWork: (...args) => {
+      continues.push(args);
+      return goesOn();
+    },
   },
   {
     admit: async () => (refused === null ? { caller } : { refused }),
     tell: async (to, { text }) => {
       told.push({ to: to.userId, text });
     },
+    settle: async (_to, messageTs) => {
+      drawn.push(messageTs);
+    },
     newRequestId: () => `request-${++requests}`,
   },
 );
 const pressStop = () =>
-  press(pressed, SLACK_INTERACTION_ACTIONS.workStop, value);
+  press(pressed, SLACK_INTERACTION_ACTIONS.workStop, value, "200.1");
+
+describe("[Continue] on the line of work paused for heavy token use", () => {
+  const pressContinue = () =>
+    press(pressed, SLACK_INTERACTION_ACTIONS.workContinue, value, "200.1");
+
+  test("its line has the button that names its session and thread", () => {
+    const row = {
+      kind: "failure_notice",
+      body: { tells: "workPausedHeavyTokenUse", text: "paused", locale: "en" },
+    } as const;
+    const drawnAs = JSON.stringify(
+      slackOutboxPresentation({ ...row, sessionId: "s1", sessionLinkId: "l1" }),
+    );
+    expect(drawnAs).toContain(SLACK_INTERACTION_ACTIONS.workContinue);
+    expect(drawnAs).toContain(JSON.stringify(JSON.stringify(value)));
+  });
+
+  test.each(["continued", "went_on"] as const)(
+    "has it go on for the presser and draws its line again: %s",
+    async (went) => {
+      goesOn = async () => went;
+      expect(await pressContinue()).toBe(`work_${went}`);
+      expect(continues).toEqual([
+        [
+          caller,
+          {
+            sessionId: "s1",
+            channelId: "C1",
+            messageTs: "200.1",
+            slackUserId: "U0ADA",
+          },
+        ],
+      ]);
+      expect(drawn).toEqual(["200.1"]);
+      expect(told).toEqual([]);
+    },
+  );
+
+  test("whoever may not send to the agent there reaches no session", async () => {
+    refused = "surface_mismatch";
+    expect(await pressContinue()).toBe("refused:surface_mismatch");
+    expect(continues).toEqual([]);
+  });
+
+  test.each<
+    [SlackNoticeMessage, ConstructorParameters<typeof SessionServiceError>]
+  >([
+    ["workPausedOverBudget", ["BUDGET_EXCEEDED", "over"]],
+    [
+      "workViewOnly",
+      ["FORBIDDEN", "view", undefined, { reason_code: "share_view_only" }],
+    ],
+    [
+      "restrictedByAdmin",
+      [
+        "FORBIDDEN",
+        "denied",
+        undefined,
+        { reason_code: RESTRICTED_BY_ADMIN_REASON },
+      ],
+    ],
+    [
+      "agentUnavailable",
+      [
+        "AGENT_NOT_RUNNABLE",
+        "no budget",
+        undefined,
+        { reason_code: AGENT_BUDGET_ZERO_REASON },
+      ],
+    ],
+  ])("one it does not go on for is told %s, alone", async (word, error) => {
+    goesOn = () => Promise.reject(new SessionServiceError(...error));
+    expect(await pressContinue()).toBe(`refused:${word}`);
+    expect(told).toEqual([{ to: "U0ADA", text: words[word] }]);
+    expect(drawn).toEqual([]);
+  });
+});
 
 describe("[Stop] on a progress message", () => {
   test("stops the session's work for the presser, each press its own stop, and says nothing the message does not", async () => {
@@ -141,7 +239,12 @@ describe("[Stop] on a progress message", () => {
 
   test("any other button is not its to answer", async () => {
     expect(
-      await press(pressed, SLACK_INTERACTION_ACTIONS.permissionAllow, value),
+      await press(
+        pressed,
+        SLACK_INTERACTION_ACTIONS.permissionAllow,
+        value,
+        "200.1",
+      ),
     ).toBeNull();
     expect(stops).toEqual([]);
   });
@@ -166,11 +269,12 @@ describe("[Move to a code channel] on a progress message", () => {
         tell: async (to, { text }) => {
           told.push({ to: to.userId, text });
         },
+        settle: async () => {},
         newRequestId: () => "request",
       },
     );
     const go = () =>
-      move(pressed, SLACK_INTERACTION_ACTIONS.codeChannelOpen, value);
+      move(pressed, SLACK_INTERACTION_ACTIONS.codeChannelOpen, value, "200.1");
     return { asks, go };
   };
 
@@ -192,7 +296,7 @@ describe("[Move to a code channel] on a progress message", () => {
   test("every reason the work stays is told to the presser alone", async () => {
     for (const reason of CODE_CHANNEL_REFUSALS) {
       // Said once a channel could not be opened, after the press.
-      if (reason === "open_failed") continue;
+      if (reason === "open_failed" || reason === "not_permitted") continue;
       told = [];
       const { go } = moving({ outcome: "refused", reason });
       expect(await go()).toBe(`refused:code_channel_${reason}`);
@@ -225,7 +329,12 @@ describe("[Move to a code channel] on a progress message", () => {
 
   test("with no code channels wired the press does nothing", async () => {
     expect(
-      await press(pressed, SLACK_INTERACTION_ACTIONS.codeChannelOpen, value),
+      await press(
+        pressed,
+        SLACK_INTERACTION_ACTIONS.codeChannelOpen,
+        value,
+        "200.1",
+      ),
     ).toBe("ignored");
   });
 });

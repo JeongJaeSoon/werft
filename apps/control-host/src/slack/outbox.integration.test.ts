@@ -12,7 +12,6 @@ import {
   type ConversationInputId,
   type ConversationTopicId,
   clientMessageIdSchema,
-  SLACK_CUT_TURN_OUTSIDE,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
 } from "@werft-ai/contracts";
@@ -643,21 +642,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
   });
 
-  test("a turn that found no room ends with the no-room notice", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    await endTurn(sessionId, 1, "failed");
-    await db
-      .update(turns)
-      .set({ terminalReason: "no_capacity" })
-      .where(eq(turns.sessionId, sessionId));
-    await outboxPass();
-    expect(posted().map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.noCapacity}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
-    ]);
-  });
-
   test("a turn its worker's lost lease ended is told once, with the button that goes on from it", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
@@ -671,7 +655,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await outboxPass();
     const sent = posted();
     expect(sent.map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost} ${SLACK_CUT_TURN_OUTSIDE.ko.alone}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
+      `${SLACK_NOTICE_MESSAGES.ko.ownershipLost} ${SLACK_NOTICE_MESSAGES.ko.cutTurnOutside}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
     // The blocks go to Slack as one JSON field.
     expect(
@@ -684,25 +668,6 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       (await rows()).map((row) => [row.kind, row.status, row.dedupeKey]),
     ).toEqual([
       ["failure_notice", "sent", expect.stringMatching(/^failure:.+:1$/)],
-    ]);
-  });
-
-  test("a resume that found no room says the session stays paused", async () => {
-    const fixture = await agentInSlack();
-    await mention(fixture, THREAD);
-    const sessionId = await sessionOf(fixture);
-    await endTurn(sessionId, 1, "failed");
-    await db
-      .update(turns)
-      .set({ terminalReason: "no_capacity" })
-      .where(eq(turns.sessionId, sessionId));
-    await db
-      .update(sessions)
-      .set({ admissionState: "paused" })
-      .where(eq(sessions.id, sessionId));
-    await outboxPass();
-    expect(posted().map((message) => message.text)).toEqual([
-      `${SLACK_NOTICE_MESSAGES.ko.noCapacityPaused}\n\n<${CONSOLE}/sessions/${sessionId}|${SLACK_OUTBOX_MESSAGES.ko.link}>`,
     ]);
   });
 
@@ -732,7 +697,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await askFrom(sessionId, 3, "web", "Once more", true);
     await outboxPass();
     expect(posted().map((message) => message.text)).toEqual([
-      `We couldn't process the request right now. Try again shortly\n\n<${CONSOLE}/sessions/${sessionId}|Open on the web>`,
+      `${SLACK_NOTICE_MESSAGES.en.failed}\n\n<${CONSOLE}/sessions/${sessionId}|Open on the web>`,
       "Try again",
       "Once more",
     ]);

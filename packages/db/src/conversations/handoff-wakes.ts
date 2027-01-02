@@ -108,6 +108,8 @@ export function createPostgresTopicHandoffWakes(
     tellUnconfirmed(tx: Database, topic: GiverTopic): Promise<void>;
     /** Tells it that what came back waits for the agent's budget. */
     tellBudget(tx: Database, topic: GiverTopic): Promise<void>;
+    /** Has that tell, of the turn's, that it will not be brought after all. */
+    tellGaveUp(tx: Database, turnId: string): Promise<void>;
   },
 ) {
   async function dueInThread(returns: TopicReturns): Promise<DueTopicReturns> {
@@ -164,10 +166,13 @@ export function createPostgresTopicHandoffWakes(
     ): Promise<TopicReturnsJudged> =>
       db.transaction(async (tx): Promise<TopicReturnsJudged> => {
         const { workspaceId, giverAgentId, topicId, asker } = returns;
+        // Said as why: it is not told of twice.
+        let unconfirmed = false;
         const giveUp = async (
           reason: HandoffEndReason = "giver_stopped",
         ): Promise<TopicReturnsJudged> => {
           for (const one of returns.back) await giveUpReturn(tx, one, reason);
+          if (!unconfirmed) await parts.tellGaveUp(tx, returns.giverTurnId);
           return { outcome: "given_up" };
         };
         // What the budget keeps comes however late there is room for it.
@@ -233,7 +238,10 @@ export function createPostgresTopicHandoffWakes(
             return giveUp();
           }
           if (input.sharing === null) {
-            if (late) await parts.tellUnconfirmed(tx, giverTopic);
+            if (late) {
+              await parts.tellUnconfirmed(tx, giverTopic);
+              unconfirmed = true;
+            }
             return waitFor("sharing");
           }
           if (

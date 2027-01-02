@@ -495,6 +495,9 @@ export function wiredProposalPresses(
     continueTurn: async () => {
       throw new Error("not a turn press");
     },
+    continuePaused: async () => {
+      throw new Error("not a press on paused work");
+    },
     getSession: async () => {
       throw new Error("not a turn press");
     },

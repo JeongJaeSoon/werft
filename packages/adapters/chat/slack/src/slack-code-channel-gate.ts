@@ -6,6 +6,7 @@ import {
 import {
   type ChannelMemberStore,
   type CodeChannelAudience,
+  type CodeChannelRowAudience,
   type CodeChannelStore,
   codeChannelKeys,
   type PostFact,
@@ -121,14 +122,15 @@ export const codeChannelHeldBody = (
 });
 
 /**
- * Tells the row's place, once a row, that its words stay on the web, and why.
+ * Tells the row's place, once while they are held, that the session's words
+ * stay on the web, and why.
  * A progress message is left as it is: its answers say it. What a person's own
  * session posts is told to them alone.
  */
 export async function tellCodeChannelHeld(
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
   row: SurfaceOutboxClaim,
-  audience: CodeChannelAudience,
+  audience: CodeChannelRowAudience,
   linkUrl: string | undefined,
 ): Promise<void> {
   if (
@@ -155,6 +157,6 @@ export async function tellCodeChannelHeld(
       audience,
       linkUrl,
     ),
-    dedupeKey: codeChannelKeys.held(audience.id, row.dedupeKey),
+    dedupeKey: codeChannelKeys.held(audience, row.dedupeKey),
   });
 }

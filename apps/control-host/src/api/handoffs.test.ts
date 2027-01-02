@@ -20,6 +20,7 @@ import {
   agentHandoffs,
   agents,
   createPostgresHandoffReader,
+  createPostgresSlackOutboxStore,
   type Database,
   handoffMessages,
   memberships,
@@ -1182,6 +1183,13 @@ describe("telling the giver what came back", () => {
         })
         .from(slackOutbox)
         .where(eq(slackOutbox.sessionId, world.giverSessionId));
+    const stands = async () => {
+      const [line] = await db
+        .select({ id: slackOutbox.id })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, world.giverSessionId));
+      return createPostgresSlackOutboxStore(db).cards?.standing(line as never);
+    };
     const budgetOf = (costUsd: number) =>
       saveBudgetLimit(
         db,
@@ -1203,10 +1211,48 @@ describe("telling the giver what came back", () => {
         { text: SLACK_NOTICE_MESSAGES.en.returnsBudget, linkId },
       ]);
       expect(await giverTurns()).toHaveLength(1);
+      expect(await stands()).toMatchObject({ standing: "up" });
     }
     await budgetOf(10);
     await pass();
     expect(await giverTurns()).toHaveLength(2);
+    expect(await stands()).toMatchObject({ standing: "over" });
+  });
+
+  test("the line that they wait for the budget says so once they will not come after all", async () => {
+    const { sales, costs } = await handedTwo();
+    await fixtureSessionThread(db, world.giverSessionId);
+    await db.execute(
+      sql`UPDATE surface_bindings SET external_shared = false, external_shared_at = now()`,
+    );
+    const agent = {
+      kind: "agent",
+      agentId: world.giver.agentId as AgentId,
+    } as const;
+    await saveBudgetLimit(db, world.workspaceId, agent, { costUsd: 0 });
+    for (const id of [sales, costs]) await finish(id, "Sales are 1,204.");
+    await pass();
+    await db
+      .update(slackOutbox)
+      .set({ status: "sent", slackTs: "1700000000.000900" })
+      .where(eq(slackOutbox.sessionId, world.giverSessionId));
+    await saveBudgetLimit(db, world.workspaceId, agent, { costUsd: 10 });
+    await db
+      .update(users)
+      .set({ disabledAt: new Date() })
+      .where(eq(users.id, idOf(world.asker)));
+    await pass();
+    expect(
+      await db
+        .select({
+          tells: sql<string>`${slackOutbox.body} ->> 'tells'`,
+          // What its post shows is not this: it is drawn again.
+          shows: slackOutbox.settleRendered,
+        })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, world.giverSessionId)),
+    ).toEqual([{ tells: "returnsGaveUp", shows: "said:" }]);
+    expect(await giverTurns()).toHaveLength(1);
   });
 
   test("[보안] in a channel Slack never tells of, nothing is brought back, and its thread hears so once", async () => {

@@ -108,17 +108,17 @@ describe("the card a turn's requester alone sees", () => {
     [
       "ko",
       "이 채널에서 내 Linear 계정을 쓸까요?",
-      "웹에서 계정을 연결하면, 이 채널에서 쓸지 여쭤볼게요.",
+      "웹에서 연결하면 이 채널에서 쓸지 묻겠습니다.",
     ],
     [
       "en",
       "Use your Linear account in this channel?",
-      "Connect it on the web, and you'll be asked whether to use it in this channel.",
+      "Connect it on the web, and I'll ask whether to use it in this channel.",
     ],
     [
       "ja",
       "このチャンネルで自分のLinearアカウントを使いますか？",
-      "ウェブでアカウントを連携すると、このチャンネルで使うかどうかをお聞きします。",
+      "Webで連携すると、このチャンネルで使うかどうかをお聞きします。",
     ],
   ] as const)(
     "calls a code channel a channel (%s)",
@@ -139,9 +139,7 @@ describe("the card a turn's requester alone sees", () => {
 
   test("with no account to use, opens the page to connect one and can be declined", () => {
     const card = slackMcpAskCard({ ...base, kind: "connect" });
-    expect(card.text).toStartWith(
-      "이 일에는 <@U0ASKED> 님의 Linear 계정이 필요해요.",
-    );
+    expect(card.text).toStartWith("이 일에는 Linear 계정이 필요합니다.");
     const [connect, decline, ...rest] = elementsOf(card.blocks);
     expect(rest).toEqual([]);
     expect(connect).toMatchObject({

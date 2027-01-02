@@ -12,6 +12,10 @@ export * from "../surface/task-proposal-messages.ts";
 export * from "../surface/thread-files.ts";
 export { createPostgresThreadPeopleReader } from "../surface/thread-people.ts";
 export * from "../surface/thread-personal-sessions.ts";
-export * from "../surface/thread-posts.ts";
+export {
+  createPostgresThreadPostStore,
+  threadPostDedupeKey,
+  threadPosterToAsk,
+} from "../surface/thread-posts.ts";
 export * from "../surface/web-tasks.ts";
 export { createWithheldFilesReader } from "../surface/withheld-files.ts";

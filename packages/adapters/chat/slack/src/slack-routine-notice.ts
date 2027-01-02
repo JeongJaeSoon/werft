@@ -5,7 +5,7 @@ import {
   type RoutineResumeResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
-  SLACK_SCHEDULED_LINE,
+  SLACK_WAIT_MESSAGES,
   type SlackNoticeMessage,
   type SlackRoutineValue,
   type UserLocale,
@@ -65,6 +65,7 @@ const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
     resumed_unposted: "routineResumedUnposted",
     already_on: "routineAlreadyOn",
     deleted: "routineDeleted",
+    over: "pressOver",
     unlinked: "routineResumeUnlinked",
     inactive: "routineResumeInactive",
     refused: "routineResumeNoRight",
@@ -77,21 +78,48 @@ const ROUTINE_PAUSE_NOTICES: Record<RoutinePauseResult, SlackNoticeMessage> = {
   paused: "routinePaused",
   already_paused: "routineAlreadyPaused",
   deleted: "routineDeleted",
+  over: "pressOver",
+  unlinked: "routinePauseUnlinked",
   refused: "routinePauseNoRight",
   unavailable: "routinePauseUnavailable",
 };
 
-/** What the presser alone is told, by the button and what came of it. */
+/**
+ * What the presser alone is told, by the button and what came of it; null for
+ * what the thread is told itself.
+ */
 export const ROUTINE_PRESS_NOTICES = {
   pause: ROUTINE_PAUSE_NOTICES,
   resume: ROUTINE_RESUME_NOTICES,
   stopLookBack: {
-    stopped: "followUpStopped",
+    stopped: null,
+    stopped_untold: "followUpCancelled",
     refused: "followUpStopRefused",
     unlinked: "followUpStopUnlinked",
     unavailable: "followUpStopUnavailable",
-  } satisfies Record<LookBackStopResult, SlackNoticeMessage>,
+  } satisfies Record<LookBackStopResult, SlackNoticeMessage | null>,
 };
+
+/**
+ * Where what the presser is told leads: to a routine that is still there, or,
+ * for one not linked yet, to where to link.
+ */
+export const routinePressLink = (
+  result: string,
+  connectUrl: string,
+  { agentId, routineId }: RoutinePress,
+): string | undefined =>
+  result === "unlinked"
+    ? connectUrl
+    : [
+          "paused",
+          "already_paused",
+          "resumed",
+          "resumed_unposted",
+          "already_on",
+        ].includes(result)
+      ? routineUrl(new URL(connectUrl).origin, agentId, routineId)
+      : undefined;
 
 /**
  * A routine run's first line, the line of a routine that is paused, the one
@@ -116,7 +144,7 @@ export function slackRoutineRunBlocks(input: {
       SLACK_INTERACTION_ACTIONS.routineContinue,
     ],
     stop: [
-      SLACK_SCHEDULED_LINE[input.locale].stopLookBack,
+      SLACK_WAIT_MESSAGES[input.locale].turnOff,
       SLACK_INTERACTION_ACTIONS.followUpStop,
     ],
   }[input.action] as [string, string];

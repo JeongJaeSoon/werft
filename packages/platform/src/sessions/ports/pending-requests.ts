@@ -59,6 +59,23 @@ export const REQUEST_CANCELLED_BY_HIDING = TURN_CONVERSATION_HIDDEN_REASON;
 export const REQUEST_CANCELLED_BY_TEAM_CHANGE =
   "managing_team_changed" as const;
 /**
+ * The same for a post a person was asked about that may go to its place no
+ * more: outsiders read it now, or it is gone or theirs to read no longer.
+ */
+export const REQUEST_CANCELLED_BY_SHARING = "place_shared" as const;
+export const REQUEST_CANCELLED_BY_LOST_PLACE = "place_gone" as const;
+/** Those that end a request while its session goes on: no answer is taken. */
+export const REQUEST_WITHDRAWN_REASONS = [
+  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  REQUEST_CANCELLED_BY_SHARING,
+  REQUEST_CANCELLED_BY_LOST_PLACE,
+] as const;
+export type RequestWithdrawnReason = (typeof REQUEST_WITHDRAWN_REASONS)[number];
+export const isWithdrawnReason = (
+  reason: string | null,
+): reason is RequestWithdrawnReason =>
+  (REQUEST_WITHDRAWN_REASONS as readonly (string | null)[]).includes(reason);
+/**
  * The settled reason of a request whose denial stopped its turn there. One
  * denied without it was handed to the engine, whose turn went on.
  */
@@ -71,7 +88,7 @@ export const REQUEST_STOP_REASONS = [
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_HIDING,
-  REQUEST_CANCELLED_BY_TEAM_CHANGE,
+  ...REQUEST_WITHDRAWN_REASONS,
   REQUEST_CANCELLED_BY_DENIAL,
 ] as const;
 export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];

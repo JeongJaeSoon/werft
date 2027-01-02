@@ -248,7 +248,7 @@ test("a muted thread is told once that no one may answer, that work was not save
     await notices.enqueueCheckpointUnrestoredNotices(db, {
       sessionId: SESSION,
       restoredRevision: 2,
-      unrestored: { paths: ["a"], count: 1 },
+      unrestored: { paths: { paths: ["a"], count: 1 } },
     });
     await notices.enqueueCheckpointStorageLimitNotices(db, {
       ...at,
@@ -266,11 +266,10 @@ test("a muted thread is told once that no one may answer, that work was not save
       onceKey: "once-1",
     });
     // Not among them: a warning while there is room, a stopped repository.
-    await notices.enqueueTranscriptNearFullNotices(db, SESSION, 1);
+    await notices.enqueueTranscriptNearFullNotices(db, SESSION);
     await notices.enqueueRepositoryStop(db, {
       sessionId: SESSION,
       repository: "o/r",
-      reason: "refused",
     });
   };
   await write();
@@ -383,6 +382,21 @@ test("a muted thread is told a person is needed, not that its work started", asy
   expect(await due()).toEqual(["recovery"]);
   // Stopped on a deleted message, it was told so and takes no decision.
   await client.exec("UPDATE sessions SET source_deleted_at = now()");
+  expect(await due()).toEqual([]);
+});
+
+test("a thread that hears only results is told its work started, unless the message that opened it shows so itself", async () => {
+  await turn(1, "running");
+  await client.exec("UPDATE session_links SET report_mode = 'notify_only'");
+  const due = async () =>
+    ((await outbox().workReportsDue?.(10)) ?? []).map((r) => r.report);
+  expect(await due()).toEqual(["started"]);
+  await client.query(
+    `INSERT INTO slack_request_marks (workspace_id, agent_id, installation_id,
+       team_id, channel_id, ts, ask_ts)
+     VALUES ($1, $2, $3, 'T1', 'C1', $4, $4)`,
+    [WORKSPACE, AGENT, INSTALLATION, THREAD],
+  );
   expect(await due()).toEqual([]);
 });
 

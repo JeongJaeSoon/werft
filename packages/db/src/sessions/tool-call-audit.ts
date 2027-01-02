@@ -9,8 +9,8 @@ import {
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import {
+  isWithdrawnReason,
   REQUEST_CANCELLED_BY_DENIAL,
-  REQUEST_CANCELLED_BY_TEAM_CHANGE,
   REQUEST_DENIED,
   type ToolAuditOutcome,
 } from "@werft-ai/platform";
@@ -527,9 +527,7 @@ function endedBy(
   request: PendingRow,
   at: Date,
 ): "expired" | "cancelled" | null {
-  if (request.settledReason === REQUEST_CANCELLED_BY_TEAM_CHANGE) {
-    return "cancelled";
-  }
+  if (isWithdrawnReason(request.settledReason)) return "cancelled";
   if (request.settledOutcome === "expired") return "expired";
   if (request.settledOutcome === "cancelled") return "cancelled";
   if (request.resolvedAt !== null) {

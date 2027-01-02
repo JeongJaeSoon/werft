@@ -553,7 +553,9 @@ describe("a thread's line that calls people to a request", () => {
     });
     expect(post?.text).toContain("<@U0ADMIN>");
     expect(post?.text).not.toContain("U0ABSENT");
-    expect(post?.text).toContain("told in a direct message: Grace");
+    expect(post?.text).toContain(
+      "Grace isn't in this channel, so I sent a DM.",
+    );
     expect(sent.enqueued).toMatchObject([
       {
         kind: "approval_dm",
@@ -569,7 +571,7 @@ describe("a thread's line that calls people to a request", () => {
     const sent = await internal(t, call(t.inside.id, { closed: true }));
     expect(sent.posted).toEqual([t.inside.id]);
     expect(sent.said[0]?.text).toContain("<@U0ADMIN>");
-    expect(sent.said[0]?.text).toContain("Please invite them");
+    expect(sent.said[0]?.text).toContain("please invite them");
     expect(sent.enqueued).toEqual([]);
   });
 

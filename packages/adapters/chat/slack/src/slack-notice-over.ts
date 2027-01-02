@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   type SlackNoticeName,
@@ -11,7 +12,6 @@ import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
   SurfaceCardStanding,
-  SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { slackPostAgain } from "./outbox-delivery.ts";
 import { slackDmFoot } from "./slack-dm-foot.ts";
@@ -29,23 +29,43 @@ const RUN_LINES = {
   SlackNoticeMessage
 >;
 
+/**
+ * Whether the agent reads what is written where the post is without a mention:
+ * in a direct message and in its own code channel, not in a channel's thread.
+ */
+export const readsEveryWord = ({
+  channelId,
+  threadTs,
+}: Pick<SurfaceCardClaim, "channelId" | "threadTs">): boolean =>
+  channelId.startsWith("D") ||
+  (threadTs !== undefined && isChannelThread(threadTs));
+
 /** How the thing came out, and the notice its post is from then on, if other. */
 function resultOf(
-  body: SurfaceOutboxBody,
+  claim: SurfaceCardClaim,
   { standing, run, resumedAt }: SurfaceCardStanding,
 ): {
   tells?: SlackNoticeName;
   words: string | ((guard: SlackTextGuard) => string);
 } {
+  const { body } = claim;
   const { tells, over, locale = DEFAULT_USER_LOCALE } = body;
   if (run !== undefined) {
     const line = RUN_LINES[run];
-    return { tells: line, words: SLACK_NOTICE_MESSAGES[locale][line] };
+    return {
+      tells: line,
+      words:
+        over !== undefined && (run === "failed" || run === "skipped")
+          ? (guard) => slackOutboxText({ text: over, locale }, guard)
+          : SLACK_NOTICE_MESSAGES[locale][line],
+    };
   }
   if (
     over !== undefined &&
-    // Who asked the run to go on is what its line says from then on.
-    (standing !== "went_on" || body.continue_run_id !== undefined)
+    // Who had it go on is what its line says from then on.
+    (standing !== "went_on" ||
+      body.continue_run_id !== undefined ||
+      tells === "workPausedHeavyTokenUse")
   ) {
     const { mention_user_ids = [] } = body;
     return {
@@ -68,8 +88,16 @@ function resultOf(
   if (tells === "listenChanged") {
     return { words: slackWerftWord(locale, "changedAgain") };
   }
-  if (standing === "held") {
-    return { words: slackWerftWord(locale, "heldForWords") };
+  if (standing === "held" || standing === "paused") {
+    const said = SLACK_NOTICE_MESSAGES[locale];
+    const goesOn =
+      standing === "paused"
+        ? said.heldByPause
+        : readsEveryWord(claim)
+          ? said.heldForWords
+          : said.heldForMention;
+    const between = locale === "ja" ? "" : " ";
+    return { words: `${said.reminderHeld}${between}${goesOn}` };
   }
   return {
     words: slackWerftWord(
@@ -89,10 +117,10 @@ const hasButtons = (block: unknown) =>
   (block as { type?: unknown }).type === "actions";
 
 /**
- * What the post of a notice that stands shows now, by the one standard
- * (`SLACK_NOTICE_STANDARD`): as its row says while its thing holds; once it
- * does not, a person's turn keeps its words and says how it came out where its
- * buttons were, and a line on what was under way goes. What lapsed says what is
+ * What the post of a notice that stands shows now, by the one standard its line
+ * was written to: as its row says while its thing holds; once it does not, a
+ * person's turn keeps its words and says how it came out where its buttons
+ * were, and a line on what was under way goes. What lapsed says what is
  * so without what its answer would have brought. What waits for a person's next
  * words says so over its buttons. A muted thread's line on progress says that it
  * stopped.
@@ -150,13 +178,21 @@ export async function slackNoticeNow(
     };
   }
   const rendered = forNow ? (`now:${standing}` as const) : standing;
-  const result = resultOf(claim.body, now);
+  const result = resultOf(claim, now);
   const { link_url: _, connects: __, ...body } = claim.body;
   const foot = slackDmFoot(claim);
   if (standing === "lapsed" && !claim.detached) {
     const { blocks: ___, over = body.text, ...said } = body;
     const { text, blocks } = await slackPostAgain(
-      { ...claim, body: { ...said, text: over } },
+      {
+        ...claim,
+        body: {
+          ...said,
+          // Over its words, it says how their question ended.
+          ...(body.over !== undefined && { tells: "account.connectLapsed" }),
+          text: over,
+        },
+      },
       foot,
       claim.aiLabel,
     );
@@ -186,7 +222,9 @@ export async function slackNoticeNow(
         : [
             ...said.filter((block) => !hasButtons(block)),
             ...under,
-            ...(standing === "held" ? said.filter(hasButtons) : []),
+            ...(standing === "held" || standing === "paused"
+              ? said.filter(hasButtons)
+              : []),
           ],
     whole: true,
   };

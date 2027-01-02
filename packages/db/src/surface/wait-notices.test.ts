@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { SLACK_NOTICE_MESSAGES, type WaitId } from "@werft-ai/contracts";
+import {
+  type WaitId,
+  type WaitNotice,
+  type WaitNoticeSubject,
+  waitNoticeSaid,
+} from "@werft-ai/contracts";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresAgentBudgetStore,
@@ -107,18 +112,22 @@ const mute = () =>
 
 /** The thread's lines in order, each day in them as `DAY`. */
 const lines = async () =>
-  (await db.select().from(slackOutbox).orderBy(asc(slackOutbox.createdAt))).map(
-    ({ body }) => {
-      const { for_members } = body as { for_members?: string };
-      return {
-        text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
-        calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
-        ...(for_members !== undefined && {
-          forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
-        }),
-      };
-    },
-  );
+  (
+    await db
+      .select()
+      .from(slackOutbox)
+      .where(ne(slackOutbox.status, "failed"))
+      .orderBy(asc(slackOutbox.createdAt))
+  ).map(({ body }) => {
+    const { for_members } = body as { for_members?: string };
+    return {
+      text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
+      calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
+      ...(for_members !== undefined && {
+        forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
+      }),
+    };
+  });
 
 /** What the sender would post now. */
 const posted = async () =>
@@ -238,16 +247,28 @@ async function failThrice(id: WaitId) {
   throw new Error("the wait was never held");
 }
 
-const HELD_BUDGET =
-  "The agent's budget for this month ran short, so work on PR #412 has stopped. It carries on if the budget opens again before DAY. Ask a workspace owner to raise its monthly budget.";
-const HELD_LIMIT =
-  "The session reached its limit, so work on PR #412 has stopped. It carries on if the limit is raised before DAY. Ask a workspace owner to raise the session limit.";
-const HELD_FAILURE =
-  "The same failure came three times in a row, so work on PR #412 has stopped. Write in this thread and it carries on, until DAY.";
-const EXPIRED =
-  "CI did not finish on PR #412 by DAY, so I've stopped waiting. Tell me if I should wait longer.";
-const ASKER_GONE =
-  "The person who asked can no longer use this agent or session, so work on PR #412 won't carry on.";
+/** What `notice` says of the wait, each day in it as `DAY`. */
+const saying = (
+  notice: WaitNotice,
+  on: Partial<WaitNoticeSubject> = { pullRequestNumber: 412 },
+) =>
+  waitNoticeSaid(
+    "en",
+    {
+      kind: "pr_checks",
+      pullRequestNumber: null,
+      expiresAt: new Date(),
+      ...on,
+    },
+    notice,
+  ).text.replaceAll(DAY_TOKEN, "DAY");
+
+const HELD_BUDGET = saying({ is: "held", reason: "budget" });
+const HELD_LIMIT = saying({ is: "held", reason: "session_limit" });
+const HELD_FAILURE = saying({ is: "held", reason: "same_failure" });
+const EXPIRED = saying({ is: "expired", while: "waiting" });
+const UNFINISHED = saying({ is: "expired", while: "unfinished" });
+const ASKER_GONE = saying({ is: "asker_gone" });
 
 /** Each stop, and what its thread hears. */
 const STOPS: Record<string, [() => Promise<void>, string]> = {
@@ -307,8 +328,8 @@ describe("a wait that goes no further", () => {
   );
 
   describe("whose woken turns were refused the model", () => {
-    const COUNTS = "so work on PR #412 could not carry on and has stopped.";
-    const UNTOLD = SLACK_NOTICE_MESSAGES.en.budgetUntold;
+    const refused = (cause: "unknown_price" | "mixed" | "withheld") =>
+      saying({ is: "held", reason: "same_failure", cause });
 
     test.each([
       ["the agent's month", BUDGET_REFUSAL, HELD_BUDGET],
@@ -324,27 +345,57 @@ describe("a wait that goes no further", () => {
       },
     );
 
+    test("the failed turn's own line waits for the wait's, which takes its place", async () => {
+      await membersAlone();
+      const outbox = createPostgresSlackOutboxStore(db);
+      const id = await armedWait(db, world);
+      await read(id);
+      await wake();
+      await refuseLast(BUDGET_REFUSAL);
+      const sequence = await endLast("failed");
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect((await wake()).held).toBe(1);
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect(await posted()).toEqual([`<@${ASKER}> ${HELD_BUDGET}`]);
+      await outbox.advanceAnswered();
+      const [at] = await db
+        .select({ through: sessionLinks.answeredThrough })
+        .from(sessionLinks)
+        .where(eq(sessionLinks.id, linkId));
+      expect(at?.through).toBe(sequence);
+    });
+
+    test("a woken turn that failed otherwise says so itself, once the wait has read it", async () => {
+      await membersAlone();
+      const outbox = createPostgresSlackOutboxStore(db);
+      await read(await armedWait(db, world));
+      await wake();
+      const sequence = await endLast("failed");
+      expect(await outbox.unansweredTurns(10)).toEqual([]);
+      expect((await wake()).waiting).toBe(1);
+      expect(
+        (await outbox.unansweredTurns(10)).map(({ turnId }) => turnId),
+      ).toEqual([sequence]);
+    });
+
     test.each([
       [
         "for a price nobody knows",
         Array(3).fill(PRICE_REFUSAL),
-        `The model's price is not known, ${COUNTS}`,
+        refused("unknown_price"),
       ],
       [
         "twice, and failing once",
         [PRICE_REFUSAL, PRICE_REFUSAL, null],
-        "At times a budget or limit was reached, and at times it failed for another reason.",
+        refused("mixed"),
       ],
     ])("%s, the line says that and no amount", async (_, refusals, text) => {
       await membersAlone();
       await refusedThrice(await armedWait(db, world), refusals);
-      const [line, ...more] = await lines();
-      expect(more).toEqual([]);
-      expect(line?.calls).toEqual([ASKER]);
-      expect(line?.text).toContain(text);
-      expect(line?.text).toContain("call me again in this thread");
-      expect(line?.text).not.toContain("same failure");
-      expect(line?.text).not.toContain("$");
+      expect(await lines()).toEqual([
+        { text: `<@${ASKER}> ${text}`, calls: [ASKER] },
+      ]);
+      expect(text).not.toContain("$");
     });
 
     test("where who reads the channel is not known, it says so all the same: no one is known to be an outsider", async () => {
@@ -354,7 +405,7 @@ describe("a wait that goes no further", () => {
       expect((await lines())[0]?.text).toContain(HELD_LIMIT);
     });
 
-    test("the session's limit raised, it says so with no call; never raised, its end says why", async () => {
+    test("the session's limit raised, it goes on with nothing said; never raised, its end says why", async () => {
       await membersAlone();
       const id = await armedWait(db, world);
       await refusedOnce(id, LIMIT_REFUSAL);
@@ -366,13 +417,9 @@ describe("a wait that goes no further", () => {
       const held = { text: `<@${ASKER}> ${HELD_LIMIT}`, calls: [ASKER] };
       expect(await lines()).toEqual([
         held,
-        {
-          text: "This stopped on DAY when the session reached its limit. The limit was raised on DAY, so work carries on.",
-          calls: [],
-        },
         held,
         {
-          text: `<@${ASKER}> Work had been stopped since DAY as the session reached its limit, and the end date, DAY, has passed, so I've stopped waiting on PR #412. If you still need it, ask a workspace owner to raise the session limit, then tell me to carry on.`,
+          text: `<@${ASKER}> ${saying({ is: "expired", while: "session_limit" })}`,
           calls: [ASKER],
         },
       ]);
@@ -410,8 +457,8 @@ describe("a wait that goes no further", () => {
         await waitPastEnd(db, id);
         await wake();
         expect((await lines()).map(({ text }) => text)).toEqual([
-          ...Array(3).fill(`<@${ASKER}> ${UNTOLD}`),
-          `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`,
+          ...Array(3).fill(`<@${ASKER}> ${refused("withheld")}`),
+          `<@${ASKER}> ${UNFINISHED}`,
         ]);
       },
     );
@@ -490,7 +537,7 @@ describe("a wait that goes no further", () => {
       });
       await wake();
       expect((await lines()).map((line) => line.text)).toEqual([
-        `<@${ASKER}> I can't tell whether the push for PR #412 went through. Write here and I'll carry on.`,
+        `<@${ASKER}> I couldn't confirm whether the push for PR #412 went through. Write here and I'll carry on.`,
       ]);
     });
 
@@ -538,7 +585,7 @@ describe("a wait that goes no further", () => {
     await wake();
     await endLast("interrupted");
     await wake();
-    const called = `<@${ASKER}> The task is stopped, so work on PR #412 could not carry on. It does once the task goes on again, until DAY.`;
+    const called = `<@${ASKER}> ${saying({ is: "held", reason: "work_stopped" })}`;
     expect(await lines()).toEqual([{ text: called, calls: [ASKER] }]);
     await mute();
     expect(await posted()).toEqual([]);
@@ -546,7 +593,7 @@ describe("a wait that goes no further", () => {
     expect(await posted()).toEqual([called]);
   });
 
-  test("the budget opening again says so with no call; still short, nothing", async () => {
+  test("the budget opening again adds no line, as still short adds none", async () => {
     const id = await armedWait(db, world);
     await setWaitBudget(db, world, null);
     await read(id);
@@ -562,13 +609,8 @@ describe("a wait that goes no further", () => {
       receiptId: randomUUID(),
     });
     expect(set.outcome).toBe("set");
-    await wake();
-    expect((await lines()).slice(1)).toEqual([
-      {
-        text: "This stopped on DAY for lack of budget. The budget opened again on DAY, so work carries on.",
-        calls: [],
-      },
-    ]);
+    expect((await wake()).waiting).toBe(1);
+    expect(await lines()).toHaveLength(1);
   });
 
   test("an end date says what the wait was doing till then", async () => {
@@ -588,19 +630,19 @@ describe("a wait that goes no further", () => {
     await read(seen);
     await waitPastEnd(db, seen);
     await wake();
-    const unfinished = `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`;
-    expect((await lines()).map(({ text }) => text)).toEqual([
-      `<@${ASKER}> ${HELD_BUDGET}`,
-      `<@${ASKER}> Work had been stopped since DAY for lack of budget, and the end date, DAY, has passed, so I've stopped waiting on PR #412. If you still need it, ask a workspace owner to raise its monthly budget, then tell me to carry on.`,
-      `<@${ASKER}> ${HELD_FAILURE}`,
-      unfinished,
-      unfinished,
-    ]);
+    expect((await lines()).map(({ text }) => text)).toEqual(
+      [
+        HELD_BUDGET,
+        saying({ is: "expired", while: "budget" }),
+        HELD_FAILURE,
+        UNFINISHED,
+        UNFINISHED,
+      ].map((text) => `<@${ASKER}> ${text}`),
+    );
   });
 
   describe("with its connection refused", () => {
-    const UNFINISHED = `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`;
-    const CONNECTION = `<@${ASKER}> Work on PR #412 could not carry on because of a problem with the model connection, and the end date, DAY, has passed, so I've stopped waiting. If you still need it, let a workspace owner know, then tell me to carry on.`;
+    const CONNECTION = `<@${ASKER}> ${saying({ is: "expired", while: "connection" })}`;
 
     /** Its checks came in, its connection is refused, and its end date passed. */
     async function endRefused(
@@ -686,7 +728,7 @@ describe("a wait that goes no further", () => {
       await waitPastEnd(db, id);
       await wake();
       expect((await lines()).slice(told).map(({ text }) => text)).toEqual([
-        UNFINISHED,
+        `<@${ASKER}> ${UNFINISHED}`,
       ]);
     });
 
@@ -751,7 +793,9 @@ describe("a wait that goes no further", () => {
       async (why, place) => {
         await place();
         // Judged first at its end: what came for a guest is told at once.
-        expect(await endRefused(true, 1, false)).toEqual([UNFINISHED]);
+        expect(await endRefused(true, 1, false)).toEqual([
+          `<@${ASKER}> ${UNFINISHED}`,
+        ]);
         const [line] = await lines();
         // Who is in the channel is asked as the line is sent, the rest here.
         expect(line?.forMembers).toBe(
@@ -766,7 +810,7 @@ describe("a wait that goes no further", () => {
     await waitPastEnd(db, id);
     await wake();
     expect((await lines()).map(({ text }) => text)).toEqual([
-      `<@${ASKER}> The pull request was not opened by DAY, so I've stopped waiting. Tell me if I should wait longer.`,
+      `<@${ASKER}> ${saying({ is: "expired", while: "not_opened" }, {})}`,
     ]);
   });
 
@@ -783,7 +827,7 @@ describe("a wait that goes no further", () => {
     await waitPastEnd(db, id);
     await wake();
     expect((await lines()).map(({ text }) => text)).toEqual([
-      `<@${ASKER}> CI did not finish on commit ${commitSha.slice(0, 7)} by DAY, so I've stopped waiting. Tell me if I should wait longer.`,
+      `<@${ASKER}> ${saying({ is: "expired", while: "waiting" }, { commitSha })}`,
     ]);
   });
 
@@ -881,7 +925,7 @@ describe("a wait armed", () => {
       told.map(({ body }) => (body as { wait_id?: string }).wait_id),
     ).toEqual(ids);
     for (const { text } of await lines()) {
-      expect(text).toMatch(/^I'll look at this again on <!date\^/);
+      expect(text).toContain("I'll look at this again on <!date^");
     }
   });
 
@@ -918,6 +962,7 @@ describe("a wait armed", () => {
       endReason: "needs_person",
       expiresAt: expect.any(Date),
       stopped: false,
+      paused: false,
       heldForWords: false,
     });
     await cards.beginSend(card, 0);

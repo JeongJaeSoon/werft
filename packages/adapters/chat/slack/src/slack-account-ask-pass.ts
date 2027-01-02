@@ -1,17 +1,18 @@
 import {
   DEFAULT_USER_LOCALE,
+  isChannelThread,
   type SlackNoticeName,
-  type SlackOwnAccountWord,
   type SlackSaid,
-  slackMcpRefusalSaid,
-  slackOwnAccountText,
+  slackAccountSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type AccountAskDue,
   type AccountAskPassStore,
+  type AnswerMembership,
   type AttachedTurnUnposted,
   type ChannelSharingReadable,
+  OPEN_RECHECKED,
   ownAccountStep,
   type SurfaceOutboxWriter,
   surfaceDmRow,
@@ -19,15 +20,15 @@ import {
 import {
   type McpAskCardKind,
   mcpAskOffered,
-  ownAccountWordAt,
+  slackAccountDeclined,
   slackMcpAskCard,
 } from "./slack-account-ask.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
-import { escapeMrkdwn, mention } from "./slack-prompts.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
+import { escapeMrkdwn } from "./slack-prompts.ts";
 import { slackWerftSaid } from "./slack-werft-said.ts";
 
-type Said = SlackSaid & { blocks: unknown[] };
+type Said = SlackSaid & { blocks?: unknown[] };
 
 /** One of Werft's own lines, with the mentions and links written in it. */
 const lineOf = (tells: SlackNoticeName, text: string): Said => ({
@@ -36,30 +37,30 @@ const lineOf = (tells: SlackNoticeName, text: string): Said => ({
   blocks: slackWerftSaid(tells, text) ?? [],
 });
 
-/** What is said of a post held for its person's place in a private channel. */
-const PLACE_WORDS: {
-  [End in NonNullable<AttachedTurnUnposted["post"]>["end"]]?: {
-    word: SlackOwnAccountWord;
-    tells: "account.checking" | "account.not_posted";
-    key: string;
-  };
-} = {
-  checking: {
-    word: "checking",
-    tells: "account.checking",
-    key: "thread_post_checking",
-  },
-  not_in_channel: {
-    word: "notInChannel",
-    tells: "account.not_posted",
-    key: "thread_post_end",
-  },
-  not_checked: {
-    word: "notChecked",
-    tells: "account.not_posted",
-    key: "thread_post_end",
-  },
-};
+/** What the person is told of where their work came to. */
+const TOLD = {
+  checking: "account.checking",
+  not_in_channel: "account.notInChannel",
+  not_checked: "account.notChecked",
+  unconfirmed: "account.postUnconfirmed",
+  post_failed: "account.postFailedToMe",
+  unshown: "account.unshown",
+  outsiders: "account.outsiders",
+  disconnected: "account.disconnected",
+  failed: "account.failedToMe",
+  halted: "account.halted",
+  silent: "account.silent",
+} as const satisfies Record<AttachedTurnUnposted["stand"], SlackNoticeName>;
+
+/**
+ * Those of a private channel they may not be in, by direct message: Slack
+ * shows them nothing in a channel they left.
+ */
+const BY_DM: ReadonlySet<AttachedTurnUnposted["stand"]> = new Set([
+  "checking",
+  "not_in_channel",
+  "not_checked",
+]);
 
 /**
  * Asks the people whose turns in a channel's thread needed an account of
@@ -67,15 +68,25 @@ const PLACE_WORDS: {
  * what they chose where the press that chose it could not. One who chose
  * here before is not asked again: a server they said to use goes on in their
  * own session, a declined one gets a line that says so. So does one whose own
- * session ended a turn with nothing posted, or whose post did not get to the
- * thread.
+ * session ended the work with nothing posted, or whose post did not get to the
+ * thread. A question that may be answered no more is closed.
  */
 export function createSlackAccountAskPass(deps: {
   store: Pick<
     AccountAskPassStore,
-    "unposted" | "due" | "standing" | "opened" | "asBefore" | "drop" | "undone"
+    | "unposted"
+    | "due"
+    | "open"
+    | "standing"
+    | "opened"
+    | "asBefore"
+    | "drop"
+    | "close"
+    | "undone"
   >;
   sharing: ChannelSharingReadable;
+  /** Whether the person is in the channel they are asked in, as Slack last said. */
+  membership(ask: AccountAskDue): Promise<AnswerMembership>;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
   carryOut(askId: string): Promise<void>;
   /** Where a person connects a server; empty for an install with no address. */
@@ -101,7 +112,7 @@ export function createSlackAccountAskPass(deps: {
   });
   const toRequester = (
     due: AccountAskDue,
-    key: "mcp_ask" | "mcp_ask_connected" | "mcp_ask_still",
+    key: "mcp_ask" | "mcp_ask_connected" | "mcp_ask_still" | "mcp_ask_not_here",
     said: Said,
   ) => ({
     ...alone(due, said),
@@ -111,62 +122,71 @@ export function createSlackAccountAskPass(deps: {
     sourcesTurn: due.turn,
   });
 
+  const connectUrl = (serverName: string) =>
+    deps.connectUrl === ""
+      ? undefined
+      : `${deps.connectUrl}?server=${encodeURIComponent(serverName)}`;
+
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
-    const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
+    const { stand, serverName } = turn;
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-    const words = web === undefined ? {} : { web };
-    const held = turn.post && PLACE_WORDS[turn.post.end];
-    if (turn.post && held) {
-      // By direct message: Slack shows them nothing in a channel they left.
-      const text = slackOwnAccountText(locale, held.word, words);
-      const row = alone(turn, lineOf(held.tells, text));
-      await deps.outbox.enqueue({
-        ...row,
-        body: { ...row.body, by_dm: true },
-        sessionLinkId: null,
-        dedupeKey: `${held.key}:${turn.post.id}`,
-      });
-      return;
-    }
-    const word =
-      turn.post === undefined
-        ? "silent"
-        : turn.post.end === "unreviewed"
-          ? "changed"
-          : "dropped";
-    const said =
-      turn.post?.end === "unconfirmed"
-        ? lineOf("answer.unconfirmed", SLACK_OUTBOX_MESSAGES[locale].uncertain)
-        : lineOf(
-            `account.${word}`,
-            slackOwnAccountText(
-              locale,
-              ownAccountWordAt(turn.threadTs, word),
-              words,
-            ),
-          );
+    const url =
+      stand === "disconnected"
+        ? connectUrl(serverName ?? "")
+        : sessionUrl(deps.consoleOrigin, turn.sessionId);
+    const { tells, text } = slackAccountSaid(locale, TOLD[stand], {
+      inChannel: isChannelThread(turn.threadTs),
+      server: escapeMrkdwn(serverName ?? ""),
+      ...(url !== undefined && { url }),
+    });
+    const row = alone(turn, lineOf(tells, text));
     await deps.outbox.enqueue({
-      ...alone(turn, said),
+      ...row,
+      body: { ...row.body, ...(BY_DM.has(stand) && { by_dm: true }) },
       sessionLinkId: null,
-      dedupeKey:
-        turn.post === undefined
-          ? `thread_post_none:${turn.sessionId}:${turn.turn}`
-          : `thread_post_end:${turn.post.id}`,
+      dedupeKey: turn.dedupeKey,
     });
   }
 
-  async function ask(due: AccountAskDue): Promise<void> {
+  const standingOf = async (due: AccountAskDue) => {
     // What Slack says is kept where the standing is read from; an answer
     // that does not come leaves what is kept.
     await Promise.allSettled([
       deps.sharing.sharingOf(due.workspaceId, due.agentId, due.channelId),
     ]);
-    const next = ownAccountStep({ ...due, ...(await store.standing(due)) });
+    return store.standing(due);
+  };
+
+  /** They cannot be asked where they are: outsiders read it, or may. */
+  const tellNotHere = (due: AccountAskDue) => {
+    const { tells, text } = slackAccountSaid(
+      due.locale ?? DEFAULT_USER_LOCALE,
+      "account.notHere",
+      {},
+    );
+    return deps.outbox.enqueue(
+      toRequester(due, "mcp_ask_not_here", lineOf(tells, text)),
+    );
+  };
+
+  /** Closes a question that could not be asked now, where that is known. */
+  async function recheck(due: AccountAskDue): Promise<void> {
+    const { askable, place } = await standingOf(due);
+    const left = (await deps.membership(due)) === "not_member";
+    if (askable && place !== "external" && !left) return;
+    if (askable && !left) await tellNotHere(due);
+    await store.close(due.id);
+  }
+
+  async function ask(due: AccountAskDue): Promise<void> {
+    const standing = await standingOf(due);
+    const next = ownAccountStep({ ...due, ...standing });
     const locale = due.locale ?? DEFAULT_USER_LOCALE;
     switch (next.step) {
       case "wait":
         return;
       case "drop":
+        if (standing.askable) await tellNotHere(due);
         return store.drop(due.id);
       case "ask_to_connect":
         return show(due, locale, "connect");
@@ -178,13 +198,9 @@ export function createSlackAccountAskPass(deps: {
         }
         return;
       case "tell_declined": {
-        const still = ownAccountWordAt(due.threadTs, "still");
-        const text = slackOwnAccountText(locale, still, {
-          name: mention(due.requesterSlackUserId),
-          server: escapeMrkdwn(due.serverName),
-        });
+        const { tells, text } = slackAccountDeclined(locale, due);
         await deps.outbox.enqueue(
-          toRequester(due, "mcp_ask_still", lineOf("account.declined", text)),
+          toRequester(due, "mcp_ask_still", lineOf(tells, text)),
         );
         return store.drop(due.id);
       }
@@ -205,11 +221,7 @@ export function createSlackAccountAskPass(deps: {
       kind,
       asked: due.asked,
       movedOn: due.movedOn,
-      ...(deps.connectUrl === ""
-        ? {}
-        : {
-            connectUrl: `${deps.connectUrl}?server=${encodeURIComponent(due.serverName)}`,
-          }),
+      connectUrl: connectUrl(due.serverName),
     });
     // The card first: one queued twice is one, and a question open with no
     // card would never be answered.
@@ -217,10 +229,11 @@ export function createSlackAccountAskPass(deps: {
     const key = due.connectedSince ? "mcp_ask_connected" : "mcp_ask";
     const row = toRequester(due, key, { tells, ...card });
     // Once its day is over no question follows the account.
-    const { text: over } = slackMcpRefusalSaid(locale, {
-      reason: "not_connected",
-      server: due.serverName,
-    });
+    const { text: over } = slackAccountSaid(
+      locale,
+      "account.connectLapsed",
+      {},
+    );
     await deps.outbox.enqueue(row);
     await deps.outbox.enqueue(
       surfaceDmRow(
@@ -263,6 +276,12 @@ export function createSlackAccountAskPass(deps: {
       ({ sessionId }) => sessionId,
       by.deadline,
       tellUnposted,
+    );
+    await each(
+      await store.open(OPEN_RECHECKED),
+      ({ id }) => id,
+      by.deadline,
+      recheck,
     );
     const due = await store.due(by.limit);
     const asked = await each(due, ({ id }) => id, by.deadline, ask);

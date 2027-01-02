@@ -262,7 +262,7 @@ const INTERNAL = {
 const SHARED = {
   console: "BAD_REQUEST look_around_shared_channel",
   draft: "look_around_not_here",
-  start: "unavailable",
+  start: "shared",
   run: "channel_shared",
 };
 const UNKNOWN = {

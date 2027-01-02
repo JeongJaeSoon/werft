@@ -4,8 +4,11 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
   SLACK_NOTICE_MESSAGES,
+  SLACK_STANDING_NAMES,
   type SlackStandingName,
+  slackNoticeSaid,
   slackNoticeShown,
+  slackNoticeUntil,
   slackWerftWord,
 } from "@werft-ai/contracts";
 import {
@@ -13,11 +16,13 @@ import {
   STANDING_RULES,
   type StandingFact,
   type SurfaceCardClaim,
+  type SurfaceCardSettleStore,
   type SurfaceCardStanding,
 } from "@werft-ai/platform";
+import { settleSlackCards } from "./slack-card-settle.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
-const NAMES = Object.keys(STANDING_RULES) as SlackStandingName[];
+const NAMES = SLACK_STANDING_NAMES;
 const SAID = "What it says";
 
 const claimOf = (
@@ -78,10 +83,13 @@ test.each(NAMES)(
   },
 );
 
-const lapses = (name: SlackStandingName) =>
-  (STANDING_RULES[name] as readonly (readonly string[])[]).some(
-    ([fact]) => fact === "ask_lapsed",
-  );
+const lapses = (name: SlackStandingName) => {
+  const until = slackNoticeUntil(name);
+  const rules: readonly (readonly string[])[] = until
+    ? STANDING_RULES[until]
+    : [];
+  return rules.some(([fact]) => fact === "ask_lapsed");
+};
 
 test.each(NAMES.filter(lapses))(
   "%s: a day on, its post says what is needed and nothing of what an answer brings, with nothing to press",
@@ -122,7 +130,7 @@ test("work that goes on reads the same whatever had cut it", async () => {
 });
 
 test.each([
-  ["ko", "이어서 했어요", "이어서 하다가 멈췄어요"],
+  ["ko", "이어서 했습니다", "이어서 하다가 멈췄습니다"],
   ["en", "Carried on and finished", "Carried on, then stopped partway"],
   ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
 ] as const)(
@@ -159,7 +167,7 @@ test("one that still holds is left alone, and drawn again only where its post ma
 
 test("a muted thread's line on progress says that it stops there", async () => {
   expect(
-    await slackNoticeNow(claimOf("mentionWaiting"), "mentionWaiting", {
+    await slackNoticeNow(claimOf("mentionLate"), "mentionLate", {
       standing: "muted",
     }),
   ).toMatchObject({
@@ -211,6 +219,43 @@ test("the first fact that holds says how it ended, whatever else does", () => {
     noticeStandingOf("ownershipLost", holds("gone_on", "session_over")),
   ).toBe("over");
   expect(noticeStandingOf("mentionLate", holds("thread_muted"))).toBe("muted");
+});
+
+test("one that now says how it ended leads to its session again", async () => {
+  const sessionId = crypto.randomUUID();
+  const claim = claimOf("mentionLate", {
+    sessionId,
+    rendered: "said:returnsBudget",
+  });
+  const due = [
+    {
+      ...claim,
+      body: slackNoticeSaid("en", { message: "returnsGaveUp" }),
+    },
+  ];
+  const edits: string[] = [];
+  await settleSlackCards({
+    store: {
+      expireInflight: async () => 0,
+      markDue: async () => 0,
+      claim: async () => due.splice(0),
+      standing: async () => ({ standing: "up" }),
+      beginSend: async () => new Date(),
+      finish: async () => true,
+    } as unknown as SurfaceCardSettleStore,
+    slack: {
+      updateMessage: async (_token, edit) => {
+        edits.push(JSON.stringify(edit));
+      },
+    },
+    botToken: async () => crypto.randomUUID(),
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: "https://werft.example",
+    batchSize: 1,
+    deadline: Date.now() + 1000,
+  });
+  expect(edits).toHaveLength(1);
+  expect(edits[0]).toContain(`https://werft.example/sessions/${sessionId}`);
 });
 
 // The restart list's [Set again] changes one line of a list that stays: it is

@@ -245,6 +245,31 @@ describe("a person's mention in the thread of work parked for an answer", () => 
     });
   });
 
+  test.each([
+    ["awaiting_input", "workPausedInputHeld", false],
+    [null, "workPaused", false],
+    ["emergency_stopped", "workPausedEmergencyStop", false],
+    // Who may only view the work resumes nothing on the web either.
+    [null, "workViewOnly", true],
+  ] as const)(
+    "paused work (%p) links its session where it is gone on with there: %s",
+    async (pauseReason, message, viewsOnly) => {
+      parked = { ...PARKED, pauseReason };
+      const { notices } = await mention(
+        {},
+        { boundReplies: { viewsOnly: () => Promise.resolve(viewsOnly) } },
+      );
+      expect(notices.map(({ notice }) => notice)).toEqual([
+        {
+          message,
+          ...(!viewsOnly && {
+            link_url: `https://werft.example/sessions/${link.sessionId}`,
+          }),
+        },
+      ]);
+    },
+  );
+
   test("that wakes a park whose requests all expired: nothing says it waits, as the work goes on", async () => {
     const { sent, kept } = await mention({ resumed: true });
     expect(sent).toHaveLength(1);

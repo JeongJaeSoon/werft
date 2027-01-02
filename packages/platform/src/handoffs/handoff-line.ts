@@ -67,14 +67,18 @@ export function handoffStanding(facts: HandoffLineFacts): HandoffLineStanding {
     case "held":
       return "asker";
     case "ended":
-      if (facts.neverTold || STOPPED.has(facts.endReason)) return "stopped";
-      return facts.endReason === "done" ? "done" : "failed";
+      if (facts.endReason === "done")
+        return facts.neverTold ? "untold" : "done";
+      return facts.neverTold || STOPPED.has(facts.endReason)
+        ? "stopped"
+        : "failed";
   }
 }
 
 const OVER: ReadonlySet<HandoffLineStanding> = new Set([
   "done",
   "failed",
+  "untold",
   "stopped",
 ]);
 
@@ -133,12 +137,14 @@ const SAID_FIRST: readonly HandoffLineStanding[] = [
   "giver",
   "done",
   "failed",
+  "untold",
   "stopped",
 ];
 
 /**
  * What the line's first words say of all of its work, and of which agents,
- * each once: once it is over, of all of them, with how much was not done.
+ * each once: once it is over, of all of them, with how much was not done; of
+ * a result nobody was told, only of those who have one.
  */
 export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
   standing: HandoffLineStanding;
@@ -159,7 +165,9 @@ export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
             ...new Map(
               works
                 .filter(
-                  (work) => handoffOver(standing) || work.standing === standing,
+                  (work) =>
+                    (handoffOver(standing) && standing !== "untold") ||
+                    work.standing === standing,
                 )
                 .map((work) => [work.receiverId, work.receiverName]),
             ).values(),

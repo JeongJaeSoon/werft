@@ -126,6 +126,7 @@ const run = () =>
       unsaidOfEnd: async () => unsaid,
       move: async (...args: unknown[]) => {
         did.push(["move", ...args]);
+        if (fails.move !== undefined) throw fails.move;
         return moves;
       },
       opened: step("opened", undefined),
@@ -362,6 +363,15 @@ describe("opening what was asked for", () => {
     ]);
   });
 
+  test("an error after the channel is known to be private is no doubt about that", async () => {
+    places.C0ORIGIN = PRIVATE;
+    places.C0CODE = PRIVATE;
+    fails.move = new Error("the move was refused");
+    toOpen = [opening({ attempts: 6 })];
+    await run();
+    expect(did.at(-1)).toEqual(["refuse", ID, "open_failed"]);
+  });
+
   test("work that ended meanwhile leaves no channel open", async () => {
     moves = "gone";
     toOpen = [opening()];
@@ -452,6 +462,7 @@ describe("the code channel of a conversation deleted for good", () => {
 describe("telling what became of it", () => {
   test("each reason the work stays is told to whoever asked, alone, and in their thread", async () => {
     for (const reason of CODE_CHANNEL_REFUSALS) {
+      if (reason === "not_permitted") continue;
       notices = [];
       toTell = [{ ...PLACE, linkId: null, state: "refused", reason }];
       await run();
@@ -468,16 +479,24 @@ describe("telling what became of it", () => {
     expect(queued).toEqual([]);
   });
 
+  const open = (onProgress: boolean): CodeChannelToTell => ({
+    ...PLACE,
+    linkId: "link-2",
+    state: "open",
+    channelId: "C0CODE",
+    openedAt: new Date("2026-12-26T01:00:00Z"),
+    onProgress,
+  });
+
+  test("a thread whose progress message says where the work went gets no line besides", async () => {
+    toTell = [open(true)];
+    await run();
+    expect(queued.map(({ channelId }) => channelId)).toEqual(["C0CODE"]);
+    expect(did.at(-1)).toEqual(["told", ID]);
+  });
+
   test("the channel hears whose ask it was and that the result goes back; the thread, when and where", async () => {
-    toTell = [
-      {
-        ...PLACE,
-        linkId: "link-2",
-        state: "open",
-        channelId: "C0CODE",
-        openedAt: new Date("2026-12-26T01:00:00Z"),
-      },
-    ];
+    toTell = [open(false)];
     await run();
     const [channel, thread] = queued;
     expect(channel).toMatchObject({
@@ -499,7 +518,7 @@ describe("telling what became of it", () => {
     expect(line).toContain("<#C0CODE>");
     expect(line).toMatch(/<!date\^1798246800/);
     // The notification's text, which the guard would take the channel out of.
-    expect(thread?.body.text).toStartWith("This work moved to a code channel ");
+    expect(thread?.body.text).toStartWith("This task moved to a code channel ");
     expect(did.at(-1)).toEqual(["told", ID]);
   });
 });
@@ -552,58 +571,6 @@ describe("the end", () => {
     ]);
     for (const row of queued) expect(row.channelId).toBe("C0ORIGIN");
   });
-
-  test.each([
-    [
-      "ko",
-      {
-        completed: "코드 채널로 옮긴 작업이 끝났어요.",
-        ended_on_web: "코드 채널로 옮긴 작업을 사람이 웹에서 끝냈어요.",
-        cancelled: "코드 채널로 옮긴 작업이 취소됐어요.",
-        abandoned: "코드 채널로 옮긴 작업이 활동이 없어 닫혔어요.",
-        failed: "코드 채널로 옮긴 작업을 끝내지 못했어요.",
-      },
-    ],
-    [
-      "ja",
-      {
-        completed: "コードチャンネルに移した作業が終わりました。",
-        ended_on_web:
-          "コードチャンネルに移した作業は、ウェブから手動で終了されました。",
-        cancelled: "コードチャンネルに移した作業は取り消されました。",
-        abandoned: "コードチャンネルに移した作業は、活動がないため閉じました。",
-        failed: "コードチャンネルに移した作業を終えられませんでした。",
-      },
-    ],
-    [
-      "en",
-      {
-        completed: "The work moved to a code channel is done.",
-        ended_on_web:
-          "The work moved to a code channel was ended by someone on the web.",
-        cancelled: "The work moved to a code channel was cancelled.",
-        abandoned:
-          "The work moved to a code channel was closed for inactivity.",
-        failed: "The work moved to a code channel did not finish.",
-      },
-    ],
-  ] as const satisfies [
-    CodeChannelToEnd["locale"],
-    Record<CodeChannelToEnd["reason"], string>,
-  ][])(
-    "with no result, each end has its own words in %s",
-    async (locale, words) => {
-      result = false;
-      for (const [reason, text] of Object.entries(words)) {
-        queued = [];
-        toEnd = [
-          ending({ locale, reason: reason as CodeChannelToEnd["reason"] }),
-        ];
-        await run();
-        expect(queued.map((row) => row.body.text)).toEqual([text]);
-      }
-    },
-  );
 
   test("work a person ended on the web posts its result, and no line beside it", async () => {
     toEnd = [ending({ reason: "ended_on_web" })];

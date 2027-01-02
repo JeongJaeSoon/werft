@@ -132,10 +132,12 @@ test("each writer of outbox rows past the store is one of these", () => {
     // Told already, for a stop met it first: never sent.
     [`${db}/silent-attached-turns.ts`]: 1,
     // What a personal session posts to the thread it is attached to, and why
-    // one was held back, to its requester alone.
-    [`${db}/thread-posts.ts`]: 2,
-    // Names its session and link.
-    [`${db}/wait-notices.ts`]: 1,
+    // one it asked about can go there no more, to its requester alone.
+    [`${db}/thread-posts.ts`]: 1,
+    [`${db}/withdrawn-posts.ts`]: 1,
+    // Name their session and link: a wait's line, and the woken turn's own in
+    // whose place it stands, never sent.
+    [`${db}/wait-notices.ts`]: 2,
   });
 });
 
@@ -155,6 +157,7 @@ test("each row written past the store says which notice it is, but for one that 
     [`${db}/channel-stop.ts`]: 3,
     [`${db}/code-channel-stops.ts`]: 1,
     [`${db}/silent-attached-turns.ts`]: 1,
+    [`${db}/wait-notices.ts`]: 1,
     // A row already written, again as it was.
     [`${db}/code-channels.ts`]: 1,
     [`${db}/slack-input-mirrors.ts`]: 1,

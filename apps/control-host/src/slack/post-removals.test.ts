@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { SlackApiError, SlackRateLimitedError } from "@werft-ai/chat-slack";
 import {
-  SLACK_EMPTIED_LINES,
+  EMPTIED_LINES,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeName,
 } from "@werft-ai/contracts";
@@ -275,7 +275,7 @@ test.each(WAYS)(
   },
 );
 
-const EN = SLACK_EMPTIED_LINES.en;
+const LEFT = EMPTIED_LINES;
 const OWN = SLACK_NOTICE_MESSAGES.en;
 /** A notice that says its thing is over, and what it says from then on. */
 const OVER: [string, SlackNoticeName, Post, string][] = [
@@ -283,42 +283,42 @@ const OVER: [string, SlackNoticeName, Post, string][] = [
     "an allowed request",
     "request.permission",
     { kind: "input_notice", settled: "allowed" },
-    `✅ ${EN.allowed}`,
+    `✅ ${LEFT.allowed.en}`,
   ],
   [
     "a request allowed for the session",
     "request.permission",
     { kind: "input_notice", settled: "allowedSession" },
-    `✅ ${EN.allowed}`,
+    `✅ ${LEFT.allowed.en}`,
   ],
   [
     "an answered request",
     "request.on_web",
     { kind: "input_notice", settled: "answered" },
-    `✅ ${EN.answered}`,
+    `✅ ${LEFT.answered.en}`,
   ],
   [
     "a refused request",
     "request.push",
     { kind: "input_notice", settled: "denied" },
-    `🚫 ${EN.refused}`,
+    `🚫 ${LEFT.refused.en}`,
   ],
   [
     "a request that ended with no answer",
     "request.permission",
     { kind: "input_notice", settled: "expired" },
-    `🛑 ${EN.over}`,
+    `🛑 ${LEFT.over.en}`,
   ],
-  ["a turn that failed", "failed", {}, `🚫 ${EN.notDone}`],
-  ["a worker that went", "workerGone", {}, `🛑 ${OWN.workerGone}`],
-  ["work that stopped", "workStopped", {}, `🛑 ${EN.stopped}`],
-  ["a session a person stopped", "sessionStopped", {}, `🛑 ${EN.stopped}`],
-  ["a wait past its days", "approvalWaitExpired", {}, `🛑 ${EN.expired}`],
+  ["a turn that failed", "failed", {}, `🚫 ${LEFT.notDone.en}`],
+  ["a worker that went", "workerGone", {}, `🛑 ${LEFT.stopped.en}`],
+  ["work that stopped", "workStopped", {}, `🛑 ${LEFT.stopped.en}`],
+  ["a session a person stopped", "sessionStopped", {}, `🛑 ${LEFT.stopped.en}`],
+  ["a wait past its days", "approvalWaitExpired", {}, `🛑 ${LEFT.expired.en}`],
   [
     "a routine that stopped",
     "routinePausedMissed",
     {},
-    `🛑 ${EN.routineStopped}`,
+    `🛑 ${LEFT.routineStopped.en}`,
   ],
   [
     "a run of a routine that stopped",
@@ -326,7 +326,7 @@ const OVER: [string, SlackNoticeName, Post, string][] = [
     {},
     `🛑 ${OWN.routineRunStopped}`,
   ],
-  ["a changed setting", "listenChanged", {}, `ℹ️ ${EN.listenChanged}`],
+  ["a changed setting", "listenChanged", {}, `ℹ️ ${LEFT.listenChanged.en}`],
 ];
 
 test.each(OVER)(
@@ -355,7 +355,6 @@ test.each(OVER)(
 );
 
 test("a notice whose own words say only that its thing is over stays as it is", async () => {
-  await up("workerGone", { body: { text: OWN.workerGone } });
   await up("taskFailed", { body: { text: OWN.taskFailed } });
   await unused();
   expect(await pass()).toEqual([]);
@@ -364,8 +363,8 @@ test("a notice whose own words say only that its thing is over stays as it is", 
 });
 
 test("a notice with something to press beside its own words keeps the words alone", async () => {
-  const text = OWN.workerGone;
-  const at = await up("workerGone", {
+  const text = OWN.taskFailed;
+  const at = await up("taskFailed", {
     body: { text, blocks: [{ type: "actions", elements: [] }] },
   });
   await unused();
@@ -391,7 +390,7 @@ test("a notice Slack cannot change just now is not taken down, and is tried agai
   expect(said).toEqual([]);
   slackSays = () => {};
   expect(await pass()).toEqual([]);
-  expect(said).toMatchObject([{ ts: at, text: EN.notDone }]);
+  expect(said).toMatchObject([{ ts: at, text: LEFT.notDone.en }]);
   expect(await run("SELECT id FROM slack_post_removals")).toEqual([]);
 });
 

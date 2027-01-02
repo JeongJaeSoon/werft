@@ -763,13 +763,13 @@ describe("files an agent picked for its answer", () => {
   for (const [locale, head, ...why] of [
     [
       "ko",
-      "파일 2개는 Slack에 올리지 못했어요",
-      "`plan.csv`: 이름이나 내용에 비밀 값으로 보이는 것이 있어요",
-      "`locked.zip`: 비밀 값이 있는지 끝까지 확인하지 못했어요",
+      "파일 2개는 Slack에 올리지 못했습니다.",
+      "`plan.csv`: 이름이나 내용에 비밀 값으로 보이는 것이 있습니다",
+      "`locked.zip`: 비밀 값이 있는지 끝까지 확인하지 못했습니다",
     ],
     [
       "en",
-      "2 files could not be posted to Slack",
+      "Files that couldn't be posted to Slack: 2.",
       "`plan.csv`: its name or contents have what looks like a secret value",
       "`locked.zip`: it could not be fully checked for secret values",
     ],
@@ -797,9 +797,9 @@ describe("files an agent picked for its answer", () => {
   for (const [locale, ...why] of [
     [
       "ko",
-      "`a.zip`: 암호가 걸려 있어 비밀 값이 있는지 확인하지 못했어요",
-      "`b.zip`: 너무 커서 비밀 값이 있는지 끝까지 확인하지 못했어요",
-      "`c.7z`: 비밀 값이 있는지 확인할 수 없는 형식이에요",
+      "`a.zip`: 암호가 걸려 있어 비밀 값이 있는지 확인하지 못했습니다",
+      "`b.zip`: 너무 커서 비밀 값이 있는지 끝까지 확인하지 못했습니다",
+      "`c.7z`: 비밀 값이 있는지 확인할 수 없는 형식입니다",
     ],
     [
       "en",
@@ -858,7 +858,7 @@ describe("files an agent picked for its answer", () => {
     await createPostgresChannelMemberStore(db).forget(INSTALL, HERE);
     await settle();
     expect(posts()).toHaveLength(2);
-    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했습니다.");
     expect(JSON.stringify(seen)).not.toContain("payroll");
   });
 
@@ -881,7 +881,7 @@ describe("files an agent picked for its answer", () => {
     await client.exec("UPDATE session_links SET muted = true");
     await settle();
     expect(posts()).toHaveLength(2);
-    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했습니다.");
     expect(JSON.stringify(seen)).not.toContain("payroll");
   });
 
@@ -905,7 +905,7 @@ describe("files an agent picked for its answer", () => {
       { path: "out/payroll-plan.csv", reason: "secret" },
     ]);
     expect(posts()).toHaveLength(2);
-    expect(posts()[1]).toContain("파일 2개는 Slack에 올리지 못했어요");
+    expect(posts()[1]).toContain("파일 2개는 Slack에 올리지 못했습니다.");
     expect(JSON.stringify(seen)).not.toContain("payroll");
   });
 
@@ -925,7 +925,7 @@ describe("files an agent picked for its answer", () => {
     ]);
     const [, line = "", ...more] = posts();
     expect(more).toEqual([]);
-    expect(line).toContain("파일 5개는 Slack에 올리지 못했어요");
+    expect(line).toContain("파일 5개는 Slack에 올리지 못했습니다.");
     expect(line).toContain(`https://werft.example/sessions/${at.sessionId}`);
     expect(logged).not.toMatch(/payroll|locked|huge|never-made/);
     expect(await kept(at)).toEqual([
@@ -1041,7 +1041,7 @@ describe("what Slack answers of the post", () => {
       await settle(6);
       expect(shown()).toHaveLength(1);
       expect(posts()).toHaveLength(2);
-      expect(posts()[1]).toContain("올라갔는지 확인하지 못했어요");
+      expect(posts()[1]).toContain("올라갔는지 확인하지 못했습니다");
       expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "unsure" }]);
     });
   }
@@ -1055,7 +1055,7 @@ describe("what Slack answers of the post", () => {
     await settle(6);
     expect(shown()).toHaveLength(1);
     expect(posts()).toHaveLength(2);
-    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했어요");
+    expect(posts()[1]).toContain("파일 1개는 Slack에 올리지 못했습니다.");
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "refused" }]);
   });
 
@@ -1186,7 +1186,7 @@ describe("[보안] files go only where their answer may", () => {
     await answered(at, { "out/a.csv": "clear" });
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
-    expect(posts()[1]).toContain("만든 파일이 1개 있어요");
+    expect(posts()[1]).toContain("만든 파일이 1개 있습니다");
     expect(posts()[1]).toContain("Werft에서 파일 받기");
     expect(posts()[1]).toContain(`/sessions/${at.sessionId}`);
     expect(await kept(at)).toEqual([{ path: "out/a.csv", reason: "shared" }]);
@@ -1214,8 +1214,8 @@ describe("[보안] files go only where their answer may", () => {
     });
     await settle();
     expect(methods()).toEqual(["chat.postMessage", "chat.postMessage"]);
-    expect(posts()[1]).toContain("만든 파일이 2개 있어요");
-    expect(posts()[1]).toContain("파일 4개는 Slack에 올리지 못했어요");
+    expect(posts()[1]).toContain("만든 파일이 2개 있습니다");
+    expect(posts()[1]).toContain("파일 4개는 Slack에 올리지 못했습니다.");
   });
 
   test("nor to one Slack does not tell of since", async () => {

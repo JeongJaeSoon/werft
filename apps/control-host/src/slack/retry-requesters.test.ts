@@ -465,6 +465,16 @@ const notTried = (
   calls: 0,
   sent,
 });
+/**
+ * What who may not ask now is told: a mention's to them alone, as no one else
+ * reads a DM. A web one's reason is on its page.
+ */
+const refused = (way: Way, { slackUserId }: Asked) =>
+  ({
+    mention: [{ to: slackUserId, text: LINES.noRequestRight }],
+    "Slack DM": [{ to: null, text: LINES.noUseRight }],
+    "web DM": [],
+  })[way];
 
 describe.each(WAYS)(
   "before a %s is tried again, who asked is checked",
@@ -481,15 +491,16 @@ describe.each(WAYS)(
     });
 
     test.each(CHANGES)(
-      "their %s is part of the check, whose answer stays on the turn alone",
+      "their %s is part of the check: the reason is on the turn, and they alone are told once",
       async (_what, change) => {
         const a = await asked(way);
         await a.fails();
         await change(a);
         await a.pass();
-        expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+        const told = notTried("requester_not_allowed", refused(way, a));
+        expect(await a.kept()).toEqual(told);
         await a.pass({ afterMs: 5 * MINUTE_MS });
-        expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+        expect(await a.kept()).toEqual(told);
       },
     );
 
@@ -562,7 +573,7 @@ describe.each(WAYS)("as a runtime picks a %s up, it is checked anew", (way) => {
   });
 
   test.each(CHANGES)(
-    "their %s is part of the check: no runtime has it, the reason stays on the turn, and it is not tried again",
+    "their %s is part of the check: no runtime has it, the reason is on the turn, they alone are told, and it is not tried again",
     async (_what, change) => {
       const a = await asked(way);
       await change(a);
@@ -571,7 +582,9 @@ describe.each(WAYS)("as a runtime picks a %s up, it is checked anew", (way) => {
       expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
       await a.pass({ afterMs: 11_000 });
       await a.pass({ afterMs: 5 * MINUTE_MS });
-      expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+      expect(await a.kept()).toEqual(
+        notTried("requester_not_allowed", refused(way, a)),
+      );
       expect(await a.pickUp()).toBeNull();
     },
   );
@@ -608,7 +621,7 @@ describe.each(WAYS)("as a runtime picks a %s up, it is checked anew", (way) => {
   });
 });
 
-test("a mention picked up once its channel is offgoes to no runtime, with nothing said", async () => {
+test("a mention picked up once its channel is off goes to no runtime, and who asked alone is told", async () => {
   const a = await asked("mention");
   await client.query(
     "UPDATE surface_bindings SET mode = 'off' WHERE agent_id = $1",
@@ -616,8 +629,36 @@ test("a mention picked up once its channel is offgoes to no runtime, with nothin
   );
   expect(await a.pickUp()).toBeNull();
   await a.pass({ afterMs: 11_000 });
-  expect(await a.kept()).toEqual(notTried("channel_stopped"));
+  expect(await a.kept()).toEqual(
+    notTried("channel_stopped", [
+      { to: a.slackUserId, text: LINES.channelOff },
+    ]),
+  );
 });
+
+test.each(["mention", "Slack DM"] as const)(
+  "a guest's %s that waited while guests were turned off goes to no runtime, and they alone are told once",
+  async (way) => {
+    const a = await asked(way);
+    await client.query(
+      `UPDATE conversation_turns SET slack_subject = jsonb_set(slack_subject,
+         '{subject,surface}', '{"slack_user_kind": "guest"}')
+       WHERE agent_id = $1`,
+      [a.agentId],
+    );
+    expect(await a.pickUp()).toBeNull();
+    await a.pass();
+    const told = notTried("requester_not_allowed", [
+      {
+        to: way === "mention" ? a.slackUserId : null,
+        text: LINES.guestDisabled,
+      },
+    ]);
+    expect(await a.kept()).toEqual(told);
+    await a.pass({ afterMs: 5 * MINUTE_MS });
+    expect(await a.kept()).toEqual(told);
+  },
+);
 
 test("a mention picked up for one who leads it and one it carries is checked for both", async () => {
   const a = await asked("mention", false, ["request"]);
@@ -646,7 +687,11 @@ test("the check of a mention reads the Slack team of who asked, as for a new men
   const a = await asked("mention");
   await a.fails();
   await a.pass({ slackUser: { team_id: "T0OTHER" } });
-  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+  expect(await a.kept()).toEqual(
+    notTried("requester_not_allowed", [
+      { to: a.slackUserId, text: LINES.membersOnly },
+    ]),
+  );
 });
 
 test("a mention is not tried again for a person whose Slack account is deactivated", async () => {
@@ -673,7 +718,12 @@ test("the check of a mention reads whom the Slack account is linked to", async (
     [other, a.slackUserId],
   );
   await a.pass();
-  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+  // Nothing of what the one before asked, only to ask again.
+  expect(await a.kept()).toEqual(
+    notTried("requester_not_allowed", [
+      { to: null, text: LINES.mentionUnfinished },
+    ]),
+  );
 });
 
 const denied = (reason_code: string, outcome = "deny") => ({
@@ -705,18 +755,28 @@ const binding = (set: string) => (a: Asked) =>
   client.query(`UPDATE surface_bindings SET ${set} WHERE agent_id = $1`, [
     a.agentId,
   ]);
-test.each<[string, (a: Asked) => Promise<unknown>]>([
-  ["the channel is off", binding("mode = 'off'")],
-  [
-    "the channel is emergency-stopped",
-    binding(
-      "mode = 'off', emergency_stopped_at = now(), emergency_stop_reason = 'x'",
-    ),
-  ],
+test.each<[string, string, (a: Asked) => Promise<unknown>]>([
+  ["the channel is off", LINES.channelOff, binding("mode = 'off'")],
   [
     "the channel waits for its approval",
+    LINES.pendingApproval,
     binding("surface_kind = 'private_channel', status = 'pending_approval'"),
   ],
+])(
+  "when %s, the mention is let go and who asked alone is told once",
+  async (_name, text, change) => {
+    const a = await asked("mention");
+    await a.fails();
+    await change(a);
+    await a.pass();
+    const told = notTried("channel_stopped", [{ to: a.slackUserId, text }]);
+    expect(await a.kept()).toEqual(told);
+    await a.pass({ afterMs: 5 * MINUTE_MS });
+    expect(await a.kept()).toEqual(told);
+  },
+);
+
+test.each<[string, (a: Asked) => Promise<unknown>]>([
   [
     "the bot left the channel",
     binding("surface_kind = 'private_channel', status = 'left'"),
@@ -727,24 +787,69 @@ test.each<[string, (a: Asked) => Promise<unknown>]>([
       client.query("DELETE FROM slack_apps WHERE agent_id = $1", [a.agentId]),
   ],
 ])(
-  "when %s, the mention is let go with nothing said of who asked",
+  "when %s, there is no place to tell who asked, and the mention is let go",
   async (_name, change) => {
     const a = await asked("mention");
     await a.fails();
     await change(a);
     await a.pass();
-    expect(await a.kept()).toEqual(notTried(null));
+    expect(await a.kept()).toEqual(notTried("channel_stopped"));
     await a.pass({ afterMs: 5 * MINUTE_MS });
-    expect(await a.kept()).toEqual(notTried(null));
+    expect(await a.kept()).toEqual(notTried("channel_stopped"));
   },
 );
 
-test("what the agent itself may not do is no refusal of who asked", async () => {
+test("what the agent itself may not do is told as a new mention there is, and kept as the channel's", async () => {
   const a = await asked("mention");
   await a.fails();
   await a.pass(denied("agent_ceiling"));
-  expect(await a.kept()).toEqual(notTried(null));
+  expect(await a.kept()).toEqual(
+    notTried("channel_stopped", refused("mention", a)),
+  );
 });
+
+test.each<[string, Way, string, string, string | null]>([
+  [
+    "its conversations are off",
+    "mention",
+    "conversation_rollout = 'shadow'",
+    "rollout_off",
+    LINES.rolloutLowered,
+  ],
+  [
+    "its conversations are off",
+    "Slack DM",
+    "conversation_rollout = 'shadow'",
+    "rollout_off",
+    LINES.rolloutLowered,
+  ],
+  [
+    "its one-to-one conversations are off",
+    "Slack DM",
+    "dm_enabled = false",
+    "channel_stopped",
+    LINES.dmOff,
+  ],
+  [
+    "its one-to-one conversations are off",
+    "web DM",
+    "dm_enabled = false",
+    "dm_off",
+    null,
+  ],
+])(
+  "once %s, a %s that waited is let go and told so",
+  async (_what, way, set, detail, text) => {
+    const a = await asked(way);
+    await a.fails();
+    await client.query(`UPDATE agents SET ${set} WHERE id = $1`, [a.agentId]);
+    await a.pass();
+    const told = notTried(detail, text === null ? [] : [{ to: null, text }]);
+    expect(await a.kept()).toEqual(told);
+    await a.pass({ afterMs: 5 * MINUTE_MS });
+    expect(await a.kept()).toEqual(told);
+  },
+);
 
 test.each(WAYS)(
   "a %s a paused agent was sent before is not tried again, nor once the agent is back on",
@@ -759,7 +864,7 @@ test.each(WAYS)(
     await status("paused");
     await a.pass();
     const told = notTried(
-      null,
+      "agent_inactive",
       way === "web DM" ? [] : [{ to: null, text: LINES.agentInactive }],
     );
     expect(await a.kept()).toEqual(told);
@@ -807,26 +912,33 @@ describe("a mention's turn that carries other people's", () => {
     expect((await a.kept()).tries).toHaveLength(2);
   });
 
-  test("ends when who leads it may not ask now, and the thread is asked once to say the others' again", async () => {
+  // The thread is not told whose it is, nor why.
+  const both = async (a: Asked, slackUserId: string) => {
+    const { sent, ...kept } = await a.kept();
+    expect(kept.tries).toEqual([
+      { state: "no_decision", end_detail: "requester_not_allowed" },
+    ]);
+    expect(sent).toHaveLength(2);
+    expect(new Map(sent.map(({ to, text }) => [to, text]))).toEqual(
+      new Map([
+        [null, LINES.mentionUnfinished],
+        [slackUserId, LINES.noRequestRight],
+      ]),
+    );
+  };
+
+  test("ends when who leads it may not ask now: they alone are told, and the thread is asked once to say the others' again", async () => {
     const { a } = await carrying("request", "request");
     await leaves(a.userId);
     await a.pass();
-    expect(await a.kept()).toEqual(
-      notTried("requester_not_allowed", [
-        { to: null, text: LINES.mentionUnfinished },
-      ]),
-    );
+    await both(a, a.slackUserId);
   });
 
-  test("ends when one it carries may not ask now, and the thread is asked to say the rest again", async () => {
+  test("ends when one it carries may not ask now: they alone are told, and the thread is asked to say the rest again", async () => {
     const { a, others } = await carrying("request");
     await leaves(others[0].userId);
     await a.pass();
-    expect(await a.kept()).toEqual(
-      notTried("requester_not_allowed", [
-        { to: null, text: LINES.mentionUnfinished },
-      ]),
-    );
+    await both(a, others[0].slackUserId);
   });
 
   test("waits for one who cannot be told, then tells them alone, and the thread of the rest", async () => {

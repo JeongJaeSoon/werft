@@ -17,7 +17,7 @@ import type { SlackHome } from "./slack-home.ts";
 import { createHomePress, type HomePressHost } from "./slack-home-press.ts";
 import type { HomeWork } from "./slack-home-view.ts";
 import type { Allowed } from "./slack-owner-card.ts";
-import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
+import { slackAlreadySaid } from "./slack-prompt-said.ts";
 
 const A = SLACK_INTERACTION_ACTIONS;
 const WORKSPACE = randomUUID();
@@ -293,7 +293,7 @@ const TAKEN: [string, string][] = [
 
 /** Who is not shown or let do what is the person's own, and what they read. */
 const NOT_CONFIRMED: [Parameters<typeof harness>[0], string, string][] = [
-  [{ user: { is_restricted: true } }, "unconfirmed", "멤버인지 확인하지"],
+  [{ user: { is_restricted: true } }, "outsider", "멤버인지 확인하지"],
   [{ link: { ...linked, status: "disabled" } }, "unconfirmed", "멤버인지"],
   [{ link: { status: "unlinked" } }, "unlinked", CONNECT],
   [{ link: { ...linked, status: "stale" } }, "stale", CONNECT],
@@ -529,7 +529,7 @@ describe("answering from the Home tab", () => {
     async (standing) => {
       const h = harness({ asked: PERMISSION, standing });
       await h.press(A.homeAnswer);
-      expect(h.last()).toContain(SLACK_PROMPT_MESSAGES.ko.already[standing]);
+      expect(h.last()).toContain(slackAlreadySaid("ko", standing).text);
       expect(h.last()).not.toContain("bun run release");
       expect(h.last()).not.toContain(A.permissionAllow);
       expect(h.results).toEqual(["home:already"]);

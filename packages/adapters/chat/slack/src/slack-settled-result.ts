@@ -9,6 +9,7 @@ const UNDECIDED = [
   "paused",
   "stopped",
   "workspaceStopped",
+  "teamChanged",
 ] as const;
 
 /** How a request ended, as its card says once it is settled. */
@@ -32,6 +33,7 @@ export const SLACK_SETTLED_TELLS = {
   paused: "request.over",
   stopped: "request.over",
   workspaceStopped: "request.over",
+  teamChanged: "requestsCancelledTeamChanged",
 } as const satisfies Record<SlackPromptResult, SlackNoticeName>;
 
 /** A result a person chose, as opposed to one the request ran out to. */
@@ -55,6 +57,7 @@ export function slackSettledResult(
   if (display.closedReason === "workspace_emergency_stopped") {
     return "workspaceStopped";
   }
+  if (display.closedReason === "managing_team_changed") return "teamChanged";
   if (display.closedReason === "expired") return "expired";
   if (display.closedReason === "session_paused") return "paused";
   if (display.closedReason === "wait_ended") return "waitEnded";

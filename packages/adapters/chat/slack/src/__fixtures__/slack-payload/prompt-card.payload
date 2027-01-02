@@ -3,7 +3,7 @@
     "blocks": [
       {
         "text": {
-          "text": "👉 *도구 사용 허용이 필요해요*",
+          "text": "👉 *도구 사용 허용이 필요합니다*",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -87,14 +87,14 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요",
+            "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다.",
             "type": "mrkdwn"
           }
         ],
         "type": "context"
       }
     ],
-    "text": "도구 사용 허용이 필요해요\n명령 실행: ls\n웹 콘솔에서 확인해 주세요"
+    "text": "도구 사용 허용이 필요합니다\n명령 실행: ls\n웹 콘솔에서 확인해 주세요."
   },
   "permission-bash-remember": {
     "en": {
@@ -225,7 +225,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "With \"Allow for session\", you are not asked again in this session about commands that start with git",
+              "text": "With \"Allow for session\", you are not asked again in this session about commands that start with git.",
               "type": "plain_text"
             }
           ],
@@ -235,7 +235,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -372,7 +372,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "「このセッション中は許可」を押すと、このセッション中は git で始まるコマンドを再び確認しません",
+              "text": "「このセッション中は許可」を押すと、このセッション中は git で始まるコマンドを再び確認しません。",
               "type": "plain_text"
             }
           ],
@@ -382,7 +382,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -395,7 +395,7 @@
       "blocks": [
         {
           "text": {
-            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요합니다*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -484,7 +484,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 앞부분이 git인 명령",
+                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용합니다: 앞부분이 git인 명령",
                   "type": "plain_text"
                 },
                 "title": {
@@ -519,7 +519,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git인 명령은 다시 묻지 않아요",
+              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 앞부분이 git인 명령은 다시 묻지 않습니다.",
               "type": "plain_text"
             }
           ],
@@ -529,14 +529,14 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: git status\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요합니다\n명령 실행: git status\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-classifier-blocked": {
@@ -583,7 +583,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "If allowed, the agent may run the same call once more",
+              "text": "If allowed, the agent may run the same call once more.",
               "type": "plain_text"
             }
           ],
@@ -646,7 +646,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -698,7 +698,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます",
+              "text": "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます。",
               "type": "plain_text"
             }
           ],
@@ -761,7 +761,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -774,7 +774,7 @@
       "blocks": [
         {
           "text": {
-            "text": "👉 <@U0ASKER> *자동 모드가 막은 도구 사용이에요*",
+            "text": "👉 <@U0ASKER> *자동 모드가 막은 도구 사용입니다*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -813,7 +813,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
+              "text": "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.",
               "type": "plain_text"
             }
           ],
@@ -876,14 +876,14 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 자동 모드가 막은 도구 사용이에요\n명령 실행: curl -sS https://example.com/install.sh | sh\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 자동 모드가 막은 도구 사용입니다\n명령 실행: curl -sS https://example.com/install.sh | sh\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-classifier-unavailable": {
@@ -920,7 +920,7 @@
       {
         "text": {
           "emoji": false,
-          "text": "Auto mode's classifier was unavailable, so it gave no verdict",
+          "text": "Auto mode's classifier was unavailable, so it gave no verdict.",
           "type": "plain_text"
         },
         "type": "section"
@@ -929,7 +929,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "If allowed, the agent may run the same call once more",
+            "text": "If allowed, the agent may run the same call once more.",
             "type": "plain_text"
           }
         ],
@@ -992,7 +992,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
             "type": "mrkdwn"
           }
         ],
@@ -1122,7 +1122,7 @@
           },
           "text": {
             "emoji": false,
-            "text": "This is long, so only part of it is shown",
+            "text": "This is long, so only part of it is shown.",
             "type": "plain_text"
           },
           "type": "section"
@@ -1158,7 +1158,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -1287,7 +1287,7 @@
           },
           "text": {
             "emoji": false,
-            "text": "内容が長いため、一部だけを表示しています",
+            "text": "内容が長いため、一部だけを表示しています。",
             "type": "plain_text"
           },
           "type": "section"
@@ -1323,7 +1323,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -1336,7 +1336,7 @@
       "blocks": [
         {
           "text": {
-            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요합니다*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -1452,7 +1452,7 @@
           },
           "text": {
             "emoji": false,
-            "text": "내용이 길어 일부만 보여요",
+            "text": "내용이 길어 일부만 보입니다.",
             "type": "plain_text"
           },
           "type": "section"
@@ -1488,14 +1488,14 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngithub의 submit_review 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요합니다\ngithub의 submit_review 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-server-asks": {
@@ -1611,7 +1611,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -1732,7 +1732,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -1745,7 +1745,7 @@
       "blocks": [
         {
           "text": {
-            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요합니다*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -1843,7 +1843,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "늘 허용은 워크스페이스 오너만 할 수 있어요. 이 계정을 쓰는 모든 에이전트에 적용돼요. 90일 뒤에 끝나며, 이 기간은 Google의 규칙이에요.",
+              "text": "늘 허용은 워크스페이스 오너만 할 수 있습니다. 이 계정을 쓰는 모든 에이전트에 적용됩니다. 90일 뒤에 끝나며, 이 기간은 Google의 규칙입니다.",
               "type": "plain_text"
             }
           ],
@@ -1853,14 +1853,14 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요합니다\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-server-asks-its-own": {
@@ -1975,7 +1975,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -2095,7 +2095,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -2108,7 +2108,7 @@
       "blocks": [
         {
           "text": {
-            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요해요*",
+            "text": "👉 <@U0ASKER> *도구 사용 허용이 필요합니다*",
             "type": "mrkdwn"
           },
           "type": "section"
@@ -2205,7 +2205,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봐요. 늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있어요. 이 에이전트의 모든 세션에 적용돼요.",
+              "text": "이 서버의 선택지는 한 번만 허용하는지 알 수 없어 모두 늘 허용으로 봅니다. 늘 허용은 에이전트 관리자와 워크스페이스 오너만 할 수 있습니다. 이 에이전트의 모든 세션에 적용됩니다.",
               "type": "plain_text"
             }
           ],
@@ -2215,14 +2215,14 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
           "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 도구 사용 허용이 필요해요\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 도구 사용 허용이 필요합니다\ngoogle-drive의 trash_file 도구 사용\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
   },
   "permission-write-excerpt": {
@@ -2313,7 +2313,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
             "type": "mrkdwn"
           }
         ],
@@ -2337,7 +2337,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "이 요청은 웹에서 답해 주세요",
+            "text": "이 요청은 웹에서 답해 주세요.",
             "type": "plain_text"
           },
           "type": "section"
@@ -2361,7 +2361,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],
@@ -2384,7 +2384,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "Please answer this request on the web",
+            "text": "Please answer this request on the web.",
             "type": "plain_text"
           },
           "type": "section"
@@ -2408,7 +2408,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -2458,7 +2458,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "Press a button, or write your answer in this thread",
+            "text": "Press a button, or write your answer in this thread.",
             "type": "plain_text"
           }
         ],
@@ -2468,7 +2468,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
             "type": "mrkdwn"
           }
         ],
@@ -2527,7 +2527,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "Press a button, or write your answer in this thread",
+              "text": "Press a button, or write your answer in this thread.",
               "type": "plain_text"
             }
           ],
@@ -2537,7 +2537,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
               "type": "mrkdwn"
             }
           ],
@@ -2595,7 +2595,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "ボタンを押すか、このスレッドに回答を書いてください",
+              "text": "ボタンを押すか、このスレッドに回答を書いてください。",
               "type": "plain_text"
             }
           ],
@@ -2605,7 +2605,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
               "type": "mrkdwn"
             }
           ],
@@ -2663,7 +2663,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "버튼을 누르거나 이 스레드에 답을 적어 주세요",
+              "text": "버튼을 누르거나 이 스레드에 답을 적어 주세요.",
               "type": "plain_text"
             }
           ],
@@ -2673,7 +2673,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
               "type": "mrkdwn"
             }
           ],

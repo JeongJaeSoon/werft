@@ -62,6 +62,7 @@ type TurnRow = {
   state: ConversationTurnState;
   decision: ConversationTurnDecision | null;
   end_reason: string | null;
+  end_detail: string | null;
   limit_reached: DmTurnEndReason | null;
   refusal: DmTurnEndReason | null;
   input_id: ConversationInputId | null;
@@ -74,7 +75,7 @@ type TurnRow = {
 // One conversation turn `ct` that ran (never a web input's holder row), with
 // its queue entry, which names the input it answers and which try it was.
 const TURN_COLUMNS = sql`ct.id, ct.created_at, ct.ended_at, ct.state,
-  ct.decision, ct.end_reason, ct.limit_reached,
+  ct.decision, ct.end_reason, ct.end_detail, ct.limit_reached,
   -- An older image keeps no refused_by: its budget refusal was the account's.
   (SELECT COALESCE(p.refused_by, 'budget') FROM conversation_turn_permits p
     WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -147,6 +148,15 @@ const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
   dm_turned_off: "dm_turned_off",
 };
 
+/** What refused a message that waited, as the server kept it on its turn. */
+const REFUSALS: Record<string, DmTurnEndReason> = {
+  requester_not_allowed: "no_right",
+  requester_unconfirmed: "unconfirmed",
+  agent_inactive: "stopped",
+  rollout_off: "stopped",
+  dm_off: "dm_turned_off",
+};
+
 function endReasonOf(row: TurnRow): DmTurnEndReason | null {
   switch (row.state) {
     case "running":
@@ -159,6 +169,9 @@ function endReasonOf(row: TurnRow): DmTurnEndReason | null {
   }
   if (row.refusal !== null) return row.refusal;
   if (row.limit_reached !== null) return row.limit_reached;
+  const refused =
+    row.end_detail === null ? undefined : REFUSALS[row.end_detail];
+  if (refused !== undefined) return refused;
   // The queue's word on it, while the queue still keeps it.
   const outcome = row.outcome as {
     outcome?: unknown;
@@ -266,6 +279,7 @@ function lastTurnOf(row: TopicRow): DmTopicItem["last_turn"] {
     state: row.last_state,
     decision: row.last_decision,
     end_reason: row.last_end_reason,
+    end_detail: row.last_end_detail,
     limit_reached: row.last_limit_reached,
     refusal: row.last_refusal,
     input_id: row.last_input_id,
@@ -797,6 +811,7 @@ export function createPostgresDirectMessageReadStore(
               lt.id AS last_id, lt.created_at AS last_created_at,
               lt.ended_at AS last_ended_at, lt.state AS last_state,
               lt.decision AS last_decision, lt.end_reason AS last_end_reason,
+              lt.end_detail AS last_end_detail,
               lt.limit_reached AS last_limit_reached,
               lt.refusal AS last_refusal, lt.input_id AS last_input_id,
               lt.attempt AS last_attempt, lt.queue_state AS last_queue_state,

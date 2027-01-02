@@ -20,24 +20,36 @@ type Step = NonNullable<Work["items"][number]["yours"]>["step"];
 
 const MINE = { user_id: USER_ID, name: "민지" };
 
-const mine = (step: Step, server_name = "linear"): Work => ({
-  items: [
-    {
-      turn_id: "1",
-      status: "waiting",
-      requester: MINE,
-      yours: {
-        ask_id: ASK,
-        step,
-        server_name,
-        session_id: ["ask", "connect", "declined"].includes(step) ? null : OWN,
+type Status = Work["items"][number]["status"];
+
+const mine = (
+  step: Step,
+  { status = "asked", ...yours }: { status?: Status; answer?: string } = {},
+): Work => {
+  const begun = !["ask", "connect", "declined"].includes(step);
+  return {
+    items: [
+      {
+        turn_id: "1",
+        status,
+        rest: false,
+        requester: MINE,
+        yours: {
+          ask_id: ASK,
+          step,
+          server_name: "linear",
+          session_id: begun ? OWN : null,
+          work_turn_id: begun ? "2" : null,
+          answer: null,
+          ...yours,
+        },
       },
-    },
-  ],
-  posts: [],
-});
-const theirs = (status: "waiting" | "posted" | "stopped"): Work => ({
-  items: [{ turn_id: "1", status, requester: MINE, yours: null }],
+    ],
+    posts: [],
+  };
+};
+const theirs = (status: Status, rest = false, requester = MINE): Work => ({
+  items: [{ turn_id: "1", status, rest, requester, yours: null }],
   posts: [],
 });
 const posted = (work: Work, server_names = ["linear"]): Work => ({
@@ -134,8 +146,11 @@ function open(
     over = {},
     answer = () => new Response(null, { status: 204 }),
     ownReads = [],
+    ownError,
   }: {
     over?: object;
+    /** What the turn of their own session ended on. */
+    ownError?: string;
     answer?: () => Response;
     /** What was read of the session of their own is put here. */
     ownReads?: string[];
@@ -164,7 +179,20 @@ function open(
     [`GET ${at}`]: () => json(200, session),
     [`GET ${at}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
-    [`GET /v1/sessions/${OWN}/events`]: readOwn(streamed(OWN, OWN_EVENTS)),
+    [`GET /v1/sessions/${OWN}/events`]: readOwn(
+      streamed(OWN, [
+        ...OWN_EVENTS,
+        ...(ownError === undefined
+          ? []
+          : [
+              [
+                "2",
+                "error",
+                { code: "engine_error", message: ownError },
+              ] as const,
+            ]),
+      ]),
+    ),
     [`GET /v1/sessions/${OWN}/turns`]: readOwn(() =>
       json(200, {
         items: [turnRow(OWN, "1", "completed"), turnRow(OWN, "2", "running")],
@@ -224,7 +252,7 @@ test("the person who asked is asked whether to use their account, and what they 
   await says("이 세션에서 내 linear 계정을 쓸까요?");
   await says("나에게만 표시");
   await user.click(use);
-  await says("내 linear 계정을 씁니다.");
+  await says("작업하고 있습니다.");
   expect(sent).toEqual([{ choice: "use" }]);
   expect(buttons("쓰기")).toHaveLength(0);
 });
@@ -233,7 +261,7 @@ test("not using it says so, and what would", async () => {
   const user = await setupUser();
   const sent = open(() => mine("ask"));
   await user.click(await button("하지 않기"));
-  await says("이 세션에서는 내 linear 계정을 쓰지 않습니다.");
+  await says("이 세션에서는 내 linear 계정을 사용하지 않습니다.");
   expect(sent).toEqual([{ choice: "decline" }]);
 });
 
@@ -276,7 +304,7 @@ test.each([
   },
 );
 
-test("once the answer was gone over, it is not said again that it will be shown first", async () => {
+test("once the answer was gone over, the work is said to go on and the answer stands there no more", async () => {
   const user = await setupUser();
   let step: Step = "review";
   open(() => mine(step));
@@ -286,7 +314,7 @@ test("once the answer was gone over, it is not said again that it will be shown 
   await user.click(post);
   await waitFor(() => expect(document.body.textContent).not.toContain(ANSWER));
   await screen.findByRole("link", { name: "내 작업 보기" });
-  expect(document.body.textContent).not.toContain("먼저 보여 드립니다");
+  await says("작업하고 있습니다.");
 });
 
 test.each([
@@ -347,7 +375,7 @@ test("a post no service was used for names only who posted it", async () => {
 });
 
 test("the one who posted it still finds their own work", async () => {
-  open(() => posted(mine("posted")));
+  open(() => posted(mine("posted", { status: "posted" })));
   const link = await screen.findByRole("link", { name: "내 작업 보기" });
   expect(link.getAttribute("href")).toBe(`/sessions/${OWN}`);
   const shown = document.body.textContent ?? "";
@@ -355,29 +383,88 @@ test("the one who posted it still finds their own work", async () => {
   expect(shown.indexOf(ANSWER)).toBeLessThan(shown.indexOf("내 작업 보기"));
 });
 
-test("one that came to nothing says so to the one who asked", async () => {
-  open(() => mine("unposted"));
-  await says("올리지 않았습니다.");
-});
-
 test.each([
-  ["not_in_channel", "비공개 채널에 지금 없어서", "채널에 들어간 뒤"],
-  ["channel_unconfirmed", "확인하지 못해", "Slack 계정을 확인한 뒤"],
+  [
+    "kept_private",
+    "kept_private",
+    "결과를 공유하지 않았습니다.\n아래 결과는 나에게만 보입니다.",
+  ],
+  [
+    "unshown",
+    "unposted",
+    "먼저 보여 드리지 못해 결과를 공유하지 않았습니다.\n아래 결과는 나에게만 보입니다.",
+  ],
+  ["not_in_channel", "unposted", "채널에 들어간 뒤"],
+  ["not_checked", "unposted", "Slack 계정을 확인한 뒤"],
+  // Of these everybody reads as much.
+  ["outsiders", "unposted", "작업을 완료했습니다.\n결과는 올리지 못했습니다."],
+  [
+    "post_failed",
+    "post_failed",
+    "작업을 완료했습니다.\nSlack 오류로 결과를 올리지 못했습니다.",
+  ],
 ] as const)(
-  "one held back over their place in a private channel says why and what to do: %s",
-  async (held_back_for, why, todo) => {
-    const work = mine("unposted");
-    const [item] = work.items;
-    const yours = item?.yours;
-    if (!yours) throw new Error("no item");
-    open(() => ({
-      ...work,
-      items: [{ ...item, yours: { ...yours, held_back_for } }],
-    }));
-    await says(why);
-    await says(todo);
+  "one that was not posted (%s) says so to the one who asked, over the answer",
+  async (step, status, words) => {
+    open(() => mine(step, { status, answer: ANSWER }));
+    await says(words);
+    await says(ANSWER);
+    await says("나에게만 표시");
+    const shown = document.body.textContent ?? "";
+    expect(shown.indexOf(words)).toBeLessThan(shown.indexOf(ANSWER));
   },
 );
+
+test.each([
+  [
+    "declined",
+    "이 세션에서는 내 linear 계정을 사용하지 않습니다.\n사용하려면 새 세션에서 요청해 주세요.",
+  ],
+  [
+    "connect_lapsed",
+    "24시간 안에 계정을 연결하지 않아 작업을 시작하지 않았습니다.\n필요하시면 다시 요청해 주세요.",
+  ],
+  [
+    "start_refused",
+    "작업을 시작하지 못했습니다.\n에이전트 관리자에게 문의해 주세요.",
+  ],
+  ["start_failed", "작업을 시작하지 못했습니다.\n잠시 뒤 다시 요청해 주세요."],
+] as const)(
+  "one that never began (%s) says why to the one who asked",
+  async (step, words) => {
+    open(() => mine(step, { status: "not_started" }));
+    await says(words);
+    await says("나에게만 표시");
+  },
+);
+
+test.each([
+  ["failed", "failed", "작업을 완료하지 못했습니다."],
+  ["halted", "stopped", "작업이 중단되었습니다."],
+] as const)(
+  "work that %s shows the reason its session gives below, to the one who asked",
+  async (step, status, words) => {
+    open(() => mine(step, { status }), { ownError: "The model gave up." });
+    await says(`${words}\n아래에서 이유를 확인할 수 있습니다.`);
+    await waitFor(() => {
+      const shown = document.body.textContent ?? "";
+      expect(shown.indexOf("The model gave up.")).toBeGreaterThan(
+        shown.indexOf("아래에서 이유를"),
+      );
+    });
+  },
+);
+
+test("work cut short by a lost connection leads to where the account is connected again", async () => {
+  open(() => mine("disconnected", { status: "failed" }));
+  await says(
+    "linear 연결이 끊겨 작업을 완료하지 못했습니다.\n계정을 다시 연결한 뒤 다시 요청해 주세요.",
+  );
+  const link = await screen.findByRole("link", { name: "계정을 다시 연결" });
+  expect(link.getAttribute("href")).toBe(
+    "/account?server=linear#linked-accounts",
+  );
+});
 
 test.each([
   ["ask", "확인 필요"],
@@ -419,23 +506,32 @@ test.each(["working", "review"] as const)(
   },
 );
 
+const DONE = "작업을 완료했습니다.";
 test.each([
-  ["waiting", "민지 님의 확인을 기다립니다"],
-  ["stopped", "이 일은 여기서 멈췄습니다."],
+  ["asked", "민지 님의 확인을 기다리고 있습니다"],
+  ["working", "작업하고 있습니다."],
+  ["kept_private", `${DONE}\n결과는 민지 님에게만 보입니다.`],
+  ["no_reply", `${DONE}\n따로 남긴 답변은 없습니다.`],
+  ["unposted", `${DONE}\n결과는 올리지 못했습니다.`],
+  ["post_failed", `${DONE}\nSlack 오류로 결과를 올리지 못했습니다.`],
+  ["not_started", "작업을 시작하지 않았습니다."],
+  ["failed", "작업을 완료하지 못했습니다."],
+  ["stopped", "작업이 중단되었습니다."],
 ] as const)(
   "[보안] anybody else of one that is %s sees that alone: no service, no tool record, nothing read of the other's session",
   async (status, words) => {
     const ownReads: string[] = [];
     open(() => theirs(status), { ownReads });
     await says(words);
-    expect(within(document.body).getAllByText(words).length).toBeGreaterThan(0);
     for (const name of ["쓰기", "하지 않기", "세션에 올리기"]) {
       expect(buttons(name)).toHaveLength(0);
     }
     const shown = document.body.textContent ?? "";
     expect(shown).not.toContain("나에게만 표시");
     expect(shown).not.toMatch(/linear|연결 필요|확인 필요/);
-    expect(shown.includes("쉬는 중")).toBe(status === "stopped");
+    expect(shown.includes("쉬는 중")).toBe(
+      status !== "asked" && status !== "working",
+    );
     expect(
       document.querySelectorAll("[data-slot=session-own-account-tools]"),
     ).toHaveLength(0);

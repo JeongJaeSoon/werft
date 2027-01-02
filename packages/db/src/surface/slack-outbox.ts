@@ -108,14 +108,12 @@ import {
   previousAfterTurnResult,
   questionAskedAgain,
   requestsAskedIn,
-  retryRunAgain,
   saidAfterTurn,
   sessionAlias,
   sessionAwaitsRecovery,
   sessionLimitOfTurn,
   sessionNeedsInput,
   sessionOpen,
-  sessionPaused,
   sessionRuntimeKind,
   sessionsJoined,
   startFreshOffered,
@@ -124,6 +122,7 @@ import {
   taskCloseReason,
   titleSources,
   turnGoesOnColumns,
+  turnRunAgain,
   turnsJoined,
   turnsWithAnswers,
   turnUnasked,
@@ -172,8 +171,8 @@ import {
 import { lateStartsDue } from "./late-starts.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
+  answerWaits,
   completedPassed,
-  completedWaits,
   endsProgressMessage,
   endsWork,
   keepsProgressMessage,
@@ -244,6 +243,7 @@ import {
   promptCardOf,
   stopUntold,
 } from "./slack-prompt-card.ts";
+import { LINK_ASK_MARKED } from "./slack-request-marks.ts";
 import {
   CARD_RELEASED,
   ms,
@@ -400,7 +400,7 @@ const outboxRow = (alias: OutboxAlias) =>
 
 // Every CardChoice, and a held wait's: the card still waits on its request.
 const CHOICES = sql.raw(
-  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitForWords')",
+  "('open', 'reject_only', 'open_requester_left', 'reject_only_requester_left', 'waitStopped', 'waitPaused', 'waitForWords')",
 );
 
 // The post still waits on its thing, a notice said anew (`saidMark`) too, and
@@ -919,7 +919,7 @@ export function createPostgresSlackOutboxStore(
                      || ':' || l2.id || ':' || t.sequence
                  )))
                  OR ${completedPassed("t", sql.raw("l2"))}
-                 OR ${retryRunAgain("t")}
+                 OR ${turnRunAgain("t")}
                )),
             (SELECT max(t.sequence) ${fromTurns("t")} WHERE t.session_id = l2.session_id),
             0
@@ -975,7 +975,7 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${retryRunAgain("t")} AND NOT ${cutTurnAtSave("t", "told")}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))} AND NOT ${turnRunAgain("t")} AND NOT ${cutTurnAtSave("t", "told")}
                   AND NOT (l2.muted AND t.status = 'completed')
               )
               -- A progress message that went up says the work closed
@@ -1227,7 +1227,6 @@ export function createPostgresSlackOutboxStore(
             sources: joinedTurns.sources as SQL<StoredSourceSet | null>, // Kiel's column knows only the outer type; Wache wrote a StoredSourceSet.
             status: joinedTurns.status,
             terminalReason: joinedTurns.terminalReason,
-            sessionPaused,
             startFreshOffered,
             ...turnGoesOnColumns(),
             muted: sessionLinks.muted,
@@ -1289,8 +1288,8 @@ export function createPostgresSlackOutboxStore(
                       || ':' || ol.id || ':' || ot.sequence
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
-                  AND NOT ${completedWaits(db, "ot", sql.raw("ol"))}
-                  AND NOT ${retryRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
+                  AND NOT ${answerWaits(db, "ot", sql.raw("ol"))}
+                  AND NOT ${turnRunAgain("ot")} AND NOT ${cutTurnAtSave("ot", "held")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1314,7 +1313,7 @@ export function createPostgresSlackOutboxStore(
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
               sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
-              sql`NOT ${completedWaits(db, '"turns"', sql.raw('"session_links"'))}`,
+              sql`NOT ${answerWaits(db, '"turns"', sql.raw('"session_links"'))}`,
             ),
           )
           // Not by turns.id, which walks every turn in the table; within a
@@ -1512,8 +1511,8 @@ export function createPostgresSlackOutboxStore(
 
     async workReportsDue(limit) {
       // The keys the adapter's slackWorkReportDedupeKey makes, spelled in
-      // SQL: work_start:<link>, needs_person:<link>:<report>:<turn>, and
-      // for a wait on input :<round>, the requests the turn has asked.
+      // SQL: work_start:<link>, needs_person:<link>:<report>:<turn> and
+      // :<round>, the requests the turn has asked or when the hold began.
       const session = expression(sql`session_links.session_id`);
       const rows = rowsOf<WorkReportRow>(
         await db.execute(sql`
@@ -1547,7 +1546,7 @@ export function createPostgresSlackOutboxStore(
             CROSS JOIN LATERAL (
               -- notify_only: one line once its first turn is asked, never
               -- edited. Not for a link whose first turn was answered
-              -- before it (one open when the mode was set).
+              -- before it (one open when the mode was set) or shows its emoji.
               SELECT 'started' AS report, NULL::int AS turn_id, NULL::int AS round
               FROM (
                 ${firstTurnFrom(session, expression(sql`session_links.created_at`))}
@@ -1555,6 +1554,7 @@ export function createPostgresSlackOutboxStore(
               WHERE ${reportsStartOnly(sql.raw('"session_links"'))}
                 AND session_links.role = 'primary'
                 AND session_links.thread_id <> ''
+                AND NOT ${LINK_ASK_MARKED}
                 AND NOT EXISTS (
                   SELECT 1 FROM ${t} fo
                   WHERE fo.dedupe_key IN (
@@ -1573,10 +1573,10 @@ export function createPostgresSlackOutboxStore(
                 AND NOT ${postsPrompts(sql.raw('"session_links"'))}
               UNION ALL
               -- Waiting on a person's recovery decision: no card asks it.
-              -- Once per turn: nothing in the schema marks a second hold on
-              -- the same turn apart from the first.
+              -- Once a hold, by when it began; with none kept, once per turn.
               SELECT 'recovery', (
-                ${lastTurnSequence(session, "rt")}), NULL::int
+                ${lastTurnSequence(session, "rt")}),
+                floor(extract(epoch FROM ${sessionAlias("sessions")}.recovery_since) * 1000)::bigint
               WHERE ${sessionAwaitsRecovery(sessionAlias("sessions"))}
                 AND NOT ${waitsAtSave(sessionAlias("sessions"))}
             ) r

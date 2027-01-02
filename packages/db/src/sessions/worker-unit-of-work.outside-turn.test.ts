@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { CheckpointRef, WorkerEvent } from "@werft-ai/contracts";
-import { seatStopNoticeText, type WorkerFence } from "@werft-ai/platform";
+import {
+  type CheckpointRef,
+  DEFAULT_USER_LOCALE,
+  slackLineText,
+  type WorkerEvent,
+} from "@werft-ai/contracts";
+import type { WorkerFence } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -766,7 +771,7 @@ describe("the thread of a session whose idle worker stopped background work", ()
       {
         kind: "model_notice",
         threadTs: "1.000001",
-        text: seatStopNoticeText(null),
+        text: slackLineText(DEFAULT_USER_LOCALE, "session.seat_stopped", {}),
       },
     ]);
     expect((await posts())[0]?.text).not.toMatch(/npm|node|3000/);
@@ -831,7 +836,7 @@ describe("the thread of a session whose idle worker stopped background work", ()
     await append(fenceOf(sessionId, A), [stopped(1, ["npm"], "worker_change")]);
 
     expect((await posts()).map((post) => post.text)).toEqual([
-      seatStopNoticeText(null),
+      slackLineText(DEFAULT_USER_LOCALE, "session.seat_stopped", {}),
     ]);
   });
 

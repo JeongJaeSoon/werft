@@ -478,7 +478,7 @@ describe("the card", () => {
     expect(ko).toContain("Platform");
     expect(ko).toContain("멘션");
     expect(ko).toContain("개인 대화");
-    expect(ko).toContain("처음 앱을 열면 홈 탭에 안내가 보여요");
+    expect(ko).toContain("처음 앱을 열면 홈 탭에 안내가 보입니다");
     expect(ko).toContain("처음 하루 동안 대화를 듣기만 하고");
     const en = words(body({ locale: "en", agentName: "Ops" }));
     expect(en).toContain("A new agent is published: Ops");

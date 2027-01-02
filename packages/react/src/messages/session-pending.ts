@@ -15,6 +15,7 @@ export const sessionPendingKo = {
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
   "session.pending.closedTeamChanged": "에이전트의 담당 팀이 바뀌어 취소됨",
+  "session.pending.closedPlaceLost": "올릴 수 없는 곳이 되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -78,6 +79,8 @@ export const sessionPendingEn: Record<keyof typeof sessionPendingKo, string> = {
     "Cancelled because the agent was deleted",
   "session.pending.closedTeamChanged":
     "Cancelled because the agent's responsible team changed",
+  "session.pending.closedPlaceLost":
+    "Cancelled because it can no longer be posted there",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -141,6 +144,7 @@ export const sessionPendingJa: Record<keyof typeof sessionPendingKo, string> = {
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
   "session.pending.closedTeamChanged":
     "エージェントの担当チームが変わったため取り消し",
+  "session.pending.closedPlaceLost": "投稿できなくなったため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":

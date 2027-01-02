@@ -7,7 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   CODE_CHANNEL_AUDIENCE_CODE,
-  type CodeChannelAudience,
+  type CodeChannelRowAudience,
   codeChannelKeys,
   type SurfaceOutboxClaim,
   type SurfaceOutboxEntry,
@@ -23,7 +23,7 @@ import { drainSlackOutbox } from "./slack-outbox.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 const ID = codeChannelId(randomUUID());
-const AUDIENCE: CodeChannelAudience = {
+const AUDIENCE: CodeChannelRowAudience = {
   id: ID,
   workspaceId: "ws-1",
   agentId: "agent-1",
@@ -31,6 +31,7 @@ const AUDIENCE: CodeChannelAudience = {
   channelId: "C0CODE",
   originChannelId: "C0ORIGIN",
   toOrigin: false,
+  lastWent: null,
 };
 const NOW = Date.UTC(2026, 11, 26);
 
@@ -250,7 +251,10 @@ describe("[보안] words of work moved to a code channel, as they are about to g
             locale: "en",
             link_url: `https://werft.example/sessions/${sent.claimed.sessionId}`,
           },
-          dedupeKey: codeChannelKeys.held(ID, "reply:link-2:1"),
+          dedupeKey: codeChannelKeys.held(
+            { ...AUDIENCE, toOrigin },
+            "reply:link-2:1",
+          ),
         }),
       ]);
       expect(JSON.stringify(sent.enqueued)).not.toContain("private plan");

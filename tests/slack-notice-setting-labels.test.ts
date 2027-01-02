@@ -29,8 +29,6 @@ const NAMED = {
 // these notices point to no limit to raise.
 const NAMES_NO_LIMIT = [
   "unknownPriceTokens",
-  "budgetAccountUserAndUnknownPrice",
-  "budgetAccountTeamAndUnknownPrice",
   "budgetAccountAgentAndUnknownPrice",
   "sessionLimitUnknownPrice",
 ] as const;

@@ -254,7 +254,7 @@ With `?discard_unsaved=true`, files changed since the last save can be lost, so 
 
 A session on a connection that is not billed pauses between turns each time it uses 10,000,000 model tokens (`pause_reason: heavy_token_use`). Using up the max tokens per run set on a [routine](/autonomy/routines) does the same.
 
-- **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
+- **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). As it pauses, its Slack thread gets a post with **Continue**, which anyone who may write to the session can press. Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
 - **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an owner raises the budget in [Usage and budgets](/usage-and-limits).
 
 ## End a session [#close]

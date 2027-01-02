@@ -99,8 +99,8 @@ export const searchSlackChannelsResponseSchema = z
 // Shown as the API's error message, so the web screen says the same.
 export const SLACK_CHANNEL_SEARCH_MESSAGES = {
   cursorExpired:
-    "채널 목록이 새로 바뀌어 이 다음 페이지는 더 쓸 수 없어요. 처음부터 다시 검색하세요",
-  rateLimited: "Slack이 잠시 요청을 막고 있어요. 조금 뒤에 다시 검색하세요",
+    "채널 목록이 새로 바뀌어 이 다음 페이지는 더 쓸 수 없습니다. 처음부터 다시 검색하세요.",
+  rateLimited: "Slack이 잠시 요청을 막고 있습니다. 조금 뒤에 다시 검색하세요.",
 } as const;
 
 export type SearchSlackChannelsQuery = z.infer<

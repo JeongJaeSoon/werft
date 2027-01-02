@@ -24,6 +24,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordStatus } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 export const HEAVY_TOKEN_USE = "heavy_token_use";
 
@@ -103,7 +104,9 @@ export function tokenPauseHeld(
  */
 export async function pauseForTokensIfDue(
   tx: Database,
-  routines: RoutineRunTokensParticipation,
+  sources: RoutineRunTokensParticipation & {
+    notices: Pick<SessionThreadNotices, "enqueueTokenPauseNotice">;
+  },
   { session }: { session: SessionRow },
   { budget }: { budget: SessionBudget },
   now: Date,
@@ -113,7 +116,7 @@ export async function pauseForTokensIfDue(
   const pausable = (read: Spending) =>
     read.admissionState === "active" && !budgetExceeded(read, budget);
   const runSpent = pausable(session)
-    ? await routines.routineRunTokensDue(tx, session.id)
+    ? await sources.routineRunTokensDue(tx, session.id)
     : () => false;
   const due = (read: SessionRow) =>
     tokenPauseDue(read, budget) || (pausable(read) && runSpent(read));
@@ -169,6 +172,7 @@ export async function pauseForTokensIfDue(
     turnRowId: null,
     now,
   });
+  await sources.notices.enqueueTokenPauseNotice(tx, fresh.id);
   return true;
 }
 

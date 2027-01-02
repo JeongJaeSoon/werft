@@ -42,6 +42,8 @@ export type RoutineBody = {
   routine_proposal?: SurfaceRoutineProposalCard;
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
+  /** On that line: a person stopped the routine before its run began. */
+  run_stopped?: true;
   /** On a `routine_notice`: the routine's card it draws. */
   routine_card?: SurfaceRoutineCard;
   /**

@@ -116,6 +116,7 @@ async function setup() {
     }),
   });
 
+  const warned: string[] = [];
   const press = (
     linked: {
       userId: string;
@@ -132,6 +133,7 @@ async function setup() {
             : { status: "unlinked" },
       } as Pick<LinkedAccountStore, "resolveLinkedSubject">,
       agentSettings: agents,
+      logger: { warn: (said: string) => warned.push(said) },
     }).block({
       agentId: agent.id,
       workspaceId,
@@ -150,8 +152,28 @@ async function setup() {
           eq(receipts.operation, "update_agent"),
         ),
       );
-  return { workspaceId, adminId, memberId, teamId, press, policy, updates };
+  return {
+    workspaceId,
+    adminId,
+    memberId,
+    teamId,
+    press,
+    policy,
+    updates,
+    warned,
+  };
 }
+
+test("[Block] that saved and could not write its notices still reads as blocked, and is logged", async () => {
+  const { adminId, press, policy, warned } = await setup();
+  await client.exec("ALTER TABLE slack_outbox RENAME TO slack_outbox_away");
+  expect(await press({ userId: adminId, role: "owner" })).toEqual({
+    result: "blocked_untold",
+  });
+  await client.exec("ALTER TABLE slack_outbox_away RENAME TO slack_outbox");
+  expect(await policy()).toBe("blocked");
+  expect(warned).toEqual(["Docker block's notices not written"]);
+}, 60_000);
 
 test("[Block] by an owner saves the policy once, under the presser's name", async () => {
   const { adminId, press, policy, updates } = await setup();
@@ -188,6 +210,7 @@ test("[Block] answers a refusal only for a refusal: any other failure is thrown"
         throw failure;
       },
     },
+    logger: { warn() {} },
   });
   await expect(
     blocker.block({

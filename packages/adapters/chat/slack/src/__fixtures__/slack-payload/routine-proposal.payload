@@ -47,7 +47,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "Once started, it runs each time without asking again until it is paused",
+              "text": "Once started, it runs each time without asking again until it is paused.",
               "type": "plain_text"
             },
             {
@@ -124,7 +124,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "開始すると、停止するまで実行のたびに確認しません",
+              "text": "開始すると、停止するまで実行のたびに確認しません。",
               "type": "plain_text"
             },
             {
@@ -201,7 +201,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
               "type": "plain_text"
             },
             {
@@ -279,7 +279,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
             "type": "plain_text"
           },
           {
@@ -294,7 +294,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+            "text": "이 제안은 기한이 지나 닫혔습니다. 필요하면 저를 멘션해 다시 요청해 주세요.",
             "type": "plain_text"
           }
         ],
@@ -359,12 +359,12 @@
           "elements": [
             {
               "emoji": false,
-              "text": "It only reads. Work it finds is proposed, and starts only when someone presses [Start]",
+              "text": "It only reads. Work it finds is proposed, and starts only when someone presses [Start].",
               "type": "plain_text"
             },
             {
               "emoji": false,
-              "text": "Once started, it runs each time without asking again until it is paused",
+              "text": "Once started, it runs each time without asking again until it is paused.",
               "type": "plain_text"
             },
             {
@@ -449,12 +449,12 @@
           "elements": [
             {
               "emoji": false,
-              "text": "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません",
+              "text": "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません。",
               "type": "plain_text"
             },
             {
               "emoji": false,
-              "text": "開始すると、停止するまで実行のたびに確認しません",
+              "text": "開始すると、停止するまで実行のたびに確認しません。",
               "type": "plain_text"
             },
             {
@@ -539,12 +539,12 @@
           "elements": [
             {
               "emoji": false,
-              "text": "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
+              "text": "읽기만 합니다. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작합니다.",
               "type": "plain_text"
             },
             {
               "emoji": false,
-              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
               "type": "plain_text"
             },
             {
@@ -622,7 +622,7 @@
         "elements": [
           {
             "emoji": false,
-            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
             "type": "plain_text"
           },
           {
@@ -693,7 +693,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "Once started, it runs each time without asking again until it is paused",
+              "text": "Once started, it runs each time without asking again until it is paused.",
               "type": "plain_text"
             },
             {
@@ -703,7 +703,7 @@
             },
             {
               "emoji": false,
-              "text": "Up to 2,000,000 tokens per run. Past that, it finishes its turn and stops",
+              "text": "Up to 2,000,000 tokens per run. Past that, it finishes its turn and stops.",
               "type": "plain_text"
             }
           ],
@@ -775,7 +775,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "開始すると、停止するまで実行のたびに確認しません",
+              "text": "開始すると、停止するまで実行のたびに確認しません。",
               "type": "plain_text"
             },
             {
@@ -785,7 +785,7 @@
             },
             {
               "emoji": false,
-              "text": "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
+              "text": "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します。",
               "type": "plain_text"
             }
           ],
@@ -857,7 +857,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않습니다.",
               "type": "plain_text"
             },
             {
@@ -867,7 +867,7 @@
             },
             {
               "emoji": false,
-              "text": "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춰요",
+              "text": "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춥니다.",
               "type": "plain_text"
             }
           ],

@@ -366,10 +366,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      * the person who asked waited for, and calls them.
      */
     endsWait?: boolean;
-    /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
+    /** Why a failed turn ended; null or absent when unsaid. */
     terminalReason?: string | null;
-    /** The session is paused: a resume that found no room went back to it. */
-    sessionPaused?: boolean;
     /** Outcome unknown, no checkpoint: the thread's next message starts over. */
     startFreshOffered?: boolean;
     /** Of the first answer after a session started over; else null or absent. */
@@ -385,12 +383,10 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      */
     stoppedUnsaved?: { savedAt: Date | null };
     /**
-     * Of a turn whose worker went away: `again`, its input runs again by
-     * itself, so its notice says that in place of [Continue]; `gave_up`, the
-     * turn was the last such run, so its notice says the runs did not get it
-     * going. Null or absent for any other turn.
+     * The turn ran a cut-off turn's input again, and is not itself run again:
+     * cut off too, its notice says the runs did not get it going.
      */
-    cutTurnRetry?: "again" | "gave_up" | null;
+    lastRun?: true;
     /**
      * Of a turn cut off once its last answer was given and before its work was
      * saved: `events` hold that answer, unless the thread is muted.
@@ -619,6 +615,8 @@ export type SurfaceCardRendered =
   | CardChoice
   // A wait's line while an emergency stop holds the wait: it may open again.
   | "waitStopped"
+  // The same while its work is paused.
+  | "waitPaused"
   // The same while it goes with a person's next words.
   | "waitForWords"
   | "allowed"
@@ -631,6 +629,7 @@ export type SurfaceCardRendered =
   | "closed"
   | "stopped"
   | "workspaceStopped"
+  | "teamChanged"
   | "done"
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.

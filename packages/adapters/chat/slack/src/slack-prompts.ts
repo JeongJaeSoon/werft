@@ -6,7 +6,6 @@ import {
   type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
-  SLACK_CUT_TURN_OUTSIDE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
@@ -14,14 +13,19 @@ import {
   type SlackNoticeName,
   type SlackQuestionViewMetadata,
   type SlackSaid,
-  slackCutOffWords,
+  slackLineText,
   spelledOut,
   THREAD_POST_REQUEST_TOOL,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_GONE_REASON,
   type UserLocale,
   writesToAgent,
 } from "@werft-ai/contracts";
-import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
+import type {
+  SurfacePromptCard,
+  SurfaceUnansweredTurn,
+  ToolSummaryContext,
+} from "@werft-ai/platform";
 import { maskForReader } from "@werft-ai/system";
 import {
   confirmAsked,
@@ -128,46 +132,40 @@ type PromptCopy = {
   /** A typed answer over the API's byte cap. */
   answerTooLong: string;
   loading: string;
-  /** The form closed on a request this person cannot answer here. */
-  unavailable: string;
   retry: string;
   /** How a settled card ended, decided in Slack or by no one. */
   settled: Record<SlackPromptResult, string>;
   /** How a settled card ended, decided on the web. */
   settledOnWeb: Record<SlackDecidedResult, string>;
-  /** A turn's notice from before the cards, once its turn waits no more. */
-  done: string;
   answerOnWeb: string;
   openConsole: string;
-  /** Shown when the card is pressed after someone else settled it. */
-  already: Record<SlackPromptResult, string>;
 };
 
 // Product copy: plain words, no internal module names.
 export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
   ko: {
-    permissionTitle: "도구 사용 허용이 필요해요",
-    questionTitle: "답이 필요한 질문이 있어요",
+    permissionTitle: "도구 사용 허용이 필요합니다",
+    questionTitle: "답이 필요한 질문이 있습니다",
     tool: "도구",
     allow: "허용",
     allowSession: "이 세션 동안 허용",
     allowSessionConfirm:
-      "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: {rule}",
+      "이 세션이 끝날 때까지 다음을 묻지 않고 허용합니다: {rule}",
     classifierTitle: {
-      blocked: "자동 모드가 막은 도구 사용이에요",
-      unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
+      blocked: "자동 모드가 막은 도구 사용입니다",
+      unavailable: "자동 모드가 판단하지 못한 도구 사용입니다",
     },
     classifierLimit: {
-      in_a_row: "{count}번 이어서 막혔습니다",
-      in_all: "모두 {count}번 막혔습니다",
+      in_a_row: "{count}번 이어서 막혔습니다.",
+      in_all: "모두 {count}번 막혔습니다.",
     },
     classifierReason: "자동 모드가 든 이유: {reason}",
     classifierUnavailableReason:
-      "자동 모드의 분류기를 쓸 수 없어 판정하지 못했어요",
+      "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
     classifierOnce:
-      "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있어요",
+      "허용하면 에이전트가 같은 호출을 한 번 다시 실행할 수 있습니다.",
     toAgent:
-      "내 계정으로 본 내용이 들어 있을 수 있어요. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않아요.",
+      "내 계정으로 본 내용이 들어 있을 수 있습니다. 허용하면 이 세션에서는 이 에이전트에게 보낼 때 다시 묻지 않습니다.",
     deny: "거절",
     answer: "답하기",
     freeText: "직접 입력",
@@ -175,15 +173,13 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "보내기",
     cancel: "취소",
     freeTextLabel: "직접 입력한 답",
-    answerHere: "버튼을 누르거나 이 스레드에 답을 적어 주세요",
-    expires: "답하지 않으면 {time}에 만료돼요",
+    answerHere: "버튼을 누르거나 이 스레드에 답을 적어 주세요.",
+    expires: "답하지 않으면 {time}에 만료됩니다.",
     link: "웹에서 열기",
-    answerRequired: "답을 고르거나 입력해 주세요",
-    answerTooLong: "입력한 답이 너무 길어요. 줄여서 다시 보내 주세요",
-    loading: "질문을 불러오고 있어요…",
-    unavailable:
-      "이 요청은 여기서 답할 수 없어요. 스레드의 안내를 확인해 주세요",
-    retry: "잠시 뒤 다시 제출해 주세요",
+    answerRequired: "답을 고르거나 입력해 주세요.",
+    answerTooLong: "입력한 답이 너무 깁니다. 줄여서 다시 보내 주세요.",
+    loading: "질문을 불러오고 있습니다.",
+    retry: "잠시 뒤 다시 제출해 주세요.",
     settled: {
       allowed: "허용됨",
       allowedSession: "이 세션 동안 허용됨",
@@ -192,10 +188,12 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "만료됨",
       waitEnded: "함께 기다리던 요청이 만료되어 취소됨",
       besideDenied: "함께 기다리던 요청이 거절되어 취소됨",
-      closed: "더 이상 답할 수 없어요",
-      paused: "세션이 멈춰 있어요. 다시 시작하면 답할 수 있어요",
+      closed: "더 이상 답할 수 없습니다.",
+      paused: "세션이 멈춰 있습니다. 다시 시작하면 답할 수 있습니다.",
       stopped: "에이전트가 긴급 정지되어 취소됨",
       workspaceStopped: "워크스페이스가 긴급 정지되어 취소됨",
+      teamChanged:
+        "담당 팀이 바뀌어 취소했습니다. 아직 필요하면 다시 요청해 주세요.",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
@@ -203,22 +201,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "웹에서 거절됨",
       answered: "웹에서 답함",
     },
-    done: "처리됐어요",
-    answerOnWeb: "이 요청은 웹에서 답해 주세요",
-    openConsole: "웹 콘솔에서 확인해 주세요",
-    already: {
-      allowed: "이미 허용된 요청이에요",
-      allowedSession: "이미 이 세션 동안 허용된 요청이에요",
-      denied: "이미 거절된 요청이에요",
-      answered: "이미 답한 요청이에요",
-      expired: "만료된 요청이에요",
-      waitEnded: "함께 기다리던 요청이 만료되어 취소된 요청이에요",
-      besideDenied: "함께 기다리던 요청이 거절되어 취소된 요청이에요",
-      closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
-      paused: "멈춘 세션의 요청이에요. 세션을 다시 시작하면 답할 수 있어요",
-      stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
-      workspaceStopped: "워크스페이스가 긴급 정지되어 취소된 요청이에요",
-    },
+    answerOnWeb: "이 요청은 웹에서 답해 주세요.",
+    openConsole: "웹 콘솔에서 확인해 주세요.",
   },
   ja: {
     permissionTitle: "ツールの使用許可が必要です",
@@ -233,14 +217,14 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       unavailable: "自動モードが判断できなかったツールの使用です",
     },
     classifierLimit: {
-      in_a_row: "{count}回続けてブロックされました",
-      in_all: "合計{count}回ブロックされました",
+      in_a_row: "{count}回続けてブロックされました。",
+      in_all: "合計{count}回ブロックされました。",
     },
     classifierReason: "自動モードの理由: {reason}",
     classifierUnavailableReason:
-      "自動モードの分類器が使えず、判定できませんでした",
+      "自動モードの分類器が使えず、判定できませんでした。",
     classifierOnce:
-      "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます",
+      "許可すると、エージェントは同じ呼び出しをもう一度だけ実行できます。",
     toAgent:
       "自分のアカウントで見た内容が含まれている可能性があります。許可すると、このセッションではこのエージェントについて再び確認しません。",
     deny: "拒否",
@@ -250,15 +234,14 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "送信",
     cancel: "キャンセル",
     freeTextLabel: "直接入力した回答",
-    answerHere: "ボタンを押すか、このスレッドに回答を書いてください",
-    expires: "回答がない場合、{time}に期限切れになります",
+    answerHere: "ボタンを押すか、このスレッドに回答を書いてください。",
+    expires: "回答がない場合、{time}に期限切れになります。",
     link: "Webで開く",
-    answerRequired: "回答を選ぶか入力してください",
-    answerTooLong: "入力した回答が長すぎます。短くしてもう一度送信してください",
-    loading: "質問を読み込んでいます…",
-    unavailable:
-      "このリクエストにはここで回答できません。スレッドの案内を確認してください",
-    retry: "しばらくしてからもう一度送信してください",
+    answerRequired: "回答を選ぶか入力してください。",
+    answerTooLong:
+      "入力した回答が長すぎます。短くしてもう一度送信してください。",
+    loading: "質問を読み込んでいます。",
+    retry: "しばらくしてからもう一度送信してください。",
     settled: {
       allowed: "許可済み",
       allowedSession: "セッション中は許可",
@@ -267,10 +250,12 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "期限切れ",
       waitEnded: "同時に待っていたリクエストが期限切れになったため取り消し",
       besideDenied: "同時に待っていたリクエストが拒否されたため取り消し",
-      closed: "もう回答できません",
-      paused: "セッションは停止中です。再開すると回答できます",
+      closed: "もう回答できません。",
+      paused: "セッションは停止中です。再開すると回答できます。",
       stopped: "エージェントが緊急停止されたため取り消し",
       workspaceStopped: "ワークスペースが緊急停止されたため取り消し",
+      teamChanged:
+        "担当チームが変わったため取り消しました。まだ必要な場合は、もう一度依頼してください。",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
@@ -278,26 +263,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "Webで拒否済み",
       answered: "Webで回答済み",
     },
-    done: "対応済みです",
-    answerOnWeb: "このリクエストはWebで回答してください",
-    openConsole: "Webコンソールで確認してください",
-    already: {
-      allowed: "すでに許可されたリクエストです",
-      allowedSession: "すでにセッション中は許可されたリクエストです",
-      denied: "すでに拒否されたリクエストです",
-      answered: "すでに回答したリクエストです",
-      expired: "期限切れのリクエストです",
-      waitEnded:
-        "同時に待っていたリクエストが期限切れになったため取り消されたリクエストです",
-      besideDenied:
-        "同時に待っていたリクエストが拒否されたため取り消されたリクエストです",
-      closed: "期限切れか、もう回答できないリクエストです",
-      paused:
-        "停止中のセッションのリクエストです。セッションを再開すると回答できます",
-      stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
-      workspaceStopped:
-        "ワークスペースが緊急停止されたため取り消されたリクエストです",
-    },
+    answerOnWeb: "このリクエストはWebで回答してください。",
+    openConsole: "Webコンソールで確認してください。",
   },
   en: {
     permissionTitle: "A tool needs your permission",
@@ -312,13 +279,13 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       unavailable: "Auto mode could not judge a tool call",
     },
     classifierLimit: {
-      in_a_row: "{count} calls were blocked in a row",
-      in_all: "{count} calls were blocked in all",
+      in_a_row: "{count} calls were blocked in a row.",
+      in_all: "{count} calls were blocked in all.",
     },
     classifierReason: "Auto mode's reason: {reason}",
     classifierUnavailableReason:
-      "Auto mode's classifier was unavailable, so it gave no verdict",
-    classifierOnce: "If allowed, the agent may run the same call once more",
+      "Auto mode's classifier was unavailable, so it gave no verdict.",
+    classifierOnce: "If allowed, the agent may run the same call once more.",
     toAgent:
       "This may include what the agent read with your account. If you allow it, you won't be asked again about this agent in this session.",
     deny: "Deny",
@@ -328,15 +295,13 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     submit: "Send",
     cancel: "Cancel",
     freeTextLabel: "Your own answer",
-    answerHere: "Press a button, or write your answer in this thread",
-    expires: "Expires at {time} if no one answers",
+    answerHere: "Press a button, or write your answer in this thread.",
+    expires: "Expires at {time} if no one answers.",
     link: "Open on the web",
-    answerRequired: "Choose or type an answer",
-    answerTooLong: "Your answer is too long. Shorten it and send again",
+    answerRequired: "Choose or type an answer.",
+    answerTooLong: "Your answer is too long. Shorten it and send again.",
     loading: "Loading the question…",
-    unavailable:
-      "This request can't be answered here. See the note in the thread",
-    retry: "Please submit again in a moment",
+    retry: "Please submit again in a moment.",
     settled: {
       allowed: "Allowed",
       allowedSession: "Allowed for session",
@@ -345,10 +310,12 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       expired: "Expired",
       waitEnded: "Cancelled: another request waiting with it expired",
       besideDenied: "Cancelled: another request waiting with it was denied",
-      closed: "Can no longer be answered",
-      paused: "The session is stopped. Resume it to answer",
+      closed: "This can no longer be answered.",
+      paused: "The session is stopped. Resume it to answer.",
       stopped: "Cancelled: the agent was emergency-stopped",
       workspaceStopped: "Cancelled: the workspace was emergency-stopped",
+      teamChanged:
+        "Cancelled: the agent's responsible team changed. If you still need it, please ask again.",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
@@ -356,25 +323,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       denied: "Denied on the web",
       answered: "Answered on the web",
     },
-    done: "Handled",
-    answerOnWeb: "Please answer this request on the web",
-    openConsole: "Check it in the web console",
-    already: {
-      allowed: "This request was already allowed",
-      allowedSession: "This request was already allowed for the session",
-      denied: "This request was already denied",
-      answered: "This request was already answered",
-      expired: "This request has expired",
-      waitEnded:
-        "This request was cancelled because another one waiting with it expired",
-      besideDenied:
-        "This request was cancelled because another one waiting with it was denied",
-      closed: "This request expired or can no longer be answered",
-      paused: "This request's session is stopped. Resume the session to answer",
-      stopped: "This request was cancelled by the agent's emergency stop",
-      workspaceStopped:
-        "This request was cancelled by the workspace's emergency stop",
-    },
+    answerOnWeb: "Please answer this request on the web.",
+    openConsole: "Check it in the web console.",
   },
 };
 
@@ -431,11 +381,13 @@ export const consoleLink = (label: string, linkUrl: string | undefined) =>
  * The notice of a cut-off turn a person goes on from: what happened, the
  * button that goes on from it, and the console link.
  * `gaveUp`: the turn was the platform's last run of the input again, which
- * the first line says; what may remain is added whatever the reason.
+ * the first line says.
  * `reachedOutside`: the turn may have done something outside, which whoever
  * goes on from it is told is looked for first.
  * `answered`: the turn had given its answer, and only its save was lost; the
  * thread has the answer above the notice, or it is on the web alone.
+ * `outsideRoutine`: whose routine the turn was of takes the place of what
+ * happened, but for files that were not saved.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -446,25 +398,13 @@ export function slackOwnershipLostNotice(input: {
   gaveUp?: boolean;
   reachedOutside?: boolean;
   answered?: "above" | "on_web";
+  outsideRoutine?: SurfaceUnansweredTurn["outsideRoutine"];
 }): SlackSaid & { blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const between = input.locale === "ja" ? "" : " ";
   const web = consoleLink(
     SLACK_PROMPT_MESSAGES[input.locale].link,
     input.linkUrl,
   );
-  const own = input.answered
-    ? {
-        said: copy.answeredUnsaved,
-        note: [
-          ...(input.answered === "on_web" && web.length > 0
-            ? [copy.answeredOnWeb]
-            : []),
-          copy.answeredUnsavedNote,
-        ].join(between),
-      }
-    : slackCutOffWords(input.locale, input.reason);
-  const gaveUp = input.gaveUp && !input.answered;
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
@@ -478,32 +418,54 @@ export function slackOwnershipLostNotice(input: {
     ),
     ...web,
   ];
-  const said = gaveUp ? copy.cutTurnGaveUp : (own?.said ?? copy.ownershipLost);
-  const left = gaveUp ? copy.workerGoneNote : (own?.note ?? "");
-  const outside = SLACK_CUT_TURN_OUTSIDE[input.locale];
-  const note = !input.reachedOutside
-    ? left
-    : left === ""
-      ? outside.alone
-      : [left, input.answered ? outside.afterAgain : outside.afterNote].join(
-          between,
-        );
-  const tells = input.answered
+  const cut = input.answered
     ? "answeredUnsaved"
-    : gaveUp
+    : input.gaveUp
       ? "cutTurnGaveUp"
-      : own === undefined
-        ? "ownershipLost"
-        : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
-          ? "storageUnavailable"
-          : "workerGone";
+      : input.reason === TURN_STORAGE_UNAVAILABLE_REASON
+        ? "storageUnavailable"
+        : input.reason === TURN_WORKER_GONE_REASON
+          ? "workerGone"
+          : "ownershipLost";
+  const routine = input.outsideRoutine;
+  const notes = [
+    ...(input.answered === "on_web" && web.length > 0
+      ? [copy.answeredOnWeb]
+      : []),
+    ...(!input.reachedOutside
+      ? []
+      : [input.answered ? copy.answeredUnsavedOutside : copy.cutTurnOutside]),
+  ];
+  const note = notes.length === 0 ? null : notes.join(" ");
+  const actions = { type: "actions", elements };
+  const beside =
+    note === null ? [] : [{ type: "context", elements: [plain(note)] }];
+  const saidOfCut = slackWerftSaid(cut, escapeMrkdwn(copy[cut])) ?? [];
+  if (routine === undefined) {
+    return {
+      tells: cut,
+      text: note === null ? copy[cut] : `${copy[cut]} ${note}`,
+      blocks: [...saidOfCut, ...beside, actions],
+    };
+  }
+  const tells =
+    routine.by === "guest" ? "cutRoutineOfGuest" : "cutRoutineUnconfirmed";
+  const line =
+    routine.name === null ? copy[tells] : `'${routine.name}' · ${copy[tells]}`;
+  const unsaved = cut === "storageUnavailable" || cut === "answeredUnsaved";
   return {
     tells,
-    text: note === "" ? said : `${said} ${note}`,
+    // Read as mrkdwn, unlike the plain block: a routine's name is a person's.
+    text: [
+      ...(unsaved ? [copy[cut]] : []),
+      escapeMrkdwn(line),
+      ...(note === null ? [] : [note]),
+    ].join("\n"),
     blocks: [
-      ...(slackWerftSaid(tells, escapeMrkdwn(said)) ?? []),
-      ...(note === "" ? [] : [{ type: "context", elements: [plain(note)] }]),
-      { type: "actions", elements },
+      ...(unsaved ? saidOfCut : []),
+      { type: "section", text: plain(slackSigned(tells, line)) },
+      ...beside,
+      actions,
     ],
   };
 }
@@ -1114,15 +1076,18 @@ function settledCard(
   };
 }
 
-/** A turn's notice from before the cards, once its turn waits no more. */
+/**
+ * A card once it waits no more, where how it ended is not said: it is no
+ * longer for its reader, or is a turn's notice from before the cards.
+ */
 export const slackDoneCard = (
   locale: UserLocale,
   linkUrl: string | null,
 ): SlackCard =>
   lineCard(
     locale,
-    "request.granted",
-    SLACK_PROMPT_MESSAGES[locale].done,
+    "request.overUntold",
+    slackLineText(locale, "request.overUntold", {}),
     linkUrl,
   );
 

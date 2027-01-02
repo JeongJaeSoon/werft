@@ -23,6 +23,8 @@ export type SharedBody = {
   /** The receipts that count this line as told, set right if it is not sent. */
   receipt_ids?: string[];
   link_url?: string;
+  /** `link_url` is shown only where the post holds no more than a first part. */
+  link_when_cut?: true;
   /**
    * The addresses Werft itself links in `text`, shown by their labels. Any
    * other link that has a label is written out with where it goes.
@@ -65,8 +67,6 @@ export type SharedBody = {
   foot?: SurfaceFootLine;
   /** Of a DM's own talk, at the top of the DM: every other row is refused there. */
   in_talk?: true;
-  /** The line ends in a link to its row's session. */
-  opens_session?: true;
   /**
    * On a line of a thread its row names no session of: the work it tells of,
    * which goes on elsewhere. An emergency stop there ends the line.

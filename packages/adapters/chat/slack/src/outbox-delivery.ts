@@ -5,6 +5,8 @@ import {
   SLACK_INPUT_MIRROR_EVENT_TYPE,
   SLACK_USER_CHANNEL_CODE,
   type SlackSaid,
+  slackLineText,
+  slackNoticeOpensSession,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
 } from "@werft-ai/contracts";
@@ -43,10 +45,8 @@ import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
-  SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
-  slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
   slackOutboxPresentation,
@@ -123,6 +123,18 @@ export function slackOutboxSettleFor(
         retryInMs: slackInboundBackoffMs(attempts),
       };
   }
+}
+
+export function slackInstructionFallbackText(
+  body: SurfaceOutboxBody,
+  text: string,
+  username: string,
+  guard?: SlackTextGuard,
+): string {
+  const named = `${username}\n`;
+  return body.text.startsWith(named)
+    ? text
+    : slackOutboxText({ ...body, text: named + body.text }, guard);
 }
 
 /**
@@ -253,8 +265,11 @@ async function guardedRow(
     return kept;
   };
   const emptied = (text: string) => changed && isBlank(text);
-  const empty =
-    SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
+  const empty = slackLineText(
+    row.body.locale ?? DEFAULT_USER_LOCALE,
+    "answer.empty",
+    {},
+  );
   const orEmpty = (body: SurfaceOutboxBody, text: string) =>
     emptied(text)
       ? asWerftNotice({ ...body, text: empty, tells: "answer.empty" })
@@ -265,11 +280,13 @@ async function guardedRow(
   const kept = row.body.blocks === undefined ? guard(source) : null;
   // What is left may fit a post once rendered: nothing else would say then
   // that it is not all.
+  const trimmed = source !== text;
   const told = (kept: string) =>
-    source === text ? kept : withCutLine(kept, slackCutLine(row.body), tail);
+    trimmed ? withCutLine(kept, slackCutLine(row.body), tail) : kept;
   return {
     guard,
     dropped,
+    trimmed,
     body:
       kept === null
         ? row.body
@@ -326,9 +343,11 @@ export async function slackPostAgain(
   aiLabel: SurfaceAiLabel | undefined,
 ): Promise<{ text: string; blocks: unknown[]; guard: SlackTextGuard }> {
   const guarded = await guardedRow(row);
-  const { foot: _, link_url, ...said } = guarded.body;
+  const { foot: _, ...said } = guarded.body;
   const linked =
-    foot?.link || link_url === undefined ? said : { ...said, link_url };
+    foot?.link && !guarded.trimmed
+      ? { ...said, link_when_cut: true as const }
+      : said;
   const { shown, label, text } = guarded.words(
     row.kind,
     foot == null ? linked : { ...linked, foot },
@@ -643,7 +662,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
 
   const deliver = async (input: RowDeliveryInput): Promise<DeliveryOutcome> => {
     const { row, attempts } = input;
-    const { guard, dropped, body: said, words } = await guardedRow(row);
+    const {
+      guard,
+      dropped,
+      trimmed,
+      body: said,
+      words,
+    } = await guardedRow(row);
     let claim = { ...row, body: said };
     const logDropped = () => {
       if (dropped.size === 0) return;
@@ -710,9 +735,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     }
 
     // A card's text is its own, escaped and linked already.
-    // A model notice links the session, where the fix is made; an approval
-    // wait links it too, where the request is answered, and so does an agent
-    // owner's line, where the level it ran at is told.
+    // A model notice links the session, where the fix is made; so does a line
+    // that asks for what is done there. An approval wait links it too, where
+    // the request is answered, and an agent owner's line, where the level it
+    // ran at is told.
     const linkedSession =
       claim.kind === "agent_admin_dm"
         ? (claim.body.session_id ?? null)
@@ -721,7 +747,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       (claim.kind === "model_notice" ||
         claim.kind === "approval_dm" ||
         claim.kind === "agent_admin_dm" ||
-        claim.body.opens_session === true ||
+        (claim.body.tells !== undefined &&
+          slackNoticeOpensSession(claim.body.tells)) ||
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
@@ -749,8 +776,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       ...(link === undefined ? {} : { link_url: link }),
       ...(foot === null ? {} : { foot }),
     };
-    // The progress message leads on from there.
-    if (claim.kind === "reply" && foot?.link) delete body.link_url;
+    // The progress message leads on from there; all of a cut answer is there.
+    if (claim.kind === "reply" && foot?.link && !trimmed) {
+      body.link_when_cut = true;
+    }
     // The text: the notification, and the post when blocks cannot carry it.
     const instead =
       under?.instead === undefined ? null : slackReplyInstead(under.instead);

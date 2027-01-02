@@ -56,9 +56,9 @@ export const dmKo = {
   "dm.taskRefused.failed":
     "일을 시작하지 못했습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 다시 부탁해 보십시오.",
   "dm.taskRefused.late":
-    "시작하기로 한 지 24시간이 지나 일을 시작하지 않았습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 아직 필요하면 다시 부탁해 주십시오.",
+    "시작하기로 한 지 24시간이 지나 일을 시작하지 않았습니다. 쓴 글과 붙인 파일은 이 대화에 남아 있으니 아직 필요하면 다시 부탁해 주세요.",
   "dm.taskRefused.unclear":
-    "할 일이 분명하지 않아 아직 시작하지 않았습니다. 무엇을 할지 한 문장으로 적어 주십시오.",
+    "할 일이 분명하지 않아 아직 시작하지 않았습니다. 무엇을 할지 한 문장으로 적어 주세요.",
   "dm.draft.title": "할 일을 이렇게 정리했습니다. 이대로 시작할까요?",
   "dm.draft.text": "할 일",
   "dm.draft.repository": "저장소: {repository}",
@@ -67,7 +67,7 @@ export const dmKo = {
   "dm.draft.accepted": "이 내용으로 시작합니다.",
   "dm.draft.starting": "세션을 여는 중",
   "dm.draft.changed":
-    "그사이 내용이 바뀌어 시작하지 않았습니다. 지금 보이는 내용을 확인해 주십시오.",
+    "그사이 내용이 바뀌어 시작하지 않았습니다. 지금 보이는 내용을 확인해 주세요.",
   "dm.wait.retrying": "다시 시도하고 있습니다.",
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
@@ -83,7 +83,7 @@ export const dmKo = {
   "dm.ended.budgetReserveAsk":
     "이번 달 예산에서 쓴 금액과 진행 중인 호출이 잡아 둔 금액을 빼면 {left} 남았습니다. 이번 호출의 최대 예상 비용({cost})이 그보다 커서 모델을 부르지 않았습니다. 워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
-    "모델 가격을 알 수 없어 답하지 못했습니다. 오너에게 알려 주십시오.",
+    "모델 가격을 알 수 없어 답하지 못했습니다. 오너에게 알려 주세요.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.toolCalls": "도구를 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.time": "답하는 데 너무 오래 걸려 멈췄습니다.",
@@ -92,6 +92,10 @@ export const dmKo = {
   "dm.ended.leaseExpired": "답하던 실행기가 응답하지 않아 멈췄습니다.",
   "dm.ended.stopped": "에이전트 관리자나 오너가 멈춰 답하지 않았습니다.",
   "dm.ended.dmTurnedOff": "개인 대화가 꺼져 답하지 못했습니다.",
+  "dm.ended.noRight":
+    "이 에이전트를 쓸 권한이 없어 답하지 않았습니다. 에이전트 관리자에게 문의해 주세요.",
+  "dm.ended.unconfirmed":
+    "이 에이전트를 쓸 수 있는지 확인하지 못해 답하지 않았습니다. 잠시 뒤 다시 보내 주세요.",
   "dm.ended.outputBlocked":
     "모델 제공자의 내용 필터가 이 요청의 답을 막았습니다. 요청을 바꿔 다시 보내 주세요.",
   "dm.ended.failed": "답하지 못했습니다.",
@@ -213,11 +217,15 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.ended.toolCalls": "Stopped: it called tools too many times.",
   "dm.ended.time": "Stopped: answering took too long.",
   "dm.ended.notTaken":
-    "I can't answer right now. Please call me again in a moment. If this keeps happening, tell your workspace owner.",
+    "I can't answer right now. Please ask me again in a moment. If this keeps happening, tell your workspace owner.",
   "dm.ended.leaseExpired": "Stopped: the runner answering stopped responding.",
   "dm.ended.stopped": "Not answered: an agent manager or an owner stopped it.",
   "dm.ended.dmTurnedOff":
     "Not answered: one-to-one conversations were turned off.",
+  "dm.ended.noRight":
+    "Not answered: you don't have permission to use this agent. Contact an agent manager.",
+  "dm.ended.unconfirmed":
+    "Not answered: it couldn't be confirmed that you may use this agent. Send it again in a moment.",
   "dm.ended.outputBlocked":
     "The model provider's content filter stopped the answer to this request. Change the request and send it again.",
   "dm.ended.failed": "Could not answer.",
@@ -340,13 +348,17 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.toolCalls": "ツールを呼び出しすぎたため、返答を止めました。",
   "dm.ended.time": "返答に時間がかかりすぎたため、止めました。",
   "dm.ended.notTaken":
-    "今はお答えできません。しばらくしてからもう一度呼んでください。続く場合はワークスペースオーナーに知らせてください。",
+    "今は回答できません。しばらくしてからもう一度聞いてください。続く場合はワークスペースオーナーに知らせてください。",
   "dm.ended.leaseExpired":
     "返答中の実行環境が応答しなくなったため、止めました。",
   "dm.ended.stopped":
     "エージェント管理者かオーナーが止めたため、返答しませんでした。",
   "dm.ended.dmTurnedOff":
     "1対1の会話がオフになったため、返答できませんでした。",
+  "dm.ended.noRight":
+    "このエージェントを使う権限がないため、返答しませんでした。エージェント管理者に問い合わせてください。",
+  "dm.ended.unconfirmed":
+    "このエージェントを使えるか確認できなかったため、返答しませんでした。しばらくしてからもう一度送ってください。",
   "dm.ended.outputBlocked":
     "モデル提供元のコンテンツフィルターが、この依頼への返答を止めました。内容を変えてもう一度送ってください。",
   "dm.ended.failed": "返答できませんでした。",

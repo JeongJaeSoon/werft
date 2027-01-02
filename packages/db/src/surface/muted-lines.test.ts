@@ -15,7 +15,7 @@ import * as schema from "../schema.ts";
 import { settledNotices } from "../testing/settle-notices.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import { createPostgresMentionTurnRetries } from "./mention-turn-retries.ts";
-import { MENTION_WAIT_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
+import { MENTION_LATE_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresThreadConversationReads } from "./slack-thread-conversation.ts";
 
@@ -152,26 +152,19 @@ async function sends() {
 const en = SLACK_NOTICE_MESSAGES.en;
 const ko = SLACK_NOTICE_MESSAGES.ko;
 
-test.each<[MentionTurnLine, "queued" | "leased", keyof typeof ko]>([
-  ["waiting", "queued", "mentionWaiting"],
-  ["late", "queued", "mentionLate"],
-  ["retrying", "queued", "mentionRetrying"],
-])(
-  "a %s line goes to a thread, and none to a muted one",
-  async (line, state, message) => {
-    await queued(state);
-    await retries().tell(TURN, line);
-    expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
+test("a late line goes to a thread, and none to a muted one", async () => {
+  await retries().tell(TURN, "late");
+  expect((await sends()).map((sent) => sent.text)).toEqual([en.mentionLate]);
 
-    await client.exec("DELETE FROM slack_outbox");
-    await mute();
-    await retries().tell(TURN, line);
-    expect(await sends()).toEqual([]);
-  },
-);
+  await client.exec("DELETE FROM slack_outbox");
+  await mute();
+  await retries().tell(TURN, "late");
+  expect(await sends()).toEqual([]);
+});
 
 test.each<[MentionTurnLine, keyof typeof ko]>([
   ["failed", "mentionFailed"],
+  ["cut_off", "mentionCutOff"],
   ["too_large", "mentionTooLarge"],
   ["expired", "mentionExpiredShort"],
   ["unfinished", "mentionUnfinished"],
@@ -208,7 +201,10 @@ test("a task's muted thread too hears that a mention cannot be answered now", as
   ]);
 });
 
-const waitKey = (input: string) => `${MENTION_WAIT_NOTICE_KEY_PREFIX}${input}`;
+const lateKey = (input: string) => `${MENTION_LATE_NOTICE_KEY_PREFIX}${input}`;
+/** The keys an older version wrote two lines under, which are still up. */
+const waitKey = (input: string) => `mention_retry_notice:wait:${input}`;
+const retryKey = (input: string) => `mention_retry_notice:${input}`;
 
 /** The mention is answered, or given up: no try of it is to come. */
 const noTryLeft = () =>
@@ -218,95 +214,49 @@ const noTryLeft = () =>
      UPDATE conversation_turns SET slack_status_reset_at = now()`,
   );
 
-test("a mention that waits no more has its waiting line taken down, once; another mention's line in the thread stays", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  expect(await settledNotices(db)).toEqual([]);
-  await noTryLeft();
-  const other = conversationTurnIdSchema.parse(randomUUID());
-  await client.query(
-    `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+test.each([
+  ["late", lateKey, "mentionLate"],
+  ["older waiting", waitKey, "mentionWaiting"],
+  ["older retrying", retryKey, "mentionRetrying"],
+] as const)(
+  "a mention that waits no more has its %s line taken down, once; another mention's line in the thread stays",
+  async (_, keyOf, tells) => {
+    await lineRow(keyOf(INPUT), "sent");
+    expect(await settledNotices(db)).toEqual([]);
+    await noTryLeft();
+    const other = conversationTurnIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
        conversation_id, topic_id, origin, state, requester_kind, requester_id)
      SELECT $1, workspace_id, agent_id, conversation_id, topic_id, origin,
        state, requester_kind, requester_id FROM conversation_turns`,
-    [other],
-  );
-  const waiting = randomUUID();
-  await client.query(
-    `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
+      [other],
+    );
+    const waiting = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
        state, take_by, take_ms, turn_nonce, turn_ciphertext)
      VALUES ($1, $2, 1, $3, 'queued', now(), 0, $4, $4)`,
-    [other, waiting, TOPIC, randomBytes(12)],
-  );
-  await lineRow(waitKey(waiting), "sent");
-  expect(await settledNotices(db)).toEqual([
-    { key: waitKey(INPUT), tells: "mentionWaiting", standing: "over" },
-  ]);
-  expect(await settledNotices(db)).toEqual([]);
-});
-
-test("a thread has one line on a mention's wait: running late and being tried again change its words, and the same post comes down", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  for (const [line, tells] of [
-    ["late", "mentionLate"],
-    ["retrying", "mentionRetrying"],
-  ] as const) {
-    await retries().tell(TURN, line);
-    expect(await sends()).toEqual([]);
-    expect(await settledNotices(db)).toMatchObject([{ tells, standing: "up" }]);
-  }
-  await noTryLeft();
-  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
-  expect(await db.select().from(schema.slackOutbox)).toHaveLength(1);
-});
-
-test("words written just before the wait is over are never shown after it", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  await retries().tell(TURN, "late");
-  await noTryLeft();
-  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
-  await retries().tell(TURN, "retrying");
-  expect(await sends()).toEqual([]);
-  expect(await settledNotices(db)).toEqual([]);
-});
-
-test("a mention tried again after its line was taken down has a line of its own", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  await noTryLeft();
-  expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
-  await client.exec(
-    "UPDATE conversation_turns SET slack_status_reset_at = NULL",
-  );
-  await queued("queued");
-  await retries().tell(TURN, "retrying");
-  expect(await sends()).toEqual([{ text: en.mentionRetrying, edits: null }]);
-});
+      [other, waiting, TOPIC, randomBytes(12)],
+    );
+    await lineRow(keyOf(waiting), "sent");
+    expect(await settledNotices(db)).toEqual([
+      { key: keyOf(INPUT), tells, standing: "over" },
+    ]);
+    expect(await settledNotices(db)).toEqual([]);
+  },
+);
 
 test("an edit whose answer never came is made again until one does", async () => {
-  await lineRow(waitKey(INPUT), "sent");
+  await lineRow(lateKey(INPUT), "sent");
   await noTryLeft();
   expect(await settledNotices(db, { lost: true })).toHaveLength(1);
   expect(await settledNotices(db)).toMatchObject([{ standing: "over" }]);
   expect(await settledNotices(db)).toEqual([]);
 });
 
-test("the late line of a mention whose waiting line Slack never took is a post of its own", async () => {
-  await lineRow(waitKey(INPUT), "failed");
-  await retries().tell(TURN, "late");
-  expect(await sends()).toEqual([{ text: en.mentionLate, edits: null }]);
-});
-
-test("a line a mute closed says nothing more, muted or not", async () => {
-  await lineRow(waitKey(INPUT), "sent");
-  await mute();
-  expect(await settledNotices(db)).toMatchObject([{ standing: "muted" }]);
-  await mute(false);
-  await retries().tell(TURN, "late");
-  await mute();
-  expect(await settledNotices(db)).toEqual([]);
-});
-
 test("a line that did not go before its mention was given up never does, and how it ended still goes", async () => {
-  await lineRow(waitKey(INPUT), "pending");
+  await lineRow(lateKey(INPUT), "pending");
   await retries().tell(TURN, "expired");
   await noTryLeft();
   expect((await sends()).map((sent) => sent.text)).toEqual([
@@ -329,11 +279,13 @@ async function lineRow(dedupeKey: string, status = "pending") {
       INSTALLATION,
       thread.threadTs,
       JSON.stringify({
-        ...(dedupeKey.startsWith(MENTION_WAIT_NOTICE_KEY_PREFIX)
-          ? { tells: "mentionWaiting", text: ko.mentionWaiting }
-          : dedupeKey === `mention_retry_notice:${INPUT}`
-            ? { tells: "mentionRetrying", text: ko.mentionRetrying }
-            : { text: ko.followUpCancelled }),
+        ...(dedupeKey.startsWith(MENTION_LATE_NOTICE_KEY_PREFIX)
+          ? { tells: "mentionLate", text: ko.mentionLate }
+          : dedupeKey.startsWith(waitKey(""))
+            ? { tells: "mentionWaiting", text: "곧 답할게요." }
+            : /^mention_retry_notice:[0-9a-f-]{36}$/.test(dedupeKey)
+              ? { tells: "mentionRetrying", text: "다시 해 볼게요." }
+              : { text: ko.followUpCancelled }),
         locale: "ko",
       }),
       dedupeKey,

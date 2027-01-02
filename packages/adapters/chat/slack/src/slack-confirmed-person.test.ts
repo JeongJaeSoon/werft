@@ -61,17 +61,17 @@ describe("who is behind a Slack account", () => {
   });
 
   test.each([
-    ["a guest", { is_restricted: true }],
-    ["a single-channel guest", { is_ultra_restricted: true }],
-    ["a person of another organization", { is_stranger: true }],
-    ["one of another team", { team_id: "T0ELSE" }],
-    ["a bot", { is_bot: true }],
-    ["one whose account was closed", { deleted: true }],
-    ["another person than the one asked of", { id: "U0ELSE" }],
-    ["one Slack does not tell of", new Error("ratelimited")],
-  ])("%s is not, and no link is read", async (_who, user) => {
+    ["a guest", { is_restricted: true }, "outsider"],
+    ["a single-channel guest", { is_ultra_restricted: true }, "outsider"],
+    ["a person of another organization", { is_stranger: true }, "outsider"],
+    ["one of another team", { team_id: "T0ELSE" }, "outsider"],
+    ["a bot", { is_bot: true }, "outsider"],
+    ["one whose account was closed", { deleted: true }, "outsider"],
+    ["another person than the one asked of", { id: "U0ELSE" }, "unconfirmed"],
+    ["one Slack does not tell of", new Error("ratelimited"), "unconfirmed"],
+  ])("%s is not, and no link is read", async (_who, user, kind) => {
     const { person, asked } = await confirm({ user });
-    expect(person).toEqual({ kind: "unconfirmed" });
+    expect(person.kind as string).toBe(kind);
     expect(asked).toEqual([]);
   });
 
@@ -80,8 +80,8 @@ describe("who is behind a Slack account", () => {
     [{ ...linked, status: "stale" }, "stale"],
     [{ ...linked, status: "revoked" }, "unconfirmed"],
     [{ ...linked, status: "disabled" }, "unconfirmed"],
-    [{ ...linked, workspaceId: randomUUID() }, "unconfirmed"],
-    [{ ...linked, status: "stale", workspaceId: randomUUID() }, "unconfirmed"],
+    [{ ...linked, workspaceId: randomUUID() }, "outsider"],
+    [{ ...linked, status: "stale", workspaceId: randomUUID() }, "outsider"],
   ] as [LinkedSubject, string][])(
     "a link that reads %p is %s",
     async (link, kind) => {

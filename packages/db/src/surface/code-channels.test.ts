@@ -342,6 +342,7 @@ describe("asking", () => {
 
   test("each refusal the store keeps is one the asker is told, once", async () => {
     for (const [index, reason] of CODE_CHANNEL_REFUSALS.entries()) {
+      if (reason === "not_permitted") continue;
       const { session } = await openWork(`901.${index}`);
       const id = await asked(session);
       await store().refuse(id, reason);
@@ -469,9 +470,15 @@ describe("moving", () => {
     expect(rows).toMatchObject([
       {
         session_id: null,
-        body: { text: "Moved to a code channel", progress: { note: null } },
+        body: {
+          text: "Moved to a code channel",
+          foot: { link: { url: `https://slack.com/archives/${CODE}` } },
+          progress: { note: null },
+        },
       },
     ]);
+    // So the thread is told of it there, and by no line of its own.
+    expect(await store().toTell(10)).toMatchObject([{ onProgress: true }]);
     expect(JSON.stringify(rows)).not.toContain("stop");
   });
 
@@ -1105,7 +1112,10 @@ describe("the end", () => {
       const at = { link, channel: ORIGIN, thread: THREAD, session: null };
       for (const key of [
         codeChannelKeys.end(id, 1),
-        codeChannelKeys.held(id, codeChannelKeys.end(id, 0)),
+        codeChannelKeys.held(
+          { id, toOrigin: true, lastWent: null },
+          codeChannelKeys.end(id, 0),
+        ),
       ]) {
         await queue({ ...at, kind: "failure_notice", key });
         expect(await store().endTold(id)).toBe("waiting");

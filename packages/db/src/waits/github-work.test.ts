@@ -2034,7 +2034,7 @@ describe("failed checks", () => {
       .map(({ body }) => (body as { text: string }).text)
       .filter((text) => /stopped fixing it|kept failing/.test(text));
   /** What a person had asked for once checks pass is waited for no more. */
-  const NO_LONGER = "I no longer wait to do what was to follow once CI passes";
+  const NO_LONGER = "what was to follow, such as merging.";
 
   /** The checks of a commit, read and judged; the turns woken so far. */
   async function checked(checks: FollowedChecks) {
@@ -2094,7 +2094,7 @@ describe("failed checks", () => {
     expect(await checked(failedOn(await pushes(first)))).toBe(3);
     expect(await stops.ciStopsToTell(10)).toEqual([]);
     const told = (await db.select().from(slackOutbox)).filter(({ body }) =>
-      /고치기를 멈췄어요|stopped fixing it/.test(JSON.stringify(body)),
+      /고치기를 멈췄습니다|stopped fixing it/.test(JSON.stringify(body)),
     );
     expect(told).toHaveLength(1);
 

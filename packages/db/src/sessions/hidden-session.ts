@@ -1,9 +1,7 @@
-import type { RESPONSE_LANGUAGE_VALUES } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { returnable } from "./put-away.ts";
-import { sessionResponseLanguage } from "./response-language.ts";
 
 /**
  * Whether the session `alias` is hidden for being unused: its deletion booked,
@@ -22,8 +20,6 @@ export type HiddenSession = {
   noticeId: string;
   /** Its deletion can still be called off. */
   returnable: boolean;
-  /** The response language its release fixes; null when it follows the user. */
-  language: (typeof RESPONSE_LANGUAGE_VALUES)[number] | null;
 };
 
 /** The session when it is hidden for being unused; null for any other. */
@@ -38,10 +34,7 @@ export async function hiddenSession(
       JOIN session_cleanups c ON c.session_id = s.id
       WHERE s.id = ${sessionId}::uuid AND ${sessionHidden("s")}`),
   );
-  if (row === undefined) return null;
-  return {
-    noticeId: row.notice_id,
-    returnable: row.returnable,
-    language: await sessionResponseLanguage(db, sessionId),
-  };
+  return row === undefined
+    ? null
+    : { noticeId: row.notice_id, returnable: row.returnable };
 }

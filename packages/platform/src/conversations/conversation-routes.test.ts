@@ -238,11 +238,11 @@ function standalone(options: {
 }
 
 describe("routeConversationTurn to a DM person's standalone session", () => {
-  test("binds the DM thread before the input, then tells the thread it is a task", async () => {
+  test("binds the DM thread before the input, with no line of it", async () => {
     const h = standalone({ found: { kind: "standalone" } });
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["bind", "append", "settle:routed"]);
-    expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+    expect(h.settled).toEqual([["routed", null, null]]);
   });
 
   test("a turn an emergency stop met is neither bound nor handed on, its line left to the store", async () => {
@@ -291,7 +291,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(h.told).toEqual(["workViewOnly"]);
   });
 
-  test("a run after a crash finds its own binding: not bound again, still told", async () => {
+  test("a run after a crash finds its own binding: not bound again, and handed on", async () => {
     const h = standalone({
       found: {
         kind: "linked",
@@ -303,7 +303,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("routed");
     expect(h.steps).toEqual(["append", "settle:routed"]);
-    expect(h.settled).toEqual([["routed", "routeStandalone", null]]);
+    expect(h.settled).toEqual([["routed", null, null]]);
   });
 
   test("a task already open in the thread is handed to as before, with no line", async () => {
@@ -436,8 +436,29 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
     expect(await h.run()).toBe("failed");
     expect(h.steps).toEqual(["settle:failed"]);
-    expect(h.settled).toEqual([["failed", "routeFailed", null]]);
+    expect(h.settled).toEqual([["failed", "reminderNotPassedOn", null]]);
   });
+
+  const reminder = { method: "follow_up", follow_up_id: crypto.randomUUID() };
+  test.each([
+    ["a reminder", reminder, "SESSION_PAUSED", "reminderTaskPaused"],
+    ["a reminder", reminder, "SESSION_STOPPED", "reminderNotPassedOn"],
+    ["a person's message", null, "SESSION_PAUSED", "routeFailed"],
+  ] as const)(
+    "%s the task does not take is told of as what it is (%#)",
+    async (_what, wokenBy, code, line) => {
+      const h = standalone({
+        found: { kind: "standalone" },
+        route: { ...DM_ROUTE, wokenBy } as typeof DM_ROUTE,
+        held: { sources: sourceSetOf(null), notes: false, readIn: [] },
+        append: async () => {
+          throw new SessionServiceError(code, "not now");
+        },
+      });
+      expect(await h.run()).toBe("failed");
+      expect(h.settled).toEqual([["failed", line, null]]);
+    },
+  );
 
   test("a message taken on over a day ago is not handed on", async () => {
     const h = standalone({
@@ -514,7 +535,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     });
   });
 
-  test("a person Slack could not tell alone is told in the thread they asked in", async () => {
+  test("a person Slack could not tell alone leaves the thread a line with no reason", async () => {
     const h = standalone({
       found: {
         kind: "linked",
@@ -528,7 +549,7 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
       route: ROUTE,
     });
     expect(await h.run()).toBe("refused");
-    expect(h.settled).toEqual([["refused", "codeChannelInputHeld", null]]);
+    expect(h.settled).toEqual([["refused", "routeFailed", null]]);
   });
 
   test("the input it hands on carries what it was asked by, not what the turn read, and what the authors are now, asked before anything is bound", async () => {

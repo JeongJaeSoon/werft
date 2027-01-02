@@ -149,7 +149,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000|Open on the web>",
             "type": "mrkdwn"
           }
         ],
@@ -320,7 +320,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+            "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります。 · <https://console.example/sessions/019a0000|Webで開く>",
             "type": "mrkdwn"
           }
         ],
@@ -345,7 +345,7 @@
     "blocks": [
       {
         "text": {
-          "text": "👉 *도구 사용 허용이 필요해요*",
+          "text": "👉 *도구 사용 허용이 필요합니다*",
           "type": "mrkdwn"
         },
         "type": "section"
@@ -491,7 +491,7 @@
         "block_id": "prompt.meta",
         "elements": [
           {
-            "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+            "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료됩니다. · <https://console.example/sessions/019a0000|웹에서 열기>",
             "type": "mrkdwn"
           }
         ],

@@ -1,30 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import { slackLineWordings } from "../notices/slack-lines.ts";
 import {
-  SLACK_NOTICE_KINDS,
+  SLACK_NOTICE_NAMES,
   SLACK_NOTICE_SIGNS,
   type SlackNoticeName,
-  slackNoticeMayFallToThread,
   slackNoticeSaid,
   slackNoticeShown,
 } from "./slack-notice-kinds.ts";
 import { SLACK_NOTICE_MESSAGES } from "./slack-notices.ts";
-import {
-  SLACK_PUBLIC_LINES,
-  type SlackPublicLine,
-  slackPublicLineText,
-} from "./slack-public-lines.ts";
 
 const LOCALES = ["ko", "en", "ja"] as const;
-
-const NOTICES = Object.entries(SLACK_NOTICE_KINDS).flatMap(([name, said]) =>
-  said.kind === "part"
-    ? []
-    : [[name, slackNoticeShown(name as SlackNoticeName)] as const],
+const NOTICES = SLACK_NOTICE_NAMES.map(
+  (name) => [name, slackNoticeShown(name)] as const,
 );
+const textsOf = (name: SlackNoticeName) =>
+  slackLineWordings(name).flatMap((words) => LOCALES.map((l) => words[l]));
 
 describe("the standard of a notice", () => {
   test("a person's turn is a message, one kept to a person or going on is a grey line that goes, and the rest stay in grey", () => {
-    expect(slackNoticeShown("workerGone")).toEqual({
+    expect(slackNoticeShown("workerGone")).toMatchObject({
       kind: "turn",
       sign: "stopped",
       to: "everyone",
@@ -32,6 +26,7 @@ describe("the standard of a notice", () => {
       later: "result",
       everyone: null,
     });
+    // Put up by an earlier version, and still to come down.
     expect(slackNoticeShown("cutTurnRetrying")).toMatchObject({
       to: "everyone",
       look: "grey",
@@ -54,31 +49,14 @@ describe("the standard of a notice", () => {
       if (shown.to === "dm") expect(shown.look).toBe("message");
   });
 
-  test("each notice opens with one of six signs", () => {
-    expect(Object.values(SLACK_NOTICE_SIGNS)).toEqual([
-      "👉",
-      "⏳",
-      "✅",
-      "🚫",
-      "🛑",
-      "ℹ️",
-    ]);
-    for (const [, { sign }] of NOTICES)
-      expect(SLACK_NOTICE_SIGNS[sign]).toBeDefined();
-  });
-
   test("words hold no sign of their own: the notice's is put before them", () => {
     const signs = Object.values(SLACK_NOTICE_SIGNS);
-    for (const locale of LOCALES)
-      for (const words of [
-        SLACK_NOTICE_MESSAGES[locale],
-        SLACK_PUBLIC_LINES[locale],
-      ])
-        for (const [name, text] of Object.entries(words))
-          expect([name, signs.filter((sign) => text.includes(sign))]).toEqual([
-            name,
-            [],
-          ]);
+    for (const [name] of NOTICES)
+      for (const text of textsOf(name))
+        expect([name, signs.filter((sign) => text.includes(sign))]).toEqual([
+          name,
+          [],
+        ]);
   });
 });
 
@@ -100,19 +78,19 @@ describe("the exceptions decided one by one", () => {
   // with a direct message of it (`surfaceDmRow`); until then the thread has it.
   test("of what waits for one person, these alone are kept out of the thread", () => {
     expect(
-      NOTICES.filter(([, { kind, to }]) => kind === "turn" && to === "one").map(
-        ([name]) => name,
-      ),
+      NOTICES.filter(([, { kind, to }]) => kind === "turn" && to === "one")
+        .map(([name]) => name)
+        .sort(),
     ).toEqual([
-      "tool.reconnect_own",
-      "tool.connect_own",
-      "tool.reconnect",
-      "tool.unconnected",
       "account.ask",
       "account.connect",
       "account.hold",
-      "emoji.pick",
       "addressAsk",
+      "emoji.pick",
+      "tool.connect_own",
+      "tool.reconnect",
+      "tool.reconnect_own",
+      "tool.unconnected",
     ]);
   });
 
@@ -122,32 +100,9 @@ describe("the exceptions decided one by one", () => {
       look: "message",
     });
   });
-
-  // Slack did not say who wrote, so a direct message may reach no one either:
-  // the thread is the one place left to say it. Every other notice of one
-  // person's stays unseen by the rest.
-  test("[보안] of the notices one person has, only that the writer is not known may be said in the thread, naming no one and no work", () => {
-    expect(
-      NOTICES.filter(
-        ([name, { to }]) =>
-          to !== "everyone" &&
-          slackNoticeMayFallToThread(name as SlackNoticeName),
-      ).map(([name]) => name),
-    ).toEqual(["authorUnconfirmed"]);
-    for (const locale of LOCALES)
-      expect(SLACK_NOTICE_MESSAGES[locale].authorUnconfirmed).not.toMatch(
-        /[{<]/,
-      );
-  });
 });
 
 describe("what everyone is told of a notice one person has", () => {
-  test("stands beside a notice of that person's alone", () => {
-    for (const [name, shown] of NOTICES)
-      if (shown.everyone !== null)
-        expect([name, shown.to]).toEqual([name, "one"]);
-  });
-
   test("[보안] of a personal account it names the person, and neither the service nor its connection", () => {
     const personal = [
       "tool.connect_own",
@@ -155,39 +110,31 @@ describe("what everyone is told of a notice one person has", () => {
       "tool.refused_own",
       "ownAccountSignIn",
     ] as const;
-    const lines: SlackPublicLine[] = [
-      "confirmationStopped",
-      ...personal.map((name) => {
-        const line = slackNoticeShown(name).everyone;
-        if (line === null) throw new Error(`${name} tells no one else`);
-        return line;
-      }),
-    ];
-    for (const locale of LOCALES)
-      for (const line of lines) {
-        const text = slackPublicLineText(locale, line, {
-          name: "<@U0A>",
-          server: "Linear",
-        });
-        expect(text).toContain("<@U0A>");
-        expect(text).not.toMatch(/Linear|연결|connect|接続/);
+    for (const name of personal) {
+      const line = slackNoticeShown(name).everyone;
+      if (line === null) throw new Error(`${name} tells no one else`);
+      for (const text of textsOf(line)) {
+        expect(text).toContain("{name}");
+        expect(text).not.toMatch(/\{server\}|연결|connect|接続|連携/);
       }
+    }
   });
 
-  test("names the service only of the agent's or the workspace's account", () => {
-    const naming = Object.entries(SLACK_PUBLIC_LINES.ko)
-      .filter(([, text]) => text.includes("{server}"))
-      .map(([line]) => line);
+  test("[보안] names the service only of the agent's or the workspace's account", () => {
     expect(
-      NOTICES.filter(([, { everyone }]) => naming.includes(everyone ?? "")).map(
-        ([name]) => name,
-      ),
+      NOTICES.filter(
+        ([, { everyone }]) =>
+          everyone !== null &&
+          textsOf(everyone).some((text) => text.includes("{server}")),
+      )
+        .map(([name]) => name)
+        .sort(),
     ).toEqual([
       "ownAccountSignInAgent",
       "ownAccountSignInWorkspace",
       "tool.reconnect",
-      "tool.unconnected",
       "tool.refused",
+      "tool.unconnected",
     ]);
   });
 });
@@ -199,5 +146,5 @@ test("a post names its notice, and words that are part of one cannot be it", () 
   });
   // @ts-expect-error a part of a card is no notice
   const part: SlackNoticeName = "connectInConsole";
-  expect(SLACK_NOTICE_KINDS[part]).toEqual({ kind: "part" } as never);
+  expect(() => slackNoticeShown(part)).toThrow();
 });

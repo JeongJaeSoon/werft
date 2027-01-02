@@ -114,21 +114,26 @@ export function wireScheduledWorkTool(
     };
     return {
       standing:
-        person.kind === "confirmed" || person.kind === "unconfirmed"
-          ? person.kind
-          : "unlinked",
+        person.kind === "unlinked" || person.kind === "stale"
+          ? "unlinked"
+          : person.kind === "confirmed"
+            ? "confirmed"
+            : "unconfirmed",
       caller: confirmed && consoleCallerOf(confirmed, workspaceId),
       say: (work, what) =>
-        stored.say(at, work, {
-          ...(what === "stopped"
-            ? { stopped: { by: slackUserId, at: new Date() } }
-            : {}),
-          userId: confirmed?.userId ?? null,
-          dedupeKey:
-            what === "stopped" && work.kind === "follow_up"
-              ? lookBackStoppedKey(work.id)
-              : `scheduled-work-${what}:${turnId}:${work.id}`,
-        }),
+        stored.say(
+          at,
+          what === "stopped"
+            ? { ...work, stopped: { by: slackUserId, at: new Date() } }
+            : work,
+          {
+            userId: confirmed?.userId ?? null,
+            dedupeKey:
+              what === "stopped" && work.kind === "follow_up"
+                ? lookBackStoppedKey(work.id)
+                : `scheduled-work-${what}:${turnId}:${work.id}`,
+          },
+        ),
       slackUserId,
     };
   }

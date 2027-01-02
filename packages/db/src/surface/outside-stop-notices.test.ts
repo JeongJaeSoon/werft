@@ -253,7 +253,7 @@ const deleteSource = () =>
     slackSourceDeletionParticipation,
   );
 
-test("a pause that failed between turns and holds the session asks for a look on the web, once, with the session's link", async () => {
+test("a pause that failed between turns and holds the session asks for a look on the web, once, on its session's row", async () => {
   await dropTranscript();
   await pause();
   await finishTurn(gateway, worker, "1");
@@ -264,7 +264,6 @@ test("a pause that failed between turns and holds the session asks for a look on
     limit: 1,
     leaseMs: 30_000,
   });
-  expect(line?.body.opens_session).toBe(true);
   expect(line?.sessionId).toBe(sessionId);
 });
 

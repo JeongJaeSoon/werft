@@ -22,10 +22,19 @@ export type DockerBlocker = {
     workspaceId: string;
     teamId: string;
     slackUserId: string;
-  }): Promise<{ result: "blocked" | "already" | "refused" | "unavailable" }>;
+  }): Promise<{
+    result:
+      | "blocked"
+      /** Blocked, and the notices could not say who did. */
+      | "blocked_untold"
+      | "already"
+      | "refused"
+      | "unavailable";
+  }>;
 };
 
 const DOCKER_BLOCK_NOTICES = {
+  blocked_untold: "dockerBlockAlready",
   already: "dockerBlockAlready",
   refused: "dockerBlockNoRight",
   unavailable: "dockerBlockUnavailable",

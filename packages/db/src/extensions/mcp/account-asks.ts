@@ -8,6 +8,7 @@ import {
   MCP_ACCOUNT_ASK_OPEN_FOR_MS,
   type McpAccountAskForPress,
   type McpAccountAskStore,
+  type OwnWorkNotStarted,
 } from "@werft-ai/platform";
 import { and, eq, gt, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../../db-clock.ts";
@@ -108,6 +109,9 @@ const ONLY_WAITS = sql`ARRAY['decline']::text[]`;
 export const askWaitsForAccount = sql`(a.state = 'open'
   AND a.offered = ${ONLY_WAITS} AND a.expires_at > now())`;
 
+/** Whether question `a` asks its person whether to use the account they have. */
+export const askToUse = sql`(a.state = 'open' AND a.offered <> ${ONLY_WAITS})`;
+
 /**
  * Whether question `a` waited its day for an account that did not come. One
  * whose account is there stays open until its person answers.
@@ -206,14 +210,23 @@ export async function dropOldAccountNeeds(db: Database): Promise<void> {
     .where(and(eq(asks.state, "needed"), lte(asks.expiresAt, DB_NOW)));
 }
 
-/** What was chosen is done. */
+/** A question still open that may be answered no more. */
+export async function closeAccountAsk(db: Database, id: string): Promise<void> {
+  await db
+    .update(asks)
+    .set({ state: "dropped" })
+    .where(and(eq(asks.id, id), eq(asks.state, "open")));
+}
+
+/** What was chosen is done, or did not begin and why. */
 export async function accountAskCarriedOut(
   tx: Database,
   id: string,
+  notStarted?: OwnWorkNotStarted,
 ): Promise<void> {
   await tx
     .update(asks)
-    .set({ carriedOutAt: DB_NOW })
+    .set({ carriedOutAt: DB_NOW, notStarted })
     .where(
       and(eq(asks.id, id), eq(asks.state, "chosen"), isNull(asks.carriedOutAt)),
     );

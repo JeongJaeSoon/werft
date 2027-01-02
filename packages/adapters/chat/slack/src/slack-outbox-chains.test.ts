@@ -487,7 +487,7 @@ describe("the guard's output is a fixed point", () => {
 
   test("a row whose text is past the cap goes out as the line alone", async () => {
     const post = await delivered(levels(4));
-    expect(post?.text).toBe("The answer is done. See it on the web");
+    expect(post?.text).toBe("I finished answering. See it on the web.");
   });
 
   test("a 160k nest past the cap comes out empty in time", () => {
@@ -728,7 +728,7 @@ describe("the guard reads a row's text cut to 160,000 characters", () => {
   test("the guard reads no more than the cut", async () => {
     // A guard that read the whole text would find the tail.
     const post = await delivered(`${"@here".repeat(32_000)} visible tail`);
-    expect(post?.text).toBe("The answer is done. See it on the web");
+    expect(post?.text).toBe("I finished answering. See it on the web.");
   });
 
   test("a 160k chain goes out in time", async () => {

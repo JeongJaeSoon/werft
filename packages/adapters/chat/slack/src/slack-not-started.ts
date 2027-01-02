@@ -4,7 +4,7 @@ import { isSafeLink } from "./slack-presentation.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
 
 const MESSAGES: Readonly<Record<UserLocale, { view: string; more: string }>> = {
-  ko: { view: "메시지 보기", more: "이 밖에 {count}개가 더 있어요." },
+  ko: { view: "메시지 보기", more: "이 밖에 {count}개가 더 있습니다." },
   ja: { view: "メッセージを見る", more: "ほかに{count}件あります。" },
   en: { view: "View message", more: "And {count} more." },
 };

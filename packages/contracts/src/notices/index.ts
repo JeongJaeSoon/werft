@@ -1,12 +1,15 @@
 import type { UserLocale } from "../access-control/auth.ts";
+import type { EndingAskedAs } from "../domain/unconfirmed-work.ts";
 import { ACCOUNT_NOTICES } from "./account.ts";
 import { AGENT_NOTICES } from "./agent.ts";
 import { COMPANY_NOTICES } from "./company.ts";
 import { CONVERSATION_NOTICES } from "./conversation.ts";
-import type {
-  AnyNoticeDefinition,
-  ListedNoticeView,
-  NoticeTo,
+import {
+  type AnyNoticeDefinition,
+  type ListedNoticeView,
+  type NoticeText,
+  type NoticeTo,
+  say,
 } from "./definition.ts";
 import {
   type DrawnNotice,
@@ -89,6 +92,54 @@ export function drawListedNotice(
 ): DrawnNotice & { row: DrawnNoticeRow } {
   const view = definitionOf(kind).view(facts) as ListedNoticeView;
   return { ...drawNoticeView(view, locale), row: drawNoticeRow(view, locale) };
+}
+
+const WHY: Readonly<Record<NoticeTo, NoticeText>> = {
+  self: say(
+    "내 일이라 알림",
+    "Sent because it concerns you",
+    "自分に関することのため通知",
+  ),
+  owner: say(
+    "워크스페이스 오너라 알림",
+    "Sent because you are a workspace owner",
+    "ワークスペースオーナーのため通知",
+  ),
+  primary_owner: say(
+    "프라이머리 오너라 알림",
+    "Sent because you are the primary owner",
+    "プライマリーオーナーのため通知",
+  ),
+  approver: say(
+    "승인할 수 있어 알림",
+    "Sent because you can approve it",
+    "承認できるため通知",
+  ),
+  agent_manager: say(
+    "에이전트 관리자라 알림",
+    "Sent because you manage the agent",
+    "エージェント管理者のため通知",
+  ),
+};
+
+/**
+ * Why its reader got it. `as`: whom they are told as, where a manager or an
+ * owner may stand in for whoever it is about.
+ */
+export function noticeWhy(
+  notice: Notice,
+  locale: UserLocale,
+  as: EndingAskedAs = notice.kind === "session_ended"
+    ? notice.facts.as
+    : "requester",
+): string {
+  const to =
+    as === "agent_admin"
+      ? "agent_manager"
+      : as === "workspace_admin"
+        ? "owner"
+        : noticeTo(notice);
+  return WHY[to][locale];
 }
 
 /** What a place calls the id of the conversation a notice is about. */

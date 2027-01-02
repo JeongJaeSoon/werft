@@ -115,17 +115,17 @@ describe("createOutboxSlackNoticeSink", () => {
   test("writes the notice in the reader's language, English without one", async () => {
     expect(await record("en")).toEqual({
       tells: "connect",
-      text: "Link your Slack account on the web",
+      text: SLACK_NOTICE_MESSAGES.en.connect,
       locale: "en",
       under_stop: "goes",
       link_url: "https://console.example/l",
     });
     expect(await record("ja")).toMatchObject({
-      text: "WebでSlackアカウントを連携してください",
+      text: SLACK_NOTICE_MESSAGES.ja.connect,
       locale: "ja",
     });
     expect(await record(null)).toMatchObject({
-      text: "Link your Slack account on the web",
+      text: SLACK_NOTICE_MESSAGES.en.connect,
       locale: "en",
     });
   });
@@ -154,7 +154,10 @@ describe("createOutboxSlackNoticeSink", () => {
     });
     expect(enqueued[0]?.body).toEqual({
       tells: "sessionStoppedQueued",
-      text: "Stopped the task as you asked. 2 waiting messages were not processed either. Mention me again to carry on.",
+      text: SLACK_NOTICE_MESSAGES.en.sessionStoppedQueued.replace(
+        "{count}",
+        "2",
+      ),
       locale: "en",
       under_stop: "goes",
     });
@@ -424,6 +427,21 @@ describe("slackOutboxText", () => {
       expect(post(60_000).length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
     },
   );
+
+  test("one that leads on to its progress message links to the web only where it was cut", () => {
+    const url = "https://console.example/sessions/s1";
+    const post = (length: number) =>
+      slackOutboxText({
+        text: "a".repeat(length),
+        link_url: url,
+        link_when_cut: true,
+      });
+    expect(post(SLACK_TEXT_MAX)).toBe("a".repeat(SLACK_TEXT_MAX));
+    expect(post(SLACK_TEXT_MAX + 1)).toEndWith(
+      `${cut}\n\n<${url}|Open on the web>`,
+    );
+    expect(post(SLACK_TEXT_MAX + 1).length).toBe(SLACK_TEXT_MAX);
+  });
 
   test.each([
     ["ko", "글이 길어 앞부분만 올렸습니다."],

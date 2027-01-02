@@ -1,6 +1,6 @@
 # Slack 대화: 부르면 답하기(rollout on)
 
-대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. DM의 맨 위 글은 다르다: 이어지는 대화 하나라서 답은 스레드 없이 DM에 오고, 작업은 그 글의 스레드에서 하며 작업의 결과는 DM에도 함께 보인다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 요청자 없는 대화 턴이 그 글의 스레드에서 돈다. 그 턴은 답하거나(`reply`) 답하지 않기(`no_reply`)만 고를 수 있다.
+대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 부른 글에는 받은 순간 👀가 달리고, 끝나면 ✅나 ⚠️로 바뀌며, 거절하면 떼어진다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. DM의 맨 위 글은 다르다: 이어지는 대화 하나라서 답은 스레드 없이 DM에 오고, 작업은 그 글의 스레드에서 하며 작업의 결과는 DM에도 함께 보인다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 요청자 없는 대화 턴이 그 글의 스레드에서 돈다. 그 턴은 답하거나(`reply`) 답하지 않기(`no_reply`)만 고를 수 있다.
 
 ## Sub-features
 
@@ -9,7 +9,7 @@
 - P-Z1-3 다른 맨 위 글의 후속 → 원래 작업으로 넘김 + 안내 한 줄
 - P-Z1-4 DM 맨 위 글 → DM의 답, DM 작업 보고는 스레드에 달고 DM에도 보임
 - P-Z1-5 작업 스레드의 멈춤 단어("멈춰") → 멈춤, 상태 `active`
-- P-Z1-6 결정 없는 턴 세 번 → 다시 하기 안내와 실패 문구
+- P-Z1-6 결정 없는 턴 세 번 → 실패 문구 하나와 ⚠️
 - P-Z1-7 듣지 않는 채널(`listen:"off"`)의 멘션 → 하루 한 번 안내
 - P-Z1-8 닫힌 작업의 스레드 멘션 → 같은 주제의 새 턴, 새 작업이면 새 link
 - P-Z1-9 청하지 않은 답(M1 `speak`)
@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-응답 서버가 있는 설치에서는 새 에이전트가 저절로 부르면 답한다(rollout `on`, receipt `by:"answers_when_called"`). 먼저 제안하기만 첫 초대 하루 뒤에 시작한다. owner가 에이전트 상세의 Slack 화면에서 채널을 켜고(`mode:"on"`), 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 이유를 대고 답하지 않기로 하면 글 없이 ✅만 달린다. 이유가 없거나 답을 써 놓고 보내지 않았으면 한 번 더 정하게 하고, 그래도 답이 없으면 실패 문구와 ⚠️가 온다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+응답 서버가 있는 설치에서는 새 에이전트가 저절로 부르면 답한다(rollout `on`, receipt `by:"answers_when_called"`). 먼저 제안하기만 첫 초대 하루 뒤에 시작한다. owner가 에이전트 상세의 Slack 화면에서 채널을 켜고(`mode:"on"`), 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 부른 글에 바로 👀가 달리고, 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 같은 스레드에 답이나 안내가 온다. 이유를 대고 답하지 않기로 하면 글 없이 ✅만 달린다. 이유가 없거나 답을 써 놓고 보내지 않았으면 한 번 더 정하게 하고, 그래도 답이 없으면 실패 문구와 ⚠️가 온다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -110,7 +110,7 @@ z1_outbox $((S + 1)) "$MAIN"
 z1_thread "$MAIN" $((S + 1))
 ```
 
-기대: 턴 한 줄 `m2`·`decided`·`reply`·`asked directly`·answer `z1 answer one`·`user`·`status_reset` t·`ended` t. outbox는 `reaction`과 `conversation_reply` 둘, 둘 다 `sent`, `thread_ts`는 멘션의 ts. mock: `chat.postMessage` 하나(`threadTs` = 멘션 ts, 본문 `z1 answer one` 뒤에 서명 줄), 반응 `eyes` 하나, 상태 `["processing","active"]`.
+기대: 턴 한 줄 `m2`·`decided`·`reply`·`asked directly`·answer `z1 answer one`·`user`·`status_reset` t·`ended` t. outbox는 `reaction`과 `conversation_reply` 둘, 둘 다 `sent`, `thread_ts`는 멘션의 ts. mock: `chat.postMessage` 하나(`threadTs` = 멘션 ts, 본문 `z1 answer one` 뒤에 서명 줄), 반응은 `eyes`가 바로 붙었다가 `white_check_mark` 하나로 바뀐다, 상태 `["processing","active"]`.
 
 ### P-Z1-2 — 새 작업 → 진행 메시지 하나 → 완료 답글 하나
 
@@ -125,7 +125,7 @@ z1_outbox $((S + 2)) "$MAIN"
 z1_thread "$MAIN" $((S + 2))
 ```
 
-기대: 턴 `decided`·`spawn_task`·`task_effect` `opened`. 그 스레드에 primary link 하나(작업 세션 id를 ids.sh에 `TASK2=`로 적는다), 작업의 턴 하나 `completed`. outbox: `reaction`, `progress` 줄들(모두 `progress_key` 있음), `reply` 하나(`task two done`). mock: 그 스레드의 `chat.postMessage`는 둘뿐이다(진행 메시지 하나, 완료 답글 하나). 진행 메시지의 나머지는 모두 그 진행 메시지 ts의 `chat.update`다. 고침의 수와 중간 문구는 정하지 않는다: outbox는 지금 상태를 보고 밀린 고침을 합친다. 이 run에서는 `곧 시작해요`로 올라가 `작업하고 있어요` → `다음 요청을 기다리고 있어요` 두 번 고쳐졌다. 상태 기록은 이 run에서 `["processing","active","processing","active"]`였다(대화 턴 한 번, 작업 턴 한 번). 상태를 쓰는 쪽은 지금 상태를 읽고 같은 값은 건너뛰므로 중간 값의 수는 정하지 않는다. 마지막 값 `active`만 기대로 본다.
+기대: 턴 `decided`·`spawn_task`·`task_effect` `opened`. 그 스레드에 primary link 하나(작업 세션 id를 ids.sh에 `TASK2=`로 적는다), 작업의 턴 하나 `completed`. outbox: `reaction`, `progress` 줄들(모두 `progress_key` 있음), `reply` 하나(`task two done`). mock: 그 스레드의 `chat.postMessage`는 둘뿐이다(진행 메시지 하나, 완료 답글 하나). 진행 메시지의 나머지는 모두 그 진행 메시지 ts의 `chat.update`다. 고침의 수와 중간 문구는 정하지 않는다: outbox는 지금 상태를 보고 밀린 고침을 합친다. 이 run에서는 `곧 시작`으로 올라가 `진행 중` → `마침` 두 번 고쳐졌다. 상태 기록은 이 run에서 `["processing","active","processing","active"]`였다(대화 턴 한 번, 작업 턴 한 번). 상태를 쓰는 쪽은 지금 상태를 읽고 같은 값은 건너뛰므로 중간 값의 수는 정하지 않는다. 마지막 값 `active`만 기대로 본다.
 
 ### P-Z1-3 — 다른 맨 위 글의 후속 → 원래 작업으로 넘김
 
@@ -191,7 +191,7 @@ else
 fi
 ```
 
-기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `idle`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 `다음 요청을 기다리고 있어요`로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
+기대: 대화 턴은 `finalDelayMs` 동안 걸리므로 작업은 멘션 40–50초 뒤에 돈다. 멈춘 뒤 작업의 턴은 하나뿐이고 `interrupted`(`error_during_execution`)다. "멈춰"는 입력이 되지 않는다. 세션은 `idle`·`admission_state` `active`, receipt는 `create_session`·`interrupt`. 스레드에 `failure_notice` 한 줄(멈춤 안내, 아래 Gotchas의 언어)이 오고, 진행 메시지는 멈춘 것으로 고쳐진다. 상태의 마지막 값은 `active`다. 멈춤 단어 목록은 `packages/platform/src/surface/stop-request.ts`의 `STOP_REQUEST_WORDS`이고, 글 전체가 그 단어 하나일 때만 멈춘다. 봇 멘션을 뺀 뒤 Unicode 정규화(NFKC)와 앞뒤 공백, 끝의 `.`·`!`·`。`, 대소문자는 무시한다.
 
 ### P-Z1-6 — 결정 없는 턴 세 번
 
@@ -204,7 +204,7 @@ z1_outbox $((S + 8)) "$MAIN"
 z1_thread "$MAIN" $((S + 8))
 ```
 
-기대: 턴 셋, 모두 `no_decision`·`status_reset` t(두 번째는 곧바로, 세 번째는 10초 뒤: `MENTION_TURN_RETRY_DELAYS_MS`). 스레드 글은 둘이다: `지금 답하지 못했어요. 다시 해 볼게요` 한 번, `시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요` 한 번. 답을 맡지 않았으므로 👀는 없다. 상태는 `["processing","active"]` 한 번(스레드 단위).
+기대: 턴 셋, 모두 `no_decision`·`status_reset` t(두 번째는 곧바로, 세 번째는 10초 뒤: `MENTION_TURN_RETRY_DELAYS_MS`). 스레드 글은 하나다: `오류로 답하지 못했습니다. 잠시 뒤 다시 멘션해 주세요.` 부른 글의 👀는 ⚠️로 바뀐다. 상태는 `["processing","active"]` 한 번(스레드 단위).
 
 ### P-Z1-7 — 듣지 않는 채널의 하루 한 번 안내
 
@@ -231,7 +231,7 @@ else
 fi
 ```
 
-기대: 같은 날 멘션 둘에 안내는 한 줄이다: `failure_notice`·`sent`·첫 멘션의 스레드·`This agent is turned off in this channel`, dedupe_key `thread_notice:<install>:<OFFC>:U0MOCK:channelOff:<day>`. 다음 날짜의 멘션에 한 줄 더(그 멘션의 스레드, key의 날짜만 다름). mock 글도 둘이고 둘 다 `threadTs`가 있다. 턴 0, 로그의 `handling`은 셋 다 `drop_with_off_notice`.
+기대: 같은 날 멘션 둘에 안내는 한 줄이다: `failure_notice`·`sent`·첫 멘션의 스레드·`This agent is turned off in this channel.`, dedupe_key `thread_notice:<install>:<OFFC>:U0MOCK:channelOff:<day>`. 다음 날짜의 멘션에 한 줄 더(그 멘션의 스레드, key의 날짜만 다름). mock 글도 둘이고 둘 다 `threadTs`가 있다. 턴 0, 로그의 `handling`은 셋 다 `drop_with_off_notice`.
 
 ### P-Z1-8 — 닫힌 작업의 스레드 멘션
 
@@ -301,7 +301,7 @@ z1_thread "$MAIN" $((S + 27)); z1_thread "$MAIN" $((S + 28))
 ap_compose start conversation-runtime
 ```
 
-기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0·`untold_threads` 0. queue는 둘 다 `ended`·`outcome` `{"reason":"rollout_lowered","outcome":"failed"}`. 두 턴은 `no_decision`·`status_reset` t. 두 스레드에 outbox 줄이 하나씩 있다: `conversation_reply`·`sent`, `dedupe_key`는 `rollout_lowered_notice:<그 턴 id>`, 본문은 `{"text": "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.", "locale": "ko"}`. mock에는 스레드마다 같은 `threadTs`의 `chat.postMessage` 한 줄(그 문구 + 서명 줄 `AI 에이전트 · Werft`)이 있고, 👀는 0이다. 상태는 `["processing","active"]`로 되돌아간다. 문구는 요청자의 언어가 아니라 턴 release의 카드 `language`(이 fixture는 `ko`, 없으면 제품 기본값 영어)를 따른다. 같은 스레드에 취소된 턴이 둘이면 줄은 하나다(그 스레드에서 취소된 턴 중 가장 이른 턴이 지닌다). 이미 lease된 턴은 취소되지 않아 줄도 없다. 말할 Slack 앱이 없는 스레드는 줄 없이 `untold_threads`로 센다.
+기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0·`untold_threads` 0. queue는 둘 다 `ended`·`outcome` `{"reason":"rollout_lowered","outcome":"failed"}`. 두 턴은 `no_decision`·`status_reset` t. 두 스레드에 outbox 줄이 하나씩 있다: `conversation_reply`·`sent`, `dedupe_key`는 `rollout_lowered_notice:<그 턴 id>`, 본문은 `{"text": "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.", "locale": "ko"}`. mock에는 스레드마다 같은 `threadTs`의 `chat.postMessage` 한 줄(그 문구 + 서명 줄 `AI 에이전트 · Werft`)이 있고, 👀는 남지 않는다. 상태는 `["processing","active"]`로 되돌아간다. 문구는 요청자의 언어가 아니라 턴 release의 카드 `language`(이 fixture는 `ko`, 없으면 제품 기본값 영어)를 따른다. 같은 스레드에 취소된 턴이 둘이면 줄은 하나다(그 스레드에서 취소된 턴 중 가장 이른 턴이 지닌다). 이미 lease된 턴은 취소되지 않아 줄도 없다. 말할 Slack 앱이 없는 스레드는 줄 없이 `untold_threads`로 센다.
 
 ### P-Z1-AGG — 스레드 밖 글과 상태 되돌리기 집계
 
@@ -346,9 +346,9 @@ bun test apps/control-host/src/slack/session-handler-mention-threads.integration
 
 - `mode:"off"`와 `listen:"off"`는 다르다. `mode:"off"` 채널은 멘션도 받지 않고(`not_received`) 아무 말도 하지 않는다. 하루 한 번 안내는 `mode:"on"`·`listen:"off"`에서 온다.
 - M2 턴의 결정은 턴이 끝난 뒤 효과가 난다. `finalDelayMs`는 대화 턴과 작업 둘 다에 걸리므로, P-Z1-5의 작업은 멘션 40–50초 뒤에야 running이 된다. 대화 턴의 상한은 2분이다.
-- 작업 닫기(`/close`)는 202다. 닫히는 동안 그 스레드에 멘션하면 `I'm wrapping up the task. Once it's done, I'll reply to this message.` 한 줄이 먼저 오고, 닫힌 뒤 답한다. 닫힌 뒤의 길만 보려면 link의 `closed_at`을 기다린다.
+- 작업 닫기(`/close`)는 202다. 닫히는 동안 그 스레드에 멘션하면 글에 👀만 붙고, 닫힌 뒤 답한다. 닫힌 뒤의 길만 보려면 link의 `closed_at`을 기다린다.
 - 진행 메시지는 고침을 합친다. 짧은 작업에서는 중간 고침 하나가 `failed`·`superseded`로 남는다. 실패가 아니다(같은 ts의 다음 고침이 대신 나간다).
-- 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. rollout을 내려 취소한 턴의 안내(P-Z1-10)는 카드 `language`를 따른다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`Continuing in the original thread ↗`), 멈춤(`Stopped the task as you asked. Write in this thread again to carry on.`), 하루 한 번(`This agent is turned off in this channel`), 서명 줄이 영어였고, 다시 하기·실패 문구와 진행 메시지는 한국어였다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
+- 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. rollout을 내려 취소한 턴의 안내(P-Z1-10)는 카드 `language`를 따른다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`This request goes on in the original thread.`), 멈춤(`I stopped the task as you asked.`로 시작), 하루 한 번(`This agent is turned off in this channel.`)이 영어로, 실패 문구와 진행 메시지가 한국어로 온다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
 - 런타임은 최대 20초짜리 long poll로 턴을 묻고, 서버는 그 기다림 중에 턴을 lease한다. 런타임이 내려가(SIGTERM이든 SIGKILL이든) 연결이 끊기면 api는 그 poll을 곧바로 끝내고 더는 lease하지 않는다. 멈춘 뒤의 멘션은 `queued`로 남아 다음 런타임이 받는다. 남는 틈은 둘이다: lease를 쓴 뒤 응답이 런타임에 닿기 전의 몇 ms, 그리고 턴을 쥔 채 SIGKILL된 런타임의 lease(약 2.5분 뒤 `lease_expired`).
 - mock 기록은 앱 표시 없이 쌓인다. 한 run에 Slack 에이전트를 하나만 둔다.
 - 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 `terminate`를 보내고(세션은 바로 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.

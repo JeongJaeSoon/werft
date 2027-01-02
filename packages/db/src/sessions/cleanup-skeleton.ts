@@ -238,6 +238,7 @@ export const SESSION_SKELETON = {
   pause_reason: "keep",
   paused_at: "keep",
   rested_at: "keep",
+  recovery_since: "keep",
   permission_wait_override: NULLED,
   github_policy_source: "keep",
   usage_basis: "keep",

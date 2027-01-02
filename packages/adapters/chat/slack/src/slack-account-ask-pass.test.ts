@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_CHANNEL_THREAD_TS } from "@werft-ai/contracts";
+import { SLACK_CHANNEL_THREAD_TS, slackAccountSaid } from "@werft-ai/contracts";
 import type {
   AccountAskDue,
   AccountAskStanding,
+  AnswerMembership,
   AttachedTurnUnposted,
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
@@ -34,6 +35,24 @@ const need = (over: Partial<AccountAskDue> = {}): AccountAskDue => ({
   ...over,
 });
 
+const unpostedTurn = (
+  over: Partial<AttachedTurnUnposted> = {},
+): AttachedTurnUnposted => ({
+  sessionId: crypto.randomUUID(),
+  stand: "silent",
+  serverName: null,
+  dedupeKey: `thread_post_none:${crypto.randomUUID()}:2`,
+  workspaceId: "workspace-1",
+  agentId: "agent-1",
+  slackAppId: "app-1",
+  installationId: "installation-1",
+  channelId: "C0ROOM",
+  threadTs: "1700.0001",
+  requesterSlackUserId: "U0ASKED",
+  locale: "en",
+  ...over,
+});
+
 const FREE: AccountAskStanding = {
   place: "internal",
   askable: true,
@@ -50,6 +69,9 @@ async function pass(
     enqueue?: (entry: SurfaceOutboxEntry) => void;
     asBefore?: boolean;
     unposted?: AttachedTurnUnposted[];
+    /** Questions open already, to look at again. */
+    open?: AccountAskDue[];
+    membership?: AnswerMembership;
     consoleOrigin?: null;
   } = {},
 ) {
@@ -72,6 +94,10 @@ async function pass(
       drop: async () => {
         steps.push("drop");
       },
+      open: async () => given.open ?? [],
+      close: async () => {
+        steps.push("close");
+      },
       undone: async () => given.undone ?? [],
     },
     sharing: {
@@ -80,6 +106,7 @@ async function pass(
         return null;
       },
     },
+    membership: async () => given.membership ?? "member",
     outbox: {
       enqueue: async (entry) => {
         given.enqueue?.(entry);
@@ -123,8 +150,9 @@ describe("asking a turn's requester about their own account", () => {
     const { steps, cards, copies } = await pass({ now: { connected: false } });
     expect(steps).toEqual(["card", "dm", "opened:decline"]);
     // What its post says once a day went by: nothing of a question to come.
-    expect(copies[0]?.body?.over).toContain("Linear");
-    expect(copies[0]?.body?.over).not.toContain("여쭤볼게요");
+    expect(copies[0]?.body?.over).toBe(
+      slackAccountSaid("ko", "account.connectLapsed", {}).text,
+    );
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
       "https://app.example/settings/linked-accounts?server=Linear",
     );
@@ -181,6 +209,7 @@ describe("asking a turn's requester about their own account", () => {
       [],
     );
     expect((await pass({ due, now: { place: "external" } })).steps).toEqual([
+      "card",
       "drop",
     ]);
   });
@@ -192,9 +221,8 @@ describe("asking a turn's requester about their own account", () => {
       kind: "notice",
       surfaceUserId: "U0ASKED",
     });
-    // In a block: a plain line's mention would be shown as it is written.
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
-      "<@U0ASKED> 님의 Linear 계정을 쓰지 않기로 했어요",
+      "이 스레드에서는 내 Linear 계정을 사용하지 않습니다.",
     );
   });
 
@@ -203,7 +231,9 @@ describe("asking a turn's requester about their own account", () => {
       due: [need({ threadTs: SLACK_CHANNEL_THREAD_TS })],
       now: { chosen: "decline" },
     });
-    expect(cards[0]?.body.text).toContain("다른 채널에 새 글로 부탁하면");
+    expect(cards[0]?.body.text).toContain(
+      "사용하려면 다른 채널에 새 글로 요청해 주세요.",
+    );
   });
 
   test("in a code channel the card asks about the channel, in the original thread about the thread", async () => {
@@ -216,60 +246,26 @@ describe("asking a turn's requester about their own account", () => {
     ]);
   });
 
-  test.each([
-    [
-      "ko",
-      "일은 끝났지만 채널에 올린 글은 없어요.",
-      "채널에 올리지 않았습니다.",
-    ],
-    [
-      "en",
-      "The work has ended, but nothing was posted to the channel.",
-      "Not posted.",
-    ],
-    [
-      "ja",
-      "作業は終わりましたが、チャンネルには何も投稿していません。",
-      "チャンネルには投稿しませんでした。",
-    ],
-  ] as const)(
+  test.each(["ko", "en", "ja"] as const)(
     "in a code channel one with nothing posted is told of the channel (%s)",
-    async (locale, silent, dropped) => {
-      const turn: AttachedTurnUnposted = {
-        sessionId: crypto.randomUUID(),
-        turn: 2,
-        workspaceId: "workspace-1",
-        agentId: "agent-1",
-        slackAppId: "app-1",
-        installationId: "installation-1",
-        channelId: "C0CODE",
+    async (locale) => {
+      const turn = unpostedTurn({
+        stand: "post_failed",
         threadTs: SLACK_CHANNEL_THREAD_TS,
-        requesterSlackUserId: "U0ASKED",
         locale,
-      };
-      const post = { id: crypto.randomUUID(), end: "failed" as const };
-      const { cards } = await pass({
-        due: [],
-        unposted: [turn, { ...turn, post }],
       });
-      expect(cards[0]?.body.text).toStartWith(silent);
-      expect(cards[1]?.body.text).toStartWith(dropped);
+      const { cards } = await pass({ due: [], unposted: [turn] });
+      const url = `https://app.example/sessions/${turn.sessionId}`;
+      const said = (inChannel: boolean) =>
+        slackAccountSaid(locale, "account.postFailedToMe", { url, inChannel })
+          .text;
+      expect(cards.map(({ body }) => body.text)).toEqual([said(true)]);
+      expect(said(true)).not.toBe(said(false));
     },
   );
 
   test("one whose own session posted nothing is told so alone, with the way to the web", async () => {
-    const turn: AttachedTurnUnposted = {
-      sessionId: crypto.randomUUID(),
-      turn: 2,
-      workspaceId: "workspace-1",
-      agentId: "agent-1",
-      slackAppId: "app-1",
-      installationId: "installation-1",
-      channelId: "C0ROOM",
-      threadTs: "1700.0001",
-      requesterSlackUserId: "U0ASKED",
-      locale: "en",
-    };
+    const turn = unpostedTurn();
     const { cards, result } = await pass({ due: [], unposted: [turn] });
     expect(result.toldUnposted).toBe(1);
     expect(cards).toHaveLength(1);
@@ -279,10 +275,10 @@ describe("asking a turn's requester about their own account", () => {
       threadTs: "1700.0001",
       sessionId: turn.sessionId,
       sessionLinkId: null,
-      dedupeKey: `thread_post_none:${turn.sessionId}:2`,
+      dedupeKey: turn.dedupeKey,
     });
     expect(JSON.stringify(cards[0]?.body.blocks)).toContain(
-      `<https://app.example/sessions/${turn.sessionId}|see what was done on the web>`,
+      `<https://app.example/sessions/${turn.sessionId}|See what was done on the web>`,
     );
     const nowhere = await pass({
       due: [],
@@ -290,96 +286,118 @@ describe("asking a turn's requester about their own account", () => {
       consoleOrigin: null,
     });
     expect(nowhere.cards[0]?.body.text).toEndWith(
-      "You can see what was done on the web.",
+      "The agent didn't leave a reply.",
     );
   });
 
   test.each([
-    ["failed", "Not posted."],
-    ["unreviewed", "How answers are posted has changed"],
-    ["unconfirmed", "We couldn't confirm the answer was sent."],
+    ["post_failed", "due to a Slack error"],
+    ["unshown", "because it couldn't be shown to you first"],
+    ["outsiders", "because people outside your organization can see it"],
+    ["unconfirmed", "Couldn't confirm whether the result was posted."],
+    ["failed", "See why on the web"],
+    ["halted", "Task stopped."],
   ] as const)(
-    "one whose post ended %s is told so alone, once for the post",
-    async (end, says) => {
-      const id = crypto.randomUUID();
-      const { cards } = await pass({
-        due: [],
-        unposted: [
-          {
-            sessionId: crypto.randomUUID(),
-            turn: 2,
-            post: { id, end },
-            workspaceId: "workspace-1",
-            agentId: "agent-1",
-            slackAppId: "app-1",
-            installationId: "installation-1",
-            channelId: "C0ROOM",
-            threadTs: "1700.0001",
-            requesterSlackUserId: "U0ASKED",
-            locale: "en",
-          },
-        ],
-      });
+    "one whose work ended %s is told so alone, once",
+    async (stand, says) => {
+      const turn = unpostedTurn({ stand });
+      const { cards } = await pass({ due: [], unposted: [turn] });
       expect(cards).toHaveLength(1);
       expect(cards[0]).toMatchObject({
         kind: "notice",
         surfaceUserId: "U0ASKED",
-        dedupeKey: `thread_post_end:${id}`,
+        dedupeKey: turn.dedupeKey,
       });
       expect(cards[0]?.body.text).toContain(says);
     },
   );
 
+  test("one whose account was disconnected is led to where it is connected, by its name", async () => {
+    const turn = unpostedTurn({
+      stand: "disconnected",
+      serverName: "Linear <!here>",
+    });
+    const told = async (consoleOrigin?: null) => {
+      const { cards } = await pass({
+        due: [],
+        unposted: [turn],
+        ...(consoleOrigin === null && { consoleOrigin }),
+      });
+      return cards[0]?.body.text;
+    };
+    expect(await told()).toBe(
+      "Couldn't finish the task because Linear &lt;!here&gt; was disconnected.\n<https://app.example/settings/linked-accounts?server=Linear%20%3C!here%3E|Reconnect your account>, then ask again.",
+    );
+  });
+
   test.each([
-    ["checking", "I'm checking with Slack", "thread_post_checking"],
-    ["not_in_channel", "You are not in the channel", "thread_post_end"],
-    ["not_checked", "Slack couldn't confirm", "thread_post_end"],
+    ["nobody may ask it now", { now: { askable: false } }, ["close"]],
+    ["outsiders read there", { now: { place: "external" } }, ["card", "close"]],
+    ["they left the channel", { membership: "not_member" }, ["close"]],
+    [
+      "they left where outsiders read",
+      { now: { place: "external" }, membership: "not_member" },
+      ["close"],
+    ],
+    ["Slack does not say", { now: { place: "unconfirmed" } }, []],
+    ["Slack does not say where they are", { membership: "unconfirmed" }, []],
+    ["nothing changed", {}, []],
+  ] as const)(
+    "an open question is looked at again: %s",
+    async (_name, given, expected) => {
+      const open = need();
+      const { steps, cards } = await pass({ ...given, due: [], open: [open] });
+      expect(steps).toEqual([...expected]);
+      if (cards.length === 0) return;
+      expect(cards[0]).toMatchObject({
+        surfaceUserId: "U0ASKED",
+        dedupeKey: `mcp_ask_not_here:${open.id}`,
+        body: { tells: "account.notHere" },
+      });
+    },
+  );
+
+  test.each([
+    ["checking", "Slack is being asked"],
+    ["not_in_channel", "you aren't in that private"],
+    ["not_checked", "it couldn't be confirmed"],
   ] as const)(
     "one whose place in a private channel holds a post (%s) is told by direct message, and nothing goes to the channel",
-    async (end, says, key) => {
-      const id = crypto.randomUUID();
-      const { cards, copies } = await pass({
-        due: [],
-        unposted: [
-          {
-            sessionId: crypto.randomUUID(),
-            turn: 2,
-            post: { id, end },
-            workspaceId: "workspace-1",
-            agentId: "agent-1",
-            slackAppId: "app-1",
-            installationId: "installation-1",
-            channelId: "C0ROOM",
-            threadTs: "1700.0001",
-            requesterSlackUserId: "U0ASKED",
-            locale: "en",
-          },
-        ],
-      });
+    async (stand, says) => {
+      const turn = unpostedTurn({ stand });
+      const { cards, copies } = await pass({ due: [], unposted: [turn] });
       expect(cards).toEqual([]);
       expect(copies).toHaveLength(1);
       expect(copies[0]).toMatchObject({
         kind: "notice",
         surfaceUserId: "U0ASKED",
-        dedupeKey: `${key}:${id}`,
+        dedupeKey: turn.dedupeKey,
       });
       expect(copies[0]?.body.text).toContain(says);
     },
   );
 
   test.each([
-    ["another organization shares the channel", { place: "external" }],
-    ["the turn was stopped or the server is off", { askable: false }],
-  ] as const)("asks nobody when %s", async (_name, now) => {
-    const { steps } = await pass({ now });
-    expect(steps).toEqual(["drop"]);
+    // Told alone that it cannot be done here.
+    [
+      "another organization shares the channel",
+      { place: "external" },
+      ["card", "drop"],
+    ],
+    ["the turn was stopped or the server is off", { askable: false }, ["drop"]],
+  ] as const)("asks nobody when %s", async (_name, now, expected) => {
+    const { steps, cards } = await pass({ now });
+    expect(steps).toEqual([...expected]);
+    expect(cards.map(({ body }) => body.tells)).toEqual(
+      expected.length === 2 ? ["account.notHere"] : [],
+    );
   });
 
   test("waits for Slack to say who shares the channel, and gives up in time", async () => {
     const now = { place: "unconfirmed" } as const;
     expect((await pass({ now })).steps).toEqual([]);
     const late = [need({ waitedMs: 11 * 60_000 })];
-    expect((await pass({ now, due: late })).steps).toEqual(["drop"]);
+    expect((await pass({ now, due: late })).steps).toEqual(["card", "drop"]);
   });
 
   test("Slack not answering leaves what is kept to decide by", async () => {

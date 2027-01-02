@@ -211,11 +211,7 @@ export function createMentionConversationTurns(deps: {
   runtimeKinds: readonly string[];
   /** Where a try again reads its input; unset, nothing is tried again. */
   retries?: Pick<MentionTurnRetryRequests, "requestOf"> &
-    // `channel_stopped`: its place takes a message from no one now.
-    RequesterCheck<
-      MentionTurnRetryRequest,
-      MentionRequesterRefusal | { outcome: "channel_stopped" }
-    >;
+    RequesterCheck<MentionTurnRetryRequest, MentionRequesterRefusal>;
   /** `FOLLOW_UP_WAKING`; a test sets its own. */
   waking?: typeof FOLLOW_UP_WAKING;
   now?: () => Date;
@@ -231,7 +227,7 @@ export function createMentionConversationTurns(deps: {
       attempt: number;
       retryOf?: ConversationTurnId;
     },
-    queuing: () => Promise<void>,
+    queuing?: () => Promise<void>,
   ): Promise<MentionTurnStart> {
     // Before the turn is written: a turn's input could never hold it.
     if (request.text.length > CONVERSATION_TURN_TEXT_MAX) {
@@ -285,7 +281,7 @@ export function createMentionConversationTurns(deps: {
     // it for one whose writer died): it never runs, and nothing is said.
     let ended = false;
     try {
-      await queuing();
+      await queuing?.();
       const at = now();
       const { inputId } = tried;
       const queued = await deps.queue.enqueue(
@@ -394,13 +390,9 @@ export function createMentionConversationTurns(deps: {
     /**
      * The next try of a mention turn's input that ended with no decision: the
      * same input id under the next attempt, a permit of its own, the release
-     * and connection the agent has now. `queuing` is the ending pass's word to
-     * the thread, said once the try is written.
+     * and connection the agent has now.
      */
-    async retry(
-      turnId: ConversationTurnId,
-      queuing: () => Promise<void>,
-    ): Promise<MentionTurnRetryStart> {
+    async retry(turnId: ConversationTurnId): Promise<MentionTurnRetryStart> {
       if (deps.retries === undefined) return { outcome: "input_gone" };
       const request = await deps.retries.requestOf(turnId);
       if (request === null) return { outcome: "input_gone" };
@@ -410,11 +402,11 @@ export function createMentionConversationTurns(deps: {
       const refused = await deps.retries.requesterRefusal(request);
       if (refused !== null) return refused;
       const { inputId, attempt, ...mention } = request;
-      return begin(
-        mention,
-        { inputId, attempt: attempt + 1, retryOf: turnId },
-        queuing,
-      );
+      return begin(mention, {
+        inputId,
+        attempt: attempt + 1,
+        retryOf: turnId,
+      });
     },
   };
 }
@@ -446,10 +438,7 @@ export function createWebInputConversationTurns(deps: {
     RequesterCheck<WebInputTurnRetryRequest, RequesterRefusal>;
   now?: () => Date;
 }): WebInputTurns & {
-  retry(
-    turnId: ConversationTurnId,
-    queuing: () => Promise<void>,
-  ): Promise<WebInputTurnRetryStart>;
+  retry(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
   requeue(turnId: ConversationTurnId): Promise<WebInputTurnRetryStart>;
 } {
   const now = deps.now ?? (() => new Date());
@@ -462,7 +451,6 @@ export function createWebInputConversationTurns(deps: {
       retryOf?: ConversationTurnId;
       requeue?: ConversationTurnId;
     },
-    queuing: () => Promise<void>,
   ): Promise<WebInputTurnStart> {
     const agent = await deps.agents.get(request.workspaceId, request.agentId);
     const rollout =
@@ -531,7 +519,6 @@ export function createWebInputConversationTurns(deps: {
     // pass queues it again once its own take time (a mention's, not the
     // queue's wait) is past, and its permit, whose token no one holds,
     // stays open no longer than that.
-    await queuing();
     const at = now();
     const queued = await deps.queue.enqueue(
       {
@@ -591,13 +578,13 @@ export function createWebInputConversationTurns(deps: {
     return { outcome: "queued", turnId };
   }
   return {
-    start: (request) => begin(request, { attempt: 1 }, async () => {}),
+    start: (request) => begin(request, { attempt: 1 }),
     /**
      * The next try of a web input turn's input that ended with no decision:
      * the same input id under the next attempt, a permit of its own, the
      * release and connection the agent has now.
      */
-    async retry(turnId, queuing) {
+    async retry(turnId) {
       if (deps.retries === undefined) return { outcome: "input_gone" };
       const request = await deps.retries.webRequestOf(turnId);
       if (request === null) return { outcome: "input_gone" };
@@ -607,7 +594,7 @@ export function createWebInputConversationTurns(deps: {
       const refused = await deps.retries.requesterRefusal(request);
       if (refused !== null) return { outcome: refused };
       const { attempt, ...input } = request;
-      return begin(input, { attempt: attempt + 1, retryOf: turnId }, queuing);
+      return begin(input, { attempt: attempt + 1, retryOf: turnId });
     },
     /**
      * A try its writer never queued, past its take time: queued again once,
@@ -622,7 +609,7 @@ export function createWebInputConversationTurns(deps: {
       const refused = await deps.retries.requesterRefusal(request);
       if (refused !== null) return { outcome: refused };
       const { attempt, ...input } = request;
-      return begin(input, { attempt, requeue: turnId }, async () => {});
+      return begin(input, { attempt, requeue: turnId });
     },
   };
 }

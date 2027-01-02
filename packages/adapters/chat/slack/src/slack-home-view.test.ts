@@ -610,7 +610,7 @@ describe("the Home tab of anyone else", () => {
   const how = [
     mrkdwn("*부르는 법*"),
     mrkdwn(
-      "채널 글에 <@U0BOT> 멘션을 넣으면 답해요. 위쪽 메시지 탭에서 바로 말을 걸어도 돼요.",
+      "채널 글에 <@U0BOT> 멘션을 넣으면 답합니다. 위쪽 메시지 탭에서 바로 말을 걸어도 됩니다.",
     ),
     {
       type: "context",
@@ -627,7 +627,7 @@ describe("the Home tab of anyone else", () => {
     expect(view({ kind: "unlinked" }).blocks).toEqual([
       plainRole,
       mrkdwn(
-        "*Slack 계정*\n아직 Werft와 연결되지 않았어요. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있어요.",
+        "*Slack 계정*\n아직 Werft와 연결되지 않았습니다. 연결하면 일을 맡기고, 맡긴 일을 여기서 볼 수 있습니다.",
         opens("연결", CONNECT),
       ),
       { type: "divider" },
@@ -670,7 +670,9 @@ describe("the Home tab of anyone else", () => {
       how[1],
       {
         type: "context",
-        elements: [{ type: "mrkdwn", text: "아직 연결된 공개 채널이 없어요." }],
+        elements: [
+          { type: "mrkdwn", text: "아직 연결된 공개 채널이 없습니다." },
+        ],
       },
     ]);
   });
@@ -723,11 +725,11 @@ describe("the accounts on the Home tab", () => {
           unlinks("slack", S1),
         ),
         mrkdwn(
-          "*GitHub 계정*\n연결 안 됨. 연결하면 커밋에 내 이름도 함께 남아요.",
+          "*GitHub 계정*\n연결 안 됨. 연결하면 커밋에 내 이름도 함께 남습니다.",
           opens("연결", CONNECT),
         ),
         mrkdwn(
-          "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제해요.",
+          "MCP 서버 같은 다른 계정은 웹에서 연결하고 해제합니다.",
           opens("웹에서 열기", CONNECT),
         ),
         {
@@ -735,7 +737,7 @@ describe("the accounts on the Home tab", () => {
           elements: [
             {
               type: "mrkdwn",
-              text: "모든 에이전트가 같은 연결을 써요. 여기서 해제하면 다른 에이전트에서도 해제돼요.",
+              text: "모든 에이전트가 같은 연결을 씁니다. 여기서 해제하면 다른 에이전트에서도 해제됩니다.",
             },
           ],
         },
@@ -748,7 +750,7 @@ describe("the accounts on the Home tab", () => {
 
   test("GitHub nobody has turned on is said to be so, with nothing to press", () => {
     const accounts = accountsOf(null, undefined, false);
-    const line = "연결 안 됨. 오너가 사용자 연결을 켜야 해요.";
+    const line = "연결 안 됨. 오너가 사용자 연결을 켜야 합니다.";
     const tab = view({ kind: "confirmed", work: NO_WORK, accounts });
     expect(blocksOf(tab)[2]).toEqual(mrkdwn(`GitHub · ${line}`));
     expect(blocksOf(window(accounts))[1]).toEqual(
@@ -782,13 +784,13 @@ describe("the accounts on the Home tab", () => {
     });
     const lines = [
       "*Slack 계정과 Werft의 연결을 해제할까요?*",
-      "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절돼요.",
-      "내가 만든 루틴은 멈추지 않고 계속돼요.",
-      "모든 에이전트에서 해제돼요. 다시 연결하면 새로 맡길 수 있어요.",
+      "Slack에서 맡긴 일 가운데 지금 하는 일은 멈추고, 답을 기다리는 요청은 거절됩니다.",
+      "내가 만든 루틴은 멈추지 않고 계속됩니다.",
+      "모든 에이전트에서 해제됩니다. 다시 연결하면 새로 맡길 수 있습니다.",
     ];
     expect(words(ask("slack", false))).toEqual(lines);
     const looksBack =
-      "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소돼요.";
+      "비공개 채널의 리마인드는 그때까지 다시 연결하지 않으면 취소됩니다.";
     expect(words(ask("slack", true))).toEqual([
       ...lines.slice(0, 3),
       looksBack,

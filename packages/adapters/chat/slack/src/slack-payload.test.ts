@@ -754,24 +754,11 @@ describe("Slack payload fixtures: cards", () => {
         metadata,
         "ko",
       ),
-      // What the press answers with: loading, unavailable, already settled.
       "interaction-modals": Object.fromEntries(
-        LOCALES.map((locale) => {
-          const copy = SLACK_PROMPT_MESSAGES[locale];
-          return [
-            locale,
-            {
-              loading: slackNoticeView(copy.loading, locale),
-              unavailable: slackNoticeView(copy.unavailable, locale),
-              already: Object.fromEntries(
-                Object.entries(copy.already).map(([result, text]) => [
-                  result,
-                  slackNoticeView(text, locale),
-                ]),
-              ),
-            },
-          ];
-        }),
+        LOCALES.map((locale) => [
+          locale,
+          slackNoticeView(SLACK_PROMPT_MESSAGES[locale].loading, locale),
+        ]),
       ),
       // The submit's answer: the blocks to fix, or the answers it accepts.
       "submit-answers": Object.fromEntries(
@@ -1008,6 +995,7 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
         homeBindingId: "BINDING-1",
         channelId: "C0OPS",
         emoji: false,
+        listens: true,
       }),
     });
   });
@@ -1288,6 +1276,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
             homeBindingId: "binding-1",
             channelId: "C0OPS",
             emoji: false,
+            listens: true,
           }).body,
         }),
         [],
@@ -1308,8 +1297,8 @@ describe("Slack payload fixtures: what the drain sends", () => {
           kind: "conversation_reply",
           sessionId: null,
           body: asWerftNotice({
-            tells: "mentionRetrying",
-            text: SLACK_NOTICE_MESSAGES.ko.mentionRetrying,
+            tells: "mentionLate",
+            text: SLACK_NOTICE_MESSAGES.ko.mentionLate,
             locale: "ko",
           }),
         }),
@@ -1398,17 +1387,13 @@ describe("Slack payload fixtures: what the drain sends", () => {
       "grey-lines-thread": await Promise.all(
         (
           [
-            { kind: "skips_continue", name, count: 2 },
             {
               kind: "paused_itself",
               name,
               cause: "missed",
               count: 3,
-              mentionUserIds: ["U0MAKER", "U0ADMIN"],
+              mentionUserIds: ["U0MAKER"],
             },
-            { kind: "run_interrupted", name },
-            { kind: "run_token_max", tokens: 2_000_000 },
-            { kind: "server_down", name, count: 4 },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },
             { kind: "drafts_deleted" },

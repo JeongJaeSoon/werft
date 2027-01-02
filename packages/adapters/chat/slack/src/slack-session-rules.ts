@@ -80,11 +80,11 @@ export function sessionRulesText(
 
 const NOT_ASKED: Readonly<Record<UserLocale, (rules: string) => string>> = {
   ko: (rules) =>
-    `'이 세션 동안 허용'을 누르면 이 세션 동안 ${rules}${koreanParticle(rules, "은", "는")} 다시 묻지 않아요`,
+    `'이 세션 동안 허용'을 누르면 이 세션 동안 ${rules}${koreanParticle(rules, "은", "는")} 다시 묻지 않습니다.`,
   ja: (rules) =>
-    `「このセッション中は許可」を押すと、このセッション中は ${rules}を再び確認しません`,
+    `「このセッション中は許可」を押すと、このセッション中は ${rules}を再び確認しません。`,
   en: (rules) =>
-    `With "Allow for session", you are not asked again in this session about ${rules}`,
+    `With "Allow for session", you are not asked again in this session about ${rules}.`,
 };
 
 /** Beside the session button: what it gives up. */

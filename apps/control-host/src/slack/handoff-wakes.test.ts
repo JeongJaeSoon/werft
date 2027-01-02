@@ -103,6 +103,15 @@ async function handedOn(agents = [receiver]) {
   return { thread, asked, id, ids };
 }
 
+/** How the line that says it waits for the budget stands. */
+async function stands() {
+  const { rows } = await w.client.query(
+    "SELECT id FROM slack_outbox WHERE dedupe_key LIKE '%returns-budget:%'",
+  );
+  const store = schema.createPostgresSlackOutboxStore(w.db);
+  return (await store.cards?.standing(rows[0] as never))?.standing;
+}
+
 /** What came back of it, before any turn of the thread took it. */
 async function cameBack(agents?: string[]) {
   const made = await handedOn(agents);
@@ -263,6 +272,25 @@ describe("work handed on from a thread", () => {
     await setWaitBudget(w.db, world, 20);
     expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
     expect(await said()).toHaveLength(1);
+    expect(await stands()).toBe("over");
+  });
+
+  test("the line that it waits for the budget says so once it will not come after all", async () => {
+    const world = w.world as never;
+    await spendBudget(w.db, world, 10);
+    await cameBack();
+    expect(await h.wakes()).toEqual(QUIET);
+    expect(await stands()).toBe("up");
+    await setWaitBudget(w.db, world, 20);
+    await sql(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      w.person.userId,
+    );
+    expect(await h.wakes()).toEqual({ ...QUIET, given_up: 1 });
+    const { rows } = await w.client.query(
+      "SELECT body ->> 'tells' AS tells FROM slack_outbox WHERE dedupe_key LIKE '%returns-budget:%'",
+    );
+    expect(rows).toEqual([{ tells: "returnsGaveUp" }]);
   });
 
   test("given to two agents, waits for both and wakes one turn with both answers", async () => {

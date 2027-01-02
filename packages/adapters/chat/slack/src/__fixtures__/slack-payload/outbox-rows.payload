@@ -39,7 +39,7 @@
       "locale": "en",
       "look": "notice",
       "tells": "answer.empty",
-      "text": "The answer is done. See it on the web"
+      "text": "I finished answering. See it on the web."
     },
     "channelId": "C0OPS",
     "dedupeKey": "reply:link-1:2",
@@ -63,7 +63,7 @@
         "U0ASKER"
       ],
       "tells": "failed",
-      "text": "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください"
+      "text": "エラーのためリクエストを処理できませんでした。しばらくしてからもう一度お試しください。"
     },
     "channelId": "C0OPS",
     "dedupeKey": "failure:link-1:3",
@@ -211,7 +211,7 @@
           "block_id": "prompt.meta",
           "elements": [
             {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers. · <https://console.example/sessions/019a0000-0000-7000-8000-0000000000a5|Open on the web>",
               "type": "mrkdwn"
             }
           ],

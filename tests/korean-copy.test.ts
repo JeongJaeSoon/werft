@@ -13,15 +13,27 @@ const root = join(import.meta.dir, "..");
 const READERS = ["apps/web/src", "packages/react/src", "packages/ui/src"];
 
 /**
- * Server copy the web shows as it is: the linked-accounts screen prints the
- * API error's message for a refused link. Only these files; the rest of the
- * contracts is not screen copy.
+ * What the server says: Slack's posts and cards, direct messages, and the
+ * error messages the web shows as they are.
  */
-const SHOWN_AS_SENT = [
-  "packages/contracts/src/access-control/linked-accounts.ts",
+const SERVER = [
+  "packages/adapters/chat/slack/src",
+  "packages/adapters/forge",
+  "packages/contracts/src",
+  "packages/db/src",
+  "packages/platform/src",
+  "apps/control-host/src",
 ];
 
-/** Inside the readers, files that draw nothing a user sees. */
+/** Server files whose 해요체 is not Werft speaking now, and why. */
+const NOT_SAID: Record<string, string> = {
+  "packages/contracts/src/domain/late-work.ts":
+    "recognizes a line an earlier version posted",
+  "packages/contracts/src/domain/slack-notice.ts":
+    "the words of a published version never change",
+};
+
+/** Files that draw nothing a user sees. */
 const NOT_READERS =
   /(^|\/)(test-support|testing|fixtures|__fixtures__)\/|\.test\.tsx?$|\.gen\.ts$/;
 
@@ -70,24 +82,23 @@ const badSpacing = (text: string, jsx = false) =>
   /\S/.test(text) &&
   (UNUSUAL_SPACE.test(text) || (!jsx && /\t| {2}/.test(text)));
 
-/** Every string and JSX text in the readers, with where it is. */
-async function texts() {
+/** Every string and JSX text under `directories`, with where it is. */
+async function texts(directories: readonly string[]) {
   const found = await Promise.all(
-    READERS.map((directory) =>
+    directories.map((directory) =>
       typescriptFiles(join(root, directory), () => true),
     ),
   );
-  const out: { at: string; text: string; jsx: boolean }[] = [];
-  for (const file of [
-    ...found
-      .flat()
-      .map((path) => relative(root, path))
-      .filter((path) => !NOT_READERS.test(path)),
-    ...SHOWN_AS_SENT,
-  ]) {
+  const out: { file: string; at: string; text: string; jsx: boolean }[] = [];
+  for (const file of found
+    .flat()
+    .map((path) => relative(root, path))
+    .filter((path) => !NOT_READERS.test(path))) {
+    const code = await readFile(join(root, file), "utf8");
+    if (directories === SERVER && !/[가-힣]/.test(code)) continue;
     const source = ts.createSourceFile(
       file,
-      await readFile(join(root, file), "utf8"),
+      code,
       ts.ScriptTarget.Latest,
       true,
       file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
@@ -111,6 +122,7 @@ async function texts() {
           node.getStart(source),
         );
         out.push({
+          file,
           at: `${file}:${line + 1}`,
           text: node.text,
           jsx: ts.isJsxText(node),
@@ -126,20 +138,32 @@ async function texts() {
 describe("Korean copy", () => {
   let scan: ReturnType<typeof texts> | undefined;
   const scanned = () => {
-    scan ??= texts();
+    scan ??= texts(READERS);
     return scan;
   };
+  const inHaeyo = (found: Awaited<ReturnType<typeof texts>>) =>
+    found.flatMap(({ file, at, text }) =>
+      clauses(text)
+        .filter(haeyo)
+        .map((clause) => ({ file, line: `${at} ${clause}` })),
+    );
 
   // Parsing every reader can outlast the default timeout on a loaded CI
   // runner; it takes about half a second on a laptop.
   test("no Korean sentence a user sees ends in 해요체", async () => {
-    const found = (await scanned()).flatMap(({ at, text }) =>
-      clauses(text)
-        .filter(haeyo)
-        .map((clause) => `${at} ${clause}`),
-    );
-    expect(found).toEqual([]);
+    expect(inHaeyo(await scanned()).map(({ line }) => line)).toEqual([]);
   }, 30_000);
+
+  test("no Korean sentence the server sends ends in 해요체", async () => {
+    const found = inHaeyo(await texts(SERVER));
+    expect(
+      found.filter(({ file }) => !(file in NOT_SAID)).map(({ line }) => line),
+    ).toEqual([]);
+    // One that no longer holds any has to leave the list.
+    expect([...new Set(found.map(({ file }) => file))].sort()).toEqual(
+      Object.keys(NOT_SAID).sort(),
+    );
+  }, 60_000);
 
   test("no Korean copy puts a particle that depends on the name right after it", async () => {
     const found = (await scanned())

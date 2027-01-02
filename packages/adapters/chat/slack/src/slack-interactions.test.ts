@@ -15,7 +15,7 @@ import {
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
-  slackOwnAccountText,
+  slackAccountSaid,
   type TaskProposalStartResult,
   type WaitTurnOffResult,
   type WorkspaceRole,
@@ -43,6 +43,7 @@ import {
   createSlackInteractionService,
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
+import { slackAlreadySaid } from "./slack-prompt-said.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackOwnershipLostNotice,
@@ -1324,9 +1325,6 @@ describe("Slack interactions", () => {
       expect(sent).toHaveLength(1);
       expect(JSON.stringify(sent[0]?.args)).toContain(words);
     }
-    expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
-      "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
-    );
   });
 
   test("an option button answers a single question with that option", async () => {
@@ -1834,7 +1832,7 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     });
     const shown = JSON.stringify(drawn.blocks);
     expect(shown).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
-    expect(shown).toContain("The turn was cut off.");
+    expect(shown).toContain(SLACK_NOTICE_MESSAGES.en.workerGone);
     expect(shown).toContain("Carrying on with it");
   });
 
@@ -1899,6 +1897,40 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("ephemeral")).toHaveLength(1);
   });
 
+  test("[보안] a session that cannot go on now tells the presser to read why on the web, and no more", async () => {
+    const refusedFor = (code: string) =>
+      new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: code,
+      });
+    const errors = [
+      ...[
+        "agent_budget_zero",
+        "agent_deleted",
+        "emergency_stopped",
+        "workspace_stopped",
+        "handed_work",
+        "requester_inactive",
+        "writer_unnamed",
+      ].map(refusedFor),
+      new SessionServiceError("CHECKPOINT_UNAVAILABLE", "no"),
+    ];
+    for (const error of errors) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(
+        "refused:continueNotNow",
+      );
+    }
+    const said = new Set(
+      called("ephemeral").map(({ args }) => (args[1] as { text: string }).text),
+    );
+    expect(called("ephemeral")).toHaveLength(errors.length);
+    expect([...said]).toEqual([
+      `This can't continue right now.\n<https://app.example/sessions/${SESSION}|See why on the web>`,
+    ]);
+    expect(called("update")).toEqual([]);
+  });
+
   test("a turn whose message changed since, or whose session the presser only views now, leaves the notice as it is and tells them which", async () => {
     for (const [error, result, text] of [
       [
@@ -1918,7 +1950,7 @@ describe("the continue button on the notice of a turn its worker's lost lease en
           reason_code: "share_view_only",
         }),
         "refused:workViewOnly",
-        "You can only view this thread's work now. Ask in a new thread instead",
+        SLACK_NOTICE_MESSAGES.en.workViewOnly,
       ],
     ] as const) {
       continueError = error;
@@ -2205,17 +2237,21 @@ describe("the [Turn off] button on a wait's line", () => {
     expect(called("wait_turn_off")).toEqual([]);
   });
 
+  // The line itself goes.
+  test.each(["turned_off", "turned_off_at_work"] as const)(
+    "%s needs no words of its own",
+    async (result) => {
+      waitTurnOff = result;
+      await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+      expect(called("ephemeral")).toEqual([]);
+    },
+  );
+
   test.each([
-    ["turned_off", "Turned off. The agent no longer waits for this", null],
-    [
-      "turned_off_at_work",
-      "The agent no longer waits for this, but finishes the work it is on",
-      null,
-    ],
     ["already_ended", "This wait has already ended", null],
     [
       "unlinked",
-      "Only people with a linked Slack account can turn this off",
+      "Only people with a linked Slack account can turn it off",
       "https://app.example/settings/linked-accounts",
     ],
     [
@@ -2223,10 +2259,10 @@ describe("the [Turn off] button on a wait's line", () => {
       "Only the person who asked can turn this off here",
       `https://app.example/agents/${AGENT}?tab=routines#watching`,
     ],
-    ["unavailable", "This could not be turned off right now", null],
+    ["unavailable", "couldn't be turned off right now", null],
     [
       new Error("the database is gone"),
-      "could not be turned off right now",
+      "couldn't be turned off right now",
       null,
     ],
   ] as const)(
@@ -2265,6 +2301,7 @@ describe("the [Block] button on a docker notice", () => {
 
   test.each([
     ["already", SLACK_NOTICE_MESSAGES.en.dockerBlockAlready],
+    ["blocked_untold", SLACK_NOTICE_MESSAGES.en.dockerBlockAlready],
     ["refused", SLACK_NOTICE_MESSAGES.en.dockerBlockNoRight],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.dockerBlockUnavailable],
   ] as const)(
@@ -2374,6 +2411,8 @@ describe("the [Pause] button on a routine run's first line", () => {
     ["already_paused", SLACK_NOTICE_MESSAGES.en.routineAlreadyPaused],
     ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted],
     ["refused", SLACK_NOTICE_MESSAGES.en.routinePauseNoRight],
+    ["over", SLACK_NOTICE_MESSAGES.en.pressOver],
+    ["unlinked", SLACK_NOTICE_MESSAGES.en.routinePauseUnlinked],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable],
   ] as const)(
     "a press the pauser answers %s tells the presser alone, once",
@@ -2390,19 +2429,17 @@ describe("the [Pause] button on a routine run's first line", () => {
     },
   );
 
-  test.each([
-    ["ko", "이미 끝난 회차예요"],
-    ["ja", "この回はすでに終了しています"],
-    ["en", "This run is already over"],
-  ] as const)(
+  test.each(["ko", "ja", "en"] as const)(
     "a press on the line of a run that is over tells the presser alone, in %s",
-    async (locale, text) => {
+    async (locale) => {
       presserLocale = locale;
       routinePause = "run_over";
       await send(press("routine.pause", { t: crypto.randomUUID() }));
       const told = called("ephemeral");
       expect(told).toHaveLength(1);
-      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES[locale].routinePauseRunOver,
+      );
       expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
     },
   );
@@ -2495,6 +2532,7 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],
     ["inactive", SLACK_NOTICE_MESSAGES.en.routineResumeInactive, null],
     ["refused", SLACK_NOTICE_MESSAGES.en.routineResumeNoRight, null],
+    ["over", SLACK_NOTICE_MESSAGES.en.pressOver, null],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable, null],
   ] as const)(
     "a press the resumer answers %s tells the presser alone, once, with its link",
@@ -2515,18 +2553,15 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     },
   );
 
-  test.each([
-    ["ko", "unlinked", "Slack 계정을 연결한 사람만 다시 켤 수 있어요"],
-    ["ja", "unlinked", "連携した人だけが再開できます"],
-    ["ja", "inactive", "連携が無効なため再開できません"],
-    ["ko", "inactive", "비활성이라 다시 켤 수 없어요"],
-  ] as const)(
-    "the refusal is told in the presser's language (%s, %s)",
-    async (locale, result, text) => {
+  test.each(["ko", "ja"] as const)(
+    "the refusal is told in the presser's language (%s)",
+    async (locale) => {
       presserLocale = locale;
-      routineResume = result;
+      routineResume = "inactive";
       await send(press("routine.resume", { t: crypto.randomUUID() }));
-      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(text);
+      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES[locale].routineResumeInactive,
+      );
     },
   );
 
@@ -2567,8 +2602,14 @@ describe("the [Stop] button on a look back's line", () => {
     expect(called("routine_resume")).toEqual([]);
   });
 
+  test("a press answered stopped needs no words: the line itself goes", async () => {
+    lookBackStop = "stopped";
+    await send(press("follow_up.stop", { t: crypto.randomUUID() }));
+    expect(called("ephemeral")).toEqual([]);
+  });
+
   test.each([
-    ["stopped", messages.followUpStopped, false],
+    ["stopped_untold", messages.followUpCancelled, false],
     ["refused", messages.followUpStopRefused, false],
     ["unlinked", messages.followUpStopUnlinked, true],
     ["unavailable", messages.followUpStopUnavailable, false],
@@ -2659,6 +2700,8 @@ describe("the [Start] button on a routine draft the agent proposed", () => {
       "sharing_unconfirmed",
       SLACK_NOTICE_MESSAGES.en.routineProposalSharingUnconfirmed,
     ],
+    ["shared", SLACK_NOTICE_MESSAGES.en.routineProposalShared],
+    ["over", SLACK_NOTICE_MESSAGES.en.proposalOver],
     ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
   ] as const)(
     "a press the routine starter answers %s tells the presser alone, once",
@@ -3510,12 +3553,12 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
   test.each([
     // A button only an earlier release's card has.
-    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "taken"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "taken"],
-    [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "declined"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow", "✅"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review", "✅"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskDecline, "decline", "➖"],
   ] as const)(
     "the requester's press of %s leaves one line in the card's place, then does it",
-    async (actionId, choice, word) => {
+    async (actionId, choice, sign) => {
       const outcome = await sendAlone(alone(actionId, { a: askId, c: choice }));
       expect(outcome).toEqual({
         kind: "ok",
@@ -3523,10 +3566,15 @@ describe("a press on the MCP account question, as Slack sends it", () => {
         result: "mcp_ask:chosen",
       });
       expect(chosen).toEqual([{ id: askId, choice }]);
-      const text = slackOwnAccountText("en", word, {
-        name: `<@${LINKED}>`,
-        server: "Linear",
-      });
+      const { text } =
+        choice === "decline"
+          ? slackAccountSaid(
+              "en",
+              "account.declined",
+              { server: "Linear" },
+              "thread",
+            )
+          : slackAccountSaid("en", "account.chosen", { server: "Linear" });
       expect(after).toEqual([
         [
           "https://hooks.slack.com/actions/T0OPS/1/x",
@@ -3538,7 +3586,7 @@ describe("a press on the MCP account question, as Slack sends it", () => {
               {
                 type: "context",
                 elements: [
-                  { type: "mrkdwn", text: `✅ ${text}`, verbatim: true },
+                  { type: "mrkdwn", text: `${sign} ${text}`, verbatim: true },
                 ],
               },
             ],
@@ -3559,7 +3607,7 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     [
       SLACK_INTERACTION_ACTIONS.mcpAskDecline,
       "decline",
-      "Your Linear account is not used in this channel. To use it, ask in a new message in another channel.",
+      "Your Linear account won't be used in this channel.\nTo use it, ask in a new message in another channel.",
     ],
   ] as const)(
     "after %s in a code channel, the line speaks of the channel",
@@ -3837,8 +3885,8 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     test.each([
       ["asked", "Asked to allow"],
       ["asked_before", "was asked for already"],
-      ["allowed", "is allowed already"],
-      ["blocked", "a workspace owner has blocked it"],
+      ["allowed", "is already allowed"],
+      ["blocked", "A workspace owner has blocked"],
     ] as const)(
       "answered %s, the outcome takes the card's place",
       async (outcome, words) => {
@@ -3864,6 +3912,8 @@ describe("a press on the MCP account question, as Slack sends it", () => {
 
     test.each([
       ["refused", SLACK_NOTICE_MESSAGES.en.addressAskNoRight],
+      ["not_denied", SLACK_NOTICE_MESSAGES.en.addressAskNotDenied],
+      ["not_allowable", SLACK_NOTICE_MESSAGES.en.addressAskNotAllowable],
       ["unavailable", SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
       [new Error("store down"), SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
     ] as const)(
@@ -3989,14 +4039,18 @@ describe("[See all] on a card that cut its request", () => {
     [
       "allowed",
       { state: "answered", kind: "permission", decision: "allow" },
-      copy.already.allowed,
+      slackAlreadySaid("en", "allowed").text,
     ],
     [
       "denied",
       { state: "answered", kind: "permission", decision: "deny" },
-      copy.already.denied,
+      slackAlreadySaid("en", "denied").text,
     ],
-    ["expired", { state: "expired", kind: "permission" }, copy.already.expired],
+    [
+      "expired",
+      { state: "expired", kind: "permission" },
+      slackAlreadySaid("en", "expired").text,
+    ],
   ] as const;
 
   test.each(over)(
@@ -4147,10 +4201,9 @@ describe("[See all] on a card that cut its request", () => {
     test("once over, says how it ended there and on the card", async () => {
       outcome = { state: "expired", kind: "permission" } as never;
       await alone(seeAll);
-      expect(shown()).toContain(copy.already.expired);
-      expect(changed).toEqual([
-        [url, expect.objectContaining({ text: copy.already.expired })],
-      ]);
+      const { text } = slackAlreadySaid("en", "expired");
+      expect(shown()).toContain(text);
+      expect(changed).toEqual([[url, expect.objectContaining({ text })]]);
     });
   });
 });

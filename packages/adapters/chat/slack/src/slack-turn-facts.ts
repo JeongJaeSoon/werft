@@ -3,12 +3,13 @@ import {
   type McpRefusal,
   ownAccountsUnusedLines,
   SLACK_NOTICE_MESSAGES,
-  type SlackPublicLine,
+  type SlackNoticeMessage,
   type SlackSaid,
+  slackDateTime,
+  slackLineText,
   slackMcpRefusalSaid,
   slackNoticeSaid,
   slackNoticeShown,
-  slackPublicLineText,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -17,7 +18,6 @@ import type {
   SurfaceTurnNotes,
   SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
-import { stoppedUnsavedText, wentOnFromSaveText } from "@werft-ai/platform";
 import { mention } from "./slack-prompts.ts";
 import { slackFactLine } from "./slack-werft-said.ts";
 
@@ -74,35 +74,32 @@ export function slackTurnFacts(
   const direct = turn.channelId.startsWith("D");
   const asker = turn.requesterSlackUserId;
   const line = (
-    name: SlackPublicLine,
-    values?: Parameters<typeof slackPublicLineText>[2],
-  ): SurfaceOutboxFact => ({
-    tells: `everyone.${name}`,
-    text: slackPublicLineText(locale, name, values),
-  });
+    tells: SlackNoticeMessage,
+    values: Parameters<typeof slackLineText>[2] = {},
+  ) => ({ tells, text: slackLineText(locale, tells, values) });
+  const unnamed = line("everyone.serverUnnamed");
   // A server's name is for the company's members alone.
-  const ofServer = (
-    name: SlackPublicLine,
-    server: string,
-  ): SurfaceOutboxFact => ({
-    ...line(name, { server }),
-    text: slackPublicLineText(locale, "serverUnnamed"),
-    for_members: slackPublicLineText(locale, name, { server }),
+  const ofServer = ({ tells, text }: SlackSaid): SurfaceOutboxFact => ({
+    tells,
+    text: unnamed.text,
+    for_members: text,
   });
   // An account of the asker's own: neither its service nor its state.
   const confirmationSkipped = () =>
     asker === null
-      ? line("serverUnnamed")
-      : line("confirmationSkipped", { name: mention(asker) });
+      ? unnamed
+      : line("everyone.confirmationSkipped", { name: mention(asker) });
   const beside = (said: SlackSaid): Went => ({
-    everyone: line(slackNoticeShown(said.tells).everyone ?? "serverUnnamed"),
+    everyone: line(
+      slackNoticeShown(said.tells).everyone ?? "everyone.serverUnnamed",
+    ),
     asker: said,
   });
 
   const went: Went[] = [];
   const skipped = turn.workspaceToolsSkipped ?? null;
   if (skipped === "agent_turn") {
-    went.push({ everyone: line("toolsUnused"), asker: null });
+    went.push({ everyone: line("everyone.toolsUnused"), asker: null });
   } else if (skipped !== null) {
     went.push(
       beside(slackNoticeSaid(locale, { message: TOOLS_SKIPPED[skipped] })),
@@ -119,7 +116,7 @@ export function slackTurnFacts(
     const used = tells === null ? null : slackNoticeShown(tells).everyone;
     // Without its servers' names the line would say nothing.
     const named = (name: string): SurfaceOutboxFact => ({
-      tells: used === null ? null : `everyone.${used}`,
+      tells: used,
       text: "",
       for_members: name,
     });
@@ -130,7 +127,7 @@ export function slackTurnFacts(
             everyone:
               tells === "ownAccountSignIn" || used === null
                 ? confirmationSkipped()
-                : named(slackPublicLineText(locale, used, { server: servers })),
+                : named(line(used, { server: servers }).text),
             asker: { tells, text },
           },
     );
@@ -152,7 +149,7 @@ export function slackTurnFacts(
     ({ host, port }) => !offered.has(`${host}:${port}`),
   );
   if (!direct && turn.egressDenied?.length && !denied?.length) {
-    went.push({ everyone: line("addressesUnopened"), asker: null });
+    went.push({ everyone: line("everyone.addressesUnopened"), asker: null });
   }
   if (denied?.length) {
     const withheld = {
@@ -163,7 +160,7 @@ export function slackTurnFacts(
       ? null
       : egressDeniedText(locale, denied, refused);
     went.push({
-      everyone: line("addressesUnopened"),
+      everyone: line("everyone.addressesUnopened"),
       asker:
         named === null
           ? withheld
@@ -187,22 +184,18 @@ export function slackTurnFacts(
   };
 
   function refusalForEveryone(refusal: McpRefusal): SurfaceOutboxFact {
-    if (refusal.reason === "new_key") return line("keyNotInside");
-    const { tells, text } = slackMcpRefusalSaid(locale, refusal);
+    if (refusal.reason === "new_key") return line("everyone.keyNotInside");
+    const said = slackMcpRefusalSaid(locale, refusal);
     if (
       refusal.reason === "not_connected" ||
       ("account" in refusal && refusal.account === "own")
     ) {
       return confirmationSkipped();
     }
-    const { everyone } = slackNoticeShown(tells);
-    return everyone === null
-      ? {
-          tells,
-          text: slackPublicLineText(locale, "serverUnnamed"),
-          for_members: text,
-        }
-      : ofServer(everyone, refusal.server);
+    const { everyone } = slackNoticeShown(said.tells);
+    return ofServer(
+      everyone === null ? said : line(everyone, { server: refusal.server }),
+    );
   }
 }
 
@@ -227,18 +220,20 @@ function startedFromFact(
         : startedFresh,
     };
   }
+  const tells = "save.fell_back";
+  const from = (at: Date, of: "stopped" | "last_save"): SurfaceOutboxFact => ({
+    tells,
+    text: slackLineText(locale, tells, { time: slackDateTime(at) }, of),
+  });
   if (turn.stoppedUnsaved !== undefined) {
-    return {
-      tells: "save.fell_back",
-      text: stoppedUnsavedText(locale, turn.stoppedUnsaved.savedAt),
-    };
+    const { savedAt } = turn.stoppedUnsaved;
+    return savedAt === null
+      ? { tells, text: slackLineText(locale, tells, {}, "stopped_never") }
+      : from(savedAt, "stopped");
   }
   return turn.wentOnFrom === undefined
     ? null
-    : {
-        tells: "save.fell_back",
-        text: wentOnFromSaveText(locale, turn.wentOnFrom),
-      };
+    : from(turn.wentOnFrom, "last_save");
 }
 
 /** The facts a reader is told, each once however many things it is true of. */

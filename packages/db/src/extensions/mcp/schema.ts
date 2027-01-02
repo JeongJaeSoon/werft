@@ -520,6 +520,8 @@ export const mcpAccountAsks = pgTable(
     chosenAt: timestamp("chosen_at", { withTimezone: true }),
     /** When what was chosen was done; null while it is still to do. */
     carriedOutAt: timestamp("carried_out_at", { withTimezone: true }),
+    /** Why what they allowed did not begin; null where it did, or is not known. */
+    notStarted: text("not_started").$type<"refused" | "failed">(),
   },
   (table) => [
     foreignKey({

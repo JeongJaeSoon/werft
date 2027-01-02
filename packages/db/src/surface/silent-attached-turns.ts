@@ -1,23 +1,21 @@
 import {
+  TERMINAL_TURN_STATUS_VALUES,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  type AttachedTurnUnposted,
-  OUTSIDERS_PRESENT_CODE,
-  POST_UNREVIEWED_CODE,
-  THREAD_POST_REQUEST_TOOL,
-} from "@werft-ai/platform";
+import { type AttachedTurnUnposted, OWN_WORK_TOLD } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { askedPost } from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closedByOlderImage,
-  mayBeInSlack,
   POSTED_AGAIN,
   waitsForSlack,
 } from "./attached-outbox-rows.ts";
 import { stoppedInChannel } from "./emergency-stop-hold.ts";
+import { lostPostStand, ownWorkStand } from "./own-work-stand.ts";
 
 /** Read by the turns' end index, so a pass never reads all there ever were. */
 const LOOKED_BACK = sql.raw("interval '1 hour'");
@@ -41,29 +39,43 @@ const attachment = (sessionId: SQL) => sql`
     AND la.user_id = p.requester_user_id AND la.provider = 'slack'
     AND la.external_tenant = i.team_id AND la.status = 'active'`;
 
-// Turns `t` that ended with no post, their person told of none of them yet.
-const SILENT_TURNS = sql`
+const begun = (t: SQL) => sql`coalesce(${t}.asked_sequence, ${t}.sequence)`;
+
+// Turns `t` a Slack message's work last ended in, with no post of it, whose
+// person was told of none of them yet: nor of the turn `t` takes up again.
+// A function: what it reads of the sessions may still be loading.
+const silentTurns = () => sql`
   FROM turns t ${attachment(sql`t.session_id`)}
+  LEFT JOIN LATERAL (
+    SELECT a.server_id, s.name FROM mcp_account_asks a
+    JOIN workspace_mcp_servers s ON s.id = a.server_id
+    JOIN turns askt ON askt.session_id = a.session_id
+      AND askt.sequence = a.turn_sequence
+    WHERE a.slack_channel_id = p.channel_id AND a.slack_thread_ts = p.thread_ts
+      AND a.requester_user_id = p.requester_user_id
+      AND a.carried_out_at IS NOT NULL
+      AND ${askedPost(sql`askt`)} ->> 'ts' = ${askedPost(sql`t`)} ->> 'ts'
+    ORDER BY a.carried_out_at DESC LIMIT 1) asked ON true
   WHERE t.ended_at > clock_timestamp() - ${LOOKED_BACK}
-    AND t.slack_message IS NOT NULL
-    AND t.status IN ('completed', 'failed', 'outcome_unknown')
+    AND ${askedPost(sql`t`)} IS NOT NULL
+    AND t.status IN (${sqlLiterals(TERMINAL_TURN_STATUS_VALUES)})
     AND NOT EXISTS (
       SELECT 1 FROM turns again
-      WHERE again.session_id = t.session_id
-        AND again.prepended_turn = t.sequence)
+      WHERE again.session_id = t.session_id AND (again.prepended_turn = t.sequence
+        OR (again.sequence > t.sequence
+          AND ${begun(sql`again`)} = ${begun(sql`t`)})))
+    AND NOT EXISTS (
+      SELECT 1 FROM turns w JOIN slack_outbox o ON o.session_id = w.session_id
+        AND o.kind = 'thread_post' AND o.sources_turn = w.sequence
+      WHERE w.session_id = t.session_id AND ${begun(sql`w`)} = ${begun(sql`t`)})
     AND NOT EXISTS (
       SELECT 1 FROM slack_outbox o
-      WHERE o.session_id = t.session_id
-        AND ((o.kind = 'thread_post' AND o.sources_turn = t.sequence)
-          OR o.dedupe_key = 'thread_post_none:' || t.session_id || ':' || t.sequence
-          OR (starts_with(o.dedupe_key, 'thread_post_unreviewed:' || t.session_id || ':')
-            AND split_part(o.dedupe_key, ':', 4) = t.sequence::text)))
-    AND NOT EXISTS (
-      SELECT 1 FROM pending_requests r
-      WHERE r.session_id = t.session_id AND r.turn_id = t.id
-        AND r.kind = 'permission'
-        AND r.payload ->> 'tool' = ${THREAD_POST_REQUEST_TOOL}
-        AND r.answer ->> 'decision' = 'deny')`;
+      WHERE o.dedupe_key IN (
+        'thread_post_none:' || t.session_id || ':' || t.sequence,
+        'thread_post_none:' || t.session_id || ':' || (
+          SELECT parked.sequence FROM turn_continuations c
+          JOIN turns parked ON parked.id = c.parked_turn_id
+          WHERE c.turn_id = t.id)))`;
 
 // Posts `o` that did not get to the thread, or that Slack never confirmed.
 const LOST_POSTS = sql`
@@ -80,17 +92,16 @@ const LOST_POSTS = sql`
       WHERE n.dedupe_key = 'thread_post_end:' || o.id)`;
 
 /**
- * Turns of sessions attached to a thread that a person asked for in Slack
- * and that ended with no post of theirs, then posts of such sessions that did
- * not get to the thread, or that Slack never confirmed, then those that wait
- * for Slack to say whether their person is in the channel; each the oldest
- * first.
- * Not a turn its person stopped, one they refused a post of or were told a
- * post of was held back, one another turn takes up again, or one told of
- * already. One that failed is given a minute to be taken up again. Not a post
- * whose message was deleted, one whose text was posted again, one an older
- * image closed that still goes, one an emergency stop ended, or one of a
- * channel under one, which takes no line until it is over.
+ * Work of sessions attached to a thread that a person asked for in Slack and
+ * that ended with no post of theirs, then posts of such sessions that did not
+ * get to the thread, or that Slack never confirmed, then those that wait for
+ * Slack to say whether their person is in the channel; each the oldest first,
+ * with where it stands (`ownWorkStand`).
+ * Not work that waits or goes on, that a person stopped, whose post they
+ * refused, or whose place is gone, nor any told of already. Not a post whose
+ * message was deleted, one whose text was posted again, one an older image
+ * closed that still goes, one an emergency stop ended, or one of a channel
+ * under one, which takes no line until it is over.
  */
 export async function unpostedAttachedTurns(
   db: Database,
@@ -98,31 +109,34 @@ export async function unpostedAttachedTurns(
 ): Promise<AttachedTurnUnposted[]> {
   const silent = rowsOf<AttachedTurnUnposted>(
     await db.execute(sql`
-      SELECT ${PLACE}, t.sequence AS turn
-      ${SILENT_TURNS}
-        AND (t.status = 'completed'
-          OR t.ended_at < clock_timestamp() - interval '1 minute')
-      ORDER BY t.ended_at, t.id
+      SELECT ended.* FROM (
+        SELECT ${PLACE}, t.ended_at, t.id, asked.name AS "serverName",
+          'thread_post_none:' || t.session_id || ':' || t.sequence AS "dedupeKey",
+          ${ownWorkStand(db, {
+            session: sql`t.session_id`,
+            first: begun(sql`t`),
+            serverId: sql`asked.server_id`,
+          })} AS stand
+        ${silentTurns()}) ended
+      WHERE ended.stand IN (${sqlLiterals(OWN_WORK_TOLD)})
+      ORDER BY ended.ended_at, ended.id
       LIMIT ${limit}`),
   );
   const lost = rowsOf<AttachedTurnUnposted>(
     await db.execute(sql`
-      SELECT ${PLACE}, o.sources_turn AS turn,
-        json_build_object('id', o.id, 'end', CASE
-          WHEN ${mayBeInSlack(sql.raw("o"))} THEN 'unconfirmed'
-          WHEN o.error_code IN (${POST_UNREVIEWED_CODE}, ${OUTSIDERS_PRESENT_CODE}) THEN 'unreviewed'
-          WHEN o.error_code = 'not_member' THEN 'not_in_channel'
-          WHEN o.error_code = 'member_unconfirmed' THEN 'not_checked'
-          ELSE 'failed' END) AS post
+      SELECT ${PLACE}, NULL AS "serverName",
+        'thread_post_end:' || o.id AS "dedupeKey",
+        ${lostPostStand(sql.raw("o"))} AS stand
       ${LOST_POSTS}
         AND NOT ${stoppedInChannel(sql.raw("o"))}
+        AND ${lostPostStand(sql.raw("o"))} IN (${sqlLiterals(OWN_WORK_TOLD)})
       ORDER BY o.created_at, o.id
       LIMIT ${limit}`),
   );
   const checking = rowsOf<AttachedTurnUnposted>(
     await db.execute(sql`
-      SELECT ${PLACE}, o.sources_turn AS turn,
-        json_build_object('id', o.id, 'end', 'checking') AS post
+      SELECT ${PLACE}, NULL AS "serverName",
+        'thread_post_checking:' || o.id AS "dedupeKey", 'checking' AS stand
       FROM slack_outbox o ${attachment(sql`o.session_id`)}
       WHERE ${waitsForSlack(sql.raw("o"))}
         AND NOT EXISTS (
@@ -155,7 +169,7 @@ export async function markUnpostedTold(
       installation_id, kind, channel_id, thread_ts, slack_user_id, session_id,
       body, dedupe_key, status, error_code)
     SELECT ${told(sql`'thread_post_none:' || t.session_id || ':' || t.sequence`)}
-    ${SILENT_TURNS} AND ${which}
+    ${silentTurns()} AND ${which}
     UNION ALL
     SELECT ${told(sql`'thread_post_end:' || o.id`)}
     ${LOST_POSTS} AND ${which}

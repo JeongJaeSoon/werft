@@ -11,6 +11,7 @@ import { type MemberNotice, noticeOf } from "@werft-ai/platform";
 import {
   type SlackNoticeAbout,
   slackPersonNotice,
+  slackPersonNoticeRowBlocks,
 } from "./slack-person-notice.ts";
 
 const CONSOLE = "https://werft.example.invalid";
@@ -86,12 +87,43 @@ test("the title, its lines and its link, a blank line between them, over where i
         {
           type: "plain_text",
           emoji: false,
-          text: "Acme · werft.example.invalid · 세션 ID 43f1a80e",
+          text: "프라이머리 오너라 알림 · Acme · werft.example.invalid · 세션 ID 43f1a80e",
         },
       ],
     },
   ]);
 });
+
+test.each([
+  ["agent_admin", "에이전트 관리자라 알림"],
+  ["requester", "내 일이라 알림"],
+] as const)(
+  "a call to answer a request ends in why its reader got it: %s",
+  (approver_as, why) => {
+    const blocks = slackPersonNoticeRowBlocks(
+      {
+        text: "",
+        locale: "ko",
+        approver_as,
+        person_notice: {
+          to: "u1",
+          said: {
+            kind: "approval_waiting",
+            facts: {
+              state: "waiting",
+              agent: { agent: "a1", name: "배포 지기" },
+              session: { session: "s1" },
+              channel: null,
+              at: BOOKED.at,
+            },
+          },
+        },
+      },
+      undefined,
+    );
+    expect(blocks?.at(-1)).toMatchObject({ elements: [{ text: why }] });
+  },
+);
 
 test("whoever has no Slack account here, or can no longer sign in, goes by name", () => {
   const nameless = slackPersonNotice(booked(), ABOUT);
