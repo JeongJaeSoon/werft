@@ -757,6 +757,10 @@ export function SlackChannels({
     ) : undefined;
   };
   const badgesOf = (row: Binding) => {
+    const end = endOf(row);
+    // A name withheld says it by itself.
+    const said =
+      end === "archived" && nameOf(row) === t("slack.archivedPrivateChannel");
     return (
       <>
         {row.surface_kind === "private_channel" ? (
@@ -772,10 +776,12 @@ export function SlackChannels({
         {guestPausedAt(row) ? (
           <Badge variant="amber">{t("slack.agentAccount.pausedShort")}</Badge>
         ) : null}
-        {endOf(row) ? (
-          <StatusText status="idle" className="text-control">
-            {t("slack.gone")}
-          </StatusText>
+        {end ? (
+          said ? null : (
+            <StatusText status="idle" className="text-control">
+              {t(end === "archived" ? "agentSlack.archived" : "slack.gone")}
+            </StatusText>
+          )
         ) : row.status === "left" ? (
           <StatusText status="wait" className="text-control">
             {t("agentSlack.left")}

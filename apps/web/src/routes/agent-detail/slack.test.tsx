@@ -1435,7 +1435,7 @@ describe("Slack management", () => {
       if (said !== null)
         await waitFor(() => expect(status.textContent).toContain(name));
       expect(status.textContent?.includes("보관됨")).toBe(archived);
-      expect(within(list).queryByText("삭제됨") !== null).toBe(archived);
+      expect(within(list).queryByText("보관됨") !== null).toBe(archived);
       expect(
         within(list).queryByText(
           "Slack에서 보관된 채널이라 글을 올리지 못합니다. 홈 채널을 새로 고르세요.",
@@ -4571,16 +4571,35 @@ describe("Slack private channel states", () => {
   });
 
   test.each([
-    ["archived", { name: "old", state: "known", archived: true }, "#old"],
+    [
+      "archived",
+      "public_channel",
+      { name: "old", state: "known", archived: true },
+      "#old",
+      "보관됨",
+    ],
+    [
+      "archived, its name withheld,",
+      "private_channel",
+      { name: "unknown", state: "unknown", archived: true },
+      "비공개 채널 (보관됨)",
+      "비공개 채널 (보관됨)",
+    ],
     [
       "deleted with no event to say so",
+      "public_channel",
       { name: "unknown", state: "unknown", deleted: true },
       "채널 ID: C3",
+      "삭제됨",
     ],
   ])(
     "a channel Slack says is %s takes no input and can be taken off the list",
-    async (_, said, name) => {
-      const ready = { ...gone, status: "ready" } as typeof BINDING;
+    async (_, surface_kind, said, name, told) => {
+      const ready = {
+        ...gone,
+        surface_kind,
+        status: "ready",
+      } as typeof BINDING;
       let listedNow = [BINDING, ready];
       renderAt(DETAIL, {
         ...routes(APP, true),
@@ -4594,7 +4613,8 @@ describe("Slack private channel states", () => {
       });
       const user = await setupUser();
       const list = await screen.findByRole("list", { name: "연결된 채널" });
-      await within(list).findByText("삭제됨");
+      await within(list).findByText(told);
+      expect(within(list).queryAllByText(/보관됨|삭제됨/)).toHaveLength(1);
       expect(within(list).getAllByRole("switch")).toHaveLength(1);
       await user.click(
         within(list).getByRole("button", { name: `${name} 빼기` }),
@@ -4602,9 +4622,7 @@ describe("Slack private channel states", () => {
       const dialog = await screen.findByRole("dialog");
       await user.click(within(dialog).getByRole("button", { name: "빼기" }));
       await screen.findByText(`${name} 채널을 목록에서 뺐습니다.`);
-      await waitFor(() =>
-        expect(within(list).queryByText("삭제됨")).toBeNull(),
-      );
+      await waitFor(() => expect(within(list).queryByText(told)).toBeNull());
     },
   );
 
@@ -4651,7 +4669,7 @@ describe("Slack private channel states", () => {
       });
       const list = await screen.findByRole("list", { name: "연결된 채널" });
       await waitFor(() =>
-        expect(within(list).queryAllByText("삭제됨")).toHaveLength(ended),
+        expect(within(list).queryAllByText("보관됨")).toHaveLength(ended),
       );
       expect(
         within(list).getAllByRole("button", { name: /빼기$/ }),
@@ -4683,7 +4701,7 @@ describe("Slack private channel states", () => {
     const list = await screen.findByRole("list", { name: "연결된 채널" });
     const ended = (count: number) =>
       waitFor(() =>
-        expect(within(list).queryAllByText("삭제됨")).toHaveLength(count),
+        expect(within(list).queryAllByText("보관됨")).toHaveLength(count),
       );
     // The home and 49 more are in the part refused.
     await ended(11);
@@ -4715,7 +4733,7 @@ describe("Slack private channel states", () => {
     const list = await screen.findByRole("list", { name: "연결된 채널" });
     const ended = (count: number) =>
       waitFor(() =>
-        expect(within(list).queryAllByText("삭제됨")).toHaveLength(count),
+        expect(within(list).queryAllByText("보관됨")).toHaveLength(count),
       );
     await ended(60);
     const answers = Promise.withResolvers<void>();
@@ -4750,15 +4768,15 @@ describe("Slack private channel states", () => {
       await waitFor(() =>
         expect(within(list).getAllByRole("switch")).toHaveLength(2),
       );
-      expect(within(list).queryByText("삭제됨")).toBeNull();
+      expect(within(list).queryByText("보관됨")).toBeNull();
     };
-    await within(list).findByText("삭제됨");
+    await within(list).findByText("보관됨");
     const archived = answer;
     answer = () => apiError(503, "BACKEND_UNAVAILABLE", "down");
     await ordinary();
     answer = archived;
     await queryClient.invalidateQueries();
-    await within(list).findByText("삭제됨");
+    await within(list).findByText("보관됨");
     answer = () =>
       json(200, { items: [{ id: "C3", name: "old", state: "known" }] });
     await ordinary();

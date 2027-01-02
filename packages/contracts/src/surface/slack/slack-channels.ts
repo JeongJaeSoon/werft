@@ -26,7 +26,7 @@ export const lookupSlackChannelsResponseSchema = z
             state: z.enum(["known", "unknown"]),
             archived: z.boolean().optional().meta({
               description:
-                "True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told unless it is the agent's home channel.",
+                "True for a channel Slack says is archived, so nothing can be posted there. Left out otherwise, and for a channel whose name is not told unless the agent is connected to it and the caller may change the agent's channels, or it is the agent's home channel.",
             }),
             deleted: z.boolean().optional().meta({
               description:
