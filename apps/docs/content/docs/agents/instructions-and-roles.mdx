@@ -61,7 +61,7 @@ description: 에이전트가 누구이고 무엇을 맡는지를 지시문과 �
 | --- | --- | --- |
 | `model` | 예 | 고른 연결의 모델 목록에 있는 모델 이름 |
 | `capabilities.mcp` | 예 | `null` 고정 (서버를 적으면 거절) |
-| `capabilities.tool_policy` | | [도구 권한](/agents/permissions#set-tools). `per_tool`에는 워크스페이스와 다르게 둘 MCP 도구를 `mcp__<서버>__<도구>`로, `builtin`에는 `shell`, `file_edit`, `web`을 적는다. 값은 `allow`, `ask`, `block`이다. `per_tool`을 적으면 거기 없는 MCP 도구는 워크스페이스의 값으로 돌아가고, 적지 않은 부분은 그대로 남는다 |
+| `capabilities.tool_policy` | | [도구 권한](/agents/permissions#set-tools). `per_tool`에는 워크스페이스와 다르게 둘 MCP 도구를 `mcp__<서버>__<도구>`로, `builtin`에는 `shell`, `file_edit`, `web`을 적는다. 값은 `allow`, `ask`, `block`이다. `per_tool`을 적으면 거기 없는 MCP 도구는 워크스페이스의 값을 적은 것과 같고, 적지 않은 부분은 그대로 남는다. 카드로는 지금보다 엄격하게만 바꾼다. 도구가 하나라도 느슨해지는 저장은 `409 REVISION_CONFLICT`로 거절된다. 느슨하게 바꾸는 것은 에이전트의 도구 권한 화면에서 한다 |
 | `language` | | 답변 언어: `follow-user`(기본), `ko`, `en`, `ja` |
 | `agents_md` | | 에이전트 지침(Markdown). 작업 세션과 대화 턴이 읽는다 |
 

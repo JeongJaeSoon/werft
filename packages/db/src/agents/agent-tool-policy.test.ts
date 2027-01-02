@@ -200,15 +200,71 @@ test("a card sent back as it was read changes nothing, and one that says nothing
   expect((await read()).policy).toEqual(policy);
 });
 
-test("a card that leaves a tool out sets it back to the workspace's", async () => {
-  await save({ per_tool: { mcp__docs__write: "ask" } }, "other instructions");
-  expect(await screen()).toEqual({ look: "allow", write: "ask", wipe: "ask" });
-  await save({ per_tool: {} }, "other instructions");
+/** Back to what the workspace lets, as the settings screens would. */
+async function opened() {
+  for (const [name, now] of Object.entries(await screen())) {
+    if (name !== "wipe" && now !== "allow") {
+      await onScreen({ [name]: "allow" }, { [name]: now });
+    }
+  }
+  const { permissions } = await builtin.get(owner, agentId);
+  await builtin.put(owner, agentId, async () => ({
+    permissions: { shell: "allow", file_edit: "allow", web: "allow" },
+    expected_permissions: permissions,
+  }));
+}
+
+test("[보안] a card loosens no tool: one that would, for what it says or leaves out, is refused whole and changes nothing", async () => {
+  await opened();
+  // Read before someone else tightens the tools, and sent with what it read.
+  const stale = await read();
+  await onScreen(
+    { look: "block", write: "ask" },
+    { look: "allow", write: "allow" },
+  );
+  await builtin.put(owner, agentId, async () => ({
+    permissions: { shell: "block" },
+    expected_permissions: { shell: "allow" },
+  }));
+  const held = { ...(await read()), shown: await screen() };
+  const sent = (tool_policy: unknown) =>
+    agents.updateAgent(owner, agentId, {
+      card: card("only the words changed", tool_policy),
+      expected_revisions: stale.expected_revisions,
+    });
+  const MCP = "card.capabilities.tool_policy.per_tool.mcp__docs__";
+  for (const [tool_policy, field] of [
+    [stale.policy, "card.capabilities.tool_policy.builtin.shell"],
+    [{ per_tool: {} }, `${MCP}look`],
+    [{ per_tool: { mcp__docs__write: "deny" } }, `${MCP}look`],
+    [{ per_tool: { mcp__docs__look: "ask" } }, `${MCP}look`],
+    [{ per_tool: { mcp__docs__look: "block" } }, `${MCP}write`],
+    [
+      { builtin: { shell: "ask", web: "block" } },
+      "card.capabilities.tool_policy.builtin.shell",
+    ],
+  ] as const) {
+    await expect(sent(tool_policy)).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { field, reason_code: "tool_permission_looser" },
+    });
+  }
+  expect({ ...(await read()), shown: await screen() }).toEqual(held);
+
+  // As it is now, or stricter, it is taken.
+  await save(
+    {
+      per_tool: { mcp__docs__look: "block", mcp__docs__write: "block" },
+      builtin: { shell: "block", web: "ask" },
+    },
+    "other instructions",
+  );
   expect(await screen()).toEqual({
-    look: "allow",
-    write: "allow",
+    look: "block",
+    write: "block",
     wipe: "ask",
   });
+  await opened();
 });
 
 test("one tool it may not hold refuses the whole save", async () => {

@@ -11,6 +11,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentMcpServerSettings,
+  memberships,
   pendingRequests,
   users,
   workspaceMcpConnections,
@@ -171,6 +172,55 @@ test("a request says what its tool does and who connected the account, as it was
   const unconnected = await listedTool(agent, await asked(agent, "look", {}));
   expect(unconnected).toBeDefined();
   expect(unconnected).not.toHaveProperty("connected_tool");
+}, 60_000);
+
+test.each([
+  ["an agent's", "agent", "look"],
+  ["the assistant's write", "assistant", "keep"],
+] as const)(
+  "[보안] %s goes out on the connection its card named alone: on another it is asked about again",
+  async (_, kind, tool) => {
+    const from = await workingOnNotes(db, gateway, kind, {
+      choices: { look: "ask" },
+    });
+    const reconnected = (generation: number) =>
+      db
+        .update(workspaceMcpConnections)
+        .set({ generation, connectedAt: new Date() })
+        .where(eq(workspaceMcpConnections.serverId, from.serverId));
+    await reconnected(1);
+    const input = { text: "one" };
+    const requestId = await asked(from, tool, input);
+    await reconnected(2);
+    expect(await answer(from, requestId)).toBe("ok");
+    expect(await call(from, tool, input)).toBe(REFUSED);
+
+    expect(await answer(from, await asked(from, tool, input))).toBe("ok");
+    expect(await call(from, tool, input)).toStartWith("granted");
+  },
+  60_000,
+);
+
+test("[보안] nor does it once who allowed it may not any more, and it does again when they may", async () => {
+  const agent = await workingOnNotes(db, gateway, "agent", {
+    choices: { look: "ask" },
+  });
+  const input = { text: "one" };
+  const exchangeId = randomUUID();
+  const disabled = (at: Date | null) =>
+    db
+      .update(memberships)
+      .set({ disabledAt: at })
+      .where(eq(memberships.userId, idOf(agent.caller)));
+  expect(await answer(agent, await asked(agent, "look", input))).toBe("ok");
+  await disabled(new Date());
+  expect(await call(agent, "look", input, { exchangeId })).toBe(REFUSED);
+  await disabled(null);
+  expect(await call(agent, "look", input, { exchangeId })).toBe("granted");
+  // The same exchange asking again is still that call, and is judged again.
+  expect(await call(agent, "look", input, { exchangeId })).toBe("granted");
+  await disabled(new Date());
+  expect(await call(agent, "look", input, { exchangeId })).toBe(REFUSED);
 }, 60_000);
 
 test("[보안] a worker that knows of no such tools gets none of their calls out", async () => {

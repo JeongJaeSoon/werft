@@ -7,6 +7,8 @@ const storedConnectedToolSchema = z.object({
   /** Who connected the account; the name is read as the request is shown. */
   connector: userIdSchema.nullable(),
   does: connectedToolCallSchema.shape.does,
+  /** The connection itself (`usedConnectionMark`): an allow is for it alone. */
+  mark: z.string().optional(),
 });
 
 export type StoredConnectedTool = z.input<typeof storedConnectedToolSchema>;

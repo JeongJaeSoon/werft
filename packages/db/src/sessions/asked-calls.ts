@@ -1,5 +1,5 @@
 import type { AllowedWrite } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { approvalSpends, pendingRequests } from "../schema.ts";
 import { allowGiverOf, spendCallApproval } from "./approval-spends.ts";
@@ -10,6 +10,8 @@ import { assistantsPerson } from "./web-addresses.ts";
 export type AskedCall = AllowedWrite & {
   sessionId: string;
   attemptId: string;
+  /** The only allows that count; unset, any of the call's own. */
+  requestIds?: readonly string[];
 };
 
 /**
@@ -22,7 +24,8 @@ export async function spendAskedCall(
   tx: Database,
   { inputHash, exchangeId, ...call }: AskedCall,
 ): Promise<boolean> {
-  if (inputHash === null) return false;
+  const { requestIds } = call;
+  if (inputHash === null || requestIds?.length === 0) return false;
   if (exchangeId !== undefined) {
     const [before] = await tx
       .select({ requestId: approvalSpends.requestId })
@@ -37,6 +40,7 @@ export async function spendAskedCall(
           eq(approvalSpends.exchangeId, exchangeId),
           eq(pendingRequests.tool, call.tool),
           eq(pendingRequests.inputHash, inputHash),
+          requestIds && inArray(pendingRequests.requestId, [...requestIds]),
         ),
       );
     if (before !== undefined) return true;

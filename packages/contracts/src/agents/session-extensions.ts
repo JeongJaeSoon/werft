@@ -118,9 +118,9 @@ export const workspaceMcpStartSchema = z.object({
       asks: z.array(mcpPrefixedToolNameSchema).optional().catch(undefined),
     }),
   ),
-  // Set for a release that denies MCP tools of its own, once those are among
-  // what the agent blocks and already out of `tools`. In a snapshot of such a
-  // release without it, they are still to be taken out.
+  // Set for a release that denies MCP tools of its own, once those were judged
+  // with what the agent blocks and are already out of `tools`. In a snapshot
+  // of such a release without it, they are still to be taken out.
   release_denies_moved: z.literal(true).optional().catch(undefined),
   // A list this image cannot read costs the session only the notice, never
   // its servers.

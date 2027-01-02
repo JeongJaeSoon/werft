@@ -87,6 +87,8 @@ export type AgentMcpToolRules = {
   blocked: readonly string[];
   /** One in both is asked about: `blocked` holds it for an earlier release. */
   asks: readonly string[];
+  /** Every tool of the server is blocked, whatever it comes to list. */
+  blocksAll?: boolean;
 };
 
 export const NO_AGENT_TOOL_RULES: AgentMcpToolRules = { blocked: [], asks: [] };
@@ -95,11 +97,13 @@ export const agentToolPermission = (
   rules: AgentMcpToolRules,
   tool: string,
 ): ToolPermission =>
-  rules.asks.includes(tool)
-    ? "ask"
-    : rules.blocked.includes(tool)
-      ? "block"
-      : "allow";
+  rules.blocksAll === true
+    ? "block"
+    : rules.asks.includes(tool)
+      ? "ask"
+      : rules.blocked.includes(tool)
+        ? "block"
+        : "allow";
 
 function workspaceToolPermission(
   rules: WorkspaceMcpToolRules,

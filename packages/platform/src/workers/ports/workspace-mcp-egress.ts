@@ -13,7 +13,10 @@ import type {
 } from "../../access-control/ports/mcp-connection-facts.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type { DocumentAsk, McpSeenTools } from "../../extensions/index.ts";
-import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
+import type {
+  GivenCallAllow,
+  GivenMcpConfirm,
+} from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
@@ -162,8 +165,11 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
-  /** Set on the assistant's call of a tool not marked read-only. */
-  write?: AllowedWrite;
+  /**
+   * Set on a call a person is asked about: it goes out on one of these
+   * allows alone (`standingCallAllows`).
+   */
+  write?: AllowedWrite & { requestIds: readonly string[] };
   result: {
     attempt_id: string;
     agent_id: string;
@@ -258,6 +264,16 @@ export interface McpConfirmStore {
     callSha256: string;
     exchangeId: string | undefined;
   }): Promise<GivenMcpConfirm[]>;
+  /**
+   * The allows for a call of a tool set to always ask, of these arguments and
+   * used by no other call, newest first. `recordCall` judges the rest.
+   */
+  givenForCall(input: {
+    sessionId: string;
+    tool: string;
+    inputHash: string;
+    exchangeId: string | undefined;
+  }): Promise<GivenCallAllow[]>;
   /** Uses the allow up; false when another call did before. */
   spend(input: {
     sessionId: string;

@@ -8,7 +8,11 @@ import { mcpToolDenied, workspaceMcpToolPermission } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/pglite";
 import { NO_MCP_SERVERS } from "./access-control/narrowed-mcp-servers.ts";
 import { releaseMcpOf } from "./agents/index.ts";
-import { listedTo, toolRulesOf } from "./extensions/mcp/tool-rules.ts";
+import {
+  agentToolRulesOf,
+  listedTo,
+  toolRulesOf,
+} from "./extensions/mcp/tool-rules.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
@@ -528,6 +532,33 @@ describe("the move to one value for each tool", () => {
       }
     }
     expect(kept).toBeGreaterThan(8);
+  });
+
+  test("[보안] a server registered later keeps blocked what the settings file blocks under its name, and a manager's later word on a moved one stands", async () => {
+    const nowhere = randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    const readAt = new Date();
+    await db.insert(schema.workspaceMcpServers).values({
+      id: nowhere,
+      workspaceId,
+      name: "nowhere",
+      url: "https://nowhere.example.com/mcp",
+      authKind: "none",
+      toolDefault: "allow_all",
+      tools: ["tool", "other"].map((name) => ({ name, description: null })),
+      toolsReadAt: readAt,
+      toolsHintsReadAt: readAt,
+    });
+    await client.query(
+      "UPDATE agent_mcp_server_settings SET blocked_tools = '{}' WHERE agent_id = $1 AND server_id = $2",
+      [ada, servers.narrow],
+    );
+    await client.exec("SET session_replication_role = origin");
+    const narrow = servers.narrow as string;
+    const rules = await agentToolRulesOf(db, ada, [nowhere, narrow]);
+    expect(rules.get(nowhere)?.blocked).toEqual(["tool"]);
+    expect(rules.get(narrow)?.blocked).toEqual([]);
+    expect((await agentToolRulesOf(db, bo, [nowhere])).size).toBe(0);
   });
 
   test("leaves no limit that names an MCP server", async () => {

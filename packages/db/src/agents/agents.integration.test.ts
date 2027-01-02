@@ -1668,7 +1668,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(edited.versions.map((version) => version.version_no)).toEqual([
       1, 2,
     ]);
-    expect(edited.versions[0]).toEqual(first);
+    // The agent's tool permissions are told with its newest version alone.
+    const { tool_policy: _now, ...capabilities } = first.card.capabilities;
+    expect(edited.versions[0]).toEqual({
+      ...first,
+      card: { ...first.card, capabilities },
+    });
     const again = await agentsService.updateAgent(owner, created.agent.id, {
       card: cardWith("v2"),
     });

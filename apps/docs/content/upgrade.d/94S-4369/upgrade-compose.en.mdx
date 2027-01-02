@@ -33,9 +33,9 @@ UPDATE agent_caller_limits SET mcp_servers = NULL WHERE mcp_servers IS NOT NULL;
 The upgrade moves your tools like this.
 
 - **Tools that were on become Allow, and blocked tools become Block.** If even one blocked tool would open, the upgrade stops without changing anything and names the tool.
-- What an agent's settings file says of MCP tools becomes that agent's tool permissions. From then on the screen and the file read and write the same values.
+- What an agent's settings file says of MCP tools becomes that agent's tool permissions. From then on the screen and the file read the same values, and the file only makes them stricter.
 - A server whose tool list was never read starts with only its reading tools at Allow.
 - Shell, file edits and web all start at Allow.
 - A new agent starts with every connected MCP server on. The default install you set for each server is gone. Turn off the servers an agent should not use on its **MCP servers** page.
 
-If you go back to `vPREVIOUS`, MCP tools set to **Block** or **Always ask** stay blocked. **`vPREVIOUS` does not read what you set for the shell, file edits and the web.** If an agent relies on those settings, use its [emergency stop](/agents/create#emergency-stop) before you go back.
+If you go back to `vPREVIOUS`, MCP tools set to **Block** or **Always ask** stay blocked. **`vPREVIOUS` does not read what you set for the shell, file edits and the web.** If an agent relies on those settings, use its [emergency stop](/agents/create#emergency-stop) before you go back. After you go back to `v0.8.0`, check the new tools of your MCP servers again.

@@ -37,7 +37,7 @@ WHERE s."deleted_at" IS NULL;--> statement-breakpoint
 -- What the settings file an agent runs on says of its tools; `*` is every
 -- tool of the server.
 CREATE TEMP TABLE "mcp_file_rules" ON COMMIT DROP AS
-SELECT a."id" AS "agent_id", a."workspace_id", s."id" AS "server_id",
+SELECT a."id" AS "agent_id", a."workspace_id", r."id" AS "release_id", s."id" AS "server_id",
   substr(said."name", length('mcp__' || s."name" || '__') + 1) AS "tool", said."value"
 FROM "agents" AS a
 JOIN "agent_releases" AS r ON r."agent_id" = a."id" AND r."id" = a."active_release_id"
@@ -105,10 +105,11 @@ WHERE s."tool_default" = 'allow_all' AND s."deleted_at" IS NULL
     WHERE l."server_id" = s."id" AND NOT l."reads" AND NOT s."tool_choices" ? l."tool"
       AND l."subject" LIKE 'user:%'
   );--> statement-breakpoint
-INSERT INTO "agent_mcp_server_settings" AS m ("agent_id", "workspace_id", "server_id", "state", "state_at", "blocked_tools", "ask_tools", "blocked_at")
+INSERT INTO "agent_mcp_server_settings" AS m ("agent_id", "workspace_id", "server_id", "state", "state_at", "release_denies_held", "blocked_tools", "ask_tools", "blocked_at")
 SELECT f."agent_id", f."workspace_id", f."server_id",
   CASE WHEN bool_or(f."tool" = '*' AND f."value" = 'deny') THEN 'off' END,
   CASE WHEN bool_or(f."tool" = '*' AND f."value" = 'deny') THEN now() END,
+  array_agg(DISTINCT f."release_id"),
   coalesce(array_agg(DISTINCT f."tool" ORDER BY f."tool") FILTER (WHERE f."tool" <> '*'), '{}'),
   coalesce(array_agg(DISTINCT f."tool" ORDER BY f."tool") FILTER (WHERE f."tool" <> '*' AND f."value" = 'ask' AND NOT EXISTS (
     SELECT 1 FROM "mcp_file_rules" AS d
@@ -121,6 +122,7 @@ ON CONFLICT ("agent_id", "server_id") DO UPDATE SET
   "state" = coalesce(excluded."state", m."state"),
   "state_by_user_id" = CASE WHEN excluded."state" IS NULL OR m."state" = 'off' THEN m."state_by_user_id" END,
   "state_at" = CASE WHEN excluded."state" IS NULL OR m."state" = 'off' THEN m."state_at" ELSE excluded."state_at" END,
+  "release_denies_held" = excluded."release_denies_held",
   "blocked_tools" = ARRAY(SELECT DISTINCT t FROM unnest(m."blocked_tools" || excluded."blocked_tools") AS t ORDER BY t),
   "ask_tools" = ARRAY(
     SELECT DISTINCT t FROM unnest(m."ask_tools" || excluded."ask_tools") AS t

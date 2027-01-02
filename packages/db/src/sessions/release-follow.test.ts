@@ -579,10 +579,11 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     const first = await claim(sessionId, gateway, carries);
     await runTurn(first.worker);
     await confirmExecutionGone(db, first.worker.executionId);
-    await activated(relA, { model: OPUS }, next);
+    const relB = await activated(relA, { model: OPUS }, next);
+    // What either denies is in the row, and left there as `next` has it.
     await db
       .update(schema.agentMcpServerSettings)
-      .set({ blockedTools: nextBlocks })
+      .set({ blockedTools: nextBlocks, releaseDeniesHeld: [relA, relB] })
       .where(eq(schema.agentMcpServerSettings.agentId, agentId));
     await sendInput(db, by, sessionId, "second input");
     return { sessionId, first };

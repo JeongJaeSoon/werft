@@ -581,9 +581,12 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
-      const agentRules = await agentToolRulesOf(db, release.agentId, [
-        started.id,
-      ]);
+      const agentRules = await agentToolRulesOf(
+        db,
+        release.agentId,
+        [started.id],
+        session.agentReleaseId,
+      );
       const goesOn =
         ran.own.find((turn) => turn.status === "running") ?? ran.own.at(-1);
       const by = {

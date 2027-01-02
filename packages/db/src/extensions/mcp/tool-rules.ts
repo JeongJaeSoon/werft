@@ -1,4 +1,5 @@
 import {
+  MCP_TOOL_PREFIX,
   type McpToolsUnread,
   mcpPartsOf,
   OPTIONAL_MCP_PARTS,
@@ -20,11 +21,12 @@ import {
   workspaceMcpToolPermission,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
+import { releaseDeniesOf } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentMcpServerSettings,
   workspaceMcpConnections,
-  type workspaceMcpServers,
+  workspaceMcpServers,
 } from "../../schema.ts";
 
 type RuleColumns = Pick<
@@ -369,18 +371,30 @@ export function importedToolWords(
   };
 }
 
-/** What agent managers made stricter for the agent, by server id. */
+/**
+ * `releaseDeniesHeld`: what the row's column of that name becomes once the
+ * row holds these rules; unset where they are the row's already.
+ */
+type HeldToolRules = AgentMcpToolRules & { releaseDeniesHeld?: string[] };
+
+/**
+ * What makes the agent's tools stricter, by server id: what its managers
+ * chose, and what the release it runs on, or `releaseId`, denies by itself
+ * while the agent's row does not hold that release's denies yet.
+ */
 export async function agentToolRulesOf(
   db: Database,
   agentId: string,
   serverIds: readonly string[],
-): Promise<Map<string, AgentMcpToolRules>> {
+  releaseId?: string,
+): Promise<Map<string, HeldToolRules>> {
   if (serverIds.length === 0) return new Map();
   const rows = await db
     .select({
       serverId: agentMcpServerSettings.serverId,
       blocked: agentMcpServerSettings.blockedTools,
       asks: agentMcpServerSettings.askTools,
+      held: agentMcpServerSettings.releaseDeniesHeld,
     })
     .from(agentMcpServerSettings)
     .where(
@@ -389,7 +403,46 @@ export async function agentToolRulesOf(
         inArray(agentMcpServerSettings.serverId, [...serverIds]),
       ),
     );
-  return new Map(
+  const rules = new Map<string, HeldToolRules>(
     rows.map(({ serverId, blocked, asks }) => [serverId, { blocked, asks }]),
   );
+  const releases = await releaseDeniesOf(db, agentId, releaseId);
+  if (releases.length === 0) return rules;
+  const servers = await db
+    .select({ id: workspaceMcpServers.id, name: workspaceMcpServers.name })
+    .from(workspaceMcpServers)
+    .where(inArray(workspaceMcpServers.id, [...serverIds]));
+  for (const { id, name } of servers) {
+    const prefix = `${MCP_TOOL_PREFIX}${name}__`;
+    const held = rows.find(({ serverId }) => serverId === id)?.held ?? [];
+    const counted = releases
+      .filter((release) => !held.includes(release.releaseId))
+      .map((release) => ({
+        releaseId: release.releaseId,
+        tools: release.deny.flatMap((tool) =>
+          tool.startsWith(prefix) && tool.length > prefix.length
+            ? [tool.slice(prefix.length)]
+            : [],
+        ),
+      }))
+      .filter(({ tools }) => tools.length > 0);
+    if (counted.length === 0) continue;
+    const denied = new Set(counted.flatMap(({ tools }) => tools));
+    const own = rules.get(id);
+    rules.set(id, {
+      blocked: [
+        ...new Set([
+          ...(own?.blocked ?? []),
+          ...[...denied].filter((tool) => tool !== "*"),
+        ]),
+      ],
+      asks: (own?.asks ?? []).filter((tool) => !denied.has(tool)),
+      ...(denied.has("*") ? { blocksAll: true } : {}),
+      releaseDeniesHeld: [
+        ...held,
+        ...counted.map((release) => release.releaseId),
+      ],
+    });
+  }
+  return rules;
 }

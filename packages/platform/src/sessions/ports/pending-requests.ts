@@ -197,6 +197,8 @@ export type ToolSummaryContext = {
 export type AskedMcpAccount = {
   serverId: string;
   subject: WorkspaceMcpSubject;
+  /** Which connection of theirs it is (`usedConnectionMark`). */
+  mark: string;
 };
 
 /** A request a person can still settle, as a card asks it. */

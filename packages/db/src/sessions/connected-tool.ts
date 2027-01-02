@@ -17,7 +17,7 @@ const DOES_MAX = 300;
  */
 export async function connectedToolKept(
   db: Database,
-  { serverId, subject }: AskedMcpAccount,
+  { serverId, subject, mark }: AskedMcpAccount,
   tool: string,
 ): Promise<StoredConnectedTool> {
   const [row] = await db
@@ -49,6 +49,7 @@ export async function connectedToolKept(
     owner: subject.kind,
     connector: row?.connection?.connectedByUserId ?? null,
     does: does === undefined ? null : clipped(does),
+    mark,
   };
 }
 

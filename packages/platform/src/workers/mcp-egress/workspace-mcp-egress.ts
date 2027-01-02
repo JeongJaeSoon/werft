@@ -30,7 +30,11 @@ import {
 } from "../private-upstream.ts";
 import { callableOn } from "./callable-on.ts";
 import { type DocumentGate, makesGoogleFile } from "./document-places.ts";
-import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
+import {
+  type McpConfirmDeps,
+  standingCallAllows,
+  useMcpAnswer,
+} from "./mcp-confirm.ts";
 import {
   forbidden,
   type McpEgressDecision,
@@ -458,17 +462,30 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           }),
         };
       }
-      const recorded = await store.recordCall({
-        // An answer used up above is its person's allow for this very call.
-        ...(asksEach && request.confirm === undefined
+      // An answer used up above is its person's allow for this very call.
+      const write =
+        asksEach && request.confirm === undefined
           ? {
-              write: {
-                tool: `mcp__${request.server}__${tool}`,
-                inputHash: request.inputHash ?? null,
-                exchangeId: request.exchangeId,
-              },
+              tool: `mcp__${request.server}__${tool}`,
+              inputHash: request.inputHash ?? null,
+              exchangeId: request.exchangeId,
             }
-          : {}),
+          : null;
+      const recorded = await store.recordCall({
+        ...(write === null
+          ? {}
+          : {
+              write: {
+                ...write,
+                requestIds:
+                  deps.confirms === undefined
+                    ? []
+                    : await standingCallAllows(deps.confirms, fenced, {
+                        ...write,
+                        mark: account,
+                      }),
+              },
+            }),
         id: randomUUID(),
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,

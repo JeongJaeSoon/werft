@@ -38,7 +38,12 @@ export async function mcpAsksOf(
   if (release === null) return new Map();
   const ids = started.map(({ id }) => id);
   const assistant = await isAssistantRelease(db, agentReleaseId);
-  const agentRules = await agentToolRulesOf(db, release.agentId, ids);
+  const agentRules = await agentToolRulesOf(
+    db,
+    release.agentId,
+    ids,
+    agentReleaseId,
+  );
   const rows = await db
     .select({
       id: workspaceMcpServers.id,

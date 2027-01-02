@@ -79,11 +79,11 @@ export const cardToolPolicySchema = z
       .optional()
       .meta({
         description:
-          "The MCP tools the agent has another permission for than its workspace, as `mcp__<server>__<tool>`. A save that holds this sets every tool it leaves out back to the workspace's. None may be looser than the workspace's.",
+          "The MCP tools the agent has another permission for than its workspace, as `mcp__<server>__<tool>`. In a save that holds this, a tool it leaves out counts as written with the workspace's. None may be looser than the workspace's (400 `agent_cannot_allow`), nor than the agent's own is now (409 `REVISION_CONFLICT`, `tool_permission_looser`): loosen a tool with the agent's tool permissions.",
       }),
     builtin: builtinToolPermissionsSchema.partial().optional().meta({
       description:
-        "The engine's own tools by group. A save leaves the groups it does not name as they are.",
+        "The engine's own tools by group. A save leaves the groups it does not name as they are, and none may be looser than it is now (409 `REVISION_CONFLICT`, `tool_permission_looser`).",
     }),
   })
   .strict();

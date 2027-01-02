@@ -208,6 +208,15 @@ export const agentMcpServerSettings = pgTable(
     blockedTools: text("blocked_tools").array().notNull().default([]),
     /** The tools a person is asked about before each of the agent's calls. */
     askTools: text("ask_tools").array().notNull().default([]),
+    /**
+     * The releases whose own denies of the server's tools are in
+     * `blocked_tools`, or were until a person chose otherwise. Those of any
+     * other release still block (`agentToolRulesOf`).
+     */
+    releaseDeniesHeld: text("release_denies_held")
+      .array()
+      .notNull()
+      .default([]),
     /** No foreign key: the row outlives the account. */
     blockedByUserId: uuid("blocked_by_user_id"),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),

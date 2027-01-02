@@ -116,11 +116,13 @@ async function sessionRideOf(
   of: { workspaceId: string; agentId: string },
   rows: readonly RideRow[],
   assistant = false,
+  releaseId?: string,
 ): Promise<ReturnType<typeof orderSessionExtensions>> {
   const agentRules = await agentToolRulesOf(
     db,
     of.agentId,
     rows.map((row) => row.id),
+    releaseId,
   );
   const candidates = rows.map((row) => {
     const tools = row.tools.map((tool) => `mcp__${row.name}__${tool.name}`);
@@ -459,6 +461,7 @@ export async function captureWorkspaceMcpStart(
     agent,
     listed,
     some.agentKind === "assistant",
+    releaseId,
   );
   const release = await releaseMcpOf(tx, releaseId);
   return {
@@ -771,18 +774,16 @@ export function createPostgresAgentWorkspaceMcpStore(
           await agentOnlyToolsOf(tx, [server], agentSubjectOf(agentId))
         ).get(server.id);
         // The agent row's lock keeps its rules from moving under this.
-        const held =
-          (await agentToolRulesOf(tx, agentId, [server.id])).get(server.id) ??
-          NO_AGENT_TOOL_RULES;
+        const rules = (await agentToolRulesOf(tx, agentId, [server.id])).get(
+          server.id,
+        );
+        const held = rules ?? NO_AGENT_TOOL_RULES;
         const { workspace, effective } = permissionsFor(server, own, held);
         const { permissions } = input;
-        const refusal = toolPermissionsRefusal(
-          input,
-          new Set(
-            [...server.tools, ...(own?.tools ?? [])].map((tool) => tool.name),
-          ),
-          effective,
+        const listed = new Set(
+          [...server.tools, ...(own?.tools ?? [])].map((tool) => tool.name),
         );
+        const refusal = toolPermissionsRefusal(input, listed, effective);
         if (refusal !== null) return refusal;
         const names = Object.keys(permissions).sort();
         const wanted = (name: string) => permissions[name] ?? "block";
@@ -809,8 +810,15 @@ export function createPostgresAgentWorkspaceMcpStore(
             ...names.filter(has),
           ].sort();
         const saved = {
-          blockedTools: kept(held.blocked, (name) => wanted(name) !== "allow"),
+          blockedTools: kept(
+            held.blocksAll ? [...listed] : held.blocked,
+            (name) => wanted(name) !== "allow",
+          ),
           askTools: kept(held.asks, (name) => wanted(name) === "ask"),
+          // From here on the row is all that says it.
+          ...(rules?.releaseDeniesHeld && {
+            releaseDeniesHeld: rules.releaseDeniesHeld,
+          }),
           blockedByUserId: input.userId,
           blockedAt: sql`now()`,
         };
