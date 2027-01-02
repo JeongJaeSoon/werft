@@ -24,13 +24,16 @@ export type ThreadPostCall = {
 };
 
 /**
- * Where an attached session posts, and that channel's place as its binding
+ * Where an attached session posts, and that place as its channels' bindings
  * last heard from Slack: what there is to ask Slack about again.
  */
 export type ThreadPostTarget = {
   workspaceId: string;
   agentId: string;
-  channelId: string;
+  /** The thread's channel; null for a session of the web alone. */
+  channelId: string | null;
+  /** It goes to the session on the web its work was asked in. */
+  onWeb: boolean;
   place: "internal" | "external" | "unconfirmed" | "stale";
 };
 
@@ -52,6 +55,9 @@ export type ThreadPostTarget = {
  * `unseen`: the text holds characters a person does not see, or that change
  * the order they read it in (`holdsUnseen`).
  * `unapproved`: no approval of the requester's for this text is left to use.
+ * `not_in_channel`: a private channel's people read the session it goes to,
+ * and the requester is not one of them now. `channel_unconfirmed`: that could
+ * not be told.
  */
 export type ThreadPostOutcome =
   | "posted"
@@ -65,15 +71,19 @@ export type ThreadPostOutcome =
   | "fenced"
   | "external"
   | "unconfirmed"
+  | "not_in_channel"
+  | "channel_unconfirmed"
   | "unreviewed";
 
 /**
  * The posts of personal sessions attached to a Slack thread
- * (ThreadPersonalSession) to that thread. Where a post goes is read from the
- * session's attachment, never given: nothing a model writes picks a thread.
+ * (ThreadPersonalSession) to that thread, and of those that do work asked for
+ * in a session others read to that session, and its thread where it answers in
+ * one. Where a post goes is read from what is kept of the session, never given:
+ * nothing a model writes picks a place.
  */
 export type ThreadPostStore = {
-  /** Null when the session is attached to no thread. */
+  /** Null when the session is attached to nothing. */
   target(sessionId: string): Promise<ThreadPostTarget | null>;
   /**
    * Posts `text` to the session's thread, once per session and text, with

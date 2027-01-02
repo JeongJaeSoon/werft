@@ -14,6 +14,7 @@ import {
 import {
   type Caller,
   egressClientAddressOf,
+  guestUse,
   switchedOff,
   type WorkerGateway,
 } from "@werft-ai/platform";
@@ -29,6 +30,7 @@ import {
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
+import { toldPerson } from "../testing/asking-session.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   finalizeTurn,
@@ -37,6 +39,7 @@ import {
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
+import { allowGuests } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
   claimLaunch,
@@ -85,6 +88,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 
@@ -426,7 +430,8 @@ describe("a workspace server only the agent's own account is connected to", () =
 
     async function offScene() {
       const scene = await ownAccountScene();
-      const outsider = idOf(await person(db, scene.workspaceId, "member"));
+      const starter = await person(db, scene.workspaceId, "member");
+      const outsider = idOf(starter);
       const startedBy = (
         set: Pick<
           Partial<typeof schema.sessions.$inferInsert>,
@@ -437,8 +442,8 @@ describe("a workspace server only the agent's own account is connected to", () =
           .update(schema.sessions)
           .set(set)
           .where(eq(schema.sessions.id, scene.sessionId));
-      const claimed = async (worker = TOLD) => {
-        const taken = await claimLaunch(db, gateway, scene.sessionId, worker);
+      const claimed = async () => {
+        const taken = await claimLaunch(db, gateway, scene.sessionId, TOLD);
         return { ...taken, config: taken.claimed.runtime_config };
       };
       /** What each turn says was refused, by the turn's number. */
@@ -457,37 +462,50 @@ describe("a workspace server only the agent's own account is connected to", () =
         }
         return told;
       };
-      return { ...scene, outsider, startedBy, claimed, said };
+      return { ...scene, starter, outsider, startedBy, claimed, said };
     }
 
-    test("the agent is told at every start, and each person who asks once, that a new session would", async () => {
+    const NOT_HERE = "say only that it cannot be used in this session";
+
+    test("the agent is told at every turn, and each person who asks once, that a new session would", async () => {
       const scene = await offScene();
       await scene.startedBy({ createdByUserId: scene.outsider });
       const { worker, config } = await scene.claimed();
       expect(config.mcp_servers).toBeUndefined();
-      expect(config.workspace_mcp_agent_account_off).toEqual([
-        { name: "wiki", todo: "new_session" },
-      ]);
+      expect(config).not.toHaveProperty("workspace_mcp_agent_account_off");
       const LINE = [{ server: "wiki", reason: "new_session" }];
       const one = await poll(worker);
+      // Who started it reads the answer, and is not inside.
+      expect(one.input?.message).toContain(NOT_HERE);
+      expect(one.input?.message).not.toContain("wiki");
       expect(await scene.said()).toEqual({ 1: LINE });
       await finish(worker, one.input?.turn_id ?? "");
 
       await scene.send("second input");
       const two = await poll(worker);
-      expect(two.input?.message).toBe("second input");
+      expect(two.input?.message).toContain(NOT_HERE);
       expect(await scene.said()).toEqual({ 1: LINE });
       await finish(worker, two.input?.turn_id ?? "");
 
       const other = await person(db, scene.workspaceId, "owner");
       await joinFixtureTeam(db, scene.workspaceId, idOf(other));
       await scene.send("third input", other);
-      expect((await poll(worker)).input?.message).toBe("third input");
+      const three = await poll(worker);
+      expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
+      await finish(worker, three.input?.turn_id ?? "");
+
+      // The same worker goes on, whoever asks next.
+      await scene.send("fourth input", scene.starter);
+      const four = await poll(worker);
+      expect(four.input?.message).toBe("fourth input");
       expect(await scene.said()).toEqual({ 1: LINE, 3: LINE });
     });
 
-    test("every turn a key asks for says that another key would, and its maker inside again has the tools back", async () => {
-      const scene = await offScene();
+    /** The scene started with a key `maker` made, which asks for each turn. */
+    async function startedWithKeyOf(
+      scene: Awaited<ReturnType<typeof offScene>>,
+      maker: string,
+    ) {
       const id = randomUUID();
       await db.insert(schema.apiKeys).values({
         id,
@@ -495,7 +513,7 @@ describe("a workspace server only the agent's own account is connected to", () =
         ownerId: scene.workspaceId,
         kind: "personal",
         workspaceId: scene.workspaceId,
-        createdByUserId: scene.outsider,
+        createdByUserId: maker,
         scopes: ["sessions:write"],
       });
       await scene.startedBy({ createdByUserId: null, createdByApiKeyId: id });
@@ -505,12 +523,57 @@ describe("a workspace server only the agent's own account is connected to", () =
           .set({ requesterKind: "api_key", requesterId: id })
           .where(eq(schema.turns.status, "queued"));
       await byKey();
-      const { worker, config } = await scene.claimed();
-      expect(config.workspace_mcp_agent_account_off).toEqual([
-        { name: "wiki", todo: "new_key" },
-      ]);
+      return byKey;
+    }
+
+    test.each(["guest", "external"] as const)(
+      "[보안] a turn asked for with a key of a person who is %s says that it needs a connection, and of no server which",
+      async (kind) => {
+        const scene = await offScene();
+        guestUse.open = true;
+        await allowGuests(db, scene.workspaceId, true);
+        const installationId = randomUUID();
+        await db.insert(schema.slackInstallations).values({
+          id: installationId,
+          workspaceId: scene.workspaceId,
+          appId: "A0KEYS",
+          teamId: "T0ASKING",
+          botUserId: "U0BOT",
+          status: "verified",
+          verifiedAt: new Date(),
+        });
+        const maker = await toldPerson(
+          db,
+          {
+            workspaceId: scene.workspaceId,
+            releaseId: scene.releaseId,
+            installationId,
+          },
+          kind,
+          "member",
+        );
+        await db
+          .delete(schema.memberTeamMembers)
+          .where(eq(schema.memberTeamMembers.userId, idOf(maker)));
+        await startedWithKeyOf(scene, idOf(maker));
+        const { worker, config } = await scene.claimed();
+        expect(config.mcp_servers).toBeUndefined();
+        const { input } = await poll(worker);
+        expect(input?.message).toContain("manage");
+        expect(input?.message).not.toContain("wiki");
+        expect(await scene.said()).toEqual({
+          1: [{ server: "", reason: "new_key" }],
+        });
+      },
+    );
+
+    test("every turn a key asks for says that another key would, and its maker inside again has the tools back", async () => {
+      const scene = await offScene();
+      const byKey = await startedWithKeyOf(scene, scene.outsider);
+      const { worker } = await scene.claimed();
       const LINE = [{ server: "wiki", reason: "new_key" }];
       const one = await poll(worker);
+      expect(one.input?.message).toMatch(/called: wiki\..*make a new key/);
       await finish(worker, one.input?.turn_id ?? "");
       await scene.send("second input");
       await byKey();
@@ -525,20 +588,8 @@ describe("a workspace server only the agent's own account is connected to", () =
       await confirmExecutionGone(db, worker.executionId);
       const again = await scene.claimed();
       expect(again.config.tools).toContain("mcp__wiki__merge");
-      expect(again.config.workspace_mcp_agent_account_off).toBeUndefined();
-      await poll(again.worker);
+      expect((await poll(again.worker)).input?.message).not.toContain("wiki");
       expect(await scene.said()).toEqual({ 1: LINE, 2: LINE });
-    });
-
-    test("a worker that takes no such list is not sent it, and who asked is told all the same", async () => {
-      const scene = await offScene();
-      await scene.startedBy({ createdByUserId: scene.outsider });
-      const { worker, config } = await scene.claimed(CARRIES);
-      expect(config).not.toHaveProperty("workspace_mcp_agent_account_off");
-      await poll(worker);
-      expect(await scene.said()).toEqual({
-        1: [{ server: "wiki", reason: "new_session" }],
-      });
     });
 
     test("someone outside the agent, who could start none that uses it, is told nothing", async () => {
@@ -549,8 +600,9 @@ describe("a workspace server only the agent's own account is connected to", () =
         .set({ requesterKind: "user", requesterId: scene.outsider });
       const { worker, config } = await scene.claimed();
       expect(config.mcp_servers).toBeUndefined();
-      expect(config.workspace_mcp_agent_account_off).toBeUndefined();
-      await poll(worker);
+      expect((await poll(worker)).input?.message).not.toContain(
+        "cannot be used",
+      );
       expect(await scene.said()).toEqual({});
     });
   });
@@ -1003,34 +1055,6 @@ describe("the GitHub settings an agent session started with, widened while its w
 });
 
 describe("the caller limit a session started under", () => {
-  test("lifted, is taken again at the next turn with the servers it had kept out", async () => {
-    let rule = "";
-    const scene = await sessionOfWorkspace({
-      before: async (agent) => {
-        await register(agent);
-        rule = await limit(agent, { mcpServers: [] });
-      },
-    });
-    expect(await held(scene.sessionId)).toMatchObject({
-      workspaceMcp: null,
-      callerLimit: { mcp_servers: [] },
-    });
-    const { worker } = await claim(scene.sessionId);
-    const turn = await poll(worker);
-    await db
-      .delete(schema.agentCallerLimits)
-      .where(eq(schema.agentCallerLimits.id, rule));
-    await finish(worker, turn.input?.turn_id ?? "");
-    await scene.send("second input");
-
-    expect(await poll(worker)).toMatchObject(DRAINING);
-    expect(await held(scene.sessionId)).toMatchObject({
-      callerLimit: null,
-      callerLimitDigest: null,
-    });
-    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
-  });
-
   test("lifted in its denied tools alone, with the servers as they were, is taken again at the next turn", async () => {
     let rule = "";
     const scene = await sessionOfWorkspace({
@@ -1068,28 +1092,6 @@ describe("the caller limit a session started under", () => {
     expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
   });
 
-  test("naming the servers its starter may reach, keeps a server registered since out of the next turn, and nothing moves", async () => {
-    const scene = await sessionOfWorkspace({
-      before: async (agent) => {
-        await register(agent);
-        await limit(agent, { mcpServers: ["wiki"] });
-      },
-    });
-    const { worker } = await claim(scene.sessionId);
-    const turn = await poll(worker);
-    await register(scene, "tracker");
-    await finish(worker, turn.input?.turn_id ?? "");
-    await scene.send("second input");
-
-    expect((await poll(worker)).input?.message).toBe("second input");
-    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
-    expect(await held(scene.sessionId)).toMatchObject({
-      unapplied: null,
-      reason: null,
-    });
-    expect(await moves(scene.sessionId)).toEqual([]);
-  });
-
   test("of the person who started it, which would refuse what the session would take now, keeps what it holds and tells why", async () => {
     // A limit on the channel the session was started from: its later turns,
     // sent from elsewhere, meet no limit.
@@ -1124,14 +1126,14 @@ describe("the caller limit a session started under", () => {
   });
 });
 
-describe("a turn in line from where a caller limit keeps a server the session would take now", () => {
+describe("a turn in line from where a caller limit keeps a tool of a server the session would take now", () => {
   test("holds the session to what it holds until no such turn waits, then the server is taken", async () => {
     const scene = await sessionOfWorkspace({
       before: (agent) =>
         limit(agent, {
           targetKind: "channel",
           channelId: CHANNEL,
-          mcpServers: [],
+          toolsDeny: ["mcp__wiki__read"],
         }),
     });
     const { worker } = await claim(scene.sessionId);

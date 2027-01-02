@@ -83,7 +83,7 @@ import {
   PrivateAddressDialog,
   uncheckedState,
 } from "./workspace-mcp-connect.tsx";
-import { usableTools } from "./workspace-mcp-tools.tsx";
+import { usableTools } from "./workspace-mcp-tools.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -885,27 +885,12 @@ function PickServer({
   const [error, setError] = useState<string | null>(null);
   const taken = servers.some(({ url }) => isGoogleDriveMcp(url));
   const add = useServerWrite(
-    async (client, { name, url, scope }: typeof GOOGLE_DRIVE_MCP) => {
-      const server = await unwrap(
+    (client, { name, url, scope }: typeof GOOGLE_DRIVE_MCP) =>
+      unwrap(
         client.POST("/v1/workspace/mcp-servers", {
           body: { name, url, scope, auth_kind: "oauth" },
         }),
-      );
-      // Google's servers ask a person themselves before a file is trashed or a
-      // shared one changed. Refused, it stays at reading, as its page shows.
-      await client
-        .PUT("/v1/workspace/mcp-servers/{id}/tools", {
-          params: { path: { id: server.id } },
-          body: {
-            tool_default: "allow_all",
-            tool_choices: {},
-            expected_tool_default: server.tool_default,
-            expected_tool_choices: {},
-          },
-        })
-        .catch(() => undefined);
-      return server;
-    },
+      ),
     {
       onDone: (server) => {
         onClose();

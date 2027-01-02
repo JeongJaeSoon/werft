@@ -431,10 +431,8 @@ describe("an unchecked workspace MCP server", () => {
       "saving tool rules",
       ({ service }, at) =>
         service.putTools(at.admin, at.serverId, {
-          tool_default: "read_only",
-          tool_choices: {},
-          expected_tool_default: "read_only",
-          expected_tool_choices: {},
+          permissions: { search_issues: "block" },
+          expected_permissions: { search_issues: "block" },
         }),
     ],
     [
@@ -640,10 +638,8 @@ describe("an unchecked workspace MCP server", () => {
       // The one cut short: as any server's, with the save after a whole list.
       await context.service.refreshTools(admin, cut);
       await context.service.putTools(admin, cut, {
-        tool_default: "read_only",
-        tool_choices: { search_issues: "allow" },
-        expected_tool_default: "read_only",
-        expected_tool_choices: { search_issues: "allow" },
+        permissions: { search_issues: "allow" },
+        expected_permissions: { search_issues: "allow" },
       });
       expect((await rowOf(cut)).toolChoices).toEqual(kept);
     },

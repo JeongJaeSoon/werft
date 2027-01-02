@@ -44,6 +44,7 @@ export { createPostgresAccountNoticeStore } from "../surface/account-notices.ts"
 export { createPostgresAddressAskStore } from "../surface/address-asks.ts";
 export * from "../surface/connection-waits.ts";
 export * from "../surface/mcp-connection-impact.ts";
+export { createPostgresWebOwnAccountStore } from "../surface/web-own-account.ts";
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>

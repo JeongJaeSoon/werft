@@ -12,8 +12,11 @@ import type {
   McpConnectionOwner,
 } from "../../access-control/ports/mcp-connection-facts.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
-import type { McpSeenTools } from "../../extensions/index.ts";
-import type { GivenMcpConfirm } from "../mcp-egress/mcp-confirm.ts";
+import type { DocumentAsk, McpSeenTools } from "../../extensions/index.ts";
+import type {
+  GivenCallAllow,
+  GivenMcpConfirm,
+} from "../mcp-egress/mcp-confirm.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
@@ -59,8 +62,8 @@ export type WorkspaceMcpCallableTools = {
   toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** Of the same, the ones the server does not list to this connection now. */
   unlisted?: readonly string[] | undefined;
-  /** Of `tools`, the ones the server marked read-only. */
-  reads?: readonly string[] | undefined;
+  /** Of `tools`, the ones a person allows each call of on its own. */
+  asks?: readonly string[] | undefined;
 };
 
 /**
@@ -162,8 +165,11 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
-  /** Set on the assistant's call of a tool not marked read-only. */
-  write?: AllowedWrite;
+  /**
+   * Set on a call a person is asked about: it goes out on one of these
+   * allows alone (`standingCallAllows`).
+   */
+  write?: AllowedWrite & { requestIds: readonly string[] };
   result: {
     attempt_id: string;
     agent_id: string;
@@ -190,6 +196,19 @@ export type WorkspaceMcpCallRecord = {
 /** The workspace servers a session started with, by name and address. */
 export interface SessionMcpServersReader {
   sessionServers(sessionId: string): Promise<{ name: string; url: string }[]>;
+}
+
+/**
+ * What the agent said its person asked of where new documents go: of the work
+ * the attempt's running turn does, in this turn or in one it goes on from.
+ */
+export interface DocumentAskStore {
+  noteDocumentAsk(
+    at: { sessionId: string; attemptId: string },
+    asked: DocumentAsk,
+  ): Promise<void>;
+  /** Each once, as stored: a later release may have written others. */
+  documentAsks(at: { sessionId: string; attemptId: string }): Promise<string[]>;
 }
 
 export interface WorkspaceMcpEgressStore {
@@ -237,15 +256,29 @@ export interface WorkspaceMcpEgressStore {
 export interface McpConfirmStore {
   /**
    * The allows for the call, asked by the attempt's running turn and used by
-   * no call yet, newest first.
+   * no call yet, newest first; one this exchange used is given to it again.
    */
   given(input: {
     sessionId: string;
     attemptId: string;
     callSha256: string;
+    exchangeId: string | undefined;
   }): Promise<GivenMcpConfirm[]>;
+  /**
+   * The allows for a call of a tool set to always ask, of these arguments,
+   * newest first. `recordCall` judges the rest: whether one is used up too.
+   */
+  givenForCall(input: {
+    sessionId: string;
+    tool: string;
+    inputHash: string;
+  }): Promise<GivenCallAllow[]>;
   /** Uses the allow up; false when another call did before. */
-  spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
+  spend(input: {
+    sessionId: string;
+    requestId: string;
+    exchangeId: string | undefined;
+  }): Promise<boolean>;
 }
 
 export type WorkspaceMcpCallOutcome =

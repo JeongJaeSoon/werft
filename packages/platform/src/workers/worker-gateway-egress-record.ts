@@ -1,6 +1,10 @@
+import type { RuntimeConfig, WorkerCapabilities } from "@werft-ai/contracts";
 import { signBuiltinMcpGrant } from "../action/index.ts";
 import type { EgressUpstream } from "../catalog/index.ts";
-import type { WebSearchState } from "./ports/worker-unit-of-work.ts";
+import type {
+  WebSearchState,
+  WorkerBinding,
+} from "./ports/worker-unit-of-work.ts";
 
 /** What the egress proxy is told to do with one authorized request. */
 export type EgressGrant = {
@@ -127,29 +131,37 @@ export function withWebSearch<T extends object>(
 }
 
 /**
- * The claim's fields for the engine's own web tools. An older worker refuses
- * each field: without `web_fetch_preflight` it runs with the check on, and
- * without `permission_rules` it leaves the denied tools in, which the proxy
- * refuses a call to all the same.
+ * The claim's fields for the engine's own tools. An older worker refuses each
+ * field: without `web_fetch_preflight` it runs with the check on, without
+ * `builtin_tool_values` it goes without the tools it would have to ask about
+ * too, and without `permission_rules` it leaves the denied tools in, of which
+ * the proxy refuses a web one all the same.
  */
-export function webToolsConfigOf(
-  binding: {
-    skipWebFetchPreflight?: boolean;
-    webFetchOff?: boolean;
-    webSearchOff?: boolean;
-  },
-  capabilities:
-    | {
-        web_fetch_preflight?: boolean | undefined;
-        permission_rules?: boolean | undefined;
-      }
-    | undefined,
-): { skip_web_fetch_preflight?: true; disallowed_tools?: string[] } {
+export function engineToolsConfigOf(
+  binding: Pick<
+    WorkerBinding,
+    "skipWebFetchPreflight" | "webFetchOff" | "webSearchOff" | "builtinTools"
+  >,
+  capabilities: WorkerCapabilities | undefined,
+): Pick<
+  RuntimeConfig,
+  "skip_web_fetch_preflight" | "disallowed_tools" | "builtin_tools"
+> {
+  const { builtinTools } = binding;
+  const keeps = capabilities?.builtin_tool_values === true;
   const denied = [
-    ...(binding.webFetchOff === true ? ["WebFetch"] : []),
-    ...(binding.webSearchOff === true ? ["WebSearch"] : []),
+    ...new Set([
+      ...(binding.webFetchOff === true ? ["WebFetch"] : []),
+      ...(binding.webSearchOff === true ? ["WebSearch"] : []),
+      ...(builtinTools === undefined || keeps
+        ? []
+        : [...builtinTools.ask, ...builtinTools.block]),
+    ]),
   ];
   return {
+    ...(builtinTools !== undefined && keeps
+      ? { builtin_tools: builtinTools }
+      : {}),
     ...(binding.skipWebFetchPreflight === true &&
     capabilities?.web_fetch_preflight === true
       ? { skip_web_fetch_preflight: true as const }

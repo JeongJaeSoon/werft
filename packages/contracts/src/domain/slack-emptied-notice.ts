@@ -247,6 +247,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     approvalCallOver: "over",
 
     "account.stopped": "stopped",
+    "account.not_posted": "notPosted",
 
     // Told in the channel itself, of no session.
     "channel.reads": "gone",
@@ -391,6 +392,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     "everyone.serverUnconnected": "everyone.serverUnnamed",
     "everyone.serverRefused": "everyone.serverUnnamed",
     "everyone.serverUnnamed": "own",
+    "everyone.keyNotInside": "everyone.serverUnnamed",
     "everyone.agentAccountUsed": "agentAccountUsed",
     "everyone.workspaceAccountUsed": "workspaceAccountUsed",
   };

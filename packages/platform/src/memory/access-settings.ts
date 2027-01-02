@@ -12,8 +12,8 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
-import { lowestMemoryAccess } from "./document-machine.ts";
 import type { MemoryAccessStore } from "./ports/memory-access-store.ts";
+import { lowestMemoryAccess } from "./ports/memory-folders.ts";
 
 /** Whether an agent setting would sit above the workspace's ceiling. */
 export const aboveMemoryCeiling = (

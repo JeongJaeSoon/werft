@@ -268,6 +268,7 @@ export const RECEIPT_READERS: Record<ReceiptOperation, Readers> = {
     "set_agent_mcp",
     "set_agent_workspace_mcp",
     "set_agent_workspace_mcp_tools",
+    "set_agent_builtin_tools",
     "set_agent_web_search",
     "set_agent_public_web_read",
     "set_agent_routine_digest",

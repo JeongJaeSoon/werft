@@ -1,4 +1,5 @@
 import {
+  type BuiltinToolPermissions,
   CHECKPOINT_CHANGE_FILES_MAX,
   CHECKPOINT_CHANGE_PATH_MAX,
   EGRESS_PURPOSE_VALUES,
@@ -423,6 +424,10 @@ export const attempts = pgTable(
     // the model for the same reason. Not a foreign key: the ALTER would lock
     // agent_releases too. Null on an attempt from before it was recorded.
     agentReleaseId: text("agent_release_id"),
+    // The agent's `builtin_tools` as its claim handed them: its worker goes
+    // before a turn once they are others. Null when the claim handed none.
+    builtinTools:
+      jsonb("builtin_tools").$type<Partial<BuiltinToolPermissions>>(),
     // When this attempt was handed its agent's memory folder to lay out, an
     // empty one too. Null for an attempt handed none: its turns hand nothing
     // in.

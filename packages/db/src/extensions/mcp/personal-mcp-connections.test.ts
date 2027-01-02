@@ -445,12 +445,13 @@ describe("a person's own MCP connections", () => {
 
   test("a token the server refuses is in no answer, error or receipt", async () => {
     const { ws, admin, member } = await world();
-    const { service } = setup();
+    const shared = fresh();
+    const { service } = setup([shared]);
     const server = await service.create(admin, {
       name: `tracker-${randomUUID().slice(0, 8)}`,
       url: FAKE_MCP_URL,
       auth_kind: "bearer",
-      token: fresh(),
+      token: shared,
     });
     const own = fresh();
     const saved = await service.putPersonalBearerToken(member, server.id, {
@@ -543,12 +544,13 @@ describe("a person's own MCP connections", () => {
   test("a person who leaves the workspace loses the connection they put in", async () => {
     const { ws, admin, member } = await world();
     const own = fresh();
-    const context = setup([fresh(), own]);
+    const shared = fresh();
+    const context = setup([shared, own]);
     const server = await context.service.create(admin, {
       name: `tracker-${randomUUID().slice(0, 8)}`,
       url: FAKE_MCP_URL,
       auth_kind: "bearer",
-      token: fresh(),
+      token: shared,
     });
     await context.service.putPersonalBearerToken(member, server.id, {
       token: own,

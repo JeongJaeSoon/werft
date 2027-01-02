@@ -4,7 +4,6 @@ import {
   type McpConnections,
   refusedCallActor,
   SHARED_TOOLS_ERRORS,
-  type UsedMcpConnection,
   usedConnectionResult,
 } from "../../access-control/index.ts";
 import type { McpConnectionOwner } from "../../access-control/ports/mcp-connection-facts.ts";
@@ -15,7 +14,6 @@ import {
   WorkspaceMcpRemoteError,
 } from "../../extensions/index.ts";
 import type {
-  WorkspaceMcpCallableTools,
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
   WorkspaceMcpRefusalRecord,
@@ -30,7 +28,13 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
-import { type McpConfirmDeps, useMcpAnswer } from "./mcp-confirm.ts";
+import { callableOn } from "./callable-on.ts";
+import { type DocumentGate, makesGoogleFile } from "./document-places.ts";
+import {
+  type McpConfirmDeps,
+  standingCallAllows,
+  useMcpAnswer,
+} from "./mcp-confirm.ts";
 import {
   forbidden,
   type McpEgressDecision,
@@ -137,17 +141,6 @@ function toldOf(
   }
 }
 
-/** What the connection a call uses may call. */
-export const callableOn = (
-  state: WorkspaceMcpSessionState,
-  { owner }: Pick<UsedMcpConnection, "owner">,
-): WorkspaceMcpCallableTools =>
-  (owner === "user"
-    ? state.personConnection
-    : owner === "agent"
-      ? state.agentConnection
-      : null) ?? state;
-
 export type WorkspaceMcpEgressDeps = {
   store: WorkspaceMcpEgressStore;
   /** Says whose connection a call uses, and alone opens it. */
@@ -165,6 +158,8 @@ export type WorkspaceMcpEgressDeps = {
   publicUpstream?: PublicUpstreamGate;
   /** Absent, no call may carry a person's answer. */
   confirms?: McpConfirmDeps;
+  /** Absent, no call makes a file in Google Drive. */
+  documents?: DocumentGate;
   onReceiptError?: (error: unknown) => void;
 };
 
@@ -309,14 +304,41 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
+    const asksEach =
+      tool !== null &&
+      callable.asks?.includes(`mcp__${request.server}__${tool}`) === true;
     // Told nothing of what goes into the tool by a proxy that cannot say it.
     if (
-      state.ofAssistant === true &&
+      (state.ofAssistant === true || asksEach) &&
       method === "tools/call" &&
       !request.regrant &&
       request.toolInput !== true
     ) {
       return refuse("egress_proxy_outdated");
+    }
+    if (
+      method === "tools/call" &&
+      !request.regrant &&
+      makesGoogleFile(state.url, tool)
+    ) {
+      if (request.toolFolder === undefined || deps.documents === undefined) {
+        return refuse("egress_proxy_outdated");
+      }
+      const why = await deps.documents(fenced, request.toolFolder);
+      if (why !== null) {
+        return refuseMcpCall(
+          store,
+          state,
+          fenced,
+          request,
+          {
+            reason: "document_place",
+            message: "A new file does not go to Google Drive there",
+            agent: agentError("MCP_FILE_NOT_SENT", { fill: { why } }),
+          },
+          deps,
+        );
+      }
     }
     const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
@@ -412,8 +434,6 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       throw error;
     }
     if (headers === null) return refuse("credential_unavailable");
-    const named = `mcp__${request.server}__${tool}`;
-    const reads = tool !== null && callable.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       // Last before the call goes out, so an answer is used up by the call
       // it lets through and by nothing refused above.
@@ -425,6 +445,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
             url: state.url ?? url,
             reply: request.confirm,
             mark: account,
+            exchangeId: request.exchangeId,
           })))
       ) {
         return {
@@ -442,19 +463,30 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           }),
         };
       }
-      const recorded = await store.recordCall({
-        // An answer used up above is its person's allow for this very call.
-        ...(state.ofAssistant === true &&
-        !reads &&
-        request.confirm === undefined
+      // An answer used up above is its person's allow for this very call.
+      const write =
+        asksEach && request.confirm === undefined
           ? {
-              write: {
-                tool: named,
-                inputHash: request.inputHash ?? null,
-                exchangeId: request.exchangeId,
-              },
+              tool: `mcp__${request.server}__${tool}`,
+              inputHash: request.inputHash ?? null,
+              exchangeId: request.exchangeId,
             }
-          : {}),
+          : null;
+      const recorded = await store.recordCall({
+        ...(write === null
+          ? {}
+          : {
+              write: {
+                ...write,
+                requestIds:
+                  deps.confirms === undefined
+                    ? []
+                    : await standingCallAllows(deps.confirms, fenced, {
+                        ...write,
+                        mark: account,
+                      }),
+              },
+            }),
         id: randomUUID(),
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,

@@ -1,6 +1,9 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
 import type { HandingTurn } from "../../handoffs/index.ts";
-import type { HandoffAsker } from "../../handoffs/ports/handoff-store.ts";
+import type {
+  AskedPost,
+  HandoffAsker,
+} from "../../handoffs/ports/handoff-store.ts";
 import type { TextAuthor } from "../../sessions/index.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
 import type { AuthorStanding } from "../text-authors.ts";
@@ -14,6 +17,8 @@ export type ConversationHandingTurn = Pick<
   asker: HandoffAsker | null;
   /** Their post that asked; null on the web, and where no person's post did. */
   sourceTs: string | null;
+  /** What they asked there, a post each; null where it is not kept. */
+  askedPosts: AskedPost[] | null;
   /** When a person last wrote in the thread. */
   personWroteAt: Date;
   /** The turns before it that were given the same input, and decided nothing. */

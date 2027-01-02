@@ -17,14 +17,16 @@ import { sessionAddressesTold } from "../../conversations/told-addresses.ts";
 import { createPostgresSessionReader } from "../../entry/sessions.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
+import { onTurnOfOutsidersKey } from "../../sessions/attempt-requesters.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,
 } from "../../sessions/egress-destinations.ts";
 import { sessionStatusReads } from "../../sessions/status-reads.ts";
+import { toldPerson } from "../../testing/asking-session.ts";
 import { testWorkerGateway } from "../../testing/gateway.ts";
 import { CATALOG } from "../../testing/litellm-catalog.ts";
-import { newWorkspaceAdmin } from "../../testing/people.ts";
+import { idOf, newWorkspaceAdmin } from "../../testing/people.ts";
 import { claimedSession } from "../../testing/sessions.ts";
 import { openWaitsOf } from "../../waits/index.ts";
 import {
@@ -392,6 +394,101 @@ test("a wait of the session is told until it ends, and never one of another", as
     "UPDATE agent_waits SET state = 'ended', ended_at = now(), end_reason = 'restarted'",
   );
   expect(await store().waits(ask)).toEqual([]);
+});
+
+test("a server the agent's account is connected to is left out of a session without it, not one to sign in to", async () => {
+  const { ask } = await asked();
+  for (const [name, subject] of [
+    ["agents-own", `agent:${ask.agentId}`],
+    ["no-account", null],
+  ] as const) {
+    const id = randomUUID();
+    await db.insert(schema.workspaceMcpServers).values({
+      id,
+      workspaceId: ask.workspaceId,
+      name,
+      url: `https://${name}.example.com/mcp`,
+      authKind: "bearer",
+      network: "public",
+    });
+    if (subject !== null) {
+      await db.insert(schema.workspaceMcpConnections).values({
+        serverId: id,
+        subject,
+        authKind: "bearer",
+        state: "active",
+        connectedAt: new Date(),
+      });
+    }
+  }
+  const told = await store().connections(ask);
+  expect(
+    told?.mcpServers.map(({ name, state }) => `${name}: ${state}`),
+  ).toEqual(["agents-own: left_out", "no-account: sign_in_needed"]);
+
+  // To a turn of an outsider's key neither is named; to a member's, both are.
+  const installationId = randomUUID();
+  await db.insert(schema.slackInstallations).values({
+    id: installationId,
+    workspaceId: ask.workspaceId,
+    appId: "A0STATUS",
+    teamId: "T0ASKING",
+    botUserId: "U0BOT",
+    status: "verified",
+    verifiedAt: new Date(),
+  });
+  for (const [kind, named] of [
+    ["guest", 0],
+    ["external", 0],
+    ["member", 2],
+  ] as const) {
+    const maker = await toldPerson(
+      db,
+      { workspaceId: ask.workspaceId, releaseId: "", installationId },
+      kind,
+      "member",
+    );
+    const id = randomUUID();
+    await db.insert(schema.apiKeys).values({
+      id,
+      keyHash: Buffer.from(id),
+      ownerId: ask.workspaceId,
+      kind: "personal",
+      workspaceId: ask.workspaceId,
+      createdByUserId: idOf(maker),
+      scopes: ["sessions:write"],
+    });
+    const byKey = { requesterKind: "api_key", requesterId: id } as const;
+    // And so with a turn that a wait the key's work set woke.
+    const woken = {
+      requesterKind: "agent",
+      requesterId: ask.agentId,
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          via: [],
+          requester_kind: "api_key",
+          requester_id: id,
+          requester_auth: { method: "service_key" },
+        },
+      },
+    } as const;
+    for (const by of [woken, byKey]) {
+      const turn = await db
+        .update(schema.turns)
+        .set({ status: "running", requesterAuth: null, ...by } as Partial<
+          typeof schema.turns.$inferInsert
+        >)
+        .where(eq(schema.turns.sessionId, ask.sessionId ?? ""))
+        .returning({ id: schema.turns.id });
+      expect(turn).toHaveLength(1);
+      expect(await onTurnOfOutsidersKey(db, ask, ask.sessionId as string)).toBe(
+        named === 0,
+      );
+    }
+    expect((await store().connections(ask))?.mcpServers).toHaveLength(named);
+  }
 });
 
 test("the status of an agent of another workspace is as of one that is not there", async () => {

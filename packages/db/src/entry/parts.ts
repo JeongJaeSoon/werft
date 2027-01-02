@@ -1,3 +1,4 @@
+import { answersNotForAllTo } from "../conversations/handed-answer-readers.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "../conversations/session-source-participation.ts";
 import type { Database } from "../queries.ts";
 import type { remindParkedGroups as remindParkedGroupsWith } from "../sessions/approval-reminders.ts";
@@ -11,6 +12,7 @@ import {
 import { slackEndingNotices } from "../surface/ending-notices.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "../surface/outside-stop-notices.ts";
+import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "../surface/slack-channel-members.ts";
 
 /**
@@ -59,3 +61,7 @@ export const continuationSources = {
   ...sessionSources,
   notices: slackSessionThreadNotices,
 };
+
+export const answersNotForAll = answersNotForAllTo(
+  slackSessionPlaceParticipation,
+);

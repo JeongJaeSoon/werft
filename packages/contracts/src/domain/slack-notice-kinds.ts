@@ -310,6 +310,8 @@ export const SLACK_NOTICE_KINDS = {
   "account.dropped": ownBeside("not_done", "confirmationStopped"),
   "account.changed": ownBeside("not_done", "confirmationStopped"),
   "account.silent": ownBeside("done", "finishedUnposted"),
+  "account.checking": dm("log", "waiting"),
+  "account.not_posted": dm("log", "not_done"),
   mcpAskExpired: own("not_done"),
   mcpAskAlreadyChosen: own("not_done"),
   mcpAskNotYours: own("not_done"),
@@ -627,6 +629,7 @@ export const SLACK_NOTICE_KINDS = {
   "everyone.serverUnconnected": log("not_done"),
   "everyone.serverRefused": log("not_done"),
   "everyone.serverUnnamed": log("not_done"),
+  "everyone.keyNotInside": log("not_done"),
   "everyone.agentAccountUsed": log("note"),
   "everyone.workspaceAccountUsed": log("note"),
 } as const satisfies Record<Worded, Notice | NotANotice> &

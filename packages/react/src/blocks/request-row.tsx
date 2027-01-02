@@ -208,7 +208,10 @@ export function RequestCall({
   const { t } = useBlockText();
   const place = request.summary?.folder;
   const { folder } = inputNamesOf(t);
-  const { confirm } = request;
+  const { confirm, connected_tool: connected } = request;
+  const account = connected?.account ?? confirm?.account;
+  const does = connected?.does ?? null;
+  const person = connected?.account.name ?? null;
   return (
     <>
       {confirm === undefined ? null : <ServerAsks confirm={confirm} />}
@@ -235,16 +238,36 @@ export function RequestCall({
                   ),
                 },
               ]),
-          ...(confirm === undefined
+          ...(does === null
+            ? []
+            : [
+                {
+                  id: "call-does",
+                  label: t("request.does"),
+                  value: (
+                    <span className="wrap-anywhere" dir="auto">
+                      <VisibleText text={does} />
+                    </span>
+                  ),
+                },
+              ]),
+        ]}
+        about={
+          account === undefined
             ? []
             : [
                 {
                   id: "call-account",
-                  label: t("request.confirm.account"),
-                  value: t(`request.confirm.account.${confirm.account.owner}`),
+                  label: t("request.account"),
+                  value: (
+                    <span className="wrap-anywhere">
+                      {person === null ? null : `${person} · `}
+                      {t(`request.account.${account.owner}`)}
+                    </span>
+                  ),
                 },
-              ]),
-        ]}
+              ]
+        }
       />
       <ToAgentNote tool={request.tool} note={t("session.pending.toAgent")} />
     </>

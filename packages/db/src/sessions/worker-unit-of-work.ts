@@ -298,7 +298,7 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { recordProviderUsageIn } from "./usage-report.ts";
 import { deleteUnassignedWarm, sentAwayByRestart } from "./warm-launches.ts";
-import { builtinToolsOf } from "./web-search.ts";
+import { claimedToolSwitches } from "./web-search.ts";
 import {
   leavesAtBoundary,
   leavesIdle,
@@ -1143,7 +1143,7 @@ async function bindingOf(
     }))
       ? { askedOnGitHub: true }
       : {}),
-    ...(await builtinToolsOf(tx, session)),
+    ...(await claimedToolSwitches(tx, session, attempt)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),
@@ -1439,7 +1439,7 @@ export function createPostgresWorkerUnitOfWork(
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              ...claimedColumns(session, input),
+              ...(await claimedColumns(tx, session, input)),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -1611,7 +1611,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            ...claimedColumns(session, input),
+            ...(await claimedColumns(tx, session, input)),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");

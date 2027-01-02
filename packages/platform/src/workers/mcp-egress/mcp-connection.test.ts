@@ -64,6 +64,7 @@ const state: WorkspaceMcpSessionState = {
   personConnection: null,
   place: inChannels(channel()),
   askedBy: "user",
+  askedFromOutside: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},

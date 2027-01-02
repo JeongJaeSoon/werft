@@ -1,10 +1,8 @@
 import { MEMORY_INDEX_FILE } from "@werft-ai/contracts";
 import {
-  folderKeptFromGuests,
-  type MemoryAudience,
   type MemoryFolderKey,
   memoryFolderKeyText,
-  memoryFoldersFor,
+  memoryHomeOf,
   type SessionPlaceReaders,
   sourceSetOf,
 } from "@werft-ai/platform";
@@ -35,16 +33,6 @@ type Agent = { workspaceId: string; agentId: string };
 
 /** Where something was learned: a folder, or null when no one folder says. */
 type Place = MemoryFolderKey | null;
-
-/**
- * The folder those readers' own memories go to. A channel with someone from
- * outside in it has none here: when they came is not known, so what was
- * learned there before may not be theirs.
- */
-function placeOf(audiences: readonly MemoryAudience[]): Place {
-  const { write } = memoryFoldersFor(audiences);
-  return write?.kind === "shared_channel" ? null : write;
-}
 
 /**
  * Puts each file from before an agent's memory had folders in the one it was
@@ -163,10 +151,7 @@ export async function sortMemory(
       }
       await slack?.settle({ sessionId });
       const { audiences } = await sessionAudiences(db, session, agent, readers);
-      return folderKeptFromGuests(
-        placeOf(audiences),
-        await goesOnFromUpdate(db, sessionId),
-      );
+      return memoryHomeOf(audiences, await goesOnFromUpdate(db, sessionId));
     });
   }
 
@@ -191,8 +176,9 @@ export async function sortMemory(
       agentId: agent.agentId,
       parentConversationId: conversation.id,
     });
-    const place = placeOf(
+    const place = memoryHomeOf(
       await conversationAudiences(db, conversation.id, agent, readers),
+      false,
     );
     return conversation.wasPrivate && place?.kind === "everyone" ? null : place;
   }

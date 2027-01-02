@@ -21,11 +21,14 @@ export type AccountNeedStore = {
   /**
    * False when `server` is none of `servers`; again in a turn adds nothing.
    * With no other part answered (`answeredRest`), the thread is told whom the
-   * work waits for in place of the turn's words.
+   * work waits for in place of the turn's words. `insideOnly`: all who read
+   * the thread are known to be of the company. `slack_unlinked`: nothing is
+   * recorded, since a session that answers in a Slack channel too asks no
+   * person whose Slack account is not linked.
    */
   note(
     call: AccountNeedCall & { server: string; answeredRest: boolean },
-  ): Promise<boolean>;
+  ): Promise<{ insideOnly: boolean } | "slack_unlinked" | false>;
   /**
    * The MCP servers the agent has on that nobody connected, or whose own
    * account the person has to sign in to again, by name: in a channel's thread

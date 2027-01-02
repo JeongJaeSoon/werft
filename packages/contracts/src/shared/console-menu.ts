@@ -115,9 +115,9 @@ export const CONSOLE_NAMES = {
   memory: { ko: "기억", en: "Memory", ja: "メモリ" },
   routines: { ko: "루틴", en: "Routines", ja: "ルーティン" },
   isolation: {
-    ko: "격리와 Docker",
-    en: "Isolation and Docker",
-    ja: "分離と Docker",
+    ko: "도구와 격리",
+    en: "Tools and isolation",
+    ja: "ツールと分離",
   },
   people: { ko: "사람과 권한", en: "People and access", ja: "人と権限" },
   budget: { ko: "예산", en: "Budget", ja: "予算" },

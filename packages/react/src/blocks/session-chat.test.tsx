@@ -717,6 +717,19 @@ describe("chatItems for what the engine said after its turn ended", () => {
     ).toBe(false);
   });
 
+  test.each(["checking", "not_in_channel", "not_checked"] as const)(
+    "says of a post held for its person's place in a private channel: %s",
+    (why) => {
+      const held = {
+        ...turn("1", "Build it", null),
+        thread_post_held: why,
+      };
+      expect(
+        shape(chatItems(after, [held], (part) => part.key)),
+      ).toContainEqual(["notice", `session.event.threadPostHeld.${why}`]);
+    },
+  );
+
   test("says of a post an emergency stop kept back in each language", async () => {
     const { defaultMessages } = await import("../messages/index.ts");
     expect(
@@ -1200,6 +1213,38 @@ test("a pull request found later is a notice of the platform's, with its way to 
   expect(link?.getAttribute("href")).toBe(url);
   expect(link?.textContent).toContain("PR을 열었습니다: #8");
   unmount();
+});
+
+test("the conversation says an MCP server could not be connected, and why", () => {
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <WerftProvider
+        client={CLIENT}
+        locale="ko"
+        renderLink={({ children }) => <a href="/">{children}</a>}
+      >
+        <SessionChat
+          events={[
+            frame("5", "1", "1", {
+              event: "system",
+              data: {
+                type: "system",
+                subtype: "mcp_server_left_out",
+                server: "tracker",
+                reason: "not_allowed",
+              },
+            }),
+          ]}
+          state="open"
+          turns={[]}
+        />
+      </WerftProvider>
+    </QueryClientProvider>,
+  );
+  const notice = view.container.querySelector("[data-slot=chat-notice]");
+  expect(notice?.textContent).toContain("MCP 서버 tracker");
+  expect(notice?.textContent).toContain("Werft 설정에서");
+  view.unmount();
 });
 
 describe("chatItems for a push or a pull request that did not happen", () => {

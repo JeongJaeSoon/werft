@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   scopesForRole,
+  type WorkspaceMcpServer,
   type WorkspaceRole,
   workspaceMcpServerListSchema,
 } from "@werft-ai/contracts";
@@ -200,37 +201,6 @@ describe("who may change workspace MCP servers", () => {
     });
   });
 
-  test("a manager sets a server's default install; a member, a key and a closed secret store are refused and change nothing", async () => {
-    const { service, memory } = setup();
-    const created = await service.create(admin, oauthBody);
-    expect(
-      await service.putDefaultInstall(admin, created.id, {
-        default_install: false,
-      }),
-    ).toMatchObject({
-      server: { id: created.id, default_install: false },
-      receipt_id: expect.any(String),
-    });
-    for (const caller of [member, ownerKey]) {
-      expect(
-        await refusal(
-          service.putDefaultInstall(caller, created.id, {
-            default_install: true,
-          }),
-        ),
-      ).toMatchObject({ code: "FORBIDDEN" });
-    }
-    expect(memory.stored(created.id)?.record.defaultInstall).toBe(false);
-    const closed = setup({ secretStoreOn: false });
-    expect(
-      await refusal(
-        closed.service.putDefaultInstall(admin, created.id, {
-          default_install: true,
-        }),
-      ),
-    ).toMatchObject({ code: "BACKEND_UNAVAILABLE" });
-  });
-
   test("an agent's connection is changed from a console session only, and not without the secret store", async () => {
     const agent = crypto.randomUUID();
     const runs = (context: ReturnType<typeof setup>, caller: Caller) => [
@@ -356,11 +326,9 @@ describe("OAuth", () => {
         name: "search_issues",
         description: "Find issues",
         read_only: false,
-        choice: null,
-        allowed: false,
+        permission: "block",
       },
     ]);
-    expect(server.tool_default).toBe("read_only");
     const exchange = context.remote.requests.find(
       (r) => r.url.endsWith("/token") && r.body?.includes("authorization_code"),
     );
@@ -890,21 +858,19 @@ describe("static token", () => {
     });
   });
 
-  test("a server that rejects the token leaves the tools empty; refreshTools says so", async () => {
+  test("a server that rejects the token is not registered, and the refusal says why", async () => {
     const context = setup({ remote: { oauth: false } });
-    const created = await context.service.create(admin, {
-      name: "tracker",
-      url: FAKE_MCP_URL,
-      auth_kind: "bearer",
-      token: FAKE_TOKEN,
-    });
-    expect(created.tools).toEqual([]);
     expect(
-      await refusal(context.service.refreshTools(admin, created.id)),
-    ).toEqual({
-      code: "BAD_REQUEST",
-      reason: "unauthorized",
-    });
+      await refusal(
+        context.service.create(admin, {
+          name: "tracker",
+          url: FAKE_MCP_URL,
+          auth_kind: "bearer",
+          token: FAKE_TOKEN,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "unauthorized" });
+    expect(await context.memory.store.list(WORKSPACE)).toEqual([]);
   });
 
   test("a registration whose tools cannot be stored leaves no server behind", async () => {
@@ -1092,7 +1058,7 @@ describe("static token", () => {
   });
 
   test("a second server of the same name, and a member no longer managing", async () => {
-    const context = setup({ remote: { oauth: false } });
+    const context = setup({ remote: { oauth: false, accepted: [FAKE_TOKEN] } });
     const body = {
       name: "tracker",
       url: FAKE_MCP_URL,
@@ -1456,14 +1422,15 @@ describe("the address check before a server is stored", () => {
     const context = setup({ remote: { oauth: false, anonymous: true } });
     const leftover = async (name: string, kind: string) => {
       const created = await context.service.create(admin, {
-        ...bearerBody,
         name,
+        url: FAKE_MCP_URL,
+        auth_kind: "none",
       });
       const stored = context.memory.stored(created.id);
       if (!stored) throw new Error("the server is not stored");
       stored.record.authKind = kind as "none";
+      stored.bearer = "x".repeat(12);
       stored.access = "y".repeat(12);
-      expect(stored.bearer).not.toBeNull();
       return created.id;
     };
     const none = await leftover("deepwiki", "none");
@@ -1924,56 +1891,29 @@ describe("tool rules", () => {
     },
   };
 
-  /** What a client reads of a server no owner set rules for. */
   const asRegistered = {
-    expected_tool_default: "read_only" as const,
-    expected_tool_choices: {},
-  };
+    search_issues: "allow",
+    close_issue: "block",
+  } as const;
+  const chosen = { search_issues: "ask", close_issue: "allow" } as const;
+  const permissionsOf = ({ tools }: WorkspaceMcpServer) =>
+    Object.fromEntries(tools.map((tool) => [tool.name, tool.permission]));
 
   test("a new server lets its read tools only; an owner's word wins and is saved with a receipt", async () => {
     const context = setup(listing);
     const { server } = await connected(context);
-    expect(server.tool_default).toBe("read_only");
-    expect(
-      server.tools.map((tool) => [tool.name, tool.read_only, tool.allowed]),
-    ).toEqual([
-      ["search_issues", true, true],
-      ["close_issue", false, false],
-    ]);
+    expect(permissionsOf(server)).toEqual(asRegistered);
     const saved = await context.service.putTools(admin, server.id, {
-      tool_default: "read_only",
-      tool_choices: { close_issue: "allow", search_issues: "block" },
-      ...asRegistered,
+      permissions: chosen,
+      expected_permissions: asRegistered,
     });
     expect(saved.receipt_id).toEqual(expect.any(String));
-    expect(
-      saved.server.tools.map((tool) => [tool.name, tool.choice, tool.allowed]),
-    ).toEqual([
-      ["search_issues", "block", false],
-      ["close_issue", "allow", true],
-    ]);
+    expect(permissionsOf(saved.server)).toEqual(chosen);
     const again = await context.service.putTools(admin, server.id, {
-      tool_default: "read_only",
-      tool_choices: { close_issue: "allow", search_issues: "block" },
-      expected_tool_default: "read_only",
-      expected_tool_choices: { close_issue: "allow", search_issues: "block" },
+      permissions: chosen,
+      expected_permissions: chosen,
     });
     expect(again.receipt_id).toBe(null);
-  });
-
-  test("allow_all lets every tool no owner chose for", async () => {
-    const context = setup(listing);
-    const { server } = await connected(context);
-    const saved = await context.service.putTools(admin, server.id, {
-      tool_default: "allow_all",
-      tool_choices: {},
-      ...asRegistered,
-    });
-    expect(saved.server.tool_default).toBe("allow_all");
-    expect(saved.server.tools.map((tool) => tool.allowed)).toEqual([
-      true,
-      true,
-    ]);
   });
 
   test("a tool not in the list last read is refused; a member and a key may not set rules", async () => {
@@ -1982,29 +1922,20 @@ describe("tool rules", () => {
     expect(
       await refusal(
         context.service.putTools(admin, server.id, {
-          tool_default: "read_only",
-          tool_choices: { not_listed: "allow" },
-          ...asRegistered,
+          permissions: { not_listed: "allow" },
+          expected_permissions: { not_listed: "block" },
         }),
       ),
     ).toEqual({ code: "BAD_REQUEST", reason: "tool_unknown" });
-    expect(
-      await refusal(
-        context.service.putTools(member, server.id, {
-          tool_default: "allow_all",
-          tool_choices: {},
-          ...asRegistered,
-        }),
-      ),
-    ).toMatchObject({ code: "FORBIDDEN" });
-    expect(
-      await refusal(
-        context.service.putTools(ownerKey, server.id, {
-          tool_default: "allow_all",
-          tool_choices: {},
-          ...asRegistered,
-        }),
-      ),
-    ).toMatchObject({ code: "FORBIDDEN" });
+    for (const caller of [member, ownerKey]) {
+      expect(
+        await refusal(
+          context.service.putTools(caller, server.id, {
+            permissions: chosen,
+            expected_permissions: asRegistered,
+          }),
+        ),
+      ).toMatchObject({ code: "FORBIDDEN" });
+    }
   });
 });

@@ -275,6 +275,35 @@ export function pullRequestFoundOf(
     : null;
 }
 
+export const MCP_SERVER_LEFT_OUT_SUBTYPE = "mcp_server_left_out";
+
+/**
+ * Why a turn runs without an MCP server's tools: the server did not say which
+ * it has, the account it is used with must be connected again, or Werft does
+ * not let this session reach it.
+ */
+export const MCP_SERVER_LEFT_OUT_FOR = [
+  "no_answer",
+  "account",
+  "not_allowed",
+] as const;
+export type McpServerLeftOutFor = (typeof MCP_SERVER_LEFT_OUT_FOR)[number];
+
+/** What an `mcp_server_left_out` event says; null for anything else. */
+export function mcpServerLeftOutOf(
+  data: unknown,
+): { server: string; why: McpServerLeftOutFor } | null {
+  const record = asRecord(data);
+  const why = MCP_SERVER_LEFT_OUT_FOR.find((known) => known === record?.reason);
+  return record !== null &&
+    record.type === "system" &&
+    record.subtype === MCP_SERVER_LEFT_OUT_SUBTYPE &&
+    typeof record.server === "string" &&
+    why !== undefined
+    ? { server: record.server, why }
+    : null;
+}
+
 export const CONTINUED_FROM_SAVE_SUBTYPE = "continued_from_save";
 
 /**

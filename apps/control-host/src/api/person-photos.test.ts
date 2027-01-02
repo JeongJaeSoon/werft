@@ -43,6 +43,7 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
  */
 const NOT_A_PERSON_WITH_A_PHOTO = {
   "people named without saying who they are, so no id is told either": [
+    "account.name",
     "api_keys.created_by_name",
     "awaiting_budget.owners",
     "departure.by_name",
@@ -154,6 +155,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "listWorkspaceMcpServers.name",
     "mcp_servers.name",
     "param_name",
+    "posts.server_names",
     "putAgentMcpServiceAccount.name",
     "putAgentMcpToken.name",
     "putAgentWorkspaceMcpServers.name",
@@ -172,6 +174,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "tools_off.name",
     "turnOnPersonalMcpTools.name",
     "unlisted_tools_off.name",
+    "yours.server_name",
   ],
   "a skill or what holds one": [
     "deleteAgentSkillAttachment.name",

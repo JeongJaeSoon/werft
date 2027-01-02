@@ -50,6 +50,7 @@ export function withEarlierConfig(
 export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
   const {
     disallowed_tools: _denied,
+    builtin_tools: _builtin,
     // Re-merged at every claim from the rules saved then, like the denies.
     engine_settings: _settings,
     mcp_servers: _mcp,

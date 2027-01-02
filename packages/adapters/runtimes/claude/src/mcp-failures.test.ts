@@ -11,7 +11,7 @@ import {
 } from "@werft-ai/contracts/agent-error";
 import { serveFakeMcp } from "@werft-ai/testkit/fakes/google-mcp";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { mcpFailure, unavailableLines } from "./mcp-failures.ts";
+import { leftOutFor, mcpFailure, unavailableLines } from "./mcp-failures.ts";
 import { remoteMcpRelay, unlistedServers } from "./remote-mcp.ts";
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -234,10 +234,13 @@ describe("a server of Werft's own", () => {
     });
     await expect(engine.listTools()).rejects.toThrow();
     expect(await unlistedServers(servers)).toEqual([
-      expect.objectContaining({
-        code: "call_not_started",
-        type: "werft_unavailable",
-      }),
+      {
+        server: null,
+        error: expect.objectContaining({
+          code: "call_not_started",
+          type: "werft_unavailable",
+        }),
+      },
     ]);
   });
 });
@@ -246,7 +249,8 @@ describe("what a turn starts with", () => {
   test("is nothing when every server lists its tools", async () => {
     const { engine, servers } = await relayed({});
     await engine.listTools();
-    expect(unavailableLines(await unlistedServers(servers))).toBeUndefined();
+    expect(await unlistedServers(servers)).toEqual([]);
+    expect(unavailableLines([])).toBeUndefined();
     expect(await unlistedServers(undefined)).toEqual([]);
   });
 
@@ -259,9 +263,29 @@ describe("what a turn starts with", () => {
         }),
     });
     expect((await engine.listTools()).tools).toEqual([]);
-    expect(unavailableLines(await unlistedServers(servers))).toBe(
+    const [left] = await unlistedServers(servers);
+    expect(left).toEqual({ server: "s", error: refused });
+    expect(unavailableLines([refused])).toBe(
       `[Werft] Not available in this turn:\n${agentErrorJson(refused)}`,
     );
+  });
+
+  test("people are told whether it is the account, the settings or the server itself", () => {
+    expect(
+      [
+        agentError("MCP_ACCOUNT_UNAVAILABLE"),
+        agentError("MCP_SIGN_IN_EXPIRED"),
+        agentError("MCP_SERVER_UNAVAILABLE"),
+        agentError("MCP_SERVER_NOT_SERVED"),
+        agentError("MCP_TOOLS_NOT_LISTED", { fill: { status: "" } }),
+      ].map(leftOutFor),
+    ).toEqual([
+      "account",
+      "account",
+      "not_allowed",
+      "not_allowed",
+      "no_answer",
+    ]);
   });
 
   test("is that a server is down, until it lists again", async () => {
@@ -278,10 +302,13 @@ describe("what a turn starts with", () => {
     await expect(engine.listTools()).rejects.toThrow();
     expect(await unlistedServers(servers)).toEqual([
       {
-        ...agentError("MCP_TOOLS_NOT_LISTED", {
-          fill: { status: " (HTTP 503)" },
-        }),
-        outside_text: "down",
+        server: "s",
+        error: {
+          ...agentError("MCP_TOOLS_NOT_LISTED", {
+            fill: { status: " (HTTP 503)" },
+          }),
+          outside_text: "down",
+        },
       },
     ]);
     down = false;

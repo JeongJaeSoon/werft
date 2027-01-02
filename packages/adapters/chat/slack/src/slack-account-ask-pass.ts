@@ -1,6 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
   type SlackNoticeName,
+  type SlackOwnAccountWord,
   type SlackSaid,
   slackMcpRefusalSaid,
   slackOwnAccountText,
@@ -34,6 +35,31 @@ const lineOf = (tells: SlackNoticeName, text: string): Said => ({
   text,
   blocks: slackWerftSaid(tells, text) ?? [],
 });
+
+/** What is said of a post held for its person's place in a private channel. */
+const PLACE_WORDS: {
+  [End in NonNullable<AttachedTurnUnposted["post"]>["end"]]?: {
+    word: SlackOwnAccountWord;
+    tells: "account.checking" | "account.not_posted";
+    key: string;
+  };
+} = {
+  checking: {
+    word: "checking",
+    tells: "account.checking",
+    key: "thread_post_checking",
+  },
+  not_in_channel: {
+    word: "notInChannel",
+    tells: "account.not_posted",
+    key: "thread_post_end",
+  },
+  not_checked: {
+    word: "notChecked",
+    tells: "account.not_posted",
+    key: "thread_post_end",
+  },
+};
 
 /**
  * Asks the people whose turns in a channel's thread needed an account of
@@ -88,6 +114,20 @@ export function createSlackAccountAskPass(deps: {
   async function tellUnposted(turn: AttachedTurnUnposted): Promise<void> {
     const web = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
+    const words = web === undefined ? {} : { web };
+    const held = turn.post && PLACE_WORDS[turn.post.end];
+    if (turn.post && held) {
+      // By direct message: Slack shows them nothing in a channel they left.
+      const text = slackOwnAccountText(locale, held.word, words);
+      const row = alone(turn, lineOf(held.tells, text));
+      await deps.outbox.enqueue({
+        ...row,
+        body: { ...row.body, by_dm: true },
+        sessionLinkId: null,
+        dedupeKey: `${held.key}:${turn.post.id}`,
+      });
+      return;
+    }
     const word =
       turn.post === undefined
         ? "silent"
@@ -102,7 +142,7 @@ export function createSlackAccountAskPass(deps: {
             slackOwnAccountText(
               locale,
               ownAccountWordAt(turn.threadTs, word),
-              web === undefined ? {} : { web },
+              words,
             ),
           );
     await deps.outbox.enqueue({

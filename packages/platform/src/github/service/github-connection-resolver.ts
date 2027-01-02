@@ -1,5 +1,11 @@
 import type { GitHubAppRole } from "@werft-ai/contracts";
 import {
+  type GitHubConnectionChoice,
+  gitHubConnectionUse,
+  onlyGitHubConnection,
+  pinnedGitHubConnection,
+} from "../../access-control/index.ts";
+import {
   ForgeCredentialError,
   type RepoRef,
   repoKeyOf,
@@ -14,31 +20,6 @@ import type {
   GitHubConnections,
   RegisteredGitHubConnection,
 } from "../ports/github-gate.ts";
-
-export type GitHubConnectionChoice =
-  | {
-      kind: "connection";
-      connection: GitHubConnection;
-      /** The console connection's id; null for a catalog App. */
-      connectionId: string | null;
-      /** Set when this choice left the repository's first pin. */
-      pinnedBy: "first_mint" | "claim" | null;
-    }
-  /** No connection serves the role: none registered, or not on GitHub. */
-  | { kind: "none" }
-  | {
-      kind: "refused";
-      reason: "ambiguous_app" | "pinned_app_removed";
-      candidateConnectionIds: string[];
-    }
-  /** Worth retrying: GitHub could not tell, or no connection reaches it. */
-  | {
-      kind: "unreachable";
-      pinState: "none_unreachable" | "lookup_failed" | "pinned_unreachable";
-      connectionId: string | null;
-      /** `lookup_failed` only: what kept GitHub from telling may pass by itself. */
-      retryable?: boolean;
-    };
 
 export type GitHubConnectionResolver = ReturnType<
   typeof createGitHubConnectionResolver
@@ -84,36 +65,6 @@ export function createGitHubConnectionResolver(deps: {
     );
   }
 
-  const held = (
-    candidates: readonly RegisteredGitHubConnection[],
-    pin: { connectionId: string | null; appId: number },
-  ): GitHubConnectionChoice => {
-    const { connectionId } = pin;
-    if (connectionId === null) {
-      return {
-        kind: "refused",
-        reason: "pinned_app_removed",
-        candidateConnectionIds: [],
-      };
-    }
-    const found = candidates.find((candidate) => candidate.id === connectionId);
-    // Registered, or given another App, on another replica and not read here
-    // yet: this replica's App is not the one the pin names.
-    if (found === undefined || found.appId !== pin.appId) {
-      return {
-        kind: "unreachable",
-        pinState: "pinned_unreachable",
-        connectionId,
-      };
-    }
-    return {
-      kind: "connection",
-      connection: found.connection,
-      connectionId,
-      pinnedBy: null,
-    };
-  };
-
   return {
     /**
      * `pin`: leave the first pin when one connection reaches an unpinned
@@ -138,48 +89,16 @@ export function createGitHubConnectionResolver(deps: {
           : options.source;
       if (source === null) return { kind: "none" };
       if (source.kind === "fixed") {
-        return {
-          kind: "connection",
-          connection: source.connection,
-          connectionId: null,
-          pinnedBy: null,
-        };
+        return gitHubConnectionUse(source.connection, null);
       }
       const { candidates } = source;
       const pin = pins === null ? null : await pins.get(repositoryId, role);
-      if (pin !== null) return held(candidates, pin);
+      if (pin !== null) return pinnedGitHubConnection(candidates, pin);
       if (candidates.length === 0) return { kind: "none" };
-      const reached = await reaching(candidates, repo);
-      if (!Array.isArray(reached)) {
-        return {
-          kind: "unreachable",
-          pinState: "lookup_failed",
-          connectionId: null,
-          ...reached,
-        };
-      }
-      const [only, ...others] = reached;
-      if (only === undefined) {
-        return {
-          kind: "unreachable",
-          pinState: "none_unreachable",
-          connectionId: null,
-        };
-      }
-      if (others.length > 0) {
-        return {
-          kind: "refused",
-          reason: "ambiguous_app",
-          candidateConnectionIds: reached.map(({ id }) => id),
-        };
-      }
+      const only = onlyGitHubConnection(await reaching(candidates, repo));
+      if ("kind" in only) return only;
       if (!options.pin || pins === null) {
-        return {
-          kind: "connection",
-          connection: only.connection,
-          connectionId: only.id,
-          pinnedBy: null,
-        };
+        return gitHubConnectionUse(only.connection, only.id);
       }
       const target = {
         repositoryId,
@@ -192,6 +111,7 @@ export function createGitHubConnectionResolver(deps: {
           ? { ...target, pinnedBy: "first_mint" }
           : { ...target, pinnedBy: "claim", audit: options.claim },
       );
+      const pinnedBy = options.claim === undefined ? "first_mint" : "claim";
       if (kept === null) {
         return {
           kind: "unreachable",
@@ -199,13 +119,8 @@ export function createGitHubConnectionResolver(deps: {
           connectionId: only.id,
         };
       }
-      if (!created) return held(candidates, kept);
-      return {
-        kind: "connection",
-        connection: only.connection,
-        connectionId: only.id,
-        pinnedBy: options.claim === undefined ? "first_mint" : "claim",
-      };
+      if (!created) return pinnedGitHubConnection(candidates, kept);
+      return gitHubConnectionUse(only.connection, only.id, pinnedBy);
     },
 
     /**

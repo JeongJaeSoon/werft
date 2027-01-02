@@ -402,11 +402,11 @@ export function routeEgressReports(
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,
     takesSecret: createSecretPlaces({
-      store: createPostgresApiConnectionRequests(
+      caller: createPostgresApiConnectionRequests(
         db,
         () => deps.secretKey,
         logger,
-      ),
+      ).caller,
       tools: deps.tools,
     }),
     installationHosts: deps.installationHosts,

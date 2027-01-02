@@ -133,7 +133,7 @@ export function createPostgresApiConnectionRequestStore(
       return found.length > 0;
     },
 
-    async key({ workspaceId, agentId, connectionId, level }) {
+    async keyFor({ workspaceId, agentId, connectionId, level }) {
       return readApiConnectionKey(
         db,
         deps.secretKey(),
