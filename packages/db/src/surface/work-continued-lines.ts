@@ -8,7 +8,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** The post [Continue] was pressed on, and who pressed it. */
-export type ContinuePressed = {
+type ContinuePressed = {
   sessionId: string;
   channelId: string;
   messageTs: string;

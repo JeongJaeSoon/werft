@@ -112,7 +112,7 @@ type Into = {
 }[keyof States];
 
 /** Every event Werft tells of, by the state it is the entering of. */
-export const NOTICE_EVENTS = {
+const NOTICE_EVENTS = {
   // A call, and the turn that answers it.
   "call.refused": { into: ["person", "called"] },
   "call.unpaid": { into: ["person", "called"] },
