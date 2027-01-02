@@ -69,11 +69,28 @@ async function scene(label: string, run: () => Promise<void>) {
     await run();
   } catch (error) {
     check(label, String((error as Error).message).slice(0, 300), "no error");
+    await told().catch(() => console.log("TRACE could not be read"));
   }
+}
+
+let last = "";
+/** What is there of the session last looked at, while its containers are. */
+async function told() {
+  if (last === "") return;
+  for (const [what, query] of [
+    ["session", `SELECT status, admission_state, checkpoint_revision, updated_at FROM sessions WHERE id = '${last}'`],
+    ["turns", `SELECT sequence, status, created_at, to_jsonb(t) ->> 'terminal_reason', to_jsonb(t) -> 'error' ->> 'code' FROM turns t WHERE session_id = '${last}' ORDER BY sequence`],
+    ["attempts", `SELECT left(id, 12), state, end_reason, started_at, ended_at FROM attempts WHERE session_id = '${last}' ORDER BY started_at`],
+  ] as const)
+    for (const line of (await sql(query)).split("\n")) console.log(`TRACE ${what}: ${line}`);
+  const script = `{ cat "$1"/workers/*.log; for s in api scheduler reconciler egress-proxy; do docker logs --since 20m "$(docker ps -q --filter label=com.docker.compose.project=$2 --filter label=com.docker.compose.service=$s | head -1)" 2>&1; done; } | grep -F "$3" | grep -E '"level":"(warn|error|fatal)"' | cut -c1-900 | tail -25; docker logs --since 20m "$(docker ps -q --filter label=com.docker.compose.project=$2 --filter label=com.docker.compose.service=egress-proxy | head -1)" 2>&1 | grep -E '"level":"(warn|error)"' | cut -c1-500 | tail -8`;
+  for (const line of (await Bun.$`bash -c ${script} _ ${root} ${project} ${last}`.nothrow().text()).split("\n"))
+    if (line) console.log(`TRACE ${line}`);
 }
 
 // A GET without the line `call` prints: polls would fill the log.
 async function get(path: string): Promise<any> {
+  last = /^\/v1\/sessions\/([0-9a-f-]{36})/.exec(path)?.[1] ?? last;
   const log = console.log;
   console.log = () => {};
   try {
