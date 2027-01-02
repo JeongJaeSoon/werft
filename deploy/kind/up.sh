@@ -157,6 +157,8 @@ if [ -z "${CHART_PACKAGE:-}" ] || [ "$KIND_MODEL" != none ]; then
   built="$(mktemp -d)"
   pids=()
   apps=(control-host egress-proxy worker)
+  # The packaged chart brings its own images; fake-git alone runs this build.
+  [ -z "${CHART_PACKAGE:-}" ] || apps=(control-host)
   for app in "${apps[@]}"; do
     publish "$app" >"$built/$app" &
     pids+=("$!")
@@ -218,10 +220,14 @@ if [ -n "$building" ]; then
     exit 1
   fi
   control_host_digest="$(<"$built/control-host")"
-  egress_proxy_digest="$(<"$built/egress-proxy")"
-  worker_digest="$(<"$built/worker")"
+  digests=("$control_host_digest")
+  if [ -z "${CHART_PACKAGE:-}" ]; then
+    egress_proxy_digest="$(<"$built/egress-proxy")"
+    worker_digest="$(<"$built/worker")"
+    digests+=("$egress_proxy_digest" "$worker_digest")
+  fi
   rm -rf "$built"
-  for digest in "$control_host_digest" "$egress_proxy_digest" "$worker_digest"; do
+  for digest in "${digests[@]}"; do
     [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
       echo "an image build printed no digest: '${digest}'" >&2
       exit 1
@@ -337,7 +343,10 @@ fi
 # the role with this password. A Secret from before it gets one.
 if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.APP_DATABASE_URL}}set{{end}}')" != set ]; then
   app_patch="$(mktemp)"
-  printf '{"data":{"APP_DATABASE_URL":"%s"}}' "$(printf 'postgresql://werft_app:%s@postgres:5432/sessions' "$(openssl rand -hex 16)" | base64 | tr -d '\n')" >"$app_patch"
+  app_password="$(openssl rand -hex 16)"
+  [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::${app_password}"
+  printf '{"data":{"APP_DATABASE_URL":"%s"}}' "$(printf 'postgresql://werft_app:%s@postgres:5432/sessions' "$app_password" | base64 | tr -d '\n')" >"$app_patch"
+  unset app_password
   kubectl -n "$NAMESPACE" patch secret werft --patch-file "$app_patch" >/dev/null
   rm -f "${app_patch:?}"
 fi

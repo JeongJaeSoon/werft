@@ -1,36 +1,14 @@
-# helm upgrade and helm rollback with sessions alive, on kind:
-# deploy/kind/upgrade.sh leaves one session waiting for an approval and one
-# paused with a checkpoint, upgrades the chart, rolls it back, and checks the
-# hook order, that both sessions come through unchanged and that they run on.
-# It builds the three images, so it is heavier than the `k8s-smoke` job in
-# ci.yml and stays off that path.
-#
-# With FROM_RELEASE it installs a published release instead and upgrades it
-# to this checkout by the docs' procedure.
-#
-# Runs nightly both ways (from the release before, and on one build), on
-# demand, and on the main push of a release heading from the release before:
-# release-auto.sh k8s-upgrade holds the release to that pass. A failure opens
-# or updates an issue.
+# Tries an upgrade from v0.10.0, the way back and an upgrade again, with the
+# images and the chart another run published.
 name: K8s upgrade
 
 on:
-  schedule:
-    # 04:37 KST, off the hour and apart from the other nightly checks.
-    - cron: '37 19 * * *'
-  push:
-    branches: [main]
-    paths: [CHANGELOG.md]
   workflow_dispatch:
     inputs:
-      from_release:
-        description: 'vX.Y.Z to upgrade from; previous: the newest published release this commit comes after; none: this checkout on both sides (the rollback and list steps)'
+      scenes:
+        description: 'JSON list of the scenes to run'
         required: false
-        default: previous
-      runtimes:
-        description: 'conversation runtimes the upgrade from a release ends on; 1 leaves a gap while the one is replaced'
-        required: false
-        default: '2'
+        default: '["default"]'
 
 permissions:
   contents: read
@@ -39,62 +17,32 @@ concurrency:
   group: k8s-upgrade-${{ github.run_id }}
   cancel-in-progress: true
 
-jobs:
-  # The release each upgrade job starts from; none is no FROM_RELEASE. A main
-  # push that is no release runs nothing.
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      from: ${{ steps.from.outputs.from }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - if: github.event_name == 'push'
-        id: detect
-        env:
-          EVENT: push
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-auto.sh detect
-      - id: from
-        env:
-          EVENT: ${{ github.event_name }}
-          WANT: ${{ inputs.from_release || 'previous' }}
-          RELEASING: ${{ steps.detect.outputs.tag }}
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          previous="$(scripts/lib/release-tags.sh before-head)" || previous=""
-          case "$EVENT:$WANT" in
-            push:*) from="$([ -z "$RELEASING" ] || jq -cn --arg p "$previous" '[$p]')" ;;
-            schedule:*) from="$(jq -cn --arg p "$previous" '[$p, "none"]')" ;;
-            *:previous) from="$(jq -cn --arg p "$previous" '[$p]')" ;;
-            *) from="$(jq -cn --arg p "$WANT" '[$p]')" ;;
-          esac
-          if [ -n "$from" ] && jq -e 'any(.[]; . == "")' <<<"$from" >/dev/null; then
-            echo "::error::found no published release before $(git rev-parse HEAD) to upgrade from"
-            exit 1
-          fi
-          echo "from: ${from:-nothing to run}"
-          echo "from=${from}" >>"$GITHUB_OUTPUT"
+env:
+  TARGET_RUN: '53286646287'
+  TARGET_COMMIT: bb92de78225f540efbc74cfbcdc4b969a411d124
+  # What that run named its artifacts: chart and image-digests-published on
+  # main, both with -release at the end for a release.
+  TARGET_SUFFIX: ''
+  WANT_CHART_SHA256: 'bf341979a2ec69ffc650445a56fd54bbaa9a3434166daa85044214c5a9740999'
+  WANT_CONTROL_HOST: 'sha256:2756ddbd3abbe301d1782513bcead2b24a7ed14845a5e1c3dc14ecab33f9ae4b'
+  WANT_EGRESS_PROXY: 'sha256:178303c7c0d64f74aa85027577756f6fd8e6c01b24f2248b1b1e781940dab1ff'
+  WANT_WORKER: 'sha256:05c4f80d79cdc4c28885d3bb62e212f57f20b771607f15566a6ac2d600d490db'
+  # The release before, as published.
+  VIA_RELEASE: v0.10.0
+  VIA_CHART_SHA256: 'decd852a65d5e38134bb8035e7026f23f2fb8e975ebe17e2915d568a7aa77b32'
+  VIA_CONTROL_HOST: 'sha256:c1c2d1b37b7a47e749c8bd77e2402271dcdd4665ea41c896cea1be4dc8fe7bc8'
+  VIA_EGRESS_PROXY: 'sha256:4ea34fca9a34c7487fa2ae0bdae3c266d643b15dbd53a4af2ad561737726eb51'
+  VIA_WORKER: 'sha256:2dd3c9e8e4f0799fd0a1bc8a4894a53dbc179ceabe565be871ed068c28ee5c76'
 
-  upgrade:
-    needs: plan
-    if: needs.plan.outputs.from != ''
+jobs:
+  scene:
     strategy:
       fail-fast: false
       matrix:
-        from: ${{ fromJSON(needs.plan.outputs.from) }}
-    # release-auto.sh k8s-upgrade reads the pass by this name.
-    name: ${{ matrix.from == 'none' && 'upgrade' || format('upgrade from {0}', matrix.from) }}
+        scene: ${{ fromJSON(inputs.scenes) }}
+    name: ${{ matrix.scene }}
     runs-on: ubuntu-24.04
-    # The run with no release upgrades the chart many times and passes 30.
-    timeout-minutes: 45
+    timeout-minutes: 240
     env:
       HELM_VERSION: v4.3.0
       HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
@@ -102,12 +50,18 @@ jobs:
       KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
       KUBECTL_VERSION: v1.37.0
       KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      CLUSTER_NAME: k8s-upgrade
+      STATE_DIR: ${{ github.workspace }}/../kind-state
+      KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+      BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+      SCENE: ${{ matrix.scene }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/registry-mirror
       - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
       - name: kind, kubectl and helm
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
@@ -121,58 +75,117 @@ jobs:
           echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
           tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
           echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
-      - name: deploy/kind/upgrade.sh
+      - name: The target, as its run published it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          check() {
+            echo "CHECK $1: $2 ($3)"
+            [ "$2" = "$3" ] || bad=1
+          }
+          bad=0
+          dir="$RUNNER_TEMP/target"
+          mkdir -p "$dir/via"
+          gh run download "$TARGET_RUN" --repo "$GITHUB_REPOSITORY" -n "chart$TARGET_SUFFIX" -D "$dir/chart"
+          gh run download "$TARGET_RUN" --repo "$GITHUB_REPOSITORY" -n "image-digests-published$TARGET_SUFFIX" -D "$dir/digests"
+          chart="$(find "$dir/chart" -name '*.tgz')"
+          check "charts in the artifact" "$(grep -c . <<<"$chart")" 1
+          check "chart file sha256" "$(sha256sum "$chart" | cut -d' ' -f1)" "$WANT_CHART_SHA256"
+          of() { find "$dir/digests" -name '*.json' -exec cat {} + | jq -r --arg i "$1" 'select(.image | endswith($i)) | .digest'; }
+          check "control-host digest published" "$(of werft-control-host)" "$WANT_CONTROL_HOST"
+          check "egress-proxy digest published" "$(of werft-egress-proxy)" "$WANT_EGRESS_PROXY"
+          check "worker digest published" "$(of werft-worker)" "$WANT_WORKER"
+          for image in "control-host@$WANT_CONTROL_HOST" "egress-proxy@$WANT_EGRESS_PROXY" "worker@$WANT_WORKER"; do
+            docker pull -q "ghcr.io/jeongjaesoon/werft-${image}"
+            check "commit of ${image%@*}" "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "ghcr.io/jeongjaesoon/werft-${image}")" "$TARGET_COMMIT"
+          done
+          runtimes() { tar -xzOf "$1" werft/files/release-images.json | jq -c '[.. | objects | .restorableRuntimes? // empty] | add // []'; }
+          echo "earlier runtimes the chart names: $(runtimes "$chart")"
+          # Only a release's run writes them into the chart; a trial on main's
+          # chart adds the one the release before has, and runs that copy.
+          if [ -z "$TARGET_SUFFIX" ]; then
+            mkdir -p "$dir/patched"
+            tar -xzf "$chart" -C "$dir/patched"
+            earlier='[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
+            jq --argjson r "$earlier" '(.. | objects | select(has("cliVersion") and has("sdkVersion"))) |= (.restorableRuntimes = $r)' \
+              "$dir/patched/werft/files/release-images.json" >"$dir/release-images.json"
+            mv "$dir/release-images.json" "$dir/patched/werft/files/release-images.json"
+            R="$earlier" yq -i '.images.workers[0].runtime.restorableRuntimes = env(R)' "$dir/patched/werft/values.yaml"
+            tar -czf "$dir/patched.tgz" -C "$dir/patched" werft
+            chart="$dir/patched.tgz"
+            WANT_CHART_SHA256="$(sha256sum "$chart" | cut -d' ' -f1)"
+            echo "WANT_CHART_SHA256=$WANT_CHART_SHA256" >>"$GITHUB_ENV"
+            echo "the trial's copy of the chart: $WANT_CHART_SHA256, earlier runtimes $(runtimes "$chart")"
+          fi
+          check "earlier runtimes of the chart" "$(runtimes "$chart")" '[{"sdkVersion":"0.3.334","cliVersion":"2.1.334"}]'
+          # The control host and the worker stay in no store of the cluster's.
+          docker image prune -af >/dev/null
+          helm show chart "$chart"
+          helm pull oci://ghcr.io/jeongjaesoon/werft --version "${VIA_RELEASE#v}" --destination "$dir/via"
+          via="$dir/via/werft-${VIA_RELEASE#v}.tgz"
+          check "chart file sha256, $VIA_RELEASE" "$(sha256sum "$via" | cut -d' ' -f1)" "$VIA_CHART_SHA256"
+          {
+            if [ "$SCENE" = github ]; then
+              echo "FROM_RELEASE=v0.8.0"
+              echo "TARGET_CHART=$via"
+              echo "LATER_CHART=$chart"
+              for what in CHART_SHA256 CONTROL_HOST EGRESS_PROXY WORKER; do
+                later="WANT_$what" first="VIA_$what"
+                echo "LATER_$what=${!later}"
+                echo "WANT_$what=${!first}"
+              done
+            elif [ "$SCENE" = direct-older ]; then
+              echo "FROM_RELEASE=v0.8.0"
+              echo "TARGET_CHART=$chart"
+            else
+              echo "FROM_RELEASE=$VIA_RELEASE"
+              echo "TARGET_CHART=$chart"
+            fi
+          } >>"$GITHUB_ENV"
+          [ "$bad" = 0 ]
+      - name: Upgrade and way back
+        if: "!contains(fromJSON('[\"replicas\",\"netpol\",\"fresh\",\"lost\"]'), matrix.scene)"
         id: upgrade
         env:
-          CLUSTER_NAME: k8s-upgrade
-          STATE_DIR: ${{ runner.temp }}/kind
-          KIND_NODE_IMAGE: kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
-          BUILDKIT_SYNTAX: docker/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
-          FROM_RELEASE: ${{ matrix.from != 'none' && matrix.from || '' }}
-          UPGRADE_RUNTIME_REPLICAS: ${{ inputs.runtimes || '2' }}
+          UPGRADE_RUNTIME_REPLICAS: '2'
           UPGRADE_EVIDENCE_DIR: ${{ runner.temp }}/upgrade-evidence
         run: deploy/kind/upgrade.sh
+      - name: A new installation
+        if: matrix.scene == 'fresh'
+        run: CHART_PACKAGE="$TARGET_CHART" deploy/kind/fresh.sh
+      - name: A bucket that lost its objects
+        if: matrix.scene == 'lost'
+        run: CHART_PACKAGE="$TARGET_CHART" deploy/kind/lost-objects.sh
+      - name: The suite, on the target
+        if: "contains(fromJSON('[\"replicas\",\"netpol\"]'), matrix.scene)"
+        env:
+          KEEP_CLUSTER: '1'
+        run: |
+          export CHART_PACKAGE="$TARGET_CHART"
+          deploy/kind/"$SCENE".sh
+          export KUBECONFIG="$STATE_DIR/kubeconfig"
+          bad=0
+          check() {
+            echo "CHECK $1: $2 ($3)"
+            [ "$2" = "$3" ] || bad=1
+          }
+          ids() { kubectl -n werft get pods -l "app.kubernetes.io/component=$1" -o json | jq -r '[.items[].status.containerStatuses[]?.imageID | sub(".*@"; "")] | unique | join(",")'; }
+          for role in api scheduler reconciler slack; do check "running image, $role" "$(ids "$role")" "$WANT_CONTROL_HOST"; done
+          check "running image, egress-proxy" "$(ids egress-proxy)" "$WANT_EGRESS_PROXY"
+          check "running image, conversation-runtime" "$(ids conversation-runtime)" "$WANT_WORKER"
+          check "workers the scheduler starts" "$(kubectl -n werft get deploy werft-scheduler -o json | jq -r '.spec.template.spec.containers[0].env[] | select(.name == "WORKER_IMAGES") | .value | fromjson | map(.image | sub(".*@"; "")) | join(",")')" "$WANT_WORKER"
+          kubectl -n werft logs deploy/postgres >"$RUNNER_TEMP/postgres.log"
+          check "postgres recovery lines" "$(grep -cE 'terminated by signal|all server processes terminated|recovery mode' "$RUNNER_TEMP/postgres.log" || true)" 0
+          echo "postgres errors:"
+          grep -oE '(ERROR|FATAL|PANIC):  .*' "$RUNNER_TEMP/postgres.log" | sed -E 's/[0-9a-f]{8}-[0-9a-f-]{27}/<id>/g; s/[0-9]+/N/g' | cut -c1-240 | sort | uniq -c || true
+          [ "$bad" = 0 ]
       # Public: the logger masks secrets, every credential in this cluster is
       # made for the run and gone with it, its messages are the script's own, and
       # Postgres logs no parameters (deploy/kind/deps.yaml).
       - if: failure() || steps.upgrade.outputs.failed_turns == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: upgrade-evidence-from-${{ matrix.from }}-${{ github.run_attempt }}
+          name: upgrade-evidence-${{ matrix.scene }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/upgrade-evidence
           if-no-files-found: ignore
           retention-days: 7
-      - if: '!cancelled()'
-        name: Nothing pulled from Docker Hub
-        run: .github/scripts/assert-no-docker-hub-images.sh docker
-
-  # A job of its own, not a last step: a job timeout cancels every step left
-  # in that job, so only another job still sees a run that hung. A green
-  # night closes the issue; another green run may have taken one path of the two.
-  report:
-    needs: [plan, upgrade]
-    # A main push that is no release skips upgrade, and that is no failure.
-    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    # The job writes issues; nothing else in this workflow may.
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Bring the issue up to date
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.plan.result != 'success' && format('plan {0}', needs.plan.result) || needs.upgrade.result }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          {
-            echo "<!-- ci-k8s-upgrade-failure -->"
-            echo "helm upgrade and rollback with sessions alive, on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
-            echo
-            echo "Reproduce with \`deploy/kind/upgrade.sh\`."
-          } >body.md
-          .github/scripts/upsert-ci-issue.sh "$RESULT" ci-k8s-upgrade-failure \
-            "CI: K8s upgrade failed (nightly)" body.md

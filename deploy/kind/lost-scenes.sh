@@ -1,0 +1,91 @@
+# shellcheck shell=bash
+# Sourced by lost-objects.sh after its helpers: the page's lines for a bucket
+# that lost its objects, each once, with what must not change.
+decide() { # name decision [turn]
+  local sid="${S[$1]}"
+  api POST "/v1/sessions/$sid/recovery-decisions" "$(jq -nc --arg d "$2" --arg t "${3:-}" --argjson r "$(rev "$sid")" '{decision: $d, expected_revision: $r, reason: "t"} + (if $t == "" then {} else {target_turn_id: $t} end)')" | cut -c1-400
+}
+admission() { psqlq <<<"SELECT admission_state FROM sessions WHERE id = '${S[$1]}'"; }
+last_turn() { psqlq <<<"SELECT max(sequence) FROM turns WHERE session_id = '${S[$1]}'"; }
+
+step "the chart and the images"
+check "chart sha256" "$(sha256sum "$CHART_PACKAGE" | cut -d' ' -f1)" "$WANT_CHART_SHA256"
+check "running image, reconciler" "$(k get pods -l app.kubernetes.io/component=reconciler -o json | jq -r '[.items[].status.containerStatuses[].imageID | sub(".*@"; "")] | unique | join(",")')" "$WANT_CONTROL_HOST"
+check "lines of the page" "${#lines[@]}" 7
+check "the page's worker namespace" "$(kind_worker_namespace)" werft-workers
+pass
+
+step "three sessions, one of them at work"
+add idle "$(create "$(spec idle-1 0)")"; wait_turn "${S[idle]}" 1
+add closed "$(create "$(spec closed-1 0)")"; wait_turn "${S[closed]}" 1
+echo "closed: $(api POST "/v1/sessions/${S[closed]}/close" "$(jq -nc --argjson r "$(rev "${S[closed]}")" '{expected_revision: $r}')" | cut -c1-200)"
+add busy "$(create "$(spec busy-1 0)")"; wait_turn "${S[busy]}" 1
+say "${S[busy]}" "$(spec busy-2 600000)"
+sleep 30
+workers
+pass
+
+step "the api down and the workers gone, as the page says"
+down
+sleep 90
+versions
+state | tee "$STATE_DIR/state.before"
+pass
+
+step "with objects left in the bucket"
+run_line "${lines[5]//<bucket>/claude-sessions}"
+check "objects left: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes
+check "objects left: what it says" "$(grep -c 'still holds object versions' <<<"$said")" 1
+state >"$STATE_DIR/state.now"
+check "objects left: sessions and checkpoints" "$(cmp -s "$STATE_DIR/state.before" "$STATE_DIR/state.now" && echo same || echo changed)" same
+pass
+
+step "an empty bucket, with no name given and with another one"
+wipe_bucket
+dump "$STATE_DIR/dump.before"
+run_line "${lines[4]}"
+bucket="$(sed -n 's/.*Checkpoint bucket \([^ ]*\) is .*/\1/p' <<<"$said" | head -n 1)"
+check "no name: the bucket it shows" "$bucket" claude-sessions
+check "no name: nothing was changed" "$(grep -c 'Nothing was changed' <<<"$said")" 1
+run_line "${lines[5]//<bucket>/another-bucket}"
+check "another name: what it says" "$(grep -cE 'The checkpoint bucket is .*, not .*' <<<"$said")" 1
+check "another name: it stops" "$([ "$code" != 0 ] && echo yes || echo no)" yes
+dump "$STATE_DIR/dump.now"
+changed "no name and another name" "$STATE_DIR/dump.before" "$STATE_DIR/dump.now"
+state >"$STATE_DIR/state.now"
+check "no name, another name: sessions and checkpoints" "$(cmp -s "$STATE_DIR/state.before" "$STATE_DIR/state.now" && echo same || echo changed)" same
+pass
+
+step "given up with the name it showed"
+run_line "${lines[5]//<bucket>/$bucket}"
+check "given up: exit code" "$code" 0
+for n in idle busy; do check "given up: $n" "$(grep -c "recovery_required ${S[$n]}" <<<"$said")" 1; done
+check "given up: the closed one" "$(grep -c "recovery_required ${S[closed]}" <<<"$said")" 0
+state
+for n in idle busy; do check "$n waits" "$(admission "$n")" recovery_required; done
+pass
+
+step "the api back, and start_fresh once"
+up
+for n in idle busy; do
+  answer="$(decide "$n" start_fresh)"
+  echo "$n start_fresh: $answer"
+  if grep -q 'abandon or confirm it' <<<"$answer"; then
+    turn="$(get "/v1/sessions/${S[$n]}/turns/$(last_turn "$n")" | jq -r .turn_id)"
+    echo "$n abandon: $(decide "$n" abandon "$turn")"
+    answer="$(decide "$n" start_fresh)"
+    echo "$n start_fresh: $answer"
+  fi
+  check "$n: start_fresh is taken" "${answer:0:1}" 2
+  next=$(($(last_turn "$n") + 1))
+  say "${S[$n]}" "$(spec "$n-after" 0)"
+  wait_turn "${S[$n]}" "$next"
+  check "$n goes on" "$(get "/v1/sessions/${S[$n]}/turns/$next" | jq -r .status)" completed
+done
+state
+restart_api
+healthy
+pass
+
+echo "checks that did not hold: $bad"
+[ "$bad" = 0 ]

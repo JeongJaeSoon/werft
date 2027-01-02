@@ -229,7 +229,7 @@ metadata blocked
 pass
 
 step mutation
-helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
+helm upgrade "$RELEASE" "${CHART_PACKAGE:-$here/../helm/werft}" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=false --timeout 10m
 [ "$(policy_count)" = 0 ] || fail "NetworkPolicies are left with networkPolicy.enabled=false"
 # The upgrade above succeeded although its hook found workers open: it reports
@@ -243,7 +243,7 @@ metadata open
 pass
 
 step restored
-helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
+helm upgrade "$RELEASE" "${CHART_PACKAGE:-$here/../helm/werft}" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=true --timeout 10m
 [ "$(policy_count)" != 0 ] || fail "the NetworkPolicies did not come back"
 isolation_verdict isolated
