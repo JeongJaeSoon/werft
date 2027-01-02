@@ -469,6 +469,9 @@ export function createSurfaceBindingService(deps: {
             : { sharedFiles: request.shared_files }),
           ...(home === undefined ? {} : { home }),
           ...(reason === undefined ? {} : { reason }),
+          ...(request.emergency_stopped_at === undefined
+            ? {}
+            : { emergencyStoppedAt: new Date(request.emergency_stopped_at) }),
         }),
       );
       // An outcome the store does not name is taken as a lost membership.

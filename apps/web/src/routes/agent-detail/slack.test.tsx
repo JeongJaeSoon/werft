@@ -5923,8 +5923,12 @@ describe("Slack emergency stop", () => {
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 
-  test("a stopped channel's menu lifts the stop through the same dialog as its switch", async () => {
-    renderAt(DETAIL, {
+  test("a stopped channel's menu lifts the stop through the same dialog as its switch, naming the stop it shows, and an older server none", async () => {
+    const { api } = renderAt(DETAIL, {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) =>
+        "emergency_stopped_at" in (await request.json())
+          ? apiError(400, "INVALID_REQUEST", "Unrecognized key")
+          : json(200, { slack_binding: BINDING, receipt_id: ID }),
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, {
@@ -5952,6 +5956,16 @@ describe("Slack emergency stop", () => {
       name: "이 채널 긴급 정지 풀기: #general",
     });
     expect(dialog.textContent).toContain("이유: 유출 의심");
+
+    await user.type(within(dialog).getByLabelText("이유"), "확인함");
+    await user.click(within(dialog).getByRole("button", { name: "풀기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const edit = { channel_id: "C123", mode: "on", reason: "확인함" };
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ ...edit, emergency_stopped_at: AT }, edit]);
   });
 
   test("with no home yet and no channel but one waiting for approval, it is still listed beside the home step", async () => {
@@ -6072,6 +6086,7 @@ describe("Slack emergency stop", () => {
       channel_id: "C123",
       mode: "on",
       reason: "확인 끝",
+      emergency_stopped_at: AT,
     });
     await waitFor(() => expect(screen.queryByText("긴급 정지됨")).toBeNull());
   });
