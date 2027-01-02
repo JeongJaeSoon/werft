@@ -26,6 +26,7 @@ import type {
   ShownBuild,
 } from "./ports/environment-screen-store.ts";
 import type { EnvironmentKey } from "./ports/environment-stores.ts";
+import { environmentAgainAt } from "./rules.ts";
 
 const LOG_END_LINES = 4;
 
@@ -64,6 +65,11 @@ export function environmentStateOf(
   }
   return startsFrom(row) === null ? "none" : "ready";
 }
+
+const againAt = ({ plan, baseHash, packages, ...row }: EnvironmentScreenRow) =>
+  plan === null || baseHash === null || !packages
+    ? null
+    : environmentAgainAt({ ...row, plan, baseHash, stoppedInARow: 0 });
 
 /**
  * The repository's page and the lists' marks. A caller comes from one agent's
@@ -210,6 +216,8 @@ export function createEnvironmentScreen(deps: {
               finished_at: latest.finishedAt?.toISOString() ?? null,
               stopped_at: latest.stoppedAt,
               hosts: [...latest.hosts],
+              blocked: [...latest.blocked],
+              again_at: (row && againAt(row))?.toISOString() ?? null,
               log_end:
                 canManage && latest.state === "failed"
                   ? (await store.log(latest.id))
@@ -222,7 +230,7 @@ export function createEnvironmentScreen(deps: {
           : null,
         session: session && {
           session_id: session.sessionId,
-          agent_name: session.agentName,
+          agent: session.agent,
           started_at: session.startedAt.toISOString(),
         },
         pull_request: pullRequest && {

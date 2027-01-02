@@ -1,4 +1,5 @@
 import type {
+  BlockedPackage,
   EnvironmentBuildState,
   EnvironmentPlan,
 } from "@werft-ai/platform";
@@ -100,6 +101,8 @@ export const environmentBuilds = pgTable(
     // The hosts it was refused, and whether a package was.
     hosts: text().array().notNull().default([]),
     refused: boolean().notNull().default(false),
+    // The packages among those, as the package rules named them.
+    blocked: jsonb().$type<BlockedPackage[]>().notNull().default([]),
     log: text().notNull().default(""),
     // How many in a row, up to this one, a session's need for room stopped.
     stops: integer().notNull().default(0),

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   type EnvironmentBuild,
+  environmentAgainAt,
   environmentDue,
   environmentFits,
 } from "./rules.ts";
@@ -58,6 +59,34 @@ test("one that reached past the public registries waits for another plan or a ma
   ).toBe(false);
   expect(due({ latest: made({ ...outside, planHash: "old" }) })).toBe(true);
   expect(due({ latest: made(outside), askedAt: ago(0) })).toBe(true);
+});
+
+test("the day it is made again is told only where nothing but time decides it", () => {
+  const again = (
+    over: Partial<Parameters<typeof environmentAgainAt>[0]> = {},
+    latest: Partial<EnvironmentBuild> = {},
+  ) =>
+    environmentAgainAt({
+      plan,
+      baseHash: "base",
+      askedAt: null,
+      wantedAt: ago(1),
+      latest: made({ state: "failed", startedAt: ago(2), ...latest }),
+      stoppedInARow: 0,
+      ...over,
+    });
+  expect(again()).toEqual(ago(2 - 7 * 24));
+  // Nobody used it since, so by then it may be out of use.
+  expect(again({ wantedAt: ago(3) })).toBeNull();
+  expect(again({ askedAt: ago(1) })).toBeNull();
+  expect(again({ latest: null })).toBeNull();
+  for (const latest of [
+    { planHash: "old" },
+    { baseHash: "old" },
+    { state: "outside" as const },
+  ]) {
+    expect(again({}, latest)).toBeNull();
+  }
 });
 
 test("one stopped for sessions waits twice as long each time, up to six hours", () => {

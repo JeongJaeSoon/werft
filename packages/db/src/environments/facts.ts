@@ -1,4 +1,5 @@
 import {
+  type BlockedPackage,
   type EnvironmentBuild,
   type EnvironmentFacts,
   type EnvironmentKey,
@@ -49,7 +50,7 @@ const buildOf = (alias: SQL) => sql`jsonb_build_object(
   'id', ${alias}.id, 'state', ${alias}.state, 'commitSha', ${alias}.commit_sha,
   'plan', ${alias}.plan, 'baseHash', ${alias}.base_hash, 'image', ${alias}.image,
   'stoppedAt', ${alias}.stopped_at, 'exitCode', ${alias}.exit_code,
-  'hosts', ${alias}.hosts, 'stops', ${alias}.stops, 'arch', ${alias}.arch,
+  'hosts', ${alias}.hosts, 'blocked', ${alias}.blocked, 'stops', ${alias}.stops, 'arch', ${alias}.arch,
   'sha256', ${alias}.sha256, 'size', ${alias}.size,
   'startedAt', ${alias}.started_at, 'finishedAt', ${alias}.finished_at)`;
 
@@ -63,6 +64,7 @@ type BuildRow = {
   stoppedAt: number | null;
   exitCode: number | null;
   hosts: string[];
+  blocked: BlockedPackage[];
   stops: number;
   arch: string | null;
   sha256: string | null;

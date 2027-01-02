@@ -98,6 +98,8 @@ Werft runs the `setup` of the registered branch once, outside any session, and k
 - What is kept is the installed packages, the download caches, and build results that git ignores. `.env` files and logs are not kept. New files that git does not ignore and data put into a database are not kept either. Write `when: [session_start]` on those lines.
 - The commands run once more in each session, so write ones that are fine to run twice and finish quickly when nothing changed.
 - One repository at a time is set up, in a slot no session needs. If a session is waiting, the setup stops, gives up the slot, and is tried again later. Sessions start even when a setup fails.
+- A public package registry that turns requests away because there are too many, or does not answer, does not count as a failure. The state stays as it was, and the setup is tried again a little later.
+- If the [package rules](/agents/web-reading#package-wait) blocked a file, the setup is not used even if every command succeeds.
 
 The following repositories are not set up ahead. Each session runs their `setup` when it starts, and the screen shows **Set up in each session**.
 

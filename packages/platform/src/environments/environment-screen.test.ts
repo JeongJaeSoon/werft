@@ -49,6 +49,7 @@ const build = (over: Partial<ShownBuild> = {}): ShownBuild => ({
   finishedAt: new Date("2027-01-02T00:01:00.000Z"),
   stoppedAt: null,
   hosts: [],
+  blocked: [],
   ...over,
 });
 
@@ -60,6 +61,7 @@ const row = (
   plan: PLAN,
   baseHash: "base",
   askedAt: null,
+  wantedAt: new Date("2027-01-01T00:00:00.000Z"),
   packages: true,
   secretNames: [],
   latest: build(),
@@ -71,7 +73,7 @@ const row = (
 const asked = (over: Partial<EnvironmentSession> = {}): EnvironmentSession => ({
   seen: true,
   sessionId: SESSION,
-  agentName: AGENT.name,
+  agent: AGENT,
   startedAt: new Date(0),
   pullRequest: null,
   ...over,
@@ -240,6 +242,36 @@ describe("how an environment stands", () => {
       undefined,
     );
     expect(view.latest?.commit_sha).toBe("c1");
+  });
+
+  test("what was blocked is told, with the day it is tried again where that is known", async () => {
+    const block = {
+      name: "left-pad",
+      version: "1.3.1",
+      reason: "known_malware" as const,
+    };
+    const latest = build({ state: "failed", blocked: [block] });
+    const view = async (over: Partial<EnvironmentScreenRow>) =>
+      (
+        await screen({ row: row({ latest, ...over }) }).get(
+          person("owner"),
+          "web",
+          undefined,
+        )
+      ).latest;
+    expect(await view({})).toMatchObject({
+      stopped_at: null,
+      blocked: [block],
+      again_at: null,
+    });
+    const used = { wantedAt: new Date("2027-01-02T01:00:00.000Z") };
+    expect(await view(used)).toMatchObject({
+      again_at: "2027-01-09T00:00:00.000Z",
+    });
+    // Nothing is prepared while no agent takes packages.
+    expect(await view({ ...used, packages: false })).toMatchObject({
+      again_at: null,
+    });
   });
 
   test("a repository no agent uses has no setup, and nobody to ask", async () => {

@@ -164,7 +164,18 @@ export function wirePackageSecurity(
     ) =>
       routePackageSecurity(
         {
-          recordHold: (report) => recordPackageHold(db, report),
+          async recordHold(report) {
+            const recorded = await recordPackageHold(db, report);
+            return recorded.outcome === "invalid_token" &&
+              (await preparations.held(report.tokenHash, {
+                name: report.package,
+                version: report.version,
+                reason:
+                  "advisoryId" in report ? "known_malware" : "release_too_new",
+              }))
+              ? { outcome: "preparation" }
+              : recorded;
+          },
           async recordInstalls(report) {
             const versions = report.packages.map(
               ({ package: name, ...taken }) => ({ ...taken, name }),

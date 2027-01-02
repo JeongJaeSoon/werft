@@ -73,12 +73,18 @@ export function createRefusalJournal(
 /**
  * A credential route's answer that kept a file from its caller, the
  * registry's own among them. That a registry holds no such thing is not one:
- * package managers ask for what may not be there.
+ * package managers ask for what may not be there. Nor is that it has no time
+ * for it now, which another try may find it has.
  */
 export const refusalIn = (status: number): Refusal | null =>
   status < 400 || [404, 405, 410, 416].includes(status)
     ? null
-    : { kind: status < 500 ? "other" : "unanswered" };
+    : {
+        kind:
+          status >= 500 || [408, 425, 429].includes(status)
+            ? "unanswered"
+            : "other",
+      };
 
 export const ENVIRONMENT_WITNESSES_PATH = "/environment-witnesses";
 

@@ -5,7 +5,7 @@ import type {
   SessionViewer,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { agentNameOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { repositoriesOfAgents } from "../github/index.ts";
 import { openPullRequest, shownTo } from "../package-security/index.ts";
@@ -31,7 +31,8 @@ async function readAsked(
   const rows = rowsOf<{
     repository_id: string;
     session_id: string;
-    agent_name: string | null;
+    agent_id: string;
+    agent_name: string;
     started_at: Date | string;
     seen: boolean;
     number: string | null;
@@ -40,6 +41,7 @@ async function readAsked(
   }>(
     await db.execute(sql`
       SELECT u.repository_id, u.session_id, ${sessions.createdAt} AS started_at,
+        ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
         ${agentNameOfRelease(sessions.agentReleaseId)} AS agent_name,
         ${shownTo(db, viewer)} AS seen,
         o.external_id AS number, o.url, o.metadata ->> 'head' AS branch
@@ -58,7 +60,7 @@ async function readAsked(
       {
         seen: row.seen,
         sessionId: row.session_id,
-        agentName: row.agent_name ?? "",
+        agent: { id: row.agent_id, name: row.agent_name },
         startedAt: new Date(row.started_at),
         pullRequest:
           row.url === null || row.branch === null

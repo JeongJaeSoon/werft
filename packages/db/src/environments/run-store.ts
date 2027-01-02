@@ -21,6 +21,7 @@ import { environmentBuildPackages, environmentBuilds } from "./schema.ts";
 
 /** Enough to say where a preparation reached for; a loop makes no row longer. */
 const HOSTS_KEPT = 20;
+const BLOCKED_KEPT = 20;
 const ROWS_AT_ONCE = 2_000;
 /**
  * Nobody is asked sooner after the worker told: a proxy says it runs every ten
@@ -100,6 +101,19 @@ export const createPostgresEnvironmentRunStore = (
         .onConflictDoNothing();
     }
     return true;
+  },
+
+  async held(tokenHash, block) {
+    const { blocked } = environmentBuilds;
+    const one = sql`${JSON.stringify([block])}::jsonb`;
+    const [build] = await db
+      .update(environmentBuilds)
+      .set({
+        blocked: sql`CASE WHEN ${blocked} @> ${one} OR jsonb_array_length(${blocked}) >= ${BLOCKED_KEPT} THEN ${blocked} ELSE ${blocked} || ${one} END`,
+      })
+      .where(byToken(tokenHash))
+      .returning({ id: environmentBuilds.id });
+    return build !== undefined;
   },
 
   async traced(traceHash) {
@@ -188,7 +202,8 @@ export const createPostgresEnvironmentRunStore = (
       });
     if (build === undefined || build.claimedAt === null) return;
     if (!complete) {
-      await endEnvironmentBuild(db, id, "stopped");
+      // A command may have failed for want of what the proxy could not give.
+      await endEnvironmentBuild(db, id, sql`false`);
       return;
     }
     const ran = await egressProxiesSince(db, build.claimedAt);

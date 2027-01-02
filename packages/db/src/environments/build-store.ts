@@ -88,7 +88,15 @@ export const createPostgresEnvironmentBuildStore = (
     return nonce;
   },
 
-  end: (id, state) => endEnvironmentBuild(db, id, state),
+  end: (id, state) =>
+    endEnvironmentBuild(
+      db,
+      id,
+      // That a command failed stands where no proxy answers for it.
+      state === "failed"
+        ? sql`true`
+        : sql`(${environmentBuilds.reportedAt} IS NOT NULL AND ${environmentBuilds.sha256} IS NULL)`,
+    ),
 
   async released(id) {
     await db

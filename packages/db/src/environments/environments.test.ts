@@ -296,6 +296,42 @@ describe("what a preparation leaves is kept by the proxies' record alone", () =>
     expect(await build.state()).toMatchObject({ state: "stopped", stops: 1 });
   });
 
+  test("nor is one a failure whose command failed where a proxy could not tell", async () => {
+    const build = await started(workspaceId);
+    await runs().finish(build.token, {
+      kind: "failed",
+      log: "429 Too Many Requests",
+      arch: "arm64",
+      at: 1,
+      exitCode: 1,
+    });
+    await runs().witnessed(PROXY, witness(build.id, { complete: false }));
+    expect(await build.state()).toMatchObject({ state: "stopped", stops: 1 });
+  });
+
+  test("what the package rules kept from it is told, each once, and of it alone", async () => {
+    const build = await started(workspaceId);
+    const block = (name: string) => ({
+      name,
+      version: "1.3.1",
+      reason: "known_malware" as const,
+    });
+    for (const name of ["left-pad", "left-pad", "right-pad"]) {
+      expect(await runs().held(build.token, block(name))).toBe(true);
+    }
+    const other = hashToken(mint("environmentToken"));
+    expect(await runs().held(other, block("x"))).toBe(false);
+    for (let n = 0; n < 30; n += 1) {
+      await runs().held(build.token, block(`many-${n}`));
+    }
+    const { blocked } = await build.state();
+    expect(blocked).toHaveLength(20);
+    expect(blocked.slice(0, 2)).toEqual([
+      block("left-pad"),
+      block("right-pad"),
+    ]);
+  });
+
   test("nor where a proxy that ran went without a word", async () => {
     const gone = randomUUID();
     await proxyRuns(gone);

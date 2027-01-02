@@ -17,6 +17,13 @@ export type EnvironmentPackage = {
   early: "fix" | "lockfile" | null;
 };
 
+/** A package the rules kept from a preparation; `*` is every version. */
+export type BlockedPackage = {
+  name: string;
+  version: string;
+  reason: "known_malware" | "release_too_new";
+};
+
 /** What the worker of a preparation says came of it. */
 export type EnvironmentOutcome = {
   log: string;
@@ -40,7 +47,10 @@ export type EnvironmentQuestion = {
 
 export type EnvironmentWitness = {
   id: string;
-  /** False when it lost a record, or started after the preparation did. */
+  /**
+   * False when it lost a record, started after the preparation did, or could
+   * not get an answer a registry owed: that says nothing of the repository.
+   */
   complete: boolean;
   /** The hosts it refused. */
   hosts: readonly string[];
@@ -67,6 +77,8 @@ export type EnvironmentRunStore = {
     tokenHash: Uint8Array,
     packages: readonly EnvironmentPackage[],
   ): Promise<boolean>;
+  /** Keeps a package it was refused; false for a token of anything else. */
+  held(tokenHash: Uint8Array, block: BlockedPackage): Promise<boolean>;
   /** Whether the egress trace id is a preparation's. */
   traced(traceHash: Uint8Array): Promise<boolean>;
   /** Holds its requests to the address first seen; null for no such id. */

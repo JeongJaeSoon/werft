@@ -2,6 +2,7 @@
 // went, and what the next session starts from.
 import { z } from "zod";
 import { userLocaleSchema } from "../access-control/auth.ts";
+import { blockReasonSchema } from "../package-security/responses.ts";
 import { agentIdSchema, sessionIdSchema } from "../shared/ids.ts";
 
 const timestampSchema = z.iso.datetime();
@@ -70,6 +71,16 @@ export const repositoryEnvironmentSchema = z.object({
       /** The command it stopped at, from 1, where one of them failed. */
       stopped_at: z.number().int().positive().nullable(),
       hosts: z.array(z.string()),
+      /** The packages the rules kept from it; `*` is every version. */
+      blocked: z.array(
+        z.object({
+          name: z.string(),
+          version: z.string(),
+          reason: blockReasonSchema,
+        }),
+      ),
+      /** When it is made again though nothing changed, where that is known. */
+      again_at: timestampSchema.nullable(),
       /** How its log ends, for those who may read it. */
       log_end: z.string().nullable(),
     })
@@ -78,7 +89,8 @@ export const repositoryEnvironmentSchema = z.object({
   session: z
     .object({
       session_id: sessionIdSchema,
-      agent_name: z.string(),
+      /** Null for an agent the caller is not told of. */
+      agent: z.object({ id: agentIdSchema, name: z.string() }).nullable(),
       started_at: timestampSchema,
     })
     .nullable(),

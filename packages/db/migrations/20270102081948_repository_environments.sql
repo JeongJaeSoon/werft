@@ -29,6 +29,7 @@ CREATE TABLE "environment_builds" (
 	"exit_code" integer,
 	"hosts" text[] DEFAULT '{}' NOT NULL,
 	"refused" boolean DEFAULT false NOT NULL,
+	"blocked" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"log" text DEFAULT '' NOT NULL,
 	"stops" integer DEFAULT 0 NOT NULL,
 	"arch" text,

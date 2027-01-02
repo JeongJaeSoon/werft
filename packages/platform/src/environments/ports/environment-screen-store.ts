@@ -1,6 +1,7 @@
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { EnvironmentPlan } from "../plan.ts";
 import type { EnvironmentBuild } from "../rules.ts";
+import type { BlockedPackage } from "./environment-access.ts";
 import type { EnvironmentKey } from "./environment-stores.ts";
 
 export type ShownBuild = EnvironmentBuild & {
@@ -11,6 +12,7 @@ export type ShownBuild = EnvironmentBuild & {
   /** The command it stopped at, from 1. */
   stoppedAt: number | null;
   hosts: readonly string[];
+  blocked: readonly BlockedPackage[];
 };
 
 /** A session asked for the commands that is still at it, or its open PR. */
@@ -18,7 +20,7 @@ export type EnvironmentSession = {
   /** Whether the viewer may see it. */
   seen: boolean;
   sessionId: string;
-  agentName: string;
+  agent: { id: string; name: string };
   startedAt: Date;
   pullRequest: { number: number; url: string; branch: string } | null;
 };
@@ -29,6 +31,7 @@ export type EnvironmentScreenRow = EnvironmentKey & {
   /** What a session started now runs under; null before the scheduler said. */
   baseHash: string | null;
   askedAt: Date | null;
+  wantedAt: Date;
   /** Some agent that uses it may take public packages. */
   packages: boolean;
   /** The workspace's secrets by name. Never leaves the server. */

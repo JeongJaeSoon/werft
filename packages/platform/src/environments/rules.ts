@@ -70,6 +70,21 @@ export function environmentDue(
 }
 
 /**
+ * The day a preparation is made again though nothing changed; null where that
+ * is not known, as of a repository nobody used since.
+ */
+export function environmentAgainAt(
+  repository: Parameters<typeof environmentDue>[1],
+): Date | null {
+  if (repository.latest === null) return null;
+  const at = repository.latest.startedAt.getTime() + ENVIRONMENT_KEPT_MS;
+  return environmentDue(new Date(at), repository) &&
+    !environmentDue(new Date(at - 1), repository)
+    ? new Date(at)
+    : null;
+}
+
+/**
  * Whether a session may start from a preparation. One made from an earlier
  * plan is used, and the session's own setup run makes up the difference; one
  * made under another image, CPU, network or package rule is not.

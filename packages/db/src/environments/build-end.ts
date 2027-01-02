@@ -1,19 +1,18 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { environmentBuilds } from "./schema.ts";
 
 /**
- * Ends one that is not to be kept. `stopped` says nothing of the repository,
- * so one whose worker had already told that a command failed is `failed`.
+ * Ends one that is not to be kept: `failed`, or `stopped`, which says nothing
+ * of the repository.
  */
 export async function endEnvironmentBuild(
   db: Database,
   id: string,
-  state: "stopped" | "failed",
+  failed: SQL,
 ): Promise<void> {
-  const { reportedAt, sha256, stops } = environmentBuilds;
-  const failed = sql`(${state} = 'failed' OR (${reportedAt} IS NOT NULL AND ${sha256} IS NULL))`;
+  const { stops } = environmentBuilds;
   await db
     .update(environmentBuilds)
     .set({

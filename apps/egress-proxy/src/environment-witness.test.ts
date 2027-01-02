@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startAddressReports } from "./address-report.ts";
 import { startCredentialProxy } from "./credential.ts";
 import {
@@ -18,21 +19,15 @@ afterEach(async () => {
 });
 
 /** An authorizer that answers each path as told and keeps what it is sent. */
-function authorizer(answers: Record<string, (body: unknown) => Response>) {
+function authorizer(answers: Record<string, () => Response>) {
   const heard: { path: string; body: unknown }[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const path = new URL(request.url).pathname;
-      const body = await request.json();
-      heard.push({ path, body });
-      return answers[path]?.(body) ?? new Response(null, { status: 204 });
-    },
+  const server = startFakeEgressAuthorizer(({ path, body }) => {
+    heard.push({ path, body: JSON.parse(body) });
+    return answers[path]?.() ?? new Response(null, { status: 204 });
   });
-  cleanups.push(() => server.stop(true));
+  cleanups.push(server.stop);
   return {
-    url: `http://127.0.0.1:${server.port}`,
+    url: server.url,
     at: (path: string) =>
       heard.filter((one) => one.path === path).map(({ body }) => body),
   };
@@ -99,13 +94,14 @@ describe("the journal", () => {
 
 test("an answer that a registry holds no such thing is no refusal", () => {
   expect([200, 304, 404, 410].map(refusalIn)).toEqual([null, null, null, null]);
-  expect([401, 403, 429, 502, 503].map((one) => refusalIn(one)?.kind)).toEqual([
-    "other",
-    "other",
-    "other",
-    "unanswered",
-    "unanswered",
-  ]);
+  const kinds = (...of: number[]) => of.map((one) => refusalIn(one)?.kind);
+  expect(new Set(kinds(401, 403, 422))).toEqual(new Set(["other"]));
+});
+
+test("one that has no time for it now leaves the record incomplete", () => {
+  for (const status of [408, 425, 429, 502, 503]) {
+    expect([status, refusalIn(status)?.kind]).toEqual([status, "unanswered"]);
+  }
 });
 
 test("the forward port notes an address off the lists, with or without a trace id", async () => {
