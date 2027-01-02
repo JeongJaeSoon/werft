@@ -585,6 +585,22 @@ if [ -n "$FROM_RELEASE" ]; then
       and (.[1].items | map(.id)) as $ids | (.[-2] | length == 1 and (.[0] | IN($ids[])))' "$1" >/dev/null ||
       fail "the calls of ${old_day} are not all told: $(jq -c . "$1")"
   }
+  # A session nobody used for long, out of sight and to be deleted in five days.
+  s_unused="$(new_session '{"id":"upgrade-unused","steps":[],"final":"unused turn done"}')"
+  wait_turn "$s_unused" 1
+  pause_session "$s_unused"
+  turn_sql "INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id, period_days, last_used_at, notified_at, slack_notice, notice_settled_at, deleted_at, purge_after)
+    SELECT id, workspace_id, 'deleted', gen_random_uuid(), 30, now() - interval '40 days', now() - interval '2 days', 'no_thread', now() - interval '2 days', now() - interval '2 days', now() + interval '5 days'
+    FROM sessions WHERE id = '${s_unused}'"
+  # unused_booked <when>: it is booked still, and nobody is shown it.
+  unused_booked() {
+    local booked shown
+    booked="$(turn_sql "SELECT c.state || ' ' || h.state FROM session_cleanups c JOIN hidden_conversations h ON h.only_session_id = c.session_id WHERE c.session_id = '${s_unused}'")"
+    [ "$booked" = "deleted delete_scheduled" ] || fail "the unused session is '${booked}' $1"
+    shown="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${API_PORT}/v1/sessions/${s_unused}" -H @"$auth")"
+    [ "$shown" = 404 ] || fail "the unused session answers ${shown} $1"
+    echo "the unused session is booked and out of sight $1"
+  }
   old_reads "$work/old-${FROM_RELEASE}.json"
   echo "model calls of ${old_day}: $(jq -sc '.[1].items | length' "$work/old-${FROM_RELEASE}.json")"
   kind_dm_agent "$API_PORT"
@@ -1009,6 +1025,8 @@ if [ -n "$FROM_RELEASE" ]; then
   diff "$work/old-in-database.json" "$work/old-moved.json" || fail "the calls of ${old_day} read otherwise once moved"
   pass
 
+  unused_booked "after the upgrade"
+
   # The database stays as this checkout's migrate left it: a rollback runs no
   # hook, so the release's roles must start on it as it is, or, where they had
   # to stop for a migration, as the guide's SQL leaves it.
@@ -1083,6 +1101,23 @@ if [ -n "$FROM_RELEASE" ]; then
   done
   [ "$replies" = 1 ] || fail "a DM sent after the rollback has ${replies} answers, not one"
   echo "a DM sent after the rollback was answered by ${FROM_RELEASE}"
+  pass
+
+  # The api looks at every booked deletion as it starts on a database server
+  # that was started again. Its volume outlasts the container alone.
+  step "${FROM_RELEASE} starts once the database server was started again"
+  server_since="$(turn_sql 'SELECT pg_postmaster_start_time()')"
+  k exec deploy/postgres -- sh -c 'kill -INT "$(head -n 1 /var/lib/postgresql/data/postmaster.pid)"'
+  for _ in $(seq 1 60); do
+    sleep 2
+    server_now="$(turn_sql 'SELECT pg_postmaster_start_time()' 2>/dev/null || true)"
+    [ -z "$server_now" ] || [ "$server_now" = "$server_since" ] || break
+  done
+  [ -n "$server_now" ] && [ "$server_now" != "$server_since" ] || fail "the database server was not started again"
+  k rollout restart "deploy/${fullname}-api"
+  k rollout status "deploy/${fullname}-api" --timeout=600s || fail "${FROM_RELEASE}'s api is not ready on the database started again"
+  open_api
+  unused_booked "after the rollback and the database server's start"
   pass
   exit 0
 fi

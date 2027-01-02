@@ -13,6 +13,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { unusedDeletions } from "./unused-deletions.ts";
+import { unusedHeard } from "./unused-heard.ts";
 
 const SESSION_CLEANUP_NOTICE_KEY_PREFIX = "session_cleanup_notice:";
 
@@ -49,6 +50,8 @@ export const slackSessionCleanupNotices: SessionCleanupNotices = {
   held: async (tx, sessionId) =>
     (await emergencyStopHolds(tx, sessionId)) &&
     (await sessionNoticeThread(tx, sessionId, "any")) !== undefined,
+
+  heard: unusedHeard,
 
   async tell(tx, notice) {
     const link = await sessionNoticeThread(tx, notice.sessionId, "any");

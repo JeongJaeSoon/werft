@@ -182,11 +182,11 @@ export async function advanceHiddenDeletion(
       AND state = ${state === "deleted" ? "deleting" : "delete_scheduled"}`);
 }
 
-/** An earlier release deleted `hc`, by what that release knew of. */
+/** `hc` is deleted, and not marked as gone over to its end. */
 export const deletedBefore = sql`(hc.state = 'deleted'
   AND hc.only_session_id IS NULL AND hc.cleared_at IS NULL)`;
 
-/** Nothing is left of one of them: it is not gone over again. */
+/** One of them is gone over to its end. */
 export const markCleared = (tx: Database, hiddenId: string): Promise<unknown> =>
   tx.execute(sql`
     UPDATE hidden_conversations hc SET cleared_at = now()
@@ -214,7 +214,10 @@ export const insertUnusedDeletion = (
   sessionId: string,
 ): Promise<unknown> => bookUnused(tx, sql`c.session_id = ${sessionId}::uuid`);
 
-/** The sessions are in use again, or hidden by a person from here on. */
+/**
+ * The sessions are in use again, or hidden by a person from here on; one whose
+ * days are over is booked still, and keeps its row.
+ */
 export async function dropUnusedDeletions(
   tx: Database,
   sessionIds: readonly string[],
@@ -223,7 +226,9 @@ export async function dropUnusedDeletions(
   await tx.execute(sql`
     DELETE FROM hidden_conversations
     WHERE only_session_id = ${idsOf(sessionIds)}
-      AND state = 'delete_scheduled'`);
+      AND state = 'delete_scheduled'
+      AND NOT EXISTS (SELECT 1 FROM session_cleanups c
+        WHERE c.session_id = only_session_id AND c.state = 'deleted')`);
 }
 
 /** Moves the deletion of a session alone on, as its purge goes. */

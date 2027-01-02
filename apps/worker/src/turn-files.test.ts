@@ -357,6 +357,83 @@ test("[보안] a file of a thread deleted since is taken out of the workspace wh
   expect(warned).toEqual([]);
 });
 
+/** Git in the folder, as the worker and the agent's commands leave it. */
+function gitIn(cwd: string) {
+  mkdirSync(cwd, { recursive: true });
+  const git = (...args: string[]) => {
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { cwd },
+    );
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    return run.stdout.toString();
+  };
+  git("init", "-q");
+  return {
+    git,
+    commit(files: Record<string, string>) {
+      for (const [name, text] of Object.entries(files)) {
+        writeFileSync(join(cwd, name), text);
+      }
+      git("add", ".");
+      git("commit", "-q", "--allow-empty", "-m", "one");
+    },
+    /** HEAD as what was fetched of origin. */
+    fetched() {
+      git("remote", "add", "origin", "https://example.invalid/app.git");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+    },
+  };
+}
+
+test("a file of the repository stays in its checkout, moved by the agent too, and a copy the agent committed there goes", async () => {
+  const { files, workspace, warned } = stage({});
+  const settings = `retries: ${randomUUID()}\n`;
+  const form = `form ${randomUUID()}`;
+  const image = `image ${randomUUID()}`;
+  const repo = join(workspace, "app");
+  const { git, commit, fetched } = gitIn(repo);
+  const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${sha256(image)}\nsize ${image.length}\n`;
+  commit({ "settings.yml": settings, "logo.png": pointer });
+  fetched();
+  writeFileSync(join(repo, "logo.png"), image);
+  commit({ "form.md": form });
+  git("mv", "settings.yml", "moved.yml");
+  writeFileSync(join(repo, "logo.png"), image);
+  writeFileSync(join(workspace, "settings.yml"), settings);
+  await files.erase([settings, form, image].map(sha256));
+  expect(readdirSync(repo).sort()).toEqual([".git", "logo.png", "moved.yml"]);
+  // Outside the checkout it is a copy as any other.
+  expect(readdirSync(workspace)).toEqual(["app"]);
+  expect(warned).toEqual([]);
+});
+
+test("a repository of which nothing is known to be fetched keeps what it has committed, and the workspace of a session without one what it began with", async () => {
+  const text = `form ${randomUUID()}`;
+  const restored = stage({});
+  const checkout = gitIn(restored.workspace);
+  checkout.commit({ "form.md": text });
+  checkout.git("remote", "add", "origin", "https://example.invalid/app.git");
+  await restored.files.erase([sha256(text)]);
+  expect(existsSync(join(restored.workspace, "form.md"))).toBe(true);
+
+  const local = stage({});
+  const own = gitIn(local.workspace);
+  own.commit({ "began.md": text });
+  own.commit({ "copy.md": `second ${text}` });
+  await local.files.erase([sha256(text), sha256(`second ${text}`)]);
+  expect(readdirSync(local.workspace).sort()).toEqual([".git", "began.md"]);
+});
+
 test("a workspace that could not be gone through is at the next turn", async () => {
   const { files, workspace, warned } = stage({});
   const text = `form ${randomUUID()}`;

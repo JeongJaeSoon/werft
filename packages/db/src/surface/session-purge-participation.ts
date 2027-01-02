@@ -7,6 +7,7 @@ import { keepFileOrigins } from "./file-origins.ts";
 import { bookPostRemovals } from "./post-removals.ts";
 import { routineRowsOf } from "./routine-digest-rows.ts";
 import { unusedDeletions } from "./unused-deletions.ts";
+import { unusedHeard } from "./unused-heard.ts";
 
 /**
  * Slack's part in the purge of a session. First, what the sessions that go on
@@ -19,6 +20,7 @@ import { unusedDeletions } from "./unused-deletions.ts";
  * over handed work, is emptied. Its links stay, which hold no text.
  */
 export const slackSessionPurgeParticipation: SessionPurgeParticipation = {
+  heard: unusedHeard,
   async begin(tx, sessionId) {
     await unusedDeletions.begun(tx, sessionId);
     await keepFileOrigins(tx, sessionId);

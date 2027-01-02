@@ -148,7 +148,7 @@ const HAND_WRITTEN = [
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
   // A booked deletion called off leaves nothing for the next one.
-  "function hidden_conversations_end_booking() trigger language plpgsql volatility=v parallel=u body md5 99f49e43a2b6f7f0bdeec69e39a086d5",
+  "function hidden_conversations_end_booking() trigger language plpgsql volatility=v parallel=u body md5 c965a57144854b3d5b9330d45dd719de",
   // 0634: an inbound event row changes once, to how it ended.
   "function inbound_events_settle_once() trigger language plpgsql volatility=v parallel=u body md5 b8119fa46401f7e43eced61a86712379",
   // 0410: the two procfs files that list the database server's addresses,

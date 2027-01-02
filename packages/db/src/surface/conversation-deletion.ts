@@ -89,11 +89,11 @@ export type ConversationDeletionRun = {
   failed: number;
 };
 
-/** What one run did again of what earlier releases had deleted. */
+/** What one run did of the deletions not marked as gone over to their end. */
 export type EarlierDeletionsRun = {
   /** Conversations gone over, each once. */
   conversations: number;
-  /** Posts, messages, answers and handed files that were still there. */
+  /** Posts, messages, answers and handed files it deleted. */
   items: number;
   /** Left as they are: someone went on in the place since. */
   inUse: number;
@@ -106,13 +106,13 @@ const ROWS_AT_ONCE = 1_000;
 /** Counts what a deletion finds to delete. */
 type Found = { items: number };
 
-/** An earlier release deleted it, by what that release knew of. */
+/** Deleted, and not marked as gone over to its end. */
 const deletedEarlier = (row: HiddenRow) =>
   row.state === "deleted" &&
   row.only_session_id === null &&
   row.cleared_at === null;
 
-/** Its words go: for the first time, or what an earlier release left. */
+/** Its words go. */
 const underway = (row: HiddenRow | null): row is HiddenRow =>
   row !== null && (row.state === "deleting" || deletedEarlier(row));
 
@@ -675,8 +675,8 @@ export function createPostgresConversationDeletion(
     },
 
     /**
-     * Goes once over what an earlier release deleted, for what that release
-     * did not know of. After the purge of its sessions, which does the same.
+     * Goes once over each deletion not marked as gone over to its end. After
+     * the purge of its sessions, which does the same.
      */
     async goOverEarlier(
       onFailure: (error: unknown) => void,

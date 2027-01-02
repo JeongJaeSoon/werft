@@ -4,6 +4,7 @@ import type {
   SessionStatus,
 } from "@werft-ai/contracts";
 import {
+  type ChannelOwners,
   type ConversationParties,
   type HidingConversation,
   type HidingPlaceView,
@@ -961,6 +962,27 @@ export async function readPlace(
   };
 }
 
+/**
+ * `readPlace` of the conversation the session is in, of which that session
+ * alone is out of sight, or to be.
+ */
+export async function readSessionAlone(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+  viewer: SessionViewer,
+  inSlack = false,
+): Promise<SeenPlace | null> {
+  const place = await placeOfRef(db, workspaceId, { by: "id", id: sessionId });
+  return (
+    place &&
+    readPlace(db, { ...place, sessionId }, viewer, {
+      sessions: [{ id: sessionId, relation: "own" }],
+      inSlack,
+    })
+  );
+}
+
 /** Whether something written outside every thread stands in Slack. */
 async function talkInSlack(
   db: Database,
@@ -990,3 +1012,15 @@ async function threadKind(
   if (thread.channelId.startsWith("D")) return "dm";
   return row?.kind === "public_channel" ? "channel" : "private_channel";
 }
+
+/** Whose the conversation is, as its rules ask. */
+export const partiesOf = (
+  { between }: Pick<SeenPlace, "between">,
+  channelOwners: ChannelOwners = "unknown",
+): ConversationParties =>
+  between.kind === "team"
+    ? {
+        kind: "team",
+        channelOwners: between.channel === null ? null : channelOwners,
+      }
+    : between;

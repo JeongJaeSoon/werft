@@ -11,7 +11,7 @@ export const SESSION_PURGE_CLAIM_MS = 15 * 60 * 1000;
 /** A session a run claimed; `takenOver` from a run that stopped part way. */
 export type SessionPurgeClaim = { sessionId: string; takenOver: boolean };
 
-/** The most sessions of an earlier release one run goes over again. */
+/** The most of `purgedBefore` one run goes over. */
 export const SESSIONS_CLEARED_AGAIN_PER_RUN = 1_000;
 
 /**
@@ -66,8 +66,8 @@ export interface SessionPurge {
     claim: SessionPurgeClaim,
     done: { rows: SessionPurgeRows; objects: SessionPurgeObjects },
   ): Promise<boolean>;
-  /** The sessions an earlier release purged, which may have left something. */
+  /** The purged sessions not marked as gone over to their end. */
   purgedBefore(): Promise<string[]>;
-  /** Nothing is left of one of them: it is not gone over again. */
+  /** Marks one of them so. */
   cleared(sessionId: string): Promise<void>;
 }

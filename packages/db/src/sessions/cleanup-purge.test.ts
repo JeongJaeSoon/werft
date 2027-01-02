@@ -15,6 +15,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { webInputBodyHash } from "../conversations/conversation-turns.ts";
+import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -66,9 +67,10 @@ afterEach(async () => {
   await client.close();
 });
 
-const purge = (
-  surface: SessionPurgeParticipation = slackSessionPurgeParticipation,
-) =>
+/** Somebody hears of every session here: who does is unused-heard.test.ts's. */
+const heard = { ...slackSessionPurgeParticipation, heard: async () => true };
+
+const purge = (surface: SessionPurgeParticipation = heard) =>
   createPostgresSessionPurge(
     db,
     "disabled",
@@ -860,10 +862,23 @@ describe("claiming a deleted session for its purge", () => {
       unanswered.sessionId,
       new Date(Date.now() + DAY),
     );
+    // Hidden while its days ran; one hidden once they were over is not kept.
     const hidden = await closedSession();
+    const hiddenId = randomUUID();
+    await insertHiddenConversation(db, {
+      id: hiddenId,
+      workspaceId: randomUUID(),
+      sessionId: hidden.sessionId,
+      topicId: null,
+      thread: null,
+      reason: "other",
+      userId: null,
+      saw: false,
+      at: new Date(Date.now() - DAY),
+    });
     await putAway(db, {
       cause: "person_hid",
-      hiddenId: randomUUID(),
+      hiddenId,
       sessions: [{ sessionId: hidden.sessionId, relation: "own" }],
     });
     const kept = [launched, unanswered, hidden];
@@ -876,6 +891,36 @@ describe("claiming a deleted session for its purge", () => {
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }
+  });
+
+  test("one whose thread is not told yet is not purged, however long ago it was booked", async () => {
+    const s = await closedSession();
+    await deleted(s.sessionId);
+    const notice = (state: "pending" | "sent") =>
+      db.execute(sql`
+        UPDATE session_cleanups SET slack_notice = ${state}
+        WHERE session_id = ${s.sessionId}::uuid`);
+    await notice("pending");
+    expect(await purge().claim()).toEqual({ claimed: [], waiting: 0 });
+    await notice("sent");
+    expect((await purge().claim()).claimed).toHaveLength(1);
+  });
+
+  test("nor is one whose thread is to be told again since the run listed it", async () => {
+    for (const s of [await closedSession(), await closedSession()]) {
+      await deleted(s.sessionId);
+    }
+    // As the first of the two is taken, the other's notice is open again.
+    const meanwhile = purge({
+      ...heard,
+      heard: async (tx, sessionId) => {
+        await tx.execute(sql`
+          UPDATE session_cleanups SET slack_notice = 'pending'
+          WHERE session_id <> ${sessionId}::uuid`);
+        return true;
+      },
+    });
+    expect((await meanwhile.claim()).claimed).toHaveLength(1);
   });
 
   test("two runs at once claim a session once", async () => {
@@ -1570,6 +1615,7 @@ describe("ending a purge", () => {
 
     // The first run stops part way: its surface's part fails.
     const stopping: SessionPurgeParticipation = {
+      heard: async () => true,
       async begin() {},
       async clear() {
         throw new Error("stopped");

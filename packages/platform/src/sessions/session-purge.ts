@@ -22,9 +22,9 @@ export type SessionPurgeRun = {
   archiveObjects: number;
   objectsNotCounted: number;
   uploads: number;
-  /** Sessions an earlier release purged, gone over again. */
+  /** Purged sessions gone over to their end. */
   earlier: number;
-  /** What was still left of those: rows, and objects. */
+  /** What was deleted of those: rows, and objects. */
   earlierRows: number;
   earlierObjects: number;
 };

@@ -133,10 +133,12 @@ export async function releaseUnusedOfTopic(
   if (!place) return;
   const booked = rowsOf<{ id: string }>(
     await db.execute(sql`
-      SELECT only_session_id::text AS id FROM hidden_conversations
-      WHERE state = 'delete_scheduled' AND workspace_id = ${workspaceId}::uuid
-        AND only_session_id IN (${sessionsWhereItBegan(place)})
-      ORDER BY only_session_id`),
+      SELECT c.session_id::text AS id FROM session_cleanups c
+      WHERE c.state = 'deleted' AND c.workspace_id = ${workspaceId}::uuid
+        AND c.session_id IN (${sessionsWhereItBegan(place)})
+        AND NOT EXISTS (SELECT 1 FROM hidden_sessions hs
+          WHERE hs.session_id = c.session_id)
+      ORDER BY c.session_id`),
   );
   for (const { id } of booked) {
     await releaseUnusedSession(db, id, { receiptId: randomUUID(), userId });

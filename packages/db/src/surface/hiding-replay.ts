@@ -20,14 +20,13 @@ import {
   lockedHidden,
   lockPlace,
   ofPlace,
-  partiesOf,
   readHidden,
   sameKind,
   splitCopies,
   withdraw,
 } from "./conversation-hiding.ts";
 import { leaveHidden, unhide } from "./hidden-back.ts";
-import type { HidingPlace } from "./hiding-places.ts";
+import { type HidingPlace, partiesOf } from "./hiding-places.ts";
 
 // What the records of hidden conversations do again in a restored database.
 

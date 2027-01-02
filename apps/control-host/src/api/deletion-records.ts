@@ -4,6 +4,7 @@ import {
   deletionRecordNotWritten,
   deletionsReplayed,
   markDeletionsReplayed,
+  matchUnusedDeletions,
   restartBookedDeletions,
   servedBy,
 } from "@werft-ai/db";
@@ -168,6 +169,7 @@ async function replayDeletions(
       );
     }
   }
+  await db.transaction((tx) => matchUnusedDeletions(tx));
   const restarted = await restartBookedDeletions(db, keys);
   if (restarted > 0) {
     logger.warn(

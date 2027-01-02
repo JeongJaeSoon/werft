@@ -15,6 +15,7 @@ import type {
   WorkerGatewayClient,
 } from "@werft-ai/runtime-core";
 import { digestFile } from "./file-digests.ts";
+import { isCheckout, repositoryContents } from "./repository-contents.ts";
 import { entriesIn, openDirectories } from "./workspace-tree.ts";
 
 /** Where the files people attached to the session's messages are laid out. */
@@ -93,24 +94,35 @@ const MAY_PASS: ReadonlySet<TurnFileUnread> = new Set([
 ]);
 
 /**
- * Removes each file under `directory` whose digest is one of `digests`. A link
+ * Removes each file under `directory` whose digest is one of `digests`, but
+ * for what the repository it is in had itself (`repositoryContents`). A link
  * is not followed. Answers how many could not be looked at or removed.
  */
 async function removeCopies(
   directory: string | Buffer,
   digests: ReadonlySet<string>,
+  around: ReturnType<typeof repositoryContents> = async () => false,
 ): Promise<number> {
   let failed = 0;
+  const had = (await isCheckout(directory))
+    ? repositoryContents(directory.toString())
+    : around;
   for (const { path } of await entriesIn(directory)) {
     try {
       const found = await lstat(path);
-      if (found.isDirectory()) failed += await removeCopies(path, digests);
-      else if (
-        found.isFile() &&
-        found.size > 0 &&
-        found.size <= TURN_FILE_MAX_BYTES &&
-        digests.has((await digestFile(path)).sha256)
+      if (found.isDirectory()) {
+        failed += await removeCopies(path, digests, had);
+        continue;
+      }
+      if (
+        !found.isFile() ||
+        found.size === 0 ||
+        found.size > TURN_FILE_MAX_BYTES
       ) {
+        continue;
+      }
+      const { sha256 } = await digestFile(path);
+      if (digests.has(sha256) && !(await had(path, sha256))) {
         await rm(path, { force: true });
       }
     } catch (error) {

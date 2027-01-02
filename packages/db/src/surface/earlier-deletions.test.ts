@@ -1,5 +1,5 @@
-// What an earlier release deleted is gone over once by the daily job: a
-// conversation is then as empty as one this release deletes.
+// The daily job goes once over each deletion not marked as gone over to its
+// end: nothing of the conversation or its sessions is then there.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
@@ -90,7 +90,7 @@ const NOTHING = {
   some: false,
 };
 
-test("[보안] every word left of a thread and of a 1:1 goes, in one run that counts them, and another thread's stay", async () => {
+test("[보안] every word of a thread and of a 1:1 goes, in one run that counts them, and another thread's stay", async () => {
   const world = await hidingWorld(db);
   const [word, kept] = [randomUUID(), randomUUID()];
   const [ts, besideTs] = ["1710000001.000100", "1710000002.000100"];

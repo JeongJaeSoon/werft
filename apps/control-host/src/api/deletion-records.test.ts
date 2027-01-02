@@ -250,6 +250,45 @@ describe("the deletion records when the api starts", () => {
     }
   };
 
+  test("a session alone is booked as its cleanup says once the api is up, whatever its row said", async () => {
+    const [back, booked] = [randomUUID(), randomUUID()];
+    await client.exec("SET session_replication_role = replica");
+    for (const [id, state] of [
+      [back, "restored"],
+      [booked, "deleted"],
+    ]) {
+      await client.query(
+        `INSERT INTO sessions (id, owner_id, workspace_id, repository_mode)
+         VALUES ($1::uuid, $1::uuid::text, $1::uuid, 'none')`,
+        [id],
+      );
+      await client.query(
+        `INSERT INTO session_cleanups (session_id, workspace_id, state,
+           notice_id, period_days, last_used_at, notified_at, slack_notice,
+           deleted_at, purge_after, restored_at)
+         VALUES ($1, $1, $2, gen_random_uuid(), 30, now(), now(), 'sent',
+           now(), now() + interval '5 days', now())`,
+        [id, state],
+      );
+    }
+    await client.query(
+      `INSERT INTO hidden_conversations (id, workspace_id, only_session_id,
+         state, reason, hider_saw, hidden_at, deletion_hid)
+       VALUES (gen_random_uuid(), $1, $1, 'delete_scheduled', 'other', false,
+         now(), true)`,
+      [back],
+    );
+    await client.exec("SET session_replication_role = origin");
+    await start(await bucket(), logged());
+    const { rows } = await client.query(
+      "SELECT only_session_id AS id, state FROM hidden_conversations",
+    );
+    expect(rows).toEqual([{ id: booked, state: "delete_scheduled" }]);
+    await client.exec(
+      "DELETE FROM hidden_conversations; DELETE FROM session_cleanups",
+    );
+  });
+
   test.each([
     ["with records in the store", async () => bucket()],
     ["with the object store disabled", async () => undefined],

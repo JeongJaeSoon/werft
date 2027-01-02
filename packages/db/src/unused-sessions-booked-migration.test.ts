@@ -230,6 +230,38 @@ test("[보안] each person sees the same conversations before and after, and as 
   );
 }, 120_000);
 
+test("the statement v0.8.0 to v0.10.0 let booked deletions go with leaves one of a session alone booked, and lets that of a conversation go", async () => {
+  await upgrade();
+  const row = async (column: string, name: string) =>
+    (
+      await rows<{ state: string; deletion_hid: boolean | null }>(
+        `SELECT state, deletion_hid FROM hidden_conversations WHERE ${column} = $1`,
+        [made[name]],
+      )
+    )[0];
+  const seen = await seenByEach();
+  expect(await row("only_session_id", "unused")).toMatchObject({
+    state: "delete_scheduled",
+  });
+  const released = await rows<{ session_id: string | null }>(
+    `UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+       delete_by_user_id = NULL, delete_after = NULL,
+       deletion_released_at = now()
+     WHERE state = 'delete_scheduled' AND NOT id = ANY('{}'::uuid[])
+     RETURNING session_id`,
+  );
+  // None of the others is counted to an owner as let go.
+  expect(released).toEqual([{ session_id: made.booked as string }]);
+  expect(await row("session_id", "booked")).toMatchObject({ state: "hidden" });
+  for (const name of ["unused", "unusedLater"]) {
+    expect(await row("only_session_id", name)).toEqual({
+      state: "delete_scheduled",
+      deletion_hid: true,
+    });
+  }
+  expect(await seenByEach()).toEqual(seen);
+}, 120_000);
+
 test.each([
   [
     "one is left out",

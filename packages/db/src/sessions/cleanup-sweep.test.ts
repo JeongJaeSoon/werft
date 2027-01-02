@@ -51,12 +51,11 @@ afterEach(async () => {
   await client.close();
 });
 
+/** Somebody hears of every session here: who does is unused-heard.test.ts's. */
+const notices = { ...slackSessionCleanupNotices, heard: async () => true };
+
 const cleanup = () =>
-  createPostgresSessionCleanup(
-    db,
-    slackSessionCloseParticipation,
-    slackSessionCleanupNotices,
-  );
+  createPostgresSessionCleanup(db, slackSessionCloseParticipation, notices);
 
 /** One run, as the first of its hour. */
 async function run(
@@ -897,7 +896,7 @@ describe("a database restored from a backup, whose booked days ran out in the me
         db,
         "disabled",
         slackSessionCloseParticipation,
-        slackSessionPurgeParticipation,
+        { ...slackSessionPurgeParticipation, heard: notices.heard },
       ).claim()
     ).claimed.length;
 

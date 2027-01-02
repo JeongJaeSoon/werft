@@ -14,8 +14,9 @@ export async function unhide(tx: Database, hiddenId: string): Promise<void> {
     sql`SELECT hc.topic_id FROM hidden_conversations hc
       WHERE hc.id = ${hiddenId}::uuid`,
   );
-  await deleteHiddenConversation(tx, hiddenId);
+  // Its sessions first: when it was hidden tells which of them come back.
   await bringBack(tx, { cause: "person_hid", hiddenId });
+  await deleteHiddenConversation(tx, hiddenId);
 }
 
 /** Hidden before its deletion was booked: only what that took along returns. */

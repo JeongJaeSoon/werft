@@ -25,6 +25,17 @@ export const returnable = sql`(c.state = 'deleted'
   AND (c.purge_after > now() OR c.slack_notice = 'pending'))`;
 
 /**
+ * Whether the days of the booked deletion `c` are over for good: whatever
+ * hides the session from here on, it is deleted and never comes back. Not
+ * where a person hid it while they ran, which puts it in use (`putAway`).
+ */
+export const daysOver = sql`(c.state = 'deleted' AND NOT ${returnable}
+  AND NOT EXISTS (SELECT 1 FROM hidden_sessions hs
+    JOIN hidden_conversations hc ON hc.id = hs.hidden_id
+    WHERE hs.session_id = c.session_id AND NOT hs.by_deletion
+      AND hc.hidden_at < c.purge_after))`;
+
+/**
  * The days of the booked deletions of unused sessions run from now for those
  * `which` holds of, over the row `c`: once the line that tells of one went or
  * can no longer go, and in a database brought back from a backup.
@@ -206,23 +217,26 @@ export async function moveHidden(
 /**
  * Brings back the sessions hidden with `hiddenId`, or those its deletion took
  * along alone, but for one hidden with another conversation as well. Each
- * counts as used now: what was hidden for long is not unused since.
+ * counts as used now: what was hidden for long is not unused since. One whose
+ * days as unused are over (`daysOver`) stays out of sight.
  */
 async function showAgain(
   tx: Database,
   { hiddenId, byDeletion }: BackFromPerson,
 ): Promise<void> {
-  const shown = rowsOf<{ id: string }>(
+  const shown = rowsOf<{ id: string; over: boolean }>(
     await tx.execute(sql`
       WITH gone AS (DELETE FROM hidden_sessions
         WHERE hidden_id = ${hiddenId}::uuid
           ${byDeletion ? sql`AND by_deletion` : sql``}
         RETURNING session_id)
-      SELECT session_id::text AS id FROM gone
+      SELECT session_id::text AS id, EXISTS (SELECT 1 FROM session_cleanups c
+        WHERE c.session_id = gone.session_id AND ${daysOver}) AS over
+      FROM gone
       WHERE NOT EXISTS (SELECT 1 FROM hidden_sessions hs
         WHERE hs.session_id = gone.session_id
           AND hs.hidden_id <> ${hiddenId}::uuid)`),
-  ).map((row) => row.id);
+  ).flatMap((row) => (row.over ? [] : [row.id]));
   if (shown.length === 0) return;
   await tx.execute(sql`
     INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
@@ -255,7 +269,7 @@ type BackRow = {
  * row, null when it is no longer to be brought back: while its days are not
  * over by `userId`, null for one Werft does not know or for itself, or once
  * they are by the cleanup, for the decision `deferred` names, as SQL over the
- * session `s`.
+ * session `s`. One `unheard` of is brought back at any time.
  */
 export function bringBack(tx: Database, act: BackFromPerson): Promise<null>;
 export function bringBack(
@@ -263,6 +277,7 @@ export function bringBack(
   act: { cause: "unused"; sessionId: string } & (
     | { userId: string | null }
     | { deferred: SQL }
+    | { unheard: true }
   ),
 ): Promise<BackRow | null>;
 export async function bringBack(
@@ -272,6 +287,7 @@ export async function bringBack(
     | ({ cause: "unused"; sessionId: string } & (
         | { userId: string | null }
         | { deferred: SQL }
+        | { unheard: true }
       )),
 ): Promise<BackRow | null> {
   if (act.cause === "person_hid") {
@@ -279,13 +295,18 @@ export async function bringBack(
     return null;
   }
   const by =
-    "userId" in act
-      ? { user: sql`${act.userId}::uuid`, open: sql`NULL::text` }
-      : { user: sql`NULL::uuid`, open: act.deferred };
+    "deferred" in act
+      ? { user: sql`NULL::uuid`, open: act.deferred }
+      : {
+          user: sql`${"userId" in act ? act.userId : null}::uuid`,
+          open: sql`NULL::text`,
+        };
   const due =
     "userId" in act
       ? returnable
-      : sql`c.purge_after <= now() AND d.reason IS NOT NULL`;
+      : "unheard" in act
+        ? sql`true`
+        : sql`c.purge_after <= now() AND d.reason IS NOT NULL`;
   const [row] = rowsOf<BackRow>(
     await tx.execute(sql`
       UPDATE session_cleanups c SET state = 'restored', restored_at = now(),

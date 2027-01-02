@@ -78,8 +78,8 @@ export const hiddenConversations = pgTable(
     deleteAfter: timestamp("delete_after", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     /**
-     * When all of it was deleted as this release knows it. Null on one an
-     * earlier release deleted, which the daily purge goes over once.
+     * When its deletion was gone over to its end. The daily purge goes once
+     * over a deleted one that has none.
      */
     clearedAt: timestamp("cleared_at", { withTimezone: true }),
     /**

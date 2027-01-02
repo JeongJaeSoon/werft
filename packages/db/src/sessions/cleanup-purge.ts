@@ -20,7 +20,7 @@ import { forgetDroppedPaths, forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { sessionHidingOf } from "./cleanup-hidden.ts";
+import { sessionHiddenByAdmin, sessionHidingOf } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   DENIED_REQUEST_SKELETON,
@@ -55,6 +55,8 @@ export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
  * deleted or emptied.
  */
 export type SessionPurgeParticipation = {
+  /** `SessionCleanupNotices.heard` */
+  heard(tx: Database, sessionId: string): Promise<boolean>;
   /** Before any of the session's content goes, on every try. */
   begin(tx: Database, sessionId: string): Promise<void>;
   clear(
@@ -150,7 +152,7 @@ export const PURGED_BY = {
 const DENIED = sql`(kind = 'permission' AND (answer ->> 'decision') = 'deny'
   AND tool_use_id IS NOT NULL)`;
 
-/** An earlier release purged `c`, by what that release knew of. */
+/** `c` is purged, and not marked as gone over to its end. */
 const PURGED_BEFORE = sql`(c.state = 'purged' AND c.cleared_at IS NULL)`;
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -194,6 +196,7 @@ export function createPostgresSessionPurge(
         state: string;
         due: boolean;
         stale: boolean;
+        hidden: boolean;
         ready: boolean;
       }>(
         await tx.execute(sql`
@@ -201,6 +204,7 @@ export function createPostgresSessionPurge(
             c.purge_after <= now() AND c.slack_notice <> 'pending' AS due,
             coalesce(c.purge_claimed_at <= now() - make_interval(
               secs => ${SESSION_PURGE_CLAIM_MS / 1000}::int), false) AS stale,
+            ${sessionHiddenByAdmin(sql`s.id`)} AS hidden,
             s.admission_state = 'closed'
               AND ${cleanupKeep(close)} = 'none'
               AND (s.workspace_retained_until IS NULL
@@ -216,6 +220,10 @@ export function createPostgresSessionPurge(
         return null;
       }
       if (!takenOver && !row.ready) return "waiting" as const;
+      // The cleanup lets go of one nobody hears of.
+      if (!takenOver && !row.hidden && !(await surface.heard(tx, sessionId))) {
+        return "waiting" as const;
+      }
       const claimed = rowsOf(
         await tx.execute(sql`
           UPDATE session_cleanups c

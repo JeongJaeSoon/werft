@@ -12,6 +12,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   type CleanupFacts,
@@ -39,6 +40,12 @@ export const DEFER_INACTIVE_SESSION = "defer_inactive_session";
  * to be deleted, and keeping the booking among the hidden conversations.
  */
 export type SessionCleanupNotices = {
+  /**
+   * Whether anybody hears that the session is to be deleted: its thread is
+   * told, or an active person has it in their list and calls it off there.
+   * One nobody hears of is not deleted for being unused.
+   */
+  heard(tx: Database, sessionId: string): Promise<boolean>;
   /**
    * An emergency stop keeps the session's thread from being told for now: its
    * deletion is not booked until the stop ends.
@@ -81,11 +88,18 @@ const READ_PER_RUN = SESSION_CLEANUPS_PER_RUN * 5;
 export const cleanupLapsed = sql`EXISTS (SELECT 1 FROM session_cleanup_sweep w
   WHERE w.last_run_at < now() - interval '1 day')`;
 
-/** Gives every booked deletion of an unused session its days from now on. */
+/**
+ * Gives every booked deletion of an unused session its days from now on, but
+ * for one a person hid since, whose days were over by then (`daysOver`).
+ */
 export const startCleanupOver = (
   tx: Database,
   when = sql`true`,
-): Promise<unknown> => countFromNow(tx, when);
+): Promise<unknown> =>
+  countFromNow(
+    tx,
+    sql`${when} AND NOT ${sessionHiddenByAdmin(sql`c.session_id`)}`,
+  );
 
 // A session that moves between the read and the close is read again.
 const REVISION_ATTEMPTS = 3;
@@ -198,6 +212,7 @@ export function createPostgresSessionCleanup(
       if (verdict !== "book") return null;
       if (await notices.held(tx, sessionId)) return "waiting" as const;
       if (!(await restorable(tx, session))) return "held" as const;
+      if (!(await notices.heard(tx, sessionId))) return "held" as const;
       const noticeId = randomUUID();
       const row = await putAway(tx, {
         cause: "unused",
@@ -246,17 +261,28 @@ export function createPostgresSessionCleanup(
 
   /**
    * Lets go of a booking, judged again under the session's lock: for a
-   * decision still open as its days ran out, or for a line that an emergency
-   * stop kept from its thread. Its whole period runs again.
+   * decision still open as its days ran out, for a line that an emergency
+   * stop kept from its thread, or once nobody hears of it any more. Its whole
+   * period runs again.
    */
-  function letGo(sessionId: string, why: "open_decision" | "stopped") {
+  function letGo(
+    sessionId: string,
+    why: "open_decision" | "stopped" | "unheard",
+  ) {
     return transactionWithBindingRetry(db, async (tx, attempt) => {
       const session = await lockSessionForControl(tx, { sessionId, attempt });
       if (!session) return null;
+      if (why === "unheard" && (await notices.heard(tx, sessionId))) {
+        return null;
+      }
       const row = await bringBack(tx, {
         cause: "unused",
         sessionId,
-        ...(why === "stopped" ? { userId: null } : { deferred: deferReason }),
+        ...(why === "stopped"
+          ? { userId: null }
+          : why === "unheard"
+            ? { unheard: true }
+            : { deferred: deferReason }),
       });
       if (!row) return null;
       await notices.letGo(tx, sessionId);
@@ -269,7 +295,9 @@ export function createPostgresSessionCleanup(
         // Ids, times and the reason only: no title, text or name.
         result: {
           by: INACTIVE_CLEANUP,
-          reason: row.deferred_reason ?? "emergency_stop",
+          reason:
+            row.deferred_reason ??
+            (why === "unheard" ? "nobody_hears" : "emergency_stop"),
           deleted_at: iso(row.deleted_at),
           deferred_at: iso(row.restored_at),
           admission_state: session.admissionState,
@@ -362,6 +390,17 @@ export function createPostgresSessionCleanup(
 
   /** Acts on those whose days ran out, in no order so that none is held back. */
   async function closeThoseDue(each: ReturnType<typeof eachInto>, atMost: SQL) {
+    // From a day before, so that one nobody hears of any more is let go of
+    // while it can be.
+    await each(
+      await idsOf(sql`
+        SELECT c.session_id AS id FROM session_cleanups c
+        WHERE c.state = 'deleted' AND c.slack_notice <> 'pending'
+          AND c.purge_after <= now() + interval '1 day'
+          AND NOT ${sessionHiddenByAdmin(sql`c.session_id`)}
+        ORDER BY random() ${atMost}`),
+      (id) => letGo(id, "unheard"),
+    );
     // Before their close: one put back is closed by nothing, open or closed.
     await each(
       await idsOf(sql`
@@ -526,6 +565,7 @@ export function createPostgresSessionCleanup(
           .from(sessions)
           .where(eq(sessions.id, facts.id));
         if (session === undefined || !(await restorable(db, session))) continue;
+        if (!(await notices.heard(db, facts.id))) continue;
         if (due === atMost) {
           more = true;
           break;

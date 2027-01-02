@@ -236,6 +236,22 @@ test("a request that was rejected, failed or pushed has its receipts already, wh
   }
 });
 
+test("an ask that became a request has the receipts of that alone: one of a push that was made says so, and none says that nothing was pushed", async () => {
+  const { asked, requested } = await session();
+  for (const state of ["pushed", "failed", "rejected", "pushing"]) {
+    await asked({
+      status: "requested",
+      pinnedRevision: 1,
+      pushRequestId: await requested({
+        state,
+        ...(state === "pushed" && { prState: "opened" as const }),
+      }),
+      settledAt: ENDED,
+    });
+  }
+  expect(await added()).toEqual([]);
+});
+
 test("each old row with no receipt of its end is given one, with its asker, branch, time and code; running it again adds none", async () => {
   const { sessionId, asked, requested, record } = await session();
   const failed = await asked({

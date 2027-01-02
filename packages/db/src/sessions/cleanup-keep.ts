@@ -5,12 +5,13 @@ import { rowsOf } from "../statement-rows.ts";
 import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
 import type { CleanupKeep } from "./cleanup-verdict.ts";
 import type { SessionCloseParticipation } from "./close-participation.ts";
+import { daysOver } from "./put-away.ts";
 
 /**
  * What keeps session `s` from the cleanup, as SQL naming a CleanupKeep, the
  * first that holds:
  * - hidden: an owner hid it with a conversation. Its days stand still until
- *   it is brought back (`bringBack`).
+ *   it is brought back (`bringBack`), unless they were over by then.
  * - person: a request it asked that is neither closed nor expired. One expired
  *   is judged on the clock like any other, and an answer to it starts the
  *   clock again.
@@ -26,7 +27,9 @@ import type { SessionCloseParticipation } from "./close-participation.ts";
  *   thread again.
  */
 export const cleanupKeep = (close: SessionCloseParticipation) => sql`CASE
-  WHEN ${sessionHiddenByAdmin(sql`s.id`)} THEN 'hidden'
+  WHEN ${sessionHiddenByAdmin(sql`s.id`)} AND NOT EXISTS (
+    SELECT 1 FROM session_cleanups c
+    WHERE c.session_id = s.id AND ${daysOver}) THEN 'hidden'
   WHEN EXISTS (SELECT 1 FROM pending_requests pr
       WHERE pr.session_id = s.id AND pr.resolved_at IS NULL
         AND pr.expires_at > now()) THEN 'person'

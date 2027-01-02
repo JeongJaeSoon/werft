@@ -25,7 +25,7 @@ function recorded(
     refuse?: { step: "rows" | "finish"; sessionId: string };
     endedElsewhere?: string;
     waiting?: number;
-    /** Sessions an earlier release purged. */
+    /** Purged sessions not marked as gone over to their end. */
     earlier?: string[];
   } = {},
 ) {
@@ -234,7 +234,7 @@ describe("a run of the purge", () => {
     expect(run).toMatchObject({ purged: 2, failed: 0 });
   });
 
-  test("what an earlier release purged is gone over once, objects first, and one that fails is left for the next run", async () => {
+  test("a purged session not marked as gone over to its end is gone over once, objects first, and one that fails is left for the next run", async () => {
     const { calls, steps } = recorded([], { earlier: ["a", "b"] });
     const run = await purgeDeletedSessions({
       objects: store(calls, "a"),

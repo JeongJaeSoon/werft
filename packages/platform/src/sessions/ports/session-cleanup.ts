@@ -10,9 +10,11 @@ export const SESSION_CLEANUPS_PER_RUN = 200;
 
 /**
  * What one run of the cleanup did: sessions whose deletion it booked, bookings
- * it let go of (a recovery decision still open as their days ran out, or a
- * line an emergency stop kept from its thread), ones it closed as their days
- * ran out, ones due but left because their workspace holds work no checkpoint
+ * it let go of (a recovery decision still open as their days ran out, a
+ * line an emergency stop kept from its thread, or nobody left to hear of it),
+ * ones it closed as their days
+ * ran out, ones due but left because nobody would hear of it or their
+ * workspace holds work no checkpoint
  * covers, ones due but kept by what they wait on, and ones that failed.
  */
 export type SessionCleanupApplied = {

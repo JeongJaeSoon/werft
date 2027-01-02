@@ -35,7 +35,7 @@ import {
   REQUEST_CANCELLED_BY_HIDING,
   receiptActorOf,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   lockPeople,
   lockPrimaryOwner,
@@ -96,8 +96,10 @@ import {
   heldAt,
   holdsAnything,
   leftUnsettled,
+  partiesOf,
   placeOfRef,
   readPlace,
+  readSessionAlone,
   type SeenPlace,
   sessionsOfPlace,
   topicsWithCodeChannelsAt,
@@ -140,7 +142,7 @@ export type HiddenRow = {
   /** Its deletion is booked, and its days are over. */
   over: boolean;
   deleted_at: Date | string | null;
-  /** When nothing was left of it; null for one of an earlier release. */
+  /** When its deletion was gone over to its end. */
   cleared_at: Date | string | null;
   deletion_released_at: Date | string | null;
   /** As its booking left it: null for one of an earlier release. */
@@ -152,21 +154,32 @@ export type HiddenRow = {
 };
 
 /**
+ * What `hc` is: a row of a session alone is as its cleanup has it, and null
+ * once that is none, where the two do not say the same.
+ */
+const STATE = sql`(CASE WHEN hc.only_session_id IS NULL THEN hc.state
+  ELSE (SELECT CASE c.state WHEN 'deleted' THEN 'delete_scheduled'
+      WHEN 'purging' THEN 'deleting' WHEN 'purged' THEN 'deleted' END
+    FROM session_cleanups c WHERE c.session_id = hc.only_session_id) END)`;
+/**
  * When the booked deletion of `hc` begins: that of a session alone stands with
  * its cleanup, which the line telling of it may still move.
  */
 const DELETE_AFTER = sql`(CASE WHEN hc.only_session_id IS NULL
   THEN hc.delete_after ELSE (SELECT c.purge_after FROM session_cleanups c
     WHERE c.session_id = hc.only_session_id) END)`;
-const OVER = sql`(hc.state = 'delete_scheduled' AND CASE
+const OVER = sql`(${STATE} = 'delete_scheduled' AND CASE
   WHEN hc.only_session_id IS NULL THEN hc.delete_after <= now()
   ELSE NOT EXISTS (SELECT 1 FROM session_cleanups c
     WHERE c.session_id = hc.only_session_id AND ${returnable}) END)`;
 
-const HIDDEN_COLUMNS = sql`hc.*, hc.hidden_at::text AS hidden_at_text,
-  ${DELETE_AFTER} AS delete_after, ${OVER} AS over,
-  ${hiddenByBooking} AS returns, ${hiddenInSlack} AS stands_in_slack`;
-const HIDDEN_ROW = sql`SELECT ${HIDDEN_COLUMNS} FROM hidden_conversations hc`;
+const HIDDEN_COLUMNS = sql`hc.*, ${STATE} AS state,
+  hc.hidden_at::text AS hidden_at_text, ${DELETE_AFTER} AS delete_after,
+  ${OVER} AS over, ${hiddenByBooking} AS returns,
+  ${hiddenInSlack} AS stands_in_slack`;
+const hiddenRows = (which: SQL, from = sql`hidden_conversations`) =>
+  sql`SELECT ${HIDDEN_COLUMNS} FROM ${from} hc
+    WHERE ${which} AND ${STATE} IS NOT NULL`;
 
 export const begun = ({ state }: Pick<HiddenRow, "state">) =>
   state === "deleting" || state === "deleted";
@@ -258,17 +271,39 @@ async function hidingAt(
   return { ...row, far: row.far && row.state !== "deleted" };
 }
 
-/** The row of the session it was found by, when that alone is to be deleted. */
+/**
+ * The row of the session it was found by, when that alone is to be deleted.
+ * Where its cleanup says so and no row does, one that has the session's id:
+ * there is none to call off by (`idOfRow`).
+ */
 async function unusedAt(
   db: Database,
   place: HidingPlace | null,
 ): Promise<(HiddenRow & { far: boolean }) | null> {
+  const id = place?.sessionId ?? null;
   const [row] = rowsOf<HiddenRow>(
-    await db.execute(sql`${HIDDEN_ROW}
-      WHERE hc.only_session_id = ${place?.sessionId ?? null}::uuid`),
+    await db.execute(
+      hiddenRows(
+        sql`true`,
+        sql`(SELECT * FROM hidden_conversations
+            WHERE only_session_id = ${id}::uuid
+          UNION ALL
+          SELECT (jsonb_populate_record(NULL::hidden_conversations,
+            jsonb_build_object('id', c.session_id,
+              'only_session_id', c.session_id, 'state', 'delete_scheduled', 'hidden_at', c.deleted_at,
+              'deletion_hid', true))).*
+          FROM session_cleanups c
+          WHERE c.session_id = ${id}::uuid
+            AND NOT EXISTS (SELECT 1 FROM hidden_conversations
+              WHERE only_session_id = c.session_id))`,
+      ),
+    ),
   );
   return row === undefined ? null : { ...row, far: false };
 }
+
+const idOfRow = (row: HiddenRow) =>
+  row.id === row.only_session_id ? null : row.id;
 
 /** The hidings of the place whose deletion was carried out. */
 const deletedAt = async (db: Database, place: HidingPlace) =>
@@ -284,9 +319,10 @@ export async function hiddenById(
   hiddenId: string,
 ): Promise<HiddenRow | null> {
   const [row] = rowsOf<HiddenRow>(
-    await db.execute(sql`${HIDDEN_ROW}
-      WHERE hc.id = ${hiddenId}::uuid
+    await db.execute(
+      hiddenRows(sql`hc.id = ${hiddenId}::uuid
         AND hc.workspace_id = ${workspaceId}::uuid`),
+    ),
   );
   return row ?? null;
 }
@@ -299,15 +335,7 @@ export async function readHidden(
 ): Promise<SeenPlace | null> {
   const id = row.only_session_id;
   if (id !== null) {
-    // Of the conversation it is in, that session alone is out of sight.
-    const place = await placeOfRef(db, workspaceId, { by: "id", id });
-    return (
-      place &&
-      readPlace(db, { ...place, sessionId: id }, viewer, {
-        sessions: [{ id, relation: "own" }],
-        inSlack: row.stands_in_slack,
-      })
-    );
+    return readSessionAlone(db, workspaceId, id, viewer, row.stands_in_slack);
   }
   return readPlace(db, placeOfHidden(workspaceId, row), viewer, {
     sessions: await hiddenWith(db, row.id),
@@ -361,17 +389,6 @@ type Judged = {
   actor: ConversationActor;
   rights: HidingRights;
 };
-
-export const partiesOf = (
-  { between }: Pick<SeenPlace, "between">,
-  channelOwners: ChannelOwners = "unknown",
-): ConversationParties =>
-  between.kind === "team"
-    ? {
-        kind: "team",
-        channelOwners: between.channel === null ? null : channelOwners,
-      }
-    : between;
 
 /** What the person may do to the conversation as `found` has it. */
 function judge(
@@ -1323,17 +1340,18 @@ export function createPostgresConversationHiding(
       for (;;) {
         const rows: HiddenRow[] = rowsOf<HiddenRow>(
           await db
-            .execute(sql`${HIDDEN_ROW}
-              WHERE hc.workspace_id = ${reader.workspaceId}::uuid
-                AND hc.state IN ('hidden', 'delete_scheduled')
+            .execute(
+              sql`${hiddenRows(sql`hc.workspace_id = ${reader.workspaceId}::uuid
+                AND ${STATE} IN ('hidden', 'delete_scheduled')
                 AND NOT ${OVER} ${theirs}
                 ${
                   after === null
                     ? sql``
                     : sql`AND (hc.hidden_at, hc.id)
                         < (${after.created_at}::timestamptz, ${after.id}::uuid)`
-                }
-              ORDER BY hc.hidden_at DESC, hc.id DESC LIMIT ${limit + 1}`)
+                }`)}
+              ORDER BY hc.hidden_at DESC, hc.id DESC LIMIT ${limit + 1}`,
+            )
             .catch(rethrowCursorCastError),
         );
         const read = await Promise.all(
@@ -1427,7 +1445,7 @@ export function createPostgresConversationHiding(
       return {
         ...none,
         hidden: {
-          id: listsHidden(parties, actor, bookingOf(row)) ? row.id : null,
+          id: listsHidden(parties, actor, bookingOf(row)) ? idOfRow(row) : null,
           hiddenAt: new Date(row.hidden_at),
           restoredBy: restoredBy(),
           deleteAfter:

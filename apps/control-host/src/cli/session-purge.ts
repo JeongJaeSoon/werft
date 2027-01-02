@@ -44,8 +44,8 @@ type Stores = {
  * with the API's object store settings. Of a conversation its words go, its
  * sessions and their files, and then it is deleted. Of a session long unused
  * its objects go, then its content rows, and it keeps its skeleton and a
- * receipt. What an earlier release deleted is gone over once more, for what
- * that release did not know of. A pass cut short is taken up by the next. The
+ * receipt. Each deletion is gone over once to its end, those made before this
+ * job marked it so. A pass cut short is taken up by the next. The
  * uploads of messages and sessions that are gone go last, whatever
  * the checkpoint collection's dry run says, and then the worker tokens that
  * ended some days ago. It reads the cleanup's setting
@@ -138,7 +138,7 @@ export async function runSessionPurge(input: {
         conversations_failed_count: deleted.failed,
       });
       if (run.earlier + earlier.conversations + earlier.inUse > 0) {
-        logger.info("What earlier releases deleted was gone over again", {
+        logger.info("Deletions were gone over to their end", {
           session_count: run.earlier,
           session_rows: run.earlierRows,
           session_objects: run.earlierObjects,

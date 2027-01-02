@@ -5,8 +5,8 @@ SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 -- conversation to hide or delete by it; and no time, which stands on the
 -- session's own row in session_cleanups, as that release reads it.
 ALTER TABLE "hidden_conversations" ADD COLUMN "only_session_id" uuid;--> statement-breakpoint
--- When all of it was deleted as this release knows it. Null on one an earlier
--- release deleted, which the daily purge goes over once.
+-- When its deletion was gone over to its end. The daily purge goes once over a
+-- deleted one that has none.
 ALTER TABLE "hidden_conversations" ADD COLUMN "cleared_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "session_cleanups" ADD COLUMN "cleared_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "hidden_conversations" DROP CONSTRAINT "hidden_conversations_names_check";--> statement-breakpoint
@@ -21,4 +21,19 @@ ALTER TABLE "hidden_conversations" ADD CONSTRAINT "hidden_conversations_state_ch
         AND ("hidden_conversations"."state" <> 'hidden' OR "hidden_conversations"."delete_by_user_id" IS NULL)
         AND ("hidden_conversations"."state" = 'deleted') = ("hidden_conversations"."deleted_at" IS NOT NULL)
         AND ("hidden_conversations"."state" = 'hidden' OR "hidden_conversations"."deletion_released_at" IS NULL)
-        AND ("hidden_conversations"."state" = 'deleted' OR "hidden_conversations"."cleared_at" IS NULL)) NOT VALID;
+        AND ("hidden_conversations"."state" = 'deleted' OR "hidden_conversations"."cleared_at" IS NULL)) NOT VALID;--> statement-breakpoint
+-- The releases before this one let every booked deletion go as they start on a
+-- database that was started again or restored. That of a session alone stays
+-- booked: its row is left as it is, and they start.
+CREATE OR REPLACE FUNCTION "hidden_conversations_end_booking"() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."only_session_id" IS NOT NULL THEN
+    RETURN NULL;
+  END IF;
+  NEW."deletion_hid" := NULL;
+  UPDATE "hidden_sessions" SET "by_deletion" = false
+  WHERE "hidden_id" = NEW."id" AND "by_deletion";
+  RETURN NEW;
+END;
+$$;
